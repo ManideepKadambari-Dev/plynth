@@ -393,9 +393,9 @@ def per_instance(g, index, fallback, output=""):
 VARIATION_CODE = """
 float3 h = frac(sin(float3(dot(Seed, float3(12.9898, 78.233, 37.719)), dot(Seed, float3(39.346, 11.135, 83.155)),
                            dot(Seed, float3(73.156, 52.235, 9.151)))) * 43758.5453);
-float3 tint = Var.rgb * (1.0 + Random * (0.3 * (h.x - 0.5) + 0.1 * (h - 0.5)));
+float3 tint = Var.rgb * (1.0 + Random * (0.5 * (h.x - 0.5) + 0.25 * (h - 0.5)));
 float wear = saturate(Var.a + Random * 0.5 * h.y * h.z);
-float dirt = saturate(Dirt + Random * 0.6 * h.x * h.z);
+float dirt = saturate(Dirt + Random * 0.8 * h.y);
 float dirtMask = saturate((1.0 - Shape.r) * 1.6 + 0.2);
 float wearMask = saturate(saturate((Shape.g - 0.5) * 3.0) + (1.0 - Shape.b) * 0.3);
 float3 c = Color * tint;

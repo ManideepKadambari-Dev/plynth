@@ -217,6 +217,25 @@ def set_custom_data(component, data):
         return False
 
 
+# Sets the custom primitive data of a component of a placed copy, kept in the level as that copy's own values. The
+# engine's setter of the default data marks the change on the copy; a whole struct set on a copy is put back from
+# the Blueprint when the copy is rebuilt. Returns True when every value reads back.
+def set_copy_custom_data(component, data):
+    numbers = [float(value) for value in data]
+    try:
+        component.modify()
+    except Exception:
+        pass
+    try:
+        for index, value in enumerate(numbers):
+            component.set_default_custom_primitive_data_float(index, value)
+    except Exception as error:
+        ue.warn("could not set the copy's custom primitive data: %s" % error)
+        return set_custom_data(component, numbers)
+    found = custom_data_of(component)
+    return len(found) >= len(numbers) and all(abs(a - b) < 1e-4 for a, b in zip(found, numbers))
+
+
 # Returns the custom primitive data of a component or template as a list of numbers, empty when it has none.
 def custom_data_of(component):
     found = ue.try_get(component, "custom_primitive_data")

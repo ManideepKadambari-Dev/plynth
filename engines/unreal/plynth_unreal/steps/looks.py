@@ -175,9 +175,16 @@ def copies(ctx):
             ctx.result.note("The open level has no copy of %s named %s, so its variation waits for the next send "
                             "with that level open." % (bp.blueprint_name(ctx.building), item["label"]))
             continue
-        count = 0
-        for component in actor.get_components_by_class(unreal.PrimitiveComponent):
-            tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
-            if bp.MADE_TAG in tags and components.set_custom_data(component, item["custom_data"]):
-                count += 1
-        ctx.result.note("%s has its own variation on %d components." % (item["label"], count))
+        count, missed = 0, 0
+        with unreal.ScopedEditorTransaction("Plynth variation of %s" % item["label"]):
+            actor.modify()
+            for component in actor.get_components_by_class(unreal.PrimitiveComponent):
+                tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
+                if bp.MADE_TAG not in tags:
+                    continue
+                if components.set_copy_custom_data(component, item["custom_data"]):
+                    count += 1
+                else:
+                    missed += 1
+        ctx.result.note("%s has its own variation on %d components%s." % (
+            item["label"], count, "; %d did not take it" % missed if missed else ""))
