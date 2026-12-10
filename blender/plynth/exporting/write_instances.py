@@ -18,7 +18,7 @@ def sorted_placements(placements):
 
 # Describes one instance mesh for the output: its summary and what the instances file needs to place it.
 def describe(record, translucent):
-    entry = split_meshes.mesh_summary(record["object"], translucent)
+    entry = split_meshes.performance_summary(record["object"], translucent)
     entry.update({"asset": record["asset"], "kind": record["kind"], "mirrored": record["mirrored"],
                   "placements": sorted_placements(record["placements"])})
     return entry

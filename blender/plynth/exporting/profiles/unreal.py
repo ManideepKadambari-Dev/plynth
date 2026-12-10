@@ -44,6 +44,7 @@ def share_uv_names(parts):
 # one leads the join, so that map stays the first of the result.
 def join_parts(parts, name, group_id):
     kinds = sorted({o.get("plynth_kind") or "" for o in parts})
+    floors = split_meshes.floor_triangles(parts)
     share_uv_names(parts)
     lead = next((o for o in parts if len(o.data.uv_layers) and o.data.uv_layers[0].name == UV_NAME), parts[0])
     ordered = [lead] + [o for o in parts if o != lead]
@@ -58,6 +59,7 @@ def join_parts(parts, name, group_id):
     lead["plynth_kind"] = JOINED_KIND
     lead["plynth_id"] = group_id
     lead["plynth_part_kinds"] = kinds
+    split_meshes.mark_floors(lead, floors)
     layer = lead.data.uv_layers.get(UV_NAME)
     if layer is not None:
         lead.data.uv_layers.active = layer

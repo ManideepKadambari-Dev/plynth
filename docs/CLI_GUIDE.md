@@ -4992,6 +4992,7 @@ plynth export report
 plynth export slots
 plynth export budget
 plynth export budget set --materials 12 --texture-size 1024
+plynth export performance
 ```
 
 | Option | Meaning |
@@ -5009,7 +5010,7 @@ plynth export budget set --materials 12 --texture-size 1024
 
 `--format` and `--embed-textures` belong to `export` itself, `export format` (`--embed-textures` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `fbx` or `glb` is `bad_arguments` and the answer names the choices. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
 
-The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
+The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles`, `--draw-calls`, `--texture-memory-mb`, `--lights`, `--shadow-lights` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
 `<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. `<Name>_materials.json` lists the materials, their classes and settings and the material of every slot, for any engine to read (see "Materials in Unreal Engine" in the User guide). A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
 
@@ -5029,6 +5030,7 @@ The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangle
 - The twelve checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups`, `fbx_scale` and `budget`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
 - With `--check`, a failed check does not make the command fail. The answer is ok, and the top level `warnings` list has one entry with the code `quality_failed` for each failed check, for example "The check 'naming' failed." A script can read it to know what to fix.
 - `budget` is the measure of the export against the project's game budget (see "export budget"): unique building materials, slots, textures with their sizes, drawn and unique triangles, items, instanced meshes and placements. The check `budget` only ever passes or warns, so it never blocks an export. Every finding of it is also in the top level `warnings` list with the code `over_budget`, for example "chair_oak has 160000 triangles."
+- `budget.performance` holds the cost per building and per floor (see "export performance") and `budget.limits` the performance limits when the project sets any.
 - `budget_line` is one sentence that sums the measure up, for example "12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes". The part about instanced meshes is left out when there are none. It is `null` for a report written before the budget. `export report` and `link unreal send` have it too. It is in the answer only, not in `export_report.json`.
 - A blocked export replaces nothing. The files of the last good export stay, and the report says `exported` is false.
 - `outputs.files` has one entry for each FBX file, with the `group` id, the group's `name` as people see it, the `file`, and its `objects` and `triangles`. A single project has one entry, with the group `building`. The kit file is not in this list. It is under `kit`.
@@ -5096,6 +5098,30 @@ The example is shortened and written by hand from the code and the tests. It was
 - `measure.textures` lists each texture file with its size and the size of the picture it came from (`source_width`, `source_height`), so a resized texture shows. `measure.items` lists the items largest first, with `triangles` for one placement.
 - Warnings: `over_budget` for each finding of the check, for example a material count above the budget, a drawn triangle count above `building_triangles`, or an item with more than `item_triangles` in one placement. `budget_changed` when the last export was measured against other limits, and `out_of_date` as for `export report`. `report_unreadable` when `export_report.json` is there and cannot be read; the budget is still shown.
 
+#### export performance
+
+Shows what the last export costs an engine, for the whole building and for each floor: triangles, draw calls (meshes times material slots), texture memory, lights and lights that cast shadows. Use it before a send to see whether the building fits a game, and read the `over` list to see which limit of the project's budget is passed. It only reads, takes only `--project`, and is never refused by the edit lock. The same numbers are in `export report` under `budget.performance`.
+
+```
+plynth export performance
+plynth export performance --project D:\Plans\MyApartment
+```
+
+```json
+{"ok":true,"command":"export performance","result":{"building":{"meshes":182,"triangles":1200000,"draw_calls":740,"textures":31,"texture_memory":96468992,"lights":6,"shadow_lights":2},"floors":[{"id":"f1","name":"Ground","counts":{"meshes":120,"triangles":800000,"draw_calls":500,"textures":28,"texture_memory":90177536,"lights":4,"shadow_lights":1}},{"id":"f2","name":"Upper","counts":{"meshes":62,"triangles":400000,"draw_calls":240,"textures":20,"texture_memory":60817408,"lights":2,"shadow_lights":1}}],"over":[{"limit":"draw_calls","value":740,"budget":500,"message":"The building makes 740 draw calls and the budget is 500."}],"limits":{"materials":16,"texture_size":null,"small_item_texture_size":null,"building_triangles":3000000,"item_triangles":150000,"draw_calls":500},"line":"740 draw calls, 92 MB of textures, 6 lights (2 cast shadows), 1.2 million triangles"},"warnings":[{"code":"over_budget","message":"The building makes 740 draw calls and the budget is 500."}]}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
+
+- `building` and every floor `counts` have `meshes`, `triangles`, `draw_calls`, `textures`, `texture_memory` (bytes in an engine before compression, a third more for the smaller copies), `lights` and `shadow_lights`. An instanced mesh counts once for each placement.
+- A floor's textures are the pictures its meshes show, so a picture two floors share counts on both and the floors can add up to more than the building. The building counts every picture the export wrote.
+- A mesh that joins several floors (a group joined without splitting by floor, in the Unreal Engine export) gives each floor its triangles. Its meshes, draw calls and textures go to a last row with an empty `id` and the name "Not on one floor", which also holds what was built outside every floor. That row is only there when it holds something.
+- The plain export has no lights, so its report counts none. The Unreal Engine link keeps them.
+- Library asset placements are counted. With the Unreal Engine link the assets of the library are placed by the parts file, and each placement is a real draw call and its triangles in the engine, so a placement adds one mesh, its material slots as draw calls, its triangles and its pictures to the floor it stands on. The numbers are measured on the asset in the build. A row or the building says `library_placements` (how many of its meshes are such placements). When a number could not be measured the placement is still counted: `triangles_partial` is `true` when some triangles are missing (the figure is at least that) and `memory_partial` is `true` when a picture could not be sized. Both are written only when true. A result with only a placement count counts one draw call each and sets both.
+- `kit` is written only when the export holds the modular kit (Unreal Engine link with the kit on). Kit pieces are counted as they are placed: every placement adds its piece's mesh, triangles, draw calls and pictures, at the detail of the kit file (LOD0 only, the distance versions are never counted). They are already inside `building` and the floors; `kit` says how much of it they are. The kit is a second way to build the same building, so with it on the totals hold the shell and the placed pieces.
+- `over` is only there when something is over. The limits are those of the project now, set with `export budget set`. A limit that is not set is never over. Each one is also a warning with the code `over_budget`, and the check `budget` of the export report warns for the same limits.
+- `NotFound` when the project was never exported, or the last export report was written before this measure (export again). `out_of_date` as for `export report`.
+
 #### export budget set
 
 Changes the budget of the project. What is left out stays. The change is saved in `project.json` and is one undo step in the app. It follows the rules of the edit commands and is refused with `locked` while the app has the project open without a session. It changes nothing else and never starts an export.
@@ -5104,6 +5130,9 @@ Changes the budget of the project. What is left out stays. The change is saved i
 plynth export budget set --materials 12
 plynth export budget set --texture-size 1024 --small-texture-size 512
 plynth export budget set --triangles 2000000 --item-triangles 80000
+plynth export budget set --draw-calls 2000 --texture-memory-mb 512
+plynth export budget set --lights 12 --shadow-lights 4
+plynth export budget set --draw-calls none
 plynth export budget set --reset
 plynth export budget set --reset --materials 20
 ```
@@ -5115,7 +5144,13 @@ plynth export budget set --reset --materials 20
 | `--small-texture-size <pixels>` | The largest side for textures only small items use, assets whose largest side is at most 0.5 m. A power of two, not above `--texture-size`, or `none` for no cap of its own. Default `none`. |
 | `--triangles <count>` | Most triangles drawn in one export, each placement of an instanced mesh counted. 1000 to 1000000000. Default 3000000. `--building-triangles` is the same option. |
 | `--item-triangles <count>` | Most triangles in one placement of one item. 100 up to `--triangles`. Default 150000. |
+| `--draw-calls <count>` | Most draw calls (meshes times material slots) in the building, 1 to 1000000, or `none` for no limit. Default `none`. |
+| `--texture-memory-mb <megabytes>` | Most texture memory in megabytes before compression, 1 to 1048576, or `none`. Saved in bytes as `texture_memory_bytes`. Default `none`. |
+| `--lights <count>` | Most lights an export holds, 0 to 100000, or `none`. Default `none`. |
+| `--shadow-lights <count>` | Most lights that cast shadows, 0 to 100000 and not above `--lights`, or `none`. Default `none`. |
 | `--reset` | Put every number back to its default first, then apply the other options. |
+
+The four performance limits are saved in `project.json` only when set, and `budget` and `previous` in the answer show them only when set. Going over one adds a finding to the check `budget` and a warning `over_budget`, and `export performance` lists it.
 
 At least one option is needed, or the answer is `bad_arguments`. The numbers must be whole numbers. Anything else, and any number outside its range, is `invalid_value` with a sentence that names the limit, and nothing is written. The answer has `budget` (now), `previous`, `defaults` and `is_default`.
 

@@ -79,6 +79,7 @@ def run(ctx):
         "lods": ctx.state.get("lod_report"),
         "kit": ctx.state.get("kit_output"),
         "items": ctx.state.get("item_output", []),
+        "lights": ctx.state.get("light_report", []),
         "instances": ctx.state.get("instances_output"),
         "parts": ctx.state.get("parts_output"),
         "openings": ctx.state.get("openings_output"),

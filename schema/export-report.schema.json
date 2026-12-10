@@ -161,7 +161,49 @@
             "texture_size": { "description": "null: full size, no cap.", "type": ["integer", "null"], "minimum": 1 },
             "small_item_texture_size": { "description": "null: no cap of its own.", "type": ["integer", "null"], "minimum": 1 },
             "building_triangles": { "type": "integer", "minimum": 1 },
-            "item_triangles": { "type": "integer", "minimum": 1 }
+            "item_triangles": { "type": "integer", "minimum": 1 },
+            "draw_calls": { "description": "Only when the project sets it.", "type": "integer", "minimum": 1 },
+            "texture_memory_bytes": { "description": "Only when the project sets it.", "type": "integer", "minimum": 1 },
+            "lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 },
+            "shadow_lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 }
+          }
+        },
+        "performance": {
+          "description": "What the export costs an engine, for the whole building and for each floor (core/include/plynth/core/PerformanceReport.h). Missing in older reports. Draw calls are meshes times material slots. Texture memory is in bytes before compression. A floor's textures are those its meshes show, so floors can add up to more than the building's texture memory. The last floor row with an empty id holds what is not on one floor, and is only there when it holds something.",
+          "type": "object",
+          "required": ["building", "floors"],
+          "additionalProperties": false,
+          "properties": {
+            "building": { "type": "object", "required": ["meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "triangles": { "type": "integer", "minimum": 0 }, "draw_calls": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 }, "lights": { "type": "integer", "minimum": 0 }, "shadow_lights": { "type": "integer", "minimum": 0 }, "library_placements": { "description": "Only when above 0: how many of the meshes are placements of library assets.", "type": "integer", "minimum": 1 }, "triangles_partial": { "description": "Only when true: a library placement whose triangles were not measured is counted without them, so triangles is at least this.", "const": true }, "memory_partial": { "description": "Only when true: a picture of a library asset could not be sized, so texture_memory is at least this.", "const": true } } },
+            "kit": { "type": "object", "required": ["meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "triangles": { "type": "integer", "minimum": 0 }, "draw_calls": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 }, "lights": { "type": "integer", "minimum": 0 }, "shadow_lights": { "type": "integer", "minimum": 0 }, "library_placements": { "description": "Only when above 0: how many of the meshes are placements of library assets.", "type": "integer", "minimum": 1 }, "triangles_partial": { "description": "Only when true: a library placement whose triangles were not measured is counted without them, so triangles is at least this.", "const": true }, "memory_partial": { "description": "Only when true: a picture of a library asset could not be sized, so texture_memory is at least this.", "const": true } } },
+            "floors": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "counts"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "description": "The plan floor id; empty for the row of what is not on one floor.", "type": "string" },
+                  "name": { "type": "string" },
+                  "counts": { "type": "object", "required": ["meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "triangles": { "type": "integer", "minimum": 0 }, "draw_calls": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 }, "lights": { "type": "integer", "minimum": 0 }, "shadow_lights": { "type": "integer", "minimum": 0 }, "library_placements": { "description": "Only when above 0: how many of the meshes are placements of library assets.", "type": "integer", "minimum": 1 }, "triangles_partial": { "description": "Only when true: a library placement whose triangles were not measured is counted without them, so triangles is at least this.", "const": true }, "memory_partial": { "description": "Only when true: a picture of a library asset could not be sized, so texture_memory is at least this.", "const": true } } }
+                }
+              }
+            },
+            "over": {
+              "description": "The performance limits of the budget the building is over. Only when something is.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["limit", "value", "budget", "message"],
+                "additionalProperties": false,
+                "properties": {
+                  "limit": { "enum": ["draw_calls", "texture_memory", "lights", "shadow_lights"] },
+                  "value": { "type": "integer", "minimum": 0 },
+                  "budget": { "type": "integer", "minimum": 0 },
+                  "message": { "type": "string" }
+                }
+              }
+            }
           }
         },
         "materials": { "description": "Unique materials of building parts, the ones the budget counts.", "type": "integer", "minimum": 0 },

@@ -278,3 +278,10 @@ TEST_CASE("the AI files tell an assistant how to work without a plan image", "[c
         CHECK(text.find("wall draw") != std::string::npos);
     }
 }
+
+TEST_CASE("the agent guides name export performance", "[cli][agent][performance]") {
+    const fs::path templates = fs::path(PLYNTH_DOCS_DIR) / "templates";
+    CHECK(skillTemplate().find("plynth export performance") != std::string::npos);
+    CHECK(readFile(templates / "project-agents.md").find("plynth export performance") != std::string::npos);
+    CHECK(readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md").find("plynth export performance") != std::string::npos);
+}
