@@ -231,6 +231,7 @@ Json kitPieceJson(const KitPiece& piece)
         for (const KitRing& h : s.holes) holes.push_back(kitRingJson(h));
         Json solid = Json::object();
         solid["height"] = s.height;
+        if (s.bottom > 0.0) solid["bottom"] = s.bottom;
         solid["top_material"] = textOrNull(s.topMaterial);
         solid["top_slot"] = s.topSlot;
         solid["outline"] = kitRingJson(s.outline);
@@ -405,6 +406,8 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         kitJson["pieces"] = std::move(pieces);
         // The kinds of object the pieces replace: the worker leaves them out of the group files.
         kitJson["covers"] = kitCovers(*kit);
+        // Of the stairs, only those the pieces hold.
+        if (!kit->coveredStairs.empty()) kitJson["covers_ids"] = Json{{"stair", kit->coveredStairs}};
         params["kit"] = std::move(kitJson);
     } else {
         params["kit"] = nullptr;

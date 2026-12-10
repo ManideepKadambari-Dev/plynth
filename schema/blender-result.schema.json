@@ -749,7 +749,7 @@
                 "pieces": { "type": "integer", "minimum": 1 },
                 "objects": { "description": "Piece meshes and their collision.", "type": "integer", "minimum": 1 },
                 "triangles": { "type": "integer", "minimum": 0 },
-                "covers": { "description": "The kinds of build object the group files do not hold because the kit does. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling"] } }
+                "covers": { "description": "The kinds of build object the group files do not hold because the kit does. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } }
               }
             }
           ]

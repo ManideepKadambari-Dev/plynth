@@ -392,7 +392,8 @@
                     "properties": {
                       "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                       "fill_openings": { "description": "Put the door or window into the pieces listed in their fills.", "type": "boolean" },
-                      "covers": { "description": "The kinds of build object the pieces replace (walls, floor, ceiling): the group files are written without them. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling"] } },
+                      "covers": { "description": "The kinds of build object the pieces replace (walls, floor, ceiling): the group files are written without them. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } },
+                      "covers_ids": { "description": "For a kind in covers, the plan ids it is limited to; a kind not listed here covers every object of it. Stairs are always listed: only the stairs made of steps are in the pieces.", "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
                       "bevel": {
                         "description": "The build's bevel. Edges of faces with kit_cut are not bevelled.",
                         "type": "object",
@@ -1019,6 +1020,7 @@
             "required": ["height", "top_material", "top_slot", "outline", "holes"],
             "additionalProperties": false,
             "properties": {
+              "bottom": { "description": "Where the solid starts above z 0. Missing means 0. Only the steps of a stair float.", "type": "number", "minimum": 0 },
               "height": { "type": "number", "exclusiveMinimum": 0 },
               "top_material": { "$ref": "#/definitions/materialRef" },
               "top_slot": { "$ref": "#/definitions/slotRef" },

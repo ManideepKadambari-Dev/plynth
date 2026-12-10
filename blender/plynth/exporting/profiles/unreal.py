@@ -169,7 +169,7 @@ def finish_objects(ctx):
     standalone = [o for o in ctx.state["meshes"] if is_standalone(o)]
     standalone_collision = [o for o in ctx.state["collision"] if is_standalone(o)]
     found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"],
-                      ctx.state.get("kit_covers") or ())
+                      ctx.state.get("kit_covers") or (), ctx.state.get("kit_covers_ids"))
     moving = [o for objects in found.values() for o in objects if o.type == "MESH"]
     names = {obj: obj.name for obj in moving}
     for number, obj in enumerate(moving):

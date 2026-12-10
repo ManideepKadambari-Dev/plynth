@@ -30,7 +30,7 @@ def run(ctx):
         found = ctx.state["group_objects"]
     else:
         found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []),
-                          ctx.state["collision"], ctx.state.get("kit_covers") or ())
+                          ctx.state["collision"], ctx.state.get("kit_covers") or (), ctx.state.get("kit_covers_ids"))
     for group in params["groups"]:
         objects = found[group["id"]]
         if not objects:

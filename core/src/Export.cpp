@@ -520,7 +520,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (bad != plan.problems.end()) {
                 report.kit.skipped = "The kit was left out because opening " + bad->object + " cannot be built. " + bad->message;
             } else {
-                kit = modularKit(boundsSource, plan, KitKinds{true});
+                kit = modularKit(boundsSource, plan, KitKinds{true, true});
                 kitInJob = !kit.pieces.empty();
                 if (!kitInJob) report.kit.skipped = "The plan has no walls, so there is no kit to make.";
             }
