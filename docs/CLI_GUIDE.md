@@ -5544,6 +5544,9 @@ plynth link unreal set --pack-materials off
 plynth link unreal set --send shell,openings
 plynth link unreal set --kit on --gameplay on
 plynth link unreal set --auto-sync off
+plynth link unreal set --door-class /Game/Gameplay/BP_MyDoor --light-class none
+plynth link unreal set --spatially-loaded on --hlod-layer /Game/Plynth/HLOD_Plynth_Buildings
+plynth link unreal set --building-type "Corner shop"
 ```
 
 | Option | Meaning |
@@ -5555,12 +5558,18 @@ plynth link unreal set --auto-sync off
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
 | `--sync on\|off` | The older form of `--auto-sync`, kept for one more release, with a `flag_renamed` warning. |
 | `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
+| `--door-class <path>\|none` | Your own door Blueprint, for example `/Game/Gameplay/BP_MyDoor`. It is placed in place of Plynth's door class at each door's hinge, and gets the same values when it has variables of those names: `LeafMesh`, `OpenAngle`, `Opening`, `RoomFront`, `RoomBack`. `none` (the default): Plynth's own `BP_PlynthDoor`. |
+| `--window-class <path>\|none` | The same for windows. `none`: Plynth's own `BP_PlynthWindow`. |
+| `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens), `LightColor`, `AttenuationRadius` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
+| `--spatially-loaded on\|off` | World Partition: on (the default), placed copies stream in and out with the grid. Off: always loaded. It only matters in a World Partition level. |
+| `--hlod-layer <path>\|none` | World Partition: the HLOD layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes the layer when it is missing. `none` (the default): no layer. |
+| `--building-type <text>\|none` | The kind of building, for example `House` or `"Corner shop"`: up to 40 letters, digits, spaces, `_` or `-`. It reaches Unreal as the actor tag `Type.Corner_shop`, next to the size, floor and style tags, so PCG rules and game code can pick buildings by it. `none` (the default): no type tag. |
 
 ```json
-{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"target":null}}}
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"door_class":null,"window_class":null,"light_class":null,"spatially_loaded":true,"hlod_layer":null,"building_type":null,"target":null}}}
 ```
 
-`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
+`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. The classes, the HLOD layer and the building type are `null` when Plynth's own is used or none is set. A class or layer path that does not start with `/` is `bad_arguments`. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 
 ### link unreal unlink
 
@@ -5571,7 +5580,7 @@ plynth link unreal unlink
 ```
 
 ```json
-{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":null}}}
+{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"door_class":null,"window_class":null,"light_class":null,"spatially_loaded":true,"hlod_layer":null,"building_type":null,"target":null}}}
 ```
 
 `unlinked` is false, and `target` is `null`, when the building was not linked.
