@@ -2,12 +2,15 @@
 #include "../Common.h"
 #include "../PartAssetCommon.h"
 
+#include <plynth/core/Decals.h>
+#include <plynth/core/JaliPatterns.h>
 #include <plynth/core/PlanShapes.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/commands/ShapeCommands.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <numbers>
@@ -402,6 +405,9 @@ Answer openingJali(const RunContext& context, const JaliOptions& options) {
                 values->depth = *options.depth;
             }
             putPartAsset(values->asset, asset);
+            if (const Status known = checkJaliPattern(*values); !known.ok()) {
+                return failure(command, known);
+            }
         }
         Answer refused;
         if (!runCommand(command, document, std::make_unique<SetOpeningJaliCommand>(options.id, values), refused)) {
@@ -485,6 +491,17 @@ Answer decalAdd(const RunContext& context, const DecalOptions& options) {
             return refused;
         }
         putPartAsset(decal.asset, asset);
+        if (const DecalEntry* entry = findDecalEntry(decal.decal)) {
+            if (!options.width) {
+                decal.width = entry->defaultWidth();
+            }
+            if (!options.height) {
+                decal.height = entry->defaultHeight();
+            }
+            if (!options.z && decal.surface == DecalSurface::Wall) {
+                decal.z = std::min(1.0, decal.height / 2.0 + 0.05);
+            }
+        }
         auto added = std::make_unique<AddDecalCommand>(floor->id, decal);
         const AddDecalCommand* raw = added.get();
         if (!runCommand(command, document, std::move(added), refused)) {
@@ -537,6 +554,110 @@ Answer decalRemove(const RunContext& context, const RemoveOptions& options) {
             result["removed"] = options.id;
             return result;
         });
+}
+
+// Lists the jali patterns that can be used: the registry's and the picture. Needs no project.
+Answer jaliPatterns(const RunContext&) {
+    Json patterns = Json::array();
+    for (const JaliPattern* pattern : allJaliPatterns()) {
+        Json entry = Json::object();
+        entry["id"] = std::string(pattern->id());
+        entry["name"] = std::string(pattern->name());
+        entry["description"] = std::string(pattern->description());
+        patterns.push_back(std::move(entry));
+    }
+    Json image = Json::object();
+    image["id"] = std::string(kJaliImagePattern);
+    image["name"] = "Image";
+    image["description"] = "A picture of your own as the mask: white parts are cut out, dark and clear parts stay solid.";
+    patterns.push_back(std::move(image));
+    Json result = Json::object();
+    result["patterns"] = std::move(patterns);
+    return success("opening patterns", std::move(result));
+}
+
+// Lists the decals of the library: id (also the library material id), name, category, default size and the surfaces.
+Answer decalCatalog(const RunContext&) {
+    Json decals = Json::array();
+    for (const DecalEntry* entry : allDecalEntries()) {
+        Json surfaces = Json::array();
+        for (const DecalSurface surface : {DecalSurface::Wall, DecalSurface::Floor, DecalSurface::Ceiling}) {
+            if (entry->fits(surface)) {
+                surfaces.push_back(std::string(decalSurfaceName(surface)));
+            }
+        }
+        Json item = Json::object();
+        item["id"] = std::string(entry->id());
+        item["name"] = std::string(entry->name());
+        item["category"] = std::string(entry->category());
+        item["width"] = entry->defaultWidth();
+        item["height"] = entry->defaultHeight();
+        item["surfaces"] = std::move(surfaces);
+        decals.push_back(std::move(item));
+    }
+    Json result = Json::object();
+    result["decals"] = std::move(decals);
+    return success("decal catalog", std::move(result));
+}
+
+// Lists the rules that place decals by where they belong.
+Answer decalRules(const RunContext&) {
+    Json rules = Json::array();
+    for (const DecalRule* rule : allDecalRules()) {
+        Json item = Json::object();
+        item["id"] = std::string(rule->id());
+        item["name"] = std::string(rule->name());
+        item["description"] = std::string(rule->description());
+        item["decal"] = std::string(rule->defaultDecal());
+        rules.push_back(std::move(item));
+    }
+    Json result = Json::object();
+    result["rules"] = std::move(rules);
+    return success("decal rules", std::move(result));
+}
+
+struct PlaceOptions {
+    std::string project;
+    std::string floor;
+    std::string rule;
+    std::string decal;
+    int seed = 1;
+};
+
+// Lays decals on a floor by a rule, one decal after another, and answers with the decals added.
+Answer decalPlace(const RunContext& context, const PlaceOptions& options) {
+    const std::string command = "decal place";
+    const DecalRule* rule = findDecalRule(options.rule);
+    if (rule == nullptr) {
+        return failure(command, fail(ErrorCode::NotFound, "There is no decal rule " + options.rule + ". decal rules lists them."));
+    }
+    const std::string wanted = options.decal.empty() ? std::string(rule->defaultDecal()) : options.decal;
+    const DecalEntry* entry = findDecalEntry(wanted);
+    if (entry == nullptr) {
+        return failure(command, fail(ErrorCode::NotFound, "There is no decal " + wanted + " in the decal library. decal catalog lists them."));
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer refused;
+        const Floor* floor = resolveFloor(command, document.plan(), options.floor, refused);
+        if (floor == nullptr) {
+            return refused;
+        }
+        auto place = std::make_unique<PlaceDecalsCommand>(floor->id, options.rule, wanted, static_cast<unsigned>(options.seed));
+        const PlaceDecalsCommand* raw = place.get();
+        if (!runCommand(command, document, std::move(place), refused)) {
+            return refused;
+        }
+        Json added = Json::array();
+        for (const Id& id : raw->addedIds()) {
+            added.push_back(decalEntryFor(document.plan(), id));
+        }
+        const std::size_t count = raw->addedIds().size();
+        Json result = Json::object();
+        result["rule"] = options.rule;
+        result["added"] = static_cast<int>(count);
+        result["decals"] = std::move(added);
+        return success(command, std::move(result));
+    });
 }
 
 // Lists the decals of every floor, or of one floor with --floor.
@@ -950,6 +1071,40 @@ std::vector<CommandSpec> shapeCommands() {
         return [options](const RunContext& context) { return decalList(context, *options); };
     };
 
+    CommandSpec patternsSpec;
+    patternsSpec.words = {"opening", "patterns"};
+    patternsSpec.description = "List the jali patterns an opening can use, with the picture mask.";
+    patternsSpec.setup = [](CLI::App&) -> Handler {
+        return [](const RunContext& context) { return jaliPatterns(context); };
+    };
+
+    CommandSpec decalCatalogSpec;
+    decalCatalogSpec.words = {"decal", "catalog"};
+    decalCatalogSpec.description = "List the decals of the library: stains, cracks, leaks and dirt, with their default size.";
+    decalCatalogSpec.setup = [](CLI::App&) -> Handler {
+        return [](const RunContext& context) { return decalCatalog(context); };
+    };
+
+    CommandSpec decalRulesSpec;
+    decalRulesSpec.words = {"decal", "rules"};
+    decalRulesSpec.description = "List the rules that place decals by where they belong, such as under sills or near the ground.";
+    decalRulesSpec.setup = [](CLI::App&) -> Handler {
+        return [](const RunContext& context) { return decalRules(context); };
+    };
+
+    CommandSpec decalPlaceSpec;
+    decalPlaceSpec.words = {"decal", "place"};
+    decalPlaceSpec.description = "Lay decals on a floor by a rule. The same plan and seed give the same decals.";
+    decalPlaceSpec.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<PlaceOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("--floor", options->floor, "Floor id. Default: the first floor.")->type_name("id");
+        sub.add_option("--rule", options->rule, "A rule id from decal rules.")->type_name("id")->required();
+        sub.add_option("--decal", options->decal, "A decal id from decal catalog. Default: the rule's own.")->type_name("id");
+        sub.add_option("--seed", options->seed, "Number that decides the layout. Default: 1.")->type_name("number");
+        return [options](const RunContext& context) { return decalPlace(context, *options); };
+    };
+
     CommandSpec shellAddSpec;
     shellAddSpec.words = {"shell", "add"};
     shellAddSpec.description = "Add a shell building: one curved surface that is wall and roof together, such as a dome, "
@@ -996,7 +1151,7 @@ std::vector<CommandSpec> shapeCommands() {
     };
 
     return {level,          ceiling,         steps,           lean,           jali,          decalAddSpec,    decalSetSpec,
-            decalRemoveSpec, decalListSpec,  shellAddSpec,   shellSetSpec,  shellRemoveSpec, shellListSpec};
+            decalRemoveSpec, decalListSpec,  patternsSpec,    decalCatalogSpec, decalRulesSpec, decalPlaceSpec, shellAddSpec,   shellSetSpec,  shellRemoveSpec, shellListSpec};
 }
 
 }
