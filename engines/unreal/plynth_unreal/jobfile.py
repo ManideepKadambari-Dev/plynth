@@ -28,6 +28,9 @@ SEND_VALUES = ("all", "shell", "parts")
 TOP_KEYS = ("format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "grouped", "send", "meshes", "instances", "library", "parts", "kit",
             "materials_file", "data_files", "level", "checks", "result_file")
+FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
+FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
+TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 QUALITY_KEYS = ("target", "nanite", "lod_count", "collision", "extras")
 TARGET = re.compile(r"^[a-z][a-z0-9_]*$")
 MAX_LOD_COUNT = 7
@@ -128,7 +131,7 @@ def plain_file(name, where):
 
 # Checks the whole job.
 def validate(job):
-    optional = tuple(name for name in ("quality", "reuse") if isinstance(job, dict) and name in job)
+    optional = tuple(name for name in ("quality", "reuse", "export_choices") if isinstance(job, dict) and name in job)
     keys(job, "the job", TOP_KEYS + optional)
     if job["format"] != JOB_FORMAT:
         fail("format", "is not %s" % JOB_FORMAT)
@@ -162,10 +165,47 @@ def validate(job):
         validate_quality(job["quality"])
     if "reuse" in optional:
         boolean(job["reuse"], "reuse")
+    if "export_choices" in optional:
+        validate_export_choices(job["export_choices"])
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
     if not os.path.isdir(job["source_folder"]):
         fail("source_folder", "is not a folder on this computer")
+
+
+# Checks the optional export_choices object (issues 249 and 124): the texture files to import with mipmaps and
+# streaming, and the far version of the building. Both parts are optional.
+def validate_export_choices(choices):
+    if not isinstance(choices, dict):
+        fail("export_choices", "is not an object")
+    for name in choices:
+        if name not in ("streaming_textures", "far_proxy"):
+            fail("export_choices", "has an unknown field %s" % name)
+    if "streaming_textures" in choices:
+        files = choices["streaming_textures"]
+        if not isinstance(files, list):
+            fail("export_choices.streaming_textures", "is not a list")
+        for index, name in enumerate(files):
+            where = "export_choices.streaming_textures[%d]" % index
+            text(name, where, TEXTURE_FILE, 1)
+            plain_file(name, where)
+    if "far_proxy" in choices:
+        far = choices["far_proxy"]
+        keys(far, "export_choices.far_proxy", ("file", "texture", "triangles", "distance"))
+        text(far["file"], "export_choices.far_proxy.file", FAR_FILE)
+        text(far["texture"], "export_choices.far_proxy.texture", FAR_TEXTURE)
+        count = far["triangles"]
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            fail("export_choices.far_proxy.triangles", "is not a whole number of at least 0")
+        distance = far["distance"]
+        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or distance < 0:
+            fail("export_choices.far_proxy.distance", "is not a number of at least 0")
+
+
+# Returns the far version part of the job's export_choices, or None when the job has none.
+def far_proxy(job):
+    choices = job.get("export_choices") if isinstance(job, dict) else None
+    return choices.get("far_proxy") if isinstance(choices, dict) else None
 
 
 # Checks the quality object of a project with a quality target other than full: its id and engine switches.
