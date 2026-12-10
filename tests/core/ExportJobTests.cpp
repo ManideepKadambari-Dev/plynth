@@ -496,6 +496,40 @@ TEST_CASE("a shaped job names the instances file and the translucent slots", "[c
     REQUIRE_FALSE(plynth::test::schemaProblem("blender-job.schema.json", badSize).empty());
 }
 
+TEST_CASE("readExportResult reads the hash, slot names and collision of a mesh and the meshes without collision", "[core][export][assembly]") {
+    Json result = readData("result-valid.json");
+    Json& output = result["output"];
+    const std::string hash(40, 'a');
+    output["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 2}, {"triangles", 900}, {"translucent", false}, {"hash", hash},
+                                                     {"slot_names", Json::array({"Wall_Outside", "Wall_Inside"})}, {"collision", "ucx"}},
+                                                Json{{"name", "SM_Flat_Cup_cccccc"}, {"slots", 1}, {"triangles", 12}, {"translucent", false},
+                                                     {"collision", "none"}}});
+    output["no_collision"] = Json::array({"SM_Flat_Cup_cccccc"});
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.files[0].meshes.size() == 2);
+    CHECK(out.files[0].meshes[0].hash == hash);
+    CHECK(out.files[0].meshes[0].slotNames == std::vector<std::string>{"Wall_Outside", "Wall_Inside"});
+    CHECK(out.files[0].meshes[0].collision == "ucx");
+    CHECK(out.files[0].meshes[1].collision == "none");
+    CHECK(out.files[0].meshes[1].slotNames.empty());
+    CHECK(out.noCollision == std::vector<std::string>{"SM_Flat_Cup_cccccc"});
+
+    Json badWord = result;
+    badWord["output"]["files"][0]["meshes"][0]["collision"] = "sphere";
+    CHECK_FALSE(resultProblem(badWord).empty());
+    CHECK(readExportResult(badWord, "export-00000001").header.status.code == ErrorCode::BadFile);
+    Json badNames = result;
+    badNames["output"]["files"][0]["meshes"][0]["slot_names"] = Json::array({1});
+    CHECK(readExportResult(badNames, "export-00000001").header.status.code == ErrorCode::BadFile);
+
+    const ExportWorkerOutput old = readExportResult(readData("result-valid.json"), "export-00000001");
+    CHECK(old.noCollision.empty());
+}
+
 TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances and hidden faces", "[core][export][budget]") {
     Json result = readData("result-valid.json");
     Json& output = result["output"];

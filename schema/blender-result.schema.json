@@ -430,7 +430,9 @@
               "slots": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
               "translucent": { "type": "boolean" },
-              "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
+              "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+              "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] }
             }
           }
         },
@@ -489,7 +491,9 @@
         "slots": { "type": "integer", "minimum": 0 },
         "triangles": { "type": "integer", "minimum": 0 },
         "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" },
-        "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
+        "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+        "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] }
       }
     },
     "qualityCheck": {
@@ -666,6 +670,7 @@
           ]
         },
         "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
+        "no_collision": { "description": "Issue 248: part models and meshes left without collision because they are tiny props or are walked through, sorted. Missing means none.", "type": "array", "items": { "type": "string" } },
         "weight": {
           "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
           "type": "object",
