@@ -4,7 +4,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-from . import Step, clean_faces, report, slot_name
+from . import Step, clean_faces, report, shells, slot_name
 from . import bevel as bevel_step
 from .. import meshes, surfaces, sweep_mesh
 from ..registry import BUILD_STEPS
@@ -86,6 +86,8 @@ def build_part(ctx, part, collection, floor_id, made):
 # Returns the slot names a part uses, in the order they first appear.
 def part_slots(part):
     names = []
+    if part.get("shell"):
+        names += [part["shell"]["slots"].get(role) or part["shell"]["slots"]["edge"] for role in shells.ROLES]
     for prism in part["prisms"]:
         names += [prism["slot"], prism.get("side_slot") or prism["slot"]]
     names += [face["slot"] for face in part["faces"]]
@@ -99,6 +101,8 @@ def part_slots(part):
 
 # Makes the object of one part with its UVs in metres and its material slots.
 def make_part(ctx, part, collection):
+    if part.get("shell"):
+        return shells.make_shell(ctx, part, collection)
     names = part_slots(part)
     index = {name: i for i, name in enumerate(names)}
     bm = bmesh.new()
