@@ -225,7 +225,7 @@ AssemblyMesh meshOf(const Json& json, const std::string& where)
     AssemblyMesh mesh;
     mesh.id = nameOf(json, "id", where);
     const auto role = assemblyMeshRoleFromName(textOf(json, "role", where));
-    if (!role) throw Problem{where + "/role", "Must be shell, part, opening, kit, library or far."};
+    if (!role) throw Problem{where + "/role", "Must be shell, part, opening, kit, library, far or exterior."};
     mesh.role = *role;
     mesh.file = nameOf(json, "file", where);
     mesh.asset = nameOf(json, "asset", where);
