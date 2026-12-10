@@ -25,6 +25,8 @@ class InteriorSplitLookTests(helpers.TempFolderTest):
         raw = "from_core_house_export" if house else "from_core_export"
         job = base.fill(base.load_job(raw), project, library)
         job["params"]["profile"] = "plain"
+        job["params"]["write"] = True
+        job["params"]["force"] = False
         job["params"]["output_folder"] = self.path(name, ".staging")
         job["params"]["shaping"].update(shaping)
         job["result_file"] = self.path(name, "result.json")

@@ -17,6 +17,8 @@ SIDE_FACES = (LEFT, RIGHT, END)
 # a ceiling under the open sky is outside, the top of a floor under another floor is inside).
 INSIDE_KINDS = ("item", "dressing")
 RAY_KINDS = ("floor", "ceiling", "slab", "roof", "stair")
+# Flat single sided surfaces: both of their sides can be seen, so a ray from either side that gets out makes the face outside.
+TWO_SIDED_KINDS = ("floor", "ceiling")
 BACK_SLOT = "Window_Back"
 
 

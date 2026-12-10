@@ -164,18 +164,21 @@ def ray_directions(normal):
 
 # Works out which polygons of an object are inside by casting rays: a polygon is outside when a ray from any of its
 # points, along the normal or leaning away from it, gets out of the building. Returns a list of 1 and 0.
-def classify_by_rays(obj, tree):
+def classify_by_rays(obj, tree, two_sided=False):
     mesh = obj.data
     if tree is None:
         return [0] * len(mesh.polygons)
     found = []
     for polygon in mesh.polygons:
-        normal = Vector(polygon.normal)
         escaped = []
-        for point in sample_points(mesh, polygon):
-            origin = point + normal * LIFT
-            for direction in ray_directions(normal):
-                escaped.append(tree.ray_cast(origin, direction, REACH)[0] is None)
+        for side in ((1.0, -1.0) if two_sided else (1.0,)):
+            normal = Vector(polygon.normal) * side
+            for point in sample_points(mesh, polygon):
+                origin = point + normal * LIFT
+                for direction in ray_directions(normal):
+                    escaped.append(tree.ray_cast(origin, direction, REACH)[0] is None)
+                    if escaped[-1]:
+                        break
                 if escaped[-1]:
                     break
             if escaped[-1]:
@@ -284,7 +287,7 @@ def run(ctx):
         kind = obj.get("plynth_kind")
         count = len(obj.data.polygons)
         if kind in rules.RAY_KINDS:
-            flags_of[obj.name] = classify_by_rays(obj, tree)
+            flags_of[obj.name] = classify_by_rays(obj, tree, kind in rules.TWO_SIDED_KINDS)
         elif kind in rules.INSIDE_KINDS:
             flags_of[obj.name] = [1] * count
         else:
