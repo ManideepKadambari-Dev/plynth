@@ -671,6 +671,20 @@
         },
         "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
         "no_collision": { "description": "Issue 248: part models and meshes left without collision because they are tiny props or are walked through, sorted. Missing means none.", "type": "array", "items": { "type": "string" } },
+        "interiors": {
+          "description": "Issue 257: the room pictures behind the windows, written with shaping.fake_interiors. rooms is 0 and atlas null when no room could be pictured; otherwise atlas is the picture inside the textures folder and file the interiors file next to the other files (format plynth-interiors, read by the Unreal link).",
+          "type": "object",
+          "required": ["rooms", "atlas"],
+          "properties": {
+            "rooms": { "type": "integer", "minimum": 0 },
+            "atlas": { "type": ["string", "null"] },
+            "columns": { "type": "integer", "minimum": 1 },
+            "rows": { "type": "integer", "minimum": 1 },
+            "room_size": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "file": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
         "sheets": {
           "description": "Issues 121, 122 and 161: what the atlas, the trim sheets and the baked wear did, each key only when that switch was on. atlas and trim_sheet hold pages (carrier material, member materials, size, files), materials and pictures before and after, pixels before and after, and the materials left alone with the reason; bake_wear holds the layer name and what was baked.",
           "type": "object",

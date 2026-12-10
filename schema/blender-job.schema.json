@@ -502,6 +502,17 @@
                   "parts_file": { "description": "Issue 169. <Stem>_parts.json, the placements of library asset parts in the form of export-instances.schema.json. Written with parts_apart.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
                   "atlas": { "description": "Issue 122. The pictures of small fittings and props go on shared atlas pages, no picture made smaller. Written only when true.", "const": true },
                   "trim_sheet": { "description": "Issue 121. The pictures of skirtings, sills, casings, cornices, railings and guards go on shared trim sheets, no picture made smaller. Written only when true.", "const": true },
+                  "fake_interiors": {
+                    "description": "Issue 257. Room pictures for the windows of a building nobody enters: source rooms renders a one point view of each of the largest rooms (at most 8), source folder uses the PNG or JPEG pictures of folder. cell is the side of one picture in the atlas in pixels. Written only when on.",
+                    "type": "object",
+                    "required": ["source", "folder", "cell"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "source": { "enum": ["rooms", "folder"] },
+                      "folder": { "type": ["string", "null"] },
+                      "cell": { "type": "integer", "minimum": 64, "maximum": 4096 }
+                    }
+                  },
                   "bake_wear": { "description": "Issue 161. A vertex colour layer Plynth_Shape holds occlusion (red), edge (green) and thickness (blue). Written only when true.", "const": true },
                   "library_materials": { "description": "Issue 168. Library material ids whose files are not copied into the export. Written only when not empty.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/catalogId" } },
                   "instances_file": { "description": "<Stem>_Instances.fbx when instances is on, else null.", "oneOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" }, { "type": "null" }] },

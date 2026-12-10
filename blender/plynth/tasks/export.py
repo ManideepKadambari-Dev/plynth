@@ -95,6 +95,9 @@ def run(ctx):
                        ("bake_wear", ctx.state.get("wear_report"))):
         if found is not None:
             ctx.output.setdefault("sheets", {})[key] = found
+    # Issue 257: the room pictures behind the windows, only when fake interiors were asked for.
+    if ctx.state.get("interiors_report") is not None:
+        ctx.output["interiors"] = ctx.state["interiors_report"]
     # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.
     if written and ctx.state.get("weight"):
         ctx.output["weight"] = ctx.state["weight"]
