@@ -156,6 +156,11 @@ def from_assembly(job, doc, building, places=None):
     def path_of(component, key="mesh"):
         return mesh_path(job, meshes, component[key], places, component.get("tags") or [])
 
+    # Returns the slot names of a component's mesh, which its materials follow.
+    def slots_of(component):
+        mesh = meshes.get(component["mesh"]) or meshes.get(strip_kit(component["mesh"])) or {}
+        return [str(name) for name in mesh.get("slots") or []]
+
     specs = []
     pieces = []
     for component in doc["components"]:
@@ -166,11 +171,11 @@ def from_assembly(job, doc, building, places=None):
         materials = [str(key) for key in component.get("materials") or []]
         if kind == "mesh":
             specs.append(bp.spec(component["name"], "mesh", group, transform=where, tags=tags, materials=materials,
-                                 mesh=path_of(component)))
+                                 slots=slots_of(component), mesh=path_of(component)))
         elif kind == "instanced":
             instances = [unreal_transform(item.get("transform")) for item in component.get("instances") or []]
             specs.append(bp.spec(component["name"], "instanced", group, tags=tags, materials=materials,
-                                 mesh=path_of(component), instances=instances))
+                                 slots=slots_of(component), mesh=path_of(component), instances=instances))
         elif kind in ("door", "window"):
             chosen = user_class(job, kind)
             piece_bp = "BP_%s_%s" % (building, bp.component_name(component["name"]))
