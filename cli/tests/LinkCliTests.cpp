@@ -425,7 +425,9 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
 
     REQUIRE(flat.link({"set", "--copy-clear", "Villa 2", "--far-glass", "off", "--fake-interiors", "off",
                        "--interiors-folder", "rooms", "--tint", "1,1,1", "--dirt", "0", "--random", "0"}).exitCode == kExitOk);
-    const auto& back = flat.options().at("links").at("unreal");
+    const nlohmann::json after = flat.options();
+    const nlohmann::json back = after.contains("links") && after.at("links").contains("unreal")
+        ? after.at("links").at("unreal") : nlohmann::json::object();
     for (const char* key : {"variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder"}) {
         CHECK_FALSE(back.contains(key));
     }
