@@ -3,6 +3,7 @@
 #include "../PartAssetCommon.h"
 
 #include <plynth/core/PlanShapes.h>
+#include <plynth/core/Shells.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/commands/ShapeCommands.h>
 
@@ -233,6 +234,19 @@ Json shellEntry(const Floor& floor, const Shell& shell) {
         openings.push_back(std::move(jo));
     }
     entry["openings"] = std::move(openings);
+    const ShellCheck check = checkShellBuild(shell, floor.id);
+    if (!check.problems.empty()) {
+        Json problems = Json::array();
+        for (const BuildProblem& problem : check.problems) {
+            Json one = Json::object();
+            one["code"] = problem.code;
+            one["severity"] = std::string(buildSeverityName(problem.severity));
+            one["message"] = problem.message;
+            one["object"] = problem.object;
+            problems.push_back(std::move(one));
+        }
+        entry["problems"] = std::move(problems);
+    }
     return entry;
 }
 
@@ -672,13 +686,39 @@ void applyShellOptions(const ShellOptions& options, const std::optional<std::vec
     }
 }
 
+// Refuses a shell type that is not registered. False, with failed filled, when it is not.
+bool checkShellType(const std::string& command, const std::string& type, Answer& failed) {
+    if (type.empty() || findShellType(type) != nullptr) {
+        return true;
+    }
+    failed = badArguments(command, "bad_arguments",
+                          "There is no shell type " + type + ". The types are " + shellTypeList() + ". See plynth shell types.");
+    return false;
+}
+
+// Lists the shell types.
+Answer shellTypes() {
+    Json types = Json::array();
+    for (const ShellType* type : allShellTypes()) {
+        Json entry = Json::object();
+        entry["id"] = std::string(type->id());
+        entry["name"] = std::string(type->name());
+        entry["description"] = std::string(type->description());
+        types.push_back(std::move(entry));
+    }
+    Json result = Json::object();
+    result["types"] = std::move(types);
+    return success("shell types", std::move(result));
+}
+
 // Adds a shell to a floor. It needs an outline.
 Answer shellAdd(const RunContext& context, const ShellOptions& options) {
     const std::string command = "shell add";
     Answer failed;
     std::optional<std::vector<PlanXY>> outline;
     std::optional<std::vector<ShellOpening>> openings;
-    if (!readShellOutline(command, options, outline, failed) || !readShellOpenings(command, options, openings, failed) ||
+    if (!checkShellType(command, options.type, failed) || !readShellOutline(command, options, outline, failed) ||
+        !readShellOpenings(command, options, openings, failed) ||
         !checkMaterial(command, context, options.library, options.material, failed)) {
         return failed;
     }
@@ -714,7 +754,8 @@ Answer shellSet(const RunContext& context, const ShellOptions& options) {
     Answer failed;
     std::optional<std::vector<PlanXY>> outline;
     std::optional<std::vector<ShellOpening>> openings;
-    if (!readShellOutline(command, options, outline, failed) || !readShellOpenings(command, options, openings, failed) ||
+    if (!checkShellType(command, options.type, failed) || !readShellOutline(command, options, outline, failed) ||
+        !readShellOpenings(command, options, openings, failed) ||
         !checkMaterial(command, context, options.library, options.material, failed)) {
         return failed;
     }
@@ -798,7 +839,7 @@ void addDecalValueOptions(CLI::App& sub, DecalOptions& options) {
 
 // Adds the value options that shell add and shell set share.
 void addShellValueOptions(CLI::App& sub, ShellOptions& options) {
-    sub.add_option("--type", options.type, "Shell type: vault, dome, hyperbolic or another registered one. Default: dome.")
+    sub.add_option("--type", options.type, "Shell type: dome, cone or geodesic (see shell types). Default: dome.")
         ->type_name("id");
     sub.add_option("--circle", options.circle, "A round foot: x,y,radius in metres.")->type_name("x,y,r");
     sub.add_option("--segments", options.segments, "How many corners the round foot has, 8 to 128. Default: 32.")
@@ -975,6 +1016,13 @@ std::vector<CommandSpec> shapeCommands() {
         return [options](const RunContext& context) { return shellSet(context, *options); };
     };
 
+    CommandSpec shellTypesSpec;
+    shellTypesSpec.words = {"shell", "types"};
+    shellTypesSpec.description = "List the shell types: dome, cone and geodesic.";
+    shellTypesSpec.setup = [](CLI::App&) -> Handler {
+        return [](const RunContext&) { return shellTypes(); };
+    };
+
     CommandSpec shellRemoveSpec;
     shellRemoveSpec.words = {"shell", "remove"};
     shellRemoveSpec.description = "Remove a shell with its openings.";
@@ -996,7 +1044,7 @@ std::vector<CommandSpec> shapeCommands() {
     };
 
     return {level,          ceiling,         steps,           lean,           jali,          decalAddSpec,    decalSetSpec,
-            decalRemoveSpec, decalListSpec,  shellAddSpec,   shellSetSpec,  shellRemoveSpec, shellListSpec};
+            decalRemoveSpec, decalListSpec,  shellAddSpec,   shellSetSpec,  shellRemoveSpec, shellListSpec, shellTypesSpec};
 }
 
 }

@@ -270,9 +270,9 @@ TEST_CASE("shell add makes a round shell with openings and list, set and remove 
     REQUIRE(list.exitCode == kExitOk);
     CHECK(list.answer.at("result").at("shells").size() == 1);
 
-    const auto type = sample.run({"shell", "set", "sh1", "--type", "vault", "--rise", "4"});
+    const auto type = sample.run({"shell", "set", "sh1", "--type", "cone", "--rise", "4"});
     REQUIRE(type.exitCode == kExitOk);
-    CHECK(type.answer.at("result").at("type") == "vault");
+    CHECK(type.answer.at("result").at("type") == "cone");
     CHECK(type.answer.at("result").at("openings").size() == 2);
 
     const auto none = sample.run({"shell", "set", "sh1", "--no-openings"});
@@ -286,6 +286,38 @@ TEST_CASE("shell add makes a round shell with openings and list, set and remove 
     const auto removed = sample.run({"shell", "remove", "sh1"});
     REQUIRE(removed.exitCode == kExitOk);
     CHECK_FALSE(planOf(sample).at("floors").at(0).contains("shells"));
+}
+
+TEST_CASE("shell types lists dome, cone and geodesic and add and set refuse any other type", "[cli][shapes]") {
+    Sample sample("shape-shell-types");
+    drawHouse(sample);
+    const auto types = sample.run({"shell", "types"});
+    REQUIRE(types.exitCode == kExitOk);
+    const auto& list = types.answer.at("result").at("types");
+    REQUIRE(list.size() >= 3);
+    CHECK(list.at(0).at("id") == "dome");
+    CHECK(list.at(1).at("id") == "cone");
+    CHECK(list.at(2).at("id") == "geodesic");
+    CHECK_FALSE(list.at(0).at("description").get<std::string>().empty());
+
+    CHECK(sample.run({"shell", "add", "--circle", "3,5,2", "--type", "vault"}).exitCode == kExitBadArguments);
+    REQUIRE(sample.run({"shell", "add", "--circle", "3,5,2", "--type", "geodesic", "--rise", "2.5"}).exitCode == kExitOk);
+    CHECK(sample.run({"shell", "set", "sh1", "--type", "hyperbolic"}).exitCode == kExitBadArguments);
+    CHECK(planOf(sample).at("floors").at(0).at("shells").at(0).at("type") == "geodesic");
+}
+
+TEST_CASE("shell list shows the problems the build would report", "[cli][shapes]") {
+    Sample sample("shape-shell-problems");
+    drawHouse(sample);
+    REQUIRE(sample.run({"shell", "add", "--circle", "3,5,2", "--rise", "2.5", "--door", "90,0.9,2.1"}).exitCode == kExitOk);
+    const auto fine = sample.run({"shell", "list"});
+    CHECK_FALSE(fine.answer.at("result").at("shells").at(0).contains("problems"));
+    REQUIRE(sample.run({"shell", "set", "sh1", "--door", "90,0.9,2.45"}).exitCode == kExitOk);
+    const auto tall = sample.run({"shell", "list"});
+    const auto& problems = tall.answer.at("result").at("shells").at(0).at("problems");
+    REQUIRE(problems.size() == 1);
+    CHECK(problems.at(0).at("code") == "shell_opening_too_high");
+    CHECK(problems.at(0).at("severity") == "warning");
 }
 
 TEST_CASE("shell commands refuse bad input and leave the plan as it was", "[cli][shapes]") {
