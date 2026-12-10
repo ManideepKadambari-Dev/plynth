@@ -114,7 +114,9 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
     running_ = true;
     const plynth::EngineLink* link = plynth::findEngineLink(request.link);
     const QString linkName = link != nullptr ? fromCore(std::string(link->name())) : tr("the game engine");
-    workTicket_ = windowWork()->add(tr("Send to %1").arg(linkName), [this]() { cancel(); });
+    const bool removing = request.action == plynth::EngineAction::Remove;
+    workTicket_ = windowWork()->add(removing ? tr("Remove from %1").arg(linkName) : tr("Send to %1").arg(linkName),
+                                    [this]() { cancel(); });
     const std::stop_token token = runStop_.get_token();
     runWorker_ = std::jthread([this, request = std::move(request), settings = std::move(settings), token]() mutable {
         const auto onStep = [this](const plynth::EngineLinkProgress& step) {
@@ -127,7 +129,10 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
                 Qt::QueuedConnection);
         };
         plynth::EngineLinkReport report;
-        const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, token);
+        // A remove exports nothing, so it needs no Blender.
+        const plynth::BlenderChoice choice = request.action == plynth::EngineAction::Remove
+                                                 ? plynth::BlenderChoice{}
+                                                 : plynth::chooseBlender(std::nullopt, settings, token);
         if (!choice.status.ok()) {
             report.link = request.link;
             report.status = choice.status;

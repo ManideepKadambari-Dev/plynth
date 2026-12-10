@@ -280,6 +280,7 @@ void UnrealLinkSection::clear()
     sendButton_ = nullptr;
     anywayButton_ = nullptr;
     unlinkButton_ = nullptr;
+    removeButton_ = nullptr;
     picker_ = nullptr;
 }
 
@@ -560,9 +561,9 @@ bool UnrealLinkSection::syncIsNext() const
     return !chosen || sameProject(*options_.target, chosen->target);
 }
 
-// Adds the buttons in two rows in fixed places. Above: Look again at the right. Below: Send anyway after a blocked
-// send and Unlink at the left, Send to Unreal or Sync at the right, filled when it is the page's next step. Cancel is
-// on the progress line while a send runs.
+// Adds the buttons in two rows in fixed places. Above: Remove from Unreal at the left and Look again at the right.
+// Below: Send anyway after a blocked send and Unlink at the left, Send to Unreal or Sync at the right, filled when it
+// is the page's next step. Cancel is on the progress line while a send runs.
 void UnrealLinkSection::addButtons()
 {
     const Theme& t = Theme::instance();
@@ -576,6 +577,13 @@ void UnrealLinkSection::addButtons()
     QPushButton* again = makeButton(top, tr("Look again"), tr("Ask the Unreal editors on this computer again"),
                                     Role::Ghost);
     connect(again, &QPushButton::clicked, this, &UnrealLinkSection::lookForEditors, Qt::QueuedConnection);
+    removeButton_ = makeButton(top, tr("Remove from Unreal..."),
+                               tr("Take %1 out of the level open in Unreal and unlink it. Asks first, and can also delete "
+                                  "Content/Plynth/%1/")
+                                   .arg(building),
+                               Role::Danger);
+    connect(removeButton_, &QPushButton::clicked, this, &UnrealLinkSection::removeFromUnreal, Qt::QueuedConnection);
+    topRow->addWidget(removeButton_);
     topRow->addStretch(1);
     topRow->addWidget(again);
     column_->addWidget(top);
@@ -627,7 +635,8 @@ void UnrealLinkSection::addLastSend()
     addRow(grid, tr("Took"), tr("%1 s").arg(r.elapsedMs / 1000.0, 0, 'f', 1), true);
     const bool blocked = r.status.code == plynth::ErrorCode::QualityFailed;
     addRow(grid, tr("Result"),
-           r.status.ok()  ? (r.exported.forced ? tr("Sent past failed checks") : tr("Sent"))
+           r.status.ok() && r.removed ? tr("Removed from Unreal")
+           : r.status.ok()            ? (r.exported.forced ? tr("Sent past failed checks") : tr("Sent"))
            : blocked      ? tr("Blocked, nothing sent")
                           : fromCore(r.status.message),
            false);
@@ -852,6 +861,9 @@ void UnrealLinkSection::updateEnabled()
         anywayButton_->setEnabled(canSend);
     if (unlinkButton_)
         unlinkButton_->setEnabled(usable && !running && options_.target.has_value());
+    if (removeButton_)
+        removeButton_->setEnabled(usable && !running && !state_.running && options_.target.has_value() &&
+                                  chosenEditor().has_value());
 }
 
 // Changes the link's options through core and writes them, unless a command line session has the project.
@@ -944,6 +956,58 @@ void UnrealLinkSection::unlink()
     emit changed();
 }
 
+// Asks first, then takes the building out of the open Unreal level and unlinks it. A box in the question also deletes
+// the building's content folder and the shared kit pieces no other building uses. The level is left unsaved, so
+// the user can still undo it in Unreal.
+void UnrealLinkSection::removeFromUnreal()
+{
+    if (!context_ || runner_->running() || !options_.target)
+        return;
+    LinkContext context = context_();
+    if (context.projectFolder.empty())
+        return;
+    if (sessionActive(context.projectFolder)) {
+        error_ = fromCore(std::string(plynth::kExportSessionLockMessage));
+        rebuild();
+        return;
+    }
+    const std::optional<plynth::EngineEditor> chosen = chosenEditor();
+    if (!chosen)
+        return;
+    const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
+    QMessageBox ask(QMessageBox::Warning, tr("Remove from Unreal"),
+                    tr("Take %1 out of the level open in %2 and unlink it?
+
+The level is not saved, so you can still "
+                       "undo this in Unreal until you save it.")
+                        .arg(building, projectOf(chosen->target)),
+                    QMessageBox::Cancel, this);
+    QPushButton* confirm = ask.addButton(tr("Remove"), QMessageBox::DestructiveRole);
+    ask.setDefaultButton(QMessageBox::Cancel);
+    auto* folder = new QCheckBox(tr("Also delete Content/Plynth/%1/ (its Blueprint, meshes, materials and textures) and "
+                                    "the kit pieces no other building uses. This cannot be undone.")
+                                     .arg(building),
+                                 &ask);
+    ask.setCheckBox(folder);
+    ask.exec();
+    if (ask.clickedButton() != confirm)
+        return;
+    plynth::EngineLinkRequest request;
+    request.projectFolder = context.projectFolder;
+    request.project = context.project;
+    request.link = kLinkId;
+    request.action = plynth::EngineAction::Remove;
+    request.removeFolder = folder->isChecked();
+    request.editor = chosen->id;
+    lastWasSync_ = false;
+    lastWasRemove_ = true;
+    error_.clear();
+    progress_ = tr("Starting");
+    if (runner_->send(std::move(request), std::move(context.settings)))
+        startProgress(tr("Remove from Unreal"));
+    rebuild();
+}
+
 // Starts a send of the project as it is in memory.
 void UnrealLinkSection::send(bool force)
 {
@@ -965,6 +1029,7 @@ void UnrealLinkSection::send(bool force)
     request.settings.write = true;
     request.settings.force = force;
     lastWasSync_ = syncIsNext();
+    lastWasRemove_ = false;
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;
@@ -1018,7 +1083,14 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     } else if (!report.status.ok()) {
         error_ = fromCore(report.status.message);
     }
-    if (report.status.ok()) {
+    if (report.status.ok() && lastWasRemove_) {
+        const QString project = report.target ? projectOf(*report.target) : tr("Unreal Engine");
+        emit message(report.usedElsewhere.empty()
+                         ? tr("Removed from Unreal: %1. Save the level there to keep it that way.").arg(project)
+                         : tr("Removed from Unreal: %1. Some assets were kept because other levels or assets use them.")
+                               .arg(project),
+                     false);
+    } else if (report.status.ok()) {
         const QString project = report.target ? projectOf(*report.target) : tr("Unreal Engine");
         emit message(lastWasSync_ ? tr("Synced to Unreal: %1").arg(project) : tr("Sent to Unreal: %1").arg(project), false);
     } else if (report.status.code == plynth::ErrorCode::QualityFailed) {
