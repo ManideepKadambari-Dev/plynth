@@ -54,14 +54,19 @@ def is_standalone(obj):
 # (objects by group id, objects no group takes). Every group id is a key, an empty list when it got nothing. A
 # collision mesh goes with the object it belongs to; one with no such object goes where the objects of no kind
 # would go. Objects of kind "kit" or "instance", and the collision of an instance mesh, are left out of both
-# answers.
-def assign(groups, meshes, collision=()):
+# answers. covers are the kinds the kit pieces replace: their objects and the collision of those objects are left
+# out of both answers too, so no group file holds them.
+def assign(groups, meshes, collision=(), covers=()):
     found = {group["id"]: [] for group in groups}
     unassigned = []
     owner = {}
+    covered = set()
     for obj in meshes:
         kind = obj.get("plynth_kind")
         if is_standalone(obj):
+            continue
+        if kind in covers:
+            covered.add(obj.name)
             continue
         target = _group_of(groups, kind, obj.get("plynth_id") or None)
         owner[obj.name] = target
@@ -73,6 +78,8 @@ def assign(groups, meshes, collision=()):
         if is_standalone(obj):
             continue
         name = obj.get("plynth_collision_for")
+        if name in covered:
+            continue
         target = owner[name] if name in owner else _group_of(groups, None, None)
         if name in owner and target is None:
             continue

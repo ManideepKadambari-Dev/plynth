@@ -267,6 +267,10 @@ struct KitMaterialSet {
 // Two placements are in one set when both their slot names and their materials are equal.
 std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit);
 
+// The kinds of build object the kit pieces replace in the shell files, as the Blender objects' plynth_kind names them:
+// "walls" when the kit holds wall pieces, "floor" and "ceiling" when it holds those tiles. Empty for an empty kit.
+std::vector<std::string> kitCovers(const ModularKit& kit);
+
 // The layout file's form, schema/kit-layout.schema.json: {"format", "version", "project", "kit_file",
 // "coordinates": "blender_world_metres", "floors": [{"id", "elevation", "grid_size"}],
 // "pieces": [{"id", "mesh", "kind", "length", "height", "thickness", "count", "hash", "slots"}],

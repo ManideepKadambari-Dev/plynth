@@ -97,6 +97,7 @@ TEST_CASE("a plain job has kit null and an unreal job carries the kit", "[core][
     REQUIRE(unrealJob["params"]["kit"].is_object());
     REQUIRE(unrealJob["params"]["kit"]["file"] == "Flat_Kit.fbx");
     REQUIRE(unrealJob["params"]["kit"]["pieces"].size() == kit.pieces.size());
+    REQUIRE(unrealJob["params"]["kit"]["covers"] == Json::array({"walls"}));
 
     // An unreal job without a kit has kit null too.
     const Json noKit = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
@@ -350,6 +351,9 @@ TEST_CASE("readExportResult reads a result with empty groups and a kit", "[core]
     REQUIRE(out.emptyGroups == std::vector<std::string>{"furniture_r2"});
     REQUIRE(out.kit.has_value());
     REQUIRE(*out.kit == ExportKitOutput{"Flat_Kit.fbx", 3, 9, 1200});
+    result["output"]["kit"]["covers"] = Json::array({"walls", "floor"});
+    REQUIRE(readExportResult(result, "export-00000001").kit->covers == std::vector<std::string>{"walls", "floor"});
+    result["output"]["kit"].erase("covers");
 
     result["output"]["kit"] = nullptr;
     REQUIRE_FALSE(readExportResult(result, "export-00000001").kit.has_value());

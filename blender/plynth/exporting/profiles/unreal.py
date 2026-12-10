@@ -168,7 +168,8 @@ def finish_objects(ctx):
               or int(shaping.get("max_mesh_slots") or 0) > 0)
     standalone = [o for o in ctx.state["meshes"] if is_standalone(o)]
     standalone_collision = [o for o in ctx.state["collision"] if is_standalone(o)]
-    found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"])
+    found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"],
+                      ctx.state.get("kit_covers") or ())
     moving = [o for objects in found.values() for o in objects if o.type == "MESH"]
     names = {obj: obj.name for obj in moving}
     for number, obj in enumerate(moving):

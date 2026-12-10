@@ -782,6 +782,14 @@ TEST_CASE("the floors and ceilings of rooms are cut into tiles on the grid", "[k
     }
 }
 
+TEST_CASE("the kit says which kinds of build object its pieces replace", "[kit][surfaces]") {
+    const Project p = squareRoom();
+    const BuildPlan plan = planOf(p);
+    CHECK(kitCovers(modularKit(p, plan)) == std::vector<std::string>{"walls"});
+    CHECK(kitCovers(modularKit(p, plan, KitKinds{true})) == std::vector<std::string>{"walls", "floor", "ceiling"});
+    CHECK(kitCovers(ModularKit{}).empty());
+}
+
 TEST_CASE("two rooms of one size share their floor tiles whatever the floor is made of", "[kit][surfaces][shared]") {
     Project p = squareRoom();
     addSecondRoom(p, 6.0, "living");

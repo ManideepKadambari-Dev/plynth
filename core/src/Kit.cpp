@@ -1751,6 +1751,30 @@ std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit)
     return sets;
 }
 
+// The kinds of build object the kit pieces replace in the shell files.
+std::vector<std::string> kitCovers(const ModularKit& kit)
+{
+    bool walls = false;
+    bool floors = false;
+    bool ceilings = false;
+    for (const KitPiece& piece : kit.pieces) {
+        switch (piece.kind) {
+        case KitPieceKind::Wall:
+        case KitPieceKind::Corner:
+        case KitPieceKind::Opening:
+        case KitPieceKind::Curved: walls = true; break;
+        case KitPieceKind::Floor: floors = true; break;
+        case KitPieceKind::Ceiling: ceilings = true; break;
+        default: break;
+        }
+    }
+    std::vector<std::string> out;
+    if (walls) out.push_back("walls");
+    if (floors) out.push_back("floor");
+    if (ceilings) out.push_back("ceiling");
+    return out;
+}
+
 // The layout file's form.
 Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
 {

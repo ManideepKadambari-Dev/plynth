@@ -416,6 +416,7 @@ struct ExportKitOutput {
     int pieces = 0;
     long long objects = 0; // piece meshes and their collision
     long long triangles = 0;
+    std::vector<std::string> covers; // the kinds of object the group files no longer hold ("walls", "floor", "ceiling")
 
     bool operator==(const ExportKitOutput&) const = default;
 };

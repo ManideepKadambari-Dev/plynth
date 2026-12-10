@@ -436,6 +436,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.pieces = previous.report.kit.pieces;
                 report.kit.placements = previous.report.kit.placements;
                 report.kit.triangles = previous.report.kit.triangles;
+                report.kit.replacesWalls = previous.report.kit.replacesWalls;
                 report.partSlots = previous.report.partSlots;
                 report.lightmapMeshes = previous.report.lightmapMeshes;
                 report.lodMeshes = previous.report.lodMeshes;
@@ -802,6 +803,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.kit.pieces = kitWritten ? static_cast<int>(kit.pieces.size()) : 0;
     report.kit.placements = kitWritten ? static_cast<int>(kit.placements.size()) : 0;
     report.kit.triangles = kitWritten ? out.kit->triangles : 0;
+    // The worker left the covered kinds out of the group files, so the assembly places the kit in their place.
+    report.kit.replacesWalls = kitWritten && std::find(out.kit->covers.begin(), out.kit->covers.end(), "walls") != out.kit->covers.end();
 
     // The gameplay data is written by core from the plan the build used.
     report.gameplay.enabled = unreal && request.gameplay;

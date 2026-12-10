@@ -190,10 +190,32 @@ class ExportKitTests(ExportTest):
             self.assertAlmostEqual(door[1][axis], high, delta=1e-4)
         self.assertAlmostEqual(door[1][1], 0.105, delta=1e-4)
 
+    # With covers the group files are written without the covered kinds and the result says so, while the walls are
+    # still checked in the scene: the scale and group checks do not fail.
+    def test_covers_leave_the_walls_out_of_the_group_files(self):
+        plain = self.with_kit()
+        covering = self.with_kit()
+        covering["kit"]["covers"] = ["walls"]
+        before = self.export(params=plain)
+        self.assertTrue(before["ok"], before["error"])
+        after = self.export(params=covering)
+        self.assertTrue(after["ok"], after["error"])
+        self.assert_result_valid(after)
+        self.assertEqual(after["output"]["kit"]["covers"], ["walls"])
+        self.assertEqual(before["output"]["kit"]["covers"], [])
+        checks = statuses(after["output"])
+        self.assertEqual([i for i, c in checks.items() if c["status"] == "fail"], [])
+        self.assertEqual(checks["scale"]["status"], "pass")
+        total = lambda output: sum(f["triangles"] for f in output["files"])
+        self.assertLess(total(after["output"]), total(before["output"]), "the walls are still in the group files")
+        self.assertEqual(after["output"]["kit"]["pieces"], before["output"]["kit"]["pieces"])
+
     # A floor tile is a flat slab that is not bevelled, with the generic slot S0 as its one material, and the
     # generic slots do not show up as slots without a material in the materials check.
     def test_floor_tile(self):
         output = self.run_kit(pieces=[floor_piece()])
+        failing = [(c["id"], c["message"]) for c in output["checks"] if c["status"] in ("fail", "error")]
+        self.assertEqual(failing, [])
         obj, hulls = self.piece_objects("SM_Kit_Floor_50x2x50_a1b2c3d4e5f6")
         self.assertEqual(len(hulls), 1)
         bounds = scene.world_bounds([obj])

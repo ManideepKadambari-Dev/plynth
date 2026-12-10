@@ -28,7 +28,8 @@ def run(ctx):
     pieces = [o for o in objects if o.name in ctx.state["kit_pieces"]]
     ctx.state["kit_path"] = target
     ctx.state["kit_output"] = {"file": kit["file"], "pieces": len(pieces), "objects": len(objects),
-                               "triangles": scene.triangle_count(pieces)}
+                               "triangles": scene.triangle_count(pieces),
+                               "covers": list(ctx.state.get("kit_covers") or ())}
 
 
 EXPORT_STEPS.register("write_kit", Step(ORDER, "Writing the kit", run))

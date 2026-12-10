@@ -392,6 +392,7 @@
                     "properties": {
                       "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                       "fill_openings": { "description": "Put the door or window into the pieces listed in their fills.", "type": "boolean" },
+                      "covers": { "description": "The kinds of build object the pieces replace (walls, floor, ceiling): the group files are written without them. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling"] } },
                       "bevel": {
                         "description": "The build's bevel. Edges of faces with kit_cut are not bevelled.",
                         "type": "object",

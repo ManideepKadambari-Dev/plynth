@@ -47,8 +47,10 @@ def run(ctx):
     ctx.state["kit_objects"] = []
     ctx.state["kit_pieces"] = {}
     ctx.state["kit_output"] = None
+    ctx.state["kit_covers"] = ()
     if not kit or not ctx.state["profile"].kit:
         return
+    ctx.state["kit_covers"] = tuple(kit.get("covers") or ())
     collection = kit_collection()
     shim = SimpleNamespace(
         params={"settings": {"bevel_width": kit["bevel"]["width"], "bevel_segments": kit["bevel"]["segments"],

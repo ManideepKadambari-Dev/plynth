@@ -403,6 +403,8 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         const double kitBevel = project.settings.look.bevel.value_or(kitBuild.bevelWidth);
         kitJson["bevel"] = Json{{"width", kitBevel}, {"segments", kitBuild.bevelSegments}};
         kitJson["pieces"] = std::move(pieces);
+        // The kinds of object the pieces replace: the worker leaves them out of the group files.
+        kitJson["covers"] = kitCovers(*kit);
         params["kit"] = std::move(kitJson);
     } else {
         params["kit"] = nullptr;
@@ -551,6 +553,11 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             wroteKit.pieces = static_cast<int>(count(kit, "pieces", "/output/kit"));
             wroteKit.objects = count(kit, "objects", "/output/kit");
             wroteKit.triangles = count(kit, "triangles", "/output/kit");
+            if (kit.contains("covers") && kit["covers"].is_array()) {
+                for (const Json& item : kit["covers"]) {
+                    if (item.is_string()) wroteKit.covers.push_back(item.get<std::string>());
+                }
+            }
             out.kit = std::move(wroteKit);
         }
         if (output.contains("texture_files")) {
