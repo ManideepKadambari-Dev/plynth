@@ -74,7 +74,7 @@ struct EngineEditorSearch {
     std::vector<EngineEditor> editors;
 };
 
-// What happened to one asset in the editor. kind: "static_mesh", "texture", "material", "material_instance",
+// What happened to one asset in the editor. kind: "static_mesh", "texture", "material", "material_instance", "blueprint",
 // "file". action: "created", "updated", "unchanged", "removed".
 struct EngineAssetResult {
     std::string path; // the editor's path, for example "/Game/Plynth/My_Flat/Meshes/SM_My_Flat"

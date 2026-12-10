@@ -197,6 +197,15 @@ public:
         report.assets = result.assets;
         report.actors = result.actors;
         report.userSlots = result.userSlots;
+        report.blueprint = result.blueprint;
+        report.changedMeshes = 0;
+        report.unchangedMeshes = 0;
+        for (const EngineAssetResult& asset : result.assets) {
+            if (asset.kind != "static_mesh") continue;
+            if (asset.action == "unchanged") ++report.unchangedMeshes;
+            else if (asset.action == "created" || asset.action == "updated") ++report.changedMeshes;
+        }
+        report.oldActorsElsewhere = result.oldActorsElsewhere;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;

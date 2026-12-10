@@ -28,47 +28,72 @@ using Json = nlohmann::ordered_json;
 // file the job names, and prints one line "plynth_link: ok" or "plynth_link: error <code>". Core reads the result
 // file; a missing or bad one is EngineFailed with the last output lines.
 //
-// Where it goes: in the open project, Content/Plynth/<Building>/ (made with Content/Plynth/ when missing), where
-// Building is exportFileStem of the project name:
-//   Meshes/     SM_<Building>[_<Group>]_<floor> per floor, _Glass for translucent faces, _2 and on past
-//               kUnrealMaxMeshSlots slots; the instance meshes SM_<Asset>
-//   Kit/        SM_Kit_<id>, when the kit is on
-//   Textures/   the textures of the materials file, only with Pack with materials
-//   Materials/  what the Plynth module makes from the materials file, only with Pack with materials
-// The gameplay data and license report files are copied as plain files to Plynth/<Building>/Data/ in the project
-// folder, beside Content and not in it, so the editor never offers to import them; the result names them by that
-// path relative to the project folder.
-// A material slot whose material in the editor is the user's own (not one this building's link made, and not
-// the engine's default) is never changed by an update, also when the mesh is imported again; the result lists it
-// in user_slots.
-//   Openings/   SM_<floor>_<opening>_Leaf and _Sash, the door leaves and window sashes that swing, each with its
-//               pivot on its hinge, when the export wrote <Building>_openings.json (listed in data_files)
-//   Blueprints/ BP_<Building>_HingedPiece, the actor the pieces are placed with: a mesh that simulates physics and a
-//               constraint on the hinge, so doors swing in play
-//   Levels/     L_<Building>, a starter level with sky, sun, fog, exposure and reflections, made once when the
-//               job's level.starter_level is true and never over a level that exists
-// Every asset gets the metadata tags PlynthBuilding (the building name), PlynthProject (the project folder) and
-// PlynthJob. A building folder whose PlynthProject names another project folder is never written into:
-// EngineFailed "Content/Plynth/<Building> belongs to the Plynth project <folder>. Rename this project.".
-// Updates import over the same asset paths (reimport in place), so actors that use them keep their place; an
-// asset of this building that the new job no longer lists is deleted.
-// With Pack with materials off, meshes keep their named material slots with Unreal's default material, and no
-// texture or material asset is made (assets of an earlier run with it on are deleted).
-// The level: each group has one actor in the open level, label <Building>_<Group> (or <Building>), holding its
-// first mesh; the group's other meshes and its instances are actors attached to it. All carry the tag
-// "Plynth:<Building>" and sit at the origin the first time. An actor of this building that exists is kept where the
-// user moved it; one whose mesh is gone is removed. The level is not saved; the editor marks it changed.
+// Where it goes (Unreal 2.0, job version 4): in the open project, Content/Plynth/<Building>/ (made with Content/Plynth/
+// when missing), where Building is exportFileStem of the project name. One send makes one Blueprint actor class,
+// BP_<Building>, built from the shared kit and as few meshes as possible:
+//   <Building>/BP_<Building>   the building: components under one Root scene component
+//   Meshes/Shell/              SM_<Building>_Shell_<floor>[_Glass], one per floor (what the kit does not cover)
+//   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
+//   Meshes/Openings/           door leaves and window sashes, one per distinct shape
+//   Meshes/Far/                far proxy and far glass meshes, only when chosen
+//   Materials/  Textures/      what the Plynth module makes from the materials file, only with Pack with materials
+// and, shared by every building of the project:
+//   Kit/<Kind>/SM_Kit_<Kind>_<L>x<H>x<T>_<hash12>   (kUnrealKitContentPath, matched by geometry only)
+//   Library/                   shared library assets and the master material (kUnrealLibraryContentPath)
+//   Classes/                   BP_PlynthDoor, BP_PlynthWindow, BP_PlynthLight and the interfaces
+//                              (kUnrealClassesContentPath)
+// Components of BP_<Building>: Shell_<floor> (StaticMesh), Kit_<piece>_<m> and Part_<hash6>_<m> (instanced, one per
+// mesh and material set), Lib_<asset>_<variant>, Door_<opening> and Window_<opening> (child actors of the user's
+// class or Plynth's), Light_<id>, Footprint (closed spline), FrontDoor (arrow), Far_Proxy and Far_Glass. Plynth only
+// touches components it made (component tag PlynthMade, hash tag PlynthHash:<sha1>); a component or material the
+// user added is never changed or removed. The building is spawned once, on the first send, and later sends never move,
+// spawn or delete placed copies.
+// The description of those components is not in the job: core writes it to the engine neutral assembly file
+// (ExportAssembly.h), which the job names. The gameplay data and license report files are copied as plain files to
+// Plynth/<Building>/Data/ in the project folder, beside Content and not in it; the result names them by that path
+// relative to the project folder. Every asset gets the metadata tags PlynthBuilding, PlynthProject and PlynthJob. A
+// building folder whose PlynthProject names another project folder is never written into: EngineFailed
+// "Content/Plynth/<Building> belongs to the Plynth project <folder>. Rename this project.". A kit piece whose name
+// exists with another full hash fails the send with import_failed, never overwriting it.
+// Only what changed is imported: the assembly marks each mesh, material and texture "changed" from the sent record
+// (EngineLink.h readSentRecord), and the editor also imports any asset that is missing. Updates import over the same
+// asset paths so references stay.
+// Upgrade and remove (job "blueprint.upgrade_old" and "action"): upgrade replaces the loose actors of an older send
+// (tags "Plynth:<Building>" and "Plynth:<Building>:Openings") by one BP_<Building> at the same place and deletes
+// the old per building meshes, kit and HingedPiece assets nothing references; actors in levels that are not open
+// are listed in the result as old_actors_elsewhere. Remove destroys the actors of BP_<Building> in the open level,
+// deletes Content/Plynth/<Building>/ and then each kit piece it used that nothing references any more; library assets
+// are never deleted.
+// Until the assembly writer lands, the job also lists the version 3 building sections ("meshes", "instances",
+// "parts" and the kit's "file" and "pieces"), so the editor side keeps working while it moves to the assembly.
 
 inline constexpr std::string_view kUnrealContentRoot = "/Game/Plynth";
 // Issue 168: the shared library of the project, one for every building (EngineLibrary.h).
 inline constexpr std::string_view kUnrealLibraryContentPath = "/Game/Plynth/Library";
+// Unreal 2.0: the kit shared by every building of the project, and Plynth's own door, window and light classes.
+inline constexpr std::string_view kUnrealKitContentPath = "/Game/Plynth/Kit";
+inline constexpr std::string_view kUnrealClassesContentPath = "/Game/Plynth/Classes";
+// The Blueprint of a building is BP_<Building>.
+inline constexpr std::string_view kUnrealBlueprintPrefix = "BP_";
+// How the building is made in the editor: "blueprint" is one Blueprint with components; "level_instance" is the
+// fallback route, a level of loose actors placed as a Level Instance. Set once from the spike's result
+// (notes/wip/spike-237.md); the Python side supports only this route.
+enum class UnrealRoute { Blueprint, LevelInstance };
+inline constexpr UnrealRoute kUnrealRoute = UnrealRoute::Blueprint;
+// "blueprint" or "level_instance".
+std::string_view unrealRouteName(UnrealRoute route);
+// The Blueprint's asset name for a building, BP_<Building>.
+std::string unrealBlueprintName(std::string_view building);
 inline constexpr std::string_view kUnrealLinkScript = "plynth_link.py";
 inline constexpr std::string_view kUnrealJobFileName = "unreal_job.json";
 inline constexpr std::string_view kUnrealResultFileName = "unreal_result.json";
 inline constexpr std::string_view kUnrealJobFormat = "plynth-unreal-job";
 inline constexpr std::string_view kUnrealResultFormat = "plynth-unreal-result";
-inline constexpr int kUnrealJobVersion = 3;
-inline constexpr int kUnrealResultVersion = 1;
+// Job version 4 (Unreal 2.0). A version 3 job (schema/unreal-job.v3.schema.json) is no longer written or read by the
+// editor side. Result version 2 adds blueprint, components_added, components_changed, components_removed,
+// old_actors_elsewhere and perf; a version 1 result still reads.
+inline constexpr int kUnrealJobVersion = 4;
+inline constexpr int kUnrealResultVersion = 2;
 // The most material slots one Nanite mesh takes in the engine versions Plynth supports.
 inline constexpr int kUnrealMaxMeshSlots = 64;
 
@@ -90,14 +115,21 @@ struct UnrealJobChecks {
     // the mesh that has it, as a user would, and the check "user_slots" then fails unless it is still there after
     // the import. Empty for none.
     std::string swapProbe;
+    int perfSeconds = 0; // frame time sample length in seconds (issue 243, test only); 0 for none
 };
 
 // Makes the job file the script reads, in the form of schema/unreal-job.schema.json:
-//   {"format": "plynth-unreal-job", "version": 3, "job_id": "link-3f9a07c1", "plynth_version": "0.2.0",
+//   {"format": "plynth-unreal-job", "version": 4, "action": "send" | "remove" (issue 242),
+//    "job_id": "link-3f9a07c1", "plynth_version": "0.5.3",
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
-//    "pack_materials": true, "grouped": false,
-//    "send": "all" | "shell" | "parts" (issue 169; steps run as UnrealLink.h's "send" section says),
+//    "pack_materials": true,
+//    "send": {"shell": true, "openings": true, "props": true} (issue 241; "grouped" is not in the job any more, the
+//             Blueprint holds the groups as components),
+//    "blueprint": {"name": "BP_My_Flat", "route": "blueprint" | "level_instance", "upgrade_old": true,
+//                  "classes": {"door": null or "/Game/...", "window": null or "/Game/...", "light": null or "/Game/..."}},
+//    "assembly_file": "My_Flat_assembly.json" or null until the export wrote one (ExportAssembly.h),
+//    "world": {"spatially_loaded": true, "hlod_layer": null or "/Game/..."} (issue 247),
 //    "quality": {"target": "mobile", "nanite": false, "lod_count": 3, "collision": "simple", "extras": []}
 //              (only when the project's quality target is a registered one other than "full"),
 //    "meshes": [{"group": "building", "file": "My_Flat.fbx", "actor": "My_Flat",
@@ -110,12 +142,13 @@ struct UnrealJobChecks {
 //                      "meshes": [{"group": "building", "file": "My_Flat_Parts.fbx", "actor": "My_Flat_Parts",
 //                                  "assets": [{"asset": "SM_My_Flat_Parts_f1", "translucent": false}]}]}
 //               (issue 169; every part but the shell's walls, floors, slabs, ceilings and roofs),
-//    "kit": null or {"file": "My_Flat_Kit.fbx", "pieces": ["SM_Kit_Wall_50x300x20_3f9a07", ...]},
+//    "kit": null or {"content_path": "/Game/Plynth/Kit", and while the editor side still reads the version 3 form
+//                    "file": "My_Flat_Kit.fbx", "pieces": ["SM_Kit_Wall_50x300x20_3f9a07", ...]},
 //    "materials_file": "My_Flat_materials.json" or null,
 //    "data_files": ["My_Flat_gameplay.json", "My_Flat_licenses.json"],
 //    "level": {"place_actors": true, "tag": "Plynth:My_Flat", "starter_level": true},
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
-//                       "swap_probe": "Wall_w3_Left" or null},
+//                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
 // materials_file is the export's materials file (ExportMaterials.h, schema/export-materials.schema.json) inside
 // source_folder; null when pack_materials is false. The Plynth module in the editor makes everything of the
@@ -152,11 +185,15 @@ struct UnrealCheck {
 };
 
 // The result file, in the form of schema/unreal-result.schema.json:
-//   {"format": "plynth-unreal-result", "version": 1, "job_id", "ok": true, "error": null or {"code", "message"},
+//   {"format": "plynth-unreal-result", "version": 2, "job_id", "ok": true, "error": null or {"code", "message"},
 //    "engine_version": "5.8.0", "project_name": "MyGame", "content_path": "/Game/Plynth/My_Flat",
 //    "assets": [{"path", "kind", "action"}], "actors": [{"label", "asset", "action"}],
 //    "user_slots": [{"mesh", "slot", "material", "state": "kept" or "gone"}] (optional, missing reads as none),
 //    "instances": 96 (optional, the instances placed; missing reads as 0),
+//    "blueprint": "/Game/Plynth/My_Flat/BP_My_Flat" (optional, version 2),
+//    "components_added": 4, "components_changed": 1, "components_removed": 0 (optional, version 2, missing reads as 0),
+//    "old_actors_elsewhere": ["L_Town"] (optional, version 2),
+//    "perf": {"frame_ms": 6.2, "memory_mb": 840} (optional, version 2, only after a perf check),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -172,6 +209,20 @@ struct UnrealResult {
     std::vector<EngineActorResult> actors;
     std::vector<EngineSlotResult> userSlots;
     int instances = 0; // instances placed
+    // Result version 2.
+    std::string blueprint;                         // the Blueprint's path; empty when none was made
+    int componentsAdded = 0;
+    int componentsChanged = 0;
+    int componentsRemoved = 0;
+    std::vector<std::string> oldActorsElsewhere;   // levels that are not open and still hold actors of an older send
+    // The frame time and memory a perf check measured (issue 243, test only).
+    struct Perf {
+        double frameMs = 0;
+        double memoryMb = 0;
+
+        bool operator==(const Perf&) const = default;
+    };
+    std::optional<Perf> perf;
     std::vector<UnrealCheck> checks;
     std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;

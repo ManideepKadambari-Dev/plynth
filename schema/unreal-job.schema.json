@@ -1,14 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:unreal-job:3",
-  "title": "Plynth Unreal job, version 3",
-  "description": "The file the Unreal Engine link writes for its script inside the editor (core/include/plynth/core/UnrealLink.h). The script imports what it lists into content_path, places one actor per mesh in the open level and writes result_file (unreal-result.schema.json). Paths are absolute, UTF-8, forward slashes; file entries are relative to source_folder.",
+  "$id": "urn:plynth:schema:unreal-job:4",
+  "title": "Plynth Unreal job, version 4",
+  "description": "The file the Unreal Engine link writes for its script inside the editor (core/include/plynth/core/UnrealLink.h). The script makes or updates one Blueprint, BP_<building>, from the assembly file (export-assembly.schema.json) and the meshes the export wrote, imports only what changed, and writes result_file (unreal-result.schema.json). Version 3 jobs (unreal-job.v3.schema.json) listed every group file and had a send word and a grouped switch; they are no longer written. The meshes, instances and parts sections stay as optional building sections until the editor side reads the assembly alone. Paths are absolute, UTF-8, forward slashes; file entries are relative to source_folder.",
   "type": "object",
-  "required": ["format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path", "source_folder", "pack_materials", "grouped", "send", "meshes", "instances", "library", "parts", "kit", "materials_file", "data_files", "level", "checks", "result_file"],
+  "required": ["format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path", "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library", "materials_file", "world", "data_files", "level", "checks", "result_file"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-unreal-job" },
-    "version": { "const": 3 },
+    "version": { "const": 4 },
+    "action": { "description": "send: make or update the building. remove: take it out of the editor (issue 242); the send, assembly and building sections are then ignored.", "enum": ["send", "remove"] },
     "job_id": { "type": "string", "pattern": "^link-[0-9a-f]{8}$" },
     "plynth_version": { "type": "string" },
     "building": { "description": "The folder name under Content/Plynth.", "$ref": "#/definitions/assetName" },
@@ -16,8 +17,50 @@
     "content_path": { "type": "string", "pattern": "^/Game/Plynth/[A-Za-z0-9_-]+$" },
     "source_folder": { "type": "string", "minLength": 1 },
     "pack_materials": { "type": "boolean" },
-    "grouped": { "type": "boolean" },
-    "send": { "description": "Issue 169. What this run delivers: the shell steps run for all and shell; the library steps, the Plynth-made parts meshes, the openings pieces and the slot filling run for all and parts. A part that is not sent still claims its existing assets as unchanged.", "enum": ["all", "shell", "parts"] },
+    "send": {
+      "description": "Issue 241. What this run delivers: the shell (walls, floors, slabs, ceilings, roofs), the doors and windows, the furniture and props. A part that is not sent keeps its components and assets as they are.",
+      "type": "object",
+      "required": ["shell", "openings", "props"],
+      "additionalProperties": false,
+      "properties": {
+        "shell": { "type": "boolean" },
+        "openings": { "type": "boolean" },
+        "props": { "type": "boolean" }
+      }
+    },
+    "blueprint": {
+      "description": "The building's Blueprint (issues 238 and 259).",
+      "type": "object",
+      "required": ["name", "route", "upgrade_old", "classes"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "description": "BP_<building>.", "type": "string", "pattern": "^BP_[A-Za-z0-9_-]+$", "maxLength": 128 },
+        "route": { "description": "blueprint: one Blueprint with components. level_instance: the fallback, a level of actors placed as a Level Instance.", "enum": ["blueprint", "level_instance"] },
+        "upgrade_old": { "description": "Replace the loose actors of an older send in the open level by the Blueprint, and delete the old assets nothing references (issue 242).", "type": "boolean" },
+        "classes": {
+          "description": "The Unreal class the doors, windows and lights use. null: Plynth's own class from Content/Plynth/Classes.",
+          "type": "object",
+          "required": ["door", "window", "light"],
+          "additionalProperties": false,
+          "properties": {
+            "door": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] },
+            "window": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] },
+            "light": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] }
+          }
+        }
+      }
+    },
+    "assembly_file": { "description": "The export's assembly file inside source_folder (export-assembly.schema.json); null until the export wrote one.", "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_assembly\\.json$" }, { "type": "null" } ] },
+    "world": {
+      "description": "Issue 247. World Partition settings of the building.",
+      "type": "object",
+      "required": ["spatially_loaded", "hlod_layer"],
+      "additionalProperties": false,
+      "properties": {
+        "spatially_loaded": { "type": "boolean" },
+        "hlod_layer": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] }
+      }
+    },
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "quality": {
       "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",
@@ -33,6 +76,7 @@
       }
     },
     "meshes": {
+      "description": "Transitional: the group files the editor side imports until it reads the assembly alone.",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -131,16 +175,19 @@
       ]
     },
     "kit": {
+      "description": "The shared kit (issues 239 and 244); null when the kit is off. The pieces are listed in the assembly file. file and pieces are the transitional version 3 form, both present or both missing.",
       "oneOf": [
         { "type": "null" },
         {
           "type": "object",
-          "required": ["file", "pieces"],
+          "required": ["content_path"],
           "additionalProperties": false,
           "properties": {
+            "content_path": { "const": "/Game/Plynth/Kit" },
             "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
             "pieces": { "type": "array", "items": { "$ref": "#/definitions/assetName" } }
-          }
+          },
+          "dependencies": { "file": ["pieces"], "pieces": ["file"] }
         }
       ]
     },
@@ -169,7 +216,7 @@
         { "type": "null" },
         {
           "type": "object",
-          "required": ["expected_bounds", "screenshot", "swap_probe"],
+          "required": ["expected_bounds", "screenshot", "swap_probe", "perf"],
           "additionalProperties": false,
           "properties": {
             "expected_bounds": {
@@ -190,6 +237,13 @@
             "swap_probe": {
               "description": "A slot name: the script puts the engine's own material on it before the import and checks it is kept.",
               "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9_]+$" }, { "type": "null" } ]
+            },
+            "perf": {
+              "description": "Issue 243, test only: sample the frame time of the open level for this many seconds and report it in the result.",
+              "oneOf": [
+                { "type": "object", "required": ["seconds"], "additionalProperties": false, "properties": { "seconds": { "type": "integer", "minimum": 1, "maximum": 600 } } },
+                { "type": "null" }
+              ]
             }
           }
         }
@@ -198,6 +252,7 @@
     "result_file": { "type": "string", "minLength": 1 }
   },
   "definitions": {
+    "contentPath": { "description": "An Unreal content path such as /Game/Folder/Name.", "type": "string", "pattern": "^/[A-Za-z0-9_./-]+$", "maxLength": 250 },
     "assetName": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128 },
     "xyz": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } }
   }

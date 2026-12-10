@@ -64,7 +64,7 @@ struct FakeLinkScript {
         if (mode == "no_result") return {{"Info", "starting"}, {"Error", "plynth_link: error import_failed"}};
 
         const std::string content = job["content_path"].get<std::string>();
-        Json result = {{"format", "plynth-unreal-result"}, {"version", 1}, {"job_id", job["job_id"]}, {"ok", true},
+        Json result = {{"format", "plynth-unreal-result"}, {"version", 2}, {"job_id", job["job_id"]}, {"ok", true},
                        {"error", nullptr}, {"engine_version", "5.8.0-test"}, {"project_name", "FakeProject"},
                        {"content_path", content}, {"assets", Json::array()}, {"actors", Json::array()},
                        {"checks", Json::array()}, {"screenshot", nullptr}, {"ms", 1200}};
@@ -479,7 +479,8 @@ TEST_CASE("the link's own switches give a grouped send without materials", "[cor
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["grouped"] == true);
+    CHECK_FALSE(job.contains("grouped"));
+    CHECK(job["meshes"].size() > 1);
     CHECK(job["pack_materials"] == false);
     CHECK(job["materials_file"].is_null());
     REQUIRE(job["meshes"].size() >= 2);
@@ -526,7 +527,7 @@ TEST_CASE("a send names the materials file in its job and report", "[core][link]
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["version"] == 3);
+    CHECK(job["version"] == 4);
     CHECK(job["materials_file"] == "Square_materials.json");
     CHECK(job["checks"].is_null());
     CHECK(fs::is_regular_file(f.work() / "out" / "Square_materials.json"));
@@ -708,20 +709,20 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
     CHECK(sent["shaping"]["parts_apart"] == true);
     CHECK(sent["shaping"]["parts_file"] == "Square_parts.json");
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
     CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["parts"] == nlohmann::json::array({"shell"}));
 
     const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
     REQUIRE(synced.size() == 1);
     requireOk(synced[0].status);
     CHECK(synced[0].parts == std::vector<std::string>{"shell"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
 
     f.request.part = EngineSendPart::Parts;
     const EngineLinkReport parts = runEngineLink(f.request);
     requireOk(parts.status);
     CHECK(parts.parts == std::vector<std::string>{"parts"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "parts");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", true}});
 
     f.request.part = EngineSendPart::All;
     const EngineLinkReport all = runEngineLink(f.request);
@@ -729,5 +730,5 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     CHECK(all.parts == std::vector<std::string>{"shell", "parts"});
     const std::vector<EngineLinkReport> syncedAll = syncEngineLinks(f.request);
     REQUIRE(syncedAll.size() == 1);
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "all");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", true}, {"props", true}});
 }
