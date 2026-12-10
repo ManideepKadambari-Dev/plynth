@@ -226,13 +226,14 @@ struct EngineTarget {
 // packMaterials: the materials and textures go over as ready material assets on the meshes; off, meshes only.
 // grouped: the groups of the grouped export arrive as separate assets placed in the level; off, one building
 // asset. Empty follows the project's export mode. kit and gameplay are the modular kit and the gameplay data
-// file, which belong to the link (DESIGN.md section 7.16). syncAfterBuild: once the building has a target, every
+// file, which belong to the link (DESIGN.md section 7.16). kit is on by default (issue 236): a link whose kit is
+// off differs from the defaults, so the file always keeps that choice and a file that never set it reads as on. syncAfterBuild: once the building has a target, every
 // successful build updates it when that editor is open. target is set by the first delivery and cleared by
 // "Unlink".
 struct EngineLinkOptions {
     bool packMaterials = true;
     std::optional<bool> grouped;
-    bool kit = false;
+    bool kit = true; // on unless a project turns it off; a project that turned it off keeps "kit": false in its file
     bool gameplay = false;
     bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;

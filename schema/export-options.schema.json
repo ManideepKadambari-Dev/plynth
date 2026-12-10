@@ -107,7 +107,7 @@
       "properties": {
         "pack_materials": { "description": "Send the materials and textures as ready material assets on the meshes. false: meshes only.", "type": "boolean", "default": true },
         "grouped": { "description": "Send the groups of the grouped export as separate assets placed in the level. false: one building asset. null: follow the project's export mode.", "oneOf": [ { "type": "boolean" }, { "type": "null" } ], "default": null },
-        "kit": { "description": "Also send the modular kit.", "type": "boolean", "default": false },
+        "kit": { "description": "Send the building as a modular kit as well. On unless the file says false; a link or file that never set it sends the kit.", "type": "boolean", "default": true },
         "gameplay": { "description": "Also send the gameplay data file (rooms, doors and lights).", "type": "boolean", "default": false },
         "starter_level": { "description": "Also make a starter level with sky, sun, fog and exposure set for buildings, once. A level that already exists is never changed.", "type": "boolean", "default": true },
         "sync_after_build": { "description": "Update the building in the target editor after every successful build while that editor is open.", "type": "boolean", "default": true },

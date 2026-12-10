@@ -289,7 +289,7 @@ TEST_CASE("link list names the Unreal Engine link and the project's settings", "
     const auto& settings = inside.answer.at("result").at("links").at(0).at("settings");
     CHECK(settings.at("pack_materials") == true);
     CHECK(settings.at("grouped").is_null());
-    CHECK(settings.at("kit") == false);
+    CHECK(settings.at("kit") == true);
     CHECK(settings.at("gameplay") == false);
     CHECK(settings.at("starter_level") == true);
     CHECK(settings.at("sync_after_build") == true);
@@ -616,6 +616,28 @@ TEST_CASE("the link sends the kit and its layout with the kit on", "[cli][link][
     CHECK(kit.at("layout_file") == utf8(layoutFile));
     requireSchema("kit-layout.schema.json", nlohmann::json::parse(readFile(layoutFile)));
     CHECK(flat.script.job().at("kit").is_object());
+}
+
+TEST_CASE("a project that never set the kit sends it, and an explicit off is kept in the file", "[cli][link][kit]") {
+    LinkSample flat("link-kit-default", 7060);
+    useLibrary(flat);
+    flat.openEditor("Game");
+    CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == true);
+    CHECK_FALSE(fs::exists(flat.sample.folder / "export-options.json"));
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& kit = sent.answer.at("result").at("export").at("kit");
+    CHECK(kit.at("asked") == true);
+    CHECK(kit.at("written") == true);
+    CHECK_FALSE(flat.outEnding("_Kit.fbx").empty());
+    CHECK(flat.script.job().at("kit").is_object());
+
+    REQUIRE(flat.link({"set", "--kit", "off"}).exitCode == kExitOk);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("kit") == false);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("kit") == false);
+    CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == false);
 }
 
 TEST_CASE("a send with the kit on and no library leaves the kit out and still succeeds", "[cli][link][kit]") {

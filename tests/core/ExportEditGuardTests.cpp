@@ -384,7 +384,7 @@ TEST_CASE("H1f a dialog open across a session that changed nothing is refused", 
 TEST_CASE("H1h a change of only the kit switch locks nothing and is kept", "[core][exportguard]") {
     GuardFixture f("guard-h1h");
     ExportOptions options = addedGroup("Hero");
-    options.links[std::string(kUnrealLinkId)].kit = true;
+    options.links[std::string(kUnrealLinkId)].kit = false;
     f.outside(options);
     f.guard.folderChanged(f.now);
     CHECK(f.guard.state() == Decision::Allowed);
@@ -395,7 +395,7 @@ TEST_CASE("H1h a change of only the kit switch locks nothing and is kept", "[cor
 
     requireSaved(f.guard.edit(f.t, f.now, renameChange("structure", "Shell")));
     ExportOptions expected = heroAndShell();
-    expected.links[std::string(kUnrealLinkId)].kit = true;
+    expected.links[std::string(kUnrealLinkId)].kit = false;
     CHECK(f.saved() == expected);
 }
 
@@ -879,11 +879,11 @@ TEST_CASE("a single project takes no group edit and locks on no group change", "
 
 TEST_CASE("the kit switch does not end an open edit", "[core][exportguard]") {
     GuardFixture f("guard-kit-edit");
-    requireSaved(f.guard.setKit(f.now, true));
+    requireSaved(f.guard.setKit(f.now, false));
     CHECK_FALSE(f.guard.folderChanged(f.now));
     CHECK(f.guard.holds(f.t));
     requireSaved(f.guard.edit(f.t, f.now, renameChange("group_1", "Mine")));
-    CHECK(engineLinkOptions(f.saved(), kUnrealLinkId).kit);
+    CHECK_FALSE(engineLinkOptions(f.saved(), kUnrealLinkId).kit);
 }
 
 TEST_CASE("the kit switch during a change lock keeps the outside groups and the lock", "[core][exportguard]") {
@@ -894,9 +894,9 @@ TEST_CASE("the kit switch during a change lock keeps the outside groups and the 
     }
     SECTION("not noticed yet") {
     }
-    requireSaved(f.guard.setKit(f.now, true));
+    requireSaved(f.guard.setKit(f.now, false));
     ExportOptions expected = addedGroup("Props");
-    expected.links[std::string(kUnrealLinkId)].kit = true;
+    expected.links[std::string(kUnrealLinkId)].kit = false;
     CHECK(f.saved() == expected);
     CHECK(f.guard.folderChanged(f.now));
     CHECK(f.guard.state() == Decision::ChangedOutside);
@@ -907,7 +907,7 @@ TEST_CASE("the gameplay switch is written like the kit switch", "[core][exportgu
     GuardFixture f("guard-gameplay");
     requireSaved(f.guard.setGameplay(f.now, true));
     CHECK(engineLinkOptions(f.saved(), kUnrealLinkId).gameplay);
-    CHECK_FALSE(engineLinkOptions(f.saved(), kUnrealLinkId).kit);
+    CHECK(engineLinkOptions(f.saved(), kUnrealLinkId).kit);
     CHECK_FALSE(f.saved().gameplay.enabled);
     CHECK(f.guard.holds(f.t));
     requireSaved(f.guard.edit(f.t, f.now, renameChange("group_1", "Mine")));
@@ -1010,11 +1010,11 @@ TEST_CASE("a repair never replaces a file that was fixed meanwhile", "[core][exp
 TEST_CASE("a repair works in single mode and keeps a readable kit switch", "[core][exportguard]") {
     GuardFixture f("guard-repair-single");
     f.project.settings.exportMode = ExportMode::Single;
-    writeText(optionsFile(f.folder), "{\"kit\":{\"enabled\":true},\"broken\":1}");
+    writeText(optionsFile(f.folder), "{\"kit\":{\"enabled\":false},\"broken\":1}");
     REQUIRE(f.show());
     const ExportEditTicket asked = f.guard.ticket();
     requireSaved(f.guard.repair(asked, f.now));
-    CHECK(engineLinkOptions(f.saved(), kUnrealLinkId).kit);
+    CHECK_FALSE(engineLinkOptions(f.saved(), kUnrealLinkId).kit);
     CHECK_FALSE(f.guard.holds(asked));
 }
 
@@ -1074,7 +1074,7 @@ TEST_CASE("the CLI's own session does not lock the CLI", "[core][exportguard]") 
     REQUIRE(f.show());
     CHECK(f.guard.state() == Decision::Allowed);
     requireSaved(f.guard.edit(f.guard.ticket(), f.now, renameChange("group_1", "Mine")));
-    requireSaved(f.guard.setKit(f.now, true));
+    requireSaved(f.guard.setKit(f.now, false));
 }
 
 TEST_CASE("the app having the project open locks a CLI with no session", "[core][exportguard]") {

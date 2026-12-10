@@ -47,7 +47,7 @@ ExportOptions busyOptions()
     options.groups.renames = {{"furniture_r1", "Lounge props"}};
     options.groups.merges = {{"furniture_r2", "furniture_r1"}};
     options.groups.moves = {{{"item", "i1"}, "group_1"}, {{"slab", ""}, "structure"}};
-    options.links[std::string(kUnrealLinkId)].kit = true;
+    options.links[std::string(kUnrealLinkId)].kit = false; // off is the saved choice; on is the default
     return options;
 }
 
@@ -200,14 +200,14 @@ TEST_CASE("the schema takes English group names only", "[core][exportoptions]") 
 TEST_CASE("repairing a bad options file keeps the kit switch and a copy of the old file", "[core][exportoptions]") {
     const TempDir dir("options-repair-name");
     const std::string bad = "{\"format\": \"plynth-export-options\", \"version\": 1, \"groups\": {\"renames\": "
-                            "[{\"group\": \"furniture_r1\", \"name\": \"K\xC3\xBC" "che\"}]}, \"kit\": {\"enabled\": true}}";
+                            "[{\"group\": \"furniture_r1\", \"name\": \"K\xC3\xBC" "che\"}]}, \"kit\": {\"enabled\": false}}";
     writeOptionsText(dir.path(), bad);
     REQUIRE(readExportOptions(dir.path()).status.code == ErrorCode::BadFile);
 
     const ExportOptionsRepair repair = repairExportOptions(dir.path());
     REQUIRE(repair.status.ok());
     REQUIRE(repair.repaired);
-    REQUIRE(unrealOf(repair.options).kit);
+    REQUIRE_FALSE(unrealOf(repair.options).kit);
     REQUIRE(repair.options.groups.empty());
     const ExportOptionsRead after = readExportOptions(dir.path());
     REQUIRE(after.status.ok());
@@ -217,7 +217,7 @@ TEST_CASE("repairing a bad options file keeps the kit switch and a copy of the o
     const ExportOptionsRepair again = repairExportOptions(dir.path());
     REQUIRE(again.status.ok());
     REQUIRE_FALSE(again.repaired);
-    REQUIRE(unrealOf(again.options).kit);
+    REQUIRE_FALSE(unrealOf(again.options).kit);
 }
 
 TEST_CASE("repairing a file that is not JSON starts from the defaults", "[core][exportoptions]") {
@@ -257,7 +257,7 @@ TEST_CASE("version 1 options read with gameplay data off and are written as the 
     REQUIRE(written["version"] == kExportOptionsVersion);
     REQUIRE_FALSE(written.contains("kit"));
     REQUIRE_FALSE(written.contains("gameplay"));
-    REQUIRE(written["links"]["unreal"]["kit"] == true);
+    REQUIRE(written["links"]["unreal"]["kit"] == false);
     REQUIRE(written["links"]["unreal"]["gameplay"] == false);
     REQUIRE(schemaProblem("export-options.schema.json", plain(written)).empty());
     REQUIRE(exportOptionsFromJson(written).options == old.options);
@@ -399,7 +399,7 @@ TEST_CASE("every link setting round trips and a link at its defaults is left out
     EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
     link.packMaterials = false;
     link.grouped = true;
-    link.kit = true;
+    link.kit = false;
     link.gameplay = false;
     link.syncAfterBuild = false;
     link.target = EngineTarget{"MyGame", pathFromUtf8("C:/Unreal/MyGame"), "5.8.0"};
@@ -407,6 +407,7 @@ TEST_CASE("every link setting round trips and a link at its defaults is left out
     REQUIRE(schemaProblem("export-options.schema.json", plain(json)).empty());
     CHECK(json["links"]["unreal"]["pack_materials"] == false);
     CHECK(json["links"]["unreal"]["grouped"] == true);
+    CHECK(json["links"]["unreal"]["kit"] == false);
     CHECK(json["links"]["unreal"]["sync_after_build"] == false);
     CHECK(json["links"]["unreal"]["target"]["project_name"] == "MyGame");
     CHECK(json["links"]["unreal"]["target"]["project_root"] == "C:/Unreal/MyGame");
@@ -455,9 +456,10 @@ TEST_CASE("engineLinkOptions gives the defaults for a link with no entry and lin
     ExportOptions options;
     CHECK(engineLinkOptions(options, kUnrealLinkId) == EngineLinkOptions{});
     CHECK(engineLinkOptions(options, "unity") == EngineLinkOptions{});
-    options.links[std::string(kUnrealLinkId)].kit = true;
     CHECK(engineLinkOptions(options, kUnrealLinkId).kit);
-    CHECK_FALSE(engineLinkOptions(options, "unity").kit);
+    options.links[std::string(kUnrealLinkId)].kit = false;
+    CHECK_FALSE(engineLinkOptions(options, kUnrealLinkId).kit);
+    CHECK(engineLinkOptions(options, "unity").kit);
 
     Project project;
     EngineLinkOptions link;
@@ -483,4 +485,53 @@ TEST_CASE("repairing a bad version 4 file keeps the Unreal link settings", "[cor
     CHECK(unrealOf(repair.options).kit);
     CHECK_FALSE(unrealOf(repair.options).packMaterials);
     CHECK(readExportOptions(dir.path()).options == repair.options);
+}
+
+TEST_CASE("the modular kit is on unless the file says it is off", "[core][exportoptions][kit]") {
+    CHECK(EngineLinkOptions{}.kit);
+    CHECK(unrealOf(ExportOptions{}).kit);
+
+    // A file that never set it: no links, an empty link, or a link that sets something else.
+    for (const char* text : {R"({"format": "plynth-export-options", "version": 5})",
+                             R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {}}})",
+                             R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {"pack_materials": false}}})",
+                             R"({"format": "plynth-export-options", "version": 4, "links": {"unreal": {"gameplay": true}}})"}) {
+        const ExportOptionsRead read = exportOptionsFromJson(Json::parse(text));
+        REQUIRE(read.status.ok());
+        CHECK(unrealOf(read.options).kit);
+    }
+
+    // An explicit off is kept, and it is written even when nothing else in the link changed.
+    const ExportOptionsRead off = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {"kit": false}}})"));
+    REQUIRE(off.status.ok());
+    CHECK_FALSE(unrealOf(off.options).kit);
+    const Json written = exportOptionsToJson(off.options);
+    CHECK(written["links"]["unreal"]["kit"] == false);
+    CHECK(schemaProblem("export-options.schema.json", plain(written)).empty());
+    CHECK(exportOptionsFromJson(written).options == off.options);
+
+    // A version 3 file that never set the kit reads as on; one that turned it off stays off.
+    const ExportOptionsRead oldOn = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 3, "gameplay": {"enabled": true}})"));
+    REQUIRE(oldOn.status.ok());
+    CHECK(unrealOf(oldOn.options).kit);
+    const ExportOptionsRead oldOff = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 3, "kit": {"enabled": false}})"));
+    REQUIRE(oldOff.status.ok());
+    CHECK_FALSE(unrealOf(oldOff.options).kit);
+
+    // Saved and read back through the project folder: off survives, on leaves no file.
+    const TempDir dir("options-kit-default");
+    ExportOptions options;
+    plynth::test::requireOk(writeExportOptions(dir.path(), options));
+    CHECK_FALSE(fs::exists(dir.path() / "export-options.json"));
+    options.links[std::string(kUnrealLinkId)].kit = false;
+    plynth::test::requireOk(writeExportOptions(dir.path(), options));
+    const ExportOptionsRead back = readExportOptions(dir.path());
+    REQUIRE(back.status.ok());
+    CHECK_FALSE(unrealOf(back.options).kit);
+    options.links[std::string(kUnrealLinkId)].kit = true;
+    plynth::test::requireOk(writeExportOptions(dir.path(), options));
+    CHECK_FALSE(fs::exists(dir.path() / "export-options.json"));
 }

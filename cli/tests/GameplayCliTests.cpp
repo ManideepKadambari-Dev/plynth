@@ -66,9 +66,9 @@ TEST_CASE("export gameplay shows the switch and on and off change it in links.un
     CHECK_FALSE(options.contains("gameplay"));
     CHECK_FALSE(options.contains("kit"));
     CHECK(options.at("links").at("unreal").at("gameplay") == true);
-    CHECK(options.at("links").at("unreal").at("kit") == false);
+    CHECK(options.at("links").at("unreal").at("kit") == true);
     CHECK(sample.run({"export", "gameplay"}).answer.at("result").at("enabled") == true);
-    CHECK(sample.run({"export", "kit"}).answer.at("result").at("enabled") == false);
+    CHECK(sample.run({"export", "kit"}).answer.at("result").at("enabled") == true);
 
     const auto off = sample.run({"export", "gameplay", "off"});
     REQUIRE(off.exitCode == kExitOk);
