@@ -1011,7 +1011,89 @@ OpeningKey keyOf(const OpeningBuild& b)
     return k;
 }
 
-// All the data of a piece that makes it the same as another, to the millimetre, as text.
+// Calls f(slot, material, fallback slot name, own) for every face of a piece that holds a look, in the order of its
+// canonical text: for each solid its top, then the faces of its outline and of its holes; then for each opening its
+// reveal and, when this piece holds the opening's fill, the door, handle, frame and glass. A slot name left empty
+// stands for the fallback. own is true for a face that gets a slot of its own (a face on a side of a wall, the
+// reveal and each part of a fill) and false for the faces that share slot 0: tops, end faces and kit cuts, which
+// the build gives the top look. Works on a const piece and on one that may change.
+template <class Piece, class F>
+void forEachFace(Piece& p, F&& f)
+{
+    for (auto& s : p.solids) {
+        f(s.topSlot, s.topMaterial, kWallTopSlot, false);
+        const auto ring = [&](auto& r) {
+            for (auto& e : r.edges) f(e.slot, e.material, kWallTopSlot, e.edge.side.has_value());
+        };
+        ring(s.outline);
+        for (auto& h : s.holes) ring(h);
+    }
+    for (auto& k : p.openings) {
+        auto& m = k.materials;
+        f(m.revealSlot, m.reveal, kExteriorWallSlot, true);
+        if (!k.fill) continue;
+        f(m.doorSlot, m.door, kDoorSlot, true);
+        f(m.handleSlot, m.handle, kHandleSlot, true);
+        f(m.frameSlot, m.frame, kFrameSlot, true);
+        f(m.glassSlot, m.glass, kGlassSlot, true);
+    }
+}
+
+// The slots of a piece, which depend on its geometry alone (rule 9): for every face, in the order of forEachFace, the
+// number of its slot; and for every slot the build's slot name and catalog material the face it first holds has.
+struct SlotWalk {
+    std::vector<int> pattern;
+    std::vector<std::string> names;
+    std::vector<std::string> materials;
+};
+
+// Works out the slot walk of a piece.
+SlotWalk walkSlots(const KitPiece& p)
+{
+    SlotWalk walk;
+    forEachFace(p, [&](const std::string& slot, const std::string& material, std::string_view fallback, bool own) {
+        if (!own && !walk.names.empty()) {
+            walk.pattern.push_back(0);
+            return;
+        }
+        walk.names.push_back(slot.empty() ? std::string(fallback) : slot);
+        walk.materials.push_back(material);
+        walk.pattern.push_back(static_cast<int>(walk.names.size()) - 1);
+    });
+    return walk;
+}
+
+// The generic name of slot number n of a piece.
+std::string genericSlot(int n)
+{
+    return "S" + std::to_string(n);
+}
+
+// Replaces the build's slot names of a piece by S0, S1, ... in the order of its text, and takes the materials off,
+// so the piece holds geometry only. The looks go on the placements.
+void makeGeneric(KitPiece& p)
+{
+    const SlotWalk walk = walkSlots(p);
+    std::size_t at = 0;
+    forEachFace(p, [&](std::string& slot, std::string& material, std::string_view, bool) {
+        slot = genericSlot(walk.pattern[at++]);
+        material.clear();
+    });
+    for (KitOpening& k : p.openings) {
+        OpeningMaterialIds& m = k.materials;
+        m.threshold.clear();
+        m.thresholdSlot.clear();
+        if (k.fill) continue;
+        for (std::string* text : {&m.door, &m.handle, &m.frame, &m.glass, &m.doorSlot, &m.handleSlot, &m.frameSlot, &m.glassSlot}) {
+            text->clear();
+        }
+    }
+    p.slots.clear();
+    for (std::size_t i = 0; i < walk.names.size(); ++i) p.slots.push_back(genericSlot(static_cast<int>(i)));
+}
+
+// All the geometry of a piece that makes it the same as another, to the millimetre, as text. Slot names and
+// materials are not in it: which face has which slot follows from the geometry (see walkSlots).
 std::string serialize(const KitPiece& p)
 {
     std::ostringstream o;
@@ -1019,12 +1101,11 @@ std::string serialize(const KitPiece& p)
     const auto ring = [&](const KitRing& r) {
         for (std::size_t i = 0; i < r.points.size(); ++i) {
             const KitEdge& e = r.edges[i];
-            o << q(r.points[i].x) << ',' << q(r.points[i].y) << ',' << e.slot << ',' << e.material << ',' << e.cut << ','
-              << e.edge.side.has_value() << ';';
+            o << q(r.points[i].x) << ',' << q(r.points[i].y) << ',' << e.cut << ',' << e.edge.side.has_value() << ';';
         }
     };
     for (const KitSolid& s : p.solids) {
-        o << 'S' << q(s.height) << ',' << s.topSlot << ',' << s.topMaterial << '{';
+        o << 'S' << q(s.height) << '{';
         ring(s.outline);
         for (const KitRing& h : s.holes) {
             o << 'H';
@@ -1034,13 +1115,10 @@ std::string serialize(const KitPiece& p)
     }
     for (const KitOpening& k : p.openings) {
         const OpeningBuild& b = k.opening;
-        const OpeningMaterialIds& m = k.materials;
         const OpeningKey key = keyOf(b);
         o << 'O' << static_cast<int>(b.type) << ',' << b.shape << ',' << q(b.width) << ',' << q(b.height) << ',' << q(b.sill) << ','
           << key.hingeSide << ',' << key.swingSide << ',' << q(b.centre.x) << ',' << q(b.centre.y) << ',' << q(b.thickness) << ','
-          << b.curved << ',' << k.fill << ',' << m.reveal << ',' << m.threshold << ',' << m.door << ',' << m.frame << ',' << m.glass
-          << ',' << m.handle << ',' << m.revealSlot << ',' << m.thresholdSlot << ',' << m.doorSlot << ',' << m.frameSlot << ','
-          << m.glassSlot << ',' << m.handleSlot;
+          << b.curved << ',' << k.fill;
         if (k.asset) {
             o << ",A" << k.asset->asset << ',' << q(k.asset->location.x) << ',' << q(k.asset->location.y) << ',' << q(k.asset->location.z)
               << ',' << q(k.asset->rotationZ) << ',' << q(k.asset->scale.x) << ',' << q(k.asset->scale.y) << ',' << q(k.asset->scale.z);
@@ -1060,6 +1138,13 @@ bool near(double a, double b)
     return std::fabs(a - b) <= kKitTolerance;
 }
 
+// Whether two faces are the same geometry: both on a cut or both not, and both with a side or both without. The
+// slot and material are not part of it (rule 9).
+bool sameFace(const KitEdge& a, const KitEdge& b)
+{
+    return a.cut == b.cut && a.edge.side.has_value() == b.edge.side.has_value();
+}
+
 // Whether two points are within kKitTolerance in both directions.
 bool nearV(Vec2 a, Vec2 b)
 {
@@ -1071,7 +1156,7 @@ bool sameRing(const KitRing& a, const KitRing& b)
 {
     if (a.points.size() != b.points.size()) return false;
     for (std::size_t i = 0; i < a.points.size(); ++i) {
-        if (!nearV(a.points[i], b.points[i]) || !sameLook(a.edges[i], b.edges[i])) return false;
+        if (!nearV(a.points[i], b.points[i]) || !sameFace(a.edges[i], b.edges[i])) return false;
     }
     return true;
 }
@@ -1111,14 +1196,10 @@ bool sameOpening(const KitOpening& a, const KitOpening& b)
             return false;
         }
     }
-    const OpeningMaterialIds& m = a.materials;
-    const OpeningMaterialIds& n = b.materials;
-    return m.reveal == n.reveal && m.threshold == n.threshold && m.door == n.door && m.frame == n.frame && m.glass == n.glass &&
-           m.handle == n.handle && m.revealSlot == n.revealSlot && m.thresholdSlot == n.thresholdSlot && m.doorSlot == n.doorSlot &&
-           m.frameSlot == n.frameSlot && m.glassSlot == n.glassSlot && m.handleSlot == n.handleSlot;
+    return true;
 }
 
-// Rule 9: the same kind and everything within kKitTolerance.
+// Rule 9: the same kind and the same geometry within kKitTolerance.
 bool nearlySame(const KitPiece& a, const KitPiece& b)
 {
     if (a.kind != b.kind || a.solids.size() != b.solids.size() || a.openings.size() != b.openings.size()) return false;
@@ -1126,7 +1207,7 @@ bool nearlySame(const KitPiece& a, const KitPiece& b)
     for (std::size_t i = 0; i < a.solids.size(); ++i) {
         const KitSolid& x = a.solids[i];
         const KitSolid& y = b.solids[i];
-        if (!near(x.height, y.height) || x.topSlot != y.topSlot || x.topMaterial != y.topMaterial) return false;
+        if (!near(x.height, y.height)) return false;
         if (!sameRing(x.outline, y.outline) || x.holes.size() != y.holes.size()) return false;
         for (std::size_t h = 0; h < x.holes.size(); ++h) {
             if (!sameRing(x.holes[h], y.holes[h])) return false;
@@ -1290,8 +1371,8 @@ struct Builder {
         }
     }
 
-    // Adds one placement of a piece.
-    void record(const std::string& id, const Cand& c, const FloorCtx& ctx, const Frame& f)
+    // Adds one placement of a piece, with the slots and materials the building puts on its faces.
+    void record(const std::string& id, const Cand& c, const FloorCtx& ctx, const Frame& f, const SlotWalk& look)
     {
         KitPlacement p;
         p.piece = id;
@@ -1300,11 +1381,14 @@ struct Builder {
         p.point = c.point;
         p.location = {f.origin.x, f.origin.y, ctx.build->elevation};
         p.rotationZ = wrappedAngle(f.theta);
+        p.slots = look.names;
+        p.materials = look.materials;
         placements.push_back(std::move(p));
     }
 
     // Rule 9: a placement of a piece found before, or a new piece in the frame whose data sorts first, so the
-    // name and shape do not depend on which wall or direction found it.
+    // name and shape do not depend on which wall or direction found it. The piece keeps generic slots and no
+    // materials; the placement keeps what the building puts on them.
     void place(const Cand& c, const FloorCtx& ctx)
     {
         std::vector<Frame> frames = c.frames;
@@ -1331,7 +1415,7 @@ struct Builder {
         for (const KitPiece& existing : pieces) {
             for (std::size_t v = 0; v < locals.size(); ++v) {
                 if (nearlySame(locals[v], existing)) {
-                    record(existing.id, c, ctx, frames[v]);
+                    record(existing.id, c, ctx, frames[v], walkSlots(locals[v]));
                     return;
                 }
             }
@@ -1350,9 +1434,11 @@ struct Builder {
         piece.id = uniqueId(piece, bestKey, piece.hash);
         piece.mesh = std::string(kKitMeshPrefix) + piece.id;
         piece.collision = pieceCollision(piece);
+        const SlotWalk look = walkSlots(piece);
+        makeGeneric(piece);
         const std::string id = piece.id;
         pieces.push_back(std::move(piece));
-        record(id, c, ctx, frames[best]);
+        record(id, c, ctx, frames[best], look);
     }
 };
 
