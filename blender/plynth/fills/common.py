@@ -16,9 +16,11 @@ def placer(floor, opening):
     tx, ty = opening["tangent"]
     rx, ry = opening["right"]
     z0 = floor["elevation"] + opening["sill"]
+    shear = opening.get("shear") or 0.0
 
     def place(u, v, w):
-        return (cx + tx * u + rx * w, cy + ty * u + ry * w, z0 + v)
+        across = w + shear * (opening["sill"] + v)
+        return (cx + tx * u + rx * across, cy + ty * u + ry * across, z0 + v)
 
     return place
 

@@ -162,7 +162,9 @@ def make_walls(ctx, piece, collection):
             for i, p in enumerate(ring):
                 ends.append((p, ring[(i + 1) % len(ring)]))
         top_name = resolve_slot(ctx, solid["top_slot"])
-        for face, kind, edge_index in meshes.add_prism(bm, points, 0.0, solid["height"]):
+        slopes = [ring.get("slope") or [(0.0, 0.0)] * len(ring["points"]) for ring in rings] \
+            if any(ring.get("slope") for ring in rings) else None
+        for face, kind, edge_index in meshes.add_prism(bm, points, 0.0, solid["height"], slopes):
             if kind == "side":
                 edge = edges[edge_index]
                 face[wall_layer] = index_of(walls, edge["wall"])
