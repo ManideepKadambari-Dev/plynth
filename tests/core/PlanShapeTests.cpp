@@ -152,8 +152,8 @@ TEST_CASE("the shape fields are written when used and read back", "[core][plan][
     CHECK(jf["decals"][0]["side"] == "left");
     CHECK(jf["shells"][0]["openings"][0]["angle"] == 90.0);
     CHECK_FALSE(jf["walls"][1].contains("lean"));
-    CHECK(schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())) == "");
-    CHECK(schemaProblem("plan.v14.schema.json", nlohmann::json::parse(json.dump())) != "");
+    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())) == "");
+    CHECK(plynth::test::schemaProblem("plan.v14.schema.json", nlohmann::json::parse(json.dump())) != "");
 
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
@@ -733,7 +733,7 @@ TEST_CASE("a room's own ceiling height is written only when set, checked against
     test::requirePlanValid(p.plan);
     const nlohmann::ordered_json json = planToJson(p.plan);
     CHECK(json["floors"][0]["rooms"][0]["ceiling_height"] == 4.5);
-    CHECK(schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())) == "");
+    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())) == "");
     CHECK(planFromJson(json).plan == p.plan);
     c.undo(p);
     CHECK_FALSE(p.plan.floors[0].rooms[0].ceilingHeight);

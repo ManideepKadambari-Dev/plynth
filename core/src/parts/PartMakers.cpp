@@ -168,11 +168,11 @@ Json buildPartToJson(const BuildPart& part)
             openings.push_back(std::move(entry));
         }
         Json slots = Json::object();
-        slots["outer"] = shell.slots.outer;
-        slots["inner"] = shell.slots.inner;
-        slots["edge"] = shell.slots.edge;
-        if (!shell.slots.frame.empty()) slots["frame"] = shell.slots.frame;
-        if (!shell.slots.glass.empty()) slots["glass"] = shell.slots.glass;
+        slots["outer"] = shell.slotSet.outer;
+        slots["inner"] = shell.slotSet.inner;
+        slots["edge"] = shell.slotSet.edge;
+        if (!shell.slotSet.frame.empty()) slots["frame"] = shell.slotSet.frame;
+        if (!shell.slotSet.glass.empty()) slots["glass"] = shell.slotSet.glass;
         Json entry = Json::object();
         entry["type"] = shell.type;
         entry["centre"] = xy(shell.centre);

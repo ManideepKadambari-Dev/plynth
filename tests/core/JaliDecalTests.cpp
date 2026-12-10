@@ -8,6 +8,7 @@
 #include <plynth/core/JaliPatterns.h>
 #include <plynth/core/PlanShapes.h>
 #include <plynth/core/commands/OpeningCommands.h>
+#include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/commands/ShapeCommands.h>
 
 #include <catch2/catch_approx.hpp>

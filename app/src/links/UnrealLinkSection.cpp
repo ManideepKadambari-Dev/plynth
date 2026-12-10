@@ -1014,9 +1014,7 @@ void UnrealLinkSection::removeFromUnreal()
         return;
     const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
     QMessageBox ask(QMessageBox::Warning, tr("Remove from Unreal"),
-                    tr("Take %1 out of the level open in %2 and unlink it?
-
-The level is not saved, so you can still "
+                    tr("Take %1 out of the level open in %2 and unlink it?\n\nThe level is not saved, so you can still "
                        "undo this in Unreal until you save it.")
                         .arg(building, projectOf(chosen->target)),
                     QMessageBox::Cancel, this);

@@ -1106,8 +1106,8 @@ void makeGeneric(KitPiece& p)
             text->clear();
         }
     }
-    p.slots.clear();
-    for (std::size_t i = 0; i < walk.names.size(); ++i) p.slots.push_back(genericSlot(static_cast<int>(i)));
+    p.slotNames.clear();
+    for (std::size_t i = 0; i < walk.names.size(); ++i) p.slotNames.push_back(genericSlot(static_cast<int>(i)));
 }
 
 // All the geometry of a piece that makes it the same as another, to the millimetre, as text. Slot names and
@@ -1407,7 +1407,7 @@ struct Builder {
         p.point = c.point;
         p.location = {f.origin.x, f.origin.y, ctx.build->elevation};
         p.rotationZ = wrappedAngle(f.theta);
-        p.slots = look.names;
+        p.slotNames = look.names;
         p.materials = look.materials;
         placements.push_back(std::move(p));
     }
@@ -1495,7 +1495,7 @@ struct Builder {
         p.piece = id;
         p.floor = floorId;
         p.location = location;
-        p.slots = look.names;
+        p.slotNames = look.names;
         p.materials = look.materials;
         placements.push_back(std::move(p));
     }
@@ -1764,12 +1764,12 @@ std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit)
             const KitPlacement& at = kit.placements[i];
             if (at.piece != piece.id) continue;
             std::size_t found = first;
-            while (found < sets.size() && !(sets[found].slots == at.slots && sets[found].materials == at.materials)) ++found;
+            while (found < sets.size() && !(sets[found].slotNames == at.slotNames && sets[found].materials == at.materials)) ++found;
             if (found == sets.size()) {
                 KitMaterialSet set;
                 set.piece = piece.id;
                 set.index = static_cast<int>(found - first);
-                set.slots = at.slots;
+                set.slotNames = at.slotNames;
                 set.materials = at.materials;
                 sets.push_back(std::move(set));
             }
@@ -1813,7 +1813,7 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["thickness"] = rounded(p.thickness);
         item["count"] = p.count;
         item["hash"] = p.hash;
-        item["slots"] = p.slots;
+        item["slots"] = p.slotNames;
         pieces.push_back(std::move(item));
     }
     json["pieces"] = std::move(pieces);
@@ -1836,7 +1836,7 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["location"] = Json::array({rounded(pl.location.x), rounded(pl.location.y), rounded(pl.location.z)});
         item["rotation_z_degrees"] = degrees;
         item["materials"] = pl.materials;
-        item["slots"] = pl.slots;
+        item["slots"] = pl.slotNames;
         placements.push_back(std::move(item));
     }
     json["placements"] = std::move(placements);

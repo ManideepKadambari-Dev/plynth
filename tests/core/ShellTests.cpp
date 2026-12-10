@@ -270,12 +270,12 @@ TEST_CASE("a shell goes through the build into the job with its floor", "[shells
     CHECK(shell->object == "f1_sh1_Shell");
     CHECK(floor->object == "f1_sh1_ShellFloor");
     REQUIRE(shell->shell);
-    CHECK_FALSE(shell->shell->slots.outer.empty());
-    CHECK_FALSE(shell->shell->slots.inner.empty());
-    CHECK_FALSE(shell->shell->slots.edge.empty());
-    CHECK_FALSE(shell->shell->slots.frame.empty());
-    CHECK_FALSE(shell->shell->slots.glass.empty());
-    CHECK(shell->shell->slots.outer != shell->shell->slots.inner);
+    CHECK_FALSE(shell->shell->slotSet.outer.empty());
+    CHECK_FALSE(shell->shell->slotSet.inner.empty());
+    CHECK_FALSE(shell->shell->slotSet.edge.empty());
+    CHECK_FALSE(shell->shell->slotSet.frame.empty());
+    CHECK_FALSE(shell->shell->slotSet.glass.empty());
+    CHECK(shell->shell->slotSet.outer != shell->shell->slotSet.inner);
     REQUIRE(floor->prisms.size() == 1);
     CHECK(floor->prisms[0].top - floor->prisms[0].bottom == Approx(kShellFloorThickness));
     CHECK_FALSE(floor->collision.empty());
@@ -304,8 +304,8 @@ TEST_CASE("a shell with a door only has no glass slot", "[shells][parts]")
     const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
     const BuildPart* shell = partOfKind(plan, "shell");
     REQUIRE(shell != nullptr);
-    CHECK_FALSE(shell->shell->slots.frame.empty());
-    CHECK(shell->shell->slots.glass.empty());
+    CHECK_FALSE(shell->shell->slotSet.frame.empty());
+    CHECK(shell->shell->slotSet.glass.empty());
     const Json written = buildPartToJson(*shell);
     CHECK_FALSE(written["shell"]["slots"].contains("glass"));
 }
@@ -316,8 +316,8 @@ TEST_CASE("a shell with no opening has neither frame nor glass slot", "[shells][
     const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
     const BuildPart* shell = partOfKind(plan, "shell");
     REQUIRE(shell != nullptr);
-    CHECK(shell->shell->slots.frame.empty());
-    CHECK(shell->shell->slots.glass.empty());
+    CHECK(shell->shell->slotSet.frame.empty());
+    CHECK(shell->shell->slotSet.glass.empty());
 }
 
 TEST_CASE("a shell of an unknown type shows its error in the build plan and makes no part", "[shells][parts]")

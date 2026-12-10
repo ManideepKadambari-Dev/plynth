@@ -68,7 +68,7 @@ struct AssemblyMesh {
     std::string hash;                  // 40 lower case hex digits (SHA-1 of the mesh data)
     bool changed = true;
     bool translucent = false;
-    std::vector<std::string> slots;
+    std::vector<std::string> slotNames;
     AssemblyCollision collision = AssemblyCollision::None;
 
     bool operator==(const AssemblyMesh&) const = default;

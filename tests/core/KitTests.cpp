@@ -220,8 +220,8 @@ std::size_t slotNumber(const std::string& slot)
 const std::string& buildSlot(const KitPlacement& at, const std::string& generic)
 {
     const std::size_t number = slotNumber(generic);
-    REQUIRE(number < at.slots.size());
-    return at.slots[number];
+    REQUIRE(number < at.slotNames.size());
+    return at.slotNames[number];
 }
 
 int cutEdges(const KitPiece& piece)
@@ -286,13 +286,13 @@ TEST_CASE("the square room is cut into one corner and two wall pieces", "[kit]")
             const KitPiece* found = pieceById(kit, at.piece);
             REQUIRE(found);
             const KitPiece& piece = *found;
-            REQUIRE(at.slots.size() == piece.slots.size());
-            REQUIRE(at.materials.size() == piece.slots.size());
+            REQUIRE(at.slotNames.size() == piece.slotNames.size());
+            REQUIRE(at.materials.size() == piece.slotNames.size());
             REQUIRE(piece.solids.size() == 1);
             const KitSolid& solid = piece.solids[0];
             REQUIRE(solid.outline.points.size() == 4);
             REQUIRE(solid.topSlot == "S0");
-            REQUIRE(at.slots[0] == "Wall_Top");
+            REQUIRE(at.slotNames[0] == "Wall_Top");
             int outside = 0;
             int inside = 0;
             for (const KitEdge& e : solid.outline.edges) {
@@ -645,8 +645,8 @@ TEST_CASE("the same wall in two materials is one piece with two material sets", 
         REQUIRE(kit.pieces[i].count == 2 * single.pieces[i].count);
     }
     for (const KitPiece& piece : kit.pieces) {
-        REQUIRE(piece.slots.size() >= 2);
-        REQUIRE(piece.slots[0] == "S0");
+        REQUIRE(piece.slotNames.size() >= 2);
+        REQUIRE(piece.slotNames[0] == "S0");
     }
 
     // A piece turned half a turn puts its two faces the other way round, so a material set is compared as a sorted list.
@@ -682,7 +682,7 @@ TEST_CASE("material sets group the placements of a piece by what goes on its slo
         REQUIRE(names.insert({set.piece, set.index}).second);
         for (const std::size_t i : set.placements) {
             REQUIRE(kit.placements[i].piece == set.piece);
-            REQUIRE(kit.placements[i].slots == set.slots);
+            REQUIRE(kit.placements[i].slotNames == set.slotNames);
             REQUIRE(kit.placements[i].materials == set.materials);
         }
         grouped += set.placements.size();
@@ -757,7 +757,7 @@ TEST_CASE("the floors and ceilings of rooms are cut into tiles on the grid", "[k
     bool whole = false;
     for (const KitPiece* piece : floors) {
         CHECK(piece->id.rfind("Floor_", 0) == 0);
-        CHECK(piece->slots == std::vector<std::string>{"S0"});
+        CHECK(piece->slotNames == std::vector<std::string>{"S0"});
         CHECK(piece->solids.size() == 1);
         if (std::fabs(piece->length - 0.5) < 1e-6 && std::fabs(piece->thickness - 0.5) < 1e-6) {
             whole = true;
@@ -771,7 +771,7 @@ TEST_CASE("the floors and ceilings of rooms are cut into tiles on the grid", "[k
         if (piece->kind == KitPieceKind::Floor) {
             CHECK(at.location.z == Approx(room.floorZ - 0.02));
             CHECK(at.wall.empty());
-            CHECK(at.slots.size() == 1);
+            CHECK(at.slotNames.size() == 1);
         } else if (piece->kind == KitPieceKind::Ceiling) {
             CHECK(at.location.z == Approx(room.ceilingZ));
         }
@@ -806,7 +806,7 @@ TEST_CASE("two buildings with the same wall share the name and hash of its piece
         REQUIRE(flat.pieces[i].id == house.pieces[i].id);
         REQUIRE(flat.pieces[i].hash == house.pieces[i].hash);
         REQUIRE(flat.pieces[i].mesh == house.pieces[i].mesh);
-        REQUIRE(flat.pieces[i].slots == house.pieces[i].slots);
+        REQUIRE(flat.pieces[i].slotNames == house.pieces[i].slotNames);
     }
     // The looks differ, so the placements say so.
     REQUIRE(flat.placements.size() == house.placements.size());
@@ -847,7 +847,7 @@ TEST_CASE("an opening piece keeps one set of slots whatever the door and the wal
     REQUIRE(openings.size() == 1);
     REQUIRE(piecesOfKind(b, KitPieceKind::Opening).size() == 1);
     REQUIRE(openings[0]->id == piecesOfKind(b, KitPieceKind::Opening)[0]->id);
-    REQUIRE(openings[0]->slots.size() >= 6);
+    REQUIRE(openings[0]->slotNames.size() >= 6);
     for (const KitOpening& o : openings[0]->openings) {
         REQUIRE(o.materials.revealSlot.rfind("S", 0) == 0);
         REQUIRE(o.materials.reveal.empty());
@@ -860,8 +860,8 @@ TEST_CASE("an opening piece keeps one set of slots whatever the door and the wal
     for (const KitPlacement& at : a.placements) {
         const KitPiece* piece = pieceById(a, at.piece);
         REQUIRE(piece);
-        REQUIRE(at.slots.size() == piece->slots.size());
-        REQUIRE(at.materials.size() == piece->slots.size());
+        REQUIRE(at.slotNames.size() == piece->slotNames.size());
+        REQUIRE(at.materials.size() == piece->slotNames.size());
     }
 }
 
@@ -1512,11 +1512,11 @@ TEST_CASE("the layout is version 2 with the full hash, slots and per placement m
     CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
 
     // Slots and materials written by the shared kit work round trip through the form.
-    kit.pieces[0].slots = {"S0", "S1"};
+    kit.pieces[0].slotNames = {"S0", "S1"};
     for (KitPlacement& placement : kit.placements) {
         if (placement.piece != kit.pieces[0].id) continue;
         placement.materials = {"brick_red", ""};
-        placement.slots = {"Wall_Outside", "Wall_Inside"};
+        placement.slotNames = {"Wall_Outside", "Wall_Inside"};
     }
     layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
     INFO(schemaProblem("kit-layout.schema.json", layout));
@@ -1576,14 +1576,14 @@ TEST_CASE("the kit piece kinds include the floor, ceiling, roof, stair and raili
     piece.height = 0.2;
     piece.thickness = 3.0;
     piece.count = 1;
-    piece.slots = {"S0"};
+    piece.slotNames = {"S0"};
     kit.pieces.push_back(piece);
     KitPlacement placement;
     placement.piece = piece.id;
     placement.floor = "f1";
     placement.wall = "w1";
     placement.materials = {"oak"};
-    placement.slots = {"Floor_Top"};
+    placement.slotNames = {"Floor_Top"};
     kit.placements.push_back(placement);
     const Json layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
     INFO(schemaProblem("kit-layout.schema.json", layout));

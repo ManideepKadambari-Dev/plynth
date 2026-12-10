@@ -57,7 +57,7 @@ ExportAssembly fullAssembly()
     shell.asset = "SM_My_Flat_Shell_f1";
     shell.folder = "Meshes/Shell";
     shell.hash = hashOf('a');
-    shell.slots = {"Wall_Outside", "Wall_Inside"};
+    shell.slotNames = {"Wall_Outside", "Wall_Inside"};
     shell.collision = AssemblyCollision::Ucx;
     AssemblyMesh kit = shell;
     kit.id = "kit:Wall_300x300x20_a1b2c3d4e5f6";
@@ -67,7 +67,7 @@ ExportAssembly fullAssembly()
     kit.folder = "Kit/Wall";
     kit.hash = hashOf('b');
     kit.changed = false;
-    kit.slots = {"S0", "S1"};
+    kit.slotNames = {"S0", "S1"};
     AssemblyMesh leaf = shell;
     leaf.id = "opening_o3_leaf";
     leaf.role = AssemblyMeshRole::Opening;
@@ -460,7 +460,7 @@ TEST_CASE("a sample building gives its shell, part, library, door, light, footpr
     CHECK(shell.asset == "SM_My_Flat_f1");
     CHECK(shell.folder == "Meshes/Shell");
     CHECK(shell.hash == std::string(40, 'a'));
-    CHECK(shell.slots == std::vector<std::string>{"Wall_Outside", "Wall_Inside"});
+    CHECK(shell.slotNames == std::vector<std::string>{"Wall_Outside", "Wall_Inside"});
     CHECK(shell.collision == AssemblyCollision::Ucx);
     const AssemblyMesh& glass = meshWithId(assembly, "shell_My_Flat_f1_Glass");
     CHECK(glass.translucent);
@@ -567,7 +567,7 @@ TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds
     piece.hash = "a1b2c3d4e5f60708";
     piece.mesh = "SM_Kit_Wall_300x300x20_a1b2c3d4e5f6";
     piece.kind = KitPieceKind::Wall;
-    piece.slots = {"S0", "S1"};
+    piece.slotNames = {"S0", "S1"};
     CollisionPiece hull;
     piece.collision = {hull};
     kit.pieces = {piece};
@@ -589,7 +589,7 @@ TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds
     CHECK(mesh.file == "My_Flat_Kit.fbx");
     CHECK(mesh.folder == "Kit/Wall");
     CHECK(mesh.collision == AssemblyCollision::Ucx);
-    CHECK(mesh.slots == std::vector<std::string>{"S0", "S1"});
+    CHECK(mesh.slotNames == std::vector<std::string>{"S0", "S1"});
     for (const AssemblyComponent& c : listed.components) CHECK(c.name.rfind("Kit_", 0) != 0);
 
     report.kit.replacesWalls = true;

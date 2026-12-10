@@ -317,7 +317,7 @@ void addShell(const ExportReport& report, const std::string& stem, const Materia
             m.folder = "Meshes/Shell";
             m.hash = isHash40(mesh->hash) ? mesh->hash : sha1Hex("shell|" + file.file + "|" + mesh->name + "|" + std::to_string(mesh->triangles));
             m.translucent = mesh->translucent;
-            m.slots = mesh->slotNames;
+            m.slotNames = mesh->slotNames;
             m.collision = collisionOf(*mesh, mesh->translucent ? AssemblyCollision::None : AssemblyCollision::Ucx);
 
             AssemblyComponent c;
@@ -327,7 +327,7 @@ void addShell(const ExportReport& report, const std::string& stem, const Materia
             c.kind = AssemblyComponentKind::Mesh;
             c.group = "shell";
             c.mesh = m.id;
-            c.materials = materialsOfSlots(m.slots, facts);
+            c.materials = materialsOfSlots(m.slotNames, facts);
             out.meshes.push_back(std::move(m));
             out.components.push_back(std::move(c));
         }
@@ -351,7 +351,7 @@ void addKit(const ExportReport& report, const ModularKit& kit, const MaterialFac
         m.asset = piece.mesh.empty() ? std::string(kKitMeshPrefix) + piece.id : piece.mesh;
         m.folder = "Kit/" + capital(std::string(kitPieceKindName(piece.kind)));
         m.hash = sha1Hex("kit|" + piece.id + "|" + piece.hash);
-        m.slots = piece.slots;
+        m.slotNames = piece.slotNames;
         m.collision = piece.collision.empty() ? AssemblyCollision::None : AssemblyCollision::Ucx;
         meshOfPiece[piece.id] = m.id;
         out.meshes.push_back(std::move(m));
@@ -368,10 +368,10 @@ void addKit(const ExportReport& report, const ModularKit& kit, const MaterialFac
         c.kind = AssemblyComponentKind::Instanced;
         c.group = "shell";
         c.mesh = meshOfPiece[set.piece];
-        for (std::size_t i = 0; i < piece->second->slots.size(); ++i) {
+        for (std::size_t i = 0; i < piece->second->slotNames.size(); ++i) {
             std::string key;
-            if (i < set.slots.size()) {
-                const auto bySlot = facts.keyOfSlot.find(set.slots[i]);
+            if (i < set.slotNames.size()) {
+                const auto bySlot = facts.keyOfSlot.find(set.slotNames[i]);
                 if (bySlot != facts.keyOfSlot.end()) key = bySlot->second;
             }
             if (key.empty() && i < set.materials.size()) {
@@ -483,13 +483,13 @@ void addPlacedMeshes(const ExportReport& report, const std::map<std::string, Wri
                 m.folder = "Meshes/Parts";
                 m.hash = mesh && isHash40(mesh->hash) ? mesh->hash : hash;
                 m.translucent = mesh && mesh->translucent;
-                if (mesh) m.slots = mesh->slotNames;
+                if (mesh) m.slotNames = mesh->slotNames;
                 if (const auto named = assemblyCollisionFromName(model.collision)) m.collision = *named;
                 else if (mesh) m.collision = collisionOf(*mesh, AssemblyCollision::None);
                 else m.collision = AssemblyCollision::None;
                 c.name = names.component("Part_" + shortHash(hash) + "_0");
                 c.tags = {"Plynth.Part", "Part.Kind:" + partKind};
-                c.materials = materialsOfSlots(m.slots, facts);
+                c.materials = materialsOfSlots(m.slotNames, facts);
             }
             if (m.file.empty()) m.file = meshName + ".fbx";
             c.mesh = m.id;
@@ -560,7 +560,7 @@ void addOpenings(const ExportReport& report, const MaterialFacts& facts, Names& 
         const std::string hash = textField(piece, "hash");
         m.hash = isHash40(hash) ? hash : sha1Hex("opening|" + meshName + "|" + kind + "|" + piece.dump());
         m.translucent = kind == "window";
-        m.slots = piece.contains("slots") ? textsOf(piece["slots"]) : std::vector<std::string>();
+        m.slotNames = piece.contains("slots") ? textsOf(piece["slots"]) : std::vector<std::string>();
         m.collision = assemblyCollisionFromName(textField(piece, "collision")).value_or(AssemblyCollision::Ucx);
 
         AssemblyComponent c;
@@ -573,7 +573,7 @@ void addOpenings(const ExportReport& report, const MaterialFacts& facts, Names& 
         c.transform.location = hinge;
         c.openAngle = numberField(piece, "open_angle", 90.0);
         c.tags = {kind == "door" ? "Plynth.Door" : "Plynth.Window"};
-        c.materials = materialsOfSlots(m.slots, facts);
+        c.materials = materialsOfSlots(m.slotNames, facts);
         out.meshes.push_back(std::move(m));
         out.components.push_back(std::move(c));
     }

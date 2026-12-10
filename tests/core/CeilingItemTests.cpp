@@ -110,7 +110,7 @@ TEST_CASE("tilt and the ceiling flag are written when used and read back", "[cor
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
     CHECK(read.plan == p.plan);
-    CHECK(schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
+    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
 }
 
 TEST_CASE("a plan 13 file opens as plan 15 with every item upright and saves with only its version changed", "[core][plan][json][items14]")
@@ -223,10 +223,10 @@ TEST_CASE("mounting on the ceiling is refused outside a room, for a tall item an
     Item outside = newPendant();
     outside.x = 9.0;
     outside.y = 9.0;
-    const Id far = place(p, outside);
-    SetItemCeilingCommand noRoom(far, true);
+    const Id farAway = place(p, outside);
+    SetItemCeilingCommand noRoom(farAway, true);
     CHECK(noRoom.apply(p).code == ErrorCode::InvalidValue);
-    CHECK_FALSE(itemOf(p, far).onCeiling);
+    CHECK_FALSE(itemOf(p, farAway).onCeiling);
 
     Item tall = newPendant();
     tall.size = {0.4, 0.4, 3.5};

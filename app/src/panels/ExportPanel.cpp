@@ -942,7 +942,7 @@ void ExportPanel::addRow(InspectorSection* section, const QString& name, const Q
 // button that asked for the redraw may still be in its click.
 void ExportPanel::clearBody()
 {
-    for (QWidget* kept : std::initializer_list<QWidget*>{groups_, unreal_, unreal_->kitPart(), plainStatus_,
+    for (QWidget* kept : std::initializer_list<QWidget*>{groups_, unreal_, plainStatus_,
                                                         budgetGroup_, choicesGroup_, budgetList_, qualityCheck_}) {
         if (kept == nullptr)
             continue;

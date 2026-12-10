@@ -87,8 +87,8 @@ using Json = nlohmann::ordered_json;
 //      room); for each opening equal type, shape, curved, width, height, sill, thickness, centre, cutter and
 //      outline, and the hinge and swing as they lie in the piece's frame. Material and slot are NOT part of it, so
 //      two buildings with the same wall shape share one mesh. The faces of a piece get generic slots S0, S1, ... in
-//      the order of the canonical text (KitPiece::slots); each placement carries what goes on them
-//      (KitPlacement::materials and KitPlacement::slots), and the engine puts them on the placed component as
+//      the order of the canonical text (KitPiece::slotNames); each placement carries what goes on them
+//      (KitPlacement::materials and KitPlacement::slotNames), and the engine puts them on the placed component as
 //      material overrides, one component per piece and material set. The text holds the geometry in a fixed order,
 //      with lengths in whole millimetres (snapped to a tenth of a micrometre first, then rounded half up). Pieces
 //      that differ by no more than the tolerance share the shape and name of the one found first.
@@ -207,7 +207,7 @@ struct KitPiece {
     std::vector<KitSolid> solids;
     std::vector<KitOpening> openings;
     std::vector<CollisionPiece> collision; // bottom and top are Z in the piece's frame
-    std::vector<std::string> slots;        // generic slot names S0, S1, ... of its faces (rule 9)
+    std::vector<std::string> slotNames;        // generic slot names S0, S1, ... of its faces (rule 9)
     int count = 0;    // placements of this piece
 
     bool operator==(const KitPiece&) const = default;
@@ -222,10 +222,10 @@ struct KitPlacement {
     Id point;             // the plan point of a corner's origin; empty otherwise
     Vec3 location;        // where the piece's origin goes, in the frame rule 9 picked
     double rotationZ = 0.0; // of that frame's X from world X: radians, anticlockwise seen from above
-    // Per generic slot of the piece (KitPiece::slots): the catalog material id on it ("" for the neutral look) and the
+    // Per generic slot of the piece (KitPiece::slotNames): the catalog material id on it ("" for the neutral look) and the
     // build slot name it came from. Both are as long as the piece's slots, or empty before they are filled.
     std::vector<std::string> materials;
-    std::vector<std::string> slots;
+    std::vector<std::string> slotNames;
 
     bool operator==(const KitPlacement&) const = default;
 };
@@ -264,7 +264,7 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
 struct KitMaterialSet {
     std::string piece;                   // KitPiece::id
     int index = 0;                       // 0, 1, ... for the sets of one piece, in the order their first placement is found
-    std::vector<std::string> slots;      // the build slot name on each generic slot of the piece
+    std::vector<std::string> slotNames;      // the build slot name on each generic slot of the piece
     std::vector<std::string> materials;  // the catalog material on each generic slot ("" for the neutral look)
     std::vector<std::size_t> placements; // indexes into ModularKit::placements, in order
 

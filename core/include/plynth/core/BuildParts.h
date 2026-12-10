@@ -110,7 +110,7 @@ struct PartShell {
     double rise = 0.0;
     double thickness = 0.0;
     std::vector<Vec2> outline;
-    PartShellSlots slots;
+    PartShellSlots slotSet;
     std::vector<PartShellOpening> openings;
 
     bool operator==(const PartShell&) const = default;

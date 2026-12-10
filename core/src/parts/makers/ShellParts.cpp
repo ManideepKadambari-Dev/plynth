@@ -43,13 +43,13 @@ public:
             if (!built) continue;
             const Project& project = *input.project;
             PartShell& made = *built;
-            made.slots.outer = partSlot(project, Surface::WallOutside, shell.material).slot;
-            made.slots.inner = partSlot(project, Surface::WallInside, std::nullopt).slot;
-            made.slots.edge = partSlot(project, Surface::WallTop, std::nullopt).slot;
+            made.slotSet.outer = partSlot(project, Surface::WallOutside, shell.material).slot;
+            made.slotSet.inner = partSlot(project, Surface::WallInside, std::nullopt).slot;
+            made.slotSet.edge = partSlot(project, Surface::WallTop, std::nullopt).slot;
             bool window = false;
             for (const PartShellOpening& o : made.openings) window = window || o.kind == "window";
-            if (!made.openings.empty()) made.slots.frame = partSlot(project, Surface::Frame, std::nullopt).slot;
-            if (window) made.slots.glass = partSlot(project, Surface::Glass, std::nullopt).slot;
+            if (!made.openings.empty()) made.slotSet.frame = partSlot(project, Surface::Frame, std::nullopt).slot;
+            if (window) made.slotSet.glass = partSlot(project, Surface::Glass, std::nullopt).slot;
             BuildPart part;
             part.object = floor.id + "_" + shell.id + "_Shell";
             part.kind = std::string(kShellKind);

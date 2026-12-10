@@ -231,7 +231,7 @@ AssemblyMesh meshOf(const Json& json, const std::string& where)
     mesh.hash = hashOf(json, where);
     mesh.changed = flagOf(json, "changed", where);
     mesh.translucent = flagOf(json, "translucent", where);
-    mesh.slots = textList(json, "slots", where);
+    mesh.slotNames = textList(json, "slots", where);
     const auto collision = assemblyCollisionFromName(textOf(json, "collision", where));
     if (!collision) throw Problem{where + "/collision", "Must be ucx, box, convex or none."};
     mesh.collision = *collision;
@@ -504,7 +504,7 @@ Json exportAssemblyToJson(const ExportAssembly& assembly)
         entry["hash"] = m.hash;
         entry["changed"] = m.changed;
         entry["translucent"] = m.translucent;
-        entry["slots"] = m.slots;
+        entry["slots"] = m.slotNames;
         entry["collision"] = std::string(assemblyCollisionName(m.collision));
         meshes.push_back(std::move(entry));
     }
