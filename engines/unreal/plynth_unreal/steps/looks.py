@@ -160,6 +160,9 @@ def import_interiors(ctx):
         asset = importing.import_texture(filename, ctx.textures_folder, name)
         texture_settings.apply(asset, "base_color", True)
         ctx.claim(asset, target, action, source_hash)
+    # The rooms are read at coordinates the engine's streaming cannot foresee, so it would keep only the smallest mips
+    # and every window would show a blur. One atlas per building stays loaded whole instead.
+    ue.try_set_if_changed(asset, "never_stream", True)
     return {"asset": target, "columns": doc["columns"], "rows": doc["rows"], "rooms": doc["rooms"],
             "far_fraction": float(doc["far_fraction"]), "room_size": [float(v) for v in doc["room_size"]]}
 
