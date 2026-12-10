@@ -602,6 +602,7 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     if (!report.parts.empty()) json["parts"] = report.parts;
     if (report.libraryMade > 0) json["library_made"] = report.libraryMade;
     if (report.libraryReused > 0) json["library_reused"] = report.libraryReused;
+    if (report.shaderPermutations > 0) json["shader_permutations"] = report.shaderPermutations;
     if (!report.materialNotExact.empty()) {
         Json list = Json::array();
         for (const EngineNotExact& n : report.materialNotExact) list.push_back(Json{{"material", n.material}, {"features", n.features}});
@@ -720,7 +721,8 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
             }
         }
         for (const auto& [key, field] : {std::pair<const char*, int*>{"library_made", &report.libraryMade},
-                                         std::pair<const char*, int*>{"library_reused", &report.libraryReused}}) {
+                                         std::pair<const char*, int*>{"library_reused", &report.libraryReused},
+                                         std::pair<const char*, int*>{"shader_permutations", &report.shaderPermutations}}) {
             if (!json.contains(key)) continue;
             if (!json[key].is_number_integer() || json[key].get<long long>() < 0) throw std::string("/") + key;
             *field = static_cast<int>(json[key].get<long long>());

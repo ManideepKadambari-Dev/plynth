@@ -640,13 +640,16 @@ TEST_CASE("the link report writes parts and library counts only when there are s
     CHECK_FALSE(bare.contains("parts"));
     CHECK_FALSE(bare.contains("library_made"));
     CHECK_FALSE(bare.contains("library_reused"));
+    CHECK_FALSE(bare.contains("shader_permutations"));
 
     report.parts = {"shell", "parts"};
     report.libraryMade = 2;
+    report.shaderPermutations = 5;
     const Json json = engineLinkReportToJson(report);
     CHECK(json["parts"] == Json::array({"shell", "parts"}));
     CHECK(json["library_made"] == 2);
     CHECK_FALSE(json.contains("library_reused"));
+    CHECK(json["shader_permutations"] == 5);
 
     plynth::test::TempDir tmp("contract444-link-report");
     const fs::path file = linkFolder(tmp.path(), "unreal") / pathFromUtf8(kLinkReportFileName);
@@ -656,6 +659,7 @@ TEST_CASE("the link report writes parts and library counts only when there are s
     CHECK(read.report.parts == report.parts);
     CHECK(read.report.libraryMade == 2);
     CHECK(read.report.libraryReused == 0);
+    CHECK(read.report.shaderPermutations == 5);
 }
 
 TEST_CASE("the link report lists the materials the engine could not show exactly only when there are some", "[core][contract444][json][materialdescription]")
