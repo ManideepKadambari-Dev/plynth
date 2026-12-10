@@ -2,6 +2,7 @@
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
+#include <plynth/core/Build.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/ExportGroups.h>
@@ -362,4 +363,18 @@ TEST_CASE("a plan with only a shell can be built", "[shells]")
     CHECK_FALSE(checkBuildable(project.plan).ok());
     project.plan.floors[0].shells.push_back(shellOf("dome", 3.0, 3.0));
     CHECK(checkBuildable(project.plan).ok());
+}
+
+TEST_CASE("a problem about a shell or one of its openings is placed at the shell's middle", "[shells]")
+{
+    const Project project = shellProject(shellOf("dome", 3.0, 3.0, {openingOf("so1", OpeningType::Door, 0.0, 1.0, 2.8)}));
+    for (const Id& id : {Id("sh1"), Id("so1")}) {
+        BuildProblem problem;
+        problem.code = "shell_opening_too_high";
+        problem.object = id;
+        const std::optional<Vec2> at = problemPosition(project.plan, problem);
+        REQUIRE(at);
+        CHECK(at->x == Approx(10.0));
+        CHECK(at->y == Approx(10.0));
+    }
 }
