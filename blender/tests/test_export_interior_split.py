@@ -71,15 +71,18 @@ class InteriorSplitTests(helpers.TempFolderTest):
 
     # The unreal export joins each floor's inside and outside apart: SM_<stem>_<floor> and SM_<stem>_<floor>_Inside.
     def test_unreal_split_meshes(self):
+        floors = [{"id": "f1", "bottom": 0.0, "top": 3.2}, {"id": "f2", "bottom": 3.2, "top": 6.2}]
         job = shaped(self.job(house=True, profile="unreal", name="unreal"), split_interior=True, split_by_floor=True,
-                     translucent_apart=True)
+                     translucent_apart=True, floors=floors)
         output = self.run_job(job)
         meshes = [m for f in output["files"] for m in f["meshes"]]
         zones = {m["name"]: m.get("zone") for m in meshes}
         self.assertTrue([n for n, z in zones.items() if z == "inside"], zones)
         self.assertTrue([n for n, z in zones.items() if z == "outside"], zones)
         for name, zone in zones.items():
-            self.assertEqual(name.rstrip("0123456789_").endswith("Inside") or "_Inside" in name, zone == "inside", name)
+            self.assertEqual("_Inside" in name, zone == "inside", name)
+        self.assertTrue([n for n in zones if n.endswith("_f1_Inside")], zones)
+        self.assertTrue([n for n in zones if n.endswith("_f2")], zones)
         self.assertEqual([c["id"] for c in output["checks"] if c["status"] == "fail"], [])
 
     # The outside only version is a file of its own, the building's files are the ones they would be without it.
