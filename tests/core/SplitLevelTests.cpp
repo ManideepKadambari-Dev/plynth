@@ -7,8 +7,11 @@
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/Collision.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/PartAssets.h>
+#include <plynth/core/ProjectJson.h>
 #include <plynth/core/SplitLevels.h>
 #include <plynth/core/Stairs.h>
+#include <plynth/core/commands/PartAssetCommands.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
