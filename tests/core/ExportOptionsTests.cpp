@@ -535,3 +535,111 @@ TEST_CASE("the modular kit is on unless the file says it is off", "[core][export
     plynth::test::requireOk(writeExportOptions(dir.path(), options));
     CHECK_FALSE(fs::exists(dir.path() / "export-options.json"));
 }
+
+TEST_CASE("the send set has names and round trips through its list", "[core][exportoptions][send]") {
+    CHECK(EngineSendSet{} == EngineSendSet{true, true, true});
+    CHECK(engineSendSetNames(EngineSendSet{}) == std::vector<std::string>{"shell", "openings", "props"});
+    CHECK(engineSendSetNames(EngineSendSet{false, true, false}) == std::vector<std::string>{"openings"});
+
+    const auto set = engineSendSetFromNames({"props", "shell"});
+    REQUIRE(set);
+    CHECK(*set == EngineSendSet{true, false, true});
+    CHECK_FALSE(engineSendSetFromNames({}));
+    CHECK_FALSE(engineSendSetFromNames({"shell", "shell"}));
+    CHECK_FALSE(engineSendSetFromNames({"roof"}));
+
+    CHECK(splitSendNames("shell, props") == std::vector<std::string>{"shell", "props"});
+    CHECK(splitSendNames("openings") == std::vector<std::string>{"openings"});
+    CHECK(splitSendNames(" , ").empty());
+    CHECK_FALSE(engineSendSetFromNames(splitSendNames("")));
+}
+
+TEST_CASE("the version 6 link settings round trip, validate and are left out at their defaults", "[core][exportoptions][send]") {
+    CHECK(kExportOptionsVersion == 6);
+    CHECK(EngineLinkOptions{}.send == EngineSendSet{});
+    CHECK(EngineLinkOptions{}.spatiallyLoaded);
+    CHECK(EngineLinkOptions{}.doorClass.empty());
+
+    ExportOptions options;
+    EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
+    link.send = EngineSendSet{true, false, true};
+    link.doorClass = "/Game/Gameplay/BP_MyDoor";
+    link.windowClass = "/Game/Gameplay/BP_MyWindow";
+    link.lightClass = "/Game/Gameplay/BP_MyLight";
+    link.spatiallyLoaded = false;
+    link.hlodLayer = "/Game/Plynth/HLOD_Plynth_Buildings";
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["send"] == Json::array({"shell", "props"}));
+    CHECK(json["links"]["unreal"]["door_class"] == "/Game/Gameplay/BP_MyDoor");
+    CHECK(json["links"]["unreal"]["spatially_loaded"] == false);
+    CHECK(json["links"]["unreal"]["hlod_layer"] == "/Game/Plynth/HLOD_Plynth_Buildings");
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    // Only the settings that differ are written.
+    ExportOptions small;
+    small.links[std::string(kUnrealLinkId)].send = EngineSendSet{false, true, true};
+    const Json smallJson = exportOptionsToJson(small);
+    CHECK(smallJson["links"]["unreal"]["send"] == Json::array({"openings", "props"}));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("door_class"));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("spatially_loaded"));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("hlod_layer"));
+    CHECK(schemaProblem("export-options.schema.json", plain(smallJson)).empty());
+
+    // A link at its defaults still leaves no entry.
+    CHECK(exportOptionsToJson(ExportOptions{})["links"].empty());
+}
+
+TEST_CASE("bad version 6 link settings are refused with the field named", "[core][exportoptions][send]") {
+    const auto where = [](const char* link) {
+        const std::string text = std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": )") + link + "}}";
+        const ExportOptionsRead read = exportOptionsFromJson(Json::parse(text));
+        CHECK(read.status.code == ErrorCode::BadFile);
+        return read.status.where;
+    };
+    CHECK(where(R"({"send": []})") == "/links/unreal/send");
+    CHECK(where(R"({"send": ["shell", "shell"]})") == "/links/unreal/send");
+    CHECK(where(R"({"send": ["walls"]})") == "/links/unreal/send");
+    CHECK(where(R"({"send": "shell"})") == "/links/unreal/send");
+    CHECK(where(R"({"door_class": "BP_Door"})") == "/links/unreal/door_class");
+    CHECK(where(R"({"window_class": 3})") == "/links/unreal/window_class");
+    CHECK(where(R"({"light_class": "/Game/My Light"})") == "/links/unreal/light_class");
+    CHECK(where(R"({"spatially_loaded": "yes"})") == "/links/unreal/spatially_loaded");
+    CHECK(where(R"({"hlod_layer": "HLOD"})") == "/links/unreal/hlod_layer");
+    CHECK(where(R"({"colour": 1})") == "/links/unreal/colour");
+    CHECK_FALSE(schemaProblem("export-options.schema.json",
+                              nlohmann::json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"send": []}}})")).empty());
+}
+
+TEST_CASE("a version 5 options file reads with send all on and no classes and is written as version 6", "[core][exportoptions][send]") {
+    const ExportOptionsRead old = exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {"pack_materials": false, "kit": false}}})"));
+    REQUIRE(old.status.ok());
+    const EngineLinkOptions link = unrealOf(old.options);
+    CHECK(link.send == EngineSendSet{});
+    CHECK(link.doorClass.empty());
+    CHECK(link.windowClass.empty());
+    CHECK(link.lightClass.empty());
+    CHECK(link.spatiallyLoaded);
+    CHECK(link.hlodLayer.empty());
+    CHECK_FALSE(link.packMaterials);
+    CHECK_FALSE(link.kit);
+    const Json written = exportOptionsToJson(old.options);
+    CHECK(written["version"] == 6);
+    CHECK(exportOptionsFromJson(written).options == old.options);
+
+    // A project folder keeps the old file in backup when the options are written again.
+    const TempDir dir("options-v5-migration");
+    writeOptionsText(dir.path(), R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {"gameplay": true}}})");
+    const ExportOptionsRead read = readExportOptions(dir.path());
+    REQUIRE(read.status.ok());
+    CHECK(unrealOf(read.options).gameplay);
+    CHECK(unrealOf(read.options).send == EngineSendSet{});
+    plynth::test::requireOk(writeExportOptions(dir.path(), read.options));
+    const Json saved = Json::parse(readTextFile(dir.path() / "export-options.json"));
+    CHECK(saved["version"] == 6);
+    CHECK(schemaProblem("export-options.schema.json", plain(saved)).empty());
+}

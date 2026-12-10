@@ -222,6 +222,30 @@ struct EngineTarget {
     bool operator==(const EngineTarget&) const = default;
 };
 
+// What a link run sends (issue 241): the shell (walls, floors, slabs, ceilings and roofs), the doors and windows,
+// and the furniture and props. Named "shell", "openings" and "props" in the files and on the command line. All
+// three are on by default.
+struct EngineSendSet {
+    bool shell = true;
+    bool openings = true;
+    bool props = true;
+
+    bool operator==(const EngineSendSet&) const = default;
+};
+
+inline constexpr std::string_view kSendShell = "shell";
+inline constexpr std::string_view kSendOpenings = "openings";
+inline constexpr std::string_view kSendProps = "props";
+
+// The names of the parts that are on, in the order shell, openings, props.
+std::vector<std::string> engineSendSetNames(const EngineSendSet& set);
+
+// The set that has exactly these names on. Nullopt for an unknown name or for none at all.
+std::optional<EngineSendSet> engineSendSetFromNames(const std::vector<std::string>& names);
+
+// Splits a comma separated list such as "shell,props" into names, with spaces around each name dropped.
+std::vector<std::string> splitSendNames(std::string_view list);
+
 // One engine link's settings for this project (owner, 2026-11-27: the link stays simple, two choices).
 // packMaterials: the materials and textures go over as ready material assets on the meshes; off, meshes only.
 // grouped: the groups of the grouped export arrive as separate assets placed in the level; off, one building
@@ -238,6 +262,16 @@ struct EngineLinkOptions {
     bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;
     std::optional<EngineTarget> target;
+    // Version 6 (issues 241, 259 and 247). send: what a send or sync delivers. doorClass, windowClass and lightClass:
+    // the Unreal class path the building's doors, windows and lights use ("/Game/..."); empty is Plynth's own class.
+    // spatiallyLoaded and hlodLayer: the World Partition settings of the building ("" is no HLOD layer). grouped is
+    // still read and kept but the Unreal link ignores it, the Blueprint holds the groups as components.
+    EngineSendSet send;
+    std::string doorClass;
+    std::string windowClass;
+    std::string lightClass;
+    bool spatiallyLoaded = true;
+    std::string hlodLayer;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -253,7 +287,10 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // links.unreal.gameplay and the other link settings at their defaults. Raised to 4 with that step.
 // Version 5 adds "plain", the plain export's file format (issues 183 and 184). A version 4 file reads with the
 // defaults and is written as version 5.
-inline constexpr int kExportOptionsVersion = 5;
+// Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded" and
+// "hlod_layer" (Unreal 2.0). A version 5 or older file reads with send all on, no classes, spatial loading on and
+// no HLOD layer, and is written as version 6.
+inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
 inline constexpr std::string_view kUnrealLinkId = "unreal";
