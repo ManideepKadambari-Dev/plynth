@@ -96,11 +96,11 @@ def plan(entry, texture_assets, weathering=False, shape_wear=False):
     defaults = breakup_plan(entry["settings"].get("breakup"), switches, scalars)
     if weathering and entry.get("asset") is None and blend in WEATHERING_BLENDS:
         switches["UseWeathering"] = True
-    # Issue 245: the engine reads one vertex colour layer, so with the baked shape layer sent the building's surfaces
-    # read it as the shape and leave the painted weathering out.
-    if shape_wear and entry.get("asset") is None and blend in WEATHERING_BLENDS:
+    # Issue 245: the building's surfaces read the baked shape layer to place the copy's wear and dirt. The engine
+    # imports only the first vertex colour layer of a file, which is the painted weathering when the building has
+    # it, so then the weathering keeps the vertex colours and the variation spreads evenly.
+    if shape_wear and not weathering and entry.get("asset") is None and blend in WEATHERING_BLENDS:
         switches["UseShapeWear"] = True
-        switches.pop("UseWeathering", None)
     model, not_exact = extras_plan(entry, description, blend, texture_assets, switches, scalars, vectors, textures)
     found = {"switches": switches, "scalars": scalars, "vectors": vectors, "textures": textures,
              "two_sided": bool(overrides["two_sided"]),

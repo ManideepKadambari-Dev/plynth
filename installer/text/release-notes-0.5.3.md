@@ -21,6 +21,11 @@
 - Wear from the real shape of the building: `plynth export --bake-wear` writes a vertex colour layer, Plynth_Shape, with occlusion (corners, under sills, behind frames) in red, edges in green and thickness in blue, so engine materials put dirt in real corners and wear on real edges. A quality target can turn each of the three on.
 - The atlas, trim sheets and wear layer are boxes under **File options** on the Export page and under **Send options** of the Unreal Engine section, and `plynth link unreal set --atlas`, `--trim-sheets` and `--bake-wear` switch them on for every send to Unreal. An atlas page is only made when it uses no more memory than the pictures it replaces.
 
+- Variation without new materials in Unreal: a tint, wear and dirt for the whole building and for any placed copy, and a random amount that makes each copy differ by where it stands, so 500 copies placed by PCG do not look the same. The one master material reads them from each component's custom primitive data, and with the wear bake on it puts the dirt in real corners and the wear on real edges. `plynth link unreal set --tint`, `--wear`, `--dirt`, `--random`, `--copy` and `--copy-clear`, and **Variation and windows** in the Unreal Engine card.
+- Cheap glass far away: from a distance you choose, window glass in Unreal is drawn as an opaque, reflective twin, and up close it stays see-through. Off by default. `plynth link unreal set --far-glass <metres>|on|off`.
+- Fake interiors: the windows of a building nobody enters can show its own rooms, rendered by Plynth into one atlas, or pictures from a library folder, with depth that follows the view. Off by default; the real rooms are still sent. `plynth link unreal set --fake-interiors on` and `--interiors-folder`.
+- Shared kit pieces in Unreal show their materials at the same texture scale as the rest of the building.
+
 ## Fixes
 
 - A fabric or other asset material with subsurface scattering no longer shows Unreal's grey checker: the master material's default texture for the subsurface radius map now has the settings that map's sampler needs.

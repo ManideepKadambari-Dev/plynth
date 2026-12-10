@@ -5593,13 +5593,37 @@ plynth link unreal set --auto-sync off
 | `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
 | `--atlas on\|off` | Put the pictures of small fittings and props on shared atlas pages in every send, as `export --atlas` does. Off by default. Saved as `links.unreal.atlas`, written only when on. |
 | `--trim-sheets on\|off` | Put the pictures of trims on shared trim sheets in every send, as `export --trim-sheets` does. Off by default. Saved as `links.unreal.trim_sheets`. |
-| `--bake-wear on\|off` | Write the vertex colour layer `Plynth_Shape` in every send, as `export --bake-wear` does. Off by default. Saved as `links.unreal.bake_wear`. |
+| `--bake-wear on\|off` | Write the vertex colour layer `Plynth_Shape` in every send, as `export --bake-wear` does. Off by default. Saved as `links.unreal.bake_wear`. With it on, the master material puts the variation's dirt in the real corners and its wear on the real edges. |
+| `--tint <r,g,b>` | The colour every placed copy of the building is multiplied by, three numbers from 0 to 4; `1,1,1` (the default) changes nothing. With `--copy`, for that placed copy only. Saved as `links.unreal.variation`. |
+| `--wear <0..1>` | Worn edges, from 0 (none, the default) to 1. With `--copy`, for that placed copy only. |
+| `--dirt <0..1>` | Dirt in corners, from 0 (none, the default) to 1. With `--copy`, for that placed copy only. |
+| `--random <0..1>` | How much each placed copy varies by where it stands in the level, from 0 (not at all, the default) to 1, so copies placed by hand or by PCG differ without any setting of their own. With `--copy`, for that placed copy only. |
+| `--copy <label>` | The label of a placed copy in the open Unreal level that `--tint`, `--wear`, `--dirt` and `--random` change instead of the whole Blueprint. It starts from the defaults the first time. Saved under `links.unreal.copy_variations`; the next send or sync sets it on that copy while its level is open. Needs one of the four. |
+| `--copy-clear <label>` | Forgets the variation of that placed copy; `not_found` when it has none. The copy keeps the values the last send gave it until you change them in Unreal. |
+| `--far-glass <metres>\|on\|off` | From this distance on, window glass shows as a cheap opaque glass, and up close it stays see-through. `on` is 60 m, `off` (the default) keeps see-through glass at every distance. Saved as `links.unreal.far_glass_distance`. |
+| `--fake-interiors on\|off` | The windows show pictures of rooms that move with the view instead of glass, for a building nobody enters. Off by default. The export renders the pictures; the real rooms are still sent. Saved as `links.unreal.fake_interiors`. |
+| `--interiors-folder <folder>\|rooms` | Where the room pictures of `--fake-interiors` come from: a folder of PNG or JPEG pictures of your library, or `rooms` (the default) for renders of the building's own largest rooms. A folder that does not exist is `not_found`. |
 
 ```json
-{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"target":null}}}
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"atlas":false,"trim_sheets":false,"bake_wear":false,"variation":{"tint":[1.0,1.0,1.0],"wear":0.0,"dirt":0.0,"random":0.0},"copy_variations":{},"far_glass_distance":0.0,"fake_interiors":false,"interiors_folder":null,"target":null}}}
 ```
 
 `send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
+
+#### Variation, far glass and fake interiors
+
+These shape how the building looks in Unreal without a mesh or material of its own, and all are off until you set them, so a send looks exactly as before.
+
+- Variation: every placed copy of `BP_<Building>` shows the Blueprint's tint, wear and dirt, read by the one master material from each component's custom primitive data (six numbers: tint red, green, blue, wear, dirt, random). `--random` lets each copy differ by where it stands, which is how 500 copies placed by PCG stop looking the same. A copy you name with `--copy` gets its own values, kept in the level as that copy's settings; you can also change them by hand on any copy in Unreal, under Custom Primitive Data of its components.
+- Far glass: each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance. Up close nothing changes.
+- Fake interiors: the export renders a picture of each of the building's largest rooms (at most eight, seen from outside their long wall) into one atlas, `Textures/T_<Building>_Interiors.png`, with `<Building>_interiors.json` beside it. The windows show those rooms with depth that follows the view, each window cell picking a room of its own. With fake interiors on, far glass has nothing left to do for that building.
+
+```
+plynth link unreal set --tint 1,0.97,0.93 --wear 0.3 --dirt 0.4 --random 1
+plynth link unreal set --copy My_Flat_3 --tint 0.85,0.9,1 --dirt 0.8
+plynth link unreal set --far-glass 60
+plynth link unreal set --fake-interiors on --interiors-folder D:/Library/Rooms
+```
 
 ### link unreal unlink
 

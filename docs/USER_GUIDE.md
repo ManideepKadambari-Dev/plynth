@@ -2541,8 +2541,22 @@ Each switch is off until a material needs it. Plynth turns on, by itself, the on
 | `UseDetailNormal` | `DetailNormalMap`, `DetailTiling`, `DetailNormalStrength`: a fine normal map laid over the first. |
 | `UseMacroVariation` | `MacroVariationMap`, `MacroScale`, `MacroStrength`: a large soft pattern that breaks up repeats. It has a noise picture ready. |
 | `UsePackedORM` | `ORMMap`: one picture with occlusion in red, roughness in green and metallic in blue, in place of the three. |
+| `UseShapeWear` | Reads the baked `Plynth_Shape` vertex colours, so the variation's dirt goes into real corners and its wear onto real edges. Plynth turns it on for the building's surfaces when **Wear from the building's shape** is on and the building has no painted weathering (Unreal reads only the first colour layer of a file, which is then the weathering). |
+| `UseInteriorMapping` | `InteriorAtlas`, `InteriorGrid`, `InteriorRoomSize`, `InteriorLight`, `InteriorReflection`: a window that shows a room picture with depth that follows the view. Plynth makes these instances, `MI_<name>_Interior`, for the glass of a building with **Fake interiors** on. |
 
 Open a material instance, tick the switch and fill the parameters that appear. Something a material has that the master cannot show exactly is listed as a warning when you import it, so nothing is lost without a word.
+
+### Variation, far glass and fake interiors
+
+Under **Variation and windows** in the Unreal Engine card are three choices that change how the building looks in Unreal without a new mesh or material. All are off, or at values that change nothing, until you set them.
+
+- **Variation**: **Tint** multiplies every colour (red, green and blue, 1 changes nothing), **Wear** wears the edges, **Dirt** dirties the corners and **Random** lets each placed copy vary by where it stands, so copies placed by hand or by PCG differ. **Changes** picks **Every copy** (the Blueprint) or one placed copy, added by the label it has in the Unreal level with **Add copy**; that copy's own values are set at the next send or sync while its level is open, and stay with it in the level. In Unreal the values are each component's Custom Primitive Data, six numbers (tint red, green, blue, wear, dirt, random), which you can also change on any copy by hand, and an instanced part can carry its own per instance. With **Wear from the building's shape** on, the wear and dirt follow the real edges and corners.
+- **Cheap glass far away**: see-through glass is one of the costliest things to draw. From the distance you give (60 m when you switch it on), each part of the building with glass is drawn as a twin, `<part>_Far`, with an opaque, dark, reflective glass, and the see-through part stops at that distance. Up close nothing changes.
+- **Fake interiors**: for a building nobody enters, the windows show rooms instead of glass. The send renders a picture of each of the building's largest rooms, at most eight, seen from outside their long wall, into one atlas, `Textures/T_<Building>_Interiors.png`. **Pictures** can instead take PNG or JPEG pictures from a folder of your library. Each window cell picks one room and its walls, floor and ceiling move with the angle you look from. The building's real rooms are still sent, so the choice can be undone at any time. With fake interiors on, the far glass has nothing left to do for that building.
+
+On the command line these are `plynth link unreal set --tint`, `--wear`, `--dirt`, `--random` (with `--copy <label>` for one placed copy and `--copy-clear <label>` to forget it), `--far-glass <metres>|on|off`, `--fake-interiors on|off` and `--interiors-folder <folder>|rooms`.
+
+A shared kit piece has its UVs in metres, since it is matched by shape and carries no material of its own, so Plynth gives a kit component the version of each material with the tile size in its tiling, `MI_<name>_Kit`. A kit wall shows its texture at the same scale as the rest of the building.
 
 ### Swapping a slot
 

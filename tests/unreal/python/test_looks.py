@@ -196,12 +196,14 @@ class PlanTests(unittest.TestCase):
         world = entry("stone", tile=(2.0, 2.0), mapping="world")
         self.assertIsNone(instance_plan.kit_tiling(world))
 
-    # With the shape layer sent, building surfaces read it and leave the painted weathering out; assets and glass
-    # never read it.
+    # With the shape layer sent, building surfaces read it; with painted weathering the engine gets that layer
+    # first, so the weathering keeps it; assets and glass never read it.
     def test_shape_wear(self):
-        wall = instance_plan.plan(entry("wall"), {}, weathering=True, shape_wear=True)
+        wall = instance_plan.plan(entry("wall"), {}, shape_wear=True)
         self.assertTrue(wall["switches"]["UseShapeWear"])
-        self.assertNotIn("UseWeathering", wall["switches"])
+        painted = instance_plan.plan(entry("wall"), {}, weathering=True, shape_wear=True)
+        self.assertTrue(painted["switches"]["UseWeathering"])
+        self.assertNotIn("UseShapeWear", painted["switches"])
         self.assertNotIn("UseShapeWear", instance_plan.plan(entry("glass", "translucent"), {}, shape_wear=True)["switches"])
         self.assertNotIn("UseShapeWear", instance_plan.plan(entry("wall"), {}, weathering=True)["switches"])
 
