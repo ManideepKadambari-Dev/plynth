@@ -36,6 +36,7 @@ namespace plynth::app {
 class Card;
 class ExportBudgetGroup;
 class ExportBudgetList;
+class ExportChoicesGroup;
 class ExportGroupsList;
 class ExportSlotsList;
 class InspectorSection;
@@ -184,6 +185,7 @@ private:
     ExportGroupsList* groups_ = nullptr;
     ExportBudgetGroup* budgetGroup_ = nullptr; // kept across redraws so a number being typed is not lost
     ExportBudgetList* budgetList_ = nullptr;
+    ExportChoicesGroup* choicesGroup_ = nullptr; // kept across redraws like the budget group
     QualityCheckGroup* qualityCheck_ = nullptr; // kept across redraws so the target picked there is kept
     UnrealLinkSection* unreal_ = nullptr; // kept across redraws, like the groups list
     QStackedWidget* plainStatus_ = nullptr; // kept: the last export's sentence, or the progress line while exporting

@@ -3,6 +3,7 @@
 #include "building/ProblemMark.h"
 #include "links/UnrealLinkSection.h"
 #include "panels/ExportBudgetGroup.h"
+#include "panels/ExportChoicesGroup.h"
 #include "panels/ExportGroupsList.h"
 #include "panels/ExportSlotsList.h"
 #include "panels/QualityCheckGroup.h"
@@ -323,6 +324,8 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     connect(budgetGroup_, &ExportBudgetGroup::budgetEdited, this, &ExportPanel::budgetEdited);
     connect(budgetGroup_, &ExportBudgetGroup::qualityTargetPicked, this, &ExportPanel::qualityTargetPicked);
     budgetList_ = new ExportBudgetList(parking_);
+    choicesGroup_ = new ExportChoicesGroup(parking_);
+    connect(choicesGroup_, &ExportChoicesGroup::budgetEdited, this, &ExportPanel::budgetEdited);
     qualityCheck_ = new QualityCheckGroup(parking_);
 
     plainStatus_ = new QStackedWidget(parking_);
@@ -880,7 +883,7 @@ void ExportPanel::addRow(InspectorSection* section, const QString& name, const Q
 void ExportPanel::clearBody()
 {
     for (QWidget* kept : std::initializer_list<QWidget*>{groups_, unreal_, unreal_->kitPart(), plainStatus_,
-                                                        budgetGroup_, budgetList_, qualityCheck_}) {
+                                                        budgetGroup_, choicesGroup_, budgetList_, qualityCheck_}) {
         if (kept == nullptr)
             continue;
         kept->hide();
@@ -1333,6 +1336,11 @@ void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPan
     budgetGroup_->setParent(detailsBody_);
     detailsColumn_->addWidget(budgetGroup_);
     budgetGroup_->show();
+    choicesGroup_->setBudget(settings.budget, state.project != nullptr && !state.readOnly);
+    choicesGroup_->setReport(report != nullptr && (report->exported || report->checkedOnly) ? report->budget : plynth::ExportBudgetReport{});
+    choicesGroup_->setParent(detailsBody_);
+    detailsColumn_->addWidget(choicesGroup_);
+    choicesGroup_->show();
     if (report == nullptr) {
         detailsColumn_->addStretch(1);
         return;
