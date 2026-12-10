@@ -15,3 +15,9 @@
 - Fast sync to Unreal. Plynth keeps a fingerprint of every mesh, material and texture it sends and the next send tells Unreal which ones changed, so only those are imported again, in place. The first send is **Send to Unreal**, after that the button is **Sync**, and the **Auto sync** switch syncs after every good build. The link report now says what changed and how long the export, the Blender part and the Unreal import took.
 - **Shell**, **Doors and windows** and **Furniture and props** are boxes in Send options and replace the Send shell and Send parts buttons. They are saved with the project and used by Send, Sync and Auto sync. The command line has `plynth link unreal sync`, `send --what`, `set --send` and `set --auto-sync`. `--part` and `set --sync` still work for one more release and say so.
 - The Grouped switch is gone for Unreal, because the Blueprint holds the groups. `plynth link unreal set --grouped` now answers `invalid_value`.
+- **Remove from Unreal** takes the building out of the open level and unlinks it, after asking first. With its box ticked it also deletes the building's folder in Unreal and the kit pieces no other building uses. The shared library and anything another level still uses are kept and listed. The command line is `plynth link unreal remove`, with `--with-folder --yes` for the folder.
+- The first send to a level that holds a building sent by 0.5.2 replaces its loose actors with one copy of the Blueprint where the old building stood. Old meshes that other levels still use are kept, and the report lists those levels as `old_actors_elsewhere` so you can open and sync them.
+
+## Fixes
+
+- A send now saves the shared library, the shared kit and the Plynth classes in Unreal too, not only the building's folder. Before, library meshes and kit pieces could be missing after Unreal was started again unless you pressed Save All.

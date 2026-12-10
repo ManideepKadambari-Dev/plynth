@@ -36,6 +36,8 @@ After `plynth link unreal send`, read `export.assembly_file` in the answer: it n
 
 Sending the building to Unreal Engine is only for when the user asks and has Unreal open with Python remote execution on. The first time run `plynth link unreal send` (read `report`, never guess the options). After an edit and a build run `plynth link unreal sync`: it sends only what changed, so it takes seconds. `plynth link unreal set --send shell,openings,props` picks what is delivered (shell, doors and windows, furniture and props) and `--auto-sync on` syncs after every build. Read `sync` and `timing` in the answer to see what changed and where the time went. `engine_not_found` means Unreal is not open: tell the user.
 
+To take the building out of Unreal again, only when the user asks: `plynth link unreal remove` takes every copy out of the open level and unlinks the building; the level is left unsaved, so the user can undo it there. Add `--with-folder --yes` only when the user also wants the building's assets in `Content/Plynth/<Name>/` deleted, which cannot be undone; ask first. The shared library and anything another level or building still uses are kept, and `used_elsewhere` in the answer lists those users: tell the user. The first send of a building that an older Plynth sent replaces its loose actors in the open level with one copy of the Blueprint; `old_actors_elsewhere` lists other levels that still hold old actors, so tell the user to open each one and sync.
+
 All lengths are in metres. Get ids such as `f1`, `w3`, `r2`, `o4` from the `list` commands. Do not invent ids.
 
 ## Safety rules

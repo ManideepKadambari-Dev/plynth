@@ -2268,6 +2268,12 @@ Each door leaf and window sash has its own small Blueprint in `Blueprints/`, `BP
 
 A send changes only the components whose content changed, and Unreal compiles the Blueprint once. A component you add to the Blueprint yourself is never changed or removed. If you change one of Plynth's components, your change stays until that part of the building changes in Plynth.
 
+### Coming from 0.5.2
+
+Plynth 0.5.2 and earlier put the building into the level as many loose actors: one for each floor mesh, one for each repeated mesh, door and window, light and library item. The first send with this version replaces them in the open level with one copy of the Blueprint, at the place where the old building stood, so a building you moved stays where it is. This happens in one undo step after the Blueprint is made, so a send that fails leaves the old actors as they were. The meshes, kit pieces and the shared door Blueprint that the old actors used are deleted when nothing needs them any more.
+
+Another level that still holds old actors of the building keeps them, and their meshes are kept for them. The last send lists those levels as **old actors elsewhere** (`old_actors_elsewhere` in the report). Open each of them in Unreal and press **Sync** to replace the actors there too. Save the level afterwards.
+
 ### Choosing what to send
 
 Under **Send options** in the Unreal Engine card are three boxes: **Shell** (walls, floors, slabs, ceilings and roofs), **Doors and windows**, and **Furniture and props** (items, set dressing and the other parts). They are saved with the project and used by **Send to Unreal**, **Sync** and **Auto sync**. Uncheck some to send a big building in steps. A box that is off leaves its components of the building's Blueprint as they are. At least one box stays on. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. The command line is `plynth link unreal send --what shell,openings,props` for one run, and `plynth link unreal set --send shell,openings,props` to store the choice. The older `--part shell|parts|all` still works for one more release.
@@ -2331,6 +2337,19 @@ After the first send, Plynth remembers which Unreal project you sent to. With **
 ### Unlink
 
 **Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export page goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again. The first send after an unlink sends everything.
+
+### Remove from Unreal
+
+**Remove from Unreal...** takes the building out of the level open in Unreal. It asks first. Every copy of the building's Blueprint in that level goes, and any loose actors an older Plynth left there. The level is not saved, so you can still undo it in Unreal: save the level when you are sure. The building is then unlinked, so builds no longer put it back.
+
+In the question you can also tick the box **Also delete** `Content/Plynth/<building>/`. Then the building's Blueprint, meshes, materials, textures and door and window Blueprints are deleted too, and so are its kit pieces in `Content/Plynth/Kit` that no other building uses. This cannot be undone. Some things are always kept:
+
+- the shared library in `Content/Plynth/Library`, which other buildings use;
+- a kit piece another building uses;
+- anything another level or another asset still uses, such as the Blueprint when you placed copies in other levels. It is kept with what it needs, and the last report lists who uses it (`used_elsewhere`);
+- the level that is open, also when it is the building's starter level, and anything in the folder that Plynth did not make.
+
+The command line is `plynth link unreal remove`, and `plynth link unreal remove --with-folder --yes` to delete the folder too.
 
 ### The last report
 
