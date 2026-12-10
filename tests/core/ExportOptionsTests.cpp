@@ -643,3 +643,23 @@ TEST_CASE("a version 5 options file reads with send all on and no classes and is
     CHECK(saved["version"] == 6);
     CHECK(schemaProblem("export-options.schema.json", plain(saved)).empty());
 }
+
+TEST_CASE("the link's atlas, trim sheet and wear switches round trip and are written only when on", "[core][export][sheets]") {
+    ExportOptions options;
+    CHECK(exportOptionsToJson(options).at("links").empty());
+
+    EngineLinkOptions link;
+    link.atlas = true;
+    link.bakeWear = true;
+    options.links[std::string(kUnrealLinkId)] = link;
+    const nlohmann::ordered_json json = exportOptionsToJson(options);
+    const auto& stored = json.at("links").at("unreal");
+    CHECK(stored.at("atlas") == true);
+    CHECK(stored.at("bake_wear") == true);
+    CHECK_FALSE(stored.contains("trim_sheets"));
+    CHECK(schemaProblem("export-options.schema.json", nlohmann::json::parse(json.dump())).empty());
+
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    CHECK(back.status.ok());
+    CHECK(engineLinkOptions(back.options, kUnrealLinkId) == link);
+}

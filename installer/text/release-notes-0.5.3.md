@@ -16,6 +16,10 @@
 - **Shell**, **Doors and windows** and **Furniture and props** are boxes in Send options and replace the Send shell and Send parts buttons. They are saved with the project and used by Send, Sync and Auto sync. The command line has `plynth link unreal sync`, `send --what`, `set --send` and `set --auto-sync`. `--part` and `set --sync` still work for one more release and say so.
 - The Grouped switch is gone for Unreal, because the Blueprint holds the groups. `plynth link unreal set --grouped` now answers `invalid_value`.
 - The Unreal Engine link keeps one master material and a fixed list of static switches, each with a written reason. The link report shows how many shader permutations a send uses (`shader_permutations`), and the self check `shader_budget` fails when a switch or a master is added without a reason. No material looks different.
+- Texture atlas for small parts and props: `plynth export --atlas` puts the pictures of small fittings and props on shared pages, so a building needs fewer materials and draw calls. No picture is made smaller: a page grows, or the pictures go on more pages. The originals stay for editing.
+- Trim sheets: `plynth export --trim-sheets` puts the pictures of skirtings, sills, casings, cornices, railings and guards on shared sheets, each cut to the rows it uses and kept at full resolution, so a handful of textures covers every trim.
+- Wear from the real shape of the building: `plynth export --bake-wear` writes a vertex colour layer, Plynth_Shape, with occlusion (corners, under sills, behind frames) in red, edges in green and thickness in blue, so engine materials put dirt in real corners and wear on real edges. A quality target can turn each of the three on.
+- The atlas, trim sheets and wear layer are boxes under **File options** on the Export page and under **Send options** of the Unreal Engine section, and `plynth link unreal set --atlas`, `--trim-sheets` and `--bake-wear` switch them on for every send to Unreal. An atlas page is only made when it uses no more memory than the pictures it replaces.
 
 ## Fixes
 

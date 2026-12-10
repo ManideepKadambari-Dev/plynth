@@ -709,6 +709,11 @@ Json exportOutput(const Json& params, const std::string& mode)
     out["items"] = items;
     out["instances"] = instancesOutput;
     out["hidden_faces_removed"] = shaping.value("remove_hidden_faces", false) ? 5 : 0;
+    Json sheets = Json::object();
+    if (shaping.value("atlas", false)) sheets["atlas"] = Json{{"mode", "atlas"}, {"pages", Json::array()}};
+    if (shaping.value("trim_sheet", false)) sheets["trim_sheet"] = Json{{"mode", "trim"}, {"pages", Json::array()}};
+    if (shaping.value("bake_wear", false)) sheets["bake_wear"] = Json{{"layer", "Plynth_Shape"}, {"objects", 1}};
+    if (!sheets.empty()) out["sheets"] = sheets;
     out["files"] = files;
     out["textures"] = textures;
     out["objects"] = 12 * groups;

@@ -33,6 +33,9 @@ namespace plynth {
 // plan, the guard's own writes and anything in a single project.
 
 // The decision about one edit.
+// The three export switches of the Unreal link that change what a send holds (issues 121, 122 and 161).
+enum class ExportSheetSwitch { Atlas, TrimSheets, BakeWear };
+
 enum class ExportEditDecision {
     Allowed,        // the guard let it through, and the status says whether it worked
     Locked,         // App: a command line session runs or ran since the ticket. Cli: the app has the project
@@ -118,6 +121,8 @@ public:
     ExportEditResult setStarterLevel(SessionTime now, bool enabled);
     // The same for the license report switch.
     ExportEditResult setLicenses(SessionTime now, bool enabled);
+    // The same for the atlas, trim sheet or wear bake switch of the Unreal link (issues 121, 122 and 161).
+    ExportEditResult setUnrealSheet(SessionTime now, ExportSheetSwitch which, bool enabled);
     // The same for the file format and embedded textures of a plain export.
     ExportEditResult setPlain(SessionTime now, const PlainExportOptions& plain);
 

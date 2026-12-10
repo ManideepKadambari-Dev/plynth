@@ -671,6 +671,16 @@
         },
         "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
         "no_collision": { "description": "Issue 248: part models and meshes left without collision because they are tiny props or are walked through, sorted. Missing means none.", "type": "array", "items": { "type": "string" } },
+        "sheets": {
+          "description": "Issues 121, 122 and 161: what the atlas, the trim sheets and the baked wear did, each key only when that switch was on. atlas and trim_sheet hold pages (carrier material, member materials, size, files), materials and pictures before and after, pixels before and after, and the materials left alone with the reason; bake_wear holds the layer name and what was baked.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "atlas": { "type": "object" },
+            "trim_sheet": { "type": "object" },
+            "bake_wear": { "type": "object" }
+          }
+        },
         "weight": {
           "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
           "type": "object",

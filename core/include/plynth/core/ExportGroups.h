@@ -261,6 +261,11 @@ struct EngineLinkOptions {
     bool gameplay = false;
     bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;
+    // Issues 121, 122 and 161: the atlas, trim sheet and wear bake of ExportShaping, switched on for every send of
+    // this link. File keys "atlas", "trim_sheets" and "bake_wear", written only when on.
+    bool atlas = false;
+    bool trimSheets = false;
+    bool bakeWear = false;
     std::optional<EngineTarget> target;
     // Version 6 (issues 241, 259 and 247). send: what a send or sync delivers. doorClass, windowClass and lightClass:
     // the Unreal class path the building's doors, windows and lights use ("/Game/..."); empty is Plynth's own class.

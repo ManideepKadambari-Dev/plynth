@@ -530,6 +530,54 @@ TEST_CASE("readExportResult reads the hash, slot names and collision of a mesh a
     CHECK(old.noCollision.empty());
 }
 
+TEST_CASE("the atlas, trim sheet and wear switches are written only when on, and the result's sheets are read", "[core][export][budget][sheets]") {
+    TempDir tmp("exportjob-sheets");
+    Project project = squareProjectWithWalls();
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    const auto make = [&](const ExportSettings& settings) {
+        return makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                             tmp.path() / "r.json");
+    };
+    const Json off = make(ExportSettings{});
+    for (const char* key : {"atlas", "trim_sheet", "bake_wear"}) CHECK_FALSE(off["params"]["shaping"].contains(key));
+
+    ExportSettings on;
+    on.shaping.atlas = true;
+    on.shaping.trimSheet = true;
+    on.shaping.bakeWear = true;
+    const Json job = make(on);
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    for (const char* key : {"atlas", "trim_sheet", "bake_wear"}) CHECK(job["params"]["shaping"][key] == true);
+
+    ExportSettings atlasOnly;
+    atlasOnly.shaping.atlas = true;
+    const Json one = make(atlasOnly);
+    CHECK(one["params"]["shaping"]["atlas"] == true);
+    CHECK_FALSE(one["params"]["shaping"].contains("trim_sheet"));
+    CHECK_FALSE(one["params"]["shaping"].contains("bake_wear"));
+
+    Json result = readData("result-valid.json");
+    result["output"]["sheets"] = Json{{"atlas", Json{{"mode", "atlas"}, {"pages", Json::array()}}},
+                                      {"bake_wear", Json{{"layer", "Plynth_Shape"}}}};
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    REQUIRE(out.sheets);
+    CHECK(out.sheets->contains("atlas"));
+    CHECK((*out.sheets)["bake_wear"]["layer"] == "Plynth_Shape");
+    CHECK_FALSE(readExportResult(readData("result-valid.json"), "export-00000001").sheets);
+
+    Json wrong = result;
+    wrong["output"]["sheets"] = Json::array();
+    CHECK_FALSE(resultProblem(wrong).empty());
+    Json stray = result;
+    stray["output"]["sheets"]["gloss"] = Json::object();
+    CHECK_FALSE(resultProblem(stray).empty());
+}
+
 TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances and hidden faces", "[core][export][budget]") {
     Json result = readData("result-valid.json");
     Json& output = result["output"];

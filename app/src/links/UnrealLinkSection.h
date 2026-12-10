@@ -78,6 +78,7 @@ public:
     // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
     void setAutoSyncEnabled(bool enabled);
     void setSendSet(const plynth::EngineSendSet& set);
+    void setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
     // True when Send to Unreal or Sync is the next step: an editor with a project is open and a send may start.

@@ -81,7 +81,8 @@ using Json = nlohmann::ordered_json;
 //                "instances_file": null or "Flat_Instances.fbx",
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"],
-//                "lighten": false, "share_repeats": false (each only when off)},
+//                "lighten": false, "share_repeats": false (each only when off),
+//                "atlas": true, "trim_sheet": true, "bake_wear": true (each only when on)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
 //    "format": "glb" (only when not "fbx"), "embed_textures": true (only when true),
@@ -163,6 +164,15 @@ using Json = nlohmann::ordered_json;
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
 //                   stays whole. Counts the faces it removed
+//   trim_sheet      (order 38) only with shaping.trim_sheet: the pictures of trim objects (skirting, cornice, casing, sill,
+//                   railing, guard) go on shared sheets as wide as the pictures, each cut to the rows its faces use
+//                   with true neighbour rows around, so no picture is made smaller. The first material of a sheet
+//                   holds it; the others' faces move to it. Written into a scratch folder the textures step copies
+//   atlas           (order 39) only with shaping.atlas: the pictures of small placed assets (largest side at most
+//                   texture_budget.small_item_size) go on atlas pages by shelves, each at its own size with its edge
+//                   repeated around it; a page grows to a power of two up to 8192, then more pages follow
+//   bake_wear       (order 54.5) only with shaping.bake_wear: every mesh gets the corner colour layer Plynth_Shape, red
+//                   occlusion, green edge, blue thickness, alpha 1
 //   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
 //                   to a power of two (no cap: every picture keeps its size), the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
 //                   for the rest, files of the same content are written once, and with shaping.pack_orm a
@@ -458,6 +468,10 @@ struct ExportWorkerOutput {
     std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
     std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;
+    // Issues 121, 122 and 161. The result's "sheets": what the atlas, the trim sheets and the baked wear did, as the
+    // worker wrote it, under "atlas", "trim_sheet" and "bake_wear", each only when that switch was on. Empty when
+    // the result has none.
+    std::optional<Json> sheets;
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.

@@ -592,7 +592,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
 {
     if (!json.is_object()) return fail(ErrorCode::BadFile, "The options of a link must be an object.", where);
     if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "target",
-                                 "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer"},
+                                 "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer", "atlas", "trim_sheets", "bake_wear"},
                     where);
         !s.ok()) {
         return s;
@@ -623,6 +623,9 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readContentPath(json, "light_class", where, link.lightClass); !s.ok()) return s;
     if (Status s = readFlag(json, "spatially_loaded", where, link.spatiallyLoaded); !s.ok()) return s;
     if (Status s = readContentPath(json, "hlod_layer", where, link.hlodLayer); !s.ok()) return s;
+    if (Status s = readFlag(json, "atlas", where, link.atlas); !s.ok()) return s;
+    if (Status s = readFlag(json, "trim_sheets", where, link.trimSheets); !s.ok()) return s;
+    if (Status s = readFlag(json, "bake_wear", where, link.bakeWear); !s.ok()) return s;
     if (const auto target = json.find("target"); target != json.end() && !target->is_null()) {
         const std::string at = where + "/target";
         if (!target->is_object()) return fail(ErrorCode::BadFile, "\"target\" must be an object or null.", at);
@@ -661,6 +664,9 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.lightClass.empty()) json["light_class"] = link.lightClass;
     if (!link.spatiallyLoaded) json["spatially_loaded"] = false;
     if (!link.hlodLayer.empty()) json["hlod_layer"] = link.hlodLayer;
+    if (link.atlas) json["atlas"] = true;
+    if (link.trimSheets) json["trim_sheets"] = true;
+    if (link.bakeWear) json["bake_wear"] = true;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;

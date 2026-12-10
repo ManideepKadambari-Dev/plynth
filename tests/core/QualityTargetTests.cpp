@@ -178,6 +178,27 @@ TEST_CASE("a new target is one registration away and is listed by its sort key",
     CHECK(shaping.extras == std::vector<std::string>{"wind_sway"});
 }
 
+TEST_CASE("a target whose extras name atlas, trim_sheet or bake_wear switches them on, and the full target none", "[core][quality][sheets]")
+{
+    QualityTarget sheets = goodTarget("test_sheets");
+    sheets.name = "Sheets";
+    sheets.sortKey = 1001;
+    sheets.extras = {"atlas", "bake_wear"};
+    REQUIRE(registerQualityTarget(sheets));
+    ExportShaping shaping;
+    applyQualityTarget(shaping, *findQualityTarget("test_sheets"));
+    CHECK(shaping.atlas);
+    CHECK_FALSE(shaping.trimSheet);
+    CHECK(shaping.bakeWear);
+
+    ExportShaping already;
+    already.trimSheet = true;
+    applyQualityTarget(already, *findQualityTarget("full"));
+    CHECK(already.trimSheet);
+    CHECK_FALSE(already.atlas);
+    CHECK_FALSE(already.bakeWear);
+}
+
 TEST_CASE("SetQualityTargetCommand writes the target's numbers into the budget and undoes", "[core][quality][budget][command]")
 {
     Project project = makeNewProject();
