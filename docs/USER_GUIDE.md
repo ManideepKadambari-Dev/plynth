@@ -284,7 +284,7 @@ The same room finding is available to scripts with `room find` and `room add`. S
 
 A villa often has a living room a few steps down, or a study a few steps up. Select the room and set **Level** in the inspector, from -3 m to 3 m: positive puts the room's floor above the floor's level, negative below it. The plan shows it in the room's label, for example "14.44 m², level +0.30 m". A room with no level is at its floor's level, as before.
 
-- **Ceiling.** The room's ceiling stays at the floor's ceiling height unless you tick **Own ceiling height** and set **Ceiling**, the height from the room's own floor. A ceiling never goes above the floor's ceiling height, because the slab above sits there, so raise the floor's ceiling height for a taller room. A room keeps at least 2 m between its floor and ceiling.
+- **Ceiling.** The room's ceiling stays at the floor's ceiling height unless you tick **Own ceiling height** and set **Ceiling**, the height from the room's own floor. A ceiling above the floor's ceiling height makes the room double height (next section). On a floor with no floor above it stops at the floor's ceiling height. A room keeps at least 2 m between its floor and ceiling.
 - **Walls.** The walls of a floor with a sunken room go down to its lowest floor, so the room is walled all round and the drop between two levels is closed. Walls keep their height above the floor's level.
 - **Doors and windows.** An opening stands at the higher of the two levels it joins, with its sill on top of that. The level outside a room is the floor's level, so a door out of a raised room gets steps outside, and a door out of a sunken room gets steps inside.
 - **Steps at doors.** A door between two levels gets steps on the lower side, built from the stair material. Turn **Steps at doors** off in the floor's inspector to leave the drop. A difference of more than 0.9 m gets no steps and the build says so: use a stair. Select the door and use its asset group (role "Door steps") to build the steps from a library asset instead; Plynth's steps are built when the asset cannot fit.
@@ -292,6 +292,18 @@ A villa often has a living room a few steps down, or a study a few steps up. Sel
 - **Upper floors.** A room on a floor that has a floor below cannot be sunk into the slab, so a negative level there is built at the floor's level and the build says so. Raise the other rooms instead.
 
 The build reports problems in plain words: `room_level_sunk_in_slab`, `room_level_too_high`, `room_ceiling_too_tall`, `door_step_too_tall`, `door_level_drop` and `opening_above_wall`. The 3D view shows the levels, steps and walls as built. Scripts set the same values with `room level`, `room ceiling` and `floor steps`. See the [Command line guide](CLI_GUIDE.md).
+
+### Double height rooms
+
+A living room can be two storeys tall. Select the room, tick **Own ceiling height** and set **Ceiling** above the floor's ceiling height, up to the ceiling of the floor above. With a floor above, the room is double height: the slab, floor and ceiling of the floor above are cut away over it, and the room's ceiling rises to the height you set. The plan shows the opening on the upper floor with a dashed outline.
+
+- **Gallery railing.** The opening on the upper floor gets a guard rail along its free edges, never along a wall. Untick **Gallery railing** in the room's inspector to leave it open, and pick the railing style next to it. Plynth builds the rail; select it on the upper floor to swap it for a library asset.
+- **Walls.** The walls of the room that the floor above does not stand over are built up to the new ceiling. A wall the upper floor continues keeps its storey height, so the two never overlap.
+- **Lights and items.** A ceiling light or a ceiling item in the room hangs from the real ceiling.
+- **Split levels.** A sunken room can be double height too: its ceiling counts from its own floor.
+- **Problems.** A room, an item or a wall of the floor above that stands over the opening is reported as `room_over_double_height`, `item_over_double_height` or `wall_over_double_height`. A ceiling that stays inside the slab is held to the storey (`room_ceiling_in_slab`) and one past the floor above stops there (`room_ceiling_too_tall`).
+
+Scripts use `room ceiling`, `room gallery` and `room double-height`. See the [Command line guide](CLI_GUIDE.md).
 
 ## Openings
 

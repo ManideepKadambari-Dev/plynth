@@ -1,4 +1,5 @@
 #include "plynth/core/BuildParts.h"
+#include "plynth/core/DoubleHeight.h"
 #include "plynth/core/FloorVoids.h"
 #include "plynth/core/PartAssets.h"
 #include "plynth/core/Railings.h"
@@ -138,13 +139,16 @@ public:
     std::vector<std::string> kinds() const override { return {"void_railing"}; }
     std::string_view exportGroup() const override { return "structure"; }
 
-    // Listed only for a plan with a void that has a rail, so other plans keep the export job they had.
+    // Listed only for a plan with a void or a double height room that has a rail, so other plans keep the export job they had.
     bool listedFor(const Project& project) const override
     {
         for (const Floor& floor : project.plan.floors) {
             for (const FloorVoid& v : floor.voids) {
                 if (v.railing) return true;
             }
+        }
+        for (const DoubleHeightRoom& d : doubleHeightRooms(project.plan)) {
+            if (d.opening.railing) return true;
         }
         return false;
     }

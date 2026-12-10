@@ -335,3 +335,107 @@ TEST_CASE("room ceiling sets a room's own ceiling height and none clears it", "[
     CHECK(none.answer.at("result").at("ceiling_height").is_null());
     CHECK_FALSE(planOf(sample).at("floors").at(0).at("rooms").at(0).contains("ceiling_height"));
 }
+
+namespace {
+
+// A house of two floors, both 3 m high with 0.2 m slabs, and the square room r1 on the first.
+void drawTwoFloors(const Sample& sample) {
+    sample.drawRoomSquare();
+    REQUIRE(sample.run({"floor", "set", "--floor", "f1", "--ceiling-height", "3", "--slab-thickness", "0.2"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"floor", "add", "--ceiling-height", "3"}).exitCode == kExitOk);
+}
+
+}
+
+TEST_CASE("room ceiling above the storey makes a double height room and says so", "[cli][doubleheight]") {
+    Sample sample("double-height-ceiling");
+    drawTwoFloors(sample);
+    const auto plain = sample.run({"room", "ceiling", "r1", "--height", "2.5"});
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK(plain.answer.at("result").at("double_height") == false);
+
+    const auto tall = sample.run({"room", "ceiling", "r1", "--height", "6.2"});
+    REQUIRE(tall.exitCode == kExitOk);
+    const auto& result = tall.answer.at("result");
+    CHECK(result.at("double_height") == true);
+    CHECK_THAT(result.at("ceiling").get<double>(), WithinAbs(6.2, 1e-9));
+    CHECK_THAT(result.at("storey").get<double>(), WithinAbs(3.0, 1e-9));
+    CHECK(result.at("upper_floor") == "f2");
+    CHECK(result.at("gallery_railing") == true);
+
+    const auto held = sample.run({"room", "ceiling", "r1", "--height", "8"});
+    REQUIRE(held.exitCode == kExitOk);
+    CHECK_THAT(held.answer.at("result").at("ceiling").get<double>(), WithinAbs(6.2, 1e-9));
+    CHECK_THAT(held.answer.at("result").at("ceiling_height").get<double>(), WithinAbs(8.0, 1e-9));
+
+    const auto none = sample.run({"room", "ceiling", "r1", "--height", "none"});
+    REQUIRE(none.exitCode == kExitOk);
+    CHECK(none.answer.at("result").at("double_height") == false);
+}
+
+TEST_CASE("room ceiling above the storey of the top floor is not double height", "[cli][doubleheight]") {
+    Sample sample("double-height-top");
+    drawHouse(sample);
+    REQUIRE(sample.run({"floor", "set", "--floor", "f1", "--ceiling-height", "3"}).exitCode == kExitOk);
+    const auto tall = sample.run({"room", "ceiling", "r1", "--height", "5"});
+    REQUIRE(tall.exitCode == kExitOk);
+    CHECK(tall.answer.at("result").at("double_height") == false);
+    const auto list = sample.run({"room", "double-height"});
+    REQUIRE(list.exitCode == kExitOk);
+    CHECK(list.answer.at("result").at("rooms").empty());
+}
+
+TEST_CASE("room gallery sets the rail and keeps what is left out", "[cli][doubleheight]") {
+    Sample sample("double-height-gallery");
+    drawTwoFloors(sample);
+    REQUIRE(sample.run({"room", "ceiling", "r1", "--height", "6.2"}).exitCode == kExitOk);
+
+    const auto off = sample.run({"room", "gallery", "r1", "--railing", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("command") == "room gallery");
+    CHECK(off.answer.at("result").at("gallery_railing") == false);
+    CHECK(planOf(sample).at("floors").at(0).at("rooms").at(0).at("gallery_railing") == false);
+
+    const auto style = sample.run({"room", "gallery", "r1", "--style", "posts_rails"});
+    REQUIRE(style.exitCode == kExitOk);
+    CHECK(style.answer.at("result").at("gallery_railing") == false);
+    CHECK(style.answer.at("result").at("gallery_railing_style") == "posts_rails");
+
+    const auto list = sample.run({"room", "list"});
+    REQUIRE(list.exitCode == kExitOk);
+    CHECK(list.answer.at("result").at("rooms").at(0).at("gallery_railing") == false);
+
+    const auto on = sample.run({"room", "gallery", "r1", "--railing", "on", "--style", "none"});
+    REQUIRE(on.exitCode == kExitOk);
+    const auto room = planOf(sample).at("floors").at(0).at("rooms").at(0);
+    CHECK_FALSE(room.contains("gallery_railing"));
+    CHECK_FALSE(room.contains("gallery_railing_style"));
+}
+
+TEST_CASE("room gallery refuses a missing option, an unknown style and an unknown room", "[cli][doubleheight]") {
+    Sample sample("double-height-gallery-bad");
+    drawTwoFloors(sample);
+    CHECK(sample.run({"room", "gallery", "r1"}).exitCode == kExitBadArguments);
+    CHECK(sample.run({"room", "gallery", "r1", "--railing", "maybe"}).exitCode == kExitBadArguments);
+    CHECK(errorCode(sample.run({"room", "gallery", "r1", "--style", "no_such_style"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"room", "gallery", "r9", "--railing", "off"})) == "not_found");
+    CHECK_FALSE(planOf(sample).at("floors").at(0).at("rooms").at(0).contains("gallery_railing"));
+}
+
+TEST_CASE("room double-height lists the rooms and the problems of the floor above", "[cli][doubleheight]") {
+    Sample sample("double-height-list");
+    drawTwoFloors(sample);
+    REQUIRE(sample.run({"room", "ceiling", "r1", "--height", "6.2"}).exitCode == kExitOk);
+    const auto list = sample.run({"room", "double-height"});
+    REQUIRE(list.exitCode == kExitOk);
+    const auto& rooms = list.answer.at("result").at("rooms");
+    REQUIRE(rooms.size() == 1);
+    CHECK(rooms.at(0).at("room") == "r1");
+    CHECK(rooms.at(0).at("floor") == "f1");
+    CHECK(rooms.at(0).at("upper_floor") == "f2");
+    CHECK_THAT(rooms.at(0).at("ceiling").get<double>(), WithinAbs(6.2, 1e-9));
+    CHECK(rooms.at(0).at("raised_walls").size() == 4);
+    CHECK(list.answer.at("result").at("problems").empty());
+    CHECK(sample.run({"room", "double-height", "--floor", "f2"}).answer.at("result").at("rooms").empty());
+    CHECK(errorCode(sample.run({"room", "double-height", "--floor", "f9"})) == "not_found");
+}

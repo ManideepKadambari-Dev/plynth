@@ -293,6 +293,7 @@ Status checkRooms(const Floor& floor, const std::string& floorPath, IdSet& seen)
         if (r.ceilingHeight) {
             if (auto s = checkRoomCeilingHeight(*r.ceilingHeight, floor.ceilingHeight, base); !s.ok()) return s;
         }
+        if (auto s = checkOptionalName(r.galleryRailingStyle, "railing style", base + "/gallery_railing_style"); !s.ok()) return s;
     }
     return {};
 }

@@ -1,5 +1,6 @@
 #include "plynth/core/FloorVoids.h"
 
+#include "plynth/core/DoubleHeight.h"
 #include "plynth/core/Geometry.h"
 #include "plynth/core/Railings.h"
 #include "plynth/core/Storeys.h"
@@ -221,6 +222,12 @@ FloorVoidHoles floorVoidHoles(const Plan& plan, std::size_t floorIndex, const st
             if (!span) continue;
             const std::vector<Vec2> outline = parts::pointsOf(v.outline);
             if (floorIndex >= span->bottom && floorIndex <= span->top) out.floorHoles.push_back(roomHole(outline));
+            if (isDoubleHeightVoid(v)) {
+                // The room below owns the ceiling it rises to, so its ceiling stays; the ceiling of the floor above is cut.
+                if (floorIndex == span->bottom) out.ceilingHoles.push_back(roomHole(outline));
+                if (floorIndex + 1 == span->bottom) out.slabHoles.push_back(slabHole(outline));
+                continue;
+            }
             if (floorIndex + 1 >= span->bottom && floorIndex + 1 <= span->top) {
                 out.ceilingHoles.push_back(roomHole(outline));
                 out.slabHoles.push_back(slabHole(outline));

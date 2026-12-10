@@ -1,6 +1,11 @@
 #include "plynth/core/commands/ShapeCommands.h"
 
+#include "plynth/core/Items.h"
 #include "plynth/core/PlanShapes.h"
+#include "plynth/core/Railings.h"
+#include "plynth/core/SplitLevels.h"
+
+#include "StackSupport.h"
 
 #include <algorithm>
 #include <utility>
@@ -120,19 +125,38 @@ Status SetRoomCeilingCommand::apply(Project& project)
     floorId_ = floor->id;
     previous_ = room->ceilingHeight;
     room->ceilingHeight = height_;
+    // Ceiling items hang from the ceiling as it will be built, which is held to what the floors allow.
+    ceilingItems_.clear();
+    const std::optional<Plan> limited = limitedLevels(project.plan);
+    if (limited) {
+        Floor held = *findFloor(*limited, floor->id);
+        std::vector<Item> moved;
+        followCeilings(held, moved);
+        for (const Item& old : moved) {
+            Item* item = findItem(*floor, old.id);
+            const Item* changed = findItem(held, old.id);
+            if (!item || !changed || item->z == changed->z) continue;
+            ceilingItems_.push_back(*item);
+            item->z = changed->z;
+        }
+    } else {
+        followCeilings(*floor, ceilingItems_);
+    }
     return {};
 }
 
-// Puts the old height back.
+// Puts the old height back, and the ceiling items where they were.
 void SetRoomCeilingCommand::undo(Project& project)
 {
     Floor* floor = findFloor(project.plan, floorId_);
-    if (Room* room = floor ? findRoom(*floor, roomId_) : nullptr) room->ceilingHeight = previous_;
+    if (!floor) return;
+    if (Room* room = findRoom(*floor, roomId_)) room->ceilingHeight = previous_;
+    detail::restoreItems(*floor, ceilingItems_);
 }
 
 unsigned SetRoomCeilingCommand::changes() const
 {
-    return Change::Rooms | Change::Walls;
+    return Change::Rooms | Change::Walls | Change::Items;
 }
 
 Id SetRoomCeilingCommand::floorId() const
@@ -466,5 +490,55 @@ Id SetShellCommand::floorId() const
 {
     return floorId_;
 }
+
+SetRoomGalleryCommand::SetRoomGalleryCommand(Id roomId, bool railing, std::optional<std::string> style)
+    : roomId_(std::move(roomId)), railing_(railing), style_(std::move(style))
+{
+}
+
+std::string SetRoomGalleryCommand::name() const
+{
+    return "Set gallery railing";
+}
+
+// Checks the style and puts the rail settings on the room.
+Status SetRoomGalleryCommand::apply(Project& project)
+{
+    Floor* floor = findFloorContaining(project.plan, roomId_);
+    Room* room = floor ? findRoom(*floor, roomId_) : nullptr;
+    if (!room) return fail(ErrorCode::NotFound, "There is no room " + roomId_ + ".");
+    std::optional<std::string> style = style_;
+    if (style && style->empty()) style.reset();
+    if (style && !findRailingStyle(*style)) {
+        return fail(ErrorCode::InvalidValue, "There is no railing style " + *style + ".");
+    }
+    floorId_ = floor->id;
+    previousRailing_ = room->galleryRailing;
+    previousStyle_ = room->galleryRailingStyle;
+    room->galleryRailing = railing_;
+    room->galleryRailingStyle = style;
+    return {};
+}
+
+// Puts the old rail settings back.
+void SetRoomGalleryCommand::undo(Project& project)
+{
+    Floor* floor = findFloor(project.plan, floorId_);
+    Room* room = floor ? findRoom(*floor, roomId_) : nullptr;
+    if (!room) return;
+    room->galleryRailing = previousRailing_;
+    room->galleryRailingStyle = previousStyle_;
+}
+
+unsigned SetRoomGalleryCommand::changes() const
+{
+    return Change::Rooms;
+}
+
+Id SetRoomGalleryCommand::floorId() const
+{
+    return floorId_;
+}
+
 
 }

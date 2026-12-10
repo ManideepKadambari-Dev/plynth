@@ -1031,7 +1031,9 @@
         "false_ceiling": { "description": "Optional. A false ceiling below the room's ceiling. Written only when set.", "$ref": "#/definitions/falseCeiling" },
         "interior_style": { "description": "Optional. The id of the interior style last applied to this room. Written only when set.", "$ref": "#/definitions/name" },
         "level_offset": { "description": "Optional. Metres this room's floor stands above (positive) or below (negative) the floor's level, from -3 to 3. Written only when not 0.", "type": "number", "minimum": -3, "maximum": 3, "default": 0 },
-        "ceiling_height": { "description": "Optional. This room's own ceiling height in metres, from half to three times the floor's ceiling_height and at most 30. Written only when set.", "type": "number", "exclusiveMinimum": 0, "maximum": 30 }
+        "ceiling_height": { "description": "Optional. This room's own ceiling height in metres, from half to three times the floor's ceiling_height and at most 30. Above the floor's ceiling_height the room is double height and the floor above is cut away over it, when there is one; the ceiling stops at the ceiling of the floor above. Written only when set.", "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
+        "gallery_railing": { "description": "Optional. For a double height room (ceiling_height above the floor's ceiling_height), whether the opening in the floor above gets a guard rail. false leaves it open. Written only when false.", "type": "boolean", "default": true },
+        "gallery_railing_style": { "description": "Optional. The railing style of the gallery rail round the opening of a double height room. Glass when left out. Written only when set.", "$ref": "#/definitions/name" }
       }
     },
     "opening": {

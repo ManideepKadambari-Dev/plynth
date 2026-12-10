@@ -293,6 +293,12 @@ struct Room {
     // Plan format 15 (issue 134), written only when set. The room's own ceiling height in metres, for a taller or lower
     // room than its floor's ceiling_height. From half to three times the floor's ceiling height (PlanShapes.h).
     std::optional<double> ceilingHeight; // "ceiling_height"
+    // Plan format 15 (issue 266), written only when not at the default. A room whose ceiling goes above its floor's
+    // ceiling height is double height (DoubleHeight.h): the floor above is cut away over it. galleryRailing says whether
+    // the opening gets a guard rail on the upper floor (written only when false) and galleryRailingStyle names the
+    // railing style of it (written only when set, glass otherwise).
+    bool galleryRailing = true;                      // "gallery_railing"
+    std::optional<std::string> galleryRailingStyle;  // "gallery_railing_style"
 
     bool operator==(const Room&) const = default;
 };

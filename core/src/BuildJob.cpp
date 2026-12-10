@@ -33,6 +33,7 @@
 #include <set>
 #include <variant>
 #include "plynth/core/Columns.h"
+#include "plynth/core/DoubleHeight.h"
 #include "plynth/core/FloorVoids.h"
 
 namespace plynth {
@@ -1988,9 +1989,16 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         levelled->plan = std::move(*limitedPlan);
     }
     const Project& afterLevels = levelled ? *levelled : afterBays;
+    // Double height rooms (DoubleHeight.h): the floor above is opened over them and their walls rise to their ceiling.
+    std::optional<Project> tall;
+    if (std::optional<Plan> tallPlan = withDoubleHeight(afterLevels.plan)) {
+        tall = afterLevels;
+        tall->plan = std::move(*tallPlan);
+    }
+    const Project& afterTall = tall ? *tall : afterLevels;
     std::optional<Project> ruined;
-    if (afterLevels.plan.ruin) ruined = withRuins(afterLevels);
-    const Project& project = ruined ? *ruined : afterLevels;
+    if (afterTall.plan.ruin) ruined = withRuins(afterTall);
+    const Project& project = ruined ? *ruined : afterTall;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -2011,6 +2019,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     }
 
     for (BuildProblem& problem : levelProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
+    for (BuildProblem& problem : doubleHeightProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
