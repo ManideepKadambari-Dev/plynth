@@ -20,8 +20,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string_view kTagBuilding = "Plynth.Building";
-
 // Rounds to a micrometre, so a file written twice is the same text.
 double rounded(double value)
 {
@@ -473,15 +471,6 @@ std::optional<AssemblyLightKind> assemblyLightKindFromName(std::string_view name
         if (assemblyLightKindName(kind) == name) return kind;
     }
     return std::nullopt;
-}
-
-// A stub for now: the building name and its tag.
-ExportAssembly makeExportAssembly(const ExportReport&, const ModularKit*, const Project& project)
-{
-    ExportAssembly assembly;
-    assembly.building = exportFileStem(project.settings.name);
-    assembly.tags.emplace_back(kTagBuilding);
-    return assembly;
 }
 
 // The assembly in its file form.
