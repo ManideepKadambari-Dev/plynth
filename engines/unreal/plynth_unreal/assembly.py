@@ -91,11 +91,11 @@ def validate(doc):
         if not isinstance(component.get("kind"), str):
             fail(where, "has no kind")
         mesh = component.get("mesh") or component.get("leaf_mesh")
-        if isinstance(mesh, str) and strip_kit(mesh) not in ids:
+        if isinstance(mesh, str) and mesh not in ids and strip_kit(mesh) not in ids:
             fail(where, "names the mesh %s that the meshes list does not have" % mesh)
 
 
-# Returns a mesh id without the kit prefix.
+# Returns a mesh id without the kit prefix, for a list that names kit pieces without it.
 def strip_kit(mesh_id):
     return mesh_id[len(KIT_PREFIX):] if mesh_id.startswith(KIT_PREFIX) else mesh_id
 
@@ -103,7 +103,7 @@ def strip_kit(mesh_id):
 # Returns the package path of an assembly mesh: kit pieces under the shared kit folder, the rest under the
 # building's folder.
 def mesh_path(job, meshes, mesh_id):
-    mesh = meshes[strip_kit(mesh_id)]
+    mesh = meshes[mesh_id] if mesh_id in meshes else meshes[strip_kit(mesh_id)]
     kit = job.get("kit")
     if mesh["role"] == "kit" and isinstance(kit, dict) and isinstance(kit.get("content_path"), str):
         base = kit["content_path"]

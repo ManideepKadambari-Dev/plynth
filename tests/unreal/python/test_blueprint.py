@@ -275,7 +275,7 @@ class PlanTests(unittest.TestCase):
 def make_assembly():
     return {"format": "plynth-export-assembly", "version": 1, "building": "Square",
             "meshes": [{"id": "shell_f1", "role": "shell", "asset": "SM_Square_Shell_f1", "folder": "Meshes/Shell"},
-                       {"id": "wall", "role": "kit", "asset": "SM_Kit_Wall_300x300x20_a1b2c3d4e5f6", "folder": "Wall"},
+                       {"id": "kit:wall", "role": "kit", "asset": "SM_Kit_Wall_300x300x20_a1b2c3d4e5f6", "folder": "Wall"},
                        {"id": "leaf_o3", "role": "opening", "asset": "SM_Square_Leaf_o3", "folder": "Meshes/Openings"}],
             "components": [
                 {"name": "Shell_f1", "kind": "mesh", "mesh": "shell_f1", "materials": ["brick"], "group": "shell",
