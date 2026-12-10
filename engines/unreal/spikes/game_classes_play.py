@@ -86,8 +86,15 @@ def make():
     unreal.EditorAssetLibrary.save_directory("/Game/Plynth/Classes", only_if_is_dirty=False)
     unreal.EditorAssetLibrary.save_loaded_asset(house, False)
     levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    levels.new_level(LEVEL)
+    if unreal.EditorAssetLibrary.does_asset_exist(LEVEL):
+        levels.load_level(LEVEL)
+        for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+            if actor.get_actor_label() == "PlayHouse":
+                actor.destroy_actor()
+    else:
+        levels.new_level(LEVEL)
     actor_class = unreal.EditorAssetLibrary.load_blueprint_class(FOLDER + "/" + HOUSE)
+    STATE["class"] = actor_class
     copy = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_class(
         actor_class, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
     copy.set_actor_label("PlayHouse")
@@ -126,9 +133,12 @@ def describe_lights(copy):
 def playing_copy():
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
     if world is None:
+        worlds = list(unreal.EditorLevelLibrary.get_pie_worlds(False) or [])
+        world = worlds[0] if worlds else None
+    if world is None:
         return None
-    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(FOLDER + "/" + HOUSE)
-    found = unreal.GameplayStatics.get_all_actors_of_class(world, actor_class)
+    # The editor's asset library refuses to work while the level plays, so the class is the one noted before play.
+    found = unreal.GameplayStatics.get_all_actors_of_class(world, STATE["class"])
     return found[0] if found else None
 
 
@@ -157,7 +167,8 @@ def tick(delta):
         elif stage == "wait_play":
             copy = playing_copy()
             if copy is None:
-                STATE["at"] = now + 1.0
+                note("waiting for the playing world", now)
+                STATE["at"] = now + 5.0
                 return
             door = child_door(copy)
             note("play door", describe_door(door))
