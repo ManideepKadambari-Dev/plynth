@@ -171,7 +171,7 @@ plynth project new --project D:\Plans\MyApartment --image plan.png
 {"ok":true,"command":"project new","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.1,"window_width":1.2,"window_height":1.2,"window_sill":0.9},"has_autosave":false,"plan":{"version":2,"pixels_per_metre":null,"floors":[{"id":"f1","name":"Floor 1","image":"plans/plan.png","image_found":true,"ceiling_height":3.0,"elevation":0.0,"ground":true,"below_ground":false,"points":0,"walls":0,"rooms":0,"openings":0}],"ground_floor":"f1"},"agent_guide":"written"}}
 ```
 
-Without `--image` the floor has no image and `image` is `null`. `defaults` holds the default sizes, see `project set`.
+Without `--image` the floor has no image and `image` is `null`. Such a project needs no scale: draw in metres with `wall draw`, and the app shows the plan on a blank sheet at 100 pixels per metre. Only `detect` needs an image and a scale. `defaults` holds the default sizes, see `project set`.
 
 `project new` also writes `AGENTS.md` into the project: the rules and the check loop for a tool that works on the project, see `agent-guide`. `agent_guide` says `written` or `skipped` (`--no-agent-guide`, or the master copy was not found, which adds a `not_found` warning). The project is made in every case.
 
