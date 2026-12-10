@@ -256,8 +256,11 @@ TEST_CASE("the decal library has entries with sizes the plan accepts", "[core][d
     }
     CHECK(newDecalOf("not_a_decal", DecalSurface::Wall) == std::nullopt);
     CHECK(findDecalEntry("decal_wall_crack") != nullptr);
-    CHECK(std::is_sorted(all.begin(), all.end(), [](const DecalEntry* a, const DecalEntry* b) {
-        return a->category() == b->category() ? a->id() < b->id() : true;
+    const auto rank = [](const DecalEntry* e) {
+        return std::find(std::begin(kDecalCategories), std::end(kDecalCategories), e->category()) - std::begin(kDecalCategories);
+    };
+    CHECK(std::is_sorted(all.begin(), all.end(), [&rank](const DecalEntry* a, const DecalEntry* b) {
+        return rank(a) != rank(b) ? rank(a) < rank(b) : a->id() < b->id();
     }));
 }
 
