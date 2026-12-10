@@ -478,6 +478,9 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (!shaping.libraryMaterials.empty()) params["shaping"]["library_materials"] = shaping.libraryMaterials;
     if (!shaping.lighten) params["shaping"]["lighten"] = false;
     if (!shaping.shareRepeats) params["shaping"]["share_repeats"] = false;
+    if (shaping.atlas) params["shaping"]["atlas"] = true;
+    if (shaping.trimSheet) params["shaping"]["trim_sheet"] = true;
+    if (shaping.bakeWear) params["shaping"]["bake_wear"] = true;
     const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},
@@ -739,6 +742,10 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
         if (output.contains("culled_props")) out.culledProps = count(output, "culled_props", "/output");
         if (output.contains("hidden_faces_removed")) out.hiddenFacesRemoved = count(output, "hidden_faces_removed", "/output");
         if (output.contains("hidden_triangles_removed")) out.hiddenTrianglesRemoved = count(output, "hidden_triangles_removed", "/output");
+        if (output.contains("sheets") && !output["sheets"].is_null()) {
+            if (!output["sheets"].is_object()) throw Problem{"/output/sheets", "Must be an object or null."};
+            out.sheets = output["sheets"];
+        }
         if (output.contains("openings") && !output["openings"].is_null()) {
             const Json& openings = output["openings"];
             if (!openings.is_object()) throw Problem{"/output/openings", "Must be an object or null."};

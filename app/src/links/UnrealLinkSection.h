@@ -76,6 +76,7 @@ public:
     void setKitEnabled(bool enabled);
     void setGameplayEnabled(bool enabled);
     void setStarterLevelEnabled(bool enabled);
+    void setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
     // The modular kit switch and its line, for the page's Modular kit card. The section keeps it up to date and

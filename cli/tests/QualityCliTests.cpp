@@ -139,6 +139,37 @@ TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]
     CHECK(errorCode(stray) == "bad_arguments");
 }
 
+TEST_CASE("export --atlas, --trim-sheets and --bake-wear reach the worker and show in the budget", "[cli][quality][sheets]") {
+    QualitySettingsReset reset;
+    Sample sample("quality-sheets");
+    sample.drawRoomSquare();
+    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
+
+    const auto plain = sample.run({"export", "--blender", utf8(fake)});
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").at("budget").contains("sheets"));
+
+    const auto all = sample.run({"export", "--atlas", "--trim-sheets", "--bake-wear", "--no-reuse", "--blender", utf8(fake)});
+    REQUIRE(all.exitCode == kExitOk);
+    const auto& sheets = all.answer.at("result").at("budget").at("sheets");
+    CHECK(sheets.contains("atlas"));
+    CHECK(sheets.contains("trim_sheet"));
+    CHECK(sheets.at("bake_wear").at("layer") == "Plynth_Shape");
+
+    const auto one = sample.run({"export", "--bake-wear", "--no-reuse", "--blender", utf8(fake)});
+    REQUIRE(one.exitCode == kExitOk);
+    const auto& only = one.answer.at("result").at("budget").at("sheets");
+    CHECK(only.contains("bake_wear"));
+    CHECK_FALSE(only.contains("atlas"));
+
+    for (const char* flag : {"--atlas", "--trim-sheets", "--bake-wear"}) {
+        const auto stray = sample.run({"export", "report", flag});
+        CHECK(stray.exitCode == kExitBadArguments);
+        CHECK(errorCode(stray) == "bad_arguments");
+    }
+}
+
 TEST_CASE("check says to export first and refuses an unknown target", "[cli][aaacheck]") {
     QualitySettingsReset reset;
     Sample sample("aaacheck-none");

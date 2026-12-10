@@ -20,6 +20,10 @@
 - `plynth budget show` lists the four choices and what the last export did with them. Picking a quality target keeps them.
 - Exports remove more faces nobody can see: the undersides of furniture standing on a floor and the backs of items flush on a wall. The faces where two kit pieces meet stay, because they seal hairline cracks at the seams. Only fully covered faces go, so nothing visible changes. The export report lists the faces and triangles removed.
 - New **Keep faces nobody can see** box in the export options and `plynth export --keep-hidden-faces` for files that are edited in another program.
+- Texture atlas for small parts and props: `plynth export --atlas` puts the pictures of small fittings and props on shared pages, so a building needs fewer materials and draw calls. No picture is made smaller: a page grows, or the pictures go on more pages. The originals stay for editing.
+- Trim sheets: `plynth export --trim-sheets` puts the pictures of skirtings, sills, casings, cornices, railings and guards on shared sheets, each cut to the rows it uses and kept at full resolution, so a handful of textures covers every trim.
+- Wear from the real shape of the building: `plynth export --bake-wear` writes a vertex colour layer, Plynth_Shape, with occlusion (corners, under sills, behind frames) in red, edges in green and thickness in blue, so engine materials put dirt in real corners and wear on real edges. A quality target can turn each of the three on.
+- The atlas, trim sheets and wear layer are boxes under **File options** on the Export page and under **Send options** of the Unreal Engine section, and `plynth link unreal set --atlas`, `--trim-sheets` and `--bake-wear` switch them on for every send to Unreal. An atlas page is only made when it uses no more memory than the pictures it replaces.
 
 ## Fixes
 

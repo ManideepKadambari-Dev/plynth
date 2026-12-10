@@ -610,6 +610,7 @@ def run(ctx):
     shaping = ctx.params.get("shaping") or {}
     lighten = shaping.get("lighten", True) is not False
     plan, missing = plan_textures(ctx.state["materials"], prefix)
+    add_sheet_stems(ctx, plan)
     ctx.state["texture_missing"] = missing
     ctx.state["textures"] = []
     ctx.state["texture_files"] = []
@@ -657,6 +658,16 @@ def run(ctx):
     ctx.state["texture_files"] = sorted(files, key=lambda entry: entry["file"])
     if lighten:
         ctx.state["texture_names"] = alias_names(plan)
+
+
+# Adds to every plan entry that is a page of an atlas or trim sheet the stems the materials merged onto it wanted
+# (sheets.py), so the materials file finds the page for a material that no longer shows a picture of its own.
+def add_sheet_stems(ctx, plan):
+    pages = ctx.state.get("sheet_wanted") or {}
+    for entry in plan:
+        stems = pages.get(normal_path(entry["source"])) if entry.get("source") else None
+        if stems:
+            entry.setdefault("wanted", set()).update(stems)
 
 
 # Merges plan entries the way merge_same_content does and keeps the stems each merged entry wanted. Each key is

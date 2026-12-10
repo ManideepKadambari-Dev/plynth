@@ -522,8 +522,20 @@ void UnrealLinkSection::addSwitches()
                          tr("Also make a level with sky, sun, fog, exposure and reflections set for buildings, the first "
                             "time. A level that is already there, and the level you have open, are never changed"),
                          [this](bool on) { setStarterLevelEnabled(on); }));
+    more->addWide(addBox(more, tr("Texture atlas for small parts"), options_.atlas,
+                         tr("Put the pictures of small fittings and props on shared pages, so they need fewer materials. "
+                            "No picture is made smaller, and a page is only made when it saves memory"),
+                         [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::Atlas, on); }));
+    more->addWide(addBox(more, tr("Trim sheets"), options_.trimSheets,
+                         tr("Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared "
+                            "sheets. No picture is made smaller"),
+                         [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::TrimSheets, on); }));
+    more->addWide(addBox(more, tr("Wear from the building's shape"), options_.bakeWear,
+                         tr("Write a vertex colour layer with occlusion, edge and thickness baked from the real shape of "
+                            "the building, so materials can put dirt in real corners and wear on real edges"),
+                         [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::BakeWear, on); }));
     more->setAdvanced(true);
-    if (options_.gameplay || options_.starterLevel)
+    if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear)
         more->setFolded(false);
     column_->addWidget(more);
 }
@@ -917,6 +929,12 @@ void UnrealLinkSection::setGameplayEnabled(bool enabled)
 void UnrealLinkSection::setStarterLevelEnabled(bool enabled)
 {
     tookGuardResult(guard_.setStarterLevel(plynth::sessionNow(), enabled), tr("The starter level switch"));
+}
+
+// Switches the atlas, trim sheets or wear bake of the link through the guard.
+void UnrealLinkSection::setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled)
+{
+    tookGuardResult(guard_.setUnrealSheet(plynth::sessionNow(), which, enabled), tr("The texture sheet switch"));
 }
 
 // Forgets the linked project through core. The assets in Unreal stay.

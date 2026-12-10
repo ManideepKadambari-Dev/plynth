@@ -76,7 +76,8 @@ std::string qualityTargetIdList();
 ExportBudget qualityTargetBudget(const QualityTarget& target);
 
 // Sets the target's nanite, lodCount, collision and extras on the shaping, and packOrm when the target packs
-// (a shaping that already packs keeps packing). The full target changes nothing.
+// (a shaping that already packs keeps packing). An extra named "atlas", "trim_sheet" or "bake_wear" switches that
+// choice on (never off). The full target changes nothing.
 void applyQualityTarget(ExportShaping& shaping, const QualityTarget& target);
 
 // The shaping of an export for the project's target: applyQualityTarget with the registered target of that id;

@@ -53,6 +53,9 @@ struct ExportArgs {
     bool reset = false;
     bool packOrm = false;
     bool keepHiddenFaces = false;
+    bool atlas = false;
+    bool trimSheets = false;
+    bool bakeWear = false;
     std::string embedTextures;
     CLI::Option* embedOption = nullptr;
     std::string materials;
@@ -609,6 +612,9 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     request.settings.write = !options.check;
     request.settings.shaping.packOrm = options.packOrm;
     request.settings.shaping.removeHiddenFaces = !options.keepHiddenFaces;
+    request.settings.shaping.atlas = options.atlas;
+    request.settings.shaping.trimSheet = options.trimSheets;
+    request.settings.shaping.bakeWear = options.bakeWear;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
     std::optional<ExportStage> lastStage;
@@ -1053,6 +1059,9 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (args.packOrm && !what.empty()) {
         return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
     }
+    if ((args.atlas || args.trimSheets || args.bakeWear) && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--atlas, --trim-sheets and --bake-wear belong to 'export' itself.");
+    }
     if (!what.empty() && what[0] == "format" && what.size() <= 2) {
         return exportFormat(what, args, context);
     }
@@ -1176,6 +1185,15 @@ std::vector<CommandSpec> exportCommands() {
                      "into one ORM image, without loss, for this export. The project's quality target may pack them too.");
         sub.add_flag("--keep-hidden-faces", options->keepHiddenFaces, "Keep the faces nobody can see (wall ends inside "
                      "walls, undersides of furniture, backs of wall items). Without it the export removes them.");
+        sub.add_flag("--atlas", options->atlas, "Put the pictures of small fittings and props on shared atlas pages, for this "
+                     "export. No picture is made smaller: a page grows or the pictures go on more pages. The project's "
+                     "quality target may turn it on too.");
+        sub.add_flag("--trim-sheets", options->trimSheets, "Put the pictures of skirtings, sills, casings, cornices, "
+                     "railings and guards on shared trim sheets, for this export. No picture is made smaller. The "
+                     "project's quality target may turn it on too.");
+        sub.add_flag("--bake-wear", options->bakeWear, "Write a vertex colour layer Plynth_Shape from the real shape of the "
+                     "building: occlusion in red, edge in green, thickness in blue. The project's quality target may "
+                     "turn it on too.");
         sub.add_flag("--json", options->json, "Accepted for scripts. Every answer is JSON.");
         sub.add_flag("--reset", options->reset, "For 'export budget set': put every number back to its default first.");
         sub.add_option("--materials", options->materials, "For 'export budget set': most building materials, 1 to 1000.")

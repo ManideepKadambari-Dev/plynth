@@ -20,6 +20,8 @@
 #include <plynth/core/ExportFormat.h>
 #include <plynth/core/QualityTargets.h>
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
@@ -740,6 +742,40 @@ void ExportPanel::addKeepHiddenFacesSwitch(InspectorSection* section)
     section->addWide(box);
 }
 
+// Adds the boxes for the atlas, the trim sheets and the wear bake for the next export. A quality target whose extras name
+// one shows it ticked and cannot clear it.
+void ExportPanel::addSheetSwitches(InspectorSection* section, const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    const plynth::QualityTarget* target =
+        state.project != nullptr ? plynth::findQualityTarget(state.project->settings.qualityTarget) : nullptr;
+    const auto byTarget = [&](const char* extra) {
+        return target != nullptr && std::find(target->extras.begin(), target->extras.end(), extra) != target->extras.end();
+    };
+    const auto add = [&](const QString& text, const QString& tip, const char* extra, bool& value) {
+        auto* box = new QCheckBox(text, section);
+        t.setText(box, TextRole::Body);
+        const bool forced = byTarget(extra);
+        box->setChecked(forced || value);
+        box->setEnabled(!forced);
+        box->setToolTip(forced ? tr("The quality target %1 switches this on in every export").arg(fromCore(target->name)) : tip);
+        connect(box, &QCheckBox::clicked, this, [&value](bool on) { value = on; });
+        section->addWide(box);
+    };
+    add(tr("Texture atlas for small parts"),
+        tr("For the next export: the pictures of small fittings and props go on shared pages, so they need fewer "
+           "materials. No picture is made smaller, and a page is only made when it saves memory"),
+        "atlas", atlas_);
+    add(tr("Trim sheets"),
+        tr("For the next export: the pictures of skirtings, sills, casings, cornices, railings and guards go on shared "
+           "sheets. No picture is made smaller"),
+        "trim_sheet", trimSheets_);
+    add(tr("Wear from the building's shape"),
+        tr("For the next export: a vertex colour layer with occlusion, edge and thickness baked from the real shape of "
+           "the building, for materials that put dirt in corners and wear on edges"),
+        "bake_wear", bakeWear_);
+}
+
 // Adds what the last export wrote as a license report, with its warnings in the warning colour.
 void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
 {
@@ -1222,8 +1258,9 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     addLicensesSwitch(options, state);
     addPackOrmSwitch(options, state);
     addKeepHiddenFacesSwitch(options);
+    addSheetSwitches(options, state);
     options->setAdvanced(true);
-    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || !licensesError_.isEmpty())
+    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || atlas_ || trimSheets_ || bakeWear_ || !licensesError_.isEmpty())
         options->setFolded(false);
     body->addWidget(options);
 

@@ -2,7 +2,7 @@ import time
 
 from .. import exporting as exporting_package
 from .. import registry
-from ..exporting import part_slots, profiles as profiles_package, split_meshes
+from ..exporting import part_slots, profiles as profiles_package, sheets, split_meshes
 from ..exporting.groups import is_standalone
 from ..jobs import WorkerError, progress
 from ..registry import EXPORT_PROFILES, TASKS
@@ -59,6 +59,7 @@ def run(ctx):
         started = time.monotonic()
         step.run(ctx)
         timings.append({"step": step_id, "ms": int((time.monotonic() - started) * 1000)})
+    sheets.clean_up(ctx)
 
     meshes = [o for o in ctx.state["meshes"] if not is_standalone(o)]
     collision = [o for o in ctx.state["collision"] if not is_standalone(o)]
@@ -94,6 +95,12 @@ def run(ctx):
         ctx.output["checks"] = list(ctx.output["checks"]) + [
             {"id": "far_proxy", "name": "Far version", "phase": "scene", "status": "warning",
              "message": ctx.state["far_warning"], "findings": []}]
+    # Issues 121, 122 and 161: what the atlas, the trim sheets and the baked wear did, each only when it was on.
+    for key, found in (("atlas", ctx.state.get("sheet_reports", {}).get("atlas")),
+                       ("trim_sheet", ctx.state.get("sheet_reports", {}).get("trim")),
+                       ("bake_wear", ctx.state.get("wear_report"))):
+        if found is not None:
+            ctx.output.setdefault("sheets", {})[key] = found
     # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.
     if written and ctx.state.get("weight"):
         ctx.output["weight"] = ctx.state["weight"]

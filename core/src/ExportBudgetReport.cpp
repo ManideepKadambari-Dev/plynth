@@ -177,6 +177,7 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
     report.culledProps = output.culledProps;
     report.far = output.far;
     report.hiddenTrianglesRemoved = output.hiddenTrianglesRemoved;
+    if (output.sheets) report.sheets = *output.sheets;
     return report;
 }
 
@@ -323,6 +324,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                                  {"source_triangles", report.far->sourceTriangles},
                                  {"distance", report.far->distance}};
     }
+    if (!report.sheets.is_null()) json["sheets"] = report.sheets;
     return json;
 }
 
@@ -462,6 +464,10 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             far.sourceTriangles = whole(found, "source_triangles", "/budget/far_proxy");
             if (found.contains("distance") && found["distance"].is_number()) far.distance = found["distance"].get<double>();
             report.far = std::move(far);
+        }
+        if (json.contains("sheets")) {
+            if (!json["sheets"].is_object()) throw std::string("/budget/sheets");
+            report.sheets = json["sheets"];
         }
         return report;
     } catch (const std::string& where) {

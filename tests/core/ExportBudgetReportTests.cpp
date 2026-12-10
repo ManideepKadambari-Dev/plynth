@@ -377,3 +377,28 @@ TEST_CASE("the instances file lists sorted meshes with sorted rounded placements
     std::reverse(shuffled.meshes[1].placements.begin(), shuffled.meshes[1].placements.end());
     REQUIRE(exportInstancesToJson(shuffled, "Flat") == json);
 }
+
+TEST_CASE("budget: the sheets of the worker's result go into the report and round trip", "[core][export][budget][sheets]") {
+    const ExportMaterialSet materials = materialSet(5, 2);
+    const ExportBudgetReport plain = measureExportBudget(ExportBudget{}, workerOutput(), &materials);
+    CHECK(plain.sheets.is_null());
+    CHECK_FALSE(exportBudgetToJson(plain).contains("sheets"));
+
+    ExportWorkerOutput out = workerOutput();
+    out.sheets = Json{{"atlas", Json{{"mode", "atlas"}, {"materials_before", 6}, {"materials_after", 3}}}};
+    const ExportBudgetReport r = measureExportBudget(ExportBudget{}, out, &materials);
+    REQUIRE(r.sheets.contains("atlas"));
+    const Json json = exportBudgetToJson(r);
+    CHECK(json.at("sheets").at("atlas").at("materials_after") == 3);
+
+    Status status;
+    const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
+    plynth::test::requireOk(status);
+    REQUIRE(back);
+    CHECK(*back == r);
+
+    Json broken = json;
+    broken["sheets"] = 4;
+    CHECK_FALSE(exportBudgetFromJson(broken, status));
+    CHECK(status.code == ErrorCode::BadFile);
+}

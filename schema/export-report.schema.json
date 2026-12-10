@@ -307,7 +307,8 @@
         "instance_meshes": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
         "hidden_faces_removed": { "type": "integer", "minimum": 0 },
-        "hidden_triangles_removed": { "description": "Triangles the removed hidden faces made. Missing means 0.", "type": "integer", "minimum": 0 }
+        "hidden_triangles_removed": { "description": "Triangles the removed hidden faces made. Missing means 0.", "type": "integer", "minimum": 0 },
+        "sheets": { "description": "Issues 121, 122 and 161: what the atlas, trim sheets and baked wear did, as the worker's result holds it. Written only when one of them ran.", "type": "object" }
       }
     },
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },

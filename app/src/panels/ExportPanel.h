@@ -97,6 +97,10 @@ public:
     // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
     bool packOrm() const { return packOrm_; }
     bool keepHiddenFaces() const { return keepHiddenFaces_; }
+    // True when the next plain export puts small parts on atlas pages, trims on trim sheets, or bakes the wear layer.
+    bool atlas() const { return atlas_; }
+    bool trimSheets() const { return trimSheets_; }
+    bool bakeWear() const { return bakeWear_; }
     // Ticks or clears the box that packs occlusion, roughness and metallic for the next export.
     void setPackOrm(bool on);
     void setKeepHiddenFaces(bool on);
@@ -162,6 +166,7 @@ private:
     void addLicensesSwitch(InspectorSection* section, const ExportPanelState& state);
     void addPackOrmSwitch(InspectorSection* section, const ExportPanelState& state);
     void addKeepHiddenFacesSwitch(InspectorSection* section);
+    void addSheetSwitches(InspectorSection* section, const ExportPanelState& state);
     void addFormatRow(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state);
     void addFormatReport(const plynth::ExportReport& report);
     void addWeightReport(const plynth::ExportReport& report);
@@ -218,6 +223,9 @@ private:
     bool missedFolderEvent_ = false; // the folder changed while work ran
     bool packOrm_ = false; // for the next plain export only; not saved
     bool keepHiddenFaces_ = false; // for the next plain export only; not saved
+    bool atlas_ = false;      // the same, for the atlas, trim sheets and wear bake
+    bool trimSheets_ = false;
+    bool bakeWear_ = false;
     QPointer<QPushButton> repairButton_;
     QPointer<QLabel> lockLine_; // the guard's message where the list is not shown
     QTreeWidget* groupsTree_ = nullptr;
