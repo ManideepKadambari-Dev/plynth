@@ -174,6 +174,7 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
         return a.name < b.name;
     });
     report.hiddenFacesRemoved = output.hiddenFacesRemoved;
+    if (output.sheets) report.sheets = *output.sheets;
     return report;
 }
 
@@ -296,6 +297,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     const bool packedAny = std::any_of(report.textures.begin(), report.textures.end(),
                                        [](const ExportTextureOutput& t) { return !t.packed.empty(); });
     if (packedAny) json["orm_saved_bytes"] = report.ormSavedBytes;
+    if (!report.sheets.is_null()) json["sheets"] = report.sheets;
     return json;
 }
 
@@ -397,6 +399,10 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         report.placements = static_cast<int>(whole(json, "placements", "/budget"));
         report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
         if (json.contains("orm_saved_bytes")) report.ormSavedBytes = whole(json, "orm_saved_bytes", "/budget");
+        if (json.contains("sheets")) {
+            if (!json["sheets"].is_object()) throw std::string("/budget/sheets");
+            report.sheets = json["sheets"];
+        }
         return report;
     } catch (const std::string& where) {
         return bad(where);

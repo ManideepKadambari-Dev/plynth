@@ -79,6 +79,15 @@ struct ExportShaping {
     // "lighten" and "share_repeats", each written only when false.
     bool lighten = true;
     bool shareRepeats = true;
+    // Issues 121, 122 and 161. User choices, off in the full quality target, switched on by the CLI flags --atlas,
+    // --trim-sheets and --bake-wear or by a quality target whose extras name "atlas", "trim_sheet" or "bake_wear".
+    // atlas: the pictures of small fittings and props go on shared pages. trimSheet: the pictures of skirtings, sills,
+    // casings, cornices, railings and guards go on shared sheets. Both keep every pixel of every picture. bakeWear: a
+    // vertex colour layer Plynth_Shape holds occlusion, edge and thickness. Job shaping "atlas", "trim_sheet" and
+    // "bake_wear", each written only when on.
+    bool atlas = false;
+    bool trimSheet = false;
+    bool bakeWear = false;
 
     bool operator==(const ExportShaping&) const = default;
 };

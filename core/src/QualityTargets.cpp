@@ -132,6 +132,11 @@ void applyQualityTarget(ExportShaping& shaping, const QualityTarget& target)
     shaping.collision = target.collision;
     shaping.extras = target.extras;
     shaping.packOrm = shaping.packOrm || target.packOrm;
+    for (const std::string& extra : target.extras) {
+        if (extra == "atlas") shaping.atlas = true;
+        if (extra == "trim_sheet") shaping.trimSheet = true;
+        if (extra == "bake_wear") shaping.bakeWear = true;
+    }
 }
 
 // Puts the project's target on the shaping, when that target is known.

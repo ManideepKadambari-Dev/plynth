@@ -36,6 +36,7 @@ struct ExportBudgetReport {
     int placements = 0;
     long long hiddenFacesRemoved = 0;
     long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
+    Json sheets;                        // what the atlas, trim sheets and baked wear did (ExportJob.h); null when none
 
     bool operator==(const ExportBudgetReport&) const = default;
 };
@@ -87,7 +88,8 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
 // texture_size and small_item_texture_size are null for full size. Written only when they apply: "target" when
 // it is not "full", "reduced": [{"file", "from": [w, h], "to": [w, h]}] when a cap made a texture smaller,
 // "source_pixels" on a packed texture, "constant": true on a one colour picture written as 4 by 4, and
-// "orm_saved_bytes" when an image was packed.
+// "orm_saved_bytes" when an image was packed and "sheets" (the worker's result, ExportJob.h) when an atlas, trim sheet
+// or wear bake ran.
 Json exportBudgetToJson(const ExportBudgetReport& report);
 
 // Reads it back. Empty when the object is missing (a report from before this field); BadFile through status
