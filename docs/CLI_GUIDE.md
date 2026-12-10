@@ -4933,7 +4933,7 @@ Blender can find more problems while it builds (`cut_failed`, `fill_failed`, `as
 
 **Rebuilding only what changed.** Every build records a fingerprint of each floor and of what the floors share (the settings, the material table and the images of the library materials, and the Blender version). When the last build is intact, the shared part is the same and only some floors differ, `build` opens the last `building.blend` and makes only those floors again, so a small edit is built in a few seconds. The report then lists them in `rebuilt_floors`. Anything uncertain builds everything: no earlier build, a changed setting, material or image, an added, removed or reordered floor, a building with catalog furniture, doors or windows from the library, generators, a site, set dressing or light strips, a partial build that Blender refuses or that fails, or `--full`. The result is the same as a full build.
 
-**Sync after the build.** After a good build, every engine link that has a linked project (see "link unreal send") and `sync_after_build` on updates that project when its editor is open, the same as the app does after its Build button. `--no-sync` leaves it out. When no link has a linked project, nothing is looked for and the answer is the build report alone. Otherwise the result also has a `links` list with one link report for each link that was run, in the shape of `link unreal send`:
+**Sync after the build.** After a good build, every engine link that has a linked project (see "link unreal send") and `sync_after_build` (Auto sync) on syncs that project, sending only what changed (see "link unreal sync"), when its editor is open, the same as the app does after its Build button. `--no-sync` leaves it out. When no link has a linked project, nothing is looked for and the answer is the build report alone. Otherwise the result also has a `links` list with one link report for each link that was run, in the shape of `link unreal send`:
 
 ```json
 {"ok":true,"command":"build","result":{"format":"plynth-build-report","version":1,"ok":true,"job_id":"build-3f9a07c1","links":[{"format":"plynth-link-report","version":1,"link":"unreal","job_id":"","status":{"code":"ok","message":""},"skipped":true,"skipped_reason":"Unreal Engine is not open, so the building was not updated.","target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}}]},"warnings":[{"code":"link_skipped","message":"Unreal Engine is not open, so the building was not updated."}]}
@@ -5426,10 +5426,10 @@ plynth link list --project D:\Plans\MyApartment
 ```
 
 ```json
-{"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"target":null}}]}}
+{"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":null}}]}}
 ```
 
-The commands of each link are `link <id> status`, `send`, `set`, `unlink` and `report`. Below they are shown for `unreal`.
+The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink` and `report`. Below they are shown for `unreal`.
 
 The Unreal Engine link talks to the Unreal editor you have open, through Unreal's own Python remote execution. Your Unreal project needs the Python Editor Script Plugin with "Enable Remote Execution" switched on. Nothing else is installed into Unreal, and only this computer is reached. See "Unreal Engine link" in the [User guide](USER_GUIDE.md).
 
@@ -5442,7 +5442,7 @@ plynth link unreal status
 ```
 
 ```json
-{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"4f1c0a9e-1b7d-4c3e-9a51-0d6f2b8e7c11","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0","user":"me","machine":"MYPC","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
+{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"4f1c0a9e-1b7d-4c3e-9a51-0d6f2b8e7c11","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0","user":"me","machine":"MYPC","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
 ```
 
 The example is written by hand from the code and the tests. It was not run.
@@ -5454,7 +5454,7 @@ The example is written by hand from the code and the tests. It was not run.
 
 ### link unreal send
 
-Sends the last build to the project open in Unreal Engine. It finds the editor, runs the export with the Unreal profile into `build\links\unreal\out\` (with `SM_` meshes, `UCX_` collision, `T_` textures, and the kit and gameplay data when they are on), then runs the Plynth script inside the editor, which imports the building under `Content/Plynth/<Name>/` and places it in the open level. Everything shared goes once into `Content/Plynth/Library/` (see "The shared library in Unreal" in the [User guide](USER_GUIDE.md)): one master material, the materials, every library asset a building places and every texture. A second building of the same project finds them there and sends only what is new. The first send links the building to that project, so later builds update it (see "Sync after the build" under `build`). `--part shell` sends the house alone, with an empty slot where every part goes, and `--part parts` then fills the slots, so a big building can arrive in two steps. A send reuses what did not change: an unchanged export is not made again, and a library asset or material already in Unreal is not sent again. A second send imports over the same assets, so actors you moved in Unreal stay where they are. It never builds and never changes the plan, the project settings or `building.blend`. It runs while the app has the project open, with no edit session.
+Sends the last build to the project open in Unreal Engine. It finds the editor, runs the export with the Unreal profile into `build\links\unreal\out\` (with `SM_` meshes, `UCX_` collision, `T_` textures, and the kit and gameplay data when they are on), then runs the Plynth script inside the editor, which imports the building under `Content/Plynth/<Name>/` and places it in the open level. Everything shared goes once into `Content/Plynth/Library/` (see "The shared library in Unreal" in the [User guide](USER_GUIDE.md)): one master material, the materials, every library asset a building places and every texture. A second building of the same project finds them there and sends only what is new. The first send links the building to that project, so later builds update it (see "Sync after the build" under `build`). `--what` picks the parts of the building to send (see the table), so a big building can arrive in steps. A send reuses what did not change: an unchanged export is not made again, a library asset or material already in Unreal is not sent again, and Plynth keeps a fingerprint of every mesh, material and texture it sent (`build\links\unreal\sent.json`), so a later send tells the editor which ones changed and only those are imported again, in place, so asset paths and references stay (see `link unreal sync`). Actors you moved in Unreal stay where they are. It never builds and never changes the plan, the project settings or `building.blend`. It runs while the app has the project open, with no edit session.
 
 ```
 plynth link unreal send
@@ -5469,8 +5469,9 @@ plynth link unreal send --self-check --screenshot D:\Shots\flat.png
 | `--project <folder>` | The project. Default: the current folder. |
 | `--editor <id>` | The editor to send to, by the `id` that `link unreal status` lists. Default: the editor with the linked project open, or the only editor open. |
 | `--force` | Send even when a check of the link's export failed. |
-| `--part shell\|parts\|all` | What to send. `shell`: walls, floors, slabs, ceilings and roofs, with an empty slot for every part. `parts`: everything else (items, set dressing, doors, windows, stairs, railings and the other parts) into those slots. `all`: both, one after the other. Default: `all`. Anything else is `bad_arguments`. |
-| `--no-reuse` | Export the building again, even when nothing changed since the last send. |
+| `--what <list>` | What to send this time: a comma separated list of `shell` (walls, floors, slabs, ceilings and roofs), `openings` (doors and windows) and `props` (furniture and everything else), for example `--what shell,openings`. Default: the list stored with `link unreal set --send`, which is all three until you change it. It applies to this run only. An unknown name is `bad_arguments`. |
+| `--part shell\|parts\|all` | The older form of `--what`, kept for one more release, with a `flag_renamed` warning. `shell` is `--what shell`, `parts` is `--what openings,props`, `all` is all three. Giving it together with `--what` is `bad_arguments`. |
+| `--no-reuse` | Export the building again and send everything, even what did not change since the last send. |
 | `--self-check` | Let the editor check the import afterwards and add `checks` to the report. Made for tests. |
 | `--screenshot <file>` | With `--self-check`: the editor saves a picture of the level to this file. Without `--self-check` it is `bad_arguments`. |
 | `--blender <exe>` | Use this Blender for the export instead of the one the setup check chooses. |
@@ -5514,30 +5515,48 @@ The example is written by hand from the code and the tests. It was not run.
 | `cancelled` | The send was stopped. |
 | `bad_arguments` | `--screenshot` or `--swap-probe` without `--self-check`, or an unknown option. Exit 2. |
 
+### link unreal sync
+
+Updates the project the building is linked to, sending only what changed. It is the same run as `link unreal send` with the stored target and the parts stored with `link unreal set --send`, so it needs a first `send` (without one it is `not_found` and says so). Plynth keeps a fingerprint of every mesh, material and texture the last good send put in the editor, works out what is different now and tells the editor. The editor imports only those over the same asset paths, so references to them stay, and leaves the rest alone. A moved wall changes only the shell mesh of its floor, and a colour change only that material. When anything is unsure (no record, another Unreal project, a mesh the export gave no fingerprint for, or `--no-reuse`) everything is sent, so the result is always the same as a full send. A failed run keeps the last record, so the next sync still sends what that run was meant to.
+
+```
+plynth link unreal sync
+plynth link unreal sync --no-reuse
+```
+
+It takes `--project`, `--editor`, `--force`, `--no-reuse`, `--blender`, `--library` and `--quiet`, as for `send`. It has no `--what`: use `link unreal set --send` to change what it delivers. The answer is the link report, with two keys that say what happened:
+
+- `sync` has `everything` (`true` when there was nothing to compare with) and, for `meshes`, `materials` and `textures`, how many were `changed` and how many `unchanged`.
+- `timing` has the milliseconds each phase took: `export_ms` (the whole export), `worker_ms` (the Blender part of it, 0 when the last export was kept), `library_ms` (the shared library), `editor_ms` (the import inside Unreal) and `deliver_ms` (the whole delivery). It shows where a slow sync spends its time.
+
+The same errors as `send` apply. `engine_not_found` is also given when the linked project is not open; unlike the sync after a build, a sync by hand never skips quietly.
+
 ### link unreal set
 
 Changes the link's settings for the project. Only the options you give change. They are saved under `links.unreal` in `export-options.json` and never touch `plan.json` or `project.json`. The command follows the rules of the edit commands: it is refused with `locked` while the app has the project open without a session.
 
 ```
 plynth link unreal set --pack-materials off
-plynth link unreal set --grouped on
-plynth link unreal set --grouped auto --kit on --gameplay on
-plynth link unreal set --sync off
+plynth link unreal set --send shell,openings
+plynth link unreal set --kit on --gameplay on
+plynth link unreal set --auto-sync off
 ```
 
 | Option | Meaning |
 |---|---|
 | `--pack-materials on\|off` | On (the default): the materials and textures go to Unreal as ready material assets on the meshes. Off: meshes only, with their named material slots and no texture or material asset. |
-| `--grouped on\|off\|auto` | On: each export group arrives as its own asset and actor, so furniture and the other groups can be moved in Unreal. Off: one building asset. `auto` (the default) follows the project's export mode. |
 | `--kit on\|off` | Send the building as a modular kit too. On unless the project turned it off. The same switch as `export kit`. |
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
-| `--sync on\|off` | On (the default): every good build updates the linked project when its editor is open. |
+| `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
+| `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
+| `--sync on\|off` | The older form of `--auto-sync`, kept for one more release, with a `flag_renamed` warning. |
+| `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
 
 ```json
-{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":true,"grouped_now":true,"kit":true,"gameplay":false,"sync_after_build":true,"target":null}}}
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"target":null}}}
 ```
 
-`grouped` is `true`, `false` or `null` for `auto`, and `grouped_now` is what the next send does. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
+`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 
 ### link unreal unlink
 
@@ -5548,7 +5567,7 @@ plynth link unreal unlink
 ```
 
 ```json
-{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"target":null}}}
+{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":null}}}
 ```
 
 `unlinked` is false, and `target` is `null`, when the building was not linked.
@@ -7382,7 +7401,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Save 3D picture | `render` |
 | Export, Check export, Export anyway, Cancel | `export`, `export --check`, `export --force`, `export cancel` |
 | Export window: groups, modular kit, gameplay data | `export groups ...`, `export kit on\|off`, `export gameplay on\|off` |
-| Unreal Engine section: status, Send, Unlink, Pack with materials, Grouped, last report | `link unreal status`, `link unreal send`, `link unreal unlink`, `link unreal set ...`, `link unreal report` |
+| Unreal Engine section: status, Send to Unreal, Sync, Auto sync, Shell, Doors and windows, Furniture and props, Unlink, Pack with materials, last report | `link unreal status`, `link unreal send`, `link unreal sync`, `link unreal set --send --auto-sync`, `link unreal unlink`, `link unreal set ...`, `link unreal report` |
 | Assets and materials catalogs, imports, inboxes, rescans, thumbnails | `assets ...`, `materials ...` |
 | Add to materials catalog | `materials from-asset` |
 | Add the sample items | `samples add` |

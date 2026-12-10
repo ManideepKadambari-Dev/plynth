@@ -2240,9 +2240,9 @@ The building lands in your Unreal project under `Content/Plynth/<building name>/
 
 The meshes are named `SM_<building name>`, with collision shapes Unreal reads. What several buildings share goes into `Content/Plynth/Library/` instead (see "The shared library in Unreal"). The building is also placed in the open level, at the origin. Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
 
-### Shell first, then parts
+### Choosing what to send
 
-A big building can arrive in two steps. **Send shell** sends only the walls, floors, slabs, ceilings and roofs. Every part (items, set dressing, doors, windows, stairs, railings and the rest) gets an empty slot in the level, an actor with no mesh, named `<building>_<id>`. **Send parts** then fills the slots. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. **Send to Unreal** does both in one go. The command line is `plynth link unreal send --part shell|parts|all`.
+Under **Send options** in the Unreal Engine card are three boxes: **Shell** (walls, floors, slabs, ceilings and roofs), **Doors and windows**, and **Furniture and props** (items, set dressing and the other parts). They are saved with the project and used by **Send to Unreal**, **Sync** and **Auto sync**. Uncheck some to send a big building in steps. At least one box stays on. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. The command line is `plynth link unreal send --what shell,openings,props` for one run, and `plynth link unreal set --send shell,openings,props` to store the choice. The older `--part shell|parts|all` still works for one more release.
 
 A slot you moved in Unreal stays where you put it. A slot whose part is gone from the plan is removed. When a mesh is placed more than once, for example ten of the same chair, the slots are instances of one mesh, so ten chairs cost one.
 
@@ -2265,22 +2265,32 @@ The library takes space. **File > Clean library cache...** (or `plynth library c
 
 ### Reusing what did not change
 
-A build, an export and a send reuse the work that did not change, and give the same result as doing it all again. An export of an unchanged building takes seconds. To make everything again, use **Build > Build everything from scratch** or add `--no-reuse` to `build`, `export` or `link unreal send`.
+A build, an export and a send reuse the work that did not change, and give the same result as doing it all again. An export of an unchanged building takes seconds. To make and send everything again, use **Build > Build everything from scratch** or add `--no-reuse` to `build`, `export`, `link unreal send` or `link unreal sync`.
 
-### The two choices
+### Sync: only what changed
+
+The first time, the button is **Send to Unreal**. It puts the building into the open Unreal project and links it. After that the button is **Sync**. Plynth keeps a fingerprint of every mesh, material and texture it sent. A sync works out what is different now and tells Unreal, which imports only those, over the same assets, so their paths and everything in your level that uses them stay as they are. Move a wall and only the shell mesh of that floor is imported again. Change a colour and only that material is. If Plynth is unsure of anything (a different Unreal project, no earlier send, **Build > Build everything from scratch**) it sends everything, which gives the same result, only slower.
+
+The last send in the card says what changed and where the time went: the export, the Blender part of it, and the import in Unreal. The command line is `plynth link unreal sync`, and the same two things are in its answer as `sync` and `timing`.
+
+**Auto sync** is the switch above the buttons. On: every good build syncs by itself (see "Updates after a build"). Off: you press **Sync**.
+
+### The choices
 
 - **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
-- **Grouped.** Off: one building asset. On: the furniture, walls and floors arrive as separate assets, each placed in the level, so you can move them in Unreal. It starts from the project's export mode (see "Export mode") and you can change it here without changing the project. See "Grouped export" for how the groups are made.
+- **Auto sync.** On by default. See "Sync: only what changed".
+
+The **Grouped** switch is gone for Unreal: the building arrives as one Blueprint that holds its groups as parts, so there is nothing to choose. Plain FBX export keeps its Grouped mode.
 
 A third choice, **Send as modular kit**, is on by default (see "Modular kit"). The kit needs a library. With none, the send carries on without the kit and says why. Turn it off to send the building only. The kit pieces go to `Kit/`. The **Gameplay data** files are a switch in the folded **Send options**, off until you turn it on. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
 ### Updates after a build
 
-After the first send, Plynth remembers which Unreal project you sent to. After every good build it sends the building again by itself, and the assets are updated in place. Anything in your level that uses them keeps working. A mesh or material the building no longer has is removed from its folder.
+After the first send, Plynth remembers which Unreal project you sent to. With **Auto sync** on, every good build syncs the building by itself, sending only what changed, and the assets are updated in place. Anything in your level that uses them keeps working. A mesh or material the building no longer has is removed from its folder.
 
 **Your moves are kept.** When a send finds a mesh already in the level, it leaves it where you put it. Move a sofa or a whole group in Unreal, build again in Plynth, and it stays where you moved it. A mesh that is no longer in the building is removed from the level. Only things of this building are touched. Your own assets and actors in Unreal are never changed or deleted.
 
-**When Unreal is closed.** The update is skipped, with the line "Unreal Engine is not open, so the building was not updated." The same happens when another Unreal project is open. Nothing is wrong. Open the project and press **Send to Unreal**, or build again.
+**When Unreal is closed.** The update is skipped, with the line "Unreal Engine is not open, so the building was not updated." The same happens when another Unreal project is open. Nothing is wrong. Open the project and press **Sync**, or build again.
 
 **One building folder, one project.** A building folder in Unreal belongs to the Plynth project that made it. If a different Plynth project would write into it, for example two projects with the same name, the send stops and tells you to rename the project. Nothing in that folder is changed.
 
@@ -2292,7 +2302,7 @@ After the first send, Plynth remembers which Unreal project you sent to. After e
 
 ### Unlink
 
-**Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export page goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again.
+**Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export page goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again. The first send after an unlink sends everything.
 
 ### The last report
 

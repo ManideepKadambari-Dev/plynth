@@ -41,6 +41,7 @@ Each step needs the one before it.
 8. Finishing: `plynth light add`, `plynth trim set`, `plynth room set r3 --dressing on`. Any part Plynth adds can be built from a library asset instead: `plynth part roles <id>`, then `plynth part asset <id> --asset <asset>` (`--asset none` goes back to Plynth's part) and `plynth part look <id>`. Looks: `plynth surface uv set`, `plynth look set`, `plynth quality targets`, `plynth project set --quality-target` and `plynth check`.
 9. Build and check: `plynth build --check`, `plynth build`, then the check loop below.
 10. `plynth export` only when the user asks for it.
+11. Unreal Engine, only when the user asks: `plynth link unreal send` the first time, then `plynth link unreal sync` after each build. A sync sends only what changed. `plynth link unreal set --send shell,openings,props` picks the parts and `--auto-sync on|off` switches the sync after every build. The answer's `sync` and `timing` say what changed and where the time went. `engine_not_found` means Unreal is not open: tell the user.
 
 ## Check before you place
 
