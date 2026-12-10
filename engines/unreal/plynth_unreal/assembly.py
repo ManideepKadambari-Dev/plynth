@@ -312,6 +312,10 @@ def plan(ctx):
         ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
         ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]
         add_draw_distances(ctx, specs)
+        far = getattr(ctx, "far_proxy", None)
+        for piece in pieces:
+            if far:
+                piece["max_draw_cm"] = round(float(far["distance_cm"]), 2)
         return specs, pieces
     from . import older_job
     return older_job.plan(ctx)

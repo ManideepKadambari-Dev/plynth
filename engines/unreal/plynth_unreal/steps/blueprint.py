@@ -78,6 +78,7 @@ def update_piece(blueprint, piece):
         raise LinkError("import_failed", "The mesh %s of a moving piece is missing." % piece["path"])
     leaf.set_editor_property("static_mesh", mesh)
     openings.set_up_leaf(leaf)
+    ue.try_set(leaf, "ld_max_draw_distance", float(piece.get("max_draw_cm") or 0.0))
     openings.set_simulating(leaf, piece["kind"] == "door")
     openings.set_up_hinge(hinge, abs(float(piece["open_angle"])))
     ue.try_set(leaf, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.HASH_PREFIX + stamp)])

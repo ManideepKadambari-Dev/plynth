@@ -587,6 +587,36 @@ class StepTests(unittest.TestCase):
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 0)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 0.0)
 
+    # With a far version, the leaf of a door or window stops drawing at the swap distance too, and a send without one
+    # takes the distance away again.
+    def test_far_distance_on_moving_pieces(self):
+        doc = make_assembly()
+        doc["components"] = [doc["components"][2]]
+        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
+            json.dump(doc, handle)
+        job = copy.deepcopy(older(self.source))
+        job["assembly_file"] = "Square_assembly.json"
+        self.editor.assets[CONTENT + "/Openings/SM_Square_Leaf_o3"] = "leaf"
+        ctx = self.context(job=job)
+        ctx.far_proxy = {"mesh": CONTENT + "/Meshes/Far/SM_Square_Far", "distance_cm": 25000.0}
+        step.gather(ctx)
+        self.assertEqual(ctx.piece_specs[0]["max_draw_cm"], 25000.0)
+        with mock.patch("plynth_unreal.steps.openings.set_up_hinge", lambda hinge, angle: True), \
+                mock.patch("plynth_unreal.steps.openings.blueprint_problem", lambda made, path: None):
+            self.far_pieces(ctx, job)
+
+    # Makes the pieces with and without a far version and checks the leaf's farthest draw distance.
+    def far_pieces(self, ctx, job):
+        step.make_pieces(ctx)
+        piece = self.editor.assets[CONTENT + "/Blueprints/BP_Square_Door_o3"]
+        leaf = [h for h in piece.handles if h.name == "Leaf"][0].template
+        self.assertEqual(leaf.props["ld_max_draw_distance"], 25000.0)
+        plain = self.context(job=job)
+        step.gather(plain)
+        self.assertNotIn("max_draw_cm", plain.piece_specs[0])
+        step.make_pieces(plain)
+        self.assertEqual(leaf.props["ld_max_draw_distance"], 0.0)
+
     # A light component gets lumens, its cone and colour, moves, and is counted by its check.
     def test_lights(self):
         ctx = self.context()
