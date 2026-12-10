@@ -61,6 +61,18 @@
         "hlod_layer": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] }
       }
     },
+    "changed": {
+      "description": "Issue 241, fast sync. What changed since the last good send to this editor project, from core's sent record (sent.json). meshes is by asset name (as in the assembly and the mesh lists), materials by materials file key, textures by file inside Textures/. true means import it again in place, false means leave it. everything is true when there was no usable record (first send, another project, --no-reuse). An item that is not listed counts as changed, and an asset missing in the editor is imported whatever its flag says. Missing: everything changed.",
+      "type": "object",
+      "required": ["everything", "meshes", "materials", "textures"],
+      "additionalProperties": false,
+      "properties": {
+        "everything": { "type": "boolean" },
+        "meshes": { "type": "object", "additionalProperties": { "type": "boolean" } },
+        "materials": { "type": "object", "additionalProperties": { "type": "boolean" } },
+        "textures": { "type": "object", "additionalProperties": { "type": "boolean" } }
+      }
+    },
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "quality": {
       "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",

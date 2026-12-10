@@ -34,6 +34,8 @@ Each step needs the one before it. Begin with `plynth session begin --tool <your
 
 After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
 
+Sending the building to Unreal Engine is only for when the user asks and has Unreal open with Python remote execution on. The first time run `plynth link unreal send` (read `report`, never guess the options). After an edit and a build run `plynth link unreal sync`: it sends only what changed, so it takes seconds. `plynth link unreal set --send shell,openings,props` picks what is delivered (shell, doors and windows, furniture and props) and `--auto-sync on` syncs after every build. Read `sync` and `timing` in the answer to see what changed and where the time went. `engine_not_found` means Unreal is not open: tell the user.
+
 All lengths are in metres. Get ids such as `f1`, `w3`, `r2`, `o4` from the `list` commands. Do not invent ids.
 
 ## Safety rules

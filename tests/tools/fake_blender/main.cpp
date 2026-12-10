@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -558,6 +559,26 @@ Json libraryManyOutput(const Json& params)
     return Json{{"entries", entries}};
 }
 
+// A 40 digit lower case hash of a mesh name and the text of fake_hash_salt.txt next to the program, so a test can
+// change what the fake says a mesh holds by changing that file.
+std::string fakeMeshHash(const std::string& meshName)
+{
+    const std::string text = meshName + "|" + readSmallFile(programFolder() / "fake_hash_salt.txt");
+    std::string out;
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (int round = 0; round < 3; ++round) {
+        for (const char c : text) {
+            hash ^= static_cast<unsigned char>(c);
+            hash *= 1099511628211ULL;
+        }
+        hash ^= static_cast<std::uint64_t>(round + 1);
+        char piece[17];
+        std::snprintf(piece, sizeof(piece), "%016llx", static_cast<unsigned long long>(hash));
+        out += piece;
+    }
+    return out.substr(0, 40);
+}
+
 // What the fake export task writes and reports: every group's file and Textures/T_Fake_BaseColor.png when the job
 // writes and no scene check fails (or it is forced).
 Json exportOutput(const Json& params, const std::string& mode)
@@ -594,7 +615,7 @@ Json exportOutput(const Json& params, const std::string& mode)
                                  {"objects", 12},
                                  {"triangles", 144},
                                  {"slots", 2},
-                                 {"meshes", Json::array({Json{{"name", meshName}, {"slots", 2}, {"triangles", 144}, {"translucent", false}}})}});
+                                 {"meshes", Json::array({Json{{"name", meshName}, {"slots", 2}, {"triangles", 144}, {"translucent", false}, {"hash", fakeMeshHash(meshName)}}})}});
         }
         if (params.contains("kit") && params["kit"].is_object()) {
             const Json& kitJob = params["kit"];

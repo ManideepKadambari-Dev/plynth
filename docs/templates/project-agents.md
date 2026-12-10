@@ -44,6 +44,7 @@ Each step needs the one before it.
 11. Unreal Engine: `plynth link unreal send` only when the user asks. The walls go to a kit shared by every building of the user's Unreal project and matched by shape alone, so keep one grid (`plynth project set --grid`), the same wall heights and thicknesses and a few door and window sizes. In the answer, `export.kit.placements` divided by `export.kit.pieces` shows how much pieces are reused. When a send stops with `import_failed` on a kit piece, Unreal was not changed: tell the user what the message says.
 
 After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
+11. Unreal Engine, only when the user asks: `plynth link unreal send` the first time, then `plynth link unreal sync` after each build. A sync sends only what changed. `plynth link unreal set --send shell,openings,props` picks the parts and `--auto-sync on|off` switches the sync after every build. The answer's `sync` and `timing` say what changed and where the time went. `engine_not_found` means Unreal is not open: tell the user.
 
 ## Check before you place
 

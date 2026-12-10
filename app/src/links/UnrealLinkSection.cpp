@@ -278,8 +278,6 @@ void UnrealLinkSection::clear()
     }
     switches_.clear();
     sendButton_ = nullptr;
-    sendShellButton_ = nullptr;
-    sendPartsButton_ = nullptr;
     anywayButton_ = nullptr;
     unlinkButton_ = nullptr;
     picker_ = nullptr;
@@ -458,13 +456,16 @@ void UnrealLinkSection::addTargetLine()
     if (options_.target) {
         const QString linked = projectOf(*options_.target);
         if (chosen && !sameProject(*options_.target, chosen->target)) {
-            addLine(tr("Linked to %1, but Unreal Engine has %2 open. Send puts the building into %2 and links it there.")
+            addLine(tr("Linked to %1, but Unreal Engine has %2 open. Send to Unreal puts the building into %2 and links it there.")
                         .arg(linked, projectOf(chosen->target)),
                     Tone::Warning, TextRole::Small, tr("Builds update only the linked project, and only while it is open"));
             return;
         }
-        addLine(tr("Linked to %1. Every good build updates Content/Plynth/%2/ while it is open.").arg(linked, building),
-                Tone::Neutral, TextRole::Body, tr("Builds update only the linked project. Unlink stops that"));
+        addLine(options_.syncAfterBuild
+                    ? tr("Linked to %1. Sync sends only what changed to Content/Plynth/%2/, and Auto sync does it after every good build.")
+                          .arg(linked, building)
+                    : tr("Linked to %1. Sync sends only what changed to Content/Plynth/%2/. Auto sync is off.").arg(linked, building),
+                Tone::Neutral, TextRole::Body, tr("Only the linked project is updated, and only while it is open. Unlink stops that"));
         return;
     }
     if (chosen) {
@@ -476,8 +477,8 @@ void UnrealLinkSection::addTargetLine()
             Tone::Neutral, TextRole::Small, tr("Nothing is sent until you press Send to Unreal"));
 }
 
-// Adds the two choices of the link, then the gameplay data and starter level switches in a folded section that
-// opens by itself when one of them is on.
+// Adds the choices of the link, then what to send, the gameplay data and the starter level switches in a folded
+// section that opens by itself when one of them is not at its default.
 void UnrealLinkSection::addSwitches()
 {
     const Theme& t = Theme::instance();
@@ -494,12 +495,13 @@ void UnrealLinkSection::addSwitches()
     column_->addWidget(addBox(this, tr("Pack with materials"), options_.packMaterials,
                               tr("On: the materials and textures go to Unreal as ready material assets on the meshes. "
                                  "Off: meshes only, with Unreal's default material in each named slot"),
-                              [this](bool on) { saveChoice(true, on); }));
-    column_->addWidget(addBox(this, tr("Grouped"), options_.grouped.value_or(state_.projectGrouped),
-                              tr("On: furniture and the other groups arrive as separate assets placed in the level, so "
-                                 "they can be moved in Unreal. Off: one building asset. It starts from the project's "
-                                 "export mode"),
-                              [this](bool on) { saveChoice(false, on); }));
+                              [this](bool on) {
+                                  saveLink([on](plynth::EngineLinkOptions& link) { link.packMaterials = on; });
+                              }));
+    column_->addWidget(addBox(this, tr("Auto sync"), options_.syncAfterBuild,
+                              tr("On: after every good build Plynth syncs the building into the linked Unreal project, "
+                                 "sending only what changed. It does nothing until the building has been sent once"),
+                              [this](bool on) { setAutoSyncEnabled(on); }));
     column_->addWidget(addBox(this, tr("Send as modular kit"), options_.kit,
                               tr("On: every unique wall, corner and opening piece is sent once, with collision, and a "
                                  "layout file saying where each goes, as well as the building. Off: the building only. "
@@ -508,6 +510,23 @@ void UnrealLinkSection::addSwitches()
     addLine(tr("Wall, corner and opening pieces to build with in the engine. They need a library folder."), Tone::Neutral,
             TextRole::Small, tr("What the modular kit is"));
     auto* more = new InspectorSection(tr("Send options"), this);
+    const auto sendBox = [&](const QString& text, bool on, const QString& tip, bool plynth::EngineSendSet::*field) {
+        more->addWide(addBox(more, text, on, tip, [this, field](bool now) {
+            plynth::EngineSendSet set = options_.send;
+            set.*field = now;
+            setSendSet(set);
+        }));
+    };
+    sendBox(tr("Shell"), options_.send.shell,
+            tr("Send the walls, floors, slabs, ceilings and roofs. Used by Send to Unreal, Sync and Auto sync"),
+            &plynth::EngineSendSet::shell);
+    sendBox(tr("Doors and windows"), options_.send.openings,
+            tr("Send the doors and windows, each in its Plynth version or its swapped asset, with the leaves that open"),
+            &plynth::EngineSendSet::openings);
+    sendBox(tr("Furniture and props"), options_.send.props,
+            tr("Send the furniture and everything else that is not shell, doors or windows, each in its Plynth version "
+               "or its swapped asset"),
+            &plynth::EngineSendSet::props);
     more->addWide(addBox(more, tr("Also send gameplay data"), options_.gameplay,
                          tr("Also send a data file with room volumes, door positions and light positions, for audio "
                             "zones, navigation and spawn points"),
@@ -517,7 +536,7 @@ void UnrealLinkSection::addSwitches()
                             "time. A level that is already there, and the level you have open, are never changed"),
                          [this](bool on) { setStarterLevelEnabled(on); }));
     more->setAdvanced(true);
-    if (options_.gameplay || options_.starterLevel)
+    if (options_.gameplay || options_.starterLevel || options_.send != plynth::EngineSendSet{})
         more->setFolded(false);
     column_->addWidget(more);
 }
@@ -531,39 +550,35 @@ QPushButton* UnrealLinkSection::makeButton(QWidget* row, const QString& text, co
     return button;
 }
 
-// Adds the buttons in two rows in fixed places. Above: Send shell and Send parts, and Look again at the right.
-// Below: Send anyway after a blocked send and Unlink at the left, Send to Unreal at the right, filled when it is
-// the page's next step. Cancel is on the progress line while a send runs.
+// True when the main button is Sync: the building is linked and the open editor is that project, or none is open
+// yet. It is Send to Unreal before the first send and when another project is open.
+bool UnrealLinkSection::syncIsNext() const
+{
+    if (!options_.target)
+        return false;
+    const std::optional<plynth::EngineEditor> chosen = chosenEditor();
+    return !chosen || sameProject(*options_.target, chosen->target);
+}
+
+// Adds the buttons in two rows in fixed places. Above: Look again at the right. Below: Send anyway after a blocked
+// send and Unlink at the left, Send to Unreal or Sync at the right, filled when it is the page's next step. Cancel is
+// on the progress line while a send runs.
 void UnrealLinkSection::addButtons()
 {
     const Theme& t = Theme::instance();
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
     const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
 
-    auto* parts = new QWidget(this);
-    auto* partsRow = new QHBoxLayout(parts);
-    partsRow->setContentsMargins(0, t.unit(), 0, 0);
-    partsRow->setSpacing(t.gapTight());
-    sendShellButton_ = makeButton(parts, tr("Send shell"),
-                                  tr("Send only the walls, floors, slabs, ceilings and roofs, with empty slots for the "
-                                     "parts"),
-                                  Role::Secondary);
-    connect(sendShellButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Shell); },
-            Qt::QueuedConnection);
-    sendPartsButton_ = makeButton(parts, tr("Send parts"),
-                                  tr("Send everything else: items, set dressing, doors, windows, stairs, railings and "
-                                     "the other parts, each in its Plynth version or its swapped asset"),
-                                  Role::Secondary);
-    connect(sendPartsButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Parts); },
-            Qt::QueuedConnection);
-    QPushButton* again = makeButton(parts, tr("Look again"), tr("Ask the Unreal editors on this computer again"),
+    auto* top = new QWidget(this);
+    auto* topRow = new QHBoxLayout(top);
+    topRow->setContentsMargins(0, t.unit(), 0, 0);
+    topRow->setSpacing(t.gapTight());
+    QPushButton* again = makeButton(top, tr("Look again"), tr("Ask the Unreal editors on this computer again"),
                                     Role::Ghost);
     connect(again, &QPushButton::clicked, this, &UnrealLinkSection::lookForEditors, Qt::QueuedConnection);
-    partsRow->addWidget(sendShellButton_);
-    partsRow->addWidget(sendPartsButton_);
-    partsRow->addStretch(1);
-    partsRow->addWidget(again);
-    column_->addWidget(parts);
+    topRow->addStretch(1);
+    topRow->addWidget(again);
+    column_->addWidget(top);
 
     auto* main = new QWidget(this);
     auto* mainRow = new QHBoxLayout(main);
@@ -582,11 +597,19 @@ void UnrealLinkSection::addButtons()
     connect(unlinkButton_, &QPushButton::clicked, this, &UnrealLinkSection::unlink, Qt::QueuedConnection);
     mainRow->addWidget(unlinkButton_);
     mainRow->addStretch(1);
-    const QString sendTip = chosen ? tr("Put the building into %1 under Content/Plynth/%2/ and link it, so every good "
-                                        "build updates it")
-                                         .arg(projectOf(chosen->target), building)
-                                   : tr("Put the building into the open Unreal project. Open Unreal first");
-    sendButton_ = makeButton(main, tr("Send to Unreal"), sendTip, Role::Secondary);
+    const bool syncing = syncIsNext();
+    QString sendTip;
+    if (syncing) {
+        sendTip = tr("Send only what changed since the last send into the linked project. Pieces that did not change are "
+                     "left alone, and the ones that did are updated in place so references to them stay");
+    } else if (chosen) {
+        sendTip = tr("Put the building into %1 under Content/Plynth/%2/ and link it, so Sync and every good build can "
+                     "update it")
+                      .arg(projectOf(chosen->target), building);
+    } else {
+        sendTip = tr("Put the building into the open Unreal project. Open Unreal first");
+    }
+    sendButton_ = makeButton(main, syncing ? tr("Sync") : tr("Send to Unreal"), sendTip, Role::Secondary);
     connect(sendButton_, &QPushButton::clicked, this, [this]() { send(false); }, Qt::QueuedConnection);
     mainRow->addWidget(sendButton_);
     column_->addWidget(main);
@@ -616,16 +639,37 @@ void UnrealLinkSection::addLastSend()
     if (!r.parts.empty()) {
         QStringList delivered;
         for (const std::string& name : r.parts)
-            delivered.append(name == "shell" ? tr("shell") : tr("parts"));
+            delivered.append(name == "shell" ? tr("shell") : tr("doors, windows and props"));
         addRow(grid, tr("Sent parts"), delivered.join(QStringLiteral(", ")), false);
+    }
+    if (r.sync) {
+        const plynth::EngineLinkReport::Sync& s = *r.sync;
+        if (s.everything) {
+            addRow(grid, tr("Changes"), tr("Everything was sent: no earlier send to this project to compare with"), false);
+        } else {
+            addRow(grid, tr("Changes"),
+                   tr("%1 changed, %2 unchanged meshes; %3 materials and %4 textures changed")
+                       .arg(s.changedMeshes)
+                       .arg(s.unchangedMeshes)
+                       .arg(s.changedMaterials)
+                       .arg(s.changedTextures),
+                   false);
+        }
+    }
+    if (r.timing) {
+        const plynth::EngineLinkReport::Timing& tm = *r.timing;
+        const QString worker = tm.workerMs > 0 ? tr(" (Blender %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
+        addRow(grid, tr("Time"),
+               tr("Export %1 s%2, Unreal import %3 s, whole send %4 s")
+                   .arg(tm.exportMs / 1000.0, 0, 'f', 1)
+                   .arg(worker)
+                   .arg(tm.editorMs / 1000.0, 0, 'f', 1)
+                   .arg(r.elapsedMs / 1000.0, 0, 'f', 1),
+               true);
     }
     if (!r.exported.materialsFile.empty())
         addRow(grid, tr("Materials file"), nativePath(r.exported.materialsFile), true);
-    addRow(grid, tr("Choices"),
-           QStringList{r.packMaterials ? tr("Pack with materials") : tr("Meshes only"),
-                       r.grouped ? tr("Grouped") : tr("One building asset")}
-               .join(QStringLiteral(", ")),
-           false);
+    addRow(grid, tr("Choices"), r.packMaterials ? tr("Pack with materials") : tr("Meshes only"), false);
 
     int meshes = 0, textures = 0, materials = 0, files = 0;
     int created = 0, updated = 0, unchanged = 0, removed = 0;
@@ -804,18 +848,14 @@ void UnrealLinkSection::updateEnabled()
         sendButton_->setEnabled(canSend);
         Theme::setRole(sendButton_, sendIsMain() ? Role::Primary : Role::Secondary);
     }
-    if (sendShellButton_)
-        sendShellButton_->setEnabled(canSend);
-    if (sendPartsButton_)
-        sendPartsButton_->setEnabled(canSend);
     if (anywayButton_)
         anywayButton_->setEnabled(canSend);
     if (unlinkButton_)
         unlinkButton_->setEnabled(usable && !running && options_.target.has_value());
 }
 
-// Writes Pack with materials or Grouped through core, unless a command line session has the project.
-void UnrealLinkSection::saveChoice(bool packMaterials, bool on)
+// Changes the link's options through core and writes them, unless a command line session has the project.
+void UnrealLinkSection::saveLink(const std::function<void(plynth::EngineLinkOptions&)>& change)
 {
     if (state_.projectFolder.empty())
         return;
@@ -831,10 +871,7 @@ void UnrealLinkSection::saveChoice(bool packMaterials, bool on)
         return;
     }
     plynth::EngineLinkOptions link = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
-    if (packMaterials)
-        link.packMaterials = on;
-    else
-        link.grouped = on;
+    change(link);
     read.options.links[kLinkId] = link;
     const plynth::Status written = plynth::writeExportOptions(state_.projectFolder, read.options);
     error_ = written.ok() ? QString() : fromCore(written.message);
@@ -874,6 +911,23 @@ void UnrealLinkSection::setStarterLevelEnabled(bool enabled)
     tookGuardResult(guard_.setStarterLevel(plynth::sessionNow(), enabled), tr("The starter level switch"));
 }
 
+// Switches Auto sync, the sync after every good build.
+void UnrealLinkSection::setAutoSyncEnabled(bool enabled)
+{
+    saveLink([enabled](plynth::EngineLinkOptions& link) { link.syncAfterBuild = enabled; });
+}
+
+// Stores what a send delivers. At least one part must stay on.
+void UnrealLinkSection::setSendSet(const plynth::EngineSendSet& set)
+{
+    if (!set.shell && !set.openings && !set.props) {
+        error_ = tr("Keep at least one of Shell, Doors and windows, and Furniture and props switched on.");
+        rebuild();
+        return;
+    }
+    saveLink([set](plynth::EngineLinkOptions& link) { link.send = set; });
+}
+
 // Forgets the linked project through core. The assets in Unreal stay.
 void UnrealLinkSection::unlink()
 {
@@ -891,7 +945,7 @@ void UnrealLinkSection::unlink()
 }
 
 // Starts a send of the project as it is in memory.
-void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
+void UnrealLinkSection::send(bool force)
 {
     if (!context_ || runner_->running())
         return;
@@ -910,8 +964,7 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     request.library = context.library;
     request.settings.write = true;
     request.settings.force = force;
-    request.part = part;
-    lastPart_ = part;
+    lastWasSync_ = syncIsNext();
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;
@@ -931,12 +984,11 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     error_.clear();
     progress_ = tr("Starting");
     if (runner_->send(std::move(request), std::move(context.settings)))
-        startProgress(tr("Send to Unreal"));
+        startProgress(lastWasSync_ ? tr("Sync to Unreal") : tr("Send to Unreal"));
     rebuild();
 }
 
-// Asks first, then sends the same part as the blocked send, the shell, the parts or all, with the failed checks
-// of the last send left as they are.
+// Asks first, then sends again with the failed checks of the last send left as they are.
 void UnrealLinkSection::sendAnyway()
 {
     if (!report_ || runner_->running())
@@ -952,7 +1004,7 @@ void UnrealLinkSection::sendAnyway()
         tr("%1\n\nThe send will go past them and the report will say so. Send to Unreal anyway?").arg(which),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (answer == QMessageBox::Yes)
-        send(true, lastPart_);
+        send(true);
 }
 
 // Takes the end of a send: keeps its report, says how it went in the status bar and looks for the editor again.
@@ -968,7 +1020,7 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     }
     if (report.status.ok()) {
         const QString project = report.target ? projectOf(*report.target) : tr("Unreal Engine");
-        emit message(tr("Sent to Unreal: %1").arg(project), false);
+        emit message(lastWasSync_ ? tr("Synced to Unreal: %1").arg(project) : tr("Sent to Unreal: %1").arg(project), false);
     } else if (report.status.code == plynth::ErrorCode::QualityFailed) {
         const int fails = report.exported.failCount();
         emit message(fails == 1 ? tr("Not sent to Unreal: 1 quality check failed.")
@@ -1003,9 +1055,9 @@ void UnrealLinkSection::syncAfterBuild()
     base.project = context.project;
     base.library = context.library;
     base.settings.write = true;
-    progress_ = tr("Updating in Unreal: %1").arg(projectOf(*options.target));
+    progress_ = tr("Syncing to Unreal: %1").arg(projectOf(*options.target));
     if (runner_->sync(std::move(base), std::move(context.settings)))
-        startProgress(tr("Update in Unreal"));
+        startProgress(tr("Auto sync to Unreal"));
     rebuild();
 }
 
@@ -1022,14 +1074,14 @@ void UnrealLinkSection::synced(const std::vector<plynth::EngineLinkReport>& repo
         if (report.skipped) {
             text = fromCore(report.skippedReason);
         } else if (report.status.ok()) {
-            text = tr("Updated in Unreal: %1").arg(report.target ? projectOf(*report.target) : tr("Unreal Engine"));
+            text = tr("Synced to Unreal: %1").arg(report.target ? projectOf(*report.target) : tr("Unreal Engine"));
         } else if (report.status.code == plynth::ErrorCode::QualityFailed) {
             const int fails = report.exported.failCount();
-            text = fails == 1 ? tr("Not updated in Unreal: 1 quality check failed.")
-                              : tr("Not updated in Unreal: %1 quality checks failed.").arg(fails);
+            text = fails == 1 ? tr("Not synced to Unreal: 1 quality check failed.")
+                              : tr("Not synced to Unreal: %1 quality checks failed.").arg(fails);
             refusal = true;
         } else {
-            text = tr("Not updated in Unreal: %1").arg(fromCore(report.status.message));
+            text = tr("Not synced to Unreal: %1").arg(fromCore(report.status.message));
             refusal = true;
         }
         if (!report.skipped && reportWritten(report))
