@@ -689,6 +689,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         for (const plynth::Vec2& corner : footprint.corners)
             entry.footprint << QPointF(corner.x * ppm, corner.y * ppm);
         entry.front = QPointF(footprint.front.x, footprint.front.y);
+        for (const plynth::Vec2& corner : plynth::itemTiltedOutline(item))
+            entry.outline << QPointF(corner.x * ppm, corner.y * ppm);
         entry.wall = item.wall.has_value();
         entry.label = fromCore(item.asset);
         if (item.generator.has_value()) {

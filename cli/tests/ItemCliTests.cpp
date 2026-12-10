@@ -449,7 +449,7 @@ TEST_CASE("the saved plan with items matches its schema", "[cli][item]") {
     validator.set_root_schema(nlohmann::json::parse(schemaFile));
     const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
     CHECK_NOTHROW(validator.validate(plan));
-    CHECK(plan.at("version") == 13);
+    CHECK(plan.at("version") == 14);
     CHECK(plan.at("floors").at(0).at("items").size() == 2);
 }
 
@@ -760,4 +760,75 @@ TEST_CASE("item put-under refuses missing items, itself and another floor withou
     CHECK(errorCode(sample.run({"item", "put-under", "i1", "i2"})) == "invalid_value");
     CHECK(sample.run({"item", "put-under", "i1"}).exitCode == kExitBadArguments);
     CHECK(readFile(sample.folder / "plan.json") == before);
+}
+
+TEST_CASE("item mount-ceiling and unmount-ceiling hang an item from the ceiling of its room", "[cli][item][ceiling]") {
+    SettingsReset reset;
+    const Sample sample("item-ceiling");
+    const auto library = makeLibrary(sample);
+    makeAsset(library, "pendant", "Pendant", "light", {0.4, 0.4, 0.5});
+    buildFlat(sample);
+    REQUIRE(sample.run({"place", "pendant", "--x", "3", "--y", "3"}).exitCode == kExitOk);
+
+    const auto mounted = sample.run({"item", "mount-ceiling", "i1"});
+    REQUIRE(mounted.exitCode == kExitOk);
+    const auto& item = mounted.answer.at("result").at("item");
+    CHECK(item.at("mount") == "ceiling");
+    CHECK_THAT(item.at("z").get<double>(), WithinAbs(2.5, 1e-9));
+    CHECK(item.at("wall").is_null());
+
+    const auto dropped = sample.run({"ceiling", "set", "r1", "--drop", "0.3"});
+    REQUIRE(dropped.exitCode == kExitOk);
+    CHECK_THAT(sample.run({"item", "show", "i1"}).answer.at("result").at("item").at("z").get<double>(), WithinAbs(2.2, 1e-9));
+
+    REQUIRE(sample.run({"floor", "set", "--ceiling-height", "3.4"}).exitCode == kExitOk);
+    CHECK_THAT(sample.run({"item", "show", "i1"}).answer.at("result").at("item").at("z").get<double>(), WithinAbs(2.6, 1e-9));
+
+    CHECK(errorCode(sample.run({"item", "move", "i1", "--z", "1"})) == "invalid_value");
+
+    const auto off = sample.run({"item", "unmount-ceiling", "i1"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("item").at("mount") == "none");
+    CHECK_THAT(off.answer.at("result").at("item").at("z").get<double>(), WithinAbs(2.6, 1e-9));
+
+    CHECK(errorCode(sample.run({"item", "mount-ceiling", "i9"})) == "not_found");
+}
+
+TEST_CASE("place --ceiling hangs a new item from the ceiling and refuses a clashing option", "[cli][item][ceiling]") {
+    SettingsReset reset;
+    const Sample sample("item-place-ceiling");
+    const auto library = makeLibrary(sample);
+    makeAsset(library, "pendant", "Pendant", "light", {0.4, 0.4, 0.5});
+    buildFlat(sample);
+    const auto placed = sample.run({"place", "pendant", "--room", "r1", "--ceiling", "--tilt-y", "12"});
+    REQUIRE(placed.exitCode == kExitOk);
+    const auto& item = placed.answer.at("result").at("item");
+    CHECK(item.at("mount") == "ceiling");
+    CHECK_THAT(item.at("z").get<double>(), WithinAbs(2.5, 1e-9));
+    CHECK_THAT(item.at("tilt_y").get<double>(), WithinAbs(12.0, 1e-9));
+    CHECK(errorCode(sample.run({"place", "pendant", "--room", "r1", "--ceiling", "--z", "1"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"place", "pendant", "--room", "r1", "--ceiling", "--wall", "w3"})) == "bad_arguments");
+}
+
+TEST_CASE("item tilt sets and adds to the lean of an item and refuses bad values", "[cli][item][tilt]") {
+    SettingsReset reset;
+    const Sample sample("item-tilt");
+    prepare(sample);
+    REQUIRE(sample.run({"place", "tv", "--wall", "w3"}).exitCode == kExitOk);
+
+    const auto set = sample.run({"item", "tilt", "i1", "--x", "15"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK_THAT(set.answer.at("result").at("item").at("tilt_x").get<double>(), WithinAbs(15.0, 1e-9));
+    CHECK_THAT(set.answer.at("result").at("item").at("tilt_y").get<double>(), WithinAbs(0.0, 1e-9));
+    CHECK(set.answer.at("result").at("item").at("mount") == "wall");
+
+    const auto added = sample.run({"item", "tilt", "i1", "--by-x", "5", "--by-y", "-10"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK_THAT(added.answer.at("result").at("item").at("tilt_x").get<double>(), WithinAbs(20.0, 1e-9));
+    CHECK_THAT(added.answer.at("result").at("item").at("tilt_y").get<double>(), WithinAbs(-10.0, 1e-9));
+
+    CHECK(errorCode(sample.run({"item", "tilt", "i1"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"item", "tilt", "i1", "--x", "1", "--by-x", "1"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"item", "tilt", "i1", "--x", "200"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"item", "tilt", "i9", "--x", "1"})) == "not_found");
 }

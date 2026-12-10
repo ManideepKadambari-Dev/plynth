@@ -52,6 +52,23 @@
     "triangles": { "type": "integer", "minimum": 0 },
     "objects": { "type": "integer", "minimum": 0 },
     "materials": { "type": "array", "items": { "type": "string" } },
+    "light": {
+      "description": "A real light the asset carries, such as the bulb of a lamp or a pendant. Placed items of the asset get it at their own place, following the item and its tilt. Positions and directions are in the asset's own frame: x right, y back (the front faces -y), z up, metres from the pivot (bottom centre). Written only when set.",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["point", "spot", "rect"] },
+        "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 }, "default": [1.0, 0.9, 0.8] },
+        "power": { "description": "Watts.", "type": "number", "minimum": 0, "maximum": 100000, "default": 10 },
+        "angle": { "description": "Spot only: the full cone in degrees.", "type": "number", "exclusiveMinimum": 0, "maximum": 180, "default": 60 },
+        "width": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
+        "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
+        "offset": { "description": "Where the bulb is.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, 0.5] },
+        "facing": { "description": "The way a spot or rect shines.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, -1] },
+        "bulb_slots": { "description": "Material names of the asset that glow with the light: the bulb, tube or diffuser.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "default": [] }
+      }
+    },
     "supports": {
       "description": "The flat places set dressing may put props on (asset-supports.schema.json), measured at cleanup. Missing until the asset was measured for them; such an asset is cleaned once more when it is refreshed.",
       "type": "array",

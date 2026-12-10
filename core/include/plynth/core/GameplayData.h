@@ -46,6 +46,11 @@ struct GameplaySpot {
     double angle = 0.0;
     double power = 0.0;
     Vec3 colour;
+    // 0.5.3: "spot", or "point" (no facing, angle or size) or "rect" (width and height in metres) for the light of a lamp
+    // asset (catalog/AssetLight.h). The light's kind in the file is this type.
+    std::string type = "spot";
+    double width = 0.0;
+    double height = 0.0;
 
     bool operator==(const GameplaySpot&) const = default;
 };

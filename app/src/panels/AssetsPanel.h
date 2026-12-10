@@ -6,10 +6,12 @@
 #include <QPixmap>
 #include <QWidget>
 
+#include <array>
 #include <optional>
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListView;
@@ -84,6 +86,8 @@ private:
     void showDetails();
     void fitDetails();
     void fillMaterials(const plynth::AssetRecord& record, const std::vector<std::string>& names);
+    void saveLight();
+    void showLight(const plynth::AssetInfo* info);
     void applyEdit(const plynth::AssetEdit& edit);
     void removeSelected();
     QPixmap tilePixmap(const plynth::AssetRecord& record);
@@ -133,6 +137,19 @@ private:
     QLineEdit* tags_ = nullptr;
     QLabel* problems_ = nullptr;
     InspectorSection* categoriesSection_ = nullptr;
+    // The Light section: the real light the asset carries (info.json "light", AssetLight).
+    InspectorSection* lightSection_ = nullptr;
+    QCheckBox* lightOn_ = nullptr;
+    QComboBox* lightType_ = nullptr;
+    QPushButton* lightColour_ = nullptr;
+    QDoubleSpinBox* lightPower_ = nullptr;
+    QDoubleSpinBox* lightAngle_ = nullptr;
+    QDoubleSpinBox* lightWidth_ = nullptr;
+    QDoubleSpinBox* lightHeight_ = nullptr;
+    QDoubleSpinBox* lightOffset_[3] = {nullptr, nullptr, nullptr};
+    QListWidget* lightBulbs_ = nullptr;
+    std::array<double, 3> shownColour_{1.0, 0.9, 0.8};
+    std::array<double, 3> shownFacing_{0.0, 0.0, -1.0};
     InspectorSection* materialsSection_ = nullptr;
     QWidget* materialsBox_ = nullptr;
     QVBoxLayout* materialsColumn_ = nullptr;

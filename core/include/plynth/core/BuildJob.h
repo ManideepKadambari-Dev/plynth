@@ -321,6 +321,7 @@ struct BuildAssetState {
     std::optional<ItemSize> size;    // the measured size, for fitting it into an opening; empty when unknown
     std::vector<std::string> materialNames;           // AssetInfo::materials
     std::optional<std::vector<AssetPart>> parts;       // AssetInfo::parts; empty when unknown
+    std::optional<AssetLight> light;                   // AssetInfo::light
 };
 
 // Says what the library has for an asset id. Empty when the asset is not in the library.
@@ -331,6 +332,8 @@ struct BuildAsset {
     std::string id;
     std::filesystem::path blendFile;
     std::vector<BuildAssetMaterial> materials;
+    // The light of a lamp asset, when it has bulb slots: the worker makes those materials glow with its colour and power.
+    std::optional<AssetLight> light;
 
     bool operator==(const BuildAsset&) const = default;
 };

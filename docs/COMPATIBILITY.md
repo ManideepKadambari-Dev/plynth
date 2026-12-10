@@ -18,6 +18,12 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.5.3
+
+Plynth 0.5.3 saves plans at format 14 and keeps the project file at format 9. The step from plan 13 changes no data: an item's `tilt_x`, `tilt_y` and `on_ceiling`, and a light marker's `asset`, are optional and written only when used. An older plan reads with every item upright and, by its wall, hung on a wall or on neither. The first save backs up the old `plan.json` as `backup/plan.v13.json`. A plan saved in format 14 is refused by 0.5.2 and older with `unsupported_version`.
+
+An asset's `info.json` may have a new `light` key. Older Plynth versions refuse such an asset as a bad file; remove the key (or `plynth assets light <id> --none` before going back) to use it there.
+
 ## Plynth 0.5.2
 
 Plynth 0.5.2 changes how the app looks and where its controls are. It does not change what the app does. The plan stays at format 13 and the project file at format 9, so a plan or project saved by 0.5.2 is the same as one from 0.5.1, and an older Plynth that opens plan 13 and project 9 opens it. Export options stay at version 5.

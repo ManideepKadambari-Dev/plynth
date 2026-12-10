@@ -1597,7 +1597,20 @@ void PlanCanvas::paintItems(QPainter* painter)
         if (item.problem && !selected && (!item.unavailable || item.otherProblem))
             outline.setDashPattern({4.0, 3.0});
         painter->setPen(outline);
-        painter->drawPolygon(shape);
+        if (item.outline.size() >= 3) {
+            // A tilted item is drawn as the outline of its box seen from above, with its upright footprint dashed behind.
+            QPen faint = outline;
+            faint.setDashPattern({3.0, 3.0});
+            painter->setPen(faint);
+            painter->drawPolygon(shape);
+            QPolygonF tilted;
+            for (const QPointF& corner : item.outline)
+                tilted << mapFromScene(corner);
+            painter->setPen(outline);
+            painter->drawPolygon(tilted);
+        } else {
+            painter->drawPolygon(shape);
+        }
 
         const QPointF frontMid = (shape[2] + shape[3]) / 2.0;
         const QPointF centre = (shape[0] + shape[2]) / 2.0;

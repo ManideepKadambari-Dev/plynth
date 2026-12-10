@@ -38,6 +38,36 @@ inline constexpr double kItemOverlapArea = 0.0001;
 // A wall item whose back is further than this from its wall face is reported as off its wall.
 inline constexpr double kItemOffWallTolerance = 0.01;
 
+// A ceiling item whose top is further than this from the underside of its room's ceiling is reported as off its ceiling.
+inline constexpr double kItemOffCeilingTolerance = 0.01;
+
+// The most an item may lean about either axis, in degrees (Item::tiltX, Item::tiltY).
+inline constexpr double kItemTiltLimit = 180.0;
+
+// The tilt handles on the plan and the tilt keys snap to this step in degrees unless the user tilts freely.
+inline constexpr double kItemTiltStep = 5.0;
+
+// Where an item is fixed.
+enum class ItemMountKind { None, Wall, Ceiling };
+
+// The mount of an item: Wall when it hangs on a wall, Ceiling when it hangs from its room's ceiling, None otherwise.
+ItemMountKind itemMountKind(const Item& item);
+
+// The stable lower case name of a mount kind: "none", "wall" or "ceiling". The CLI prints it as "mount".
+std::string_view itemMountName(ItemMountKind kind);
+
+// The underside of the ceiling over an item: its room's underside (false ceiling included) when the item has a room
+// or stands in one, the floor's ceiling height otherwise.
+double itemCeilingUnderside(const Floor& floor, const Item& item);
+
+// The z that hangs an item from the ceiling over it: that underside less the item's height, never below 0.
+double ceilingItemZ(const Floor& floor, const Item& item);
+
+// Puts every ceiling item of the floor back under its ceiling (z from ceilingItemZ), for use after the floor's
+// ceiling height or a room's false ceiling changed. Each item that changes is copied to saved first, once. A ceiling
+// item has nothing standing on it.
+void followCeilings(Floor& floor, std::vector<Item>& saved);
+
 // The wall a "Mount on wall" action should use for a point: the wall whose band is nearest the point and within
 // radius of it (ties go to the nearer centre line). Empty when none is. The app and the CLI both use it.
 Id nearestWallForMount(const Floor& floor, Vec2 point, double radius);
@@ -61,6 +91,11 @@ struct ItemFootprint {
 // Works out an item's footprint from its position, rotation and size.
 ItemFootprint itemFootprint(const Item& item);
 
+// The outline an item covers on the plan when it is tilted (Item::tiltX, Item::tiltY): the convex outline of its box
+// seen from above, turned about the item's middle (the middle of its top for a ceiling item). At least three points, in
+// order round the outline. Empty for an upright item, whose outline is its footprint.
+std::vector<Vec2> itemTiltedOutline(const Item& item);
+
 // The height of the middle of an item above the floor: z plus half its height.
 double itemCentreHeight(const Item& item);
 
@@ -73,6 +108,8 @@ double defaultWallItemZ(const DefaultSizes& defaults, double height);
 //   or z is below zero. For a generator item: when the asset is not empty, or the generator name or a
 //   parameter id is not a well formed lower case name, or a parameter id is used twice. Whether the values fit
 //   the generator's declaration is checked by the front ends with checkGeneratorParams (Generators.h).
+// - InvalidValue when tiltX or tiltY is not finite or beyond kItemTiltLimit, or onCeiling is set together with a
+//   wall or a stand-on item.
 // - NotFound when room or wall is set and is not a room or wall of the floor.
 // - InvalidValue for a wall item whose top (z + height) is above its wall's height (wallHeight), or that is
 //   wider than its wall's length. The message gives the numbers.
@@ -143,6 +180,8 @@ enum class ItemProblemKind {
     GeneratorUnavailable, // "generator_unavailable": its generator needs an add-on that is not enabled
     GeneratorChanged,     // "generator_changed": its values no longer fit the generator's declaration, or the
                           // size worked out from them differs from the stored one
+    OffCeiling,           // "off_ceiling": a ceiling item's top is further than kItemOffCeilingTolerance from the
+                          // underside of its room's ceiling
 };
 
 // The stable lower case name of a problem kind, used by the CLI as a warning code.

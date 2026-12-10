@@ -222,9 +222,16 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
 
 // Where an item's asset goes in the world, by the mapping in Items.h: location (x, -y, level + z) and a turn
 // about Z of -rotation, in radians. The asset's pivot (bottom centre) goes to location.
+//
+// A tilted item (Item::tiltX, Item::tiltY) also has rotationX and rotationY in radians: the asset is turned about its
+// own x by rotationX, then about y by rotationY, then about Z by rotationZ (Blender Euler XYZ). rotationX is tiltX and
+// rotationY is -tiltY, because the asset's front faces -Y and its right is -X. The tilt is about the middle of the item,
+// or about the middle of its top for a ceiling item, so location moves to keep that point where it was.
 struct ItemPlacement {
     Vec3 location;
     double rotationZ = 0.0;
+    double rotationX = 0.0;
+    double rotationY = 0.0;
 
     bool operator==(const ItemPlacement&) const = default;
 };
@@ -249,6 +256,8 @@ struct ItemBuild {
     std::string asset;
     Vec3 location;
     double rotationZ = 0.0;
+    double rotationX = 0.0; // radians, see ItemPlacement; "rotation_x" in the job, left out at 0
+    double rotationY = 0.0; // "rotation_y" in the job, left out at 0
     ItemSize size;
     std::optional<Id> wall;
     std::vector<ItemMaterialBuild> materials;

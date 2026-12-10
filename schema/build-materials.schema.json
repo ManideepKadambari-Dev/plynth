@@ -66,7 +66,7 @@
           "alpha_mode": { "description": "blend when there is an opacity map.", "enum": ["opaque", "blend"] },
           "glass": { "description": "Issues 185 and 191: the material is glass, by its plynth_glass mark or its transmission. Written only when true.", "const": true },
           "emission": {
-            "description": "The glow of the light strip look: linear colour and Blender emission strength. Written for that look only; older files have none.",
+            "description": "The glow of the light strip look, the light bulb look of a fixture, or the bulb material of a lamp asset: linear colour and Blender emission strength. Written for those only; older files have none.",
             "type": "object",
             "required": ["colour", "strength"],
             "additionalProperties": false,

@@ -177,6 +177,17 @@
                     "id": { "$ref": "#/definitions/catalogId" },
                     "blend_file": { "type": "string", "minLength": 1 },
                     "collection": { "description": "The collection in blend_file that holds the asset, named after its id.", "$ref": "#/definitions/catalogId" },
+                    "glow": {
+                      "description": "Written for a lamp asset (asset info.json light) that names bulb slots: the materials of the asset with these names glow with the light's colour at this strength, so the lamp looks lit.",
+                      "type": "object",
+                      "required": ["slots", "colour", "strength"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "slots": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                        "colour": { "$ref": "#/definitions/xyz" },
+                        "strength": { "type": "number", "minimum": 0 }
+                      }
+                    },
                     "materials": {
                       "description": "The image maps of each material inside the asset (asset info.json material_maps), full size, absolute. Empty for an asset cleaned before milestone 10 that was not refreshed yet.",
                       "type": "array",
@@ -1358,7 +1369,10 @@
         "facing": { "$ref": "#/definitions/xyz" },
         "power": { "description": "Watts.", "type": "number", "minimum": 0 },
         "angle": { "description": "Degrees, the full cone.", "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
-        "colour": { "$ref": "#/definitions/xyz" }
+        "colour": { "$ref": "#/definitions/xyz" },
+        "type": { "description": "spot (the default, left out), point (facing and angle are not used) or rect (the light of a lamp asset, shining along facing).", "enum": ["spot", "point", "rect"] },
+        "width": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0 },
+        "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "stripLight": {
@@ -1602,6 +1616,8 @@
               "asset": { "$ref": "#/definitions/catalogId" },
               "location": { "description": "Where the asset's pivot (bottom centre) goes.", "$ref": "#/definitions/xyz" },
               "rotation_z": { "description": "Radians about Z: minus the plan rotation.", "type": "number" },
+              "rotation_x": { "description": "Radians about the item's own x, applied before rotation_y and rotation_z (the tilt about its left to right axis). Left out when 0.", "type": "number" },
+              "rotation_y": { "description": "Radians about the item's own y, applied after rotation_x and before rotation_z (the tilt about its front to back axis). Left out when 0.", "type": "number" },
               "size": {
                 "type": "object",
                 "required": ["width", "depth", "height"],
@@ -1684,6 +1700,8 @@
         },
         "location": { "description": "Where the result's bottom centre goes.", "$ref": "#/definitions/xyz" },
         "rotation_z": { "description": "Radians about Z: minus the plan rotation.", "type": "number" },
+        "rotation_x": { "description": "Radians about the item's own x, applied before rotation_y and rotation_z (the tilt about its left to right axis). Left out when 0.", "type": "number" },
+        "rotation_y": { "description": "Radians about the item's own y, applied after rotation_x and before rotation_z (the tilt about its front to back axis). Left out when 0.", "type": "number" },
         "size": {
           "description": "The size the declaration gives for these values; the worker warns generator_size when the result reaches more than 1 cm past it.",
           "type": "object",

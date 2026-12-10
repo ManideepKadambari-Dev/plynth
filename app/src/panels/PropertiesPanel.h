@@ -100,6 +100,9 @@ public:
     void swapItemAsset();
     void mountItem();
     void takeOffItem();
+    void swapLightAsset();
+    void mountItemOnCeiling();
+    void takeOffCeiling();
     void updateItemSize();
     // For checks only: selects what a material target such as "w3.outside" or "default.floor" names and opens the
     // material picker on its row. With a material id, hovers it. False when the target is unknown or not shown.
@@ -188,6 +191,7 @@ private:
     void buildFloorPage();
     void buildEmptyPage();
     void buildWallToolPage();
+    void buildFurnitureToolPage();
     void updateHeader(int page);
     void refreshUnusedRoofEntries();
     // The widgets of one roof settings group: the Roof default on the project page and the page of a section.
@@ -287,6 +291,8 @@ private:
     int floorPage_ = -1;
     int emptyPage_ = -1;
     int wallToolPage_ = -1;
+    int furnitureToolPage_ = -1;
+    QComboBox* furnitureMode_ = nullptr;
     std::vector<QWidget*> editors_;
     std::vector<MaterialSlot> materialSlots_;
     MaterialPicker* picker_ = nullptr;
@@ -357,6 +363,10 @@ private:
     QPushButton* itemSwap_ = nullptr;
     QPushButton* itemMount_ = nullptr;
     QPushButton* itemTakeOff_ = nullptr;
+    QPushButton* itemMountCeiling_ = nullptr;
+    QPushButton* itemTakeOffCeiling_ = nullptr;
+    QDoubleSpinBox* itemTiltX_ = nullptr;
+    QDoubleSpinBox* itemTiltY_ = nullptr;
     QPushButton* itemTurnLeft_ = nullptr;
     QPushButton* itemTurnRight_ = nullptr;
     struct GeneratorRow {
@@ -485,6 +495,9 @@ private:
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;
+    QLabel* lightAsset_ = nullptr;
+    QPushButton* lightSwap_ = nullptr;
+    QPushButton* lightPlain_ = nullptr;
     QComboBox* lightKind_ = nullptr;
     QDoubleSpinBox* lightHeight_ = nullptr;
     QDoubleSpinBox* lightX_ = nullptr;

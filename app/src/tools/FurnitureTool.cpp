@@ -21,13 +21,22 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString FurnitureTool::hint() const
 {
-    return QObject::tr("Click to place furniture.");
+    switch (host_.furnitureMount()) {
+    case plynth::ItemMountKind::Wall:
+        return QObject::tr("Click near a wall to hang an item flat on it. Alt and Shift: from the ceiling.");
+    case plynth::ItemMountKind::Ceiling:
+        return QObject::tr("Click in a room to hang an item from its ceiling. Alt hangs it on the nearest wall.");
+    case plynth::ItemMountKind::None:
+        break;
+    }
+    return QObject::tr("Click to place furniture on the floor. Alt: on the nearest wall. Alt and Shift: from the ceiling.");
 }
 
 // The longer help shown in the tool's tooltip.
 QString FurnitureTool::tooltip() const
 {
-    return QObject::tr("Click to place furniture. Hover an asset to see it.");
+    return QObject::tr("Click to place furniture. Hover an asset to see it. Hold Alt while choosing to hang it on the wall "
+                       "nearest the click, or Alt and Shift to hang it from the ceiling of the room.");
 }
 
 // Starts with nothing open and listens to the picker.
@@ -194,9 +203,13 @@ void FurnitureTool::assetChosen(const QString& assetId)
         return;
     const plynth::Vec2 at = *click_;
     const bool free = QGuiApplication::keyboardModifiers() & Qt::ControlModifier;
+    const Qt::KeyboardModifiers keys = QGuiApplication::keyboardModifiers();
+    plynth::ItemMountKind mount = host_.furnitureMount();
+    if (keys & Qt::AltModifier)
+        mount = (keys & Qt::ShiftModifier) ? plynth::ItemMountKind::Ceiling : plynth::ItemMountKind::Wall;
     click_.reset();
     preview_.reset();
-    host_.placeAsset(assetId, at, free);
+    host_.placeAsset(assetId, at, free, mount);
     host_.canvas().viewport()->update();
 }
 

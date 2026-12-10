@@ -76,9 +76,24 @@ def prepare_materials(ctx, asset, collection):
         listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
                   "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
         materials.add_extra_values(listed, maps, values)
+        glow = asset.get("glow")
+        if glow and name in glow["slots"]:
+            make_glow(mat, glow)
+            listed["emission"] = materials.emission_of((glow["colour"], glow["strength"]))
         materials.mark_glass(listed, mat)
         entries.append(listed)
     return entries
+
+
+# Makes a material glow with a lamp's colour at its strength: the emission of its principled shader, so the bulb, tube or
+# diffuser of the asset looks lit in the 3D view and renders, and the export carries the glow to the engine.
+def make_glow(mat, glow):
+    shader = next((node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if shader is None:
+        return
+    colour = glow["colour"]
+    shader.inputs["Emission Color"].default_value = (float(colour[0]), float(colour[1]), float(colour[2]), 1.0)
+    shader.inputs["Emission Strength"].default_value = float(glow["strength"])
 
 
 # Appends the collection of one asset from its blend file and makes its meshes safe for the 3D view, which an
@@ -138,6 +153,12 @@ def place_railing_assets(ctx, floor, loaded, failed):
         ctx.state["collections"][floor["id"]].objects.link(empty)
 
 
+# The turn of an item from the job: tilted about its own x then y, then turned about Z. rotation_x and rotation_y are
+# left out of the job for an upright item.
+def item_rotation(item):
+    return (item.get("rotation_x", 0.0), item.get("rotation_y", 0.0), item["rotation_z"])
+
+
 # Makes the instance empty of one item in the floor collection at the placement from the job.
 def place(ctx, floor, item, collection):
     empty = bpy.data.objects.new("%s_%s" % (item["asset"], item["id"]), None)
@@ -146,7 +167,7 @@ def place(ctx, floor, item, collection):
     empty.instance_type = "COLLECTION"
     empty.instance_collection = collection
     empty.location = tuple(item["location"])
-    empty.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    empty.rotation_euler = item_rotation(item)
     empty["plynth_id"] = item["id"]
     empty["plynth_kind"] = "item"
     empty["plynth_asset"] = item["asset"]
@@ -166,7 +187,7 @@ def place_copy(ctx, floor, item, collection):
     joined = copy_asset(ctx, floor, item["asset"], collection, "%s_%s" % (item["asset"], item["id"]),
                         item.get("hidden_parts", []), item.get("materials", []))
     joined.location = tuple(item["location"])
-    joined.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    joined.rotation_euler = item_rotation(item)
     joined["plynth_id"] = item["id"]
     joined["plynth_kind"] = "item"
     joined["plynth_asset"] = item["asset"]
