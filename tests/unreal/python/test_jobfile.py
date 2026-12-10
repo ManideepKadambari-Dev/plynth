@@ -33,6 +33,16 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("unknown field", self.problem(quality=dict(quality, colour=1)))
         self.assertIn("target", self.problem(quality=dict(quality, target="Mobile")))
 
+    def test_the_changed_section_is_optional_and_lists_flags_by_name(self):
+        changed = {"everything": False, "meshes": {"SM_Flat_Walls_f1": True, "SM_Flat_Walls_f2": False},
+                   "materials": {"brick": False}, "textures": {"T_brick_C.png": False}}
+        self.assertIsNone(self.problem(changed=changed))
+        self.assertIn("changed.everything", self.problem(changed=dict(changed, everything="no")))
+        self.assertIn("changed.meshes", self.problem(changed=dict(changed, meshes=["SM_A"])))
+        self.assertIn("changed.materials.brick", self.problem(changed=dict(changed, materials={"brick": 1})))
+        self.assertIn("unknown field", self.problem(changed=dict(changed, extra={})))
+        self.assertIn("no field textures", self.problem(changed={"everything": True, "meshes": {}, "materials": {}}))
+
     def test_the_job_version_is_4(self):
         self.assertEqual(jobfile.JOB_VERSION, 4)
         self.assertIn("version", self.problem(version=5))
