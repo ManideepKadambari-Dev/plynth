@@ -42,7 +42,7 @@ def make_pieces(ctx):
     ctx.piece_blueprints = {}
     for piece in ctx.piece_specs:
         path = ctx.blueprints_folder + "/" + piece["name"]
-        blueprint, action = load_or_make(ctx, ctx.blueprints_folder, piece["name"], build_piece)
+        blueprint, action, _ = load_or_make(ctx, ctx.blueprints_folder, piece["name"], build_piece)
         changed = update_piece(blueprint, piece)
         if changed or action == "created":
             unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
@@ -85,12 +85,13 @@ def update_piece(blueprint, piece):
 
 
 # Loads the Blueprint at folder/name, or makes it: under a temporary name first, filled by build, compiled and
-# only then given its name, so a half made Blueprint is never kept. Returns (Blueprint, "created" or "kept").
+# only then given its name, so a half made Blueprint is never kept. Returns (Blueprint, "created" or "kept", what
+# build returned or None).
 def load_or_make(ctx, folder, name, build):
     path = folder + "/" + name
     found = ue.load(path)
     if found is not None:
-        return found, "kept"
+        return found, "kept", None
     temporary = name + MAKING + ctx.job["job_id"].replace("-", "_")
     ue.delete(folder + "/" + temporary)
     factory = unreal.BlueprintFactory()
@@ -99,14 +100,14 @@ def load_or_make(ctx, folder, name, build):
     if blueprint is None:
         raise LinkError("level_failed", "The Blueprint %s could not be made." % path)
     try:
-        build(blueprint)
+        built = build(blueprint)
         unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
         if not ue.assets().rename_asset(folder + "/" + temporary, path):
             raise RuntimeError("it could not be given its name")
     except Exception as error:
         ue.delete(folder + "/" + temporary)
         raise LinkError("level_failed", "The Blueprint %s could not be made: %s" % (path, error))
-    return ue.load(path) or blueprint, "created"
+    return ue.load(path) or blueprint, "created", built
 
 
 # Makes or updates BP_<Building>, the one Blueprint that holds the whole building, then places one copy in the open
@@ -117,10 +118,12 @@ def load_or_make(ctx, folder, name, build):
 def run(ctx):
     started = time.monotonic()
     path = blueprint_path(ctx)
-    blueprint, action = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building), lambda made: None)
-    plan = update(ctx, blueprint)
-    if bp.changes_anything(plan) or action == "created":
-        unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
+                                           lambda made: update(ctx, made))
+    if action != "created":
+        plan = update(ctx, blueprint)
+        if bp.changes_anything(plan):
+            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     set_class_tags(ctx, blueprint)
     changed = action == "created" or bp.changes_anything(plan)
     ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"))
