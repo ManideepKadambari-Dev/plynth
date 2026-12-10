@@ -105,12 +105,6 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     reportColumn_->setSpacing(t.unit());
     outer->addLayout(reportColumn_);
 
-    // No parent: the page puts it in the Modular kit card. The section frees it.
-    kitPart_ = new QWidget;
-    kitColumn_ = new QVBoxLayout(kitPart_);
-    kitColumn_->setContentsMargins(0, 0, 0, 0);
-    kitColumn_->setSpacing(t.gapTight());
-
     runner_ = new LinkRunner(this);
     connect(runner_, &LinkRunner::searched, this, &UnrealLinkSection::searched);
     connect(runner_, &LinkRunner::sent, this, &UnrealLinkSection::sent);
@@ -128,12 +122,8 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     rebuild();
 }
 
-// Frees the kit part, which has no parent of its own while it is shown in another card. The runner stops its
-// workers when it goes with the section.
-UnrealLinkSection::~UnrealLinkSection()
-{
-    delete kitPart_.data();
-}
+// The runner stops its workers when it goes with the section.
+UnrealLinkSection::~UnrealLinkSection() = default;
 
 // Takes the project and the window state, reads the link's options and last report, and redraws.
 void UnrealLinkSection::setState(const UnrealSectionState& state)
@@ -279,7 +269,7 @@ void UnrealLinkSection::searched(const plynth::EngineEditorSearch& search)
 // Hides and frees every widget of the section. Deleting later keeps a button that is being clicked alive.
 void UnrealLinkSection::clear()
 {
-    for (QVBoxLayout* layout : {column_, reportColumn_, kitColumn_}) {
+    for (QVBoxLayout* layout : {column_, reportColumn_}) {
         while (QLayoutItem* item = layout->takeAt(0)) {
             if (QWidget* widget = item->widget()) {
                 widget->hide();
@@ -305,7 +295,6 @@ void UnrealLinkSection::rebuild()
     addEditorStatus();
     addTargetLine();
     addSwitches();
-    addKitSwitch();
     if (!state_.notice.isEmpty())
         addLine(state_.notice, Tone::Neutral, TextRole::Small, tr("Why Send to Unreal cannot start yet"));
     if (!optionsProblem_.isEmpty())
@@ -513,6 +502,13 @@ void UnrealLinkSection::addSwitches()
                                  "they can be moved in Unreal. Off: one building asset. It starts from the project's "
                                  "export mode"),
                               [this](bool on) { saveChoice(false, on); }));
+    column_->addWidget(addBox(this, tr("Send as modular kit"), options_.kit,
+                              tr("On: every unique wall, corner and opening piece is sent once, with collision, and a "
+                                 "layout file saying where each goes, as well as the building. Off: the building only. "
+                                 "FBX and glTF exports always write the full building"),
+                              [this](bool on) { setKitEnabled(on); }));
+    addLine(tr("Wall, corner and opening pieces to build with in the engine. They need a library folder."), Tone::Neutral,
+            TextRole::Small, tr("What the modular kit is"));
     auto* more = new InspectorSection(tr("Send options"), this);
     more->addWide(addBox(more, tr("Also send gameplay data"), options_.gameplay,
                          tr("Also send a data file with room volumes, door positions and light positions, for audio "
@@ -538,27 +534,6 @@ void UnrealLinkSection::addSwitches()
     if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear)
         more->setFolded(false);
     column_->addWidget(more);
-}
-
-// Fills the kit part: what the modular kit is and the switch that sends it with each send.
-void UnrealLinkSection::addKitSwitch()
-{
-    const Theme& t = Theme::instance();
-    auto* line = new QLabel(tr("Every unique wall, corner and opening piece once, with collision, and a layout file "
-                               "saying where each goes. It goes to Unreal with Send to Unreal."),
-                            kitPart_);
-    line->setWordWrap(true);
-    t.setText(line, TextRole::Small);
-    line->setToolTip(tr("What the modular kit is"));
-    kitColumn_->addWidget(line);
-    auto* box = new QCheckBox(tr("Also send the modular kit"), kitPart_);
-    t.setText(box, TextRole::Body);
-    box->setChecked(options_.kit);
-    box->setToolTip(tr("Also send every unique wall, corner and opening piece once, with collision, and a layout file "
-                       "saying where each goes"));
-    connect(box, &QCheckBox::clicked, this, [this](bool on) { setKitEnabled(on); }, Qt::QueuedConnection);
-    kitColumn_->addWidget(box);
-    switches_.append(box);
 }
 
 // Makes a button with a style role. The caller puts it in its row.

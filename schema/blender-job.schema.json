@@ -1077,9 +1077,9 @@
       "required": ["id", "mesh", "kind", "wall_solids", "openings", "fills", "collision"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$" },
+        "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved|Floor|Ceiling|Roof|Stair|Railing)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6,12}$" },
         "mesh": { "description": "SM_Kit_ and the id.", "type": "string", "pattern": "^SM_Kit_[A-Za-z0-9_]+$" },
-        "kind": { "enum": ["wall", "corner", "opening", "curved"] },
+        "kind": { "enum": ["wall", "corner", "opening", "curved", "floor", "ceiling", "roof", "stair", "railing"] },
         "wall_solids": {
           "description": "The piece's solids, raised from z 0, in the form of a build floor's wall_solids.",
           "type": "array",

@@ -21,7 +21,7 @@ class JobFileTests(unittest.TestCase):
                 return error.message
         return None
 
-    def test_a_version_3_job_is_valid(self):
+    def test_a_version_4_job_is_valid(self):
         self.assertIsNone(self.problem())
 
     def test_a_job_may_carry_the_quality_switches_of_its_target(self):
@@ -33,14 +33,73 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("unknown field", self.problem(quality=dict(quality, colour=1)))
         self.assertIn("target", self.problem(quality=dict(quality, target="Mobile")))
 
-    def test_the_job_version_is_3(self):
-        self.assertEqual(jobfile.JOB_VERSION, 3)
-        self.assertIn("version", self.problem(version=2))
+    def test_the_job_version_is_4(self):
+        self.assertEqual(jobfile.JOB_VERSION, 4)
+        self.assertIn("version", self.problem(version=5))
 
-    def test_send_is_all_shell_or_parts(self):
-        for value in ("all", "shell", "parts"):
-            self.assertIsNone(self.problem(send=value))
-        self.assertIn("send", self.problem(send="furniture"))
+    def test_an_older_job_is_refused_with_a_sentence_asking_to_update_plynth(self):
+        message = self.problem(version=3)
+        self.assertIn("version 3", message)
+        self.assertIn("Update Plynth", message)
+
+    def test_the_action_is_send_or_remove(self):
+        self.assertIsNone(self.problem(action="remove"))
+        self.assertIn("action", self.problem(action="update"))
+
+    def test_send_is_the_three_parts_each_on_or_off(self):
+        self.assertIsNone(self.problem(send={"shell": True, "openings": False, "props": False}))
+        self.assertIn("send", self.problem(send="all"))
+        self.assertIn("props", self.problem(send={"shell": True, "openings": True}))
+        self.assertIn("not true or false", self.problem(send={"shell": True, "openings": True, "props": "yes"}))
+        self.assertIn("unknown field", self.problem(send={"shell": True, "openings": True, "props": True, "roof": True}))
+
+    def test_the_grouped_switch_is_gone(self):
+        self.assertIn("unknown field grouped", self.problem(grouped=False))
+
+    def test_the_blueprint_object(self):
+        good = {"name": "BP_House", "route": "blueprint", "upgrade_old": True,
+                "classes": {"door": "/Game/Gameplay/BP_MyDoor", "window": None, "light": None}}
+        self.assertIsNone(self.problem(blueprint=good))
+        self.assertIsNone(self.problem(blueprint=dict(good, route="level_instance")))
+        self.assertIn("route", self.problem(blueprint=dict(good, route="level")))
+        self.assertIn("name", self.problem(blueprint=dict(good, name="House")))
+        self.assertIn("upgrade_old", self.problem(blueprint=dict(good, upgrade_old="yes")))
+        self.assertIn("door", self.problem(blueprint=dict(good, classes={"door": "BP_Door", "window": None, "light": None})))
+        self.assertIn("light", self.problem(blueprint=dict(good, classes={"door": None, "window": None})))
+
+    def test_the_assembly_file_is_null_or_a_name(self):
+        self.assertIsNone(self.problem(assembly_file="House_assembly.json"))
+        self.assertIsNone(self.problem(assembly_file=None))
+        self.assertIn("wrong form", self.problem(assembly_file="assembly.json"))
+        self.assertIn("wrong form", self.problem(assembly_file="a/b_assembly.json"))
+
+    def test_the_world_object(self):
+        self.assertIsNone(self.problem(world={"spatially_loaded": False, "hlod_layer": "/Game/Plynth/HLOD_Plynth_Buildings"}))
+        self.assertIn("spatially_loaded", self.problem(world={"spatially_loaded": "no", "hlod_layer": None}))
+        self.assertIn("hlod_layer", self.problem(world={"spatially_loaded": True, "hlod_layer": "HLOD"}))
+        self.assertIn("hlod_layer", self.problem(world={"spatially_loaded": True}))
+
+    def test_the_kit_is_null_or_the_shared_kit_path(self):
+        self.assertIsNone(self.problem(kit={"content_path": "/Game/Plynth/Kit"}))
+        self.assertIsNone(self.problem(kit={"content_path": "/Game/Plynth/Kit", "file": "House_Kit.fbx",
+                                            "pieces": ["SM_Kit_Wall_300x300x20_a1b2c3d4e5f6"]}))
+        self.assertIn("content_path", self.problem(kit={"content_path": "/Game/Plynth/House"}))
+        self.assertIn("pieces", self.problem(kit={"content_path": "/Game/Plynth/Kit", "file": "House_Kit.fbx"}))
+        self.assertIn("content_path", self.problem(kit={"file": "House_Kit.fbx", "pieces": []}))
+
+    def test_the_perf_check_is_null_or_a_number_of_seconds(self):
+        checks = {"expected_bounds": None, "screenshot": None, "swap_probe": None, "perf": {"seconds": 10}}
+        self.assertIsNone(self.problem(checks=checks))
+        self.assertIsNone(self.problem(checks=dict(checks, perf=None)))
+        self.assertIn("seconds", self.problem(checks=dict(checks, perf={"seconds": 0})))
+        self.assertIn("perf", self.problem(checks={"expected_bounds": None, "screenshot": None, "swap_probe": None}))
+
+    def test_the_meshes_instances_and_parts_sections_are_optional(self):
+        for name in ("meshes", "instances", "parts"):
+            with fake_engine.temp_folder() as folder:
+                value = fake_engine.job(folder)
+                del value[name]
+                jobfile.validate(value)
 
     def test_the_library_entry_is_null_or_the_manifest_of_the_shared_library(self):
         good = {"content_path": "/Game/Plynth/Library", "manifest_file": "House_library.json"}
@@ -60,8 +119,8 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("wrong form", self.problem(parts=broken))
         self.assertIn("at least one mesh", self.problem(parts=dict(good, meshes=[dict(good["meshes"][0], assets=[])])))
 
-    def test_library_and_parts_are_needed(self):
-        for name in ("send", "library", "parts"):
+    def test_the_building_sections_are_needed(self):
+        for name in ("send", "library", "blueprint", "assembly_file", "world", "action", "kit"):
             with fake_engine.temp_folder() as folder:
                 value = fake_engine.job(folder)
                 del value[name]
@@ -92,13 +151,13 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("null", self.problem(materials_file=None))
 
     def test_the_swap_probe_is_a_slot_name_or_null(self):
-        checks = {"expected_bounds": None, "screenshot": None, "swap_probe": "Wall_w3_Left"}
+        checks = {"expected_bounds": None, "screenshot": None, "swap_probe": "Wall_w3_Left", "perf": None}
         self.assertIsNone(self.problem(checks=checks))
         self.assertIsNone(self.problem(checks=dict(checks, swap_probe=None)))
         self.assertIn("wrong form", self.problem(checks=dict(checks, swap_probe="Wall w3")))
 
     def test_checks_without_the_swap_probe_field_are_refused(self):
-        self.assertIn("swap_probe", self.problem(checks={"expected_bounds": None, "screenshot": None}))
+        self.assertIn("swap_probe", self.problem(checks={"expected_bounds": None, "screenshot": None, "perf": None}))
 
     def meshes(self, *files):
         return [{"group": "walls", "file": name, "actor": "House",
@@ -131,14 +190,6 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("wrong form", self.problem(instances=dict(good, file="House.fbx")))
         self.assertIn("wrong form", self.problem(instances=dict(good, placements_file="a/b_instances.json")))
         self.assertIn("unknown field", self.problem(instances=dict(good, extra=1)))
-
-    def test_the_instances_field_is_needed(self):
-        with fake_engine.temp_folder() as folder:
-            value = fake_engine.job(folder)
-            del value["instances"]
-            with self.assertRaises(LinkError) as caught:
-                jobfile.validate(value)
-            self.assertIn("instances", caught.exception.message)
 
 
 if __name__ == "__main__":

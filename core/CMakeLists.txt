@@ -106,6 +106,7 @@ add_library(plynth_core STATIC
     src/ExportGroups.cpp
     src/ExportEditGuard.cpp
     src/Kit.cpp
+    src/export/ExportAssembly.cpp
     src/openings/OpeningShapes.cpp
     src/openings/ShapeFiles.cpp
     src/commands/FloorCommands.cpp

@@ -1140,7 +1140,7 @@ void ExportPanel::addNotices(const ExportPanelState& state)
     }
 }
 
-// Adds the four target cards in their grid.
+// Adds the three target cards in their grid.
 void ExportPanel::addCards(const plynth::ExportReport* report, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
@@ -1149,7 +1149,7 @@ void ExportPanel::addCards(const plynth::ExportReport* report, const ExportPanel
     cardsGrid_->setContentsMargins(0, 0, 0, 0);
     cardsGrid_->setHorizontalSpacing(t.gapWide());
     cardsGrid_->setVerticalSpacing(t.gapWide());
-    targetCards_ = {makeUnrealCard(state), makePlainCard(report, state), makeKitCard(), makePackCard(state)};
+    targetCards_ = {makeUnrealCard(state), makePlainCard(report, state), makePackCard(state)};
     layoutCards();
     column_->addWidget(cardsHost_);
 }
@@ -1163,7 +1163,7 @@ int ExportPanel::cardColumns() const
     return width >= t.dialogWidth() * 2 ? 2 : 1;
 }
 
-// Puts the target cards on the grid in reading order: Unreal Engine and the plain export, then the kit and the pack.
+// Puts the target cards on the grid in reading order: Unreal Engine and the plain export, then the pack.
 void ExportPanel::layoutCards()
 {
     if (cardsGrid_ == nullptr)
@@ -1283,19 +1283,6 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     write->setEnabled(state.canRun && !state.running);
     connect(write, &QPushButton::clicked, this, &ExportPanel::exportRequested);
     exportButton_ = write;
-    return card;
-}
-
-// The Modular kit card: what the kit is and the switch that sends it with the Unreal Engine link.
-Card* ExportPanel::makeKitCard()
-{
-    auto* card = new Card(cardsHost_);
-    card->setTitle(tr("Modular kit"), "wall");
-    card->setToolTip(tr("Wall, corner and opening pieces for building with in the engine"));
-    QWidget* kit = unreal_->kitPart();
-    card->body()->addWidget(kit);
-    kit->show();
-    card->body()->addStretch(1);
     return card;
 }
 

@@ -149,7 +149,6 @@ private:
     void addCards(const plynth::ExportReport* report, const ExportPanelState& state);
     Card* makeUnrealCard(const ExportPanelState& state);
     Card* makePlainCard(const plynth::ExportReport* report, const ExportPanelState& state);
-    Card* makeKitCard();
     Card* makePackCard(const ExportPanelState& state);
     void layoutCards();
     int cardColumns() const;
@@ -206,7 +205,7 @@ private:
     bool detailsInside_ = false;
     QWidget* cardsHost_ = nullptr;
     QGridLayout* cardsGrid_ = nullptr;
-    QList<QPointer<Card>> targetCards_; // Unreal Engine, plain export, modular kit, project pack
+    QList<QPointer<Card>> targetCards_; // Unreal Engine, plain export, project pack
     int shownColumns_ = 0;
     QPointer<Card> unrealCard_;
     QPointer<QWidget> checksCard_;

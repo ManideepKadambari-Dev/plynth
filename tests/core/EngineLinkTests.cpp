@@ -14,6 +14,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -64,7 +65,7 @@ struct FakeLinkScript {
         if (mode == "no_result") return {{"Info", "starting"}, {"Error", "plynth_link: error import_failed"}};
 
         const std::string content = job["content_path"].get<std::string>();
-        Json result = {{"format", "plynth-unreal-result"}, {"version", 1}, {"job_id", job["job_id"]}, {"ok", true},
+        Json result = {{"format", "plynth-unreal-result"}, {"version", 2}, {"job_id", job["job_id"]}, {"ok", true},
                        {"error", nullptr}, {"engine_version", "5.8.0-test"}, {"project_name", "FakeProject"},
                        {"content_path", content}, {"assets", Json::array()}, {"actors", Json::array()},
                        {"checks", Json::array()}, {"screenshot", nullptr}, {"ms", 1200}};
@@ -479,7 +480,8 @@ TEST_CASE("the link's own switches give a grouped send without materials", "[cor
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["grouped"] == true);
+    CHECK_FALSE(job.contains("grouped"));
+    CHECK(job["meshes"].size() > 1);
     CHECK(job["pack_materials"] == false);
     CHECK(job["materials_file"].is_null());
     REQUIRE(job["meshes"].size() >= 2);
@@ -526,7 +528,7 @@ TEST_CASE("a send names the materials file in its job and report", "[core][link]
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["version"] == 3);
+    CHECK(job["version"] == 4);
     CHECK(job["materials_file"] == "Square_materials.json");
     CHECK(job["checks"].is_null());
     CHECK(fs::is_regular_file(f.work() / "out" / "Square_materials.json"));
@@ -708,20 +710,20 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
     CHECK(sent["shaping"]["parts_apart"] == true);
     CHECK(sent["shaping"]["parts_file"] == "Square_parts.json");
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
     CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["parts"] == nlohmann::json::array({"shell"}));
 
     const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
     REQUIRE(synced.size() == 1);
     requireOk(synced[0].status);
     CHECK(synced[0].parts == std::vector<std::string>{"shell"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
 
     f.request.part = EngineSendPart::Parts;
     const EngineLinkReport parts = runEngineLink(f.request);
     requireOk(parts.status);
     CHECK(parts.parts == std::vector<std::string>{"parts"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "parts");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", true}});
 
     f.request.part = EngineSendPart::All;
     const EngineLinkReport all = runEngineLink(f.request);
@@ -729,5 +731,131 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     CHECK(all.parts == std::vector<std::string>{"shell", "parts"});
     const std::vector<EngineLinkReport> syncedAll = syncEngineLinks(f.request);
     REQUIRE(syncedAll.size() == 1);
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "all");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", true}, {"props", true}});
+}
+
+TEST_CASE("an old send part stands for a send set", "[core][link][send]")
+{
+    CHECK(sendSetOfPart(EngineSendPart::All) == EngineSendSet{true, true, true});
+    CHECK(sendSetOfPart(EngineSendPart::Shell) == EngineSendSet{true, false, false});
+    CHECK(sendSetOfPart(EngineSendPart::Parts) == EngineSendSet{false, true, true});
+    CHECK(engineActionName(EngineAction::Send) == "send");
+    CHECK(engineActionName(EngineAction::Remove) == "remove");
+
+    EngineLinkRequest request;
+    CHECK(request.action == EngineAction::Send);
+    CHECK(effectiveSendSet(request) == EngineSendSet{});
+    request.part = EngineSendPart::Parts;
+    CHECK(effectiveSendSet(request) == EngineSendSet{false, true, true});
+    request.send = EngineSendSet{true, true, false};
+    CHECK(effectiveSendSet(request) == EngineSendSet{false, true, false});
+    request.part = EngineSendPart::All;
+    CHECK(effectiveSendSet(request) == EngineSendSet{true, true, false});
+}
+
+TEST_CASE("a send set on the request reaches the job and the report", "[core][link][send]")
+{
+    LinkFixture f("link-send-set", 6951);
+    f.openEditor("Cottage");
+    f.request.send = EngineSendSet{false, true, false};
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+    CHECK(report.parts == std::vector<std::string>{"parts"});
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(job["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", false}});
+    CHECK(job["action"] == "send");
+    CHECK(job["blueprint"]["name"] == "BP_Square");
+}
+
+TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old actors and a version 1 report still reads", "[core][link][contract]")
+{
+    TempDir tmp("link-report-v2");
+    EngineLinkReport report;
+    report.link = std::string(kUnrealLinkId);
+    report.jobId = "link-3f9a07c1";
+    report.contentPath = "/Game/Plynth/Flat";
+    report.reportFile = linkFolder(tmp.path(), kUnrealLinkId) / pathFromUtf8(kLinkReportFileName);
+    const Json plain = engineLinkReportToJson(report);
+    CHECK(plain["version"] == 2);
+    for (const char* key : {"blueprint", "changed_meshes", "unchanged_meshes", "removed", "old_actors_elsewhere"}) CHECK_FALSE(plain.contains(key));
+
+    report.blueprint = "/Game/Plynth/Flat/BP_Flat";
+    report.changedMeshes = 2;
+    report.unchangedMeshes = 7;
+    report.removed = true;
+    report.oldActorsElsewhere = {"L_Town", "L_Village"};
+    const Json json = engineLinkReportToJson(report);
+    INFO(schemaProblem("link-report.schema.json", nlohmann::json::parse(json.dump())));
+    CHECK(schemaProblem("link-report.schema.json", nlohmann::json::parse(json.dump())).empty());
+    CHECK(json["blueprint"] == "/Game/Plynth/Flat/BP_Flat");
+    CHECK(json["changed_meshes"] == 2);
+    CHECK(json["unchanged_meshes"] == 7);
+    CHECK(json["removed"] == true);
+    fs::create_directories(report.reportFile.parent_path());
+    std::ofstream(report.reportFile, std::ios::binary) << json.dump(2);
+    const EngineLinkReportRead read = readEngineLinkReport(tmp.path(), kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.blueprint == report.blueprint);
+    CHECK(read.report.changedMeshes == 2);
+    CHECK(read.report.unchangedMeshes == 7);
+    CHECK(read.report.removed);
+    CHECK(read.report.oldActorsElsewhere == report.oldActorsElsewhere);
+
+    // A report written before Unreal 2.0 reads with the new fields empty and fits the version 1 schema.
+    Json old = plain;
+    old["version"] = 1;
+    std::ofstream(report.reportFile, std::ios::binary) << old.dump(2);
+    const EngineLinkReportRead older = readEngineLinkReport(tmp.path(), kUnrealLinkId);
+    requireOk(older.status);
+    CHECK(older.report.blueprint.empty());
+    CHECK(older.report.changedMeshes == 0);
+    CHECK_FALSE(older.report.removed);
+    CHECK(schemaProblem("link-report.v1.schema.json", nlohmann::json::parse(old.dump())).empty());
+    CHECK_FALSE(schemaProblem("link-report.schema.json", nlohmann::json::parse(old.dump())).empty());
+}
+
+TEST_CASE("the sent record reads back only for its own target", "[core][link][sent]")
+{
+    TempDir tmp("link-sent");
+    const fs::path root = tmp.path() / "Game";
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+
+    const std::map<std::string, std::string> assets{{"/Game/Plynth/Flat/Meshes/SM_Flat_Shell_f1", std::string(40, 'a')},
+                                                    {"/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6", std::string(40, 'b')}};
+    const Json json = sentRecordToJson(root, assets);
+    CHECK(json["format"] == "plynth-link-sent");
+    CHECK(json["version"] == 1);
+    fs::create_directories(linkFolder(tmp.path(), kUnrealLinkId));
+    const fs::path file = linkFolder(tmp.path(), kUnrealLinkId) / pathFromUtf8(kLinkSentFileName);
+    std::ofstream(file, std::ios::binary) << json.dump(2);
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root) == assets);
+    // Another editor project: everything counts as changed.
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, tmp.path() / "Other").empty());
+
+    std::ofstream(file, std::ios::binary) << R"({"format": "plynth-link-sent", "version": 2, "target": "x", "assets": {}})";
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+    std::ofstream(file, std::ios::binary) << "not json";
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+    Json badHash = json;
+    badHash["assets"]["/Game/x"] = 3;
+    std::ofstream(file, std::ios::binary) << badHash.dump();
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+}
+
+TEST_CASE("removing from the engine is declared and answers that it is not there yet", "[core][link][remove]")
+{
+    EngineLinkReport report;
+    EngineLinkRequest request;
+    request.link = "nothing";
+    request.action = EngineAction::Remove;
+    CHECK(removeFromEngine(request, report).code == ErrorCode::NotFound);
+    request.link = std::string(kUnrealLinkId);
+    EngineLinkReport again;
+    const Status status = removeFromEngine(request, again);
+    CHECK(status.code == ErrorCode::EngineFailed);
+    CHECK(again.status.code == ErrorCode::EngineFailed);
+    CHECK(again.link == "unreal");
+    // runEngineLink hands a remove request to the same function.
+    const EngineLinkReport run = runEngineLink(request);
+    CHECK(run.status.code == ErrorCode::EngineFailed);
 }

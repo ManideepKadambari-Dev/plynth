@@ -163,6 +163,10 @@ struct ExportMeshOutput {
     std::string floor;
     std::map<std::string, long long> floorTriangles;
     std::vector<std::string> materials;
+    // Unreal 2.0 (issue 241): SHA-1 of the positions, normals, UVs, indices and slot names, with the maker version
+    // mixed in, as 40 lower case hex digits. Empty when the worker did not report one; the link then treats the
+    // mesh as changed.
+    std::string hash;
 
     bool operator==(const ExportMeshOutput&) const = default;
 };
@@ -182,6 +186,7 @@ struct ExportTextureOutput {
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
     long long memory = 0;             // what it takes in an engine before compression, pixels times channels and mips; 0 when the result has none
     std::string partKind;             // issue 249: the kind of part a part texture cap applied to ("item", "door", ...); empty when none did
+    std::string hash;                 // SHA-1 of the file's bytes, 40 hex digits; empty when not worked out (issue 241)
 
     bool operator==(const ExportTextureOutput&) const = default;
 };

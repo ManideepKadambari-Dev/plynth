@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:unreal-result:1",
-  "title": "Plynth Unreal result, version 1",
-  "description": "The file the Plynth script inside the Unreal Editor writes after a job (core/include/plynth/core/UnrealLink.h).",
+  "$id": "urn:plynth:schema:unreal-result:2",
+  "title": "Plynth Unreal result, version 2",
+  "description": "The file the Plynth script inside the Unreal Editor writes after a job (core/include/plynth/core/UnrealLink.h). Version 2 adds blueprint, components_added, components_changed, components_removed, old_actors_elsewhere and perf, and the blueprint asset kind and check; version 1 results (unreal-result.v1.schema.json) still read.",
   "type": "object",
   "required": ["format", "version", "job_id", "ok", "error", "engine_version", "project_name", "content_path", "assets", "actors", "checks", "screenshot", "ms"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-unreal-result" },
-    "version": { "const": 1 },
+    "version": { "enum": [1, 2] },
     "job_id": { "type": "string" },
     "ok": { "type": "boolean" },
     "error": {
@@ -36,7 +36,7 @@
         "additionalProperties": false,
         "properties": {
           "path": { "type": "string", "pattern": "^(/Game/|Plynth/)" },
-          "kind": { "enum": ["static_mesh", "texture", "material", "material_instance", "file"] },
+          "kind": { "enum": ["static_mesh", "texture", "material", "material_instance", "file", "blueprint"] },
           "action": { "enum": ["created", "updated", "unchanged", "removed"] }
         }
       }
@@ -55,6 +55,18 @@
       }
     },
     "shader_permutations": { "description": "Issue 254: the different switch and override combinations of the master the material instances of this send use, which is the number of shader permutations. Missing when Pack with materials is off.", "type": "integer", "minimum": 0 },
+    "blueprint": { "description": "Version 2: the building's Blueprint, for example /Game/Plynth/My_Flat/BP_My_Flat. Missing when none was made.", "type": "string", "pattern": "^/Game/Plynth/" },
+    "components_added": { "description": "Version 2: components the run added to the Blueprint. Missing reads as 0.", "type": "integer", "minimum": 0 },
+    "components_changed": { "description": "Version 2: components the run changed. Missing reads as 0.", "type": "integer", "minimum": 0 },
+    "components_removed": { "description": "Version 2: components the run removed. Missing reads as 0.", "type": "integer", "minimum": 0 },
+    "old_actors_elsewhere": { "description": "Version 2: levels that are not open and still hold actors of an older send. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "perf": {
+      "description": "Version 2: what a perf check measured (job checks.perf). Missing or null when none ran.",
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "required": ["frame_ms", "memory_mb"], "additionalProperties": false, "properties": { "frame_ms": { "type": "number", "minimum": 0 }, "memory_mb": { "type": "number", "minimum": 0 } } }
+      ]
+    },
     "instances": { "description": "How many instances were placed. May be missing, which reads as 0.", "type": "integer", "minimum": 0 },
     "user_slots": {
       "description": "Slots that hold the user's own material, kept or gone. May be missing, which reads as none.",
@@ -79,7 +91,7 @@
         "required": ["id", "status", "message"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget"] },
+          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget", "blueprint"] },
           "status": { "enum": ["pass", "warning", "fail"] },
           "message": { "type": "string" }
         }

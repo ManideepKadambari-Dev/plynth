@@ -270,7 +270,7 @@ long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
     std::error_code ec;
     std::set<fs::path> files(report.files.begin(), report.files.end());
     for (const fs::path& file : {report.kit.file, report.kit.layoutFile, report.materialsFile, report.instancesFile,
-                                 report.instancesData, report.partsData, report.gameplay.file, report.licenses.jsonFile,
+                                 report.instancesData, report.partsData, report.assemblyFile, report.gameplay.file, report.licenses.jsonFile,
                                  report.licenses.textFile}) {
         if (!file.empty()) files.insert(file);
     }
@@ -444,6 +444,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.instancesFile = previous.report.instancesFile;
                 report.instancesData = previous.report.instancesData;
                 report.partsData = previous.report.partsData;
+                report.assemblyFile = previous.report.assemblyFile;
                 report.partsPlacements = previous.report.partsPlacements;
                 report.partsAssets = previous.report.partsAssets;
             }
@@ -949,10 +950,12 @@ Json exportReportToJson(const ExportReport& report)
         if (!f.meshes.empty()) {
             Json meshes = Json::array();
             for (const ExportMeshOutput& mesh : f.meshes) {
-                meshes.push_back(Json{{"name", mesh.name},
-                                      {"slots", mesh.slotCount},
-                                      {"triangles", mesh.triangles},
-                                      {"translucent", mesh.translucent}});
+                Json entry = Json{{"name", mesh.name},
+                                  {"slots", mesh.slotCount},
+                                  {"triangles", mesh.triangles},
+                                  {"translucent", mesh.translucent}};
+                if (!mesh.hash.empty()) entry["hash"] = mesh.hash;
+                meshes.push_back(std::move(entry));
             }
             entry["meshes"] = std::move(meshes);
         }
@@ -1031,6 +1034,7 @@ Json exportReportToJson(const ExportReport& report)
     json["budget"] = exportBudgetToJson(report.budget);
     json["instances_file"] = pathOrNull(report.instancesFile);
     json["instances_data"] = pathOrNull(report.instancesData);
+    if (!report.assemblyFile.empty()) json["assembly_file"] = pathToUtf8(report.assemblyFile);
     if (!report.partsData.empty()) {
         Json assets = Json::array();
         for (const ExportPartsAsset& a : report.partsAssets) {
@@ -1172,6 +1176,7 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                     mesh.slotCount = static_cast<int>(whole(meshes[k], "slots", at));
                     mesh.triangles = whole(meshes[k], "triangles", at);
                     mesh.translucent = flag(meshes[k], "translucent", at);
+                    if (meshes[k].contains("hash")) mesh.hash = text(meshes[k], "hash", at);
                     f.meshes.push_back(std::move(mesh));
                 }
             }
@@ -1295,6 +1300,10 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("instances_data")) {
             const std::string path = optionalText(json, "instances_data", "");
             if (!path.empty()) report.instancesData = pathFromUtf8(path);
+        }
+        if (json.contains("assembly_file")) {
+            const std::string path = optionalText(json, "assembly_file", "");
+            if (!path.empty()) report.assemblyFile = pathFromUtf8(path);
         }
         if (json.contains("parts") && json["parts"].is_object()) {
             const Json& parts = json["parts"];

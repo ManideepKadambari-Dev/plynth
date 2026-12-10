@@ -264,6 +264,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
         if (t.constant) entry["constant"] = true;
         if (t.value) entry["value"] = true;
         if (!t.partKind.empty()) entry["part_kind"] = t.partKind;
+        if (!t.hash.empty()) entry["hash"] = t.hash;
         textures.push_back(std::move(entry));
     }
     Json items = Json::array();
@@ -418,6 +419,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             if (textures[i].contains("constant")) t.constant = flag(textures[i], "constant", where);
             if (textures[i].contains("value")) t.value = flag(textures[i], "value", where);
             if (textures[i].contains("part_kind")) t.partKind = text(textures[i], "part_kind", where);
+            if (textures[i].contains("hash")) t.hash = text(textures[i], "hash", where);
             report.textures.push_back(std::move(t));
         }
         report.textureBytes = whole(json, "texture_bytes", "/budget");

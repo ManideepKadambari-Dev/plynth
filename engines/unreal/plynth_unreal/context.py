@@ -71,9 +71,17 @@ class Context:
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
 
-    # Returns what the job sends: "all", "shell" or "parts". A job without the key sends everything.
+    # Returns what the job sends as the older steps know it: "all", "shell" or "parts". The job's send object (shell,
+    # openings, props) maps to shell and parts (openings or props). A job without the key sends everything.
     def send(self):
-        return self.job.get("send", "all")
+        value = self.job.get("send", "all")
+        if isinstance(value, dict):
+            shell = bool(value.get("shell", True))
+            parts = bool(value.get("openings", True)) or bool(value.get("props", True))
+            if shell and parts:
+                return "all"
+            return "shell" if shell else "parts"
+        return value
 
     # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
     def send_shell(self):

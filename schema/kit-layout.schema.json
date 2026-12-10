@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:kit-layout:1",
-  "title": "Plynth modular kit layout, version 1",
-  "description": "Written by Plynth as export/<Stem>_Kit_layout.json next to the kit FBX (core/include/plynth/core/Kit.h). It lists every unique kit piece and every place a copy of one goes. Coordinates are Blender world metres: X = plan x, Y = -plan y, Z up from the first floor's level, the same origin as every exported FBX. Rotations are degrees about Z, anticlockwise seen from above.",
+  "$id": "urn:plynth:schema:kit-layout:2",
+  "title": "Plynth modular kit layout, version 2",
+  "description": "Written by Plynth as export/<Stem>_Kit_layout.json next to the kit FBX (core/include/plynth/core/Kit.h). It lists every unique kit piece and every place a copy of one goes. Coordinates are Blender world metres: X = plan x, Y = -plan y, Z up from the first floor's level, the same origin as every exported FBX. Rotations are degrees about Z, anticlockwise seen from above. Version 2 (Unreal 2.0) matches pieces by geometry only: a piece id ends in 12 hex digits, a piece has a hash and generic slots, and each placement says which materials go on them. Version 1 layouts are in kit-layout.v1.schema.json.",
   "type": "object",
   "required": ["format", "version", "project", "kit_file", "coordinates", "floors", "pieces", "placements"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-kit-layout" },
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "project": { "type": "string" },
     "kit_file": { "description": "The kit FBX in the same folder.", "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
     "coordinates": { "const": "blender_world_metres" },
@@ -31,16 +31,18 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "mesh", "kind", "length", "height", "thickness", "count"],
+        "required": ["id", "mesh", "kind", "length", "height", "thickness", "count", "hash", "slots"],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$" },
+          "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved|Floor|Ceiling|Roof|Stair|Railing)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{12}$" },
           "mesh": { "description": "The mesh name in the kit FBX.", "type": "string", "pattern": "^SM_Kit_[A-Za-z0-9_]+$" },
-          "kind": { "enum": ["wall", "corner", "opening", "curved"] },
+          "kind": { "enum": ["wall", "corner", "opening", "curved", "floor", "ceiling", "roof", "stair", "railing"] },
           "length": { "description": "Metres along the piece's X.", "type": "number", "minimum": 0 },
           "height": { "type": "number", "minimum": 0 },
           "thickness": { "description": "Metres along the piece's Y.", "type": "number", "minimum": 0 },
-          "count": { "description": "How many placements use it.", "type": "integer", "minimum": 1 }
+          "count": { "description": "How many placements use it.", "type": "integer", "minimum": 1 },
+          "hash": { "description": "All 16 hex digits of the hash the id's 12 digits come from. The engine side keeps them on the asset and refuses a same name with another hash. Empty for a piece made by hand.", "type": "string", "pattern": "^([0-9a-f]{16})?$" },
+          "slots": { "description": "The generic slot names S0, S1, ... of the piece's faces, in the order of its canonical text. Empty until the shared kit fills them.", "type": "array", "items": { "type": "string", "pattern": "^S[0-9]+$" } }
         }
       }
     },
@@ -48,7 +50,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["piece", "mesh", "floor", "wall", "point", "location", "rotation_z_degrees"],
+        "required": ["piece", "mesh", "floor", "wall", "point", "location", "rotation_z_degrees", "materials", "slots"],
         "additionalProperties": false,
         "properties": {
           "piece": { "type": "string", "minLength": 1 },
@@ -57,7 +59,9 @@
           "wall": { "description": "The wall a wall, opening or curved piece comes from; null for corners.", "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
           "point": { "description": "The plan point at a corner's origin; null otherwise.", "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
           "location": { "description": "Where the piece's origin goes. Use it as it is: it cannot be worked out from the wall's ends.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
-          "rotation_z_degrees": { "description": "The turn of the piece's X from world X. Use it as it is: it can be half a turn from the wall's own direction.", "type": "number", "minimum": 0, "exclusiveMaximum": 360 }
+          "rotation_z_degrees": { "description": "The turn of the piece's X from world X. Use it as it is: it can be half a turn from the wall's own direction.", "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
+          "materials": { "description": "Per generic slot of the piece: the catalog material id on it, empty text for the neutral look. As long as the piece's slots, or empty before they are filled.", "type": "array", "items": { "type": "string" } },
+          "slots": { "description": "Per generic slot: the build slot name it came from, for example Wall_Outside. Same length as materials.", "type": "array", "items": { "type": "string" } }
         }
       }
     }

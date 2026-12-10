@@ -564,11 +564,37 @@ Status readPlainOptions(const Json& json, PlainExportOptions& out)
     return {};
 }
 
+// True for an Unreal content path such as "/Game/Plynth/BP_Door": a slash, then letters, digits and "_", "-", "." or "/".
+bool isContentPath(const std::string& text)
+{
+    if (text.size() < 2 || text.size() > 250 || text[0] != '/') return false;
+    return std::all_of(text.begin(), text.end(), [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.' || c == '/';
+    });
+}
+
+// Reads an optional content path field that is text, null or missing; empty text and null both read as none.
+Status readContentPath(const Json& json, const char* key, const std::string& where, std::string& out)
+{
+    const auto it = json.find(key);
+    if (it == json.end() || it->is_null()) return {};
+    if (!it->is_string()) return fail(ErrorCode::BadFile, std::string("\"") + key + "\" must be an Unreal path or null.", where + "/" + key);
+    const std::string text = it->get<std::string>();
+    if (!text.empty() && !isContentPath(text)) {
+        return fail(ErrorCode::BadFile, std::string("\"") + key + "\" must look like /Game/Folder/Name.", where + "/" + key);
+    }
+    out = text;
+    return {};
+}
+
 // Reads the options of one engine link.
 Status readEngineLink(const Json& json, const std::string& where, EngineLinkOptions& out)
 {
     if (!json.is_object()) return fail(ErrorCode::BadFile, "The options of a link must be an object.", where);
-    if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "atlas", "trim_sheets", "bake_wear", "target"}, where); !s.ok()) {
+    if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "atlas", "trim_sheets", "bake_wear", "target",
+                                 "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer"},
+                    where);
+        !s.ok()) {
         return s;
     }
     EngineLinkOptions link;
@@ -584,6 +610,22 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "atlas", where, link.atlas); !s.ok()) return s;
     if (Status s = readFlag(json, "trim_sheets", where, link.trimSheets); !s.ok()) return s;
     if (Status s = readFlag(json, "bake_wear", where, link.bakeWear); !s.ok()) return s;
+    if (const auto send = json.find("send"); send != json.end()) {
+        if (!send->is_array()) return fail(ErrorCode::BadFile, "\"send\" must be a list of names.", where + "/send");
+        std::vector<std::string> names;
+        for (const Json& name : *send) {
+            if (!name.is_string()) return fail(ErrorCode::BadFile, "\"send\" must be a list of names.", where + "/send");
+            names.push_back(name.get<std::string>());
+        }
+        const std::optional<EngineSendSet> set = engineSendSetFromNames(names);
+        if (!set) return fail(ErrorCode::BadFile, "\"send\" must list at least one of shell, openings and props, each once.", where + "/send");
+        link.send = *set;
+    }
+    if (Status s = readContentPath(json, "door_class", where, link.doorClass); !s.ok()) return s;
+    if (Status s = readContentPath(json, "window_class", where, link.windowClass); !s.ok()) return s;
+    if (Status s = readContentPath(json, "light_class", where, link.lightClass); !s.ok()) return s;
+    if (Status s = readFlag(json, "spatially_loaded", where, link.spatiallyLoaded); !s.ok()) return s;
+    if (Status s = readContentPath(json, "hlod_layer", where, link.hlodLayer); !s.ok()) return s;
     if (const auto target = json.find("target"); target != json.end() && !target->is_null()) {
         const std::string at = where + "/target";
         if (!target->is_object()) return fail(ErrorCode::BadFile, "\"target\" must be an object or null.", at);
@@ -619,6 +661,12 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (link.atlas) json["atlas"] = true;
     if (link.trimSheets) json["trim_sheets"] = true;
     if (link.bakeWear) json["bake_wear"] = true;
+    if (link.send != EngineSendSet{}) json["send"] = engineSendSetNames(link.send);
+    if (!link.doorClass.empty()) json["door_class"] = link.doorClass;
+    if (!link.windowClass.empty()) json["window_class"] = link.windowClass;
+    if (!link.lightClass.empty()) json["light_class"] = link.lightClass;
+    if (!link.spatiallyLoaded) json["spatially_loaded"] = false;
+    if (!link.hlodLayer.empty()) json["hlod_layer"] = link.hlodLayer;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;
@@ -645,6 +693,47 @@ ExportOptions storedOptions(const ExportOptions& options)
     return stored;
 }
 
+}
+
+// The names of the parts a send set has on.
+std::vector<std::string> engineSendSetNames(const EngineSendSet& set)
+{
+    std::vector<std::string> names;
+    if (set.shell) names.emplace_back(kSendShell);
+    if (set.openings) names.emplace_back(kSendOpenings);
+    if (set.props) names.emplace_back(kSendProps);
+    return names;
+}
+
+// The send set a list of names stands for.
+std::optional<EngineSendSet> engineSendSetFromNames(const std::vector<std::string>& names)
+{
+    if (names.empty()) return std::nullopt;
+    EngineSendSet set{false, false, false};
+    for (const std::string& name : names) {
+        bool* flag = name == kSendShell ? &set.shell : name == kSendOpenings ? &set.openings : name == kSendProps ? &set.props : nullptr;
+        if (!flag || *flag) return std::nullopt;
+        *flag = true;
+    }
+    return set;
+}
+
+// Splits "shell, props" into its names.
+std::vector<std::string> splitSendNames(std::string_view list)
+{
+    std::vector<std::string> names;
+    std::string current;
+    const auto flush = [&]() {
+        const auto first = current.find_first_not_of(" \t");
+        if (first != std::string::npos) names.push_back(current.substr(first, current.find_last_not_of(" \t") - first + 1));
+        current.clear();
+    };
+    for (const char c : list) {
+        if (c == ',') flush();
+        else current.push_back(c);
+    }
+    flush();
+    return names;
 }
 
 // The options of one link, or the defaults.

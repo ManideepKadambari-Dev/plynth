@@ -112,6 +112,7 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
             mesh.materials.push_back(name.get<std::string>());
         }
     }
+    if (object.contains("hash")) mesh.hash = text(object, "hash", where);
     return mesh;
 }
 
@@ -609,6 +610,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 if (pictures[i].contains("value")) picture.value = flag(pictures[i], "value", where);
                 if (pictures[i].contains("memory")) picture.memory = count(pictures[i], "memory", where);
                 if (pictures[i].contains("part_kind")) picture.partKind = text(pictures[i], "part_kind", where);
+                if (pictures[i].contains("hash")) picture.hash = text(pictures[i], "hash", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }

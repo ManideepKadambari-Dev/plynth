@@ -30,9 +30,12 @@ def make_job(source, starter=None, data_files=("Square_openings.json",)):
     level = {"place_actors": True, "tag": "Plynth:Square"}
     if starter is not None:
         level["starter_level"] = starter
-    return {"format": "plynth-unreal-job", "version": 3, "job_id": "link-0a0b0c0d", "plynth_version": "0.3.0",
+    return {"format": "plynth-unreal-job", "version": 4, "action": "send", "job_id": "link-0a0b0c0d", "plynth_version": "0.3.0",
             "building": BUILDING, "project_folder": "C:/Projects/Square", "content_path": CONTENT,
-            "source_folder": source, "pack_materials": False, "grouped": False, "send": "all", "library": None, "parts": None,
+            "source_folder": source, "pack_materials": False, "send": {"shell": True, "openings": True, "props": True},
+            "blueprint": {"name": "BP_Square", "route": "blueprint", "upgrade_old": True,
+                          "classes": {"door": None, "window": None, "light": None}},
+            "assembly_file": None, "world": {"spatially_loaded": True, "hlod_layer": None}, "library": None, "parts": None,
             "meshes": [{"group": "building", "file": "Square.fbx", "actor": "Square",
                         "assets": [{"asset": "SM_Square", "translucent": False}]}],
             "instances": None, "kit": None, "materials_file": None, "data_files": list(data_files), "level": level,

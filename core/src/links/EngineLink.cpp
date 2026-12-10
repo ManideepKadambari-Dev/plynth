@@ -286,6 +286,30 @@ std::optional<EngineSendPart> engineSendPartFromName(std::string_view name)
     return std::nullopt;
 }
 
+// The send set an old part stands for.
+EngineSendSet sendSetOfPart(EngineSendPart part)
+{
+    switch (part) {
+    case EngineSendPart::Shell: return EngineSendSet{true, false, false};
+    case EngineSendPart::Parts: return EngineSendSet{false, true, true};
+    case EngineSendPart::All: break;
+    }
+    return EngineSendSet{};
+}
+
+// Gives the stable name of an action.
+std::string_view engineActionName(EngineAction action)
+{
+    return action == EngineAction::Remove ? "remove" : "send";
+}
+
+// The parts a request delivers: its send set cut down by its old part.
+EngineSendSet effectiveSendSet(const EngineLinkRequest& request)
+{
+    const EngineSendSet old = sendSetOfPart(request.part);
+    return EngineSendSet{request.send.shell && old.shell, request.send.openings && old.openings, request.send.props && old.props};
+}
+
 // Adds a link to the registry.
 bool registerEngineLink(std::unique_ptr<EngineLink> link)
 {
@@ -334,14 +358,13 @@ LibraryCacheClean cleanEngineLibraryCache(const LibraryPaths& library, const Pro
 namespace {
 
 // The report's parts list for a run that sent this part.
-std::vector<std::string> deliveredParts(EngineSendPart part)
+std::vector<std::string> deliveredParts(const EngineSendSet& send)
 {
-    switch (part) {
-    case EngineSendPart::Shell: return {"shell"};
-    case EngineSendPart::Parts: return {"parts"};
-    case EngineSendPart::All: break;
-    }
-    return {"shell", "parts"};
+    const bool parts = send.openings || send.props;
+    if (send.shell && parts) return {"shell", "parts"};
+    if (send.shell) return {"shell"};
+    if (parts) return {"parts"};
+    return {};
 }
 
 // What a sync sends: what the last report delivered, everything when there is no such report.
@@ -389,6 +412,10 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return finish();
     };
 
+    if (request.action == EngineAction::Remove) {
+        removeFromEngine(request, report);
+        return finish();
+    }
     const EngineLink* link = findEngineLink(request.link);
     if (!link) {
         report.status = fail(ErrorCode::NotFound, "There is no engine link named " + request.link + ".");
@@ -528,6 +555,8 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.screenshot = request.screenshot;
     delivery.swapProbe = request.swapProbe;
     delivery.part = request.part;
+    delivery.send = effectiveSendSet(request);
+    delivery.action = request.action;
     delivery.library = request.library;
     delivery.blender = request.blender;
     delivery.run = request.run;
@@ -541,7 +570,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = delivered;
         return record();
     }
-    report.parts = deliveredParts(request.part);
+    report.parts = deliveredParts(delivery.send);
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }
@@ -565,6 +594,52 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base, con
         out.push_back(runEngineLink(request, onProgress, stop));
     }
     return out;
+}
+
+// Checks a remove request; the Unreal side of removing lands with the remove stream.
+Status removeFromEngine(const EngineLinkRequest& request, EngineLinkReport& report)
+{
+    report.link = request.link;
+    if (!findEngineLink(request.link)) {
+        report.status = fail(ErrorCode::NotFound, "There is no engine link named " + request.link + ".");
+    } else {
+        report.status = fail(ErrorCode::EngineFailed, "Removing a building from the editor is not available yet.");
+    }
+    return report.status;
+}
+
+// Reads the record of what the last good send put in the editor.
+std::map<std::string, std::string> readSentRecord(const fs::path& projectFolder, std::string_view linkId, const fs::path& targetRoot)
+{
+    std::map<std::string, std::string> out;
+    std::ifstream in(linkFolder(projectFolder, linkId) / pathFromUtf8(kLinkSentFileName), std::ios::binary);
+    if (!in) return out;
+    const Json json = Json::parse(in, nullptr, false);
+    if (json.is_discarded() || !json.is_object()) return out;
+    const auto format = json.find("format");
+    const auto version = json.find("version");
+    const auto target = json.find("target");
+    const auto assets = json.find("assets");
+    if (format == json.end() || !format->is_string() || format->get<std::string>() != kLinkSentFormat) return out;
+    if (version == json.end() || !version->is_number_integer() || version->get<int>() != kLinkSentVersion) return out;
+    if (target == json.end() || !target->is_string() || assets == json.end() || !assets->is_object()) return out;
+    if (pathFromUtf8(target->get<std::string>()).lexically_normal() != targetRoot.lexically_normal()) return out;
+    for (const auto& [path, hash] : assets->items()) {
+        if (!hash.is_string()) return {};
+        out.emplace(path, hash.get<std::string>());
+    }
+    return out;
+}
+
+// The sent record in its file form.
+Json sentRecordToJson(const fs::path& targetRoot, const std::map<std::string, std::string>& assets)
+{
+    Json list = Json::object();
+    for (const auto& [path, hash] : assets) list[path] = hash;
+    return Json{{"format", std::string(kLinkSentFormat)},
+                {"version", kLinkSentVersion},
+                {"target", pathToUtf8(targetRoot)},
+                {"assets", std::move(list)}};
 }
 
 // Forgets the editor project a link delivers into.
@@ -603,6 +678,11 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     json["pack_materials"] = report.packMaterials;
     json["grouped"] = report.grouped;
     if (!report.parts.empty()) json["parts"] = report.parts;
+    if (!report.blueprint.empty()) json["blueprint"] = report.blueprint;
+    if (report.changedMeshes > 0) json["changed_meshes"] = report.changedMeshes;
+    if (report.unchangedMeshes > 0) json["unchanged_meshes"] = report.unchangedMeshes;
+    if (report.removed) json["removed"] = true;
+    if (!report.oldActorsElsewhere.empty()) json["old_actors_elsewhere"] = report.oldActorsElsewhere;
     if (report.libraryMade > 0) json["library_made"] = report.libraryMade;
     if (report.libraryReused > 0) json["library_reused"] = report.libraryReused;
     if (report.shaderPermutations > 0) json["shader_permutations"] = report.shaderPermutations;
@@ -685,7 +765,7 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
         };
 
         if (text(json, "format", "") != kLinkReportFormat) throw std::string("/format");
-        if (member(json, "version", "") != kLinkReportVersion) throw std::string("/version");
+        if (const Json& v = member(json, "version", ""); v != kLinkReportVersion && v != 1) throw std::string("/version");
         EngineLinkReport& report = result.report;
         report.link = text(json, "link", "");
         report.jobId = text(json, "job_id", "");
@@ -723,9 +803,19 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
                 report.parts.push_back(part.get<std::string>());
             }
         }
+        if (json.contains("blueprint")) report.blueprint = text(json, "blueprint", "");
+        if (json.contains("removed")) report.removed = flag(json, "removed");
+        if (json.contains("old_actors_elsewhere")) {
+            for (const Json& level : array(json, "old_actors_elsewhere")) {
+                if (!level.is_string()) throw std::string("/old_actors_elsewhere");
+                report.oldActorsElsewhere.push_back(level.get<std::string>());
+            }
+        }
         for (const auto& [key, field] : {std::pair<const char*, int*>{"library_made", &report.libraryMade},
                                          std::pair<const char*, int*>{"library_reused", &report.libraryReused},
-                                         std::pair<const char*, int*>{"shader_permutations", &report.shaderPermutations}}) {
+                                         std::pair<const char*, int*>{"shader_permutations", &report.shaderPermutations},
+                                         std::pair<const char*, int*>{"changed_meshes", &report.changedMeshes},
+                                         std::pair<const char*, int*>{"unchanged_meshes", &report.unchangedMeshes}}) {
             if (!json.contains(key)) continue;
             if (!json[key].is_number_integer() || json[key].get<long long>() < 0) throw std::string("/") + key;
             *field = static_cast<int>(json[key].get<long long>());

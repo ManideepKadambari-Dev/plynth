@@ -69,7 +69,8 @@
                     "name": { "type": "string", "minLength": 1 },
                     "slots": { "type": "integer", "minimum": 0 },
                     "triangles": { "type": "integer", "minimum": 0 },
-                    "translucent": { "type": "boolean" }
+                    "translucent": { "type": "boolean" },
+                    "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
                   }
                 }
               }
@@ -264,7 +265,8 @@
               "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds.", "type": "integer", "minimum": 0 },
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
               "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
-              "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to: the kind of part (item, dressing, door, window, railing, stair or part).", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] }
+              "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to: the kind of part (item, dressing, door, window, railing, stair or part).", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] },
+              "hash": { "description": "SHA-1 of the file, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
             }
           }
         },
@@ -313,6 +315,7 @@
     },
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
     "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
+    "assembly_file": { "description": "Unreal 2.0: export/<Stem>_assembly.json (export-assembly.schema.json), written only when the export wrote one.", "type": "string", "minLength": 1 },
     "parts": {
       "description": "Issue 169: the parts file and what it places. Written only when the export separated the parts.",
       "type": "object",

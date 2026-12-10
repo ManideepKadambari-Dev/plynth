@@ -129,7 +129,7 @@ TEST_CASE("export groups lists the automatic groups with labels", "[cli][export]
     CHECK(result.at("reviewable") == true);
     CHECK(result.at("from_build") == true);
     CHECK(result.at("notes").empty());
-    CHECK(result.at("kit").at("enabled") == false);
+    CHECK(result.at("kit").at("enabled") == true);
     CHECK(GroupedSample::groupIds(outcome) == std::vector<std::string>{"structure", "surfaces", "furniture_r1"});
 
     const auto structure = GroupedSample::group(outcome, "structure");
@@ -201,15 +201,15 @@ TEST_CASE("group edits change the answer and keep export-options.json valid", "[
 
 TEST_CASE("reset keeps the kit switch", "[cli][export][groups]") {
     GroupedSample flat("groups-reset-kit");
-    REQUIRE(flat.run({"export", "kit", "on"}).exitCode == kExitOk);
+    REQUIRE(flat.run({"export", "kit", "off"}).exitCode == kExitOk);
     REQUIRE(flat.run({"export", "groups", "new", "--name", "Hero"}).exitCode == kExitOk);
     const auto reset = flat.run({"export", "groups", "reset"});
     REQUIRE(reset.exitCode == kExitOk);
-    CHECK(reset.answer.at("result").at("kit").at("enabled") == true);
+    CHECK(reset.answer.at("result").at("kit").at("enabled") == false);
     REQUIRE(fs::exists(flat.optionsFile()));
     const auto file = nlohmann::json::parse(readFile(flat.optionsFile()));
     CHECK_FALSE(file.contains("kit"));
-    CHECK(file.at("links").at("unreal").at("kit") == true);
+    CHECK(file.at("links").at("unreal").at("kit") == false);
 }
 
 TEST_CASE("group edits are refused with the codes the plan lists", "[cli][export][groups]") {
@@ -273,8 +273,8 @@ TEST_CASE("group names are English only", "[cli][export][groups]") {
 
 TEST_CASE("reset repairs a bad export-options.json and keeps a readable kit switch", "[cli][export][groups]") {
     const std::vector<std::pair<std::string, bool>> bads = {
-        {"{not json", false},
-        {R"({"format":"plynth-export-options","version":1,"groups":{"bogus":1},"kit":{"enabled":true}})", true},
+        {"{not json", true},
+        {R"({"format":"plynth-export-options","version":1,"groups":{"bogus":1},"kit":{"enabled":false}})", false},
         {R"({"format":"plynth-export-options","version":1,"groups":{"added":[{"id":"group_1","name":"Caf?"}]},"kit":{"enabled":true}})", true}};
     int n = 0;
     for (const auto& [text, kitOn] : bads) {
@@ -373,24 +373,26 @@ TEST_CASE("export kit shows and changes the switch", "[cli][export][kit]") {
 
     auto shown = flat.run({"export", "kit"});
     REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("result").at("enabled") == true);
+    CHECK_FALSE(fs::exists(flat.optionsFile()));
+
+    const auto off = flat.run({"export", "kit", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("command") == "export kit off");
+    CHECK(off.answer.at("result").at("enabled") == false);
+    CHECK(off.answer.at("result").at("note").get<std::string>().find("links.unreal.kit") != std::string::npos);
+    shown = flat.run({"export", "kit"});
     CHECK(shown.answer.at("result").at("enabled") == false);
+    CHECK(shown.answer.at("result").at("note").get<std::string>().find("Unreal Engine link") != std::string::npos);
+    const auto saved = nlohmann::json::parse(readFile(flat.optionsFile()));
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("kit") == false);
+    CHECK(flat.run({"export", "groups"}).answer.at("result").at("kit").at("enabled") == false);
 
     const auto on = flat.run({"export", "kit", "on"});
     REQUIRE(on.exitCode == kExitOk);
     CHECK(on.answer.at("command") == "export kit on");
     CHECK(on.answer.at("result").at("enabled") == true);
-    CHECK(on.answer.at("result").at("note").get<std::string>().find("links.unreal.kit") != std::string::npos);
-    shown = flat.run({"export", "kit"});
-    CHECK(shown.answer.at("result").at("enabled") == true);
-    CHECK(shown.answer.at("result").at("note").get<std::string>().find("Unreal Engine link") != std::string::npos);
-    const auto saved = nlohmann::json::parse(readFile(flat.optionsFile()));
-    requireSchema("export-options.schema.json", saved);
-    CHECK(saved.at("links").at("unreal").at("kit") == true);
-    CHECK(flat.run({"export", "groups"}).answer.at("result").at("kit").at("enabled") == true);
-
-    const auto off = flat.run({"export", "kit", "off"});
-    REQUIRE(off.exitCode == kExitOk);
-    CHECK(off.answer.at("result").at("enabled") == false);
     CHECK_FALSE(fs::exists(flat.optionsFile()));
 
     CHECK(flat.run({"export", "kit", "maybe"}).exitCode != kExitOk);
@@ -452,7 +454,7 @@ TEST_CASE("group and kit edits follow the session rules", "[cli][export][groups]
     const auto refused = flat.run({"export", "groups", "new", "--name", "Hero"});
     CHECK(refused.exitCode == kExitFailed);
     CHECK(errorCode(refused) == "locked");
-    CHECK(flat.run({"export", "kit", "on"}).exitCode == kExitFailed);
+    CHECK(flat.run({"export", "kit", "off"}).exitCode == kExitFailed);
     CHECK_FALSE(fs::exists(flat.optionsFile()));
 
     CHECK(flat.run({"export", "groups"}).exitCode == kExitOk);
