@@ -234,6 +234,7 @@ def tear_down(objects, world, hidden):
                 (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.cameras).remove(data)
     if world is not None:
         bpy.data.worlds.remove(world)
+    bpy.context.view_layer.update()
 
 
 # Raises ImageMissing when an image the node output reads has no pixels, since Eevee would show it as magenta.
