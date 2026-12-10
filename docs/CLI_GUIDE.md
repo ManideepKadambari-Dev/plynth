@@ -5005,6 +5005,8 @@ plynth export budget set --materials 12 --texture-size 1024
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
 | `--keep-hidden-faces` | Keep the faces nobody can see. Without it the export removes them. See "export --keep-hidden-faces". |
+| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as objects of their own. See "export --split-interior". |
+| `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
 
@@ -5192,6 +5194,28 @@ An export removes the faces nobody can see: wall ends buried in other walls, the
 ```
 plynth export --keep-hidden-faces
 ```
+
+### export --split-interior
+
+A game that wants to hide the rooms while the player is outside needs them as meshes of their own. `plynth export --split-interior` tells every face of the building inside or outside and cuts each mesh that has both kinds into two objects. The outside faces stay in the object under its name and the inside faces go into `<name>_Inside`. No triangle is lost: the two halves together hold exactly the triangles of an export without it. It belongs to `export` itself.
+
+A wall face is inside when it looks into a room, and a wall that looks into a room on both sides is inside whole. The cut faces of windows and doors, the tops of outside walls and the street side of every outside wall are outside. Floors, ceilings, furniture and set dressing are inside. Slabs, roofs and stairs are told by rays: a face is outside when a ray from it gets out of the building. Doors and windows follow the wall they stand in. The Unreal Engine link joins the two halves apart, `SM_<Name>_<floor>` and `SM_<Name>_<floor>_Inside`, and gives the assembly the component groups `shell_inside` and `shell_outside` (both are sent with `shell`).
+
+```
+plynth export --split-interior
+```
+
+The answer's `interior_split` holds `inside_faces`, `outside_faces`, `inside_triangles`, `outside_triangles`, `split_objects` (meshes that were cut) and `inside_openings` (the ids of the doors and windows in inside walls). Each mesh of `files[].meshes` says its `zone` (`inside` or `outside`). The same choice for the Unreal link is `link unreal set --split-interior on`.
+
+### export --exterior-only
+
+Most buildings of a big map are never entered. `plynth export --exterior-only` also writes `<Name>_Exterior.fbx` (or `.glb`) and `<Name>_exterior.json` beside the other files: one mesh made of the outside faces of every written mesh, with the rooms, the inside walls and the furniture left out. Every window and door opening in an outside wall is closed by a flat back plane at the depth of its inside edge, in its own material slot, `Window_Back`, so a window shows a flat back where the room was and a fake interior can take the slot later. The mesh has no collision. The building's own files are exactly what they are without the switch. It belongs to `export` itself.
+
+```
+plynth export --exterior-only
+```
+
+The answer has an `exterior` object with `file`, `triangles` and `back_planes` (the openings that were closed). The data file lists each mesh with its hash and slot names. With the Unreal Engine link the same choice is `link unreal set --exterior-version on`: a send then also makes `BP_<Name>_Exterior` beside `BP_<Name>`.
 
 ### look show
 
@@ -5441,7 +5465,7 @@ plynth link list --project D:\Plans\MyApartment
 ```
 
 ```json
-{"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":null}}]}}
+{"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}]}}
 ```
 
 The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink` and `report`. Below they are shown for `unreal`.
@@ -5457,7 +5481,7 @@ plynth link unreal status
 ```
 
 ```json
-{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"4f1c0a9e-1b7d-4c3e-9a51-0d6f2b8e7c11","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0","user":"me","machine":"MYPC","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
+{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"4f1c0a9e-1b7d-4c3e-9a51-0d6f2b8e7c11","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0","user":"me","machine":"MYPC","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
 ```
 
 The example is written by hand from the code and the tests. It was not run.
@@ -5555,6 +5579,7 @@ plynth link unreal set --pack-materials off
 plynth link unreal set --send shell,openings
 plynth link unreal set --kit on --gameplay on
 plynth link unreal set --auto-sync off
+plynth link unreal set --split-interior on --exterior-version on
 ```
 
 | Option | Meaning |
@@ -5564,14 +5589,16 @@ plynth link unreal set --auto-sync off
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
 | `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
+| `--split-interior on\|off` | Off by default. On: the rooms of the building are meshes of their own, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. |
+| `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. |
 | `--sync on\|off` | The older form of `--auto-sync`, kept for one more release, with a `flag_renamed` warning. |
 | `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
 
 ```json
-{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"target":null}}}
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"split_interior":false,"exterior_version":false,"target":null}}}
 ```
 
-`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
+`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `split_interior` and `exterior_version` are in the settings too. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 
 ### link unreal unlink
 
@@ -5582,7 +5609,7 @@ plynth link unreal unlink
 ```
 
 ```json
-{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":null}}}
+{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}}
 ```
 
 `unlinked` is false, and `target` is `null`, when the building was not linked.

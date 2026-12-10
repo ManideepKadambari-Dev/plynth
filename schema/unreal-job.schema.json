@@ -88,7 +88,7 @@
       }
     },
     "meshes": {
-      "description": "Transitional: the group files the editor side imports until it reads the assembly alone.",
+      "description": "Transitional: the group files the editor side imports until it reads the assembly alone. The mesh file of the outside only version (issue 256) is an entry of the group exterior, last in the list.",
       "type": "array",
       "minItems": 1,
       "items": {

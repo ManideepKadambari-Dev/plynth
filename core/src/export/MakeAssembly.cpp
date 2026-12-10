@@ -292,6 +292,22 @@ AssemblyCollision collisionOf(const ExportMeshOutput& mesh, AssemblyCollision fa
     return fallback;
 }
 
+// The send group of a shell mesh: "shell_inside" or "shell_outside" for a mesh of a building whose inside was set apart
+// (issue 123), "shell" for every other.
+std::string shellGroup(const std::string& zone)
+{
+    if (zone == "inside") return "shell_inside";
+    if (zone == "outside") return "shell_outside";
+    return "shell";
+}
+
+// True for a part or library kind that is made for the outside: everything but furniture and set dressing. The
+// outside only Blueprint takes the parts it tags so.
+bool outsideKind(std::string_view kind)
+{
+    return kind != "item" && kind != "dressing";
+}
+
 // The shell meshes: every mesh of every group file that is not a file of parts, one assembly mesh and one component
 // each, in file order then mesh order.
 void addShell(const ExportReport& report, const std::string& stem, const MaterialFacts& facts, Names& names, ExportAssembly& out)
@@ -325,12 +341,56 @@ void addShell(const ExportReport& report, const std::string& stem, const Materia
             suffix = withoutStart(suffix, "_");
             c.name = names.component("Shell_" + (suffix.empty() ? std::string("Main") : plain(suffix)));
             c.kind = AssemblyComponentKind::Mesh;
-            c.group = "shell";
+            c.group = shellGroup(mesh->zone);
             c.mesh = m.id;
             c.materials = materialsOfSlots(m.slots, facts);
             out.meshes.push_back(std::move(m));
             out.components.push_back(std::move(c));
         }
+    }
+}
+
+// The outside only version (issue 256): one assembly mesh and one component, group "exterior", for each mesh of its
+// file, from the data file the worker wrote beside it. A mesh keeps the slot Window_Back of the back planes, which no
+// materials file entry covers, so a fake interior can take it later.
+void addExterior(const ExportReport& report, const std::string& stem, const MaterialFacts& facts, Names& names, ExportAssembly& out)
+{
+    if (report.exteriorFile.empty() || report.exteriorData.empty()) return;
+    const Json json = readJsonFile(report.exteriorData);
+    if (!json.is_object() || !json.contains("meshes") || !json["meshes"].is_array()) return;
+    const std::string file = textField(json, "file").empty() ? pathToUtf8(report.exteriorFile.filename()) : textField(json, "file");
+    std::vector<const Json*> entries;
+    for (const Json& entry : json["meshes"]) {
+        if (entry.is_object() && !textField(entry, "name").empty()) entries.push_back(&entry);
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Json* a, const Json* b) { return textField(*a, "name") < textField(*b, "name"); });
+    for (const Json* entryPointer : entries) {
+        const Json& entry = *entryPointer;
+        const std::string name = textField(entry, "name");
+        const std::string bare = withoutStart(name, "SM_");
+        AssemblyMesh m;
+        m.id = names.meshId("exterior_" + plain(bare));
+        m.role = AssemblyMeshRole::Exterior;
+        m.file = file;
+        m.asset = name;
+        m.folder = "Meshes/Exterior";
+        const std::string hash = textField(entry, "hash");
+        m.hash = isHash40(hash) ? hash : sha1Hex("exterior|" + file + "|" + name + "|" + std::to_string(report.exteriorTriangles));
+        m.translucent = entry.contains("translucent") && entry["translucent"].is_boolean() && entry["translucent"].get<bool>();
+        m.slots = entry.contains("slot_names") ? textsOf(entry["slot_names"]) : std::vector<std::string>();
+        m.collision = assemblyCollisionFromName(textField(entry, "collision")).value_or(AssemblyCollision::None);
+
+        AssemblyComponent c;
+        std::string suffix = withoutStart(bare, stem);
+        suffix = withoutStart(suffix, "_");
+        c.name = names.component("Shell_" + (suffix.empty() ? std::string("Exterior") : plain(suffix)));
+        c.kind = AssemblyComponentKind::Mesh;
+        c.group = "exterior";
+        c.mesh = m.id;
+        c.tags = {"Plynth.Exterior"};
+        c.materials = materialsOfSlots(m.slots, facts);
+        out.meshes.push_back(std::move(m));
+        out.components.push_back(std::move(c));
     }
 }
 
@@ -472,6 +532,7 @@ void addPlacedMeshes(const ExportReport& report, const std::map<std::string, Wri
                 c.name = names.component("Lib_" + plain(asset) + "_" + (variant.empty() ? std::string("0") : plain(variant)));
                 c.tags = {"Plynth.Library", "Library.Asset:" + asset};
                 if (!variant.empty()) c.tags.push_back("Library.Variant:" + variant);
+                if (outsideKind(kind)) c.tags.push_back("Plynth.Outside");
             } else {
                 const ModelFacts model = modelOf(record);
                 const std::string partKind = lower(plain(model.kind.empty() ? kind : model.kind));
@@ -489,6 +550,7 @@ void addPlacedMeshes(const ExportReport& report, const std::map<std::string, Wri
                 else m.collision = AssemblyCollision::None;
                 c.name = names.component("Part_" + shortHash(hash) + "_0");
                 c.tags = {"Plynth.Part", "Part.Kind:" + partKind};
+                if (outsideKind(partKind)) c.tags.push_back("Plynth.Outside");
                 c.materials = materialsOfSlots(m.slots, facts);
             }
             if (m.file.empty()) m.file = meshName + ".fbx";
@@ -573,6 +635,10 @@ void addOpenings(const ExportReport& report, const MaterialFacts& facts, Names& 
         c.transform.location = hinge;
         c.openAngle = numberField(piece, "open_angle", 90.0);
         c.tags = {kind == "door" ? "Plynth.Door" : "Plynth.Window"};
+        if (report.interiorSplit && std::find(report.interiorSplit->insideOpenings.begin(), report.interiorSplit->insideOpenings.end(), opening) !=
+                                        report.interiorSplit->insideOpenings.end()) {
+            c.tags.push_back("Plynth.Inside");
+        }
         c.materials = materialsOfSlots(m.slots, facts);
         out.meshes.push_back(std::move(m));
         out.components.push_back(std::move(c));
@@ -750,6 +816,7 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     Names names;
     const std::map<std::string, WrittenMesh> written = writtenMeshes(report);
     addShell(report, assembly.building, facts, names, assembly);
+    addExterior(report, assembly.building, facts, names, assembly);
     if (kit) addKit(report, *kit, facts, names, assembly);
     addPlacedMeshes(report, written, facts, names, assembly);
     addOpenings(report, facts, names, assembly);

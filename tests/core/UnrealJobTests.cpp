@@ -596,6 +596,33 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     CHECK_FALSE(schemaProblem("unreal-job.schema.json", bad).empty());
 }
 
+TEST_CASE("the job lists the outside only mesh file as a mesh entry of the group exterior", "[core][link][unreal][exterior]")
+{
+    JobFixture f;
+    CHECK(f.job()["meshes"].size() == 1);
+
+    f.writeOut("My_Flat_Exterior.fbx", "FAKEEXTERIOR");
+    f.writeOut("My_Flat_exterior.json",
+               R"({"format": "plynth-export-exterior", "version": 1, "file": "My_Flat_Exterior.fbx", "back_planes": 2,
+                   "meshes": [{"name": "SM_My_Flat_Exterior", "translucent": false}, {"name": "SM_My_Flat_Exterior_Glass", "translucent": true}]})");
+    f.exported.exteriorFile = f.out / "My_Flat_Exterior.fbx";
+    f.exported.exteriorData = f.out / "My_Flat_exterior.json";
+    const nlohmann::json job = f.job();
+    REQUIRE(job["meshes"].size() == 2);
+    CHECK(job["meshes"][0]["file"] == "My_Flat.fbx");
+    const nlohmann::json& entry = job["meshes"][1];
+    CHECK(entry["group"] == "exterior");
+    CHECK(entry["file"] == "My_Flat_Exterior.fbx");
+    CHECK(entry["actor"] == "My_Flat_Exterior");
+    REQUIRE(entry["assets"].size() == 2);
+    CHECK(entry["assets"][0] == nlohmann::json{{"asset", "SM_My_Flat_Exterior"}, {"translucent", false}});
+    CHECK(entry["assets"][1] == nlohmann::json{{"asset", "SM_My_Flat_Exterior_Glass"}, {"translucent", true}});
+
+    // A data file that cannot be read leaves the entry out instead of failing the send.
+    f.writeOut("My_Flat_exterior.json", "not json");
+    CHECK(f.job()["meshes"].size() == 1);
+}
+
 TEST_CASE("a version 3 Unreal job still fits its own schema and not the current one", "[core][link][unreal][contract]")
 {
     JobFixture f;

@@ -17,6 +17,9 @@
 - The Grouped switch is gone for Unreal, because the Blueprint holds the groups. `plynth link unreal set --grouped` now answers `invalid_value`.
 - Exports remove more faces nobody can see: the undersides of furniture standing on a floor and the backs of items flush on a wall. The faces where two kit pieces meet stay, because they seal hairline cracks at the seams. Only fully covered faces go, so nothing visible changes. The export report lists the faces and triangles removed.
 - New **Keep faces nobody can see** box in the export options and `plynth export --keep-hidden-faces` for files that are edited in another program.
+- New **Rooms as objects of their own** box in the export options and `plynth export --split-interior`: every face of the building is told inside (it looks into a room) or outside, and every mesh with both kinds is cut into the outside object and `<name>_Inside`, with every triangle kept. The same choice for Unreal is **Rooms as meshes of their own** in Send options and `plynth link unreal set --split-interior on`: each floor becomes `SM_<Building>_<floor>` and `SM_<Building>_<floor>_Inside`, so an engine can hide the rooms while the player is outside.
+- New **Also write an outside only version** box and `plynth export --exterior-only`: `<Name>_Exterior` is one mesh of the outside faces with no rooms, inside walls or furniture, and every window and door opening closed by a flat back plane in the slot `Window_Back`. The building's own files do not change.
+- The Unreal link can also send `BP_<Building>_Exterior` next to `BP_<Building>` (**Also send an outside only version**, `plynth link unreal set --exterior-version on`): the exterior mesh, the doors, windows and parts that face outside, the footprint and the front door marker, sharing the kit, materials and door and window Blueprints of the full building. It is never placed in the level, so PCG can scatter it on buildings the player never enters.
 
 ## Fixes
 

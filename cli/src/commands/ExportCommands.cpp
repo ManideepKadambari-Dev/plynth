@@ -52,6 +52,8 @@ struct ExportArgs {
     bool reset = false;
     bool packOrm = false;
     bool keepHiddenFaces = false;
+    bool splitInterior = false;
+    bool exteriorOnly = false;
     std::string embedTextures;
     CLI::Option* embedOption = nullptr;
     std::string materials;
@@ -517,6 +519,8 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     request.settings.write = !options.check;
     request.settings.shaping.packOrm = options.packOrm;
     request.settings.shaping.removeHiddenFaces = !options.keepHiddenFaces;
+    request.settings.shaping.splitInterior = options.splitInterior;
+    request.settings.shaping.exteriorOnly = options.exteriorOnly;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
     std::optional<ExportStage> lastStage;
@@ -958,6 +962,9 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (args.keepHiddenFaces && !what.empty()) {
         return badArguments("export", "bad_arguments", "--keep-hidden-faces belongs to 'export' itself.");
     }
+    if ((args.splitInterior || args.exteriorOnly) && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--split-interior and --exterior-only belong to 'export' itself.");
+    }
     if (args.packOrm && !what.empty()) {
         return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
     }
@@ -1078,6 +1085,12 @@ std::vector<CommandSpec> exportCommands() {
                      "into one ORM image, without loss, for this export. The project's quality target may pack them too.");
         sub.add_flag("--keep-hidden-faces", options->keepHiddenFaces, "Keep the faces nobody can see (wall ends inside "
                      "walls, undersides of furniture, backs of wall items). Without it the export removes them.");
+        sub.add_flag("--split-interior", options->splitInterior, "Cut the building into the faces that look into rooms and the "
+                     "rest, and write them as objects of their own (<name>_Inside), so a game can hide the rooms while "
+                     "the player is outside. Nothing is lost: the two halves hold every triangle.");
+        sub.add_flag("--exterior-only", options->exteriorOnly, "Also write <Name>_Exterior, the outside faces of the "
+                     "building as one mesh with every opening closed by a back plane, for buildings that are never "
+                     "entered. The building's own files are the same as without it.");
         sub.add_flag("--json", options->json, "Accepted for scripts. Every answer is JSON.");
         sub.add_flag("--reset", options->reset, "For 'export budget set': put every number back to its default first.");
         sub.add_option("--materials", options->materials, "For 'export budget set': most building materials, 1 to 1000.")

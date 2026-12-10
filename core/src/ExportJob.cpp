@@ -109,6 +109,10 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
             throw Problem{where + "/collision", "Must be ucx, box, convex or none."};
         }
     }
+    if (object.contains("zone")) {
+        mesh.zone = text(object, "zone", where);
+        if (mesh.zone != "inside" && mesh.zone != "outside") throw Problem{where + "/zone", "Must be inside or outside."};
+    }
     return mesh;
 }
 
@@ -475,6 +479,8 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (!shaping.libraryMaterials.empty()) params["shaping"]["library_materials"] = shaping.libraryMaterials;
     if (!shaping.lighten) params["shaping"]["lighten"] = false;
     if (!shaping.shareRepeats) params["shaping"]["share_repeats"] = false;
+    if (shaping.splitInterior) params["shaping"]["split_interior"] = true;
+    if (shaping.exteriorOnly) params["shaping"]["exterior_only"] = true;
     const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},
@@ -660,6 +666,33 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             wrote.pieces = static_cast<int>(count(openings, "pieces", "/output/openings"));
             wrote.triangles = count(openings, "triangles", "/output/openings");
             out.openings = std::move(wrote);
+        }
+        if (output.contains("exterior") && !output["exterior"].is_null()) {
+            const Json& exterior = output["exterior"];
+            if (!exterior.is_object()) throw Problem{"/output/exterior", "Must be an object or null."};
+            ExportExteriorOutput wrote;
+            wrote.file = fileName(exterior, "file", "/output/exterior");
+            wrote.data = fileName(exterior, "data", "/output/exterior");
+            wrote.meshes = static_cast<int>(count(exterior, "meshes", "/output/exterior"));
+            wrote.triangles = count(exterior, "triangles", "/output/exterior");
+            wrote.backPlanes = count(exterior, "back_planes", "/output/exterior");
+            out.exterior = std::move(wrote);
+        }
+        if (output.contains("interior_split") && !output["interior_split"].is_null()) {
+            const Json& split = output["interior_split"];
+            if (!split.is_object()) throw Problem{"/output/interior_split", "Must be an object or null."};
+            ExportInteriorSplit found;
+            found.insideFaces = count(split, "inside_faces", "/output/interior_split");
+            found.outsideFaces = count(split, "outside_faces", "/output/interior_split");
+            found.insideTriangles = count(split, "inside_triangles", "/output/interior_split");
+            found.outsideTriangles = count(split, "outside_triangles", "/output/interior_split");
+            found.splitObjects = count(split, "split_objects", "/output/interior_split");
+            const Json& openings = list(split, "inside_openings", "/output/interior_split");
+            for (const Json& id : openings) {
+                if (!id.is_string()) throw Problem{"/output/interior_split/inside_openings", "Must be a list of text."};
+                found.insideOpenings.push_back(id.get<std::string>());
+            }
+            out.interiorSplit = std::move(found);
         }
         const Json& textures = list(output, "textures", "/output");
         for (std::size_t i = 0; i < textures.size(); ++i) {

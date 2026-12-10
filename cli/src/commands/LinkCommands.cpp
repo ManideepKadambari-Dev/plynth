@@ -31,6 +31,8 @@ struct LinkArgs {
     std::string what;
     std::string sendSet;
     std::string autoSync;
+    std::string splitInterior;
+    std::string exteriorVersion;
     bool force = false;
     bool noReuse = false;
     bool selfCheck = false;
@@ -112,6 +114,8 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["sync_after_build"] = options.syncAfterBuild;
     json["auto_sync"] = options.syncAfterBuild;
     json["send"] = engineSendSetNames(options.send);
+    json["split_interior"] = options.splitInterior;
+    json["exterior_version"] = options.exteriorVersion;
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -353,9 +357,11 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
-        args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty()) {
+        args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty() &&
+        args.splitInterior.empty() && args.exteriorVersion.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync or --send.");
+                            "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, "
+                            "--split-interior or --exterior-version.");
     }
     if (!args.sync.empty() && !args.autoSync.empty()) {
         return badArguments(command, "bad_arguments", "Give --auto-sync or the older --sync, not both.");
@@ -408,6 +414,12 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (sendSet) {
         options.send = *sendSet;
+    }
+    if (const auto value = onOff(args.splitInterior)) {
+        options.splitInterior = *value;
+    }
+    if (const auto value = onOff(args.exteriorVersion)) {
+        options.exteriorVersion = *value;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -554,6 +566,14 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "What a send, a sync and the sync after a build deliver: a list of shell, openings (doors and "
                    "windows) and props (furniture and everything else). Default: all three.")
         ->type_name("shell,openings,props");
+    sub.add_option("--split-interior", args.splitInterior,
+                   "on: the rooms of the building are meshes of their own (SM_<Building>_<floor>_Inside) so the engine can "
+                   "hide them while the player is outside. Off by default.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--exterior-version", args.exteriorVersion,
+                   "on: also send BP_<Building>_Exterior, the outside only version of the building for buildings the "
+                   "player never enters. Off by default.")
+        ->check(CLI::IsMember({"on", "off"}));
 }
 
 }
@@ -627,7 +647,7 @@ std::vector<CommandSpec> linkCommands() {
                                  &linkSync, &addSyncOptions));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
-                                 "--starter-level, --auto-sync and --send.",
+                                 "--starter-level, --auto-sync, --send, --split-interior and --exterior-version.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "

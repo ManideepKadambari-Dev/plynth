@@ -44,7 +44,7 @@ inline constexpr std::string_view kExportAssemblySuffix = "_assembly.json";
 inline constexpr std::string_view kExportAssemblyFormat = "plynth-export-assembly";
 inline constexpr int kExportAssemblyVersion = 1;
 
-enum class AssemblyMeshRole { Shell, Part, Opening, Kit, Library, Far }; // "shell", "part", "opening", "kit", "library", "far"
+enum class AssemblyMeshRole { Shell, Part, Opening, Kit, Library, Far, Exterior }; // "shell", "part", "opening", "kit", "library", "far", "exterior"
 enum class AssemblyCollision { Ucx, Box, Convex, None };                 // "ucx", "box", "convex", "none"
 enum class AssemblyComponentKind { Mesh, Instanced, Door, Window, Light, Spline, Marker };
 enum class AssemblyLightKind { Point, Spot, Rect };                      // "point", "spot", "rect"
@@ -110,7 +110,10 @@ struct AssemblyInstance {
 struct AssemblyComponent {
     std::string name;                  // unique; the component's name in the engine
     AssemblyComponentKind kind = AssemblyComponentKind::Mesh;
-    std::string group;                 // "shell", "openings" or "props"; empty only for a spline or marker
+    // "shell", "openings" or "props", the send checkboxes. A shell mesh of a building whose inside was set apart (issue 123) is
+    // "shell_inside" or "shell_outside", and the mesh of the outside only version (issue 256) is "exterior"; those three are
+    // sent with the shell. Empty only for a spline or marker.
+    std::string group;
     std::vector<std::string> tags;
 
     // Mesh and Instanced.
@@ -180,6 +183,11 @@ struct ExportAssembly {
 //            component "Lib_<asset>_<variant or 0>", group "props", tag "Plynth.Library"
 //   opening  the door leaves and window sashes that swing, id "opening_<mesh>", folder "Meshes/Openings"; one door or
 //            window component each, "Door_<opening>" or "Window_<opening>", group "openings", transform at the hinge
+//   exterior the meshes of the outside only version (issue 256), id "exterior_<mesh name without SM_>", one "Shell_<suffix>"
+//            mesh component each, group "exterior", tag "Plynth.Exterior". Only when the export wrote it. The Unreal link puts
+//            them in BP_<Building>_Exterior with the components that carry the tag "Plynth.Outside" (parts and library
+//            assets made for the outside), the doors and windows without the tag "Plynth.Inside" (an opening in an inside
+//            wall) and the footprint and front door
 //   kit      every piece of the kit, id "kit:<piece id>", folder "Kit/<Kind>"; Kit_<piece id>_<m> instanced
 //            components only when ExportKitReport::replacesWalls says the shell no longer holds the walls the kit
 //            covers (placing them before would draw every wall twice)

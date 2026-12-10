@@ -202,7 +202,8 @@ AssemblyInstance instanceOf(const Json& json, const std::string& where)
     return instance;
 }
 
-// The group of a component: shell, openings or props.
+// The group of a component: shell, openings or props, or one of the shell's halves (shell_inside, shell_outside) or the
+// outside only version (exterior).
 std::string groupOf(const Json& json, const std::string& where, bool required)
 {
     if (!json.contains("group")) {
@@ -210,8 +211,9 @@ std::string groupOf(const Json& json, const std::string& where, bool required)
         return {};
     }
     const std::string group = textOf(json, "group", where);
-    if (group != kSendShell && group != kSendOpenings && group != kSendProps) {
-        throw Problem{where + "/group", "Must be shell, openings or props."};
+    if (group != kSendShell && group != kSendOpenings && group != kSendProps && group != "shell_inside" && group != "shell_outside" &&
+        group != "exterior") {
+        throw Problem{where + "/group", "Must be shell, shell_inside, shell_outside, openings, props or exterior."};
     }
     return group;
 }
@@ -392,6 +394,7 @@ std::string_view assemblyMeshRoleName(AssemblyMeshRole role)
     case AssemblyMeshRole::Kit: return "kit";
     case AssemblyMeshRole::Library: return "library";
     case AssemblyMeshRole::Far: return "far";
+    case AssemblyMeshRole::Exterior: return "exterior";
     }
     return "shell";
 }
@@ -400,7 +403,7 @@ std::string_view assemblyMeshRoleName(AssemblyMeshRole role)
 std::optional<AssemblyMeshRole> assemblyMeshRoleFromName(std::string_view name)
 {
     for (const AssemblyMeshRole role : {AssemblyMeshRole::Shell, AssemblyMeshRole::Part, AssemblyMeshRole::Opening, AssemblyMeshRole::Kit,
-                                        AssemblyMeshRole::Library, AssemblyMeshRole::Far}) {
+                                        AssemblyMeshRole::Library, AssemblyMeshRole::Far, AssemblyMeshRole::Exterior}) {
         if (assemblyMeshRoleName(role) == name) return role;
     }
     return std::nullopt;

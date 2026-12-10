@@ -123,6 +123,8 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.force = force;
     request.settings.shaping.packOrm = exportPanel_->packOrm();
     request.settings.shaping.removeHiddenFaces = !exportPanel_->keepHiddenFaces();
+    request.settings.shaping.splitInterior = exportPanel_->splitInterior();
+    request.settings.shaping.exteriorOnly = exportPanel_->exteriorOnly();
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");

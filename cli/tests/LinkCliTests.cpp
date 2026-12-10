@@ -346,6 +346,32 @@ TEST_CASE("link unreal set changes only the settings given and refuses bad value
     CHECK(flat.link({"status"}).answer.at("result").at("settings").at("gameplay") == true);
 }
 
+TEST_CASE("link unreal set stores the split and the outside only version, off by default", "[cli][link][exterior]") {
+    LinkSample flat("link-set-exterior", 7075);
+    const auto before = flat.link({"status"}).answer.at("result").at("settings");
+    CHECK(before.at("split_interior") == false);
+    CHECK(before.at("exterior_version") == false);
+
+    const auto set = flat.link({"set", "--split-interior", "on", "--exterior-version", "on"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(set.answer.at("result").at("settings").at("split_interior") == true);
+    CHECK(set.answer.at("result").at("settings").at("exterior_version") == true);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("split_interior") == true);
+    CHECK(saved.at("links").at("unreal").at("exterior_version") == true);
+
+    const auto one = flat.link({"set", "--exterior-version", "off"});
+    REQUIRE(one.exitCode == kExitOk);
+    CHECK(one.answer.at("result").at("settings").at("split_interior") == true);
+    CHECK(one.answer.at("result").at("settings").at("exterior_version") == false);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("exterior_version"));
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--split-interior", "maybe"}).exitCode == kExitBadArguments);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+}
+
 TEST_CASE("link unreal set stores what to send, takes the older --sync with a note and refuses a grouped switch", "[cli][link][sync]") {
     LinkSample flat("link-set-send", 7060);
     const auto stored = flat.link({"set", "--send", "shell, props"});

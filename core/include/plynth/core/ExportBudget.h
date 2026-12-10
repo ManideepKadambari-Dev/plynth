@@ -79,6 +79,14 @@ struct ExportShaping {
     // "lighten" and "share_repeats", each written only when false.
     bool lighten = true;
     bool shareRepeats = true;
+    // Issue 123. Every face of the building is told inside (it looks into a room) or outside, every mesh with both
+    // kinds is cut in two, and an engine profile joins the two apart (SM_<Stem>_<floor> and SM_<Stem>_<floor>_Inside), so
+    // an engine can hide the rooms while the player is outside. Job shaping "split_interior", written only when true.
+    bool splitInterior = false;
+    // Issue 256. Also write <Stem>_Exterior, one mesh made of the outside faces of everything, with every opening in an
+    // outside wall closed by a back plane, for buildings that are never entered. Job shaping "exterior_only", written
+    // only when true. Never changes the building's own files.
+    bool exteriorOnly = false;
 
     bool operator==(const ExportShaping&) const = default;
 };
@@ -140,6 +148,9 @@ struct ExportMeshOutput {
     // assembly then lists no slots and takes "ucx" for a mesh the file gives collision meshes and "none" otherwise.
     std::vector<std::string> slotNames;
     std::string collision;
+    // Issue 123: "inside" or "outside" on a mesh of a building whose inside was set apart (ExportShaping::splitInterior);
+    // empty on every other mesh.
+    std::string zone;
 
     bool operator==(const ExportMeshOutput&) const = default;
 };

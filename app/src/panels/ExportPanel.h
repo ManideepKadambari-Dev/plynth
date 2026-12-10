@@ -96,9 +96,14 @@ public:
     // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
     bool packOrm() const { return packOrm_; }
     bool keepHiddenFaces() const { return keepHiddenFaces_; }
+    // True when the next plain export puts the rooms in objects of their own, and when it also writes the outside only version.
+    bool splitInterior() const { return splitInterior_; }
+    bool exteriorOnly() const { return exteriorOnly_; }
     // Ticks or clears the box that packs occlusion, roughness and metallic for the next export.
     void setPackOrm(bool on);
     void setKeepHiddenFaces(bool on);
+    void setSplitInterior(bool on);
+    void setExteriorOnly(bool on);
     // Saves the plain export's file format and textures switch in the project's export options, as the format row
     // does. The same keys as "plynth export --format" and "--embed-textures" read when they are not given.
     void setPlainOptions(const plynth::PlainExportOptions& plain);
@@ -160,6 +165,7 @@ private:
     void addLicensesSwitch(InspectorSection* section, const ExportPanelState& state);
     void addPackOrmSwitch(InspectorSection* section, const ExportPanelState& state);
     void addKeepHiddenFacesSwitch(InspectorSection* section);
+    void addZoneSwitches(InspectorSection* section);
     void addFormatRow(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state);
     void addFormatReport(const plynth::ExportReport& report);
     void addWeightReport(const plynth::ExportReport& report);
@@ -210,11 +216,15 @@ private:
     QPointer<QCheckBox> licensesBox_;
     QPointer<QCheckBox> packOrmBox_;
     QPointer<QCheckBox> keepHiddenBox_;
+    QPointer<QCheckBox> splitInteriorBox_;
+    QPointer<QCheckBox> exteriorOnlyBox_;
     QString plainError_; // why the last change of the format row was not saved; empty when it was
     bool running_ = false;      // an export or a build runs, so the folder watcher waits
     bool missedFolderEvent_ = false; // the folder changed while work ran
     bool packOrm_ = false; // for the next plain export only; not saved
     bool keepHiddenFaces_ = false; // for the next plain export only; not saved
+    bool splitInterior_ = false;   // for the next plain export only; not saved
+    bool exteriorOnly_ = false;    // for the next plain export only; not saved
     QPointer<QPushButton> repairButton_;
     QPointer<QLabel> lockLine_; // the guard's message where the list is not shown
     QTreeWidget* groupsTree_ = nullptr;

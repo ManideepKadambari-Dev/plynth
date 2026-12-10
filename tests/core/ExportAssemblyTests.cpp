@@ -163,7 +163,7 @@ TEST_CASE("the assembly constants and names", "[core][assembly]")
     CHECK(kExportAssemblyFormat == "plynth-export-assembly");
     CHECK(kExportAssemblyVersion == 1);
     for (const AssemblyMeshRole role : {AssemblyMeshRole::Shell, AssemblyMeshRole::Part, AssemblyMeshRole::Opening, AssemblyMeshRole::Kit,
-                                        AssemblyMeshRole::Library, AssemblyMeshRole::Far}) {
+                                        AssemblyMeshRole::Library, AssemblyMeshRole::Far, AssemblyMeshRole::Exterior}) {
         REQUIRE(assemblyMeshRoleFromName(assemblyMeshRoleName(role)) == role);
     }
     for (const AssemblyCollision c : {AssemblyCollision::Ucx, AssemblyCollision::Box, AssemblyCollision::Convex, AssemblyCollision::None}) {
@@ -589,4 +589,66 @@ TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds
     const AssemblyComponent& one = componentNamed(placed, "Kit_Wall_300x300x20_a1b2c3d4e5f6_1");
     CHECK(one.materials == std::vector<std::string>{"Plaster", "Plaster"});
     CHECK(one.instances.size() == 1);
+}
+
+TEST_CASE("a building with its inside apart and an outside only version gives the shell halves, the exterior mesh and the tags the Blueprint reads", "[core][assembly]")
+{
+    TempDir tmp("assembly-exterior");
+    const Project project = houseProject();
+    ExportReport report = houseReport(tmp.path());
+    for (ExportMeshOutput& mesh : report.fileOutputs[0].meshes) mesh.zone = "outside";
+    ExportMeshOutput inside;
+    inside.name = "SM_My_Flat_f1_Inside";
+    inside.slotCount = 1;
+    inside.triangles = 40;
+    inside.hash = std::string(40, 'f');
+    inside.slotNames = {"Wall_Inside"};
+    inside.collision = "none";
+    inside.zone = "inside";
+    report.fileOutputs[0].meshes.push_back(inside);
+    report.exteriorFile = tmp.path() / "My_Flat_Exterior.fbx";
+    report.exteriorData = tmp.path() / "My_Flat_exterior.json";
+    report.exteriorTriangles = 90;
+    Json data = Json{{"format", "plynth-export-exterior"}, {"version", 1}, {"unit", "m"}, {"file", "My_Flat_Exterior.fbx"}, {"back_planes", 2}};
+    data["meshes"] = Json::array({Json{{"name", "SM_My_Flat_Exterior"}, {"triangles", 90}, {"hash", std::string(40, 'e')},
+                                       {"slot_names", Json::array({"Wall_Outside", "Window_Back"})}, {"translucent", false}, {"collision", "none"}}});
+    writeText(report.exteriorData, data.dump(2));
+    ExportInteriorSplit split;
+    split.insideOpenings = {"o2"};
+    report.interiorSplit = split;
+
+    const ExportAssembly assembly = makeExportAssembly(report, nullptr, project);
+    CHECK(componentNamed(assembly, "Shell_f1").group == "shell_outside");
+    CHECK(componentNamed(assembly, "Shell_f1_Glass").group == "shell_outside");
+    CHECK(componentNamed(assembly, "Shell_f1_Inside").group == "shell_inside");
+    CHECK(meshWithId(assembly, "shell_My_Flat_f1_Inside").hash == std::string(40, 'f'));
+
+    const AssemblyMesh& mesh = meshWithId(assembly, "exterior_My_Flat_Exterior");
+    CHECK(mesh.role == AssemblyMeshRole::Exterior);
+    CHECK(mesh.file == "My_Flat_Exterior.fbx");
+    CHECK(mesh.asset == "SM_My_Flat_Exterior");
+    CHECK(mesh.hash == std::string(40, 'e'));
+    CHECK(mesh.collision == AssemblyCollision::None);
+    CHECK(mesh.slots == std::vector<std::string>{"Wall_Outside", "Window_Back"});
+    const AssemblyComponent& exterior = componentNamed(assembly, "Shell_Exterior");
+    CHECK(exterior.group == "exterior");
+    CHECK(exterior.mesh == mesh.id);
+    CHECK(exterior.materials == std::vector<std::string>{"BrickRed", ""});
+    CHECK(exterior.tags == std::vector<std::string>{"Plynth.Exterior"});
+
+    const auto has = [](const AssemblyComponent& c, const std::string& tag) { return std::find(c.tags.begin(), c.tags.end(), tag) != c.tags.end(); };
+    CHECK(has(componentNamed(assembly, "Door_o2"), "Plynth.Inside"));
+    CHECK(has(componentNamed(assembly, "Part_cccccc_0"), "Plynth.Outside"));
+    CHECK_FALSE(has(componentNamed(assembly, "Lib_armchair_0"), "Plynth.Outside"));
+
+    const ExportAssemblyRead read = exportAssemblyFromJson(exportAssemblyToJson(assembly));
+    REQUIRE(read.status.ok());
+    CHECK(read.assembly == assembly);
+
+    // Without the data file or the split an export has no exterior and no halves.
+    ExportReport plain = houseReport(tmp.path());
+    const ExportAssembly whole = makeExportAssembly(plain, nullptr, project);
+    for (const AssemblyComponent& c : whole.components) CHECK(c.group != "exterior");
+    CHECK(componentNamed(whole, "Shell_f1").group == "shell");
+    CHECK(has(componentNamed(whole, "Door_o2"), "Plynth.Inside") == false);
 }

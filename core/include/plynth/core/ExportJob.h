@@ -81,7 +81,8 @@ using Json = nlohmann::ordered_json;
 //                "instances_file": null or "Flat_Instances.fbx",
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"],
-//                "lighten": false, "share_repeats": false (each only when off)},
+//                "lighten": false, "share_repeats": false (each only when off),
+//                "split_interior": true, "exterior_only": true (each only when on)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
 //    "format": "glb" (only when not "fbx"), "embed_textures": true (only when true),
@@ -170,6 +171,24 @@ using Json = nlohmann::ordered_json;
 //                   piece of furniture on a floor, the back of a thing on a wall. An open model is never
 //                   touched. Adds to hidden_faces_removed and hidden_triangles_removed. Kit pieces keep the faces on
 //                   their cut lines: a render of the assembled kit showed hairline leaks at the seams without them
+//   interior_split  (order 28) only with shaping.split_interior or shaping.exterior_only: tells every face of every
+//                   building mesh inside (1) or outside (0) in the integer face attribute plynth_inside. Wall faces
+//                   by the room they look into (a wall that looks into a room on both sides is an inside wall and is
+//                   inside whole; on any other wall the faces that look into a room are inside, and its cut faces,
+//                   tops and ends that look into no room are outside), floors, ceilings, items and set dressing are
+//                   inside, slabs, roofs and stairs by what a ray from a face can reach (outside when any ray from
+//                   any of its sample points gets out of the building), doors and windows by the wall they stand in,
+//                   every other part is outside. With split_interior each mesh with faces of both kinds is cut in two:
+//                   the outside faces stay in the object under its name, the inside faces go into <name>_Inside, and
+//                   every mesh gets the custom property plynth_zone. The engine profile then joins the two apart
+//                   (SM_<Stem>_<floor> and SM_<Stem>_<floor>_Inside, floors always on) and each mesh of the result says
+//                   its "zone". Without split_interior no object changes. The result's "interior_split" holds the counts
+//   exterior_only   (order 63) only with shaping.exterior_only, after the group files were written: copies the outside
+//                   faces of every written mesh (an inside object is left out), closes every opening of an outside wall
+//                   with a flat back plane at the depth of its inside edge, in the slot Window_Back, joins them into
+//                   one mesh named <prefix><Stem>_Exterior (glass and too many slots cut apart as the profile does for
+//                   the group files), and writes <Stem>_Exterior.<format> and <Stem>_exterior.json beside the group
+//                   files. The building's own files and meshes are not changed. The result's "exterior" names both
 //   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
 //                   to a power of two (no cap: every picture keeps its size), the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
 //                   for the rest, files of the same content are written once, and with shaping.pack_orm a
@@ -431,6 +450,34 @@ struct ExportKitOutput {
 inline constexpr std::string_view kOpeningsFileSuffix = "_Openings.fbx";
 inline constexpr std::string_view kOpeningsDataSuffix = "_openings.json";
 
+// The end of the stem of the outside only version's file and of its data file, next to the group files in export/.
+inline constexpr std::string_view kExteriorFileStemSuffix = "_Exterior"; // <Stem>_Exterior.<format>
+inline constexpr std::string_view kExteriorDataSuffix = "_exterior.json";
+
+// The outside only version of the building (issue 256): <Stem>_Exterior.<format> and its data file, as the worker wrote
+// them (shaping.exterior_only). The data file lists each mesh with its hash, slot names and triangles.
+struct ExportExteriorOutput {
+    std::string file;      // the mesh file name inside the staging folder
+    std::string data;      // the JSON file beside it
+    int meshes = 0;
+    long long triangles = 0;
+    long long backPlanes = 0; // openings closed with a back plane
+
+    bool operator==(const ExportExteriorOutput&) const = default;
+};
+
+// How the faces were told inside from outside (issue 123), when the job asked for the split or the outside only version.
+struct ExportInteriorSplit {
+    long long insideFaces = 0;
+    long long outsideFaces = 0;
+    long long insideTriangles = 0;
+    long long outsideTriangles = 0;
+    long long splitObjects = 0;                 // meshes cut in two; 0 unless the job asked for the split
+    std::vector<std::string> insideOpenings;    // plan ids of the doors and windows in inside walls
+
+    bool operator==(const ExportInteriorSplit&) const = default;
+};
+
 // The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the
 // unreal profile only).
 struct ExportOpeningsOutput {
@@ -467,6 +514,8 @@ struct ExportWorkerOutput {
     long long hiddenFacesRemoved = 0;
     long long hiddenTrianglesRemoved = 0; // the triangles those faces made
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
+    std::optional<ExportExteriorOutput> exterior; // empty unless the outside only version was written (issue 256)
+    std::optional<ExportInteriorSplit> interiorSplit; // empty unless the worker told the faces apart (issue 123)
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.
     std::optional<ExportWeight> weight;

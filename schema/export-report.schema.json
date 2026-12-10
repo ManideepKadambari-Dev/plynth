@@ -244,10 +244,11 @@
     "exterior": {
       "description": "Issue 256: the outside only version, written only when the export wrote one.",
       "type": "object",
-      "required": ["file", "triangles", "back_planes"],
+      "required": ["file", "data", "triangles", "back_planes"],
       "additionalProperties": false,
       "properties": {
         "file": { "description": "export/<Stem>_Exterior.<format>, absolute.", "type": "string", "minLength": 1 },
+        "data": { "description": "export/<Stem>_exterior.json, absolute: each mesh of the file with its hash and slot names.", "type": "string", "minLength": 1 },
         "triangles": { "type": "integer", "minimum": 0 },
         "back_planes": { "type": "integer", "minimum": 0 }
       }

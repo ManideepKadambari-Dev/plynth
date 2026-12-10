@@ -195,6 +195,14 @@ struct ExportReport {
     std::filesystem::path instancesData;   // export/<Stem>_instances.json, absolute; empty unless written
     std::filesystem::path partsData;       // export/<Stem>_parts.json, absolute; empty unless written (issue 169)
     std::filesystem::path assemblyFile;    // export/<Stem>_assembly.json (ExportAssembly.h), absolute; empty unless written; "assembly_file"
+    // Issue 256: export/<Stem>_Exterior.<format> and export/<Stem>_exterior.json, absolute; empty unless the export wrote
+    // the outside only version ("exterior": file, data, triangles, back_planes).
+    std::filesystem::path exteriorFile;
+    std::filesystem::path exteriorData;
+    long long exteriorTriangles = 0;
+    long long exteriorBackPlanes = 0;      // openings of outside walls closed with a back plane
+    // Issue 123: how the faces were told inside from outside ("interior_split"), only when the export did it.
+    std::optional<ExportInteriorSplit> interiorSplit;
     long long partsPlacements = 0;         // library asset placements in partsData
     std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
     bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true

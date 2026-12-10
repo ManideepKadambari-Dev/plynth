@@ -594,6 +594,8 @@ Json exportOutput(const Json& params, const std::string& mode)
     Json kitOutput = nullptr;
     Json textureFiles = Json::array();
     Json instancesOutput = nullptr;
+    Json exteriorOutput = nullptr;
+    Json zoneOutput = nullptr;
     const Json shaping = params.contains("shaping") ? params["shaping"] : Json::object();
     if (write) {
         const std::size_t groupCount = params["groups"].size();
@@ -610,12 +612,30 @@ Json exportOutput(const Json& params, const std::string& mode)
             std::string meshName = pathFrom(group["file"].get<std::string>()).stem().string();
             if (params["profile"] == "unreal") meshName = "SM_" + meshName;
             if (shaping.value("split_by_floor", false)) meshName += "_f1";
+            Json meshEntry = Json{{"name", meshName}, {"slots", 2}, {"triangles", 144}, {"translucent", false}, {"hash", fakeMeshHash(meshName)}};
+            if (shaping.value("split_interior", false)) meshEntry["zone"] = "outside";
             files.push_back(Json{{"group", group["id"]},
                                  {"file", group["file"]},
                                  {"objects", 12},
                                  {"triangles", 144},
                                  {"slots", 2},
-                                 {"meshes", Json::array({Json{{"name", meshName}, {"slots", 2}, {"triangles", 144}, {"translucent", false}, {"hash", fakeMeshHash(meshName)}}})}});
+                                 {"meshes", Json::array({meshEntry})}});
+        }
+        if (shaping.value("split_interior", false) || shaping.value("exterior_only", false)) {
+            zoneOutput = Json{{"inside_faces", 40}, {"outside_faces", 104}, {"inside_triangles", 50}, {"outside_triangles", 94},
+                              {"split_objects", shaping.value("split_interior", false) ? 2 : 0}, {"inside_openings", Json::array({"o2"})}};
+        }
+        if (shaping.value("exterior_only", false) && !params["groups"].empty()) {
+            const std::string stem = pathFrom(params["groups"][0]["file"].get<std::string>()).stem().string();
+            const std::string exteriorFile = stem + "_Exterior.fbx";
+            const std::string exteriorData = stem + "_exterior.json";
+            const std::string exteriorMesh = (params["profile"] == "unreal" ? "SM_" : "") + stem + "_Exterior";
+            writeFile(folder / pathFrom(exteriorFile), "FAKEEXTERIOR");
+            Json data = Json{{"format", "plynth-export-exterior"}, {"version", 1}, {"unit", "m"}, {"file", exteriorFile}, {"back_planes", 3}};
+            data["meshes"] = Json::array({Json{{"name", exteriorMesh}, {"triangles", 90}, {"hash", fakeMeshHash(exteriorMesh)},
+                                               {"slot_names", Json::array({"Fake_Shared", "Window_Back"})}, {"translucent", false}, {"collision", "none"}}});
+            writeFile(folder / pathFrom(exteriorData), data.dump(2));
+            exteriorOutput = Json{{"file", exteriorFile}, {"data", exteriorData}, {"meshes", 1}, {"triangles", 90}, {"back_planes", 3}};
         }
         if (params.contains("kit") && params["kit"].is_object()) {
             const Json& kitJob = params["kit"];
@@ -718,6 +738,8 @@ Json exportOutput(const Json& params, const std::string& mode)
     out["empty_groups"] = emptyGroups;
     if (!partSlots.empty()) out["part_slots"] = partSlots;
     out["kit"] = kitOutput;
+    if (!exteriorOutput.is_null()) out["exterior"] = exteriorOutput;
+    if (!zoneOutput.is_null()) out["interior_split"] = zoneOutput;
     out["checks"] = checks;
     out["steps"] = steps;
     // Mode weight: the weight of issue 182 and the names and values the materials file takes from the cuts.
