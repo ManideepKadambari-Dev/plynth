@@ -444,6 +444,11 @@ class StepTests(unittest.TestCase):
         self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square"), "created")
         self.assertFalse(any("_Making_" in path for path in self.editor.assets))
         self.assertEqual(blueprint_check.run(ctx)[0], "pass")
+        answer = ctx.result.to_json()
+        self.assertEqual(answer["version"], 2)
+        self.assertEqual(answer["blueprint"], CONTENT + "/BP_Square")
+        self.assertEqual((answer["components_added"], answer["components_changed"], answer["components_removed"]),
+                         (1, 0, 0))
 
     # A second send of the same job changes nothing: no compile, no new copy, the asset unchanged.
     def test_same_send_changes_nothing(self):

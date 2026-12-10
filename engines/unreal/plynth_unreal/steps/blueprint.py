@@ -128,6 +128,8 @@ def run(ctx):
     changed = action == "created" or bp.changes_anything(plan)
     ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"))
     ctx.blueprint_plan = plan
+    ctx.result.blueprint = path
+    ctx.result.components = {"added": len(plan["add"]), "changed": len(plan["change"]), "removed": len(plan["remove"])}
     ctx.result.note("%s: %d components added, %d changed, %d removed, %d kept in %.1f s." % (
         bp.blueprint_name(ctx.building), len(plan["add"]), len(plan["change"]), len(plan["remove"]),
         len(plan["keep"]), time.monotonic() - started))
