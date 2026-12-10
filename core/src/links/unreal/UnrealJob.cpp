@@ -245,7 +245,8 @@ Json unrealLooksJson(const EngineLinkOptions& options)
     for (const auto& [label, variation] : options.copyVariations) {
         Json entry = Json::object();
         entry["label"] = label;
-        for (const auto& item : engineVariationToJson(variation).items()) entry[item.key()] = item.value();
+        const Json values = engineVariationToJson(variation);
+        for (const auto& item : values.items()) entry[item.key()] = item.value();
         copies.push_back(std::move(entry));
     }
     Json looks = Json::object();
