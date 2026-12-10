@@ -874,6 +874,12 @@ Status AssetCatalog::editAsset(std::string_view id, const AssetEdit& edit)
         }
         if (edit.license) info.license = *edit.license;
         if (edit.author) info.author = *edit.author;
+        if (edit.light) {
+            if (Status s = checkAssetLight(*edit.light); !s.ok()) return s;
+            info.light = *edit.light;
+        } else if (edit.clearLight) {
+            info.light.reset();
+        }
 
         if (Status s = writeAssetInfo(file, info); !s.ok()) return s;
         impl_->index(info);

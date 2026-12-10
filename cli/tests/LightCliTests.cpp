@@ -233,3 +233,22 @@ TEST_CASE("help lists the light commands", "[cli][light]") {
     }
     CHECK(plynth::cli::isCommandWord("light"));
 }
+
+TEST_CASE("light set --asset swaps a marker for a lamp asset and none puts the plain light back", "[cli][light]") {
+    const plynth::cli::testing::Sample sample("light-asset");
+    const auto added = sample.run({"light", "add", "--x", "1", "--y", "1"});
+    REQUIRE(added.exitCode == plynth::cli::kExitOk);
+    const std::string id = added.answer.at("result").at("id");
+    CHECK(added.answer.at("result").at("asset").is_null());
+
+    const auto swapped = sample.run({"light", "set", id, "--asset", "desk_lamp"});
+    REQUIRE(swapped.exitCode == plynth::cli::kExitOk);
+    CHECK(swapped.answer.at("result").at("asset") == "desk_lamp");
+    CHECK(sample.run({"light", "list"}).answer.at("result").at("lights").at(0).at("asset") == "desk_lamp");
+
+    CHECK(plynth::cli::testing::errorCode(sample.run({"light", "set", id, "--asset", "bad name"})) == "invalid_value");
+
+    const auto plain = sample.run({"light", "set", id, "--asset", "none"});
+    REQUIRE(plain.exitCode == plynth::cli::kExitOk);
+    CHECK(plain.answer.at("result").at("asset").is_null());
+}

@@ -568,6 +568,9 @@ Status checkLights(const Floor& floor, const std::string& floorPath, IdSet& seen
             return fail(ErrorCode::NotFound, "The light " + l.id + " names " + *l.room + ", which is not a room of its floor.",
                         base + "/room");
         }
+        if (l.asset && !isValidName(*l.asset)) {
+            return fail(ErrorCode::InvalidValue, "The light asset \"" + *l.asset + "\" is not a valid name.", base + "/asset");
+        }
     }
     return {};
 }

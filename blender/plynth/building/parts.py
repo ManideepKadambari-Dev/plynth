@@ -26,6 +26,7 @@ ROUND_ANGLE = math.radians(30.0)
 # neutral looks when the step is loaded, so a slot without a material shows its own look instead of a wall's.
 PART_LOOKS = {
     "Light_Strip": ((0.94, 0.94, 0.92), 0.35, 0.0, 1.0),
+    "Light_Bulb": ((1.0, 0.94, 0.82), 0.3, 0.0, 1.0),
     "Deck": ((0.56, 0.42, 0.30), 0.75, 0.0, 1.0),
     "Awning": ((0.62, 0.14, 0.12), 0.85, 0.0, 1.0),
     "Foundation": ((0.55, 0.55, 0.54), 0.9, 0.0, 1.0),

@@ -94,7 +94,10 @@
         "facing": { "$ref": "#/definitions/xyz" },
         "power": { "description": "Watts.", "type": "number", "minimum": 0 },
         "angle": { "description": "Degrees, the full cone.", "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
-        "colour": { "$ref": "#/definitions/xyz" }
+        "colour": { "$ref": "#/definitions/xyz" },
+        "type": { "description": "spot (the default, left out), point (facing and angle are not used) or rect (the light of a lamp asset, shining along facing).", "enum": ["spot", "point", "rect"] },
+        "width": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0 },
+        "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "stripLight": {

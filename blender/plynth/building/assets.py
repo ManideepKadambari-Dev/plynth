@@ -76,9 +76,24 @@ def prepare_materials(ctx, asset, collection):
         listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
                   "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
         materials.add_extra_values(listed, maps, values)
+        glow = asset.get("glow")
+        if glow and name in glow["slots"]:
+            make_glow(mat, glow)
+            listed["emission"] = materials.emission_of((glow["colour"], glow["strength"]))
         materials.mark_glass(listed, mat)
         entries.append(listed)
     return entries
+
+
+# Makes a material glow with a lamp's colour at its strength: the emission of its principled shader, so the bulb, tube or
+# diffuser of the asset looks lit in the 3D view and renders, and the export carries the glow to the engine.
+def make_glow(mat, glow):
+    shader = next((node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if shader is None:
+        return
+    colour = glow["colour"]
+    shader.inputs["Emission Color"].default_value = (float(colour[0]), float(colour[1]), float(colour[2]), 1.0)
+    shader.inputs["Emission Strength"].default_value = float(glow["strength"])
 
 
 # Appends the collection of one asset from its blend file and makes its meshes safe for the 3D view, which an

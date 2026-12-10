@@ -27,6 +27,7 @@ struct SetOptions {
     std::optional<double> y;
     std::optional<double> z;
     std::string kind;
+    std::string asset;
 };
 
 struct RemoveOptions {
@@ -49,6 +50,7 @@ Json lightEntry(const Floor& floor, const LightMarker& light) {
     entry["x"] = light.x;
     entry["y"] = light.y;
     entry["z"] = light.z;
+    entry["asset"] = light.asset ? Json(*light.asset) : Json(nullptr);
     return entry;
 }
 
@@ -99,8 +101,8 @@ Answer lightAdd(const RunContext& context, const AddOptions& options) {
 // Moves a light or changes its kind or height, as one step. What is left out stays.
 Answer lightSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "light set";
-    if (!options.x && !options.y && !options.z && options.kind.empty()) {
-        return badArguments(command, "bad_arguments", "Give at least one of --x, --y, --z and --kind.");
+    if (!options.x && !options.y && !options.z && options.kind.empty() && options.asset.empty()) {
+        return badArguments(command, "bad_arguments", "Give at least one of --x, --y, --z, --kind and --asset.");
     }
     Answer failed;
     std::optional<LightKind> kind;
@@ -124,6 +126,11 @@ Answer lightSet(const RunContext& context, const SetOptions& options) {
         if (kind || options.z) {
             group->add(std::make_unique<SetLightCommand>(options.id, kind.value_or(current->kind),
                                                          options.z.value_or(current->z)));
+        }
+        if (!options.asset.empty()) {
+            std::optional<std::string> asset;
+            if (options.asset != "none") asset = options.asset;
+            group->add(std::make_unique<SetLightAssetCommand>(options.id, asset));
         }
         Answer refused;
         if (!runCommand(command, document, std::move(group), refused)) {
@@ -189,7 +196,7 @@ std::vector<CommandSpec> lightCommands() {
 
     CommandSpec set;
     set.words = {"light", "set"};
-    set.description = "Move a light marker or change its kind or height.";
+    set.description = "Move a light marker, change its kind or height, or swap it for a lamp asset.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addProjectOption(sub, options->project);
@@ -198,6 +205,11 @@ std::vector<CommandSpec> lightCommands() {
         sub.add_option("--y", options->y, "New position down, in metres.")->type_name("metres");
         sub.add_option("--z", options->z, "New height above the floor, in metres.")->type_name("metres");
         sub.add_option("--kind", options->kind, "New kind. The height stays.")->type_name("ceiling|wall|standing");
+        sub.add_option("--asset", options->asset,
+                       "Swap the marker for a lamp asset of the library, or none for a plain light. The light keeps its "
+                       "power, colour and place, and the asset's bulb goes to the marker. Without a usable asset the Plynth "
+                       "light is the fallback.")
+            ->type_name("id|none");
         return [options](const RunContext& context) { return lightSet(context, *options); };
     };
 

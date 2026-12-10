@@ -13,6 +13,7 @@
 #include "plynth/core/GameplayData.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/PathLength.h"
+#include "plynth/core/catalog/AssetCatalog.h"
 #include "plynth/core/catalog/LicensedItems.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/ProjectFiles.h"
@@ -806,7 +807,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (report.gameplay.enabled) {
         Project built = request.project;
         built.plan = review.plan;
-        const BuildPlan geometry = makeBuildPlan(built, {});
+        // The asset catalog gives the lights of lamp assets their place in the gameplay data.
+        std::unique_ptr<AssetCatalog> assetCatalog;
+        if (request.library) {
+            Status assetsOpened;
+            assetCatalog = AssetCatalog::open(*request.library, assetsOpened);
+        }
+        const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
         std::vector<GameplayLight> lights = planLights(built.plan);
         for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
         for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));

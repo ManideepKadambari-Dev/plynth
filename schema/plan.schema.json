@@ -735,7 +735,8 @@
         "room": { "description": "The room it stands in, or null.", "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }], "default": null },
         "x": { "type": "number" },
         "y": { "type": "number" },
-        "z": { "description": "Height above the floor, from 0 to the floor's ceiling height.", "type": "number", "minimum": 0 }
+        "z": { "description": "Height above the floor, from 0 to the floor's ceiling height.", "type": "number", "minimum": 0 },
+        "asset": { "description": "A lamp asset of the library that stands in for the marker: the build puts it with its bulb at the marker's place, and the marker's light stays as it is. Written only when set.", "$ref": "#/definitions/name" }
       }
     },
     "stair": {

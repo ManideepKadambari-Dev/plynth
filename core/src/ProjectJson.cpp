@@ -584,7 +584,7 @@ Stair readStair(const Json& j, const std::string& where)
 // Reads one light marker.
 LightMarker readLight(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "kind", "room", "x", "y", "z"});
+    expectObject(j, where, {"id", "kind", "room", "x", "y", "z", "asset"});
     LightMarker l;
     l.id = getString(j, "id", where);
     if (j.contains("kind")) {
@@ -596,6 +596,7 @@ LightMarker readLight(const Json& j, const std::string& where)
     l.x = getNumber(j, "x", where);
     l.y = getNumber(j, "y", where);
     l.z = getNumber(j, "z", where);
+    l.asset = getOptionalString(j, "asset", where);
     return l;
 }
 
@@ -2047,6 +2048,7 @@ Json planToJson(const Plan& plan)
             jl["x"] = l.x;
             jl["y"] = l.y;
             jl["z"] = l.z;
+            if (l.asset) jl["asset"] = *l.asset;
             lights.push_back(std::move(jl));
         }
         jf["lights"] = std::move(lights);

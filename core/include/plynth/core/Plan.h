@@ -516,6 +516,10 @@ struct LightMarker {
     double x = 0.0;
     double y = 0.0;
     double z = 0.0;
+    // Plan format 14. A lamp asset of the library that stands in for the marker: the build puts it where the marker is, its
+    // bulb (AssetLight::offset) at the marker's place, and the marker's light stays as it is (power, colour, place). Empty:
+    // the marker is only a light, as before. A missing or unusable asset leaves just the light.
+    std::optional<std::string> asset;
 
     bool operator==(const LightMarker&) const = default;
 };

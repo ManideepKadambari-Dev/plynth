@@ -8,6 +8,7 @@
 #include "Plan.h"
 #include "Project.h"
 #include "Trim.h"
+#include "catalog/AssetLight.h"
 
 #include <nlohmann/json.hpp>
 
@@ -116,12 +117,18 @@ struct StripLight {
 // A spot light a maker gives, for example a downlight of a ceiling fixture set (CeilingFixtures.h). The build job
 // lists them under the floor's "spot_lights", left out when there are none (schema/blender-job-parts.schema.json).
 struct SpotLight {
-    Id id;                   // the fixture set or part it belongs to
+    Id id;                   // the fixture set, part or item it belongs to
     Vec3 position;
     Vec3 facing;             // unit
     double power = 0.0;      // watts
     double angle = 60.0;     // degrees, the full cone
     Vec3 colour{1.0, 0.9, 0.8};
+    // 0.5.3: the lights of lamp assets (catalog/AssetLight.h) come through here too. type is "spot" (the default, left
+    // out of the job), "point" (facing and angle are not used) or "rect" (width and height in metres, facing is the
+    // way it shines).
+    std::string type = "spot";
+    double width = 0.0;
+    double height = 0.0;
 
     bool operator==(const SpotLight&) const = default;
 };
@@ -132,6 +139,7 @@ struct PartAssetState {
     bool broken = false;
     std::string problem;
     std::optional<ItemSize> size;
+    std::optional<AssetLight> light; // the light the asset carries, which a fixture set's lights move to
 };
 
 // Says what the library has for an asset id. Empty when it is not in the library.
