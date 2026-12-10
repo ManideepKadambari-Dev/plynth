@@ -1195,7 +1195,6 @@ Card* ExportPanel::makeUnrealCard(const ExportPanelState& state)
     link.projectFolder = state.projectFolder;
     if (state.project != nullptr)
         link.projectName = state.project->settings.name;
-    link.projectGrouped = state.grouped;
     link.notice = state.notice;
     link.running = state.running;
     unreal_->setState(link);

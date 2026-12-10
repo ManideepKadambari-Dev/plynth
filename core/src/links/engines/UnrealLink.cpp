@@ -6,6 +6,7 @@
 #include "plynth/core/UnrealRemote.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -120,6 +121,7 @@ public:
         const fs::path resultFile = delivery.workFolder / pathFromUtf8(kUnrealResultFileName);
         fs::remove(resultFile, ec);
 
+        EngineLinkReport::Timing timing;
         UnrealJobChecks checks;
         checks.enabled = delivery.selfCheck;
         if (delivery.selfCheck) {
@@ -149,7 +151,9 @@ public:
                 send.reportFile = delivery.exported->reportFile;
                 send.stem = stem;
                 progress("Preparing the shared library.");
+                const auto libraryStart = std::chrono::steady_clock::now();
                 const LibrarySendOutcome sent = sendLibrary(send, [&](const BlenderProgress& p) { progress(p.message); }, stop);
+                timing.libraryMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - libraryStart).count();
                 if (!sent.status.ok()) return sent.status;
                 report.libraryMade = sent.made;
                 report.libraryReused = sent.reused;
@@ -173,6 +177,7 @@ public:
         progress("Importing the building into " + (node.projectName.empty() ? std::string("Unreal Engine") : node.projectName) + ".");
         const UnrealCommandResult ran = runUnrealCommand(endpoint.endpoint, node, command, UnrealExecMode::ExecuteFile,
                                                          kUnrealDeliveryTimeout, stop);
+        report.timing = timing;
 
         report.logFile = delivery.workFolder / L"editor.log";
         std::string log;
@@ -194,6 +199,8 @@ public:
             return fail(ErrorCode::EngineFailed, result.status.message + " " + lastLines(ran.output));
         }
         if (!result.contentPath.empty()) report.contentPath = result.contentPath;
+        timing.editorMs = result.ms;
+        report.timing = timing;
         report.assets = result.assets;
         report.actors = result.actors;
         report.userSlots = result.userSlots;

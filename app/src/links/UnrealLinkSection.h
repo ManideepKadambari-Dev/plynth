@@ -44,14 +44,14 @@ using LinkContextSource = std::function<LinkContext()>;
 struct UnrealSectionState {
     std::filesystem::path projectFolder; // empty when the project is not saved
     std::string projectName;
-    bool projectGrouped = false; // the project's export mode, where the Grouped switch starts
     QString notice;              // why a send cannot start, such as no build; empty when it can
     bool running = false;        // a build or an export of the window runs
 };
 
 // The body of the Unreal Engine card on the Export page (DESIGN.md section 7.16, owner 2026-11-27): whether the
-// editor is open and with which project, the three choices Pack with materials, Grouped and Send as modular kit,
-// the gameplay data and starter level switches, Send to Unreal, Unlink, the progress of a send and the last send.
+// editor is open and with which project, the choices Pack with materials, Auto sync and Send as modular kit, the
+// Send options (what to send, gameplay data, starter level), Send to Unreal before the first send and Sync after it,
+// Unlink, the progress of a send and the last send.
 // Its switches save through core; the search, the send and the sync after a build run off the window's thread.
 class UnrealLinkSection : public QWidget {
     Q_OBJECT
@@ -76,9 +76,12 @@ public:
     void setGameplayEnabled(bool enabled);
     void setStarterLevelEnabled(bool enabled);
     void setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled);
+    // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
+    void setAutoSyncEnabled(bool enabled);
+    void setSendSet(const plynth::EngineSendSet& set);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
-    // True when Send to Unreal is the next step: an editor with a project is open and a send may start.
+    // True when Send to Unreal or Sync is the next step: an editor with a project is open and a send may start.
     bool sendIsMain() const;
     // The short state of the editor for the card's chip, such as "Open" or "Not open", and its tone.
     QString statusText() const;
@@ -111,10 +114,11 @@ private:
     void searched(const plynth::EngineEditorSearch& search);
     void sent(const plynth::EngineLinkReport& report);
     void synced(const std::vector<plynth::EngineLinkReport>& reports);
-    void send(bool force, plynth::EngineSendPart part = plynth::EngineSendPart::All);
+    void send(bool force);
     void sendAnyway();
     void unlink();
-    void saveChoice(bool packMaterials, bool on);
+    void saveLink(const std::function<void(plynth::EngineLinkOptions&)>& change);
+    bool syncIsNext() const;
     void tookGuardResult(const plynth::ExportEditResult& result, const QString& what);
     void readOptions();
     void readReport();
@@ -145,10 +149,7 @@ private:
     ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
-    QPointer<QPushButton> sendShellButton_;
-    QPointer<QPushButton> sendPartsButton_;
-    // The part the last send asked for, so Send anyway sends the same one.
-    plynth::EngineSendPart lastPart_ = plynth::EngineSendPart::All;
+    bool lastWasSync_ = false;           // the last run was started by Sync, for the status line
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
     QPointer<QComboBox> picker_;

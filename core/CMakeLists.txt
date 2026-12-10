@@ -195,6 +195,7 @@ add_library(plynth_core STATIC
     src/catalog/BuildChoices.cpp
     src/VariationCopies.cpp
     src/links/EngineLink.cpp
+    src/links/EngineSync.cpp
     src/links/unreal/UnrealJob.cpp
     src/BuildCheck.cpp
     src/SettingsChecks.cpp

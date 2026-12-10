@@ -36,7 +36,7 @@ KIT_PATH = "/Game/Plynth/Kit"
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
-OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "meshes", "instances", "parts")
+OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -190,6 +190,8 @@ def validate(job):
         boolean(job["reuse"], "reuse")
     if "export_choices" in optional:
         validate_export_choices(job["export_choices"])
+    if "changed" in optional:
+        validate_changed(job["changed"])
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
     if not os.path.isdir(job["source_folder"]):
@@ -271,6 +273,20 @@ def validate_world(world):
     boolean(world["spatially_loaded"], "world.spatially_loaded")
     if world["hlod_layer"] is not None:
         content_ref(world["hlod_layer"], "world.hlod_layer")
+
+
+# Checks the changed object (issue 241): what changed since the last good send, by asset name, material key and
+# texture file. Anything not listed counts as changed.
+def validate_changed(changed):
+    keys(changed, "changed", ("everything", "meshes", "materials", "textures"))
+    boolean(changed["everything"], "changed.everything")
+    for name in ("meshes", "materials", "textures"):
+        entries = changed[name]
+        if not isinstance(entries, dict):
+            fail("changed." + name, "is not an object")
+        for key, flag in entries.items():
+            text(key, "changed.%s key" % name, min_length=1, max_length=250)
+            boolean(flag, "changed.%s.%s" % (name, key))
 
 
 # Checks the quality object of a project with a quality target other than full: its id and engine switches.

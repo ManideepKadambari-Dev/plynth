@@ -713,11 +713,12 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
     CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["parts"] == nlohmann::json::array({"shell"}));
 
+    // A sync sends the project's stored parts, not the one off part of the last send.
     const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
     REQUIRE(synced.size() == 1);
     requireOk(synced[0].status);
-    CHECK(synced[0].parts == std::vector<std::string>{"shell"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
+    CHECK(synced[0].parts == std::vector<std::string>{"shell", "parts"});
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", true}, {"props", true}});
 
     f.request.part = EngineSendPart::Parts;
     const EngineLinkReport parts = runEngineLink(f.request);
@@ -765,6 +766,114 @@ TEST_CASE("a send set on the request reaches the job and the report", "[core][li
     CHECK(job["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", false}});
     CHECK(job["action"] == "send");
     CHECK(job["blueprint"]["name"] == "BP_Square");
+}
+
+TEST_CASE("a sync sends the stored send set and a run's own set wins for that run only", "[core][link][send][sync]")
+{
+    LinkFixture f("link-send-stored", 6952);
+    f.openEditor("Cottage");
+    requireOk(runEngineLink(f.request).status);
+    ExportOptionsRead read = readExportOptions(f.projectFolder);
+    requireOk(read.status);
+    read.options.links[std::string(kUnrealLinkId)].send = EngineSendSet{true, false, true};
+    requireOk(writeExportOptions(f.projectFolder, read.options));
+
+    const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
+    REQUIRE(synced.size() == 1);
+    requireOk(synced[0].status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
+
+    f.request.send = EngineSendSet{false, true, false};
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", false}});
+    f.request.send.reset();
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
+}
+
+TEST_CASE("a send with nothing selected is refused before anything runs", "[core][link][send]")
+{
+    LinkFixture f("link-send-none", 6953);
+    f.openEditor("Cottage");
+    f.request.send = EngineSendSet{false, false, false};
+    const EngineLinkReport report = runEngineLink(f.request);
+    CHECK(report.status.code == ErrorCode::InvalidValue);
+    CHECK(f.script.runs == 0);
+    CHECK_FALSE(fs::exists(f.reportFile()));
+}
+
+TEST_CASE("a second send tells the editor that nothing changed, and a changed mesh is sent again", "[core][link][sync][fingerprint]")
+{
+    LinkFixture f("link-fingerprint", 6954);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+
+    const EngineLinkReport first = runEngineLink(f.request);
+    requireOk(first.status);
+    CHECK(f.script.schemaProblem.empty());
+    const nlohmann::json firstJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(firstJob["changed"]["everything"] == true);
+    REQUIRE(first.sync.has_value());
+    CHECK(first.sync->everything);
+    CHECK(first.sync->changedMeshes > 0);
+    CHECK(first.sync->unchangedMeshes == 0);
+    REQUIRE(first.timing.has_value());
+    CHECK(first.timing->deliverMs >= 0);
+    CHECK(first.timing->editorMs == 1200);
+    const EngineLinkReportRead written = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(written.status);
+    CHECK(written.report.sync == first.sync);
+    CHECK(written.report.timing == first.timing);
+    CHECK(f.fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const auto record = readSentRecord(f.projectFolder, kUnrealLinkId, first.target->projectRoot);
+    CHECK_FALSE(record.empty());
+
+    const EngineLinkReport second = runEngineLink(f.request);
+    requireOk(second.status);
+    const nlohmann::json secondJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(secondJob["changed"]["everything"] == false);
+    REQUIRE_FALSE(secondJob["changed"]["meshes"].empty());
+    for (const auto& [name, changed] : secondJob["changed"]["meshes"].items()) CHECK_FALSE(changed.get<bool>());
+    for (const auto& [name, changed] : secondJob["changed"]["materials"].items()) CHECK_FALSE(changed.get<bool>());
+    REQUIRE(second.sync.has_value());
+    CHECK_FALSE(second.sync->everything);
+    CHECK(second.sync->changedMeshes == 0);
+    CHECK(second.sync->unchangedMeshes == first.sync->changedMeshes);
+
+    // The worker says the meshes now hold other data, so the next send marks them changed.
+    // A forced run is another export job, so the worker runs again instead of the last export being kept.
+    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "moved";
+    f.request.settings.force = true;
+    const EngineLinkReport third = runEngineLink(f.request);
+    requireOk(third.status);
+    for (const auto& [name, changed] : nlohmann::json::parse(readTextFile(f.jobFile()))["changed"]["meshes"].items()) CHECK(changed.get<bool>());
+
+    // Sending everything again ignores the record.
+    f.request.reuse = false;
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["changed"]["everything"] == true);
+}
+
+TEST_CASE("a send to another editor project, or one that failed, does not use or replace the record", "[core][link][sync][fingerprint]")
+{
+    LinkFixture f("link-fingerprint-fail", 6955);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+    const EngineLinkReport good = readEngineLinkReport(f.projectFolder, kUnrealLinkId).report;
+    const auto before = readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot);
+    REQUIRE_FALSE(before.empty());
+
+    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "changed";
+    f.request.settings.force = true;
+    f.script.mode = "folder_taken";
+    const EngineLinkReport failed = runEngineLink(f.request);
+    CHECK_FALSE(failed.status.ok());
+    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) == before);
+
+    f.script.mode = "ok";
+    requireOk(runEngineLink(f.request).status);
+    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) != before);
 }
 
 TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old actors and a version 1 report still reads", "[core][link][contract]")

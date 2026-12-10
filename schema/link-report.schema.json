@@ -6,6 +6,14 @@
   "type": "object",
   "required": ["format", "version", "link", "job_id", "status", "started_at", "elapsed_ms", "skipped", "skipped_reason", "target", "content_path", "pack_materials", "grouped", "export", "assets", "actors", "report_file", "log_file"],
   "additionalProperties": false,
+  "definitions": {
+    "changeCount": {
+      "type": "object",
+      "required": ["changed", "unchanged"],
+      "additionalProperties": false,
+      "properties": { "changed": { "type": "integer", "minimum": 0 }, "unchanged": { "type": "integer", "minimum": 0 } }
+    }
+  },
   "properties": {
     "budget_line": { "description": "One plain line on the game budget of the export, added to the answer of plynth link <link> send, not saved in the report file.", "type": ["string", "null"] },
     "format": { "const": "plynth-link-report" },
@@ -54,6 +62,31 @@
     "shader_permutations": { "description": "Issue 254: the different switch and override combinations of the master the material instances of this send use, which is the number of shader permutations. Written only when above 0.", "type": "integer", "minimum": 1 },
     "notes": { "description": "Issue 189: engine limits said once per send, never as warnings. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
     "material_not_exact": { "description": "Issue 167: materials the engine could not show exactly, with the neutral feature names left out. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["material", "features"], "additionalProperties": false, "properties": { "material": { "type": "string" }, "features": { "type": "array", "items": { "type": "string" } } } } },
+    "sync": {
+      "description": "Issue 241: what core found changed against the last good send, before the editor ran. everything is true when there was no usable record. Written when the run reached the editor.",
+      "type": "object",
+      "required": ["everything", "meshes", "materials", "textures"],
+      "additionalProperties": false,
+      "properties": {
+        "everything": { "type": "boolean" },
+        "meshes": { "$ref": "#/definitions/changeCount" },
+        "materials": { "$ref": "#/definitions/changeCount" },
+        "textures": { "$ref": "#/definitions/changeCount" }
+      }
+    },
+    "timing": {
+      "description": "Issue 241: where the time of the run went, in milliseconds. export_ms is the whole prepare step, worker_ms the Blender worker inside it (0 when the last export was kept), library_ms the shared library step, editor_ms what the editor script reports for its own work, deliver_ms the whole delivery. Written when the run reached the delivery.",
+      "type": "object",
+      "required": ["export_ms", "worker_ms", "library_ms", "editor_ms", "deliver_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "export_ms": { "type": "integer", "minimum": 0 },
+        "worker_ms": { "type": "integer", "minimum": 0 },
+        "library_ms": { "type": "integer", "minimum": 0 },
+        "editor_ms": { "type": "integer", "minimum": 0 },
+        "deliver_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
     "export": { "description": "The prepare step's report, in the form of export-report.schema.json, or null when it did not run.", "oneOf": [ { "type": "object" }, { "type": "null" } ] },
     "assets": { "type": "array", "items": { "type": "object", "required": ["path", "kind", "action"], "properties": { "path": { "type": "string" }, "kind": { "type": "string" }, "action": { "type": "string" } } } },
     "actors": { "type": "array", "items": { "type": "object", "required": ["label", "asset", "action"], "properties": { "label": { "type": "string" }, "asset": { "type": "string" }, "action": { "type": "string" } } } },

@@ -27,6 +27,9 @@
 - The modular kit switch is now **Send as modular kit** in the Unreal Engine section of the Export page, and the separate Modular kit card is gone. It is on by default for new projects and for projects that never set it, in the app and in `plynth link unreal set --kit`. A project that turned it off keeps it off. FBX and glTF exports are unchanged.
 - The Unreal link files move to their Unreal 2.0 forms: job version 4, result version 2, link report version 2, kit layout version 2 and a new engine neutral assembly file. The export options file gets the send set, door, window and light class paths and the World Partition settings, and is written as version 6; older files read with the defaults and keep a copy in `backup`.
 - Kit pieces now have ids that end in 12 hex digits instead of 6, because the kit folder in Unreal is shared by every building. Pieces sent by 0.5.2 are replaced by the upgrade of the 0.5.3 send.
+- Fast sync to Unreal. Plynth keeps a fingerprint of every mesh, material and texture it sends and the next send tells Unreal which ones changed, so only those are imported again, in place. The first send is **Send to Unreal**, after that the button is **Sync**, and the **Auto sync** switch syncs after every good build. The link report now says what changed and how long the export, the Blender part and the Unreal import took.
+- **Shell**, **Doors and windows** and **Furniture and props** are boxes in Send options and replace the Send shell and Send parts buttons. They are saved with the project and used by Send, Sync and Auto sync. The command line has `plynth link unreal sync`, `send --what`, `set --send` and `set --auto-sync`. `--part` and `set --sync` still work for one more release and say so.
+- The Grouped switch is gone for Unreal, because the Blueprint holds the groups. `plynth link unreal set --grouped` now answers `invalid_value`.
 
 ## Fixes
 
