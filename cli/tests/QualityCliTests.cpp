@@ -2,6 +2,8 @@
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
+#include <plynth/core/ExportMaterials.h>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -184,4 +186,44 @@ TEST_CASE("check scores the last export against the project's target or the one 
     REQUIRE(alone.exitCode == kExitOk);
     CHECK(alone.answer.at("result").at("target") == "console");
     CHECK(alone.answer.at("result").at("project_target") == "console");
+}
+
+TEST_CASE("check warns about material values no real material has", "[cli][aaacheck][materialvalues]") {
+    QualitySettingsReset reset;
+    Sample sample("aaacheck-values");
+    sample.drawRoomSquare();
+    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
+    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+
+    // A materials file with one material of plain values: a mirror that is half metal.
+    plynth::ExportMaterial odd;
+    odd.key = "OddMetal";
+    odd.name = "OddMetal";
+    odd.roughness = 0.0;
+    odd.metallic = 0.5;
+    plynth::ExportMaterialSet set;
+    set.materials.push_back(odd);
+    const fs::path materials = sample.folder / "export" / "values_materials.json";
+    std::ofstream(materials, std::ios::binary | std::ios::trunc) << plynth::exportMaterialsToJson(set, "Test").dump(2);
+    const fs::path file = sample.folder / "export" / "export_report.json";
+    nlohmann::json report = nlohmann::json::parse(readFile(file));
+    report["materials_file"] = "values_materials.json";
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << report.dump(2);
+
+    const auto checked = sample.run({"check"});
+    REQUIRE(checked.exitCode == kExitOk);
+    bool metallic = false;
+    bool roughness = false;
+    for (const auto& finding : checked.answer.at("result").at("findings")) {
+        const std::string code = finding.at("code").get<std::string>();
+        if (code == "material_metallic") {
+            metallic = true;
+            CHECK(finding.at("severity") == "warning");
+            CHECK(finding.at("message").get<std::string>().find("OddMetal") != std::string::npos);
+        }
+        roughness = roughness || code == "material_roughness";
+    }
+    CHECK(metallic);
+    CHECK(roughness);
 }

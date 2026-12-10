@@ -41,6 +41,7 @@ Each step needs the one before it.
 8. Finishing: `plynth light add`, `plynth trim set`, `plynth room set r3 --dressing on`. Any part Plynth adds can be built from a library asset instead: `plynth part roles <id>`, then `plynth part asset <id> --asset <asset>` (`--asset none` goes back to Plynth's part) and `plynth part look <id>`. Looks: `plynth surface uv set`, `plynth look set`, `plynth quality targets`, `plynth project set --quality-target` and `plynth check`.
 9. Build and check: `plynth build --check`, `plynth build`, then the check loop below.
 10. `plynth export` only when the user asks for it.
+11. `plynth check` scores the last export. When the check lists `material_albedo`, `material_metallic` or `material_roughness`, a plain material value is not physical: set the base colour between level 30 and 240 for a non-metal (at least 180 for a metal), set metallic to 0 or 1, and keep roughness above 0.02. Change it with `plynth material set` or pick another library material. They are warnings, not errors. Textures are not measured.
 
 ## Check before you place
 
