@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:unreal-result:2",
   "title": "Plynth Unreal result, version 2",
-  "description": "The file the Plynth script inside the Unreal Editor writes after a job (core/include/plynth/core/UnrealLink.h). Version 2 adds blueprint, components_added, components_changed, components_removed, old_actors_elsewhere and perf, and the blueprint asset kind and check; version 1 results (unreal-result.v1.schema.json) still read.",
+  "description": "The file the Plynth script inside the Unreal Editor writes after a job (core/include/plynth/core/UnrealLink.h). Version 2 adds blueprint, components_added, components_changed, components_removed, old_actors_elsewhere, used_elsewhere, removed and perf, and the blueprint asset kind and check; version 1 results (unreal-result.v1.schema.json) still read.",
   "type": "object",
   "required": ["format", "version", "job_id", "ok", "error", "engine_version", "project_name", "content_path", "assets", "actors", "checks", "screenshot", "ms"],
   "additionalProperties": false,
@@ -59,6 +59,8 @@
     "components_changed": { "description": "Version 2: components the run changed. Missing reads as 0.", "type": "integer", "minimum": 0 },
     "components_removed": { "description": "Version 2: components the run removed. Missing reads as 0.", "type": "integer", "minimum": 0 },
     "old_actors_elsewhere": { "description": "Version 2: levels that are not open and still hold actors of an older send. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "used_elsewhere": { "description": "Version 2, after a remove job: the levels and assets that still use the building, so it and what it needs were kept. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "removed": { "description": "Version 2: written true after a remove job took the building out. Missing means false.", "type": "boolean" },
     "perf": {
       "description": "Version 2: what a perf check measured (job checks.perf). Missing or null when none ran.",
       "oneOf": [

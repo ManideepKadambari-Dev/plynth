@@ -578,6 +578,16 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
 
     f.delivery.action = EngineAction::Remove;
     CHECK(f.job()["action"] == "remove");
+    // A remove job names no meshes and says whether the content folder goes too (issue 242).
+    CHECK_FALSE(f.job().contains("meshes"));
+    CHECK(f.job()["remove"] == nlohmann::json{{"folder", false}});
+    f.delivery.removeFolder = true;
+    const nlohmann::json removeJob = f.job();
+    CHECK(removeJob["remove"] == nlohmann::json{{"folder", true}});
+    INFO(schemaProblem("unreal-job.schema.json", removeJob));
+    CHECK(schemaProblem("unreal-job.schema.json", removeJob).empty());
+    f.delivery.action = EngineAction::Send;
+    CHECK_FALSE(f.job().contains("remove"));
 
     nlohmann::json bad = job;
     bad["blueprint"]["route"] = "level";
@@ -615,6 +625,8 @@ TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts 
     v2["components_changed"] = 1;
     v2["components_removed"] = 2;
     v2["old_actors_elsewhere"] = nlohmann::json::array({"L_Town"});
+    v2["used_elsewhere"] = nlohmann::json::array({"/Game/Maps/L_Town"});
+    v2["removed"] = true;
     v2["perf"] = {{"frame_ms", 6.25}, {"memory_mb", 840.5}};
     v2["assets"].push_back({{"path", "/Game/Plynth/My_Flat/BP_My_Flat"}, {"kind", "blueprint"}, {"action", "created"}});
     v2["checks"].push_back({{"id", "blueprint"}, {"status", "pass"}, {"message", "One Blueprint."}});
@@ -627,6 +639,8 @@ TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts 
     CHECK(read.componentsChanged == 1);
     CHECK(read.componentsRemoved == 2);
     CHECK(read.oldActorsElsewhere == std::vector<std::string>{"L_Town"});
+    CHECK(read.usedElsewhere == std::vector<std::string>{"/Game/Maps/L_Town"});
+    CHECK(read.removed);
     REQUIRE(read.perf);
     CHECK(read.perf->frameMs == 6.25);
     CHECK(read.perf->memoryMb == 840.5);
@@ -636,6 +650,8 @@ TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts 
     CHECK(v1.blueprint.empty());
     CHECK(v1.componentsAdded == 0);
     CHECK(v1.oldActorsElsewhere.empty());
+    CHECK(v1.usedElsewhere.empty());
+    CHECK_FALSE(v1.removed);
     CHECK_FALSE(v1.perf);
     CHECK(schemaProblem("unreal-result.v1.schema.json", goodResult()).empty());
 

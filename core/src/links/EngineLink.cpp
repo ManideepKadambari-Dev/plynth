@@ -402,10 +402,6 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return finish();
     };
 
-    if (request.action == EngineAction::Remove) {
-        removeFromEngine(request, report);
-        return finish();
-    }
     const EngineLink* link = findEngineLink(request.link);
     if (!link) {
         report.status = fail(ErrorCode::NotFound, "There is no engine link named " + request.link + ".");
@@ -417,7 +413,12 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = fail(ErrorCode::NotFound, "The project folder " + pathToUtf8(request.projectFolder) + " does not exist.");
         return finish();
     }
-    if (!fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8("building.blend"), ec)) {
+    const bool removing = request.action == EngineAction::Remove;
+    if (removing && request.sync) {
+        report.status = fail(ErrorCode::InvalidValue, "A sync never removes the building.");
+        return finish();
+    }
+    if (!removing && !fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8("building.blend"), ec)) {
         report.status = fail(ErrorCode::NotFound, "Build the project first.");
         return finish();
     }
@@ -496,6 +497,47 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     report.target = chosen->target;
 
     const fs::path work = linkFolder(request.projectFolder, request.link);
+    if (removing) {
+        report.reportFile = work / pathFromUtf8(kLinkReportFileName);
+        const auto recordRemove = [&]() -> EngineLinkReport {
+            report.elapsedMs = since(started);
+            if (const Status written = writeLinkReport(report); !written.ok() && report.status.ok()) report.status = written;
+            return done();
+        };
+        fs::create_directories(buildFolder(request.projectFolder), ec);
+        DeliveryLock lock;
+        if (!lock.take(buildFolder(request.projectFolder) / pathFromUtf8(kBuildLockFileName))) {
+            report.status = fail(ErrorCode::InUse, "A build or an export of this project is running.");
+            return recordRemove();
+        }
+        EngineDelivery delivery;
+        delivery.projectFolder = request.projectFolder;
+        delivery.project = request.project;
+        delivery.options = options;
+        delivery.editor = *chosen;
+        delivery.workFolder = work;
+        delivery.jobId = newJobId("link");
+        delivery.selfCheck = request.selfCheck;
+        delivery.screenshot = request.screenshot;
+        delivery.action = EngineAction::Remove;
+        delivery.removeFolder = request.removeFolder;
+        delivery.reuse = false;
+        report.jobId = delivery.jobId;
+        progress(EngineLinkStage::Delivering, "Taking the building out of " + name + ".");
+        const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
+            if (onProgress) onProgress(p);
+        }, stop);
+        if (!delivered.ok()) {
+            report.status = delivered;
+            return recordRemove();
+        }
+        report.removed = true;
+        // The editor no longer holds what the record says, and later builds must not put the building back.
+        std::error_code gone;
+        fs::remove(work / pathFromUtf8(kLinkSentFileName), gone);
+        report.status = unlinkEngine(request.projectFolder, request.link);
+        return recordRemove();
+    }
     Project project = request.project;
     project.settings.exportMode = report.grouped ? ExportMode::Grouped : ExportMode::Single;
 
@@ -634,15 +676,13 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base, con
     return out;
 }
 
-// Checks a remove request; the Unreal side of removing lands with the remove stream.
+// Takes the building out of the editor: a link run with the remove action.
 Status removeFromEngine(const EngineLinkRequest& request, EngineLinkReport& report)
 {
-    report.link = request.link;
-    if (!findEngineLink(request.link)) {
-        report.status = fail(ErrorCode::NotFound, "There is no engine link named " + request.link + ".");
-    } else {
-        report.status = fail(ErrorCode::EngineFailed, "Removing a building from the editor is not available yet.");
-    }
+    EngineLinkRequest remove = request;
+    remove.action = EngineAction::Remove;
+    remove.sync = false;
+    report = runEngineLink(remove);
     return report.status;
 }
 
@@ -721,6 +761,7 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     if (report.unchangedMeshes > 0) json["unchanged_meshes"] = report.unchangedMeshes;
     if (report.removed) json["removed"] = true;
     if (!report.oldActorsElsewhere.empty()) json["old_actors_elsewhere"] = report.oldActorsElsewhere;
+    if (!report.usedElsewhere.empty()) json["used_elsewhere"] = report.usedElsewhere;
     if (report.libraryMade > 0) json["library_made"] = report.libraryMade;
     if (report.libraryReused > 0) json["library_reused"] = report.libraryReused;
     if (!report.materialNotExact.empty()) {
@@ -858,6 +899,12 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
             for (const Json& level : array(json, "old_actors_elsewhere")) {
                 if (!level.is_string()) throw std::string("/old_actors_elsewhere");
                 report.oldActorsElsewhere.push_back(level.get<std::string>());
+            }
+        }
+        if (json.contains("used_elsewhere")) {
+            for (const Json& user : array(json, "used_elsewhere")) {
+                if (!user.is_string()) throw std::string("/used_elsewhere");
+                report.usedElsewhere.push_back(user.get<std::string>());
             }
         }
         for (const auto& [key, field] : {std::pair<const char*, int*>{"library_made", &report.libraryMade},

@@ -73,6 +73,13 @@
         "textures": { "type": "object", "additionalProperties": { "type": "boolean" } }
       }
     },
+    "remove": {
+      "description": "Only with action remove (issue 242): folder true also deletes the building's own assets in its content folder and the shared kit pieces nothing else uses; false takes only its actors out of the open level. A remove job has no meshes section and its source folder need not exist.",
+      "type": "object",
+      "required": ["folder"],
+      "additionalProperties": false,
+      "properties": { "folder": { "type": "boolean" } }
+    },
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "quality": {
       "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",
