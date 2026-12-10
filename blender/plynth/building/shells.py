@@ -2,6 +2,7 @@ import math
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -24,6 +25,8 @@ MAX_SECTORS = 48
 MAX_BANDS = 16
 MAX_HULL_POINTS = 60
 SMOOTH_ANGLE = math.radians(35.0)
+# A group of points thinner than this (the spread across its flattest direction, in metres) makes no hull.
+MIN_SPREAD = 0.01
 
 
 # Makes the object of a shell part: the closed solid of its type with each opening cut through it and framed, UVs in
@@ -265,10 +268,18 @@ def collision_hulls(obj, recipe):
     hulls = []
     for _, indices in sorted(groups.items()):
         points = [tuple(round(c, 5) for c in mesh.vertices[i].co) for i in sorted(indices)]
-        if len(points) < 4:
+        if len(points) < 4 or not has_volume(points):
             continue
         hulls.append([list(p) for p in thin_out(points)])
     return hulls
+
+
+# Says whether a point set is thick in all three directions, so a hull can be made of it.
+def has_volume(points):
+    cloud = np.array(points, dtype=float)
+    centred = cloud - cloud.mean(axis=0)
+    spread = np.linalg.svd(centred, compute_uv=False)
+    return bool(spread[2] / math.sqrt(len(cloud)) > MIN_SPREAD)
 
 
 # Returns which side of an opening a point lies on: 0 away from it, 1 left, 2 right, 3 above, 4 below.
