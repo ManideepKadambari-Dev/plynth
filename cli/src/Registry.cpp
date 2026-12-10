@@ -10,7 +10,7 @@ const std::vector<CommandSpec>& allCommands() {
         for (auto* group : {&versionCommands, &helpCommands, &projectCommands, &scaleCommands, &pointCommands,
                              &wallCommands, &claddingCommands, &openingCommands, &floorCommands, &stairCommands, &deckCommands, &railingCommands, &roofCommands, &canopyCommands, &slatScreenCommands, &columnCommands, &awningCommands, &facadeTrimCommands, &frameCommands, &pergolaCommands, &stairCoreCommands, &flatCommands, &dormerCommands,
                              &roomCommands, &furnishCommands, &styleCommands, &selectCommands, &lightCommands, &lightStripCommands, &lightingCommands, &siteCommands, &foundationCommands, &trimCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
-                             &libraryCommands, &assetCommands, &doctorCommands, &blenderCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &linkCommands, &materialCommands,
+                             &libraryCommands, &assetCommands, &doctorCommands, &blenderCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &budgetChoiceCommands, &linkCommands, &materialCommands,
                              &materialCatalogCommands, &materialImportCommands, &generatorCommands, &renderCommands, &packCommands, &guideCommands, &agentGuideCommands, &updateCommands, &lightWellCommands, &partAssetCommands, &towerCommands, &bayWindowCommands, &ruinCommands, &qualityCommands, &lookCommands, &surfaceCommands,
                              &floorVoidCommands, &roofCoveringCommands, &roofEaveCommands, &wallFinishCommands, &interiorCommands, &interiorStyleCommands}) {
             for (auto& spec : group()) {

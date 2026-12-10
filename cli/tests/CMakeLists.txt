@@ -48,6 +48,7 @@ add_executable(plynth_cli_tests
     DetectSymbolsCliTests.cpp
     DormerCliTests.cpp
     ExportCliTests.cpp
+    BudgetChoiceCliTests.cpp
     ExportBudgetCliTests.cpp
     QualityCliTests.cpp
     ExportGroupsCliTests.cpp
