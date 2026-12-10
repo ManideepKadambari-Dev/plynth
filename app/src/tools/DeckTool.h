@@ -65,6 +65,7 @@ public:
 
     ToolId id() const override { return ToolId::Deck; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void activate() override;
     void deactivate() override;
@@ -77,9 +78,6 @@ public:
     void floorChanged() override;
     void documentChanged(unsigned changes) override;
     void paint(QPainter& painter) override;
-
-    // The tooltip of the tool strip button.
-    static QString tooltipText();
 
     // Shows an outline being drawn, in metres, with the cursor at its last point. For checks.
     void previewOutline(const std::vector<plynth::Vec2>& corners);

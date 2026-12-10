@@ -22,7 +22,7 @@ enum class ToolId { Select, Scale, Wall, Opening, Room, Furniture, Detect, Stair
 // How many tools exist.
 inline constexpr std::size_t kToolCount = 22;
 
-// Every tool. The tool strip and the Edit menu use their own order (kStripTools in ToolStrip.h).
+// Every tool. The tool rail groups them and the Edit menu has its own order (kToolMenuOrder in rail/ToolRail.h).
 inline constexpr std::array<ToolId, kToolCount> kAllTools{ToolId::Select,    ToolId::Scale,  ToolId::Wall, ToolId::Opening,
                                                           ToolId::Room,      ToolId::Furniture, ToolId::Detect,
                                                           ToolId::Stair,     ToolId::Light,     ToolId::LightStrip,
@@ -48,7 +48,10 @@ public:
     virtual ~Tool() = default;
 
     virtual ToolId id() const = 0;
+    // One short sentence for the status bar, the main action first.
     virtual QString hint() const = 0;
+    // The longer help shown in the tool's tooltip.
+    virtual QString tooltip() const = 0;
     virtual Qt::CursorShape cursor() const { return Qt::CrossCursor; }
 
     virtual void activate() {}

@@ -39,6 +39,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | L | Light tool, to place a ceiling light marker |
 | K | Light strip tool, to draw a line of light or light the steps of a stair |
 | C | Canopy tool, to draw a roof over an open area |
+| A | Awning tool, to put an awning over a door or window |
 | B | Deck tool, to draw a deck or terrace |
 | H | Railing tool, to draw a railing or put one round a deck |
 | J | Slat screen tool, to stand a screen of slats in front of a wall |
@@ -70,7 +71,7 @@ These Edit menu items have no key. They work on the selected item, and are greye
 
 The menu shows the name of the change, for example "Undo Set plan image". The items are greyed when there is nothing to undo or redo, and while the command line is editing the project.
 
-The tool keys work when the canvas has focus. While you type in a box in the properties panel, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
+The tool keys work when the canvas has focus. While you type in a box in the inspector, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
 The Scale tool needs a plan image. Every tool except Select also needs a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
 
@@ -88,7 +89,9 @@ The zoom actions work once a plan image is loaded.
 | Ctrl+Page Up | Show the floor above the shown one |
 | Ctrl+Page Down | Show the floor below the shown one |
 | Alt+R | Show or hide the roof sections of the shown floor on the plan |
-| 3 | Switch between the plan and the 3D view |
+| 1 | Show the plan |
+| 2 | Show the 3D view |
+| 3 | Show the Export page |
 | Alt+3 | Show or hide the 3D overlay on the plan |
 | G | Snap to grid on or off (on by default) |
 | E | Show or hide the wall view under the plan |
@@ -108,30 +111,33 @@ E and F work when the canvas or the wall view has focus. F does something only w
 | Ctrl+Alt+B | Check build: list the problems a build would have, without running Blender (Build > Check build) |
 | Ctrl+E | Export the last build as a plain FBX: the FBX, the textures and the report (Build > Export) |
 | Ctrl+Shift+E | Check the export: run the quality checks and write no FBX (Build > Check export) |
-| 3 | Switch between the plan and the 3D view (View > 3D view) |
+| 1 | Show the plan (View > Plan) |
+| 2 | Show the 3D view (View > 3D view) |
+| 3 | Show the Export page (View > Export page) |
 | Alt+3 | Show the 3D overlay on the plan, or hide it (View > 3D overlay on plan) |
 | Ctrl+0 | In the 3D view, fit the whole building in the window |
 
-Ctrl+B builds while a build is not already running. Cancel the build with the **Cancel** button in the build bar or Build > Cancel build.
+Ctrl+B builds while a build is not already running. Cancel the build with the **Cancel** button on its progress line, in the Build button's menu, or with Build > Cancel build.
 
-Ctrl+E and Ctrl+Shift+E need a build, and do nothing while a build or another export is running. Cancel an export with the **Cancel** button in the Export window. **Export anyway...** and **Open export folder** are in the Build menu and have no key.
+Ctrl+E and Ctrl+Shift+E need a build, and do nothing while a build or another export is running. Cancel an export with the **Cancel** button on the Export page. **Export anyway...** and **Open export folder** are in the Build menu and have no key.
 
 In the 3D view the two small buttons in the top right corner look straight down (**Top**) or from the front right (**Three quarter**). They have no shortcut.
 
-While the terminal or a text box has focus, the keys go there first, so click the plan or the 3D view before pressing 3. Ctrl+= and Ctrl+- zoom the plan only.
+While the terminal or a text box has focus, the keys go there first, so click the plan or the 3D view before pressing 1, 2 or 3. Ctrl+= and Ctrl+- zoom the plan only.
 
-## The side panel and the app's windows
+## The panels and the app's windows
 
 | Shortcut | Action |
 |---|---|
-| Ctrl+Shift+P | Open or close the Properties panel on the right (View > Properties panel) |
+| Ctrl+Shift+P | Show or hide the inspector on the right (View > Inspector) |
+| Ctrl+Shift+B | Show or hide the Problems tab of the bottom panel (Build > Problems) |
+| Ctrl+` | Show or hide the Terminal tab of the bottom panel (View > Terminal) |
+| Ctrl+Shift+X | Show the Export page, or the Export window if you chose Export in own window (View > Export page) |
 | Ctrl+Shift+A | Open the Assets window (Catalog > Assets catalog) |
 | Ctrl+Shift+M | Open the Materials window (Catalog > Materials catalog) |
 | Ctrl+Shift+I | Open the Sources window (Catalog > Sources and integrations) |
-| Ctrl+Shift+B | Open the Build report window (Build > Build report window) |
-| Ctrl+Shift+X | Open the Export window (Build > Export window) |
 
-Each window opens once. Its shortcut brings it to the front when it is open already. The buttons **Assets**, **Materials**, **Sources**, **Report** and **Export** in the bar above the plan do the same, and **Properties** at the right end of the bar opens or closes the side panel. The Import materials window opens from Catalog > Import materials... and has no key.
+Ctrl+Shift+B used to open a Build report window. The report is now the Problems tab. The Build log tab opens from Build > Build log and has no key. The Assets, Materials and Sources windows open once each, and their shortcut brings them to the front when they are open already. The same windows open from the rows in the tool rail, and the Terminal and Problems buttons in the status bar do the same as their keys. The Import materials window opens from Catalog > Import materials... and has no key.
 
 The shortcuts with Ctrl, Alt or a function key work in the app's windows as well as in the main window. The single letter keys, such as the tool keys, work only in the main window. Alt+F4 in one of the app's windows closes that window.
 
@@ -214,7 +220,7 @@ While a command line session is editing the project, the wall view cannot be dra
 
 ## Terminal
 
-The terminal is a normal shell in the project folder. It opens from the round button at the bottom right of the plan, or with Ctrl+`. Hiding it keeps the shell running.
+The terminal is a normal shell in the project folder. It is the Terminal tab of the bottom panel. It opens with Ctrl+`, from the Terminal row in the tool rail, or from the Terminal button in the status bar. Hiding it keeps the shell running.
 
 While the terminal has focus, almost every key goes to the shell. That includes Ctrl+S, Ctrl+Z and Ctrl+O, which do not save, undo or open anything in Plynth until you click outside the terminal. Ctrl+` always shows or hides the panel.
 
@@ -300,6 +306,7 @@ The command line can also create and edit projects without opening the window. S
 | Shortcut | Action |
 |---|---|
 | F1 | Open the Help window |
+| Ctrl+F or / | In the Help window, go to the search box. Esc clears it |
 | Alt+Left | In the Help window, go back to the page before |
 | Alt+Right | In the Help window, go forward again |
 

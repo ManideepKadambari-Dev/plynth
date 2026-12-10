@@ -2,7 +2,8 @@
 
 #include "document/FloorFocus.h"
 
-#include "BuildBar.h"
+#include "TopBar.h"
+#include "bottom/BottomPanel.h"
 #include "StatusBar.h"
 #include "building/BuildController.h"
 #include "building/BuildPanel.h"
@@ -10,6 +11,8 @@
 #include "building/OutsideJobWatch.h"
 #include "panels/ExportPanel.h"
 #include "canvas/PlanCanvas.h"
+#include "dialogs/Prompts.h"
+#include "widgets/ProgressLine.h"
 #include "catalog/LibraryHost.h"
 #include "preview/OverlayRenderer.h"
 #include "preview/GraphicsProbe.h"
@@ -94,17 +97,43 @@ const std::string& MainWindow::planFingerprintNow() const
     return *fingerprint_;
 }
 
-// Shows a build or export step in the bar at once. The full refresh of the build and export windows waits until
-// the steps have been quiet for a moment (issue 180).
+// Keeps a build or export step for the top bar's chip. The full refresh of the chip, the Problems tab and the
+// Export page waits until the steps have been quiet for a moment (issue 180).
 void MainWindow::showWorkProgress(const QString& text, int percent)
 {
     const bool newStep = text != buildProgressText_;
     buildProgressText_ = text;
     buildProgressPercent_ = percent;
-    if (outsideJob_ == nullptr || !outsideJob_->active())
-        buildBar_->setProgress(text, percent);
     if (newStep)
         buildUiTimer_->start();
+}
+
+// Shows a step of the running build on the Build log tab: a new step adds its line, and the progress line under
+// the log shows the step, step N of M and the percent.
+void MainWindow::showBuildStep(const QString& message, int index, int count, int percent)
+{
+    buildStepIndex_ = index;
+    buildStepCount_ = count;
+    if (message != lastLogStep_) {
+        lastLogStep_ = message;
+        bottomPanel_->appendLogLine(message);
+    }
+    bottomPanel_->showBuildProgress(message, index, count, percent);
+}
+
+// Shows the Build log tab with the log of the last build.
+void MainWindow::showBuildLog()
+{
+    showWork();
+    showProjectBuildLog();
+    bottomPanel_->open(BottomPanel::Tab::BuildLog);
+}
+
+// Builds the project and, when the build ends well, exports it as Build > Export does.
+void MainWindow::startBuildAndExport()
+{
+    beginBuild(false);
+    exportAfterBuild_ = builder_->running();
 }
 
 // Runs work on a worker thread with a row in the task strip that shows its progress, and a Cancel button when
@@ -167,10 +196,9 @@ void MainWindow::beginBuild(bool full, bool reuse)
             statusBar_->showMessage(tr("Save the project before building."));
             return;
         }
-        const QMessageBox::StandardButton answer =
-            QMessageBox::question(dialogParent(), tr("Build"), tr("The project has to be saved before it can be built. Save it now?"),
-                                  QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Save);
-        if (answer != QMessageBox::Save || !saveDocumentAs() || !doc_.hasFolder())
+        if (!parts::confirmAction(dialogParent(), tr("Build"), tr("The project has to be saved before it can be built. Save it now?"),
+                                  tr("Save"), tr("Save the project, then build it")) ||
+            !saveDocumentAs() || !doc_.hasFolder())
             return;
     }
     plynth::BuildRequest request;
@@ -182,12 +210,20 @@ void MainWindow::beginBuild(bool full, bool reuse)
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
     buildProgressPercent_ = 0;
+    buildStepIndex_ = 0;
+    buildStepCount_ = 0;
+    lastLogStep_.clear();
     builder_->start(std::move(request), host_->settings());
+    if (builder_->running()) {
+        bottomPanel_->clearLog();
+        bottomPanel_->setBuildCancel([this]() { cancelWork(); });
+        bottomPanel_->showBuildProgress(buildProgressText_, 0, 0, -1);
+    }
     updateBuildUi();
 }
 
 // Runs core's build check on the project in memory with the open library, keeps what it found and shows it in the
-// Build report window. A project never saved can be checked too.
+// Problems tab. A project never saved can be checked too.
 void MainWindow::checkBuild()
 {
     std::optional<plynth::LibraryPaths> library;
@@ -209,7 +245,7 @@ void MainWindow::checkBuild()
         false);
 }
 
-// Says what the build check found and shows it in the Build report window.
+// Says what the build check found and shows it in the Problems tab.
 void MainWindow::showBuildCheck()
 {
     if (!buildCheck_)
@@ -219,12 +255,13 @@ void MainWindow::showBuildCheck()
     else if (buildCheck_->problems.empty())
         statusBar_->showMessage(tr("Check build found no problems."), false);
     else
-        statusBar_->showMessage(tr("Check build found problems. Errors: %1. Warnings: %2. See the Build report window.")
+        statusBar_->showMessage(tr("Check build found problems. Errors: %1. Warnings: %2. See the Problems tab.")
                                     .arg(buildCheck_->errors)
                                     .arg(buildCheck_->warnings),
                                 buildCheck_->errors > 0);
     updateBuildUi();
-    openToolWindow(QStringLiteral("build"));
+    showWork();
+    bottomPanel_->open(BottomPanel::Tab::Problems);
 }
 
 // For checks only: gives building.blend the time of now and reads the reports again.
@@ -243,6 +280,11 @@ void MainWindow::touchBuildForCheck()
 // Takes the finished build: keeps its report, opens the 3D page on a good build and loads the new FBX.
 void MainWindow::buildFinished(const plynth::BuildReport& report)
 {
+    const bool exportNext = exportAfterBuild_ && report.status.ok();
+    exportAfterBuild_ = false;
+    bottomPanel_->setBuildCancel({});
+    bottomPanel_->endBuildProgress();
+    showProjectBuildLog();
     if (report.status.code == plynth::ErrorCode::Cancelled) {
         statusBar_->showMessage(tr("The build was cancelled. The last building stays as it was."), false);
     } else {
@@ -260,6 +302,8 @@ void MainWindow::buildFinished(const plynth::BuildReport& report)
     }
     // A build refused because another program holds the lock leaves that job to be followed.
     outsideJob_->recheck();
+    if (exportNext)
+        startExport(true, false);
 }
 
 // True while the app's own build or export runs, or one started by another program on this project.
@@ -275,6 +319,7 @@ void MainWindow::outsideJobEnded(const QString& kind, const QString& jobId)
     const QString lastBuild = report_ ? fromCore(report_->jobId) : QString();
     if (kind != QStringLiteral("export")) {
         refreshPreview();
+        showProjectBuildLog();
         const QString newBuild = report_ ? fromCore(report_->jobId) : QString();
         const bool fresh = report_ && (jobId.isEmpty() ? newBuild != lastBuild : newBuild == jobId);
         if (fresh && report_->status.ok()) {
@@ -400,7 +445,7 @@ void MainWindow::loadBuildReport()
     updateBuildUi();
 }
 
-// Shows the state of the last build and of the Build button in the bar, the menu and the Build report window.
+// Shows the state of the last build and of the Build button in the bars, the menu and the Problems tab.
 void MainWindow::updateBuildUi()
 {
     const bool outside = outsideJob_ != nullptr && outsideJob_->active();
@@ -409,42 +454,54 @@ void MainWindow::updateBuildUi()
                        planFingerprintNow() != report_->planFingerprint;
     const QString outsideKind = outside ? outsideJob_->kind() : QString();
     if (outside) {
+        // A build or export started from the command line shows its progress on the Build log tab too.
         const QString what = outsideKind == QStringLiteral("export") ? tr("Exporting from the command line")
                              : outsideKind == QStringLiteral("build") ? tr("Building from the command line")
                                                                        : tr("A build or an export runs from the command line");
         const QString message = outsideJob_->message();
-        buildBar_->setProgress(message.isEmpty() ? what : tr("%1: %2").arg(what, message), outsideJob_->percent());
-        buildBar_->setCancelTip(outsideKind == QStringLiteral("export")
-                                    ? tr("Stop the export that runs from the command line. The last export stays as it was")
-                                    : tr("Stop the work that runs from the command line. The last building stays as it was"));
-    } else if (running) {
-        buildBar_->setProgress(buildProgressText_, buildProgressPercent_);
-        buildBar_->setCancelTip(tr("Stop the build. The last building stays as it was"));
-    } else if (!report_) {
-        buildBar_->setStatus(tr("Not built yet"));
-    } else if (!report_->status.ok()) {
-        buildBar_->setStatus(tr("The last build failed. See the Build report window."));
-    } else if (stale) {
-        buildBar_->setStatus(tr("The plan changed since this build"));
-    } else {
-        const QDateTime when =
-            QDateTime::fromSecsSinceEpoch(report_->startedAt.time_since_epoch().count()).toLocalTime();
-        buildBar_->setStatus(tr("Built at %1 in %2 s")
-                                 .arg(when.toString(QStringLiteral("HH:mm")))
-                                 .arg(report_->elapsedMs / 1000.0, 0, 'f', 1));
+        bottomPanel_->showBuildProgress(message.isEmpty() ? what : tr("%1: %2").arg(what, message), 0, 0,
+                                        outsideJob_->percent());
+        bottomPanel_->setBuildCancel([this]() { cancelWork(); });
+        outsideShown_ = true;
+    } else if (outsideShown_) {
+        outsideShown_ = false;
+        bottomPanel_->setBuildCancel({});
+        bottomPanel_->endBuildProgress();
     }
-    buildBar_->setProblems(report_ ? report_->errorCount() : 0, report_ ? report_->warningCount() : 0);
+    TopBar::BuildState state;
+    state.problems = report_ ? report_->errorCount() + report_->warningCount() : 0;
+    state.canCancel = running || outside;
+    if (outside || running) {
+        state.kind = TopBar::BuildState::Kind::Building;
+        state.percent = outside ? outsideJob_->percent() : buildProgressPercent_;
+        state.step = outside ? outsideJob_->message() : buildProgressText_;
+        state.index = outside ? 0 : buildStepIndex_;
+        state.count = outside ? 0 : buildStepCount_;
+    } else if (!report_) {
+        state.kind = TopBar::BuildState::Kind::NotBuilt;
+    } else if (!report_->status.ok()) {
+        state.kind = TopBar::BuildState::Kind::Failed;
+    } else if (stale) {
+        state.kind = TopBar::BuildState::Kind::Outdated;
+    } else {
+        state.kind = TopBar::BuildState::Kind::Built;
+        state.time = QDateTime::fromSecsSinceEpoch(report_->startedAt.time_since_epoch().count())
+                         .toLocalTime()
+                         .toString(QStringLiteral("HH:mm"));
+    }
     QString reason;
     const bool blocked = buildBlocked(&reason);
-    buildBar_->setBuildEnabled(!running, outside   ? tr("A build or an export runs from the command line. Build when it ends")
-                                         : blocked ? tr("Open the setup check: %1").arg(reason)
-                                                   : tr("Build the building in Blender (Ctrl+B)"));
+    state.buildTip = outside   ? tr("A build or an export runs from the command line. Build when it ends")
+                     : blocked ? tr("Open the setup check: %1").arg(reason)
+                               : tr("Build the building in Blender (Ctrl+B)");
+    topBar_->setBuildState(state);
+    bottomPanel_->setProblemCount(state.problems);
+    statusBar_->setProblemCount(state.problems);
     buildAction_->setEnabled(!running);
     buildEverythingAction_->setEnabled(!running);
     buildScratchAction_->setEnabled(!running);
     cancelBuildAction_->setEnabled(running);
     const bool files = report_ && !report_->blendFile.empty();
-    reportAction_->setEnabled(report_.has_value() || buildCheck_.has_value());
     buildFolderAction_->setEnabled(doc_.hasFolder());
     if (variationsAction_ != nullptr)
         variationsAction_->setEnabled(doc_.hasFolder() && !running);
@@ -731,10 +788,23 @@ void MainWindow::openInBlender()
         false);
 }
 
-// For checks only: shows the Build report window.
+// For checks only: shows the Problems tab of the bottom panel.
 void MainWindow::showBuildTab()
 {
-    openToolWindow(QStringLiteral("build"));
+    showWork();
+    bottomPanel_->open(BottomPanel::Tab::Problems);
+}
+
+// Shows the Build log of the open project, or an empty log when no project is open, unless a build of the app
+// is running and sending its lines.
+void MainWindow::showProjectBuildLog()
+{
+    if (bottomPanel_ == nullptr || builder_ == nullptr || builder_->running())
+        return;
+    if (doc_.hasFolder())
+        bottomPanel_->setLogFile(QString::fromStdWString((plynth::buildFolder(doc_.folder()) / "blender.log").wstring()));
+    else
+        bottomPanel_->clearLog();
 }
 
 }

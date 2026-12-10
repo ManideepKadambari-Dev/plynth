@@ -23,6 +23,12 @@ constexpr int kDragStartPixels = 3;
 // The status bar hint for this tool.
 QString ColumnTool::hint() const
 {
+    return QObject::tr("Click to place a column.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString ColumnTool::tooltip() const
+{
     return QObject::tr("Click to place a column. Drag a column to move it, Delete removes it. Ctrl places freely.");
 }
 

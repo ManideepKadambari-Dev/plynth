@@ -2,10 +2,69 @@
     <qresource prefix="/">
         <file>logo.png</file>
         <file alias="qml/BuildScene.qml">../qml/BuildScene.qml</file>
-        <file>themes/drafting-dark.json</file>
+        <file>themes/ink-and-slate.json</file>
         <file>fonts/Inter-Regular.ttf</file>
         <file>fonts/Inter-Medium.ttf</file>
         <file>fonts/Inter-SemiBold.ttf</file>
+        <file>fonts/Inter-Bold.ttf</file>
+        <file>fonts/InterDisplay-SemiBold.ttf</file>
         <file>fonts/JetBrainsMono-Regular.ttf</file>
+        <file>fonts/JetBrainsMono-Medium.ttf</file>
+    </qresource>
+    <qresource prefix="/">
+        <file>icons/assets.svg</file>
+        <file>icons/awning.svg</file>
+        <file>icons/bay-window.svg</file>
+        <file>icons/build.svg</file>
+        <file>icons/build-log.svg</file>
+        <file>icons/canopy.svg</file>
+        <file>icons/check.svg</file>
+        <file>icons/chevron-down.svg</file>
+        <file>icons/chevron-right.svg</file>
+        <file>icons/close.svg</file>
+        <file>icons/column.svg</file>
+        <file>icons/corner-window.svg</file>
+        <file>icons/deck.svg</file>
+        <file>icons/detect.svg</file>
+        <file>icons/dormer.svg</file>
+        <file>icons/error.svg</file>
+        <file>icons/export.svg</file>
+        <file>icons/external.svg</file>
+        <file>icons/fit.svg</file>
+        <file>icons/floor-void.svg</file>
+        <file>icons/folder.svg</file>
+        <file>icons/furniture.svg</file>
+        <file>icons/group-lights.svg</file>
+        <file>icons/group-outside.svg</file>
+        <file>icons/group-stairs.svg</file>
+        <file>icons/group-walls.svg</file>
+        <file>icons/help.svg</file>
+        <file>icons/home.svg</file>
+        <file>icons/info.svg</file>
+        <file>icons/light.svg</file>
+        <file>icons/light-strip.svg</file>
+        <file>icons/materials.svg</file>
+        <file>icons/minus.svg</file>
+        <file>icons/more.svg</file>
+        <file>icons/opening.svg</file>
+        <file>icons/pin.svg</file>
+        <file>icons/plan.svg</file>
+        <file>icons/plus.svg</file>
+        <file>icons/problems.svg</file>
+        <file>icons/railing.svg</file>
+        <file>icons/room.svg</file>
+        <file>icons/scale.svg</file>
+        <file>icons/search.svg</file>
+        <file>icons/select.svg</file>
+        <file>icons/settings.svg</file>
+        <file>icons/site.svg</file>
+        <file>icons/slat-screen.svg</file>
+        <file>icons/sources.svg</file>
+        <file>icons/stair.svg</file>
+        <file>icons/terminal.svg</file>
+        <file>icons/tower.svg</file>
+        <file>icons/view-3d.svg</file>
+        <file>icons/wall.svg</file>
+        <file>icons/warning.svg</file>
     </qresource>
 </RCC>

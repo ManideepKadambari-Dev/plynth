@@ -19,6 +19,7 @@ public:
 
     ToolId id() const override { return ToolId::SlatScreen; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void activate() override;
     void deactivate() override;

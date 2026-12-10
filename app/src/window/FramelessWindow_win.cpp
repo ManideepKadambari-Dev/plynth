@@ -79,6 +79,17 @@ LRESULT hitTest(QWidget& window, TitleBar& titleBar, HWND hwnd, LPARAM lParam)
     return HTCLIENT;
 }
 
+// The place of a maximised window on a monitor: its work area with the window frame past each edge, the way
+// Windows maximises every window with a frame. The frame is off the screen or under the task bar.
+RECT maximizedFrame(HWND hwnd, const RECT& work)
+{
+    const UINT dpi = GetDpiForWindow(hwnd);
+    const int padding = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int x = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + padding;
+    const int y = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + padding;
+    return RECT{work.left - x, work.top - y, work.right + x, work.bottom + y};
+}
+
 // Gives the work area and the whole area of the monitor the window is on, in physical pixels.
 bool monitorAreas(HWND hwnd, RECT& work, RECT& full)
 {
@@ -128,7 +139,7 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
         RECT work{};
         RECT full{};
-        if (isMaximizedNow(msg->hwnd) && monitorAreas(msg->hwnd, work, full))
+        if ((IsZoomed(msg->hwnd) || isMaximizedNow(msg->hwnd)) && monitorAreas(msg->hwnd, work, full))
             params->rgrc[0] = work;
         *result = 0;
         return true;
@@ -138,13 +149,16 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         RECT full{};
         if (!monitorAreas(msg->hwnd, work, full))
             return false;
+        // A maximised window is the work area with the frame Windows hangs past each edge, as for any window
+        // with a frame; its client area is the work area exactly (WM_NCCALCSIZE).
+        const RECT frame = maximizedFrame(msg->hwnd, work);
         auto* info = reinterpret_cast<MINMAXINFO*>(msg->lParam);
-        info->ptMaxPosition.x = work.left - full.left;
-        info->ptMaxPosition.y = work.top - full.top;
-        info->ptMaxSize.x = work.right - work.left;
-        info->ptMaxSize.y = work.bottom - work.top;
+        info->ptMaxPosition.x = frame.left - full.left;
+        info->ptMaxPosition.y = frame.top - full.top;
+        info->ptMaxSize.x = frame.right - frame.left;
+        info->ptMaxSize.y = frame.bottom - frame.top;
         const bool zoomed = IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd);
-        const RECT& limit = zoomed ? work : full;
+        const RECT& limit = zoomed ? frame : full;
         info->ptMaxTrackSize.x = limit.right - limit.left;
         info->ptMaxTrackSize.y = limit.bottom - limit.top;
         const qreal ratio = window.devicePixelRatioF();
@@ -154,27 +168,20 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         return true;
     }
     case WM_WINDOWPOSCHANGING: {
+        // A maximised window keeps the place Windows gives it. Only a resize, as when the content asks for more
+        // room, is put back to the maximised size, so the window never grows past the screen. Nothing else is
+        // changed, so Windows and Plynth never move the window back and forth.
         auto* pos = reinterpret_cast<WINDOWPOS*>(msg->lParam);
         RECT work{};
         RECT full{};
-        const bool hides = (pos->flags & SWP_HIDEWINDOW) != 0;
-        if (!hides && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
-            pos->x = work.left;
-            pos->y = work.top;
-            pos->cx = work.right - work.left;
-            pos->cy = work.bottom - work.top;
-            pos->flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
-        }
-        return false;
-    }
-    case WM_WINDOWPOSCHANGED: {
-        RECT work{};
-        RECT full{};
-        RECT now{};
-        if (IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
-            && GetWindowRect(msg->hwnd, &now) && !EqualRect(&now, &work)) {
-            SetWindowPos(msg->hwnd, nullptr, work.left, work.top, work.right - work.left, work.bottom - work.top,
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        const bool resizes = (pos->flags & SWP_NOSIZE) == 0 && (pos->flags & SWP_HIDEWINDOW) == 0;
+        if (resizes && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
+            const RECT frame = maximizedFrame(msg->hwnd, work);
+            pos->x = frame.left;
+            pos->y = frame.top;
+            pos->cx = frame.right - frame.left;
+            pos->cy = frame.bottom - frame.top;
+            pos->flags &= ~SWP_NOMOVE;
         }
         return false;
     }

@@ -3,11 +3,10 @@
 #include "window/BackgroundTask.h"
 #include "theme/Theme.h"
 
-#include <QHBoxLayout>
-#include <QLabel>
+#include "widgets/ProgressLine.h"
+
 #include <QPainter>
-#include <QProgressBar>
-#include <QPushButton>
+#include <QPointer>
 #include <QVBoxLayout>
 
 namespace plynth::app {
@@ -15,72 +14,33 @@ namespace plynth::app {
 // Makes the empty strip, hidden until a task starts.
 TaskStrip::TaskStrip(QWidget* parent) : QWidget(parent)
 {
+    const Theme& t = Theme::instance();
+    Theme::setRole(this, Role::Toolbar);
+    t.setText(this, TextRole::Small);
     column_ = new QVBoxLayout(this);
-    const int unit = Theme::instance().unit();
-    column_->setContentsMargins(unit * 2, unit, unit * 2, unit);
-    column_->setSpacing(unit);
+    column_->setContentsMargins(t.gapTight(), t.unit(), t.gapTight(), t.unit());
+    column_->setSpacing(t.unit());
     setToolTip(tr("Work that runs in the background. The window stays usable while it runs"));
     hide();
 }
 
-// Makes the row of a task and follows its progress until it finishes.
+// Makes the progress line of a task and follows it until the task finishes.
 void TaskStrip::add(BackgroundTask* task, const QString& name, bool canCancel)
 {
-    const Theme& t = Theme::instance();
-    auto* row = new QWidget(this);
-    auto* line = new QHBoxLayout(row);
-    line->setContentsMargins(0, 0, 0, 0);
-    line->setSpacing(t.unit() * 2);
-
-    auto* title = new QLabel(name, row);
-    title->setTextFormat(Qt::PlainText);
-    title->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
-    title->setToolTip(tr("The work that runs"));
-    line->addWidget(title);
-
-    auto* message = new QLabel(row);
-    message->setTextFormat(Qt::PlainText);
-    message->setFont(t.uiFont(t.sizeNormal()));
-    message->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    message->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    message->setToolTip(tr("What the work does now"));
-    line->addWidget(message, 1);
-
-    auto* bar = new QProgressBar(row);
-    bar->setTextVisible(false);
-    bar->setRange(0, 0);
-    bar->setFixedWidth(t.unit() * 50);
-    bar->setFixedHeight(t.unit() * 2);
-    bar->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
-                                      "QProgressBar::chunk { background: %2; border-radius: %3px; }")
-                           .arg(t.line().name(), t.signalBlue().name())
-                           .arg(t.unit() / 2));
-    bar->setToolTip(tr("How far the work has come. A moving bar means the length is not known"));
-    line->addWidget(bar);
-
-    if (canCancel) {
-        auto* cancel = new QPushButton(tr("Cancel"), row);
-        cancel->setFocusPolicy(Qt::NoFocus);
-        cancel->setToolTip(tr("Stop this work. What was there before stays as it was"));
-        connect(cancel, &QPushButton::clicked, task, [task, cancel, message]() {
-            cancel->setEnabled(false);
-            message->setText(tr("Stopping"));
-            task->cancel();
+    auto* line = new ProgressLine(this);
+    line->start(name);
+    if (canCancel)
+        line->setCancel([guard = QPointer<BackgroundTask>(task)]() {
+            if (guard)
+                guard->cancel();
         });
-        line->addWidget(cancel);
-    }
-
-    connect(task, &BackgroundTask::progress, message, [message, bar](const QString& text, int percent) {
-        message->setText(text);
-        bar->setRange(0, percent < 0 ? 0 : 100);
-        bar->setValue(percent < 0 ? 0 : percent);
-    });
+    connect(task, &BackgroundTask::progress, line,
+            [line](const QString& text, int percent) { line->setStep(text, 0, 0, percent); });
     connect(task, &BackgroundTask::finished, this, [this, task]() { remove(task); });
     connect(task, &QObject::destroyed, this, [this, task]() { remove(task); });
-    rows_.insert(task, row);
+    rows_.insert(task, line);
     names_.insert(task, name);
-    column_->addWidget(row);
+    column_->addWidget(line);
     show();
 }
 
@@ -110,7 +70,7 @@ void TaskStrip::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.fillRect(QRect(0, 0, width(), 1), t.line());
+    p.fillRect(QRect(0, 0, width(), 1), t.divider());
 }
 
 }

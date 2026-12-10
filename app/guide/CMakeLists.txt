@@ -13,6 +13,7 @@ add_library(plynth_guide_ui STATIC
     HelpRender.cpp
     HelpWindow.h
     HelpWindow.cpp
+    CenterColumn.h
 )
 add_library(plynth::guide_ui ALIAS plynth_guide_ui)
 target_include_directories(plynth_guide_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

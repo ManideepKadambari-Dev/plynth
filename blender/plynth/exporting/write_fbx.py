@@ -52,4 +52,4 @@ def run(ctx):
         ctx.state["textures"] = []
 
 
-EXPORT_STEPS.register("write_fbx", Step(ORDER, "Writing the FBX", run))
+EXPORT_STEPS.register("write_fbx", Step(ORDER, "Writing the file", run))

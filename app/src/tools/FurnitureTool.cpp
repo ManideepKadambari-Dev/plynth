@@ -21,6 +21,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString FurnitureTool::hint() const
 {
+    return QObject::tr("Click to place furniture.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString FurnitureTool::tooltip() const
+{
     return QObject::tr("Click to place furniture. Hover an asset to see it.");
 }
 
@@ -220,9 +226,9 @@ void FurnitureTool::paint(QPainter& painter)
         QPolygonF shape;
         for (const plynth::Vec2& corner : footprint.corners)
             shape << host_.canvas().sceneToView(QPointF(corner.x * *ppm, corner.y * *ppm));
-        QColor fill = t.raised();
+        QColor fill = t.planRoom();
         fill.setAlpha(t.itemFillAlpha());
-        QPen outline(previewProblem_ ? t.signalAmber() : t.text(), 1.5);
+        QPen outline(previewProblem_ ? t.planSelection() : t.sheetInk(), 1.5);
         if (previewProblem_)
             outline.setDashPattern({4.0, 3.0});
         painter.setBrush(fill);
@@ -239,7 +245,7 @@ void FurnitureTool::paint(QPainter& painter)
     }
     const QPointF at = host_.canvas().sceneToView(QPointF(click_->x * *ppm, click_->y * *ppm));
     const double arm = t.unit() * 2.0;
-    painter.setPen(QPen(t.signalAmber(), 2.0, Qt::SolidLine, Qt::RoundCap));
+    painter.setPen(QPen(t.planSelection(), 2.0, Qt::SolidLine, Qt::RoundCap));
     painter.drawLine(at - QPointF(arm, 0), at + QPointF(arm, 0));
     painter.drawLine(at - QPointF(0, arm), at + QPointF(0, arm));
 }

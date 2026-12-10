@@ -28,6 +28,12 @@ QString fromCore(const std::string& text)
 // The status bar hint for this tool.
 QString OpeningTool::hint() const
 {
+    return QObject::tr("Click a wall to add an opening.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString OpeningTool::tooltip() const
+{
     return QObject::tr("Click a wall to add an opening. Ctrl places freely. The wall view sets the height.");
 }
 
@@ -130,16 +136,16 @@ void OpeningTool::paint(QPainter& painter)
     if (!preview_.has_value())
         return;
     const Theme& t = Theme::instance();
-    QColor tint = t.signalAmber();
+    QColor tint = t.planSelection();
     tint.setAlpha(t.overlayAlpha());
     OpeningPaintStyle style;
-    style.line = t.signalAmber();
+    style.line = t.planSelection();
     style.gap = false;
     if (!preview_->fit.ok())
         tint.setAlpha(0);
     style.tint = tint;
     style.dashedFootprint = !preview_->fit.ok();
-    style.outlineColor = t.signalAmber();
+    style.outlineColor = t.planSelection();
     paintOpening(painter, preview_->shape, host_.canvas().viewportTransform(), style);
 }
 

@@ -36,8 +36,9 @@ public:
 
 signals:
     void searched(const plynth::EngineEditorSearch& search);
-    // One plain sentence on where the send or sync is.
-    void progress(const QString& message);
+    // One plain sentence on where the send or sync is, with the Blender step number and count (0 when not known)
+    // and the percent of the job (-1 when not known).
+    void progress(const QString& message, int index, int count, int percent);
     void sent(const plynth::EngineLinkReport& report);
     void synced(const std::vector<plynth::EngineLinkReport>& reports);
 

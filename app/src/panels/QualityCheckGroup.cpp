@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
+#include <QVariant>
 #include <QVBoxLayout>
 
 #include <string>
@@ -25,8 +26,8 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// The mark of a finding: the amber triangle, filled for an error and an outline for a warning, and a grey ring for
-// information.
+// The mark of a finding: a filled triangle in the danger colour for an error, an outline in the warning colour for
+// a warning, and a grey ring for information.
 class SeverityMark : public QWidget {
 public:
     SeverityMark(std::string severity, QWidget* parent) : QWidget(parent), severity_(std::move(severity))
@@ -43,7 +44,8 @@ protected:
         QPainter p(this);
         const QRectF box(rect());
         if (severity_ != "info") {
-            paintProblemMark(p, box, severity_ == "error", t.signalAmber(), t.markStroke());
+            const bool error = severity_ == "error";
+            paintProblemMark(p, box, error, error ? t.danger() : t.warning(), t.markStroke());
             return;
         }
         const double w = t.markStroke();
@@ -65,8 +67,7 @@ QLabel* mutedLine(const QString& text, QWidget* parent)
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
     label->setWordWrap(true);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Small);
     return label;
 }
 
@@ -77,11 +78,10 @@ QualityCheckGroup::QualityCheckGroup(QWidget* parent) : QWidget(parent)
     const Theme& t = Theme::instance();
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(t.unit());
+    column->setSpacing(t.gapTight());
 
     auto* heading = new QLabel(tr("Quality check"), this);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
+    t.setText(heading, TextRole::Caption);
     heading->setToolTip(tr("How ready the last export is for a quality target, and what to fix first"));
     column->addWidget(heading);
 
@@ -95,10 +95,11 @@ QualityCheckGroup::QualityCheckGroup(QWidget* parent) : QWidget(parent)
     auto* row = new QWidget(this);
     auto* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
-    rowLayout->setSpacing(t.unit() * 3);
+    rowLayout->setSpacing(t.gap());
     auto* label = new QLabel(tr("Score against"), row);
-    label->setFont(t.uiFont(t.sizeNormal()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    label->setFixedWidth(t.labelColumn());
+    t.setText(label, TextRole::Label);
+    Theme::setRole(label, Role::Hint);
     const QString targetTip = tr("The target to score the last export against. This changes only the score, not the "
                                  "project's target");
     label->setToolTip(targetTip);
@@ -111,16 +112,16 @@ QualityCheckGroup::QualityCheckGroup(QWidget* parent) : QWidget(parent)
     auto* scoreRow = new QWidget(this);
     auto* scoreLayout = new QHBoxLayout(scoreRow);
     scoreLayout->setContentsMargins(0, t.unit(), 0, 0);
-    scoreLayout->setSpacing(t.unit() * 3);
+    scoreLayout->setSpacing(t.gap());
     score_ = new QLabel(scoreRow);
-    score_->setFont(t.monoFont(t.sizeLarge()));
+    t.setText(score_, TextRole::MonoStrong);
     score_->setToolTip(tr("The score out of 100. A warning costs %1 points and an error %2")
                            .arg(plynth::kScoreWarningCost)
                            .arg(plynth::kScoreErrorCost));
     summary_ = new QLabel(scoreRow);
     summary_->setTextFormat(Qt::PlainText);
     summary_->setWordWrap(true);
-    summary_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(summary_, TextRole::Body);
     summary_->setToolTip(tr("What the score means for the target"));
     scoreLayout->addWidget(score_);
     scoreLayout->addWidget(summary_, 1);
@@ -129,7 +130,7 @@ QualityCheckGroup::QualityCheckGroup(QWidget* parent) : QWidget(parent)
     list_ = new QWidget(this);
     listLayout_ = new QVBoxLayout(list_);
     listLayout_->setContentsMargins(0, 0, 0, 0);
-    listLayout_->setSpacing(t.unit() * 2);
+    listLayout_->setSpacing(t.gapTight());
     column->addWidget(list_);
 
     connect(target_, &QComboBox::activated, this, [this](int index) {
@@ -181,15 +182,16 @@ void QualityCheckGroup::rebuild()
         score_->clear();
         score_->hide();
         summary_->setText(fromCore(checked.status.message));
-        summary_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        Theme::setRole(summary_, Role::Hint);
         return;
     }
     const int score = checked.score.score;
     score_->setText(tr("%1 / 100").arg(score));
-    score_->setStyleSheet(QStringLiteral("color: %1;").arg(score >= 90 ? t.signalBlue().name() : t.signalAmber().name()));
+    Theme::setTone(score_, score >= 90 ? Tone::Success : Tone::Warning);
     score_->show();
     summary_->setText(tr("%1: %2").arg(fromCore(plynth::qualityScoreWords(score)), fromCore(checked.targetName)));
-    summary_->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
+    summary_->setProperty("plynthRole", QVariant());
+    t.setText(summary_, TextRole::Body);
 
     if (checked.score.findings.empty()) {
         listLayout_->addWidget(mutedLine(tr("Nothing to fix."), list_));
@@ -199,7 +201,7 @@ void QualityCheckGroup::rebuild()
         auto* row = new QWidget(list_);
         auto* rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(0, 0, 0, 0);
-        rowLayout->setSpacing(t.unit() * 2);
+        rowLayout->setSpacing(t.gapTight());
         auto* mark = new SeverityMark(finding.severity, row);
         mark->setToolTip(finding.severity == "error"     ? tr("Error: far over what the target allows")
                          : finding.severity == "warning" ? tr("Warning: over what the target allows")
@@ -213,8 +215,7 @@ void QualityCheckGroup::rebuild()
         message->setTextFormat(Qt::PlainText);
         message->setText(fromCore(finding.message));
         message->setWordWrap(true);
-        message->setFont(t.uiFont(t.sizeNormal()));
-        message->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
+        t.setText(message, TextRole::Body);
         message->setToolTip(fromCore(finding.code));
         textLayout->addWidget(message);
         if (!finding.fix.empty()) {

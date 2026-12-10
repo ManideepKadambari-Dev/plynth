@@ -1,6 +1,6 @@
 {
   "format": "plynth-settings",
-  "version": 6,
+  "version": 7,
   "library": "D:/Lib",
   "projects": null,
   "blender": "C:/Blender/blender.exe",
@@ -11,7 +11,10 @@
     { "path": "D:/Projects/Flat", "name": "Flat", "last_opened": "2026-11-20T09:30:00Z" }
   ],
   "update_check": false,
-  "side_panel": { "open": false, "width": 340 },
+  "side_panel": { "open": false, "width": 340, "tab": "project", "folds": { "Advanced": false, "Asset": true } },
+  "bottom_panel": { "open": true, "height": 300, "tab": "build_log" },
+  "rail": { "pinned": true },
+  "export_page": { "own_window": true },
   "windows": {
     "assets": { "x": 1940, "y": 80, "width": 900, "height": 700, "screen": "DISPLAY2", "maximized": false }
   }

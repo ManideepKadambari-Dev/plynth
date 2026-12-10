@@ -5,6 +5,7 @@
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "widgets/ProgressLine.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -12,9 +13,8 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QProgressBar>
 #include <QPushButton>
-#include <QSizePolicy>
+#include <QSet>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -25,11 +25,25 @@ ImportQueueView::ImportQueueView(ImportQueue& queue, QWidget* parent, const QStr
 {
     rows_fn_ = [&queue, origin]() {
         std::vector<Row> rows;
-        for (const QueueItem& item : queue.items())
-            if (item.origin == origin)
-                rows.push_back({item.id, item.title, item.stage, item.percent, item.state == QueueItem::State::Failed,
-                                item.kind == QueueItem::Kind::Refresh, item.message, item.workFolder, item.pickable,
-                                item.missingImages && item.state == QueueItem::State::Failed});
+        for (const QueueItem& item : queue.items()) {
+            if (item.origin != origin)
+                continue;
+            Row row;
+            row.id = item.id;
+            row.title = item.title;
+            row.stage = item.stage;
+            row.percent = item.percent;
+            row.stepIndex = item.stepIndex;
+            row.stepCount = item.stepCount;
+            row.waiting = item.state == QueueItem::State::Waiting;
+            row.failed = item.state == QueueItem::State::Failed;
+            row.plainTitle = item.kind == QueueItem::Kind::Refresh;
+            row.message = item.message;
+            row.workFolder = item.workFolder;
+            row.canPick = item.pickable;
+            row.canImportAnyway = item.missingImages && row.failed;
+            rows.push_back(row);
+        }
         return rows;
     };
     cancel_ = [&queue](int id) { queue.cancel(id); };
@@ -43,13 +57,23 @@ ImportQueueView::ImportQueueView(MaterialImportQueue& queue, QWidget* parent, co
 {
     rows_fn_ = [&queue, origin]() {
         std::vector<Row> rows;
-        for (const MaterialQueueItem& item : queue.items())
-            if (item.origin == origin)
-                rows.push_back({item.id,
-                                item.title.isEmpty() ? QString::fromStdString(item.request.source.url) : item.title,
-                                item.stage, item.percent, item.state == MaterialQueueItem::State::Failed, false,
-                                item.message, item.workFolder, false,
-                                item.missingImages && item.state == MaterialQueueItem::State::Failed});
+        for (const MaterialQueueItem& item : queue.items()) {
+            if (item.origin != origin)
+                continue;
+            Row row;
+            row.id = item.id;
+            row.title = item.title.isEmpty() ? QString::fromStdString(item.request.source.url) : item.title;
+            row.stage = item.stage;
+            row.percent = item.percent;
+            row.stepIndex = item.stepIndex;
+            row.stepCount = item.stepCount;
+            row.waiting = item.state == MaterialQueueItem::State::Waiting;
+            row.failed = item.state == MaterialQueueItem::State::Failed;
+            row.message = item.message;
+            row.workFolder = item.workFolder;
+            row.canImportAnyway = item.missingImages && row.failed;
+            rows.push_back(row);
+        }
         return rows;
     };
     cancel_ = [&queue](int id) { queue.cancel(id); };
@@ -63,134 +87,161 @@ void ImportQueueView::start()
 {
     rows_ = new QVBoxLayout(this);
     rows_->setContentsMargins(0, 0, 0, 0);
-    rows_->setSpacing(Theme::instance().unit() * 2);
+    rows_->setSpacing(Theme::instance().gapTight());
     rebuild();
 }
 
-// Rebuilds the rows from the queue. The list is short, so it is made again on every change.
-void ImportQueueView::rebuild()
+// Builds the card of one item: its name over the progress line, or over the reason and the buttons when it failed.
+QFrame* ImportQueueView::buildRow(const Row& item, Shown& shown)
 {
     const Theme& t = Theme::instance();
-    while (QLayoutItem* item = rows_->takeAt(0)) {
-        if (QWidget* w = item->widget())
-            w->deleteLater();
-        delete item;
+    auto* row = new QFrame(this);
+    Theme::setRole(row, Role::Card);
+    auto* box = new QVBoxLayout(row);
+    box->setContentsMargins(t.gap(), t.gapTight(), t.gap(), t.gapTight());
+    box->setSpacing(t.unit());
+
+    auto* top = new QHBoxLayout();
+    top->setSpacing(t.gapTight());
+    auto* name = new ElideLabel(item.title, row);
+    t.setText(name, item.plainTitle ? TextRole::Label : TextRole::Mono);
+    name->setToolTip(plainToolTip(item.title));
+    top->addWidget(name, 1);
+    if (item.failed) {
+        auto* state = new QLabel(row);
+        state->setTextFormat(Qt::PlainText);
+        state->setText(item.stage);
+        t.setText(state, TextRole::Label);
+        Theme::setTone(state, Tone::Danger);
+        state->setToolTip(tr("This import did not finish"));
+        top->addWidget(state);
     }
+    box->addLayout(top);
+
+    const int id = item.id;
+    if (!item.failed) {
+        shown.line = new ProgressLine(row);
+        shown.line->setCancel([this, id]() { cancel_(id); });
+        box->addWidget(shown.line);
+        return row;
+    }
+
+    // The work folder path is long and the Show log button opens it, so the row keeps it on one mono line.
+    QString why = item.message;
+    const QString folder = QDir::toNativeSeparators(item.workFolder);
+    if (!folder.isEmpty()) {
+        why.replace(folder, QString());
+        why.replace(QDir::fromNativeSeparators(item.workFolder), QString());
+    }
+    auto* reason = new QLabel(row);
+    reason->setTextFormat(Qt::PlainText);
+    reason->setText(why.trimmed());
+    reason->setWordWrap(true);
+    t.setText(reason, TextRole::Body);
+    Theme::setTone(reason, Tone::Danger);
+    reason->setToolTip(tr("Why the import failed"));
+    box->addWidget(reason);
+    if (!folder.isEmpty()) {
+        auto* path = new ElideLabel(folder, row);
+        t.setText(path, TextRole::Mono);
+        Theme::setRole(path, Role::Hint);
+        path->setToolTip(plainToolTip(folder));
+        box->addWidget(path);
+    }
+
+    // The way to try again sits bottom right, with Dismiss and Show log to its left.
+    auto* buttons = new QHBoxLayout();
+    buttons->setContentsMargins(0, t.unit(), 0, 0);
+    buttons->setSpacing(t.gapTight());
+    buttons->addStretch(1);
+    if (!item.workFolder.isEmpty()) {
+        auto* log = new QPushButton(tr("Show log"), row);
+        Theme::setRole(log, Role::Ghost);
+        log->setToolTip(tr("Open the Blender log of this import"));
+        const QString workFolder = item.workFolder;
+        connect(log, &QPushButton::clicked, this, [workFolder]() {
+            const QString file = QDir(workFolder).filePath(QStringLiteral("blender.log"));
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo::exists(file) ? file : workFolder));
+        });
+        buttons->addWidget(log);
+    }
+    auto* dismiss = new QPushButton(tr("Dismiss"), row);
+    Theme::setRole(dismiss, Role::Ghost);
+    dismiss->setToolTip(tr("Remove this line from the list"));
+    connect(dismiss, &QPushButton::clicked, this, [this, id]() { cancel_(id); });
+    buttons->addWidget(dismiss);
+    if (item.canPick) {
+        auto* pick = new QPushButton(tr("Pick the model..."), row);
+        Theme::setRole(pick, Role::Secondary);
+        pick->setToolTip(tr("Choose which model of the file to import"));
+        connect(pick, &QPushButton::clicked, this, [this, id]() { emit pickModelRequested(id); });
+        buttons->addWidget(pick);
+    }
+    if (item.canImportAnyway) {
+        auto* anyway = new QPushButton(tr("Import anyway"), row);
+        Theme::setRole(anyway, Role::Secondary);
+        anyway->setToolTip(tr("Import again with a neutral colour for the missing images"));
+        connect(anyway, &QPushButton::clicked, this, [this, id]() { importAnyway_(id); });
+        buttons->addWidget(anyway);
+    }
+    box->addLayout(buttons);
+    return row;
+}
+
+// Brings the cards in step with the queue. A card whose item only moved on keeps its place and its clock and
+// gets the new step; a card is made again only when its item failed or changed what it offers.
+void ImportQueueView::rebuild()
+{
     const std::vector<Row> items = rows_fn_();
+    QSet<int> present;
+    int place = 0;
+    for (const Row& item : items) {
+        present.insert(item.id);
+        const QString shape = item.failed
+                                  ? QStringLiteral("failed|%1|%2|%3|%4|%5|%6")
+                                        .arg(item.title, item.stage, item.message, item.workFolder)
+                                        .arg(int(item.canPick))
+                                        .arg(int(item.canImportAnyway))
+                                  : QStringLiteral("running|%1|%2").arg(item.title).arg(int(item.plainTitle));
+        Shown& shown = shown_[item.id];
+        if (shown.frame == nullptr || shown.shape != shape) {
+            if (shown.frame != nullptr) {
+                rows_->removeWidget(shown.frame);
+                shown.frame->hide();
+                shown.frame->deleteLater();
+            }
+            shown = Shown{};
+            shown.shape = shape;
+            shown.frame = buildRow(item, shown);
+        }
+        if (rows_->indexOf(shown.frame) != place) {
+            rows_->removeWidget(shown.frame);
+            rows_->insertWidget(place, shown.frame);
+        }
+        ++place;
+        if (shown.line != nullptr) {
+            // The clock counts the time the import itself has run, not the time it waited in the queue.
+            if (!item.waiting && !shown.clockRuns) {
+                shown.line->start();
+                shown.clockRuns = true;
+            }
+            shown.line->setStep(item.stage, item.stepIndex, item.stepCount, item.percent);
+        }
+    }
+    for (auto it = shown_.begin(); it != shown_.end();) {
+        if (present.contains(it.key())) {
+            ++it;
+            continue;
+        }
+        rows_->removeWidget(it->frame);
+        it->frame->hide();
+        it->frame->deleteLater();
+        it = shown_.erase(it);
+    }
     setVisible(!items.empty());
     // The parent lays out again at once, so a picture taken right after the last row left shows no gap.
     if (parentWidget() != nullptr && parentWidget()->layout() != nullptr)
         parentWidget()->layout()->activate();
-    for (const Row& item : items) {
-        const bool failed = item.failed;
-        auto* row = new QFrame(this);
-        row->setObjectName(QStringLiteral("queueRow"));
-        row->setStyleSheet(QStringLiteral("QFrame#queueRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                               .arg(t.raised().name(), t.line().name())
-                               .arg(t.radius()));
-        auto* box = new QVBoxLayout(row);
-        box->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);
-        box->setSpacing(t.unit());
-
-        auto* top = new QHBoxLayout();
-        top->setSpacing(t.unit() * 2);
-        auto* name = new QLabel(row);
-        name->setTextFormat(Qt::PlainText);
-        name->setText(item.title);
-        if (item.plainTitle) {
-            name->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-        } else {
-            name->setFont(t.monoFont(t.sizeNormal()));
-            name->setMinimumWidth(0);
-            name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        }
-        name->setToolTip(plainToolTip(item.title));
-        top->addWidget(name, 1);
-        auto* stage = new QLabel(row);
-        stage->setTextFormat(Qt::PlainText);
-        stage->setText(item.stage);
-        stage->setFont(t.uiFont(t.sizeSmall()));
-        stage->setStyleSheet(QStringLiteral("color: %1;").arg((failed ? t.signalAmber() : t.muted()).name()));
-        stage->setToolTip(tr("What the import is doing now"));
-        top->addWidget(stage);
-        box->addLayout(top);
-
-        if (failed) {
-            // The work folder path is long and the Show log button opens it, so the row keeps it on one mono line.
-            QString shown = item.message;
-            const QString folder = QDir::toNativeSeparators(item.workFolder);
-            const QString slashed = QDir::fromNativeSeparators(item.workFolder);
-            if (!folder.isEmpty()) {
-                shown.replace(folder, QString());
-                shown.replace(slashed, QString());
-            }
-            shown = shown.trimmed();
-            auto* why = new QLabel(row);
-            why->setTextFormat(Qt::PlainText);
-            why->setText(shown);
-            why->setWordWrap(true);
-            why->setFont(t.uiFont(t.sizeSmall()));
-            why->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-            why->setToolTip(tr("Why the import failed"));
-            box->addWidget(why);
-            if (!folder.isEmpty()) {
-                auto* path = new ElideLabel(row);
-                path->setTextFormat(Qt::PlainText);
-                path->setText(folder);
-                path->setFont(t.monoFont(t.sizeSmall()));
-                path->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-                path->setToolTip(plainToolTip(folder));
-                box->addWidget(path);
-            }
-        } else {
-            auto* bar = new QProgressBar(row);
-            bar->setRange(0, 100);
-            bar->setValue(item.percent);
-            bar->setTextVisible(false);
-            bar->setFixedHeight(t.unit() * 2);
-            bar->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
-                                              "QProgressBar::chunk { background: %2; border-radius: %3px; }")
-                                   .arg(t.ground().name(), t.signalBlue().name())
-                                   .arg(t.radius() / 2));
-            bar->setToolTip(tr("How far the import has come"));
-            box->addWidget(bar);
-        }
-
-        auto* buttons = new QHBoxLayout();
-        buttons->setSpacing(t.unit() * 2);
-        buttons->addStretch(1);
-        const int id = item.id;
-        if (item.canPick) {
-            auto* pick = new QPushButton(tr("Pick the model..."), row);
-            pick->setToolTip(tr("Choose which model of the file to import"));
-            const int pickId = item.id;
-            connect(pick, &QPushButton::clicked, this, [this, pickId]() { emit pickModelRequested(pickId); });
-            buttons->addWidget(pick);
-        }
-        if (item.canImportAnyway) {
-            auto* anyway = new QPushButton(tr("Import anyway"), row);
-            anyway->setToolTip(tr("Import again with a neutral colour for the missing images"));
-            const int anywayId = item.id;
-            connect(anyway, &QPushButton::clicked, this, [this, anywayId]() { importAnyway_(anywayId); });
-            buttons->addWidget(anyway);
-        }
-        if (failed && !item.workFolder.isEmpty()) {
-            auto* log = new QPushButton(tr("Show log"), row);
-            log->setToolTip(tr("Open the Blender log of this import"));
-            const QString folder = item.workFolder;
-            connect(log, &QPushButton::clicked, this, [folder]() {
-                const QString file = QDir(folder).filePath(QStringLiteral("blender.log"));
-                QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo::exists(file) ? file : folder));
-            });
-            buttons->addWidget(log);
-        }
-        auto* action = new QPushButton(failed ? tr("Dismiss") : tr("Cancel"), row);
-        action->setToolTip(failed ? tr("Remove this line from the list") : tr("Stop this import. Nothing is kept"));
-        connect(action, &QPushButton::clicked, this, [this, id]() { cancel_(id); });
-        buttons->addWidget(action);
-        box->addLayout(buttons);
-        rows_->addWidget(row);
-    }
 }
 
 }

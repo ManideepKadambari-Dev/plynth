@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -29,7 +30,10 @@ inline constexpr std::string_view kSettingsFormat = "plynth-settings";
 // Version 4 added "tour_done". Version 5 drops it again (a version 4 file may still carry it and it is checked,
 // then dropped) and adds "side_panel" and "windows": where the app's side panel and its own windows were left.
 // Version 6 adds "update_check". Older files read as true.
-inline constexpr int kSettingsFormatVersion = 6;
+// Version 7 adds "bottom_panel", "rail" and "export_page", and "tab" and "folds" in "side_panel": how the main
+// window's panels were left.
+// A version 6 file reads with the defaults and is written back as version 7.
+inline constexpr int kSettingsFormatVersion = 7;
 inline constexpr std::string_view kConfigDirVariable = "PLYNTH_CONFIG_DIR";
 
 // An import with more triangles than this gets a warning. Never refused: the target is Nanite.
@@ -38,6 +42,14 @@ inline constexpr long long kDefaultTriangleWarning = 500000;
 // The most windows the settings remember a place for, and the longest window name.
 inline constexpr std::size_t kMaxWindowPlaces = 16;
 inline constexpr std::size_t kMaxWindowNameLength = 32;
+
+// The most inspector sections whose fold is kept, and the longest section title.
+inline constexpr std::size_t kMaxSectionFolds = 64;
+inline constexpr std::size_t kMaxSectionTitleLength = 64;
+
+// The tabs of the inspector and of the bottom panel, as written in the settings file.
+inline constexpr std::array<std::string_view, 3> kInspectorTabs = {"selection", "project", "floor"};
+inline constexpr std::array<std::string_view, 3> kBottomPanelTabs = {"terminal", "problems", "build_log"};
 
 // The most recent projects kept in the settings.
 inline constexpr std::size_t kMaxRecentProjects = 30;
@@ -78,6 +90,17 @@ struct MachineSettings {
     // The right side panel of the main window: open or closed, and its width in pixels (0 means the theme width).
     bool sidePanelOpen = true;
     int sidePanelWidth = 0;
+    std::string sidePanelTab = "selection"; // one of kInspectorTabs
+    // The folding sections of the inspector the user opened or folded, by title: true when folded.
+    std::map<std::string, bool> sectionFolds;
+    // The bottom panel under the plan: open or closed, its height in pixels (0 means the theme height) and its tab.
+    bool bottomPanelOpen = false;
+    int bottomPanelHeight = 0;
+    std::string bottomPanelTab = "terminal"; // one of kBottomPanelTabs
+    // The tool rail kept open with labels.
+    bool railPinned = false;
+    // The Export step shown in a window of its own instead of on the main window.
+    bool exportInOwnWindow = false;
     // The last place of each of the app's own windows, by name, such as "assets" or "export". Names are lower
     // case letters, digits and dashes.
     std::map<std::string, WindowPlace> windows;

@@ -218,8 +218,8 @@ void DormerEditor::paintHandles(QPainter& painter, bool hover) const
     const bool active = hover || mode_ == Mode::Width;
     const double side = t.handleSize();
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 2));
-    painter.setBrush(t.ground());
+    painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
+    painter.setBrush(t.sheet());
     for (const QPointF& at : *handles)
         painter.drawRect(QRectF(at.x() - side / 2.0, at.y() - side / 2.0, side, side));
 }
@@ -227,9 +227,15 @@ void DormerEditor::paintHandles(QPainter& painter, bool hover) const
 // The status bar hint for this tool.
 QString DormerTool::hint() const
 {
-    return QObject::tr("Click a pitched roof to place a dormer with its front there. Drag a dormer to move it along "
-                       "the eaves, Ctrl moves it freely. Drag the square handles at the ends of its front to change "
-                       "its width. Delete removes it.");
+    return QObject::tr("Click a pitched roof to add a dormer.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString DormerTool::tooltip() const
+{
+    return QObject::tr("Click a pitched roof to place a dormer with its front there. Drag a dormer to move it along the "
+                       "eaves, Ctrl moves it freely. Drag the square handles at the ends of its front to change its width. "
+                       "Delete removes it.");
 }
 
 // A new dormer with its front at a place: the values of the selected dormer of the shown floor, or the defaults.
@@ -366,7 +372,7 @@ void DormerTool::paint(QPainter& painter)
     if (preview_.has_value() && !preview_->footprint.isEmpty()) {
         const Theme& t = Theme::instance();
         const QTransform view = host_.canvas().viewportTransform();
-        const QColor accent = preview_->problem ? t.muted() : t.signalAmber();
+        const QColor accent = preview_->problem ? t.sheetInk() : t.planSelection();
         const qreal dash = t.proposalDash();
         QPen outline(accent, 1.5);
         outline.setDashPattern({dash, dash});

@@ -4,6 +4,8 @@
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
 
 #include <plynth/core/EditSession.h>
 #include <plynth/core/ExportGroups.h>
@@ -13,7 +15,6 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
-#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -85,21 +86,36 @@ bool reportWritten(const plynth::EngineLinkReport& report)
 
 }
 
-// Builds the empty section and its runner.
+// Builds the empty section, its progress line, the kit part and the runner.
 UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* parent) : QWidget(parent), guard_(guard)
 {
     const Theme& t = Theme::instance();
-    column_ = new QVBoxLayout(this);
-    column_->setContentsMargins(0, t.unit() * 3, 0, 0);
-    column_->setSpacing(t.unit() * 2);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(t.gap());
+    column_ = new QVBoxLayout;
+    column_->setSpacing(t.gapTight());
+    outer->addLayout(column_);
+    progressLine_ = new ProgressLine(this);
+    progressLine_->hide();
+    outer->addWidget(progressLine_);
+    reportColumn_ = new QVBoxLayout;
+    reportColumn_->setSpacing(t.unit());
+    outer->addLayout(reportColumn_);
+
+    // No parent: the page puts it in the Modular kit card. The section frees it.
+    kitPart_ = new QWidget;
+    kitColumn_ = new QVBoxLayout(kitPart_);
+    kitColumn_->setContentsMargins(0, 0, 0, 0);
+    kitColumn_->setSpacing(t.gapTight());
+
     runner_ = new LinkRunner(this);
     connect(runner_, &LinkRunner::searched, this, &UnrealLinkSection::searched);
     connect(runner_, &LinkRunner::sent, this, &UnrealLinkSection::sent);
     connect(runner_, &LinkRunner::synced, this, &UnrealLinkSection::synced);
-    connect(runner_, &LinkRunner::progress, this, [this](const QString& text) {
+    connect(runner_, &LinkRunner::progress, this, [this](const QString& text, int index, int count, int percent) {
         progress_ = text;
-        if (progressLabel_)
-            progressLabel_->setText(text);
+        progressLine_->setStep(text, index, count, percent);
     });
     pollTimer_ = new QTimer(this);
     pollTimer_->setInterval(kPollMs);
@@ -110,8 +126,12 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     rebuild();
 }
 
-// The runner stops its workers when it goes with the section.
-UnrealLinkSection::~UnrealLinkSection() = default;
+// Frees the kit part, which has no parent of its own while it is shown in another card. The runner stops its
+// workers when it goes with the section.
+UnrealLinkSection::~UnrealLinkSection()
+{
+    delete kitPart_.data();
+}
 
 // Takes the project and the window state, reads the link's options and last report, and redraws.
 void UnrealLinkSection::setState(const UnrealSectionState& state)
@@ -133,6 +153,7 @@ void UnrealLinkSection::setLocked(bool locked)
 {
     locked_ = locked;
     updateEnabled();
+    emit statusChanged();
 }
 
 // Keeps the function that gives the project and settings for a send.
@@ -256,21 +277,21 @@ void UnrealLinkSection::searched(const plynth::EngineEditorSearch& search)
 // Hides and frees every widget of the section. Deleting later keeps a button that is being clicked alive.
 void UnrealLinkSection::clear()
 {
-    while (QLayoutItem* item = column_->takeAt(0)) {
-        if (QWidget* widget = item->widget()) {
-            widget->hide();
-            widget->deleteLater();
+    for (QVBoxLayout* layout : {column_, reportColumn_, kitColumn_}) {
+        while (QLayoutItem* item = layout->takeAt(0)) {
+            if (QWidget* widget = item->widget()) {
+                widget->hide();
+                widget->deleteLater();
+            }
+            delete item;
         }
-        delete item;
     }
     switches_.clear();
-    progressLabel_ = nullptr;
     sendButton_ = nullptr;
     sendShellButton_ = nullptr;
     sendPartsButton_ = nullptr;
     anywayButton_ = nullptr;
     unlinkButton_ = nullptr;
-    stopButton_ = nullptr;
     picker_ = nullptr;
 }
 
@@ -282,56 +303,97 @@ void UnrealLinkSection::rebuild()
     addEditorStatus();
     addTargetLine();
     addSwitches();
-    addButtons();
-    const Theme& t = Theme::instance();
+    addKitSwitch();
     if (!state_.notice.isEmpty())
-        addLine(state_.notice, t.muted(), false, tr("Why Send to Unreal cannot start yet"));
+        addLine(state_.notice, Tone::Neutral, TextRole::Small, tr("Why Send to Unreal cannot start yet"));
     if (!optionsProblem_.isEmpty())
-        addLine(optionsProblem_, t.signalAmber(), false, tr("Why the link's switches cannot be read"));
-    progressLabel_ = addLine(progress_, t.muted(), true, tr("What the send or the update after a build is doing"));
-    progressLabel_->setVisible(runner_->running());
+        addLine(optionsProblem_, Tone::Warning, TextRole::Small, tr("Why the link's switches cannot be read"));
     if (!error_.isEmpty())
-        addLine(error_, t.signalAmber(), true, tr("Why the last change, send or unlink did not work"));
+        addLine(error_, Tone::Danger, TextRole::Small, tr("Why the last change, send or unlink did not work"));
     if (!syncLine_.isEmpty())
-        addLine(tr("After the last build: %1").arg(syncLine_), syncRefusal_ ? t.signalAmber() : t.muted(), true,
-                tr("What the update after the last good build did"));
+        addLine(tr("After the last build: %1").arg(syncLine_), syncRefusal_ ? Tone::Warning : Tone::Neutral,
+                TextRole::Small, tr("What the update after the last good build did"));
+    addButtons();
     addLastSend();
     updateEnabled();
+    emit statusChanged();
 }
 
-// Adds a line of plain text in a theme color.
-QLabel* UnrealLinkSection::addLine(const QString& text, const QColor& color, bool smallText, const QString& tip)
+// True when an editor with a project is open and a send may start, so Send to Unreal is the page's main action.
+bool UnrealLinkSection::sendIsMain() const
+{
+    return !locked_ && !state_.projectFolder.empty() && optionsProblem_.isEmpty() && state_.notice.isEmpty() &&
+           !state_.running && chosenEditor().has_value();
+}
+
+// The editor's state in one or two words for the card's chip.
+QString UnrealLinkSection::statusText() const
+{
+    if (runner_->running())
+        return tr("Sending");
+    if (!search_)
+        return tr("Looking");
+    if (!search_->status.ok())
+        return tr("Not reachable");
+    if (openEditors().empty())
+        return search_->editors.empty() ? tr("Not open") : tr("No project");
+    return options_.target ? tr("Linked") : tr("Open");
+}
+
+// The tone of the editor's state: working while sending, success when an editor with a project is open.
+Tone UnrealLinkSection::statusTone() const
+{
+    if (runner_->running())
+        return Tone::Working;
+    if (!search_)
+        return Tone::Neutral;
+    if (!search_->status.ok())
+        return Tone::Warning;
+    return openEditors().empty() ? Tone::Neutral : Tone::Success;
+}
+
+// Shows the progress line with its clock from zero and Cancel, which stops the send or the update.
+void UnrealLinkSection::startProgress(const QString& title)
+{
+    progressLine_->start(title);
+    progressLine_->setStep(progress_);
+    progressLine_->setCancel([this]() { runner_->cancel(); });
+    progressLine_->show();
+}
+
+// Stops the clock and hides the progress line once the send or the update ended.
+void UnrealLinkSection::endProgress()
+{
+    progressLine_->finish();
+    progressLine_->setCancel({});
+    progressLine_->hide();
+}
+
+// Adds a line of plain text in a text role and, unless neutral, the colour of a tone. A neutral Body or Label line
+// is in the text colour, a neutral Small line muted.
+QLabel* UnrealLinkSection::addLine(const QString& text, Tone tone, TextRole role, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(this);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
     label->setWordWrap(true);
-    label->setFont(t.uiFont(smallText ? t.sizeSmall() : t.sizeNormal()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+    t.setText(label, role);
+    if (tone != Tone::Neutral)
+        Theme::setTone(label, tone);
     label->setToolTip(tip);
     column_->addWidget(label);
     return label;
 }
 
-// Adds the divider, the title and the line that says what the link does.
+// Adds the line that says what the link does. The card around the section has the title.
 void UnrealLinkSection::addHeading()
 {
-    const Theme& t = Theme::instance();
-    auto* rule = new QFrame(this);
-    rule->setFixedHeight(1);
-    rule->setStyleSheet(QStringLiteral("background: %1;").arg(t.line().name()));
-    column_->addWidget(rule);
-    auto* title = new QLabel(tr("Unreal Engine"), this);
-    title->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.text().name()).arg(t.unit()));
-    title->setToolTip(tr("The Unreal Engine link: sends the building into the open Unreal project and keeps it up to date"));
-    column_->addWidget(title);
     const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
     addLine(tr("Puts the building into the open Unreal project under Content/Plynth/%1/, with Unreal names and "
                "collision, and updates it there after every good build.")
                 .arg(building),
-            t.muted(), true, tr("What the Unreal Engine link does"));
+            Tone::Neutral, TextRole::Small, tr("What the Unreal Engine link does"));
 }
 
 // Adds whether Unreal Engine is open and with which project, or how to make it reachable.
@@ -339,46 +401,47 @@ void UnrealLinkSection::addEditorStatus()
 {
     const Theme& t = Theme::instance();
     if (!search_) {
-        addLine(tr("Looking for Unreal Engine."), t.muted(), false, tr("Plynth asks the Unreal editors on this computer"));
+        addLine(tr("Looking for Unreal Engine."), Tone::Neutral, TextRole::Small,
+                tr("Plynth asks the Unreal editors on this computer"));
         return;
     }
     if (!search_->status.ok()) {
-        addLine(fromCore(search_->status.message), t.signalAmber(), false, tr("Why Plynth could not look for Unreal Engine"));
+        addLine(fromCore(search_->status.message), Tone::Warning, TextRole::Body,
+                tr("Why Plynth could not look for Unreal Engine"));
         return;
     }
     const std::vector<plynth::EngineEditor> open = openEditors();
     const QString howTo = tr("In Unreal, turn on the Python Editor Script Plugin under Edit > Plugins, then tick Enable "
                              "Remote Execution under Project Settings > Plugins > Python.");
     if (open.empty()) {
-        auto* line = addLine(search_->editors.empty() ? tr("Unreal Engine is not open") : tr("Unreal Engine is open without a project"),
-                             t.text(), false, tr("No Unreal editor with a project answered. Plynth looks again every few seconds"));
-        line->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-        addLine(search_->editors.empty() ? howTo : tr("Open the project the building should go into."), t.muted(), true,
-                tr("What Unreal needs so Plynth can reach it. Plynth installs nothing into Unreal"));
+        addLine(search_->editors.empty() ? tr("Unreal Engine is not open") : tr("Unreal Engine is open without a project"),
+                Tone::Neutral, TextRole::Label,
+                tr("No Unreal editor with a project answered. Plynth looks again every few seconds"));
+        addLine(search_->editors.empty() ? howTo : tr("Open the project the building should go into."), Tone::Neutral,
+                TextRole::Small, tr("What Unreal needs so Plynth can reach it. Plynth installs nothing into Unreal"));
         return;
     }
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
     if (!needsPicker() && chosen) {
-        auto* line = addLine(tr("Unreal Engine is open: %1, version %2")
-                                 .arg(projectOf(chosen->target), fromCore(chosen->target.engineVersion)),
-                             t.signalBlue(), false, plainToolTip(nativePath(chosen->target.projectRoot)));
-        line->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+        addLine(tr("Unreal Engine is open: %1, version %2")
+                    .arg(projectOf(chosen->target), fromCore(chosen->target.engineVersion)),
+                Tone::Success, TextRole::Label, plainToolTip(nativePath(chosen->target.projectRoot)));
         return;
     }
-    auto* line = addLine(tr("Unreal Engine is open with %1 projects").arg(open.size()), t.signalBlue(), false,
-                         tr("Several Unreal editors answered. Pick the project to send to"));
-    line->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    addLine(tr("Unreal Engine is open with %1 projects").arg(open.size()), Tone::Success, TextRole::Label,
+            tr("Several Unreal editors answered. Pick the project to send to"));
     auto* row = new QWidget(this);
     auto* layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(t.unit() * 2);
+    layout->setSpacing(t.gap());
     auto* label = new QLabel(tr("Send to"), row);
-    label->setFont(t.uiFont(t.sizeNormal()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Label);
+    Theme::setRole(label, Role::Hint);
+    label->setFixedWidth(t.labelColumn());
     layout->addWidget(label);
     auto* picker = new QComboBox(row);
     picker_ = picker;
-    picker->setFont(t.uiFont(t.sizeNormal()));
+    label->setBuddy(picker);
     picker->setToolTip(tr("The open Unreal project the first send goes into. Later builds update only that project"));
     for (const plynth::EngineEditor& editor : open) {
         picker->addItem(tr("%1, version %2").arg(projectOf(editor.target), fromCore(editor.target.engineVersion)),
@@ -401,7 +464,6 @@ void UnrealLinkSection::addEditorStatus()
 // Adds where the building goes: the project of the first send, or the linked project.
 void UnrealLinkSection::addTargetLine()
 {
-    const Theme& t = Theme::instance();
     const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
     if (options_.target) {
@@ -409,122 +471,150 @@ void UnrealLinkSection::addTargetLine()
         if (chosen && !sameProject(*options_.target, chosen->target)) {
             addLine(tr("Linked to %1, but Unreal Engine has %2 open. Send puts the building into %2 and links it there.")
                         .arg(linked, projectOf(chosen->target)),
-                    t.signalAmber(), true, tr("Builds update only the linked project, and only while it is open"));
+                    Tone::Warning, TextRole::Small, tr("Builds update only the linked project, and only while it is open"));
             return;
         }
         addLine(tr("Linked to %1. Every good build updates Content/Plynth/%2/ while it is open.").arg(linked, building),
-                t.text(), true, tr("Builds update only the linked project. Unlink stops that"));
+                Tone::Neutral, TextRole::Body, tr("Builds update only the linked project. Unlink stops that"));
         return;
     }
     if (chosen) {
-        addLine(tr("Sends to %1, into Content/Plynth/%2/.").arg(projectOf(chosen->target), building), t.text(), true,
-                tr("The first send links the building to this project, so later builds update it"));
+        addLine(tr("Sends to %1, into Content/Plynth/%2/.").arg(projectOf(chosen->target), building), Tone::Neutral,
+                TextRole::Body, tr("The first send links the building to this project, so later builds update it"));
         return;
     }
     addLine(tr("Not linked yet. The first send puts the building into Content/Plynth/%1/ of the open project.").arg(building),
-            t.muted(), true, tr("Nothing is sent until you press Send to Unreal"));
+            Tone::Neutral, TextRole::Small, tr("Nothing is sent until you press Send to Unreal"));
 }
 
-// Adds the two choices of the link and the modular kit and gameplay data switches.
+// Adds the two choices of the link, then the gameplay data and starter level switches in a folded section that
+// opens by itself when one of them is on.
 void UnrealLinkSection::addSwitches()
 {
     const Theme& t = Theme::instance();
-    auto addBox = [&](const QString& text, bool on, const QString& tip, std::function<void(bool)> onClick) {
-        auto* box = new QCheckBox(text, this);
-        box->setFont(t.uiFont(t.sizeNormal()));
+    auto addBox = [&](QWidget* parent, const QString& text, bool on, const QString& tip,
+                      std::function<void(bool)> onClick) {
+        auto* box = new QCheckBox(text, parent);
+        t.setText(box, TextRole::Body);
         box->setChecked(on);
         box->setToolTip(tip);
         connect(box, &QCheckBox::clicked, this, [onClick](bool now) { onClick(now); }, Qt::QueuedConnection);
-        column_->addWidget(box);
         switches_.append(box);
+        return box;
     };
-    addBox(tr("Pack with materials"), options_.packMaterials,
-           tr("On: the materials and textures go to Unreal as ready material assets on the meshes. Off: meshes only, "
-              "with Unreal's default material in each named slot"),
-           [this](bool on) { saveChoice(true, on); });
-    addBox(tr("Grouped"), options_.grouped.value_or(state_.projectGrouped),
-           tr("On: furniture and the other groups arrive as separate assets placed in the level, so they can be moved "
-              "in Unreal. Off: one building asset. It starts from the project's export mode"),
-           [this](bool on) { saveChoice(false, on); });
-    addBox(tr("Also send the modular kit"), options_.kit,
-           tr("Also send every unique wall, corner and opening piece once, with collision, and a layout file saying "
-              "where each goes"),
-           [this](bool on) { setKitEnabled(on); });
-    addBox(tr("Also send gameplay data"), options_.gameplay,
-           tr("Also send a data file with room volumes, door positions and light positions, for audio zones, "
-              "navigation and spawn points"),
-           [this](bool on) { setGameplayEnabled(on); });
-    addBox(tr("Make a starter level"), options_.starterLevel,
-           tr("Also make a level with sky, sun, fog, exposure and reflections set for buildings, the first time. A "
-              "level that is already there, and the level you have open, are never changed"),
-           [this](bool on) { setStarterLevelEnabled(on); });
+    column_->addWidget(addBox(this, tr("Pack with materials"), options_.packMaterials,
+                              tr("On: the materials and textures go to Unreal as ready material assets on the meshes. "
+                                 "Off: meshes only, with Unreal's default material in each named slot"),
+                              [this](bool on) { saveChoice(true, on); }));
+    column_->addWidget(addBox(this, tr("Grouped"), options_.grouped.value_or(state_.projectGrouped),
+                              tr("On: furniture and the other groups arrive as separate assets placed in the level, so "
+                                 "they can be moved in Unreal. Off: one building asset. It starts from the project's "
+                                 "export mode"),
+                              [this](bool on) { saveChoice(false, on); }));
+    auto* more = new InspectorSection(tr("Send options"), this);
+    more->addWide(addBox(more, tr("Also send gameplay data"), options_.gameplay,
+                         tr("Also send a data file with room volumes, door positions and light positions, for audio "
+                            "zones, navigation and spawn points"),
+                         [this](bool on) { setGameplayEnabled(on); }));
+    more->addWide(addBox(more, tr("Make a starter level"), options_.starterLevel,
+                         tr("Also make a level with sky, sun, fog, exposure and reflections set for buildings, the first "
+                            "time. A level that is already there, and the level you have open, are never changed"),
+                         [this](bool on) { setStarterLevelEnabled(on); }));
+    more->setAdvanced(true);
+    if (options_.gameplay || options_.starterLevel)
+        more->setFolded(false);
+    column_->addWidget(more);
 }
 
-// Makes a button in a row. The primary one is filled with Signal blue.
-QPushButton* UnrealLinkSection::makeButton(QWidget* row, const QString& text, const QString& tip, bool primary)
+// Fills the kit part: what the modular kit is and the switch that sends it with each send.
+void UnrealLinkSection::addKitSwitch()
 {
     const Theme& t = Theme::instance();
+    auto* line = new QLabel(tr("Every unique wall, corner and opening piece once, with collision, and a layout file "
+                               "saying where each goes. It goes to Unreal with Send to Unreal."),
+                            kitPart_);
+    line->setWordWrap(true);
+    t.setText(line, TextRole::Small);
+    line->setToolTip(tr("What the modular kit is"));
+    kitColumn_->addWidget(line);
+    auto* box = new QCheckBox(tr("Also send the modular kit"), kitPart_);
+    t.setText(box, TextRole::Body);
+    box->setChecked(options_.kit);
+    box->setToolTip(tr("Also send every unique wall, corner and opening piece once, with collision, and a layout file "
+                       "saying where each goes"));
+    connect(box, &QCheckBox::clicked, this, [this](bool on) { setKitEnabled(on); }, Qt::QueuedConnection);
+    kitColumn_->addWidget(box);
+    switches_.append(box);
+}
+
+// Makes a button with a style role. The caller puts it in its row.
+QPushButton* UnrealLinkSection::makeButton(QWidget* row, const QString& text, const QString& tip, Role role)
+{
     auto* button = new QPushButton(text, row);
     button->setToolTip(tip);
-    if (primary) {
-        button->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-        button->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; "
-                                             "border-radius: %3px; padding: %4px %5px; }"
-                                             "QPushButton:disabled { background: %6; color: %7; border-color: %8; }")
-                                  .arg(t.signalBlue().name(), t.onBlue().name())
-                                  .arg(t.radius())
-                                  .arg(t.unit())
-                                  .arg(t.unit() * 5)
-                                  .arg(t.raised().name(), t.muted().name(), t.line().name()));
-    }
-    row->layout()->addWidget(button);
+    Theme::setRole(button, role);
     return button;
 }
 
-// Adds Send to Unreal, Send shell, Send parts, Send anyway after a blocked send, Unlink, Look again and Stop while a send runs.
+// Adds the buttons in two rows in fixed places. Above: Send shell and Send parts, and Look again at the right.
+// Below: Send anyway after a blocked send and Unlink at the left, Send to Unreal at the right, filled when it is
+// the page's next step. Cancel is on the progress line while a send runs.
 void UnrealLinkSection::addButtons()
 {
     const Theme& t = Theme::instance();
-    auto* row = new QWidget(this);
-    auto* layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(t.unit() * 2);
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
     const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
+
+    auto* parts = new QWidget(this);
+    auto* partsRow = new QHBoxLayout(parts);
+    partsRow->setContentsMargins(0, t.unit(), 0, 0);
+    partsRow->setSpacing(t.gapTight());
+    sendShellButton_ = makeButton(parts, tr("Send shell"),
+                                  tr("Send only the walls, floors, slabs, ceilings and roofs, with empty slots for the "
+                                     "parts"),
+                                  Role::Secondary);
+    connect(sendShellButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Shell); },
+            Qt::QueuedConnection);
+    sendPartsButton_ = makeButton(parts, tr("Send parts"),
+                                  tr("Send everything else: items, set dressing, doors, windows, stairs, railings and "
+                                     "the other parts, each in its Plynth version or its swapped asset"),
+                                  Role::Secondary);
+    connect(sendPartsButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Parts); },
+            Qt::QueuedConnection);
+    QPushButton* again = makeButton(parts, tr("Look again"), tr("Ask the Unreal editors on this computer again"),
+                                    Role::Ghost);
+    connect(again, &QPushButton::clicked, this, &UnrealLinkSection::lookForEditors, Qt::QueuedConnection);
+    partsRow->addWidget(sendShellButton_);
+    partsRow->addWidget(sendPartsButton_);
+    partsRow->addStretch(1);
+    partsRow->addWidget(again);
+    column_->addWidget(parts);
+
+    auto* main = new QWidget(this);
+    auto* mainRow = new QHBoxLayout(main);
+    mainRow->setContentsMargins(0, 0, 0, 0);
+    mainRow->setSpacing(t.gapTight());
+    if (report_ && report_->status.code == plynth::ErrorCode::QualityFailed) {
+        anywayButton_ = makeButton(main, tr("Send anyway..."),
+                                   tr("Send with the failed checks left as they are. Asks first"), Role::Danger);
+        connect(anywayButton_, &QPushButton::clicked, this, &UnrealLinkSection::sendAnyway, Qt::QueuedConnection);
+        mainRow->addWidget(anywayButton_);
+    }
+    unlinkButton_ = makeButton(main, tr("Unlink"),
+                               tr("Forget the linked Unreal project, so builds no longer update it. What is already in "
+                                  "Unreal stays as it is"),
+                               Role::Ghost);
+    connect(unlinkButton_, &QPushButton::clicked, this, &UnrealLinkSection::unlink, Qt::QueuedConnection);
+    mainRow->addWidget(unlinkButton_);
+    mainRow->addStretch(1);
     const QString sendTip = chosen ? tr("Put the building into %1 under Content/Plynth/%2/ and link it, so every good "
                                         "build updates it")
                                          .arg(projectOf(chosen->target), building)
                                    : tr("Put the building into the open Unreal project. Open Unreal first");
-    sendButton_ = makeButton(row, tr("Send to Unreal"), sendTip, true);
+    sendButton_ = makeButton(main, tr("Send to Unreal"), sendTip, Role::Secondary);
     connect(sendButton_, &QPushButton::clicked, this, [this]() { send(false); }, Qt::QueuedConnection);
-    sendShellButton_ = makeButton(row, tr("Send shell"),
-                                  tr("Send only the walls, floors, slabs, ceilings and roofs, with empty slots for the "
-                                     "parts"),
-                                  false);
-    connect(sendShellButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Shell); },
-            Qt::QueuedConnection);
-    sendPartsButton_ = makeButton(row, tr("Send parts"),
-                                  tr("Send everything else: items, set dressing, doors, windows, stairs, railings and "
-                                     "the other parts, each in its Plynth version or its swapped asset"),
-                                  false);
-    connect(sendPartsButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Parts); },
-            Qt::QueuedConnection);
-    if (report_ && report_->status.code == plynth::ErrorCode::QualityFailed) {
-        anywayButton_ = makeButton(row, tr("Send anyway..."),
-                                   tr("Send with the failed checks left as they are. Asks first"), false);
-        connect(anywayButton_, &QPushButton::clicked, this, &UnrealLinkSection::sendAnyway, Qt::QueuedConnection);
-    }
-    unlinkButton_ = makeButton(row, tr("Unlink"),
-                               tr("Forget the linked Unreal project, so builds no longer update it. What is already in "
-                                  "Unreal stays as it is"),
-                               false);
-    connect(unlinkButton_, &QPushButton::clicked, this, &UnrealLinkSection::unlink, Qt::QueuedConnection);
-    QPushButton* again = makeButton(row, tr("Look again"), tr("Ask the Unreal editors on this computer again"), false);
-    connect(again, &QPushButton::clicked, this, &UnrealLinkSection::lookForEditors, Qt::QueuedConnection);
-    stopButton_ = makeButton(row, tr("Stop"), tr("Stop the send. What is already in Unreal stays as it was"), false);
-    connect(stopButton_, &QPushButton::clicked, runner_, &LinkRunner::cancel);
-    layout->addStretch(1);
-    column_->addWidget(row);
+    mainRow->addWidget(sendButton_);
+    column_->addWidget(main);
 }
 
 // Adds what the last send did: when, the result, where it went, what it sent and the checks.
@@ -532,7 +622,6 @@ void UnrealLinkSection::addLastSend()
 {
     if (!report_)
         return;
-    const Theme& t = Theme::instance();
     const plynth::EngineLinkReport& r = *report_;
     QWidget* grid = addGrid(tr("Last send"));
     const QDateTime when = QDateTime::fromSecsSinceEpoch(r.startedAt.time_since_epoch().count()).toLocalTime();
@@ -681,9 +770,13 @@ void UnrealLinkSection::addLastSend()
         for (const plynth::QualityCheckResult& check : r.exported.checks)
             if (check.status == plynth::QualityStatus::Fail)
                 failedNames.append(fromCore(check.name));
-        addLine(failedNames.isEmpty() ? tr("Some quality checks failed, so nothing was sent. Press Check above to see them.")
-                                      : tr("Not sent because these checks failed: %1.").arg(failedNames.join(QStringLiteral(", "))),
-                t.signalAmber(), true, tr("The same quality checks as the plain export, with the Unreal rules"));
+        QLabel* line = addLine(failedNames.isEmpty()
+                                   ? tr("Some quality checks failed, so nothing was sent. Press Check to see them.")
+                                   : tr("Not sent because these checks failed: %1.").arg(failedNames.join(QStringLiteral(", "))),
+                               Tone::Warning, TextRole::Small,
+                               tr("The same quality checks as the plain export, with the Unreal rules"));
+        column_->removeWidget(line);
+        reportColumn_->addWidget(line);
     }
 }
 
@@ -692,17 +785,18 @@ QWidget* UnrealLinkSection::addGrid(const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* heading = new QLabel(title, this);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
+    t.setText(heading, TextRole::Caption);
+    heading->setContentsMargins(0, t.gapTight(), 0, 0);
     heading->setToolTip(tr("What the last send to Unreal did"));
-    column_->addWidget(heading);
+    reportColumn_->addWidget(heading);
     auto* host = new QWidget(this);
     auto* grid = new QGridLayout(host);
     grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(t.unit() * 3);
+    grid->setHorizontalSpacing(t.gap());
     grid->setVerticalSpacing(t.unit());
+    grid->setColumnMinimumWidth(0, t.labelColumn());
     grid->setColumnStretch(1, 1);
-    column_->addWidget(host);
+    reportColumn_->addWidget(host);
     return host;
 }
 
@@ -713,10 +807,10 @@ void UnrealLinkSection::addRow(QWidget* host, const QString& name, const QString
     auto* grid = static_cast<QGridLayout*>(host->layout());
     const int row = grid->rowCount();
     auto* label = new QLabel(name, host);
-    label->setFont(t.uiFont(t.sizeNormal()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Label);
+    Theme::setRole(label, Role::Hint);
     auto* shown = new ElideLabel(value, host);
-    shown->setFont(mono ? t.monoFont(t.sizeNormal()) : t.uiFont(t.sizeNormal()));
+    t.setText(shown, mono ? TextRole::Mono : TextRole::Body);
     shown->setToolTip(plainToolTip(value));
     grid->addWidget(label, row, 0);
     grid->addWidget(shown, row, 1);
@@ -731,8 +825,10 @@ void UnrealLinkSection::updateEnabled()
         if (widget)
             widget->setEnabled(usable && !running);
     const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value();
-    if (sendButton_)
+    if (sendButton_) {
         sendButton_->setEnabled(canSend);
+        Theme::setRole(sendButton_, sendIsMain() ? Role::Primary : Role::Secondary);
+    }
     if (sendShellButton_)
         sendShellButton_->setEnabled(canSend);
     if (sendPartsButton_)
@@ -741,10 +837,6 @@ void UnrealLinkSection::updateEnabled()
         anywayButton_->setEnabled(canSend);
     if (unlinkButton_)
         unlinkButton_->setEnabled(usable && !running && options_.target.has_value());
-    if (stopButton_)
-        stopButton_->setVisible(running);
-    if (progressLabel_)
-        progressLabel_->setVisible(running && !progress_.isEmpty());
 }
 
 // Writes Pack with materials or Grouped through core, unless a command line session has the project.
@@ -844,6 +936,7 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     request.settings.write = true;
     request.settings.force = force;
     request.part = part;
+    lastPart_ = part;
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;
@@ -862,11 +955,13 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     }
     error_.clear();
     progress_ = tr("Starting");
-    runner_->send(std::move(request), std::move(context.settings));
+    if (runner_->send(std::move(request), std::move(context.settings)))
+        startProgress(tr("Send to Unreal"));
     rebuild();
 }
 
-// Asks first, then sends with the failed checks of the last send left as they are.
+// Asks first, then sends the same part as the blocked send, the shell, the parts or all, with the failed checks
+// of the last send left as they are.
 void UnrealLinkSection::sendAnyway()
 {
     if (!report_ || runner_->running())
@@ -882,13 +977,14 @@ void UnrealLinkSection::sendAnyway()
         tr("%1\n\nThe send will go past them and the report will say so. Send to Unreal anyway?").arg(which),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (answer == QMessageBox::Yes)
-        send(true);
+        send(true, lastPart_);
 }
 
 // Takes the end of a send: keeps its report, says how it went in the status bar and looks for the editor again.
 void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
 {
     progress_.clear();
+    endProgress();
     if (reportWritten(report)) {
         fresh_ = report;
         error_.clear();
@@ -933,7 +1029,8 @@ void UnrealLinkSection::syncAfterBuild()
     base.library = context.library;
     base.settings.write = true;
     progress_ = tr("Updating in Unreal: %1").arg(projectOf(*options.target));
-    runner_->sync(std::move(base), std::move(context.settings));
+    if (runner_->sync(std::move(base), std::move(context.settings)))
+        startProgress(tr("Update in Unreal"));
     rebuild();
 }
 
@@ -941,6 +1038,7 @@ void UnrealLinkSection::syncAfterBuild()
 void UnrealLinkSection::synced(const std::vector<plynth::EngineLinkReport>& reports)
 {
     progress_.clear();
+    endProgress();
     for (const plynth::EngineLinkReport& report : reports) {
         if (report.link != kLinkId)
             continue;

@@ -1,7 +1,10 @@
 #include "PreviewView.h"
 
 #include "GraphicsProbe.h"
+#include "theme/Icons.h"
 #include "theme/Theme.h"
+#include "widgets/EmptyState.h"
+#include "widgets/ProgressLine.h"
 #include "window/BackgroundTask.h"
 
 #include <plynth/core/Build.h>
@@ -15,12 +18,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QLocale>
-#include <QVariant>
-#include <QIcon>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
-#include <QPainter>
-#include <QPixmap>
+#include <QLocale>
+#include <QPushButton>
+#include <QVariant>
 #include <QResizeEvent>
 #include <QToolButton>
 #include <QUrl>
@@ -29,7 +32,6 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include <numbers>
 #include <set>
 
 namespace plynth::app {
@@ -52,37 +54,10 @@ QString helpFolder()
     return QString();
 }
 
-// Draws a small icon for a button in one color: a square seen from above, or a cube seen from the front right.
-QIcon viewIcon(bool top, const QColor& color, int side)
-{
-    QPixmap pixmap(side, side);
-    pixmap.fill(Qt::transparent);
-    QPainter p(&pixmap);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(color, 1.5));
-    p.setBrush(Qt::NoBrush);
-    const qreal m = side * 0.25;
-    const QRectF box(m, m, side - 2 * m, side - 2 * m);
-    if (top) {
-        p.drawRect(box);
-        p.drawRect(box.adjusted(side * 0.14, side * 0.14, -side * 0.14, -side * 0.14));
-    } else {
-        const QPointF c(side / 2.0, side / 2.0);
-        const qreal r = side * 0.28;
-        QPolygonF hex;
-        for (int i = 0; i < 6; ++i)
-            hex << QPointF(c.x() + r * std::cos(std::numbers::pi / 6 + i * std::numbers::pi / 3), c.y() + r * std::sin(std::numbers::pi / 6 + i * std::numbers::pi / 3));
-        p.drawPolygon(hex);
-        p.drawLine(c, hex[1]);
-        p.drawLine(c, hex[3]);
-        p.drawLine(c, hex[5]);
-    }
-    return QIcon(pixmap);
 }
 
-}
-
-// Builds the scene and the two view buttons, or the message when the graphics cannot run it.
+// Builds the scene and the floating groups of view and selection buttons and the load progress, or the message
+// when the graphics cannot run the scene.
 PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
 {
     const Theme& t = Theme::instance();
@@ -109,62 +84,66 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     }
     column->addWidget(scene_);
     scene_->clearModel(tr("Build the plan to see it in 3D. (Ctrl+B)"));
+    // The load's steps show in the progress line below, not in the scene's own note.
+    scene_->setLoadingNote(false);
 
     const int side = t.previewButton();
-    const QString style = QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: %3px; }"
-                                         "QToolButton:hover { border-color: %4; }"
-                                         "QToolButton:checked { border-color: %5; }")
-                              .arg(t.raised().name(), t.line().name())
-                              .arg(t.radius())
-                              .arg(t.muted().name(), t.signalBlue().name());
-    auto makeButton = [&](bool top, const QString& tip) {
-        auto* button = new QToolButton(this);
+    views_ = floatingGroup();
+    const auto makeViewButton = [&](std::string_view iconName, const QString& tip) {
+        auto* button = new QToolButton(views_);
         button->setCheckable(true);
-        button->setFocusPolicy(Qt::NoFocus);
-        button->setAutoRaise(false);
+        button->setFocusPolicy(Qt::TabFocus);
         button->setFixedSize(side, side);
-        button->setIconSize(QSize(side - 2, side - 2));
-        button->setIcon(viewIcon(top, t.text(), side - 2));
+        button->setIcon(icon(iconName));
+        button->setIconSize(QSize(t.iconSize(), t.iconSize()));
         button->setToolTip(tip);
-        button->setStyleSheet(style);
+        Theme::setRole(button, Role::IconButton);
+        views_->layout()->addWidget(button);
         return button;
     };
-    topButton_ = makeButton(true, tr("Look straight down at the building"));
-    angleButton_ = makeButton(false, tr("Look at the building from the front right, as in the thumbnails"));
+    topButton_ = makeViewButton("plan", tr("Look straight down at the building"));
+    angleButton_ = makeViewButton("view-3d", tr("Look at the building from the front right, as in the thumbnails"));
     angleButton_->setChecked(true);
     connect(topButton_, &QToolButton::clicked, this, [this]() { setPreset(ModelView::Preset::Top); });
     connect(angleButton_, &QToolButton::clicked, this, [this]() { setPreset(ModelView::Preset::ThreeQuarter); });
-    topButton_->raise();
-    angleButton_->raise();
 
-    const QString textStyle = QStringLiteral("QToolButton { background: %1; color: %2; border: 1px solid %3; border-radius: %4px; padding: 0 %5px; }"
-                                             "QToolButton:hover { border-color: %6; }"
-                                             "QToolButton:checked { border-color: %7; }"
-                                             "QToolButton:disabled { color: %6; }")
-                                  .arg(t.raised().name(), t.text().name(), t.line().name())
-                                  .arg(t.radius())
-                                  .arg(t.unit() * 2)
-                                  .arg(t.muted().name(), t.signalBlue().name());
-    auto makeTextButton = [&](const QString& label, const QString& tip, bool checkable) {
-        auto* button = new QToolButton(this);
+    choices_ = floatingGroup();
+    choicesHint_ = new QLabel(tr("Select an item, a door, a window or a room on the plan to look at it here"), choices_);
+    t.setText(choicesHint_, TextRole::Small);
+    Theme::setRole(choicesHint_, Role::Hint);
+    choicesHint_->setContentsMargins(t.gapTight(), 0, t.gapTight(), 0);
+    choicesHint_->setFixedHeight(side);
+    choices_->layout()->addWidget(choicesHint_);
+    const auto makeTextButton = [&](const QString& label, const QString& tip, bool checkable) {
+        auto* button = new QToolButton(choices_);
         button->setText(label);
         button->setCheckable(checkable);
-        button->setFocusPolicy(Qt::NoFocus);
+        button->setFocusPolicy(Qt::TabFocus);
         button->setFixedHeight(side);
         button->setToolTip(tip);
-        button->setStyleSheet(textStyle);
+        t.setText(button, TextRole::Label);
+        Theme::setRole(button, Role::Ghost);
         button->setEnabled(false);
+        choices_->layout()->addWidget(button);
         return button;
     };
     frameButton_ = makeTextButton(tr("Frame selected"),
                                   tr("Move the camera close to the item or opening selected on the plan, as plynth render --frame does. Select one on the plan first"),
                                   false);
-    insideButton_ = makeTextButton(tr("Look from inside this room"),
+    insideButton_ = makeTextButton(tr("Look inside"),
                                    tr("Stand in the room selected on the plan at eye height and look around, as plynth render --inside does. Select a room on the plan first"),
                                    false);
-    onlyButton_ = makeTextButton(tr("Show only this item"),
+    onlyButton_ = makeTextButton(tr("Show only"),
                                  tr("Hide the rest of the building and show the item selected on the plan with the walls and floors of its floor. Press again to show everything. Select an item on the plan first"),
                                  true);
+    for (QToolButton* button : {frameButton_, insideButton_, onlyButton_})
+        button->hide();
+    // The selection buttons belong to a building on screen; without one the scene's own note says what to do.
+    choices_->setVisible(scene_->state() == ModelView::State::Ready);
+    connect(scene_, &ModelView::stateChanged, this, [this]() {
+        choices_->setVisible(scene_->state() == ModelView::State::Ready);
+        placeButtons();
+    });
     connect(scene_, &ModelView::showOnlyApplied, this, [this](int matched) {
         if (matched != 0)
             return;
@@ -174,7 +153,61 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     connect(frameButton_, &QToolButton::clicked, this, &PreviewView::frameSelectedRequested);
     connect(insideButton_, &QToolButton::clicked, this, &PreviewView::lookInsideRequested);
     connect(onlyButton_, &QToolButton::clicked, this, &PreviewView::showOnlyRequested);
+
+    loading_ = floatingGroup();
+    loading_->layout()->setContentsMargins(t.gap(), t.unit(), t.gap(), t.unit());
+    progress_ = new ProgressLine(loading_);
+    progress_->setToolTip(tr("The 3D preview loads the last build: first its files, then its parts one by one"));
+    loading_->layout()->addWidget(progress_);
+    loading_->hide();
+    connect(scene_, &ModelView::loadProgress, this, [this](int loaded, int total) {
+        if (total > 1)
+            showLoadStep(tr("Loading part %1 of %2").arg(std::min(loaded + 1, total)).arg(total), 2,
+                         loaded * 100 / total);
+        else
+            showLoadStep(tr("Loading the model"), 2, -1);
+    });
+    connect(scene_, &ModelView::stateChanged, this, [this]() {
+        if (scene_->state() != ModelView::State::Loading && (reader_ == nullptr || !reader_->running()))
+            endLoadSteps();
+    });
     placeButtons();
+}
+
+// A group floating over the scene: the Overlay surface with its shadow and a row for its contents.
+QFrame* PreviewView::floatingGroup()
+{
+    const Theme& t = Theme::instance();
+    auto* group = new QFrame(this);
+    Theme::setRole(group, Role::Floating);
+    auto* row = new QHBoxLayout(group);
+    row->setContentsMargins(t.unit(), t.unit(), t.unit(), t.unit());
+    row->setSpacing(t.unit());
+    t.applyShadow(group, Elevation::Overlay);
+    return group;
+}
+
+// Shows one step of the load in the progress line: 1 reads the files, 2 loads the parts. The line starts its
+// clock when the first step shows.
+void PreviewView::showLoadStep(const QString& step, int index, int percent)
+{
+    if (progress_ == nullptr)
+        return;
+    if (loading_->isHidden()) {
+        progress_->start(tr("3D preview"));
+        loading_->show();
+        placeButtons();
+    }
+    progress_->setStep(step, index, 2, percent);
+}
+
+// Takes the progress line away once the model is in, failed or was cleared.
+void PreviewView::endLoadSteps()
+{
+    if (loading_ == nullptr || loading_->isHidden())
+        return;
+    progress_->finish();
+    loading_->hide();
 }
 
 // Enables each selection button for what the plan selection allows. The isolate button stays on while it is on.
@@ -185,6 +218,12 @@ void PreviewView::setSelectionChoices(bool canFrame, bool canLookInside, bool ca
     frameButton_->setEnabled(canFrame);
     insideButton_->setEnabled(canLookInside);
     onlyButton_->setEnabled(canShowOnly || onlyButton_->isChecked());
+    // Only the buttons the selection can use show. With none, a short line says what to select on the plan.
+    frameButton_->setVisible(frameButton_->isEnabled());
+    insideButton_->setVisible(insideButton_->isEnabled());
+    onlyButton_->setVisible(onlyButton_->isEnabled());
+    choicesHint_->setVisible(!frameButton_->isEnabled() && !insideButton_->isEnabled() && !onlyButton_->isEnabled());
+    placeButtons();
 }
 
 // Applies the camera and the hidden objects core planned for the selection.
@@ -229,19 +268,10 @@ void PreviewView::clearSelectionView()
 // Replaces the scene with the reason the 3D view cannot run and a link to the help page.
 void PreviewView::showUnavailable(const QString& problem)
 {
-    const Theme& t = Theme::instance();
-    unavailable_ = new QLabel(this);
-    unavailable_->setAlignment(Qt::AlignCenter);
-    unavailable_->setWordWrap(true);
-    unavailable_->setFont(t.uiFont(t.sizeNormal()));
-    unavailable_->setTextFormat(Qt::RichText);
-    unavailable_->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: %3px;")
-                                    .arg(t.ground().name(), t.signalAmber().name())
-                                    .arg(t.unit() * 8));
-    unavailable_->setText(tr("The 3D view cannot start. %1<br><a style=\"color: %2;\" href=\"help\">If the 3D view "
-                             "stays empty</a>")
-                              .arg(problem.toHtmlEscaped(), t.signalBlue().name()));
-    connect(unavailable_, &QLabel::linkActivated, this, []() {
+    unavailable_ = new EmptyState("view-3d", tr("The 3D view cannot start. %1").arg(problem), this);
+    QPushButton* help = unavailable_->setAction(tr("Open help"), Role::Link);
+    help->setToolTip(tr("Read the help on a 3D view that stays empty"));
+    connect(help, &QPushButton::clicked, this, []() {
         const QString folder = helpFolder();
         if (!folder.isEmpty())
             QDesktopServices::openUrl(QUrl::fromLocalFile(folder + QStringLiteral("/USER_GUIDE.md")));
@@ -249,25 +279,23 @@ void PreviewView::showUnavailable(const QString& problem)
     layout()->addWidget(unavailable_);
 }
 
-// Puts the two buttons in the top right corner.
+// Puts the view buttons in the top right corner, the selection buttons in the top left and the load progress
+// at the bottom middle, each a gap in from the edges, above the scene.
 void PreviewView::placeButtons()
 {
-    if (topButton_ == nullptr)
+    if (views_ == nullptr)
         return;
     const Theme& t = Theme::instance();
-    const int gap = t.unit() * 2;
-    const int side = t.previewButton();
-    angleButton_->move(width() - gap - side, gap);
-    topButton_->move(width() - gap - 2 * side - t.unit(), gap);
-    topButton_->raise();
-    angleButton_->raise();
-    int x = gap;
-    for (QToolButton* button : {frameButton_, insideButton_, onlyButton_}) {
-        button->setFixedWidth(button->sizeHint().width());
-        button->move(x, gap);
-        button->raise();
-        x += button->width() + t.unit();
-    }
+    const int margin = t.gap();
+    views_->adjustSize();
+    choices_->adjustSize();
+    views_->move(width() - margin - views_->width(), margin);
+    choices_->move(margin, margin);
+    loading_->setFixedWidth(std::max(0, std::min(t.dialogWidth(), width() - 2 * margin)));
+    loading_->adjustSize();
+    loading_->move((width() - loading_->width()) / 2, height() - margin - loading_->height());
+    for (QFrame* group : {choices_, views_, loading_})
+        group->raise();
 }
 
 // Keeps the buttons in the corner.
@@ -418,9 +446,11 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     auto parts = std::make_shared<QList<ModelView::Part>>();
     // Reading ahead writes nothing, so a close does not wait for it.
     reader_ = new BackgroundTask(nullptr, tr("Read the 3D preview"), this);
-    connect(reader_, &BackgroundTask::progress, this, [this](const QString& text, int) {
+    showLoadStep(tr("Reading files"), 1, 0);
+    connect(reader_, &BackgroundTask::progress, this, [this](const QString& text, int percent) {
         if (scene_ != nullptr)
             scene_->setLoadingText(text);
+        showLoadStep(text, 1, percent);
     });
     connect(reader_, &BackgroundTask::finished, this, [this, parts](const QVariant&, bool cancelled) {
         if (!cancelled)
@@ -460,7 +490,7 @@ void PreviewView::loadFile(const plynth::Plan& plan)
                     break;
                 done += chunk.size();
                 const int percent = total > 0 ? static_cast<int>(done * 100 / total) : -1;
-                progress(tr("Reading the 3D preview, %1 of %2")
+                progress(tr("Reading files, %1 of %2")
                              .arg(locale.formattedDataSize(done), locale.formattedDataSize(total)),
                          percent);
             }
@@ -477,6 +507,9 @@ void PreviewView::partsRead(const QList<ModelView::Part>& parts)
     scene_->setLoadingText(tr("Loading 3D preview"));
     scene_->setParts(parts, low_, high_);
     applyFilter();
+    // A scene that could not start loading never reports the end of the load.
+    if (scene_->state() != ModelView::State::Loading)
+        endLoadSteps();
 }
 
 // Passes the roof and cut choices to the scene with the bounds that frame what stays.

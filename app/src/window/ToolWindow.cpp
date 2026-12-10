@@ -32,6 +32,13 @@ bool reachable(const QRect& frame, const QScreen* screen)
     return shown.width() >= t.unit() * 16 && shown.height() >= t.titleBarHeight();
 }
 
+// Says whether a window belongs to the main window: the two catalogs, Sources and the material import screen.
+bool ownedByMain(const QString& name)
+{
+    return name == QLatin1String("assets") || name == QLatin1String("materials") || name == QLatin1String("sources") ||
+           name == QLatin1String("material-import");
+}
+
 }
 
 // Puts the title bar over the content and takes the content in.
@@ -73,12 +80,15 @@ ToolWindow::ToolWindow(const QString& name, const QString& title, QWidget* conte
     connect(titleBar_, &TitleBar::closeRequested, this, &QWidget::close);
 }
 
-// Keeps the place to open at until the window is first shown.
+// Keeps the place to open at until the window is first shown. A catalog window also becomes owned by the anchor
+// window: it stays in front of it, shares its task bar entry and is minimized and restored with it.
 void ToolWindow::setStartPlace(const std::optional<plynth::WindowPlace>& place, QWidget* anchor, int step)
 {
     startPlace_ = place;
     anchor_ = anchor;
     step_ = step;
+    if (anchor != nullptr && ownedByMain(name_) && parentWidget() != anchor->window())
+        setParent(anchor->window(), windowFlags());
 }
 
 // Shows the window, placing it the first time, and brings it to the front.

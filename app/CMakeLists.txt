@@ -14,6 +14,7 @@ add_executable(plynth WIN32
     src/building/OutsideJobWatch.h
     src/building/OutsideJobWatch.cpp
     src/building/ProblemMark.h
+    src/catalog/CatalogLook.h
     src/catalog/FabImportDialog.h
     src/catalog/FabImportDialog.cpp
     src/catalog/ImportQueue.h
@@ -30,6 +31,8 @@ add_executable(plynth WIN32
     src/catalog/StoreImports.cpp
     src/canvas/Compass.h
     src/canvas/Compass.cpp
+    src/canvas/ZoomPill.h
+    src/canvas/ZoomPill.cpp
     src/canvas/OpeningPaint.h
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
@@ -184,10 +187,6 @@ add_executable(plynth WIN32
     src/panels/StairAssetGroup.cpp
     src/panels/PartAssetGroup.h
     src/panels/PartAssetGroup.cpp
-    src/panels/RightPanel.h
-    src/panels/RightPanel.cpp
-    src/panels/ToolStrip.h
-    src/panels/ToolStrip.cpp
     src/panels/SurfaceUvGroup.h
     src/panels/SurfaceUvGroup.cpp
     src/panels/FloorVoidGroup.h
@@ -261,10 +260,39 @@ add_executable(plynth WIN32
     src/update/UpdateDialog.cpp
     src/terminal/TerminalDock.h
     src/terminal/TerminalDock.cpp
-    src/terminal/TerminalWidgets.h
-    src/terminal/TerminalWidgets.cpp
     src/theme/Theme.h
     src/theme/Theme.cpp
+    src/theme/Icons.h
+    src/theme/Icons.cpp
+    src/widgets/Card.h
+    src/widgets/Card.cpp
+    src/widgets/DialogFrame.h
+    src/widgets/DialogFrame.cpp
+    src/widgets/EmptyState.h
+    src/widgets/EmptyState.cpp
+    src/widgets/InspectorSection.h
+    src/widgets/InspectorSection.cpp
+    src/widgets/Motion.h
+    src/widgets/Motion.cpp
+    src/widgets/ProgressLine.h
+    src/widgets/ProgressLine.cpp
+    src/widgets/SegmentedTabs.h
+    src/widgets/SegmentedTabs.cpp
+    src/widgets/SideMenu.h
+    src/widgets/SideMenu.cpp
+    src/widgets/StateChip.h
+    src/widgets/StateChip.cpp
+    src/rail/ToolRail.h
+    src/rail/ToolRail.cpp
+    src/inspector/Inspector.h
+    src/inspector/Inspector.cpp
+    src/inspector/Sections.h
+    src/bottom/BottomPanel.h
+    src/bottom/BottomPanel.cpp
+    src/bottom/BuildLogView.h
+    src/bottom/BuildLogView.cpp
+    src/export/ExportPage.h
+    src/export/ExportPage.cpp
     src/wallview/WallFaceView.h
     src/wallview/WallFaceView.cpp
     src/wallview/WallView.h
@@ -273,8 +301,6 @@ add_executable(plynth WIN32
     src/wallview/WallViewData.cpp
     src/window/FloorTabs.h
     src/window/FloorTabs.cpp
-    src/window/BuildBar.h
-    src/window/BuildBar.cpp
     src/window/MainWindow.h
     src/window/MainWindow.cpp
     src/window/MainWindowBuild.cpp
@@ -302,6 +328,8 @@ add_executable(plynth WIN32
     src/window/WorkerThreads.h
     src/window/TaskStrip.h
     src/window/TaskStrip.cpp
+    src/window/TopBar.h
+    src/window/TopBar.cpp
     resources/app.qrc
     resources/plynth.rc
 )
@@ -312,6 +340,14 @@ target_sources(plynth PRIVATE
     src/links/LinkRunner.cpp
     src/links/UnrealLinkSection.h
     src/links/UnrealLinkSection.cpp)
+# The keyboard focus ring, the hover fade of painted widgets and the gallery page of every look.
+target_sources(plynth PRIVATE
+    src/widgets/FocusRing.h
+    src/widgets/FocusRing.cpp
+    src/widgets/HoverFade.h
+    src/widgets/HoverFade.cpp
+    src/widgets/GalleryPage.h
+    src/widgets/GalleryPage.cpp)
 if(WIN32)
     # The stand in Unreal editor of the screenshot check flags.
     target_sources(plynth PRIVATE

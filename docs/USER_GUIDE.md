@@ -4,28 +4,45 @@ This covers what Plynth does today: the home screen, opening a project, showing 
 
 New here? Start with [Getting started](GETTING_STARTED.md). For keys see [Keyboard shortcuts](SHORTCUTS.md). For scripts see the [Command line guide](CLI_GUIDE.md). For Blender, the library folder and the first run see [Setting up Plynth](SETUP.md).
 
+## The window at a glance
+
+The main window has the same parts on every screen. Plynth uses a dark look called Ink and Slate, with the Inter font for text and JetBrains Mono for numbers and file paths.
+
+- **Title bar** at the top: the menus (File, Edit, View, Build, Catalog, Help) on the left, the project name with its save state in the middle, and the window buttons on the right.
+- **Top bar** under it: the **Plan**, **3D** and **Export** switch on the left, and at the right the build state chip and the **Build** button. See "The top bar".
+- **Tool rail** on the left edge: the drawing tools in six groups, then Assets, Materials, Sources, Terminal, Help and Settings. See "The tools".
+- **The plan, the 3D view or the Export page** in the middle, with the floor tabs under the plan.
+- **Inspector** on the right: Selection, Project and Floor tabs. See "The inspector".
+- **Bottom panel** under the middle: Terminal, Problems and Build log. See "The bottom panel".
+- **Status bar** at the very bottom: the cursor position, the zoom, a hint for the active tool, and the **Terminal** and **Problems** buttons.
+
+Only you change the size of the window. Panels take room from the plan, never from the screen, and text that does not fit is shortened or scrolls. The smallest window is 960 by 600 pixels.
+
 ## The home screen
 
 The home screen is the first thing you see when Plynth starts without a project. It also shows when you close a project, and when you choose **File > Home** (Ctrl+Shift+H). On the very first run the setup check opens on top of it.
 
-**Recent projects** fill the right side. Each row shows a small picture of the plan, the project name, its folder and when you last opened it.
+The heading says **Start a project**. Under it are **New project** and **Open project**, the same as the File menu.
 
-- Click a row to open that project. If you have unsaved changes in the project that is open now, Plynth asks about them first.
+**Recent projects** fill the middle. Each project is a card with a picture of its plan, the project name, and when you last opened it.
+
+- Click a card to open that project. If you have unsaved changes in the project that is open now, Plynth asks about them first.
 - **Show folder** opens the project folder in Explorer.
 - **Remove** takes the project off the list. Nothing on disk is deleted.
-- Type in **Search projects** to filter the list by name or folder.
+- Type in **Search projects** to filter the list by name or folder. When nothing matches, **Clear search** shows every project again.
 - A project whose folder is gone shows as **Missing**, in amber, with "Folder not found". It cannot be opened. Press **Remove** to clear it, or put the folder back and it opens again.
+- With no projects yet, the list says "Projects you open or save show up here." and has a **New project** button.
 
 Projects join the list when you open or save them in the app. The list keeps the last 30. It belongs to this computer and is kept in the settings file, not in the project. `plynth project recent` prints the same list for scripts.
 
-**The left side** has:
+**The side column** has:
 
-- **New project** and **Open project**, the same as the File menu.
-- **Help**: the help pages, such as Getting started, User guide, Keyboard shortcuts and the CLI developer guide. Each opens in the Help window. See "Help".
-- **Sample plans**: the sample plan images that come with Plynth. Click one to start a new project with it as the plan image of floor 1, a quick way to try the tools. The New project window opens first, as for **New project**.
 - **Sample projects**: whole projects to open and look around in. See "Samples".
+- **Sample plans**: the sample plan images that come with Plynth. Click one to start a new project with it as the plan image of floor 1, a quick way to try the tools. The New project window opens first, as for **New project**.
+- **Help**: links to the help pages, such as Getting started, User guide and Keyboard shortcuts. Each opens in the Help window. See "Help".
 - **Setup status**: "Setup is ready.", or in amber what needs attention, with a **Fix** button that opens the setup check. See [Setting up Plynth](SETUP.md).
 - **Projects folder**: the folder where new projects go. Click it to open it.
+- The version of Plynth that is running.
 
 When a project is open and you came here with File > Home, a **Back to** button returns to it. The project stays open behind the home screen and nothing is saved or closed.
 
@@ -71,13 +88,32 @@ Right-click a floor tab under the plan, such as **Floor 1**, and choose **Set pl
 
 Plynth fits the image to the window. Zoom with the mouse wheel, pan with the middle button or with Space and the left button. Ctrl+0 fits again and Ctrl+1 shows 100 percent. The full list is in the shortcuts page.
 
+The plan sits on a sheet of paper in the middle of the dark window, like a drawing on a table. Dots in the canvas around it help you judge distances. A compass and a zoom control float over the corners of the plan.
+
 Once the scale is set, points and walls are drawn over the image: walls as blue bands of their real thickness, points as small blue dots, openings as gaps in the bands, rooms as a faint blue fill with a name and an area.
 
 If the image file is missing, the sheet shows "The plan image ... could not be opened." You can still edit and save. See "When a plan image is missing" below.
 
 ## The tools
 
-A strip of buttons sits at the left edge of the plan. The active tool is the one in blue. Each button has a tooltip with its name and key.
+A rail of buttons sits at the left edge of the plan. It holds the drawing tools in six groups. Point at a group, or press Tab to it and press Enter, and a side menu opens beside it with the tools of that group, each with its name and key. Click a tool to use it. The active tool is the one lit in the rail.
+
+| Group | Tools in it |
+|---|---|
+| Select | Select |
+| Walls and rooms | Wall, Opening, Corner window, Bay window, Room, Scale, Detect |
+| Stairs and levels | Stair, Floor void, Tower, Column |
+| Outside | Canopy, Deck, Railing, Awning, Slat screen, Dormer, Site |
+| Lights | Light, Light strip |
+| Furniture | Furniture |
+
+Below the groups are the rows that open other parts of the app: **Assets**, **Materials** and **Sources** (each opens its window), **Terminal**, **Help** and **Settings**.
+
+- Labels show when you point at the rail. The pin button at the bottom (**Keep open**) keeps the rail open with its labels showing. Press it again to let the rail close when the pointer leaves. Plynth remembers the choice.
+- A group remembers the tool you used last in it, and its tooltip says which.
+- The tool keys still work when the canvas has focus, and the Edit menu has an entry for every tool.
+
+This table lists every tool and its key:
 
 | Tool | Key | What it is for |
 |---|---|---|
@@ -90,6 +126,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Light | L | Place a ceiling light marker |
 | Light strip | K | Draw a line of light, or light the steps of a stair |
 | Canopy | C | Draw a roof over an open area, such as a porch or a carport |
+| Awning | A | Put an awning over a door or window |
 | Deck | B | Draw a deck, porch or terrace outside the walls |
 | Railing | H | Draw a railing along a line, or round a deck |
 | Slat screen | J | Stand a screen of timber slats in front of a wall |
@@ -107,31 +144,52 @@ The status bar at the bottom shows the position of the cursor in metres and a sh
 
 The Scale tool needs a plan image. Every tool except Select also needs a scale, because without one a click cannot be turned into metres. Until the scale is set, their buttons are greyed and their tooltips say "Set the scale first (S)". The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
 
-## The side panel and the app's windows
+## The inspector and the app's windows
 
-**The Properties panel** on the right of the plan shows the properties of what is selected, or of the tool in use, or of the project when nothing is selected. It is the only panel on that side.
+### The inspector
 
-- **Hide** at the top of the panel closes it, and the plan takes the space. **View > Properties panel** (Ctrl+Shift+P) or the **Properties** button at the right end of the bar above the plan opens it again.
-- Drag the edge between the plan and the panel to make it wider or narrower.
-- Plynth remembers whether the panel was open and how wide it was, and opens it the same way next time.
+The **inspector** is the panel on the right of the plan. It has three tabs:
 
-**The app's own windows.** The catalogs and the build and export pages each open in a window of their own, so you can keep them beside the plan or move them to a second screen:
+- **Selection** shows the properties of what is selected, or of the tool in use. With nothing selected it says what to do.
+- **Project** holds the settings of the whole project: scale, grid, export mode, sun and sky, look, roofs and materials, and the other project groups described in this guide. The advanced parts are folded.
+- **Floor** holds the settings of the floor you are looking at: its name, ceiling height, slab thickness, plan image and image offset.
+
+Each group is a folding section with a title. Click a title to open or close it. Advanced parts start closed, and Plynth remembers which sections you opened or closed. Nothing is lost when a section is folded.
+
+- **Hide** at the top of the inspector closes it, and the plan takes the space. **View > Inspector** (Ctrl+Shift+P) or the grip on the right edge opens it again.
+- Drag the edge between the plan and the inspector to make it wider or narrower.
+- Plynth remembers whether the inspector was open, how wide it was and which tab was showing, and opens it the same way next time.
+
+Wherever this guide says "the inspector", it means this panel. The old Properties button in the bar is gone.
+
+### The bottom panel
+
+The **bottom panel** sits under the plan and has three tabs:
+
+- **Terminal**: the built-in terminal. See "The terminal".
+- **Problems**: **Check build**, the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
+- **Build log**: what Blender wrote during the last build, with **Copy** and **Open file**.
+
+Open it with Ctrl+` (Terminal), Ctrl+Shift+B (Problems), **Build > Build log**, the **Terminal** and **Problems** buttons in the status bar, or the Terminal row in the tool rail. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.
+
+### The app's own windows
+
+The catalogs each open in a window of their own, so you can keep them beside the plan or move them to a second screen:
 
 | Window | Opens with | What it holds |
 |---|---|---|
-| Assets | **Catalog > Assets catalog** (Ctrl+Shift+A) or **Assets** in the bar | The assets catalog, its import queue and the details of an asset |
-| Materials | **Catalog > Materials catalog** (Ctrl+Shift+M) or **Materials** in the bar | The materials catalog and the details of a material |
-| Sources | **Catalog > Sources and integrations** (Ctrl+Shift+I) or **Sources** in the bar | BlenderKit, Fab and your own files |
+| Assets | **Catalog > Assets catalog** (Ctrl+Shift+A) or **Assets** in the tool rail | The assets catalog, its import queue and the details of an asset |
+| Materials | **Catalog > Materials catalog** (Ctrl+Shift+M) or **Materials** in the tool rail | The materials catalog and the details of a material |
+| Sources | **Catalog > Sources and integrations** (Ctrl+Shift+I) or **Sources** in the tool rail | BlenderKit, Fab and your own files |
 | Import materials | **Catalog > Import materials...** or **Import** in the Materials window | The screen that imports textures and .blend materials |
-| Build report | **Build > Build report window** (Ctrl+Shift+B), **Report** in the bar, or the amber problems button | The last build: summary, problems, files and steps |
-| Export | **Build > Export window** (Ctrl+Shift+X) or **Export** in the bar | The plain FBX export, its groups and the quality checks |
+| Export | **View > Export in own window**, then Ctrl+Shift+X | The Export page in a window of its own. See "The Export page" |
 
 - There is one window of each kind. Opening it again brings it to the front.
+- These windows belong to the main window. They stay in front of it, share its task bar entry, and a maximized one comes back maximized.
 - Each window remembers its size, its place and its screen. If that screen is gone, it opens over the main window.
 - The windows have the same title bar as the main window: drag it to move, double click to maximize, and drag an edge to resize.
 - The shortcuts with Ctrl, Alt or a function key, such as Ctrl+Z, Ctrl+S, Ctrl+B and F1, work in these windows too.
 - Closing the main window closes them all.
-- Everything in them works as it did when they were tabs of the side panel.
 
 ## Setting the scale
 
@@ -146,7 +204,7 @@ Esc cancels while you measure. Two clicks closer than a pixel are refused. This 
 
 If a scale is already set, the box starts with the distance Plynth measures now. When the plan already has points, a box "Keep marks on the image" appears and is ticked. Ticked means the points and walls stay on the same spot of the picture, so their metre values change to match the new scale. Wall thickness, heights and widths are real sizes and stay as they are. Unticked means every metre value stays and the marks move on the picture. Setting the very first scale moves nothing. You can undo a scale change, and the marks go back exactly.
 
-The scale shows in the properties panel as "100.0 px per m".
+The scale shows in the inspector as "100.0 px per m".
 
 ## Drawing walls
 
@@ -170,7 +228,7 @@ An amber band follows the mouse, with the thickness of the wall that would be dr
 
 **Keys while drawing.** Hold Shift while you click to keep the new wall exactly horizontal or vertical from the last point. A point close by still wins over Shift, so you can always close a loop. Hold Ctrl while you click to place the point freely, with no snapping and no lining up at all. Press G, or use View > Snap to grid, to turn grid snapping on or off. Snapping to points and walls, and lining up, stay on.
 
-**Thickness.** A wall drawn from or to an existing point or wall takes the thickness of the wall it joins, so walls that meet match. When both ends join walls of different thickness, the start wins. A wall that joins nothing gets the thickness in the "New walls" box, which the properties panel shows while the Wall tool is active. It starts at 0.2 m and is kept until you close Plynth. The amber band shows the thickness the wall will get. Changing a wall's thickness later in the properties panel changes only that wall.
+**Thickness.** A wall drawn from or to an existing point or wall takes the thickness of the wall it joins, so walls that meet match. When both ends join walls of different thickness, the start wins. A wall that joins nothing gets the thickness in the "New walls" box, which the inspector shows while the Wall tool is active. It starts at 0.2 m and is kept until you close Plynth. The amber band shows the thickness the wall will get. Changing a wall's thickness later in the inspector changes only that wall.
 
 **Straight walls become one wall.** When a wall you draw starts or ends on the end point of an existing wall and the two run in a straight line, have the same thickness, height and materials, and no third wall ends there, they become one wall with no break. A wall drawn between two such walls joins all three. It is part of the same undo step as the drawing, and the older wall keeps its id. If the end point is merged away, the chain ends there. A wall at an angle, of another thickness or at a corner stays separate.
 
@@ -182,7 +240,7 @@ Every wall is one undo step, even when it also made new points or cut another wa
 
 Press V for the Select tool. It is the tool you start with.
 
-- Click a point, a wall, an opening, a piece of furniture or a room to select it. It turns amber, and the properties panel on the right shows it. Click on nothing, or press Esc, to clear the selection.
+- Click a point, a wall, an opening, a piece of furniture or a room to select it. It turns amber, and the inspector on the right shows it. Click on nothing, or press Esc, to clear the selection.
 - Drag a point to move it. The walls at the point follow. It snaps like a click of the Wall tool: onto other points and walls, lined up with nearby points (a dashed line shows it), and to the grid. Shift keeps its move straight, and Ctrl moves it freely. A whole drag is one undo step.
 - Drop a dragged point on another point or on a wall to join it there. Its walls then run to that point, or to a new point that cuts the wall in two, and take the thickness of the wall they join. If that makes a wall cut a room in two, the room is split as when drawing. The drag and the join are one undo step. A dragged point does not snap where it cannot be joined, such as the other end of its own wall, or a place where two walls would then join the same two points.
 - Right click a wall and choose **Split here** to cut it in two at that place. A new point appears there, which you can drag or draw from. Openings and rooms stay with the right piece. A place covered by an opening cannot be split, and the status bar says so.
@@ -191,7 +249,7 @@ Press V for the Select tool. It is the tool you start with.
 - Drag a piece of furniture to move it, or the round handle beyond its front edge to turn it. See "Editing furniture".
 - Drag the blue ring in the middle of a selected wall to bend it. See "Curved walls".
 
-**The properties panel.** With nothing selected, it shows the scale, the grid size, the ceiling height of the floor and the wall item centre (change them and press Enter), and the number of points, walls and rooms. With a selection it shows:
+**The inspector.** With nothing selected, it shows the scale, the grid size, the ceiling height of the floor and the wall item centre (change them and press Enter), and the number of points, walls and rooms. With a selection it shows:
 
 | Selected | What you see and can change |
 |---|---|
@@ -212,7 +270,7 @@ A room is a closed area made of walls. It has a type and an area, and it is what
 3. Click inside the closed area. A menu offers the room types: Living room, Bedroom, Kitchen, Bathroom, Hall, Dining room, Office, Storage and Other, and "No type yet".
 4. Pick one. The room appears with a faint blue fill, its name and its area.
 
-Click inside an existing room with the Room tool to change its type. You can also change the type in the properties panel when the room is selected, with the Select tool.
+Click inside an existing room with the Room tool to change its type. You can also change the type in the inspector when the room is selected, with the Select tool.
 
 If you click where no closed area exists, the status bar says "No closed area here. Close the walls around it first."
 
@@ -235,7 +293,7 @@ An opening is a cut through a wall: a door, a window, or a plain opening with no
 
 If the opening would not fit where the outline is, the outline is dashed and the status bar says why, for example "The opening overlaps o1 on wall w2." A click then does nothing. Move along the wall until the outline is solid.
 
-The status bar hint reads "Click a wall to add an opening. Ctrl places freely. The wall view sets the height."
+The status bar hint reads "Click a wall to add an opening." Hold **Ctrl** to place it freely. The wall view sets the height.
 
 You can also add an opening from the wall view. Press O, then click on the wall face. See "The wall view".
 
@@ -320,7 +378,7 @@ The plan sets where an opening is along the floor, the wall view sets how high a
 
 Furniture comes from the library, so import some models first. See "The assets catalog". You need a library folder, a plan image and a scale.
 
-1. Press **P**, or click the Furniture tool. The hint reads "Click to place furniture. Hover an asset to see it."
+1. Press **P**, or click the Furniture tool. The hint reads "Click to place furniture."
 2. Click on the plan where you want the item. A small amber cross marks the spot, and the picker opens next to it.
 3. In the picker, pick from the lists, left to right. Each list opens to the right of the one before, or to the left when the window edge is near.
 4. Click an asset. It is placed at the cross, selected, and the picker closes.
@@ -350,9 +408,9 @@ On the plan, an item is drawn as its footprint: a rectangle at true size and tru
 
 Hold **Ctrl** to move freely with no snapping. The snap distance is about 10 screen pixels, the same as for walls.
 
-**Turning.** Drag the round handle. The item turns about its centre in steps of 15 degrees. Hold **Shift** to turn freely. The keys **]** and **[** turn the selected item 90 degrees clockwise and counterclockwise, and so do the **Turn right** and **Turn left** buttons in the Properties panel and the Edit menu. Turning is clockwise on the plan. At 0 degrees the front faces down the plan. Each drag, and each key press, is one undo step. A wall item cannot be turned, because it faces away from its wall. Take it off the wall first.
+**Turning.** Drag the round handle. The item turns about its centre in steps of 15 degrees. Hold **Shift** to turn freely. The keys **]** and **[** turn the selected item 90 degrees clockwise and counterclockwise, and so do the **Turn right** and **Turn left** buttons in the inspector and the Edit menu. Turning is clockwise on the plan. At 0 degrees the front faces down the plan. Each drag, and each key press, is one undo step. A wall item cannot be turned, because it faces away from its wall. Take it off the wall first.
 
-**The Properties panel** for an item shows:
+**The inspector** for an item shows:
 
 | What | Meaning |
 |---|---|
@@ -376,7 +434,7 @@ Change a number and press Enter. Each box is one undo step per visit.
 
 ### Changing the look of a placed asset
 
-Select an item and find the **Look** group in the Properties panel. It changes one placed item. The asset in the library and other items of the same asset stay as they are.
+Select an item and find the **Look** group in the inspector. It changes one placed item. The asset in the library and other items of the same asset stay as they are.
 
 - **Materials.** Each material slot of the asset has a row with a swatch. Click it and pick a material from the library. The slot then shows that material on this item. **Reset** beside the row takes it off, and the slot shows the asset's own material again.
 - **Parts.** Each part of the asset has a switch. Untick it to hide the part, for example the cushions of a sofa. Tick it to show the part again. Part names come from the model, such as `sofa_01`, so the materials a part uses are written after its name in brackets to help you tell the parts apart.
@@ -391,7 +449,7 @@ An item can stand on another item: a lamp on a table, a sofa on a rug, a cup on 
 - **Dropping onto a rug.** Drag an item, or drop one from the Assets window, so its centre is over a rug. It stands on the rug by itself.
 - **Dropping onto another item.** Plynth asks what you mean, with three choices: **On top**, **Under it** and **Both on the floor**. The choice is one undo step. Under it is for a rug that you put below a table or a bed.
 - **Right click an item** to choose later. The menu has **Put on top of ...**, **Put under ...** and **Keep both on the floor**, named after the item beneath the pointer.
-- **The Properties panel** shows **Stands on** for an item that stands on another. Press **Put on floor** to bring it down to the floor where it is.
+- **The inspector** shows **Stands on** for an item that stands on another. Press **Put on floor** to bring it down to the floor where it is.
 
 When you move or turn the lower item, the items on it go with it. When you remove it, they are let down to the floor where they stood. Each of these is one undo step with the lower item. An item dragged so that its centre leaves the lower item goes back on the floor.
 
@@ -405,14 +463,14 @@ Some things hang on a wall: a TV, a picture, a shelf. A wall item stands flat ag
 
 - In the **wall view**, press P and click on the wall face. The picker opens. Pick an asset and it is hung at the place you clicked, with its centre at the **wall item centre**.
 - Or drag an asset tile from the Assets window onto the wall view.
-- Or place it as any item, drag it close to a wall, select it and press **Mount on wall** in the Properties panel (or Edit > Mount item on wall). It goes on the nearest wall within about 30 cm. If no wall is near, the status bar says "No wall is near this item. Move it next to a wall first." The face is the side the item is on.
+- Or place it as any item, drag it close to a wall, select it and press **Mount on wall** in the inspector (or Edit > Mount item on wall). It goes on the nearest wall within about 30 cm. If no wall is near, the status bar says "No wall is near this item. Move it next to a wall first." The face is the side the item is on.
 - **Take off wall** reverses it. The item keeps its place, turn and height, and becomes a floor item.
 
 Nothing is mounted by itself. A TV can stand on a cabinet as a floor item, with its bottom height set to the cabinet's height.
 
-**The wall item centre.** A new wall item is hung with the middle of the item at 1.2 m above the floor, so a TV is at a natural height. The number is in the Properties panel when nothing is selected, as **Wall item centre**. It is saved with the project. Changing it does not move items already placed. A value at or above the ceiling height is refused.
+**The wall item centre.** A new wall item is hung with the middle of the item at 1.2 m above the floor, so a TV is at a natural height. The number is in the inspector when nothing is selected, as **Wall item centre**. It is saved with the project. Changing it does not move items already placed. A value at or above the ceiling height is refused.
 
-**Plan view sets the place, wall view sets the height.** In the plan, dragging a wall item slides it along its wall and keeps it flat. In the wall view the item is drawn as its front box on the wall face. Drag it up and down and along the wall. It snaps to 5 cm, and Ctrl moves it freely. While you drag, a dashed line shows the wall item centre height. Centre height in the Properties panel follows as you drag.
+**Plan view sets the place, wall view sets the height.** In the plan, dragging a wall item slides it along its wall and keeps it flat. In the wall view the item is drawn as its front box on the wall face. Drag it up and down and along the wall. It snaps to 5 cm, and Ctrl moves it freely. While you drag, a dashed line shows the wall item centre height. Centre height in the inspector follows as you drag.
 
 A wall item has to fit its wall. It is refused when its top would be above the wall or when it is wider than the wall. A wall item is also checked against openings: hanging a TV across a window is a warning.
 
@@ -420,7 +478,7 @@ A wall item has to fit its wall. It is refused when its top would be above the w
 
 ## Furniture warnings
 
-Plynth tells you about problems with furniture, but does not stop you. Real rooms have a rug under a table and a sofa against a radiator, and a drag that kept refusing would feel stuck. A problem draws the item's outline dashed in amber, and the Properties panel lists it in a sentence.
+Plynth tells you about problems with furniture, but does not stop you. Real rooms have a rug under a table and a sofa against a radiator, and a drag that kept refusing would feel stuck. A problem draws the item's outline dashed in amber, and the inspector lists it in a sentence.
 
 | Warning | What it means |
 |---|---|
@@ -442,17 +500,17 @@ An item remembers its asset's id and its size. If you remove the asset from the 
 
 To fix it, put the asset back in the library, or select the item and use **Swap asset...** to pick another one. Without a library open, Plynth cannot tell which assets are missing, so it does not show the state.
 
-**Size in library differs.** Items store the size their asset had when you placed them. If you measure the asset again and it comes out different, for example after changing the model in Blender, the item keeps its old size and says "Size in library differs". Press **Update size** in the Properties panel (or Edit > Update item size) to take the new size. Nothing changes silently.
+**Size in library differs.** Items store the size their asset had when you placed them. If you measure the asset again and it comes out different, for example after changing the model in Blender, the item keeps its old size and says "Size in library differs". Press **Update size** in the inspector (or Edit > Update item size) to take the new size. Nothing changes silently.
 
 ## Heights
 
-- **Ceiling height** belongs to a floor. With nothing selected, the properties panel has a "Ceiling height" box. Walls use it unless they have their own height.
+- **Ceiling height** belongs to a floor. With nothing selected, the inspector has a "Ceiling height" box. Walls use it unless they have their own height.
 - **Wall height.** Select a wall and tick "Own height" in the panel, then type a height. A half wall that is 1.1 m high is made this way. Untick it to follow the ceiling again.
 - A height that would leave an opening above the top of a wall is refused, and the message names the opening. Lower or remove the opening first.
 
 ## Floors
 
-A project can have any number of floors. Each floor is a tab in a thin bar along the bottom of the plan, lowest floor on the left. The tab of the floor you are working on is blue. Everything you do, drawing, detecting, placing furniture and the Properties panel, works on that floor.
+A project can have any number of floors. Each floor is a pill-shaped tab in a thin bar along the bottom of the plan, lowest floor on the left. The tab of the floor you are working on is lit. Everything you do, drawing, detecting, placing furniture and the inspector, works on that floor.
 
 - **Switch floors:** click a tab, or press Ctrl+Page Up for the floor above and Ctrl+Page Down for the floor below (View > Floor above and Floor below).
 - **Add a floor:** the **+** button at the right end of the bar adds an empty floor above the top one. Right click a tab and choose **Add floor below** to put one under it.
@@ -466,7 +524,7 @@ Adding, renaming and removing a floor can all be undone.
 
 ### Heights and slabs
 
-With nothing selected, the Properties panel has a **Floor** section: the name, the **Ceiling height**, the **Slab thickness**, the plan image and the image offset.
+The **Floor** tab of the inspector shows the name, the **Ceiling height**, the **Slab thickness**, the plan image and the image offset.
 
 Floors are stacked on slabs. A slab is the thick floor between one ceiling and the floor above it. It is 0.2 m thick to start with, and you can set 0.05 m to 1 m. The level of a floor is the level of the floor below, plus that floor's ceiling height, plus its slab. With ceilings of 3.0 m and slabs of 0.2 m, the first floor is at 0 m and the second at 3.2 m. The height a stair has to climb is that same 3.2 m.
 
@@ -496,7 +554,7 @@ A floor void is a hole through a floor, for a double height room, a gallery or a
 2. Click each corner of the hole. Corners snap like wall ends unless you hold **Ctrl**, and **Shift** keeps an edge straight.
 3. Click the first corner again, or press **Enter**, to add the void. **Backspace** takes back the last corner and **Esc** stops.
 
-The hole must lie inside the rooms and walls of the floor. While the tool is on, the voids of the shown floor are drawn on the plan, and a click inside one selects it. The **Floor void** group in the Properties panel then shows:
+The hole must lie inside the rooms and walls of the floor. While the tool is on, the voids of the shown floor are drawn on the plan, and a click inside one selects it. The **Floor void** group in the inspector then shows:
 
 - **Id** and **Area** of the hole.
 - **Runs up to**: **This floor only** for a double height room, or a floor above for an atrium that opens every floor up to that one.
@@ -525,7 +583,7 @@ L shape, U shape and spiral have a **Turn** setting, left or right as you climb.
 
 ### What the numbers mean
 
-Select a stair and the Properties panel shows its type, width, turn and material, then the worked out values in the mono font.
+Select a stair and the inspector shows its type, width, turn and material, then the worked out values in the mono font.
 
 - **Rise** is the height to climb, from one floor level to the next. It includes the slab, so ceilings of 3.0 m and slabs of 0.2 m give 3.2 m.
 - **Risers** is how many steps up. A riser is at most 0.19 m, and all risers are equal. A rise of 3.2 m gives 17 risers of 0.188 m. The last riser steps onto the upper floor, so there is one tread fewer than there are risers: 16.
@@ -545,17 +603,17 @@ A selected stair is amber. Drag its move handle to move it and its rotate handle
 
 ### One stair over several floors
 
-A stair normally reaches only the next floor. To run one stair up through a block of floors, select it and pick the top floor in **Reaches** in the Properties panel. The list shows the floors above the next one. Plynth puts a lined up flight of the same stair on every floor in between, with a hole through each slab, each climbing its own floor. The extra flights are drawn on those floors as locked outlines. Edit the stair on the floor where you marked it, and every flight follows. Choose **Next floor** to go back.
+A stair normally reaches only the next floor. To run one stair up through a block of floors, select it and pick the top floor in **Reaches** in the inspector. The list shows the floors above the next one. Plynth puts a lined up flight of the same stair on every floor in between, with a hole through each slab, each climbing its own floor. The extra flights are drawn on those floors as locked outlines. Edit the stair on the floor where you marked it, and every flight follows. Choose **Next floor** to go back.
 
 The flights only line up when the floors are the same height. If they are not, the stair shows a warning that names the floor, and the flight there has a different number of steps. The same warnings as for any stair apply to each flight on its own floor, such as a wall in the way or an arrival outside every room.
 
 ### Landings
 
-**Start landing** and **End landing** in the Properties panel build a flat landing as wide as the stair. The end landing continues past the last step, at the level of the floor above, inside the hole, so the floor above does not have to run up to the stair. The start landing lies before the first step at the floor's level, for a stair that stands in an open well. The depth is from 0.6 m to 3 m, and **none** builds no landing. Spiral stairs, ramps, outside steps and stairs built from the catalog take none.
+**Start landing** and **End landing** in the inspector build a flat landing as wide as the stair. The end landing continues past the last step, at the level of the floor above, inside the hole, so the floor above does not have to run up to the stair. The start landing lies before the first step at the floor's level, for a stair that stands in an open well. The depth is from 0.6 m to 3 m, and **none** builds no landing. Spiral stairs, ramps, outside steps and stairs built from the catalog take none.
 
 ### Stairs from the catalog
 
-A stair can be built from one asset of the library instead of Plynth's own steps, for a stair with a shape of its own, such as a timber stair with open treads and a rail. Select the stair and choose **Asset** in **Built by** in the Properties panel. A list opens with the assets of the category stair first. Turn on **Show all assets** to list every asset. Pick one and the stair is built from it. Choose **Plynth steps** to go back. A ramp cannot use an asset.
+A stair can be built from one asset of the library instead of Plynth's own steps, for a stair with a shape of its own, such as a timber stair with open treads and a rail. Select the stair and choose **Asset** in **Built by** in the inspector. A list opens with the assets of the category stair first. Turn on **Show all assets** to list every asset. Pick one and the stair is built from it. Choose **Plynth steps** to go back. A ramp cannot use an asset.
 
 The stair's **Type** still says what kind of stair the asset is: Straight, L shape, U shape or Spiral. Set the type to match the asset. **Turn** says which way an L, U or spiral asset turns. The asset is never mirrored.
 
@@ -573,7 +631,7 @@ The stair's **Type** still says what kind of stair the asset is: Straight, L sha
 
 ### Stair problems
 
-The Properties panel lists the problems of a stair, and the Build report window shows them too. A stair with a warning is still built.
+The inspector lists the problems of a stair, and the Problems tab shows them too. A stair with a warning is still built.
 
 | Problem | Kind | What it means |
 |---|---|---|
@@ -598,7 +656,7 @@ Turn on **View > Roof sections** (Alt+R) to see the roof sections of the shown f
 
 ### Settings
 
-With nothing selected, the **Roof default** group in the Properties panel sets the default. With a section selected, the same fields set that section. Only the fields the type uses are shown.
+With nothing selected, the **Roof default** group in the inspector sets the default. With a section selected, the same fields set that section. Only the fields the type uses are shown.
 
 There are twenty-one types. The table says which settings each one uses and what it builds.
 
@@ -641,7 +699,7 @@ Roofs are 15 cm thick. A pitched roof that rises against a taller storey can cov
 
 Change a section that follows the default and it gets settings of its own, tied to a point inside it. The roof section also has a **Covering** material. **Use the default** takes the settings away again, and the section follows the default.
 
-If you later change the walls so that the point is no longer in that section, the settings are kept but have no effect, and the Build report window says "The roof entry rf1 is not in any roof section, so it has no effect." (with the id of the entry). Remove them in the app: with nothing selected, open the **Roof default** group in the Properties panel and press **Remove** next to the unused entry. Or use `plynth roof clear`, or redraw the walls.
+If you later change the walls so that the point is no longer in that section, the settings are kept but have no effect, and the Problems tab says "The roof entry rf1 is not in any roof section, so it has no effect." (with the id of the entry). Remove them in the app: with nothing selected, open the **Roof default** group in the inspector and press **Remove** next to the unused entry. Or use `plynth roof clear`, or redraw the walls.
 
 ### Materials
 
@@ -692,7 +750,7 @@ A canopy is a roof over an open area with no walls under it: a porch roof, a ver
 
 ### The Canopy group
 
-Select a canopy to see the **Canopy** group in the Properties panel:
+Select a canopy to see the **Canopy** group in the inspector:
 
 - **Height** is how high the underside is above the floor, from 1 to 20 m.
 - **Thickness** is how deep the slab is, from 0.05 to 1 m.
@@ -731,7 +789,7 @@ A deck is a floor outside the walls: a porch, a terrace or a timber deck. You dr
 
 ### The Deck group
 
-Select a deck to change it in the Properties panel:
+Select a deck to change it in the inspector:
 
 - **Top** is the height of the deck's top above the floor's level, from 0 to 10 m. It starts at 0.6 m.
 - **Thickness** is the depth of the boards or slab, from 0.05 to 1 m. It starts at 0.15 m.
@@ -749,7 +807,7 @@ Drag a corner to move it. Delete removes the deck. Railings that stood on it sta
 
 ### Outside steps and ramps
 
-A stair does not have to climb to a floor above. With the Stair tool, click the bottom step and drag toward the top, onto a deck or to a door. The menu that opens at the end of the drag has **Outside steps** next to the stair types. Outside steps climb from their floor's level up to a deck, a porch or a door sill. They cut no hole in any slab and need no floor above. Plynth works out the rise from the deck or the sill. You can change it in the **Outside steps** group of the Properties panel: set the rise to the deck's **Top** and the steps meet it. Plynth warns when the top of the steps is more than 2 cm from the deck or the sill. **Side cheeks** add solid walls along both sides of a straight flight, and the stair's railings can be switched on or off.
+A stair does not have to climb to a floor above. With the Stair tool, click the bottom step and drag toward the top, onto a deck or to a door. The menu that opens at the end of the drag has **Outside steps** next to the stair types. Outside steps climb from their floor's level up to a deck, a porch or a door sill. They cut no hole in any slab and need no floor above. Plynth works out the rise from the deck or the sill. You can change it in the **Outside steps** group of the inspector: set the rise to the deck's **Top** and the steps meet it. Plynth warns when the top of the steps is more than 2 cm from the deck or the sill. **Side cheeks** add solid walls along both sides of a straight flight, and the stair's railings can be switched on or off.
 
 The stair types also include **Ramp**: one sloped walkway instead of steps, as steep as 15 percent. A ramp that is steeper is an error and is left out of the build. A stair can be up to 6 m wide.
 
@@ -783,13 +841,13 @@ Two pickers in the Railing group put catalog assets into the railing. Each lists
 
 Pick None to go back to the style's own parts. Each pick is one undo step. If an asset is later removed from the library, the picker still shows its name and says it is not in the catalog.
 
-Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
+Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the inspector.
 
 ## Pergolas
 
 A pergola is an open frame over a terrace, deck or patio: posts, beams along its outline and rafters across it, with nothing on top. Add one with the command line (`plynth pergola add --points 0,0 4,0 4,3 0,3`, see the command line guide). The plan view draws it as a dashed outline with a dot at each post and a thin line for each rafter.
 
-With the Select tool, click an edge or a post of a pergola to select it. The Properties panel shows the Pergola group. Delete removes it.
+With the Select tool, click an edge or a post of a pergola to select it. The inspector shows the Pergola group. Delete removes it.
 
 ### The Pergola group
 
@@ -816,7 +874,7 @@ A slat screen is a row of slats standing in front of a wall or a window, as on m
 
 1. Pick the **Slat screen** tool (key **J**). It needs a scale.
 2. Click beside a wall, on the face where the screen should stand. A preview shows it first.
-3. The screen covers the whole wall. Change its range and size in the Properties panel.
+3. The screen covers the whole wall. Change its range and size in the inspector.
 
 With the Select tool, click a screen to select it. Delete removes it. Deleting a wall removes its screens.
 
@@ -845,7 +903,7 @@ A column stands on a floor and holds up the slab or roof above it. Round, square
 
 1. Pick the **Column** tool (key **U**). It needs a scale.
 2. Click on the plan. A round column is added where you click, snapped to the grid. Hold Ctrl to place it freely.
-3. Drag a column to move it. Change its shape and size in the Properties panel.
+3. Drag a column to move it. Change its shape and size in the inspector.
 
 With the Select tool, click a column to select it. Delete removes it.
 
@@ -881,7 +939,7 @@ A canopy drawn over columns is a free standing roof. The columns within 0.3 m of
 
 A band is a moulding along the outside of a building at one height: a string course between floors, a plinth, or a cornice under the roof, as on classic houses and towers. It follows the outside faces of the walls of one floor, is mitred at corners, follows curved walls, and stops at windows and doors that reach into its height.
 
-1. Select a wall and open the **Facade trim** group in the Properties panel.
+1. Select a wall and open the **Facade trim** group in the inspector.
 2. Press **Add band along this wall**, **Add cornice along this wall** or **Add band round the whole floor**.
 3. Pick the band in the list to change it: **Kind**, **Profile** (a plain rectangle, a chamfer or one of the classic mouldings), **Height** above the floor (a cornice sits at the top of the walls when **Wall top** is on), **Profile height** and **Profile depth**.
 
@@ -946,7 +1004,7 @@ The walls are made when the building is built, so they are not on the plan like 
 
 ### The Stair cores group
 
-The group is on the Properties panel when nothing is selected.
+The group is on the **Project** tab of the inspector.
 
 - **Add core** puts a 3 by 3 metre core in the middle of the shown floor, from that floor up to the top floor. Move and resize it with **Left**, **Top**, **Width** and **Depth**.
 - **Lowest floor** and **Highest floor** set the range. Every slab below the highest floor gets the shaft.
@@ -973,8 +1031,8 @@ Set **Kind** of a core to **Lift** and it becomes a lift shaft: a pit under the 
 
 A flat is a named group of rooms on one floor behind one front door, for an apartment building. Flats are optional. A plan without them is saved, built and exported as before.
 
-1. Select a room. In its Properties, open the **Flat** list and pick **New flat...**, or a flat you made before. A room is in one flat at most.
-2. Select the flat's front door. In the door's Properties, pick the flat in **Front door of**.
+1. Select a room. In its inspector, open the **Flat** list and pick **New flat...**, or a flat you made before. A room is in one flat at most.
+2. Select the flat's front door. In the door's inspector, pick the flat in **Front door of**.
 3. With nothing selected, the **Flats** group of the floor shows each flat: rename it, add an empty one with **New flat**, or **Remove flat**. Removing a flat keeps its rooms and door.
 
 The front door should open onto a corridor, a room of type **Hall** that is not part of the flat, and the corridor should reach a stair (it, or a hall joined to it by an opening, comes within half a metre of a stair). When it does not, the flat shows an amber note under its name, and the floor's **Check** line says the same. The notes are warnings and never stop a build.
@@ -990,7 +1048,7 @@ A dormer is a small box with its own roof and a window in its front, standing ou
 
 Drag a dormer to move it along the eaves. **Ctrl** moves it freely. Drag the square handles at the ends of its front to change its width. Delete removes it.
 
-The **Dormer** group in the Properties panel sets:
+The **Dormer** group in the inspector sets:
 
 - **Kind**: gable, with a ridge running back into the roof, or shed, with one slope falling toward the front.
 - **Width** and **Depth**, the **Pitch** of the dormer's own roof, and the window's **Width**, **Height** and **Sill**.
@@ -1010,7 +1068,7 @@ On the command line they are `plynth bay` and `plynth opening corner add`.
 
 Every part Plynth adds, other than the shell of walls, floors, slabs, ceilings and roofs, can be built from an asset of your library instead. It works the same for columns, pergolas and their posts, awnings, bands, frames, opening surrounds, light well gratings, bay windows, curtain wall mullions and glass, lifts, corner posts, the rubble of a ruin, the guard rail posts and panels of a floor void, exposed rafters, the bays of half-timber framing, the corner crossings of log walls, false ceilings and ceiling fixtures.
 
-1. Select the part. Its group in the Properties panel has an **Asset** row.
+1. Select the part. Its group in the inspector has an **Asset** row.
 2. Press the row and pick an asset. The list shows the assets of the matching category first. **Show all assets** lists the rest.
 3. The asset is fitted to the size of the part. Its **Materials** can be set slot by slot, and parts of it hidden.
 4. **Built by Plynth** takes the asset off.
@@ -1033,7 +1091,7 @@ Pick the **Site** tool (key **Y**). It has five modes, and a right click on the 
 
 **Ctrl** places points freely. Drag a site element to move it. Delete removes it.
 
-Select an element to see the **Site** group in the Properties panel:
+Select an element to see the **Site** group in the inspector:
 
 - A **path** can be a path, driveway, paving or lawn. Its **Thickness** is how far it stands above the ground, from 0 to 0.5 m. Where a later surface overlaps an earlier one, the later one is built.
 - A **fence** has a **Style** from the railing styles, a **Height** and a **Thickness**. **Closed loop** runs it round a whole plot. A fence can become a boundary wall, and the other way round.
@@ -1044,7 +1102,7 @@ The **Foundation band** group sets the band's height and how far it steps out fr
 
 ## Ruins
 
-The **Ruin** group, on the Properties panel when nothing is selected, builds a ruined version of the building. Tick **Build as a ruin**. Wall tops and openings get breaks, the roofs and slabs get holes, most doors and glass are left out, and heaps of rubble lie at the foot of the breaks. **Seed** picks how it breaks, and the same seed always breaks it the same way. **Amount** goes from 0.05 (a few breaks) to 1 (a shell). **Break roofs and slabs**, **Leave out glass and doors** and **Rubble** turn each part on or off. **Rubble asset** puts a library asset at every heap instead of Plynth's heaps.
+The **Ruin** group, in the inspector when nothing is selected, builds a ruined version of the building. Tick **Build as a ruin**. Wall tops and openings get breaks, the roofs and slabs get holes, most doors and glass are left out, and heaps of rubble lie at the foot of the breaks. **Seed** picks how it breaks, and the same seed always breaks it the same way. **Amount** goes from 0.05 (a few breaks) to 1 (a shell). **Break roofs and slabs**, **Leave out glass and doors** and **Rubble** turn each part on or off. **Rubble asset** puts a library asset at every heap instead of Plynth's heaps.
 
 The plan is not changed, so unticking the box gives the whole building back. On the command line it is `plynth ruin`.
 
@@ -1053,7 +1111,7 @@ The plan is not changed, so unticking the box gives the whole building back. On 
 A basement is a floor below ground. To make one:
 
 1. Right click the lowest floor's tab, choose **Add floor below**, and draw its walls.
-2. Select the floor that is at street level, and tick **Ground floor** in the Floor section of the Properties panel. The floors under it are now below ground.
+2. Select the floor that is at street level, and tick **Ground floor** on the **Floor** tab of the inspector. The floors under it are now below ground.
 
 Every floor keeps its heights. Only the levels move, so the **Level** of a floor below ground is below zero. The build cuts the ground round the walls of every floor below ground. A courtyard inside its walls is left open as a light well. A floor below ground with no walls gets a warning, because nothing holds back the ground. Untick **Ground floor** to put the lowest floor at ground level again.
 
@@ -1069,11 +1127,11 @@ A cladding zone covers part of one face of a wall with its own material: wood ba
 
 Select a wall and press **Right side** or **Left side** in its **Cladding** group. Plynth adds a zone over the widest free stretch of that face. Select the zone to change its **Start** and **End** along the wall, its **Bottom** and **Top** heights, its **Depth** (from 5 mm to 0.2 m) and its **Material**. A zone that lies wholly off the wall face is left out of the build, and a zone that reaches past the ends or the top of the wall is cut to fit. Removing a wall removes its zones, and splitting a wall splits them.
 
-Louvers and fins are not cladding. They are generators: place louvers in front of a wall like furniture, then change the fins in the Properties panel.
+Louvers and fins are not cladding. They are generators: place louvers in front of a wall like furniture, then change the fins in the inspector.
 
 ### Opening fills
 
-An opening with no catalog door or window fitted gets a built-in **Fill** from the Opening group in the Properties panel:
+An opening with no catalog door or window fitted gets a built-in **Fill** from the Opening group in the inspector:
 
 | Fill | Fits | What it is |
 |---|---|---|
@@ -1171,7 +1229,7 @@ The Detector box also offers **Wall area** when it is installed. It fills walls 
 
 ## Deleting
 
-Select something and press Delete or Backspace, use Edit > Delete, or use the Delete button under the selection in the properties panel. One undo brings everything back.
+Select something and press Delete or Backspace, use Edit > Delete, or use the Delete button under the selection in the inspector. One undo brings everything back.
 
 Delete takes with it whatever cannot stay without the thing you deleted:
 
@@ -1212,13 +1270,15 @@ If Plynth was closed unexpectedly, the next time you open that project it asks: 
 
 Building turns the plan into a real 3D building. Plynth starts Blender in the background, raises the walls, cuts every opening, fits the doors and windows, lays floors and ceilings and places your furniture. You never see Blender's window.
 
-**To build**, press the blue **Build** button in the bar above the plan, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
+**To build**, press the **Build** button at the right of the top bar, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
 
-While it runs, the bar shows a progress bar and the step it is on, for example "Cutting openings", with a **Cancel** button. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
+While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Cutting openings", with the step number, the percent, the time so far and a **Cancel** button. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
 
 **Small edits build fast.** After a build, Plynth remembers each floor. When you change only some floors, the next build makes only those floors again and keeps the others, so a small edit shows in seconds. Plynth builds everything instead when it is not sure the shortcut is safe: the first build, a change to settings or materials, a floor added or removed, a building with library furniture, doors or windows, generators, a site, set dressing or light strips, or any problem during the shortcut. The result is the same either way. **Build > Build everything** forces a full build, and so does `plynth build --full`.
 
-When a build finishes, the 3D view opens by itself and the bar says "Built at 10:42 in 8.2 s". If you change the plan afterwards, the bar says "The plan changed since this build". Build again to catch up. If Blender fails, the bar says "The last build failed. See the Build report window." and the Build report window says why.
+When a build finishes, the 3D view opens by itself and the state chip says "Built 10:42", with the number of problems when there are any. If you change the plan afterwards, the chip says "Plan changed since the build". Build again to catch up. If Blender fails, the chip says "Build failed" and the Problems tab says why. Click the chip to open the Problems tab.
+
+**The Build button and its menu.** The arrow beside **Build** opens a menu with **Build** (Ctrl+B), **Build and export**, **Open build log** and, while a build runs, **Cancel**. The state chip next to it says one of: Not built yet, Building, Built with the time, Built with the time and its problems, Build failed, or Plan changed since the build.
 
 **Build is blocked** when a required item of the setup check is missing, such as Blender or the graphics driver. The button then opens the setup check and the status bar says what to fix. See [Setting up Plynth](SETUP.md).
 
@@ -1254,7 +1314,7 @@ Everything is written into the project's `build` folder:
 - `preview_textures`, copies of textures larger than 1024 pixels, scaled down for the 3D view.
 - `built-plan.json`, the plan of the last successful build. "Build is up to date" is judged against it.
 - `export_work`, the files of the last export job.
-- `build.json`, the report of the last build, which fills the Build report window when you open the project again.
+- `build.json`, the report of the last build, which fills the Problems tab when you open the project again.
 - `job.json`, `result.json` and `blender.log`, for finding out what went wrong.
 
 **Build > Open build folder** opens it in Explorer. The `build` folder can be deleted at any time. Plynth writes each model file under a temporary name and renames it at the end, so a failed build keeps the last good files.
@@ -1263,7 +1323,7 @@ You can also build from a terminal with `plynth build`. See the [Command line gu
 
 ## The 3D view
 
-Press **3**, click **3D** in the bar above the plan, or use **View > 3D view** to look at the built building. Press 3 again, or click **Plan**, to go back. The 3D view only shows. Nothing you do in it changes the plan.
+Press **2**, click **3D** in the top bar, or use **View > 3D view** to look at the built building. Press **1**, or click **Plan**, to go back. Key **3** opens the Export page, so the number keys follow the three steps of the top bar. The 3D view only shows. Nothing you do in it changes the plan.
 
 - **Orbit:** drag with the left button. The view turns around a point in the building.
 - **Pan:** drag with the middle button.
@@ -1302,27 +1362,27 @@ The 3D view follows the settings at once. The build puts the same sun and sky in
 
 ## Check build
 
-**Build > Check build** (Ctrl+Alt+B) lists the problems a build would have, without running Blender. It is quick, so use it while you work. It gives the same list as `plynth build --check`. The result shows in the Build report window, and the status bar says "Check build found no problems." or how many errors and warnings it found.
+**Build > Check build** (Ctrl+Alt+B) lists the problems a build would have, without running Blender. It is quick, so use it while you work. It gives the same list as `plynth build --check`. The result shows in the Problems tab of the bottom panel, and the status bar says "Check build found no problems." or how many errors and warnings it found.
 
-The Build report window has a **Check build** button at the top too. Under the heading **Check build**, it lists:
+The Problems tab has a **Check build** button at the top too. Under the heading **Check build**, it lists:
 
 - the counts, "Errors: 2. Warnings: 1.", or "No problems found."
 - one row for each problem, such as a missing asset, a material that is not in the library, or a roof that cannot be built as chosen. Click a row that names something on the plan to select it.
 - a note when no library is open: every item is then listed as having no library.
 - a note when you changed the plan after the check: "The plan changed since this check. Press Check build again."
 
-Under **Last build** the window still shows the report of the last real build. A check changes nothing in the project and writes no files.
+Under **Last build** the tab still shows the report of the last real build. A check changes nothing in the project and writes no files.
 
 ### Previewing a variation
 
-With nothing selected, the **Variation** group in the Properties panel has a **This seed** row with a **Preview** button. It lists what the project's seed would pick, without building: the furniture and materials it swaps, the catalog doors and windows, and the props it adds. A line such as "Seed 7: 3 changes, 2 catalog doors and windows, 5 props." comes first, then one line for each change. With no library open it says so, since nothing can be picked then. If you change the project afterwards, the list says "The project changed since this preview. Press Preview again." This is the same list as `plynth variation preview`.
+With nothing selected, the **Variation** group in the inspector has a **This seed** row with a **Preview** button. It lists what the project's seed would pick, without building: the furniture and materials it swaps, the catalog doors and windows, and the props it adds. A line such as "Seed 7: 3 changes, 2 catalog doors and windows, 5 props." comes first, then one line for each change. With no library open it says so, since nothing can be picked then. If you change the project afterwards, the list says "The project changed since this preview. Press Preview again." This is the same list as `plynth variation preview`.
 
 ## Build problems
 
 A build always finishes with a list of problems, even when it worked. Each problem points at something in the plan.
 
-- When there are problems, an amber **problems** button appears in the bar, such as "3 problems". Click it to open the **Build** tab.
-- The **Build report** window has four parts. **Summary** says when the build ran, how long it took, which Blender, and how many objects, triangles, cuts, doors and windows, rooms and items. **Problems** lists each one. **Files** shows where the files are, with **Open folder** and **Open in Blender**. **Steps** lists the steps with their times in milliseconds. **Build > Build report window** (Ctrl+Shift+B), the **Report** button in the bar above the plan, or the amber **problems** button opens it.
+- When there are problems, the state chip and the **Problems** button in the status bar show the count, such as "3 problems". Click either to open the **Problems** tab.
+- The **Problems** tab has the check at the top and a **Last build** card below it. In the card, **Summary** says when the build ran, how long it took, which Blender, and how many objects, triangles, cuts, doors and windows, rooms and items. The problem rows list each problem. **Files** shows where the files are, with **Open folder** and **Open in Blender**. **Steps** lists the steps with their times in milliseconds. **Build > Problems** (Ctrl+Shift+B), the state chip, or the **Problems** button in the status bar opens the tab.
 - Each problem has an amber icon, a sentence and the id of its object. A filled icon is an **error**: the object was left out or is incomplete. An outline icon is a **warning**: it was built, but check it. Click a problem to go to the plan, select that object and centre the plan on it.
 - **Markers.** The plan shows an amber triangle at each problem, filled for an error and outlined for a warning. Point at one to read the sentence. Turn them off with **View > Build problems on plan**. The plan shows the markers of the floor you are working on.
 
@@ -1372,7 +1432,7 @@ The thumbnail shows first and stays when the asset has no 3D preview file, or wh
 
 "Build the plan to see it in 3D" is normal before the first build. If you built and still see nothing:
 
-- **Check the Build report window.** A problem there may explain it. If the build failed, there is no model to show.
+- **Check the Problems tab.** A problem there may explain it. If the build failed, there is no model to show.
 - **Press Ctrl+0** to fit the view. You may be looking at empty space.
 - **The message "The 3D view cannot start."** means your graphics card or its driver cannot run the 3D view. Plynth needs a card that supports Direct3D 11. Update the graphics driver from the maker of your card (NVIDIA, AMD or Intel), restart Plynth, and open **Help > Setup check** to see the Graphics driver row. On a laptop with two graphics cards, open Windows Settings, System, Display, Graphics, add Plynth and choose High performance. A remote desktop session or a virtual machine without a graphics card often cannot run it.
 - **The message "The 3D model could not be loaded."** means `building.fbx` is missing or damaged. Delete the project's `build` folder and press Build again.
@@ -1416,7 +1476,9 @@ The update waits, and says why, while a build, export, send to Unreal, sync, imp
 
 Long work does not freeze the window. Building, exporting, sending to Unreal, importing, the 3D preview, packing and unpacking a project, rescanning the library, measuring the inbox, the Blender check, saving the 3D picture and making variations all run in the background. You can keep working while they run, and the window keeps answering.
 
-**The task strip.** A thin strip above the status bar shows one row for each background task. A row has the task's name, what it does now, a progress bar (a moving bar means the length is not known) and a **Cancel** button when the task can be stopped. Cancel leaves what was there before as it was. The strip hides itself when nothing runs. A large project's 3D preview loads in the same way, so a project of hundreds of objects opens with a loading note, and the plan and the panels stay usable.
+**The task strip.** A thin strip above the status bar shows one row for each background task that has no place of its own. A row has the task's name, what it does now, a progress bar (a moving bar means the length is not known) and a **Cancel** button when the task can be stopped. Cancel leaves what was there before as it was. The strip hides itself when nothing runs. A large project's 3D preview loads in the same way, so a project of hundreds of objects opens with a loading note, and the plan and the panels stay usable.
+
+**One progress line for every job.** Any job that takes more than about half a second shows a progress line in the place where its result will appear. The line says the current step in plain words, such as "Making collision", then "step 3 of 8" when the job knows it, a bar with the percent, the time so far and a **Cancel** button when the job can be stopped. When a job does not report steps, the line shows its stage name and a moving bar. Builds, exports, sends to Unreal, imports from Sources, library and material rescans, packing and unpacking, the update and Blender downloads, the setup check, Check build, variations and the 3D preview load all use it. Cancel leaves what was there before as it was.
 
 **Progress stays small.** While a build or an export runs, only its progress line moves. The build and export panels refresh once when a step ends, so they stay quick.
 
@@ -1436,7 +1498,7 @@ If the settings folder is changed with the `PLYNTH_CONFIG_DIR` environment varia
 
 The catalog is the list of 3D models you can use in your plans, such as chairs, tables and lamps. You bring your own model files. Plynth cleans each one up so they all behave the same way, draws a thumbnail, and keeps them in the library.
 
-Open it with **Catalog > Assets catalog** (Ctrl+Shift+A), or click **Assets** in the bar above the plan. It opens in a window of its own. See "The app's windows". With no library set, the Assets window says "No library folder is set." and has an **Open setup check** button.
+Open it with **Catalog > Assets catalog** (Ctrl+Shift+A), or click **Assets** in the tool rail. It opens in a window of its own. See "The app's windows". With no library set, the Assets window says "No library folder is set." and has an **Open setup check** button.
 
 ### Finding assets
 
@@ -1567,7 +1629,7 @@ The files in `items` are the real catalog. If the index is lost, a rescan builds
 - **Room types** (left): Add, Rename, Remove, and Up and Down to change the order the room picker shows. Select one and tick the categories that belong in it, on the right of the window.
 - **Categories**: Add, Rename and Remove.
 
-Changes are saved as you make them. A new room type shows up in the room picker of the Properties panel at once, so you can give it to a room in your plan.
+Changes are saved as you make them. A new room type shows up in the room picker of the inspector at once, so you can give it to a room in your plan.
 
 Removing a category takes it off every asset that has it. Removing a room type leaves plans that use it alone: they keep its id and show the id as the label. There are nine room types and 24 categories to start with, and you can change all of them. Room types and categories live in the library's index, so they are shared by all projects.
 
@@ -1575,7 +1637,7 @@ Removing a category takes it off every asset that has it. Removing a room type l
 
 The second catalog of the library holds materials: the paint, brick, wood, tile, metal and glass that walls, floors and doors are made of. You bring your own texture images or Blender materials. Plynth turns each one into the same set of image maps, draws a thumbnail, and keeps it in the library.
 
-Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the bar above the plan. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
+Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the tool rail. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
 
 ### Finding materials
 
@@ -1732,7 +1794,7 @@ Plynth can bring in models and materials from BlenderKit and from zips you downl
 
 ### The Sources window
 
-Open it with **Catalog > Sources and integrations** (Ctrl+Shift+I) or **Sources** in the bar above the plan. **Catalog > Import from BlenderKit...** opens it with the cursor in the address box, and **Catalog > Import Fab zips...** goes straight to picking zips. It has one card for each place assets and materials come from: **Own files**, **BlenderKit** and **Fab**. A card shows:
+Open it with **Catalog > Sources and integrations** (Ctrl+Shift+I) or **Sources** in the tool rail. **Catalog > Import from BlenderKit...** opens it with the cursor in the address box, and **Catalog > Import Fab zips...** goes straight to picking zips. It has one card for each place assets and materials come from: **Own files**, **BlenderKit** and **Fab**. A card shows:
 
 - the name, a state (**Ready**, **Needs setup**, **Not checked** or **Checking...**) and a sentence on what it needs;
 - a reminder, when there is one. BlenderKit shows "Downloads run Blender with your own settings and enabled add-ons.";
@@ -1864,7 +1926,7 @@ Your own styles live in the `styles/interiors` folder of your library and show i
 There are two ways in:
 
 - Right click a room with the Select tool. **Furnish this room** uses the preset that suits the room's type. **Furnish as** lets you pick another preset: Bedroom, Living room, Kitchen or Office. **Try another furnishing** takes back the furnishing you just made and places other assets of the same kind.
-- Select the room and use the **Furnish** group in Properties: choose a preset (the first choice follows the room's type), set a **Seed**, and press **Furnish this room**. The same seed always gives the same result. **Try another** takes back the last furnishing and furnishes again with the next seed. It works only while the furnishing is still the last change you made.
+- Select the room and use the **Furnish** group in the inspector: choose a preset (the first choice follows the room's type), set a **Seed**, and press **Furnish this room**. The same seed always gives the same result. **Try another** takes back the last furnishing and furnishes again with the next seed. It works only while the furnishing is still the last change you made.
 
 The status bar says how many items were placed and, when a slot found nothing that fits (a room too small, or no asset of that kind in the library), why. The whole furnishing is one undo step. From the command line it is `plynth room furnish` and `plynth room presets`.
 
@@ -1895,7 +1957,7 @@ A wall between two rooms has two inside faces, one for each room. A room's **Wal
 
 ### The pickers
 
-Select something and look in the Properties panel.
+Select something and look in the inspector.
 
 - **A wall** shows **Inside** and **Outside**.
 - **A room** shows **Floor**, **Wall faces** and **Ceiling**.
@@ -1922,7 +1984,7 @@ Offsets are in metres, rotation is in degrees counter clockwise. On the command 
 
 ## Look: weathering, bevels and normals
 
-The **Look** group, on the Properties panel when nothing is selected, adds finishing touches. Everything is off at first.
+The **Look** group, in the inspector when nothing is selected, adds finishing touches. Everything is off at first.
 
 - **Weathering** paints dirt at the foot of outside walls, streaks under sills and wear on outside corners into the vertex colours of the build. It has an **Amount**, a **Dirt height**, **Streaks under sills**, **Edge wear** and a **Seed**. Game engine materials can use the colours. Weathering does not show in the app's 3D preview.
 - **Bevel width** rounds wall corners, slab edges, sills and frames by your own width, 0.002 to 0.05 metres.
@@ -1939,15 +2001,30 @@ The FBX file does not carry metal, roughness and see-through values, so the buil
 
 The texture paths in the file point into your library. If you move the library, build again so the paths are written again. Furniture materials are in the file too, so a metal or glass part of a chair shows as it will in the exported file. To keep the view fast, it loads copies of textures no larger than 1024 pixels. The export keeps the full size.
 
+## The Export page
+
+Export is a page, the third step of the top bar after Plan and 3D. Click **Export**, press **3**, or press Ctrl+Shift+X. The page says **Check the building, then send it where it goes next.** and holds one card for each place the building can go:
+
+- **Unreal Engine**: link to your open Unreal project and send the building. See "The Unreal Engine link".
+- **Plain FBX or GLB**: write the plain files for any tool. See "Exporting". It has **Check**, **Export** and, when a check failed, **Export anyway...**.
+- **Modular kit**: the kit of wall pieces for the Unreal link.
+- **Project pack**: **Pack project...** makes one file you can move to another machine.
+- **Quality checks**: the result of the last check or export. Click a finding to see it on the plan.
+- **Material slots**: the slot names of the last export, each with **Copy**.
+
+A line of chips at the top of the page shows the state of the checks, such as "No problems" or "1 check failed". Details of the selected card, such as the game budget, show in the inspector. While an export or a send runs, a progress line shows its step, count, percent and time with **Cancel**.
+
+Some people like to keep the export on a second screen. Choose **View > Export in own window** and the Export page opens in a window of its own. The page then says "Export is open in its own window." with a **Show here** button that brings it back. Ctrl+Shift+X shows whichever one you chose.
+
 ## Exporting
 
 Exporting turns the last build into plain FBX or GLB files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.blend` as it is, hand edits included, so build first.
 
-**To export**, open the Export window with **Export** in the bar above the plan or **Build > Export window** (Ctrl+Shift+X) and press **Export**, or press Ctrl+E, or use **Build > Export**. First the quality checks run (see "The quality gate"). If none failed, the files are written. If the project has not been built, the window says "Build the project first." and has a **Build** button.
+**To export**, open the Export page with **Export** in the top bar or **View > Export page** (Ctrl+Shift+X) and press **Export**, or press Ctrl+E, or use **Build > Export**. First the quality checks run (see "The quality gate"). If none failed, the files are written. If the project has not been built, the page says "Build the project first." and has a **Build** button.
 
 **Check export** (Ctrl+Shift+E, or the **Check** button) runs the same checks and writes no FBX and no textures. Use it to see what is wrong before you export.
 
-The export runs in the background with a progress bar and a **Cancel** button. It cannot start while a build is running, and a build cannot start while it runs.
+The export runs in the background with a progress line and a **Cancel** button. It cannot start while a build is running, and a build cannot start while it runs.
 
 ### What is in the export folder
 
@@ -1960,13 +2037,13 @@ Everything goes into the project's `export` folder:
 
 The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
 
-**Open folder** in the Export window, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
+**Open folder** on the Export page, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
-The Export window shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The window shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date. The window decides this the same way `plynth export` does, so the line also shows when the last build is newer than the export report.
+The Export page shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The page shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date. The page decides this the same way `plynth export` does, so the line also shows when the last build is newer than the export report.
 
 ### File format and textures inside the file
 
-The **File format** menu in the Export window picks the file the plain export writes. It is saved with the project, and the command line reads the same choice (see `plynth export format` in the [command line guide](CLI_GUIDE.md)).
+The **File format** menu on the Export page picks the file the plain export writes. It is saved with the project, and the command line reads the same choice (see `plynth export format` in the [command line guide](CLI_GUIDE.md)).
 
 - **FBX** is the default and works as before: one file, with its pictures in the `Textures` folder beside it. Tick **Textures inside the file** to put every picture inside the FBX instead. The export is then one file, and no `Textures` folder is written. The materials file still names the pictures.
 - **GLB** (binary glTF 2.0) is one file with its meshes, its full materials (base colour, occlusion, roughness, metallic, normal, glow and opacity) and its pictures inside. It opens with the same look in Blender, Godot, web viewers and other glTF tools. A GLB always holds its textures, so the box is ticked and cannot be cleared. Plynth does not compress a GLB in a way that loses anything.
@@ -2013,11 +2090,11 @@ A project exports in one of two modes:
 - **Single FBX**: one file for the whole building. Import it once and everything is in place.
 - **Grouped FBX**: one file for each group of things, such as the walls, the floors, and the furniture of each room. See "Grouped export".
 
-You choose the mode when you make the project, and you can change it at any time. With nothing selected, open **Properties** and set **Export mode** in the project section. It is one undo step, like the grid size. Changing it does not make the build out of date, so you do not have to build again. Your group edits stay in the project when you switch back to single, and are used again when you switch to grouped.
+You choose the mode when you make the project, and you can change it at any time. With nothing selected, open the **Project** tab of the inspector and set **Export mode**. It is one undo step, like the grid size. Changing it does not make the build out of date, so you do not have to build again. Your group edits stay in the project when you switch back to single, and are used again when you switch to grouped.
 
 From the command line the same change is `plynth project set --export grouped` (or `single`).
 
-A single project shows one line in the Export window: "Single FBX: one file. Switch to grouped in Properties > Project."
+A single project shows one line on the Export page: "Single: one file for the whole building. Switch to grouped in the inspector's Project tab."
 
 ### Grouped export
 
@@ -2075,7 +2152,7 @@ Instead of one large mesh of walls, the kit gives you the few unique wall pieces
 
 Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the kit.
 
-**How the walls are cut.** Each wall is cut on the project's grid (the grid size in Properties, 0.5 m at first). Plynth finds the places where walls meet and keeps them for the corner pieces. Between them it cuts the wall at every whole multiple of the grid, counted from the wall's lower end (the end with the smaller X, then the smaller Y, on the plan's world axes), not from where you started drawing. A door or window is never cut through. If a grid line would fall inside an opening, that cut is dropped, so the opening sits inside one piece. Grid cuts that would leave a sliver under 5 cm are dropped, but a stretch between two junctions can still be shorter than that. A plain square room with 4 m walls, 0.2 m thick, on a 0.5 m grid gives one corner piece used four times and two wall pieces, 0.5 m and 0.4 m long, used between the corners.
+**How the walls are cut.** Each wall is cut on the project's grid (the grid size in the inspector, 0.5 m at first). Plynth finds the places where walls meet and keeps them for the corner pieces. Between them it cuts the wall at every whole multiple of the grid, counted from the wall's lower end (the end with the smaller X, then the smaller Y, on the plan's world axes), not from where you started drawing. A door or window is never cut through. If a grid line would fall inside an opening, that cut is dropped, so the opening sits inside one piece. Grid cuts that would leave a sliver under 5 cm are dropped, but a stretch between two junctions can still be shorter than that. A plain square room with 4 m walls, 0.2 m thick, on a 0.5 m grid gives one corner piece used four times and two wall pieces, 0.5 m and 0.4 m long, used between the corners.
 
 **The same piece is made once.** Two pieces are the same when their shape, materials, openings and heights match within a millimetre. A wall drawn from right to left gives the same piece as one drawn from left to right, and a corner matches when turned. A piece used many times is one mesh in the kit and many placements in the layout.
 
@@ -2098,7 +2175,7 @@ To check the signs, import the walls file (or the single file) and the kit file 
 
 A game engine runs well only when a building stays inside some limits. The game budget is five numbers saved with the project, and every export is measured against them. They only warn, so an export is never blocked by a number. The two texture sizes are the exception, because they are also applied to the files.
 
-**The numbers.** In the Export window, under **Game budget**:
+**The numbers.** On the Export page, under **Game budget**:
 
 | Number | Default | What it limits |
 |---|---|---|
@@ -2141,7 +2218,7 @@ After an export the **Quality check** group scores it from 0 to 100 against the 
 
 ## Unreal Engine link
 
-The Unreal Engine link puts your building into the Unreal project you have open, and updates it after every build. It is in the Export window, in the **Unreal Engine** section. It works with Unreal Engine 5.x on Windows.
+The Unreal Engine link puts your building into the Unreal project you have open, and updates it after every build. It is on the Export page, in the **Unreal Engine** card. It works with Unreal Engine 5.x on Windows.
 
 The plain export does not change. The link is a separate step that sends the building straight into Unreal, so you do not import an FBX by hand.
 
@@ -2156,7 +2233,7 @@ Leave the settings at their defaults. Plynth finds the open editor on your own P
 
 ### Sending the building
 
-Open the Export window and find the **Unreal Engine** section. It shows the status: which Unreal project Plynth found, or that none is open. Open your Unreal project first, then press **Send to Unreal**. If more than one editor is open, the first send asks which one.
+Open the Export page and find the **Unreal Engine** card. It shows the status: which Unreal project Plynth found, or that none is open. Open your Unreal project first, then press **Send to Unreal**. If more than one editor is open, the first send asks which one.
 
 Build first. The link sends the last build, like Export does. Plynth runs the quality checks for the building (the same ones as a plain export), and nothing is sent if one fails.
 
@@ -2196,7 +2273,7 @@ A build, an export and a send reuse the work that did not change, and give the s
 - **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
 - **Grouped.** Off: one building asset. On: the furniture, walls and floors arrive as separate assets, each placed in the level, so you can move them in Unreal. It starts from the project's export mode (see "Export mode") and you can change it here without changing the project. See "Grouped export" for how the groups are made.
 
-Two more switches are in the section, for the **Modular kit** (see "Modular kit") and the **Gameplay data** files. They are off until you turn them on. The kit pieces go to `Kit/`. The gameplay data files are copied into `Data/` as files, next to the assets.
+Two more switches are in the section, for the **Modular kit** (see "Modular kit") and the **Gameplay data** files. They are off until you turn them on. The kit pieces go to `Kit/`. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
 ### Updates after a build
 
@@ -2216,7 +2293,7 @@ After the first send, Plynth remembers which Unreal project you sent to. After e
 
 ### Unlink
 
-**Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export window goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again.
+**Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export page goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again.
 
 ### The last report
 
@@ -2224,7 +2301,7 @@ The section shows the report of the last send: when it ran, how long it took, th
 
 ## The quality gate
 
-The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export window lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
+The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export page lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
 
 "Build is up to date" is judged against the plan of the last successful build, saved in `build\built-plan.json`. A build that failed does not change what counts as built.
 
@@ -2282,7 +2359,7 @@ With the tool active, drag a strip or its points to move them. Delete removes th
 
 ### The Light strip group
 
-Select a strip to see its group in the Properties panel:
+Select a strip to see its group in the inspector:
 
 - **Kind** can change between the line kinds. Step lights cannot become a line, and a line cannot become step lights.
 - **Height** is the height of the line above the floor. Step lights have no height.
@@ -2344,7 +2421,7 @@ The same names are used in `building.blend` and in `building.fbx`. Builds from e
 
 The slots above are the ones in `building.blend` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest.
 
-After an export, the **Material slots** list in the Export window shows each slot with a plain description and a **Copy** button for its name. In your engine, open the mesh's Details panel, find the Materials list and look for that name. In Unreal Engine, paste it into the search box of the Materials list. The same list is on the command line with `plynth export slots`.
+After an export, the **Material slots** list on the Export page shows each slot with a plain description and a **Copy** button for its name. In your engine, open the mesh's Details panel, find the Materials list and look for that name. In Unreal Engine, paste it into the search box of the Materials list. The same list is on the command line with `plynth export slots`.
 
 Every slot starts with the material it would have shown before, so nothing looks different until you change one.
 
@@ -2460,7 +2537,7 @@ A script or another program can edit the project while Plynth has it open. To ke
 
 - A banner under the title bar says "Being edited from the command line by <name>. Changes appear here as they are saved."
 - The plan is dimmed. Undo, Redo, Save, Save as and the floor tab's Set plan image are disabled. New project and Open project still work.
-- The Scale, Wall, Opening, Room and Furniture tools, Delete, dragging in the plan and the wall view, and every box in the properties panel are disabled. You can still click to select and look.
+- The Scale, Wall, Opening, Room and Furniture tools, Delete, dragging in the plan and the wall view, and every box in the inspector are disabled. You can still click to select and look.
 - Changes appear on screen within a second, with the zoom and position unchanged.
 - When the session ends, or after 5 minutes without a command, the plan reloads once and becomes editable again.
 
@@ -2470,7 +2547,7 @@ A project you open while a session is active starts read only. The recovery ques
 
 If the app has unsaved changes, a script cannot begin a session. It has to wait until you save or discard.
 
-**Builds and exports from the command line.** When a script runs `plynth build` or `plynth export` on the project you have open, with or without a session, the bar above the plan shows it as it runs: "Building from the command line" or "Exporting from the command line", the step it is on and a progress bar, as for a build of your own. Build and the export buttons are off until it ends, because only one build or export runs at a time. **Cancel** asks it to stop, the same as `plynth build cancel`. When a build ends, the Build report window shows its report, the 3D view loads the new building and opens by itself, and the status bar says "Built from the command line." If it failed, the bar says "The last build failed. See the Build report window." When an export ends, the Export window shows its report and the view stays as it is. A build or export that was cancelled leaves the last one as it was, and the status bar says so.
+**Builds and exports from the command line.** When a script runs `plynth build` or `plynth export` on the project you have open, with or without a session, the top bar shows it as it runs: "Building from the command line" or "Exporting from the command line", the step it is on and a progress bar, as for a build of your own. Build and the export buttons are off until it ends, because only one build or export runs at a time. **Cancel** asks it to stop, the same as `plynth build cancel`. When a build ends, the Problems tab shows its report, the 3D view loads the new building and opens by itself, and the status bar says "Built from the command line." If it failed, the state chip says "Build failed". When an export ends, the Export page shows its report and the view stays as it is. A build or export that was cancelled leaves the last one as it was, and the status bar says so.
 
 **Changed outside Plynth.** In the rare case that the files change while you have unsaved edits and no session is active, Plynth asks "The plan was changed outside Plynth. Load the new version? Your unsaved changes will be lost." Choose Load to take the new version, or Keep mine to keep working. Keep mine means your next save overwrites the outside change.
 
@@ -2480,10 +2557,10 @@ The commands and the exact rules are in the [Command line guide](CLI_GUIDE.md).
 
 Plynth has a terminal built in, so you can run commands without leaving the window.
 
-- Open it with the round `>_` button at the bottom right of the plan, or with **View > Terminal** (Ctrl+`). The same key hides it. Hiding keeps the shell running with its history.
+- It is the **Terminal** tab of the bottom panel. Open it with Ctrl+`, **View > Terminal**, the Terminal row in the tool rail or the **Terminal** button in the status bar. The same key hides it. Hiding keeps the shell running with its history.
 - It starts your shell in the project folder. With no project open it starts in your projects folder from the setup check, or in your Documents folder when none is set. It uses PowerShell 7 if installed, else Windows PowerShell, else the Command Prompt.
 - `plynth` works there without a path, so you can run `plynth project info` or `plynth session begin` straight away.
-- Drag the top left corner of the panel to resize it.
+- Drag the top edge of the bottom panel to make it taller.
 - Closing or switching the project ends the shell. If a program is still running, Plynth asks first: "A program is still running in the terminal. Closing the project will stop it."
 - If the shell exits by itself, the panel says "The shell ended. Press Enter to start a new one."
 
@@ -2497,7 +2574,7 @@ A generator is a small Blender script that makes a piece of the building from a 
 
 **Placing one.** Open the furniture picker with the Furniture tool (P) and click on the plan. The first list has a **Generators** row. Pick it to list the generators, and point at one to see its size, its parameters and the add-ons it needs. Click it to place it at the cross. A generator item is drawn and moved like any other item, and its footprint follows its size.
 
-**Its values.** Select the item. The properties panel shows **Generator parameters**, one box for each value the generator declares: numbers in metres or degrees, whole numbers, on and off switches, choices and materials. A change is one undo step and the next build uses it. **Reset to defaults** gives every value its default. When the generator file changed since you placed the item, **Update** keeps the values that still fit and gives the rest their default, and the panel says what changed.
+**Its values.** Select the item. The inspector shows **Generator parameters**, one box for each value the generator declares: numbers in metres or degrees, whole numbers, on and off switches, choices and materials. A change is one undo step and the next build uses it. **Reset to defaults** gives every value its default. When the generator file changed since you placed the item, **Update** keeps the values that still fit and gives the rest their default, and the panel says what changed.
 
 **Add-ons.** Some generators need a Blender add-on, such as Archimesh or Bagapie. **Catalog > Check add-ons** asks Blender which add-ons are switched on. A generator whose add-on is off shows greyed in the picker, and an item that uses it is left out of the build with the warning `generator_unavailable`. Plynth never installs or switches on an add-on in your own Blender. See "Add-ons" in [Setting up Plynth](SETUP.md).
 
@@ -2509,10 +2586,12 @@ A generator is a small Blender script that makes a piece of the building from a 
 
 **Help > Help** (F1) opens the Help window. Its pages are the files in the `docs` folder that comes with Plynth, so the help in the app and the files are the same.
 
-- The list on the left holds the pages: Getting started, User guide, Keyboard shortcuts, CLI developer guide, AI integration guide, Writing generators, Opening old projects, About and licenses, and Setup check. A page whose file is missing is left out.
+- The **Contents** column on the left holds the pages: Getting started, User guide, Keyboard shortcuts, CLI developer guide, AI integration guide, Writing generators, Opening old projects, About and licenses, and Setup check. A page whose file is missing is left out.
 - Type in **Search help** to find words in every page. A hit in a heading comes first, then the other hits in page order. Each hit shows the page, the heading above it and the line. Click one to open the page at that heading.
 - Links to other pages open in the window. Links to web pages open in your browser.
 - **Back** (Alt+Left) and **Forward** (Alt+Right) step through the pages you saw.
+- **Ctrl+F**, or **/**, moves the cursor to **Search help** from anywhere in the window. **Esc** clears the search.
+- The pages are shown at a comfortable reading width, with styled code blocks, tables and notes.
 - **Setup check** in the list opens the setup check. See [Setting up Plynth](SETUP.md).
 
 The help links on the home screen open the same window.
@@ -2541,7 +2620,7 @@ Plynth comes with samples drawn for it: plan images, furniture models, materials
 
 The assets and materials catalogs have an **Author** field under License. Type who made the item and press Enter. It is empty when unknown. Items imported from BlenderKit get their author from the store.
 
-**Also write the license report** in the Export window makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. The switch is saved with the project and is off for a new one.
+**Also write the license report** on the Export page makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. The switch is saved with the project and is off for a new one.
 
 - The report describes the last build, so build again after you change the plan. Without a build the export goes on and the tab says why no report was written.
 - Notes in amber point at items with an unknown license, a CC BY item with no author, an item that is no longer in the library, or a personal use license. They never block an export.

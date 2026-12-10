@@ -1,5 +1,6 @@
 #include "MaterialPreview.h"
 
+#include "catalog/CatalogLook.h"
 #include "furniture/AssetPreview.h"
 #include "theme/Theme.h"
 
@@ -25,49 +26,39 @@ MaterialPreview::MaterialPreview(QWidget* parent) : QWidget(parent)
     setFixedWidth(t.previewWidth());
 
     auto* column = new QVBoxLayout(this);
-    column->setContentsMargins(t.unit() * 4, t.unit() * 4, t.unit() * 4, t.unit() * 4);
-    column->setSpacing(t.unit() * 2);
+    column->setContentsMargins(t.gapWide(), t.gapWide(), t.gapWide(), t.gapWide());
+    column->setSpacing(t.gapTight());
 
-    hint_ = new QLabel(tr("Hover a material to see it."), this);
+    hint_ = quietLabel(tr("Hover a material to see it."), TextRole::Body, this);
     hint_->setWordWrap(true);
-    hint_->setFont(t.uiFont(t.sizeNormal()));
-    hint_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
     column->addWidget(hint_);
 
     body_ = new QWidget(this);
     auto* box = new QVBoxLayout(body_);
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setSpacing(t.gapTight());
 
     thumb_ = new QLabel(body_);
     thumb_->setFixedSize(t.thumbnailLarge(), t.thumbnailLarge());
     thumb_->setAlignment(Qt::AlignCenter);
-    thumb_->setFont(t.uiFont(t.sizeNormal()));
     box->addWidget(thumb_, 0, Qt::AlignHCenter);
 
-    name_ = new QLabel(body_);
-    name_->setTextFormat(Qt::PlainText);
-    name_->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
+    name_ = textLabel(QString(), TextRole::Heading, body_);
     name_->setWordWrap(true);
     box->addWidget(name_);
 
-    tile_ = new QLabel(body_);
-    tile_->setFont(t.monoFont(t.sizeNormal()));
+    tile_ = textLabel(QString(), TextRole::Mono, body_);
     tile_->setToolTip(tr("The real size of one tile of the texture"));
     box->addWidget(tile_);
 
-    groups_ = new QLabel(body_);
-    groups_->setTextFormat(Qt::PlainText);
-    groups_->setFont(t.uiFont(t.sizeSmall()));
+    groups_ = textLabel(QString(), TextRole::Small, body_);
     groups_->setWordWrap(true);
-    groups_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    groups_->setToolTip(tr("The groups the material belongs to"));
     box->addWidget(groups_);
 
-    license_ = new QLabel(body_);
-    license_->setTextFormat(Qt::PlainText);
-    license_->setFont(t.uiFont(t.sizeSmall()));
+    license_ = textLabel(QString(), TextRole::Small, body_);
     license_->setWordWrap(true);
-    license_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    license_->setToolTip(tr("The license the material came with"));
     box->addWidget(license_);
     box->addStretch(1);
 
@@ -104,27 +95,19 @@ QString MaterialPreview::tileText(const plynth::TileSize& size)
 // Draws the thumbnail file, or says why there is none.
 void MaterialPreview::showThumbnail(QLabel* label, const plynth::MaterialRecord& record, int side, qreal ratio)
 {
-    const Theme& t = Theme::instance();
     QPixmap pixmap;
     if (record.state != plynth::MaterialState::Broken && record.thumbnail == plynth::ThumbnailState::Ok)
         pixmap = AssetPreview::loadPixmap(QString::fromStdWString(record.thumbFile.wstring()), side, ratio);
     if (!pixmap.isNull()) {
-        label->setText(QString());
-        label->setStyleSheet(QStringLiteral("background: %1;").arg(t.ground().name()));
+        showPictureState(label, QString(), Tone::Neutral);
         label->setPixmap(pixmap);
         return;
     }
-    QString text = QObject::tr("Rendering");
-    QColor color = t.muted();
-    if (record.state == plynth::MaterialState::Broken || record.thumbnail != plynth::ThumbnailState::Missing) {
-        text = record.state == plynth::MaterialState::Broken ? QObject::tr("Broken") : QObject::tr("Render failed");
-        color = t.signalAmber();
-    }
-    label->setPixmap(QPixmap());
-    label->setText(text);
-    label->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: %3px;")
-                             .arg(t.raised().name(), color.name())
-                             .arg(t.radius()));
+    const bool failed = record.state == plynth::MaterialState::Broken || record.thumbnail != plynth::ThumbnailState::Missing;
+    showPictureState(label,
+                     !failed ? QObject::tr("Rendering")
+                             : record.state == plynth::MaterialState::Broken ? QObject::tr("Broken") : QObject::tr("Render failed"),
+                     failed ? Tone::Danger : Tone::Neutral);
 }
 
 }

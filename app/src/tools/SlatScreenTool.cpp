@@ -20,6 +20,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString SlatScreenTool::hint() const
 {
+    return QObject::tr("Click beside a wall to add a slat screen.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString SlatScreenTool::tooltip() const
+{
     return QObject::tr("Click beside a wall to stand a screen of slats in front of that face. Click a screen to select it.");
 }
 
@@ -139,9 +145,9 @@ void SlatScreenTool::paint(QPainter& painter)
     if (!preview_.has_value())
         return;
     const Theme& t = Theme::instance();
-    QColor fill = t.signalAmber();
+    QColor fill = t.planSelection();
     fill.setAlpha(t.overlayAlpha());
-    painter.setPen(QPen(t.signalAmber(), 1.0));
+    painter.setPen(QPen(t.planSelection(), 1.0));
     painter.setBrush(fill);
     const QTransform view = host_.canvas().viewportTransform();
     for (const QPolygonF& slat : shape_.slats)

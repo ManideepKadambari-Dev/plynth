@@ -239,31 +239,21 @@ void SiteEditor::reset()
     startPoints_.clear();
 }
 
-// Builds one checkable button for each mode, styled from the theme.
+// Builds one checkable segment button for each mode.
 SiteModeBar::SiteModeBar(QWidget* parent) : QWidget(parent)
 {
     const Theme& t = Theme::instance();
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(t.unit(), t.unit(), t.unit(), t.unit());
     row->setSpacing(t.unit());
-    const QString style = QStringLiteral(
-                              "QPushButton { background: %1; color: %2; border: 1px solid %3; border-radius: %4px; "
-                              "padding: %5px %6px; }"
-                              "QPushButton:hover { border-color: %7; }"
-                              "QPushButton:checked { background: %8; color: %9; border-color: %8; }")
-                              .arg(t.raised().name(), t.text().name(), t.line().name())
-                              .arg(t.radius())
-                              .arg(t.unit())
-                              .arg(t.unit() * 3)
-                              .arg(t.muted().name(), t.signalAmber().name(), t.ground().name());
     for (std::size_t i = 0; i < kSiteModes.size(); ++i) {
         const SiteMode mode = kSiteModes[i];
         auto* button = new QPushButton(siteModeName(mode), this);
         button->setCheckable(true);
         button->setAutoDefault(false);
         button->setFocusPolicy(Qt::NoFocus);
-        button->setFont(t.uiFont(t.sizeSmall()));
-        button->setStyleSheet(style);
+        Theme::setRole(button, Role::SegmentTab);
+        t.setText(button, TextRole::Small);
         button->setToolTip(siteModeTip(mode));
         connect(button, &QPushButton::clicked, this, [this, mode]() {
             setMode(mode);
@@ -283,14 +273,14 @@ void SiteModeBar::setMode(SiteMode mode)
         buttons_[i]->setChecked(kSiteModes[i] == mode);
 }
 
-// Paints a Panel background with a Line border behind the buttons.
+// Paints the Overlay surface with a hairline border behind the buttons, as the bar floats over the plan.
 void SiteModeBar::paintEvent(QPaintEvent*)
 {
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(t.line(), 1.0));
-    p.setBrush(t.panel());
+    p.setPen(QPen(t.divider(), t.hairline()));
+    p.setBrush(t.surface(Elevation::Overlay));
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }
 
@@ -299,28 +289,33 @@ QString SiteTool::hint() const
 {
     if (!draft_.empty()) {
         if (mode_ == SiteMode::Path)
-            return QObject::tr("Click the next corner. A click on the first corner, Enter or a right click closes the "
-                               "outline. Ctrl places freely. Esc stops.");
-        return QObject::tr("Click the next point. Enter, a right click or a click on the last point ends the line, a "
-                           "click on the first point closes it. Ctrl places freely. Esc stops.");
+            return QObject::tr("Click the next corner, Enter to close.");
+        return QObject::tr("Click the next point, Enter to finish.");
     }
     switch (mode_) {
     case SiteMode::Path:
-        return QObject::tr("Site, Path: click the corners of a path, driveway, paving or lawn. Right click for another "
-                           "mode. Drag a site element to move it, Delete removes it.");
+        return QObject::tr("Click the corners of a path, drive or lawn.");
     case SiteMode::Fence:
-        return QObject::tr("Site, Fence: click along the line of a fence. Right click for another mode. Drag a site "
-                           "element to move it, Delete removes it.");
+        return QObject::tr("Click along the line of a fence.");
     case SiteMode::Wall:
-        return QObject::tr("Site, Wall: click along the line of a boundary wall. Right click for another mode. Drag a "
-                           "site element to move it, Delete removes it.");
+        return QObject::tr("Click along the line of a boundary wall.");
     case SiteMode::Gate:
-        return QObject::tr("Site, Gate: click on a fence or boundary wall to put a gate there. Drag a gate along its "
-                           "line to move it, Delete removes it.");
+        return QObject::tr("Click a fence or wall to add a gate.");
     case SiteMode::Ground:
-        return QObject::tr("Site, Ground: click on the plan to turn on the ground plane and show its settings.");
+        return QObject::tr("Click the plan to turn on the ground.");
     }
     return QString();
+}
+
+// The longer help shown in the tool's tooltip.
+QString SiteTool::tooltip() const
+{
+    return QObject::tr("Right click for another mode. Path: click the corners of a path, driveway, paving or lawn; a click "
+                       "on the first corner, Enter or a right click closes the outline. Fence and Wall: click along the line "
+                       "of a fence or boundary wall; Enter, a right click or a click on the last point ends the line, a "
+                       "click on the first point closes it. Gate: click on a fence or boundary wall to put a gate there. "
+                       "Ground: click on the plan to turn on the ground plane and show its settings. Drag a site element or "
+                       "gate to move it, Delete removes it. Ctrl places freely. Esc stops.");
 }
 
 // Shows the mode bar over the plan.
@@ -478,7 +473,7 @@ void SiteTool::paint(QPainter& painter)
         const double centre = std::clamp(place.offset, place.pieceStart + half, place.pieceEnd - half);
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setPen(QPen(t.signalAmber(), t.siteWallLine(), Qt::SolidLine, Qt::FlatCap));
+        painter.setPen(QPen(t.planSelection(), t.siteWallLine(), Qt::SolidLine, Qt::FlatCap));
         painter.drawLine(viewOf(plynth::linePointAt(line, centre - half)), viewOf(plynth::linePointAt(line, centre + half)));
         painter.restore();
         return;
@@ -496,7 +491,7 @@ void SiteTool::paint(QPainter& painter)
         if (line.size() < 3) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing, true);
-            painter.setPen(QPen(t.signalAmber(), t.siteLine()));
+            painter.setPen(QPen(t.planSelection(), t.siteLine()));
             painter.drawPolyline(line);
             painter.restore();
         }

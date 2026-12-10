@@ -1,6 +1,13 @@
 #include "MainWindow.h"
 
-#include "BuildBar.h"
+#include "TopBar.h"
+#include "CrashNotice.h"
+#include "bottom/BottomPanel.h"
+#include "export/ExportPage.h"
+#include "inspector/Inspector.h"
+#include "rail/ToolRail.h"
+#include "widgets/GalleryPage.h"
+#include "widgets/InspectorSection.h"
 #include "building/BuildController.h"
 #include "building/BuildPanel.h"
 #include "building/ExportController.h"
@@ -29,8 +36,10 @@
 #include "update/UpdateDialog.h"
 #include "dialogs/NewProjectDialog.h"
 #include "dialogs/RoomTypesDialog.h"
+#include "dialogs/ScaleDialog.h"
 #include "dialogs/SettingsDialog.h"
 #include "dialogs/ChangeManyDialog.h"
+#include "dialogs/Prompts.h"
 #include "dialogs/StyleDialog.h"
 #include "dialogs/VariationsDialog.h"
 #include "home/HomeScreen.h"
@@ -43,12 +52,10 @@
 #include "panels/IntegrationsPanel.h"
 #include "panels/MaterialsPanel.h"
 #include "panels/PropertiesPanel.h"
-#include "panels/RightPanel.h"
 #include "window/ToolWindow.h"
 #include "window/RunningWork.h"
 #include "window/WindowWork.h"
 #include "window/TaskStrip.h"
-#include "panels/ToolStrip.h"
 #include "preview/GraphicsProbe.h"
 #include "preview/OverlayRenderer.h"
 #include "preview/PreviewView.h"
@@ -148,6 +155,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -158,6 +166,48 @@
 namespace plynth::app {
 
 namespace {
+
+// The inspector tab a settings name stands for; an unknown name is the Selection tab.
+Inspector::Tab inspectorTabFromName(const std::string& name)
+{
+    if (name == "project")
+        return Inspector::Tab::Project;
+    if (name == "floor")
+        return Inspector::Tab::Floor;
+    return Inspector::Tab::Selection;
+}
+
+// The settings name of an inspector tab.
+std::string inspectorTabName(Inspector::Tab tab)
+{
+    switch (tab) {
+    case Inspector::Tab::Project: return "project";
+    case Inspector::Tab::Floor: return "floor";
+    case Inspector::Tab::Selection: break;
+    }
+    return "selection";
+}
+
+// The bottom panel tab a settings name stands for; an unknown name is the Terminal tab.
+BottomPanel::Tab bottomTabFromName(const std::string& name)
+{
+    if (name == "problems")
+        return BottomPanel::Tab::Problems;
+    if (name == "build_log")
+        return BottomPanel::Tab::BuildLog;
+    return BottomPanel::Tab::Terminal;
+}
+
+// The settings name of a bottom panel tab.
+std::string bottomTabName(BottomPanel::Tab tab)
+{
+    switch (tab) {
+    case BottomPanel::Tab::Problems: return "problems";
+    case BottomPanel::Tab::BuildLog: return "build_log";
+    case BottomPanel::Tab::Terminal: break;
+    }
+    return "terminal";
+}
 
 // The most memory the kept plan images may use. The image on screen is kept even when it is larger.
 constexpr qint64 kImageCacheBytes = 512LL * 1024 * 1024;
@@ -206,8 +256,9 @@ MainWindow::MainWindow(QWidget* parent)
     banner_->hide();
     selection_ = new Selection(this);
     tools_ = new ToolController(doc_, canvas_, selection_, this, this);
-    toolStrip_ = new ToolStrip(tools_, central);
+    rail_ = new ToolRail(tools_, central);
     host_ = new LibraryHost(this);
+    keepSectionFolds();
     tools_->setLibrary(host_);
     tools_->setFocus(focus_);
     panel_ = new PropertiesPanel(doc_, *selection_, *tools_, central);
@@ -218,7 +269,7 @@ MainWindow::MainWindow(QWidget* parent)
     auto* row = new QHBoxLayout(work);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
-    row->addWidget(toolStrip_);
+    row->addWidget(rail_);
     splitter_ = new QSplitter(Qt::Vertical, work);
     splitter_->setChildrenCollapsible(false);
     splitter_->setHandleWidth(Theme::instance().unit());
@@ -233,8 +284,8 @@ MainWindow::MainWindow(QWidget* parent)
     auto* centreColumn = new QVBoxLayout(centre);
     centreColumn->setContentsMargins(0, 0, 0, 0);
     centreColumn->setSpacing(0);
-    buildBar_ = new BuildBar(centre);
-    centreColumn->addWidget(buildBar_);
+    topBar_ = new TopBar(centre);
+    centreColumn->addWidget(topBar_);
     floorTabs_ = new FloorTabs(*focus_, centre);
     centreStack_ = new QStackedWidget(centre);
     centreStack_->addWidget(splitter_);
@@ -251,20 +302,33 @@ MainWindow::MainWindow(QWidget* parent)
             preview_->clearSelectionView();
     });
     centreStack_->addWidget(preview_);
-    centreColumn->addWidget(centreStack_, 1);
-    centreColumn->addWidget(floorTabs_);
+    // The page stack with the floor tabs under it, over the bottom panel: the panel takes its height from the plan,
+    // never from the window.
+    bottomSplitter_ = new QSplitter(Qt::Vertical, centre);
+    bottomSplitter_->setChildrenCollapsible(false);
+    bottomSplitter_->setHandleWidth(Theme::instance().unit());
+    auto* pageHost = new QWidget(bottomSplitter_);
+    auto* pageColumn = new QVBoxLayout(pageHost);
+    pageColumn->setContentsMargins(0, 0, 0, 0);
+    pageColumn->setSpacing(0);
+    centreStack_->setParent(pageHost);
+    pageColumn->addWidget(centreStack_, 1);
+    floorTabs_->setParent(pageHost);
+    pageColumn->addWidget(floorTabs_);
+    bottomSplitter_->addWidget(pageHost);
+    centreColumn->addWidget(bottomSplitter_, 1);
     buildPanel_ = new BuildPanel();
     exportPanel_ = new ExportPanel();
+    exportPage_ = new ExportPage(exportPanel_, centreStack_);
+    centreStack_->addWidget(exportPage_);
     integrations_ = new IntegrationsPanel(*host_);
     sideSplitter_ = new QSplitter(Qt::Horizontal, work);
     sideSplitter_->setChildrenCollapsible(false);
     sideSplitter_->setHandleWidth(Theme::instance().unit());
-    sideSplitter_->setStyleSheet(QStringLiteral("QSplitter::handle { background: %1; }")
-                                     .arg(Theme::instance().panel().name()));
     centre->setParent(sideSplitter_);
     sideSplitter_->addWidget(centre);
-    right_ = new RightPanel(panel_, sideSplitter_);
-    sideSplitter_->addWidget(right_);
+    inspector_ = new Inspector(panel_, sideSplitter_);
+    sideSplitter_->addWidget(inspector_);
     sideSplitter_->setStretchFactor(0, 1);
     sideSplitter_->setStretchFactor(1, 0);
     row->addWidget(sideSplitter_, 1);
@@ -301,6 +365,12 @@ MainWindow::MainWindow(QWidget* parent)
     setAcceptDrops(true);
     terminal_ = new TerminalDock(work, centreStack_, this);
     terminal_->setWorkingFolder(host_->projectsFolder());
+    bottomPanel_ = new BottomPanel(terminal_, buildPanel_, bottomSplitter_);
+    bottomSplitter_->addWidget(bottomPanel_);
+    bottomSplitter_->setStretchFactor(0, 1);
+    bottomSplitter_->setStretchFactor(1, 0);
+    bottomPanel_->setReturnFocus(canvas_);
+    connect(bottomPanel_, &BottomPanel::buildRequested, this, &MainWindow::startBuild);
     lastFolder_ = host_->projectsFolder();
 
     overlayRenderer_ = new OverlayRenderer(this);
@@ -323,6 +393,7 @@ MainWindow::MainWindow(QWidget* parent)
     buildUiTimer_->setInterval(250);
     connect(buildUiTimer_, &QTimer::timeout, this, &MainWindow::updateBuildUi);
     connect(builder_, &BuildController::progress, this, &MainWindow::showWorkProgress);
+    connect(builder_, &BuildController::stepChanged, this, &MainWindow::showBuildStep);
     connect(builder_, &BuildController::finished, this, &MainWindow::buildFinished);
     connect(focus_, &FloorFocus::changed, this, &MainWindow::floorShown);
     connect(floorTabs_, &FloorTabs::addAboveRequested, this, [this]() { addFloor(true, QString()); });
@@ -338,9 +409,12 @@ MainWindow::MainWindow(QWidget* parent)
     exporter_ = new ExportController(this);
     connect(exporter_, &ExportController::progress, this, &MainWindow::showWorkProgress);
     connect(exporter_, &ExportController::finished, this, &MainWindow::exportFinished);
-    connect(buildBar_, &BuildBar::buildRequested, this, &MainWindow::startBuild);
-    connect(buildBar_, &BuildBar::cancelRequested, this, &MainWindow::cancelWork);
-    connect(buildBar_, &BuildBar::problemsRequested, this, [this]() { openToolWindow(QStringLiteral("build")); });
+    connect(topBar_, &TopBar::stepRequested, this, &MainWindow::showPage);
+    connect(topBar_, &TopBar::buildRequested, this, &MainWindow::startBuild);
+    connect(topBar_, &TopBar::buildAndExportRequested, this, &MainWindow::startBuildAndExport);
+    connect(topBar_, &TopBar::cancelRequested, this, &MainWindow::cancelWork);
+    connect(topBar_, &TopBar::problemsRequested, this, [this]() { bottomPanel_->open(BottomPanel::Tab::Problems); });
+    connect(topBar_, &TopBar::buildLogRequested, this, &MainWindow::showBuildLog);
     connect(buildPanel_, &BuildPanel::problemActivated, this, &MainWindow::showProblem);
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
     connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
@@ -365,8 +439,6 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
     connect(exportPanel_, &ExportPanel::findingActivated, this, &MainWindow::showProblem);
-    connect(buildBar_, &BuildBar::viewRequested, this,
-            [this](BuildBar::View view) { showCentreView(view == BuildBar::View::Scene3d); });
     connect(home_, &HomeScreen::newProjectRequested, this, &MainWindow::newProject);
     connect(home_, &HomeScreen::openProjectRequested, this, &MainWindow::openProjectDialog);
     connect(home_, &HomeScreen::openRecentRequested, this, &MainWindow::openRecent);
@@ -385,6 +457,8 @@ MainWindow::MainWindow(QWidget* parent)
             statusBar_->clearZoom();
     });
 
+    connect(statusBar_, &StatusBar::terminalToggled, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(statusBar_, &StatusBar::problemsToggled, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Problems); });
     connect(canvas_, &PlanCanvas::cursorMoved, this, [this](const QPointF& scene) { updateCursorText(&scene); });
     connect(canvas_, &PlanCanvas::cursorLeft, this, [this]() { updateCursorText(nullptr); });
     connect(selection_, &Selection::changed, this, &MainWindow::refreshSelection);
@@ -466,10 +540,8 @@ MainWindow::MainWindow(QWidget* parent)
             });
     connect(materialRefresher_, &MaterialRefresher::stoppedForImages, this,
             [this](const QString& id, const QStringList& images) {
-                QMessageBox box(dialogParent());
-                QAbstractButton* anyway = fillMissingImagesBox(box, images);
-                box.exec();
-                if (box.clickedButton() == anyway)
+                if (parts::confirmAction(dialogParent(), tr("Missing images"), missingImagesQuestion(images),
+                                         tr("Import anyway"), tr("Go on with a neutral value for the missing images")))
                     materialRefresher_->enqueueAnyway(id);
             });
     connect(materials_, &MaterialsPanel::retryRequested, materialRefresher_, &MaterialRefresher::enqueue);
@@ -568,6 +640,17 @@ MainWindow::MainWindow(QWidget* parent)
 
     makeToolWindows();
     makeSidePanelToggle();
+    makeBottomPanel();
+    rail_->setPinned(host_->settings().railPinned);
+    connect(rail_, &ToolRail::pinnedChanged, this, [this](bool pinned) {
+        if (screenshotMode_)
+            return;
+        host_->applyLayout([pinned](plynth::MachineSettings& settings) { settings.railPinned = pinned; });
+    });
+    connect(rail_, &ToolRail::windowRequested, this, [this](const QString& name) { openToolWindow(name); });
+    connect(rail_, &ToolRail::terminalRequested, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(rail_, &ToolRail::helpRequested, this, [this]() { guide_->openHelp(); });
+    connect(rail_, &ToolRail::settingsRequested, this, [this]() { showSettingsDialog(true); });
 
     refreshFloorTabs();
     refreshImage();
@@ -578,38 +661,39 @@ MainWindow::MainWindow(QWidget* parent)
 }
 
 // Removes the app state file so the CLI knows the project is no longer open, and closes the app's other windows
-// with their panels while everything they use is still there.
+// with their panels while everything they use is still there. The export goes back to its page first, without
+// changing the saved choice, so its panel is freed with the page as on every other quit.
 MainWindow::~MainWindow()
 {
     removeAppState();
+    windowClosing_ = true;
+    if (exportPage_ != nullptr && exportPage_->inOwnWindow()) {
+        restoringExportChoice_ = true;
+        exportPage_->setInOwnWindow(false);
+        restoringExportChoice_ = false;
+    }
     for (ToolWindow* window : std::as_const(toolWindows_))
         delete window;
     toolWindows_.clear();
 }
 
-// Puts each catalog and tool panel in a window of its own, adds the buttons that open them to the build bar,
-// and lets the main window's shortcuts with Ctrl, Alt or a function key work in them too.
+// Puts each catalog and tool panel in a window of its own and lets the main window's shortcuts with Ctrl, Alt or a
+// function key work in them too. The rail and the Catalog menu open them.
 void MainWindow::makeToolWindows()
 {
     struct Kind {
         const char* name;
         QString title;
         QWidget* content;
-        QString button;
-        QString tip;
         bool wide; // a catalog with a grid and details, or a two column form, takes the wide default size
     };
     const Kind kinds[] = {
-        {"assets", tr("Assets"), assets_, tr("Assets"), tr("Open the Assets window: the catalog of models (Ctrl+Shift+A)"), true},
-        {"materials", tr("Materials"), materials_, tr("Materials"),
-         tr("Open the Materials window: the catalog of surface materials (Ctrl+Shift+M)"), true},
-        {"sources", tr("Sources"), integrations_, tr("Sources"),
-         tr("Open the Sources window: import from BlenderKit, Fab and your own files (Ctrl+Shift+I)"), false},
-        {"material-import", tr("Import materials"), materialImport_, QString(), QString(), true},
-        {"build", tr("Build report"), buildPanel_, tr("Report"),
-         tr("Open the Build report window: Check build and the summary, files, steps and problems of the last build (Ctrl+Shift+B)"), false},
-        {"export", tr("Export"), exportPanel_, tr("Export"),
-         tr("Open the Export window: the plain FBX export and its quality checks (Ctrl+Shift+X)"), false},
+        {"assets", tr("Assets"), assets_, true},
+        {"materials", tr("Materials"), materials_, true},
+        {"sources", tr("Sources"), integrations_, false},
+        {"material-import", tr("Import materials"), materialImport_, true},
+        {"export", tr("Export"), exportPage_->windowContent(), false},
+        {"gallery", tr("Gallery"), new GalleryPage(), true},
     };
     const Theme& t = Theme::instance();
     const plynth::MachineSettings& settings = host_->settings();
@@ -625,10 +709,7 @@ void MainWindow::makeToolWindows()
         window->setStartPlace(start, this, step++);
         connect(window, &ToolWindow::placeChanged, this, [this, window]() { saveWindowPlace(window); });
         toolWindows_.append(window);
-        if (!kind.button.isEmpty())
-            buildBar_->addWindowButton(name, kind.button, kind.tip);
     }
-    connect(buildBar_, &BuildBar::windowRequested, this, [this](const QString& name) { openToolWindow(name); });
     connect(materialImport_, &MaterialImportScreen::backRequested, this,
             [this]() { toolWindow(QStringLiteral("material-import"))->close(); });
 
@@ -686,10 +767,17 @@ QStringList MainWindow::toolWindowNames() const
     return names;
 }
 
-// Opens one of the app's windows, or brings it to the front when it is open. In screenshot mode it takes the
+// Opens one of the app's windows, or brings it to the front when it is open. The Export window shows the Export page
+// in its own window, so it is opened through View > Export in own window. In screenshot mode it takes the
 // size of the picture. False for an unknown name.
 bool MainWindow::openToolWindow(const QString& name)
 {
+    // The Export window holds the Export page's panel only while the export is in its own window; moving it there
+    // opens the window through ownWindowChanged.
+    if (name == QStringLiteral("export") && !exportPage_->inOwnWindow()) {
+        exportPage_->setInOwnWindow(true);
+        return true;
+    }
     ToolWindow* window = toolWindow(name);
     if (window == nullptr)
         return false;
@@ -774,22 +862,28 @@ void MainWindow::saveWindowPlace(const ToolWindow* window)
     });
 }
 
-// Builds View > Properties panel and the side panel's close button, and opens the panel as the settings left it.
+// Builds View > Inspector and the inspector's grip, and opens the inspector as the settings left it.
 void MainWindow::makeSidePanelToggle()
 {
-    panelAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Properties panel"),
-                                 tr("Open or close the side panel with the properties of what is selected (Ctrl+Shift+P)"),
+    panelAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Inspector"),
+                                 tr("Open or close the inspector with the selection, the project and the floor (Ctrl+Shift+P)"),
                                  {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P)});
     panelAction_->setCheckable(true);
     connect(panelAction_, &QAction::triggered, this, [this](bool open) { showSidePanel(open, true); });
-    connect(right_, &RightPanel::closeRequested, this, [this]() { showSidePanel(false, true); });
-    connect(buildBar_, &BuildBar::panelToggled, this, [this](bool open) { showSidePanel(open, true); });
+    connect(inspector_, &Inspector::openChanged, this, [this](bool open) {
+        if (panelAction_->isChecked() != open)
+            showSidePanel(open, true);
+    });
+    inspector_->setTab(inspectorTabFromName(host_->settings().sidePanelTab));
+    inspector_->setOpenWidth(host_->settings().sidePanelWidth);
+    connect(inspector_, &Inspector::tabChanged, this, [this]() { saveSidePanel(); });
     panelWidthTimer_ = new QTimer(this);
     panelWidthTimer_->setSingleShot(true);
     panelWidthTimer_->setInterval(400);
     connect(panelWidthTimer_, &QTimer::timeout, this, &MainWindow::saveSidePanel);
+    connect(inspector_, &Inspector::widthChanged, this, [this]() { panelWidthTimer_->start(); });
     connect(sideSplitter_, &QSplitter::splitterMoved, this, [this]() {
-        if (right_->isVisible())
+        if (inspector_->isOpen())
             panelWidthTimer_->start();
     });
     for (ToolWindow* window : std::as_const(toolWindows_))
@@ -797,46 +891,103 @@ void MainWindow::makeSidePanelToggle()
     showSidePanel(host_->settings().sidePanelOpen, false);
 }
 
-// Opens or closes the side panel; the plan takes the space. With remember, the settings keep the new state.
+// Opens or closes the inspector; the plan takes the space. With remember, the settings keep the new state.
 void MainWindow::showSidePanel(bool open, bool remember)
 {
-    right_->setVisible(open);
+    inspector_->setOpen(open);
     panelAction_->setChecked(open);
-    buildBar_->setPanelOpen(open);
     if (open)
         QTimer::singleShot(0, this, &MainWindow::applySidePanelWidth);
     if (remember)
         saveSidePanel();
 }
 
-// True while the side panel is shown.
+// True while the inspector is open.
 bool MainWindow::sidePanelOpen() const
 {
-    return !right_->isHidden();
+    return inspector_->isOpen();
 }
 
-// Gives the side panel its remembered width, or the theme width, within the theme's limits.
+// Gives the inspector the width it opens at, within its limits.
 void MainWindow::applySidePanelWidth()
 {
-    const Theme& t = Theme::instance();
     const int total = sideSplitter_->width();
-    if (right_->isHidden() || total <= 0)
+    if (!inspector_->isOpen() || total <= 0)
         return;
-    const int saved = host_->settings().sidePanelWidth;
-    const int width = std::clamp(saved > 0 ? saved : t.sidePanelWidth(), t.sidePanelMinWidth(), t.sidePanelMaxWidth());
+    const int width = std::clamp(inspector_->openWidth(), inspector_->minimumOpenWidth(), inspector_->maximumOpenWidth());
     sideSplitter_->setSizes({std::max(0, total - width - sideSplitter_->handleWidth()), width});
 }
 
-// Writes whether the side panel is open and its width, except in screenshot mode.
+// Writes whether the inspector is open, its width and its tab, except in screenshot mode.
 void MainWindow::saveSidePanel()
 {
     if (screenshotMode_)
         return;
     const bool open = sidePanelOpen();
-    const int width = open ? right_->width() : host_->settings().sidePanelWidth;
-    host_->applyLayout([open, width](plynth::MachineSettings& settings) {
+    const int width = inspector_->openWidth();
+    const std::string tab = inspectorTabName(inspector_->tab());
+    host_->applyLayout([open, width, tab](plynth::MachineSettings& settings) {
         settings.sidePanelOpen = open;
         settings.sidePanelWidth = width;
+        settings.sidePanelTab = tab;
+    });
+}
+
+// Opens the bottom panel as the settings left it and keeps its state in the settings when the user changes it.
+void MainWindow::makeBottomPanel()
+{
+    const plynth::MachineSettings& settings = host_->settings();
+    const auto applyHeight = [this]() {
+        QTimer::singleShot(0, this, [this]() {
+            const Theme& t = Theme::instance();
+            const int saved = host_->settings().bottomPanelHeight;
+            const int height = std::max(t.bottomPanelMinHeight(), saved > 0 ? saved : t.bottomPanelHeight());
+            const int total = bottomSplitter_->height();
+            if (bottomPanel_->isOpen() && total > 0)
+                bottomSplitter_->setSizes({std::max(0, total - height - bottomSplitter_->handleWidth()), height});
+        });
+    };
+    if (settings.bottomPanelOpen) {
+        bottomPanel_->open(bottomTabFromName(settings.bottomPanelTab));
+        applyHeight();
+    }
+    bottomPanelTimer_ = new QTimer(this);
+    bottomPanelTimer_->setSingleShot(true);
+    bottomPanelTimer_->setInterval(400);
+    connect(bottomPanelTimer_, &QTimer::timeout, this, &MainWindow::saveBottomPanel);
+    connect(bottomPanel_, &BottomPanel::openChanged, this, [this, applyHeight](bool open) {
+        if (open)
+            applyHeight();
+        saveBottomPanel();
+    });
+    connect(bottomPanel_, &BottomPanel::tabChanged, this, &MainWindow::saveBottomPanel);
+    // The status bar's toggles show which tab of the panel is open.
+    const auto syncToggles = [this]() {
+        const bool open = bottomPanel_->isOpen();
+        statusBar_->setTerminalOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Terminal);
+        statusBar_->setProblemsOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Problems);
+    };
+    connect(bottomPanel_, &BottomPanel::openChanged, this, syncToggles);
+    connect(bottomPanel_, &BottomPanel::tabChanged, this, syncToggles);
+    syncToggles();
+    connect(bottomSplitter_, &QSplitter::splitterMoved, this, [this]() {
+        if (bottomPanel_->isOpen())
+            bottomPanelTimer_->start();
+    });
+}
+
+// Writes the bottom panel's state, except in screenshot mode.
+void MainWindow::saveBottomPanel()
+{
+    if (screenshotMode_)
+        return;
+    const bool open = bottomPanel_->isOpen();
+    const int height = open ? bottomPanel_->height() : host_->settings().bottomPanelHeight;
+    const std::string tab = bottomTabName(bottomPanel_->tab());
+    host_->applyLayout([open, height, tab](plynth::MachineSettings& settings) {
+        settings.bottomPanelOpen = open;
+        settings.bottomPanelHeight = height;
+        settings.bottomPanelTab = tab;
     });
 }
 
@@ -853,6 +1004,27 @@ void MainWindow::setPictureWindow(const QString& name)
 void MainWindow::setScreenshotSize(const QSize& size)
 {
     screenshotSize_ = size;
+}
+
+// Gives the inspector sections the folds saved in the settings and saves each fold the user changes, except in
+// screenshot runs. Only as many sections as the settings file holds are written.
+void MainWindow::keepSectionFolds()
+{
+    QHash<QString, bool> folds;
+    for (const auto& [title, folded] : host_->settings().sectionFolds)
+        folds.insert(QString::fromStdString(title), folded);
+    QPointer<MainWindow> self(this);
+    InspectorSection::setKeptFolds(folds, [self](const QHash<QString, bool>& kept) {
+        if (self.isNull() || self->screenshotMode_)
+            return;
+        std::map<std::string, bool> saved;
+        for (auto it = kept.cbegin(); it != kept.cend() && saved.size() < plynth::kMaxSectionFolds; ++it) {
+            const std::string title = it.key().toStdString();
+            if (!title.empty() && title.size() <= plynth::kMaxSectionTitleLength)
+                saved[title] = it.value();
+        }
+        self->host_->applyLayout([&saved](plynth::MachineSettings& settings) { settings.sectionFolds = saved; });
+    });
 }
 
 // The name shown in the title bar.
@@ -906,14 +1078,14 @@ void MainWindow::buildMenus()
                                   {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)});
     connect(saveAsAction_, &QAction::triggered, this, [this]() { saveDocumentAs(); });
     file->addSeparator();
-    QAction* packAction = addMenuAction(file, tr("&Pack project..."),
+    packAction_ = addMenuAction(file, tr("&Pack project..."),
                                         tr("Copy the library items the project uses into its pack folder, to move it to another machine"),
                                         {});
-    connect(packAction, &QAction::triggered, this, &MainWindow::packProjectDialog);
-    QAction* unpackAction = addMenuAction(file, tr("&Unpack into library..."),
+    connect(packAction_, &QAction::triggered, this, &MainWindow::packProjectDialog);
+    unpackAction_ = addMenuAction(file, tr("&Unpack into library..."),
                                           tr("Copy the items of the project's pack into this machine's library"),
                                           {});
-    connect(unpackAction, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
+    connect(unpackAction_, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
     QAction* cleanCacheAction = addMenuAction(file, tr("Clean library &cache..."),
                                               tr("Remove the cached exports of library items that are gone or changed"), {});
     connect(cleanCacheAction, &QAction::triggered, this, &MainWindow::cleanLibraryCacheDialog);
@@ -939,15 +1111,15 @@ void MainWindow::buildMenus()
     });
 
     edit->addSeparator();
-    const std::array<ToolId, kToolCount>& toolIds = kStripTools;
+    const std::array<ToolId, kToolCount>& toolIds = kToolMenuOrder;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
                                                    Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A,
                                                    Qt::Key_N, Qt::Key_I, Qt::Key_X, Qt::Key_Q};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
-        QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
-                                        tr("%1 tool (%2)").arg(ToolStrip::toolName(id), ToolStrip::toolKey(id)),
+        QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolRail::toolName(id)),
+                                        tr("%1 tool (%2)").arg(ToolRail::toolName(id), ToolRail::toolKey(id)),
                                         {QKeySequence(toolKeys[i])});
         action->setCheckable(true);
         connect(action, &QAction::triggered, this, [this, id]() {
@@ -1021,11 +1193,27 @@ void MainWindow::buildMenus()
                   &PlanCanvas::actualSize);
     updateViewActions();
     titleBar_->viewMenu()->addSeparator();
+    QAction* planAction = addMenuAction(titleBar_->viewMenu(), tr("&Plan"), tr("Show the plan (1)"), {QKeySequence(Qt::Key_1)});
+    connect(planAction, &QAction::triggered, this, [this]() { showPage(Step::Plan); });
     view3dAction_ = addMenuAction(titleBar_->viewMenu(), tr("&3D view"),
-                                  tr("Show the building in 3D instead of the plan (3)"),
-                                  {QKeySequence(Qt::Key_3)});
+                                  tr("Show the building in 3D instead of the plan (2)"),
+                                  {QKeySequence(Qt::Key_2)});
     view3dAction_->setCheckable(true);
     connect(view3dAction_, &QAction::triggered, this, [this](bool on) { showCentreView(on); });
+    QAction* exportPageAction = addMenuAction(titleBar_->viewMenu(), tr("E&xport page"),
+                                              tr("Show the Export page, or the Export window when the export is in its own window (3 or Ctrl+Shift+X)"),
+                                              {QKeySequence(Qt::Key_3), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X)});
+    connect(exportPageAction, &QAction::triggered, this, &MainWindow::showExportTab);
+    ownExportWindowAction_ = addMenuAction(titleBar_->viewMenu(), tr("Export in own &window"),
+                                           tr("Show the export in a window of its own instead of on the Export page"), {});
+    ownExportWindowAction_->setCheckable(true);
+    connect(ownExportWindowAction_, &QAction::triggered, this, [this](bool own) { exportPage_->setInOwnWindow(own); });
+    connect(exportPage_, &ExportPage::ownWindowChanged, this, &MainWindow::exportWindowChosen);
+    if (host_->settings().exportInOwnWindow) {
+        restoringExportChoice_ = true;
+        exportPage_->setInOwnWindow(true);
+        restoringExportChoice_ = false;
+    }
     overlay3dAction_ = addMenuAction(titleBar_->viewMenu(), tr("3D &overlay on plan"),
                                      tr("Show the top view of the built building over the plan (Alt+3)"),
                                      {QKeySequence(Qt::ALT | Qt::Key_3)});
@@ -1060,12 +1248,12 @@ void MainWindow::buildMenus()
     cutAtFloorAction_->setCheckable(true);
     connect(cutAtFloorAction_, &QAction::toggled, this, [this]() { applyPreviewRoofOptions(); });
     sunAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sun in 3&D"),
-                               tr("Turn the sun on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               tr("Turn the sun on or off. The sun and sky settings are on the Project tab of the inspector under Sun and sky"),
                                {});
     sunAction_->setCheckable(true);
     connect(sunAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(true, on); });
     skyAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sk&y light in 3D"),
-                               tr("Turn the even sky light on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               tr("Turn the even sky light on or off. The sun and sky settings are on the Project tab of the inspector under Sun and sky"),
                                {});
     skyAction_->setCheckable(true);
     connect(skyAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(false, on); });
@@ -1110,9 +1298,10 @@ void MainWindow::buildMenus()
     flipWallViewAction_->setEnabled(false);
     connect(flipWallViewAction_, &QAction::triggered, wallView_, &WallView::flip);
     titleBar_->viewMenu()->addSeparator();
-    QAction* terminalAction = addMenuAction(titleBar_->viewMenu(), tr("&Terminal"),
-                                            tr("Show or hide the terminal (Ctrl+`)"), {QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)});
-    connect(terminalAction, &QAction::triggered, terminal_, &TerminalDock::toggle);
+    terminalAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Terminal"),
+                                            tr("Show or hide the terminal in the bottom panel (Ctrl+`)"),
+                                            {QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)});
+    connect(terminalAction_, &QAction::triggered, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
 
     QMenu* build = titleBar_->buildMenu();
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
@@ -1134,10 +1323,15 @@ void MainWindow::buildMenus()
                                        {});
     connect(cancelBuildAction_, &QAction::triggered, this, &MainWindow::cancelWork);
     build->addSeparator();
-    reportAction_ = addMenuAction(build, tr("Build &report window"),
-                                  tr("Open the Build report window: Check build and the summary, files, steps and problems of the last build (Ctrl+Shift+B)"),
+    reportAction_ = addMenuAction(build, tr("&Problems"),
+                                  tr("Show or hide Check build and the problems, files and steps of the last build in the bottom panel (Ctrl+Shift+B)"),
                                   {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B)});
-    connect(reportAction_, &QAction::triggered, this, [this]() { openToolWindow(QStringLiteral("build")); });
+    connect(reportAction_, &QAction::triggered, this, [this]() {
+        showWork();
+        bottomPanel_->toggle(BottomPanel::Tab::Problems);
+    });
+    QAction* buildLogAction = addMenuAction(build, tr("Build &log"), tr("Show the log of the last build in the bottom panel"), {});
+    connect(buildLogAction, &QAction::triggered, this, &MainWindow::showBuildLog);
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
                                        {});
     connect(buildFolderAction_, &QAction::triggered, this, &MainWindow::openBuildFolder);
@@ -1171,10 +1365,7 @@ void MainWindow::buildMenus()
                                      tr("Write each floor as a measured plan sheet with dimensions, room names and areas, as SVG files in export/sheets"),
                                      {});
     connect(sheetsSvgAction_, &QAction::triggered, this, [this]() { exportSheets(QStringLiteral("svg")); });
-    QAction* exportWindow = addMenuAction(build, tr("Export &window"),
-                                          tr("Open the Export window: the plain FBX export and its quality checks (Ctrl+Shift+X)"),
-                                          {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X)});
-    connect(exportWindow, &QAction::triggered, this, [this]() { openToolWindow(QStringLiteral("export")); });
+    build->addAction(exportPageAction);
     build->addSeparator();
     variationsAction_ = addMenuAction(build, tr("Make &variations..."),
                                       tr("Save a copy of the project for each of several seeds, to build a street of "
@@ -1427,6 +1618,8 @@ QImage MainWindow::grabPicture()
         shownDialog = checkNewProjectDialog_;
     else if (settingsDialog_ && settingsDialog_->isVisible())
         shownDialog = settingsDialog_;
+    else if (checkDialog_ && checkDialog_->isVisible())
+        shownDialog = checkDialog_;
     if (shownDialog != nullptr) {
         const Theme& t = Theme::instance();
         const QImage dialog = shownDialog->grab().toImage();
@@ -1450,7 +1643,7 @@ QImage MainWindow::grabPicture()
         p.fillRect(QRectF(QPointF(0, 0), whole), dim);
         const QRectF at(QPointF((whole.width() - shown.width()) / 2, (whole.height() - shown.height()) / 2), shown);
         p.drawImage(at, dialog);
-        p.setPen(t.line());
+        p.setPen(t.divider());
         p.drawRect(at.adjusted(0, 0, -1, -1));
     }
     if (QWidget* modal = QApplication::activeModalWidget(); modal != nullptr && turnAsked_) {
@@ -1464,8 +1657,15 @@ QImage MainWindow::grabPicture()
         p.fillRect(QRectF(QPointF(0, 0), whole), dim);
         const QRectF at(QPointF((whole.width() - shown.width()) / 2, (whole.height() - shown.height()) / 2), shown);
         p.drawImage(at, dialog);
-        p.setPen(t.line());
+        p.setPen(t.divider());
         p.drawRect(at.adjusted(0, 0, -1, -1));
+    }
+    // A menu opened for a check, such as the Build menu, is drawn where it opened.
+    if (auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        popup != nullptr && popup != floorTabs_->checkMenu() && popup->isVisible()) {
+        const QImage picture = popup->grab().toImage();
+        QPainter p(&image);
+        p.drawImage(QRectF(mapFromGlobal(popup->pos()), QSizeF(picture.size()) / picture.devicePixelRatio()), picture);
     }
     if (QMenu* menu = floorTabs_->checkMenu(); menu != nullptr && menu->isVisible()) {
         const QImage picture = menu->grab().toImage();
@@ -1510,6 +1710,7 @@ void MainWindow::showStyleDialog(bool wait)
     dialog->setModal(false);
     dialog->show();
     dialog->adjustSize();
+    checkDialog_ = dialog;
 }
 
 // Opens the Change many window on a kind of part.
@@ -1526,6 +1727,7 @@ void MainWindow::showChangeManyDialog(bool wait, int kindIndex)
     dialog->setModal(false);
     dialog->show();
     dialog->adjustSize();
+    checkDialog_ = dialog;
 }
 
 // Selects a room of the shown floor and furnishes it, for checks.
@@ -1876,6 +2078,9 @@ void MainWindow::openLibraryFolder()
 // Keeps single letter shortcuts from firing while the user types in a text field or picks in a combo box.
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::Close && !windowClosing_ && exportPage_ != nullptr && exportPage_->inOwnWindow() &&
+        watched == toolWindow(QStringLiteral("export")))
+        QTimer::singleShot(0, this, [this]() { exportPage_->setInOwnWindow(false); });
     if (event->type() == QEvent::ShortcutOverride && watched == QApplication::focusWidget()) {
         const auto* key = static_cast<QKeyEvent*>(event);
         const Qt::KeyboardModifiers plain = key->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
@@ -1929,9 +2134,87 @@ void MainWindow::updateViewActions()
 void MainWindow::showCentreView(bool scene3d)
 {
     centreStack_->setCurrentWidget(scene3d ? static_cast<QWidget*>(preview_) : static_cast<QWidget*>(splitter_));
-    buildBar_->setView(scene3d ? BuildBar::View::Scene3d : BuildBar::View::Plan);
+    topBar_->setStep(scene3d ? Step::View3d : Step::Plan);
     view3dAction_->setChecked(scene3d);
+    floorTabs_->show();
+    inspector_->showPageDetails(nullptr);
     updateViewActions();
+}
+
+// Shows one step of the work. The Export page sits beside the plan and the 3D view in the same place.
+void MainWindow::showPage(Step step)
+{
+    if (step != Step::Export) {
+        showCentreView(step == Step::View3d);
+        return;
+    }
+    centreStack_->setCurrentWidget(exportPage_);
+    topBar_->setStep(Step::Export);
+    view3dAction_->setChecked(false);
+    // The floors have nothing to do with the export, and the inspector shows the export's details instead.
+    floorTabs_->hide();
+    inspector_->showPageDetails(exportPage_->details());
+    updateViewActions();
+}
+
+// Keeps View > Export in own window in step with the page, opens or closes the Export window to match and saves
+// the choice for the next run.
+void MainWindow::exportWindowChosen(bool own)
+{
+    ownExportWindowAction_->setChecked(own);
+    if (restoringExportChoice_)
+        return;
+    if (!screenshotMode_ && !windowClosing_)
+        host_->applyLayout([own](plynth::MachineSettings& settings) { settings.exportInOwnWindow = own; });
+    if (own) {
+        openToolWindow(QStringLiteral("export"));
+        // The page shows a line that the export is in its own window; the inspector has nothing to show for it.
+        if (centreStack_->currentWidget() == exportPage_)
+            inspector_->showPageDetails(nullptr);
+        return;
+    }
+    if (ToolWindow* window = toolWindow(QStringLiteral("export")); window != nullptr && window->isVisible())
+        window->close();
+    if (centreStack_->currentWidget() == exportPage_)
+        inspector_->showPageDetails(exportPage_->details());
+}
+
+// For checks only: opens a dialog by name without waiting, so a picture shows it over the window.
+bool MainWindow::showDialogForCheck(const QString& name)
+{
+    if (name == QStringLiteral("style"))
+        showStyleDialog(false);
+    else if (name == QStringLiteral("variations"))
+        showVariationsDialog(false);
+    else if (name == QStringLiteral("change-many"))
+        showChangeManyDialog(false, 0);
+    else if (name == QStringLiteral("settings"))
+        showSettingsDialog(false);
+    else if (name == QStringLiteral("new-project"))
+        showNewProjectDialogForCheck(QString(), QString());
+    else if (name == QStringLiteral("pack"))
+        showPackDialogForCheck(QStringLiteral("pack"));
+    else if (name == QStringLiteral("room-types") && host_->hasLibrary()) {
+        auto* dialog = new RoomTypesDialog(*host_, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
+        checkDialog_ = dialog;
+    } else if (name == QStringLiteral("crash")) {
+        QDialog* dialog = showCrashNoticeForCheck(this);
+        if (dialog == nullptr)
+            return false;
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        checkDialog_ = dialog;
+    } else if (name == QStringLiteral("scale")) {
+        // The distance between two marks of 200 pixels, as the Scale tool would measure it.
+        auto* dialog = new ScaleDialog(200.0, std::nullopt, false, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
+        checkDialog_ = dialog;
+    } else {
+        return false;
+    }
+    return true;
 }
 
 // Hands the two roof choices of the View menu to the 3D page, with the shown floor as the cut floor.
@@ -2059,13 +2342,58 @@ void MainWindow::updateActions()
     const bool editable = !doc_.isReadOnly();
     undoAction_->setEnabled(editable && doc_.canUndo());
     redoAction_->setEnabled(editable && doc_.canRedo());
-    saveAction_->setEnabled(editable);
-    saveAsAction_->setEnabled(editable);
+    // On the home screen with no project behind it, the project actions of the File menu have nothing to act on.
+    const bool project = pages_ == nullptr || pages_->currentWidget() != home_ || hasOpenProject();
+    saveAction_->setEnabled(editable && project);
+    saveAsAction_->setEnabled(editable && project);
     setImageAction_->setEnabled(editable);
+    for (QAction* action : {closeAction_, packAction_, unpackAction_})
+        if (action != nullptr)
+            action->setEnabled(project);
 }
 
-// Shows the project name in the title bar, with a star while there are unsaved changes. With no project open,
-// only "Plynth" shows.
+// Says whether a project is open, saved or not: a folder, unsaved changes or a plan image.
+bool MainWindow::hasOpenProject() const
+{
+    return doc_.hasFolder() || canvas_->hasImage() || doc_.isModified();
+}
+
+// On the home screen hides the Edit, View and Build menus, whose actions all work on an open project, and turns
+// their shortcuts off with them. The terminal stays. Back at work they come back as they were.
+void MainWindow::applyHomeMenus(bool home)
+{
+    if (!home) {
+        for (const QPointer<QAction>& action : std::as_const(homeHidden_))
+            if (action)
+                action->setVisible(true);
+        homeHidden_.clear();
+        return;
+    }
+    if (!homeHidden_.isEmpty())
+        return;
+    const std::function<void(QMenu*)> hide = [&](QMenu* menu) {
+        for (QAction* action : menu->actions()) {
+            if (action->menu() != nullptr)
+                hide(action->menu());
+            if (action == terminalAction_ || !action->isVisible())
+                continue;
+            action->setVisible(false);
+            homeHidden_.append(action);
+        }
+    };
+    for (QMenu* menu : {titleBar_->editMenu(), titleBar_->viewMenu(), titleBar_->buildMenu()}) {
+        if (menu == nullptr)
+            continue;
+        hide(menu);
+        if (menu->menuAction()->isVisible()) {
+            menu->menuAction()->setVisible(false);
+            homeHidden_.append(menu->menuAction());
+        }
+    }
+}
+
+// Shows the project name in the title bar with its save state, and in the window title with a star while there are
+// unsaved changes. With no project open, only "Plynth" shows.
 void MainWindow::updateTitle()
 {
     bool anyImage = false;
@@ -2073,13 +2401,17 @@ void MainWindow::updateTitle()
         anyImage = anyImage || floor.image.has_value();
     if (!doc_.hasFolder() && !doc_.isModified() && !anyImage) {
         titleBar_->setProjectName(QStringLiteral("Plynth"));
+        titleBar_->setSaveState(QString());
         setWindowTitle(QStringLiteral("Plynth"));
         return;
     }
     const QString name = projectName();
-    const QString shown = doc_.isModified() ? name + QStringLiteral(" *") : name;
-    titleBar_->setProjectName(shown);
-    setWindowTitle(QStringLiteral("Plynth - ") + shown);
+    titleBar_->setProjectName(name);
+    titleBar_->setSaveState(doc_.isReadOnly()    ? tr("Read only")
+                            : doc_.isModified()  ? tr("Edited")
+                            : doc_.hasFolder()   ? tr("Saved")
+                                                 : tr("Not saved"));
+    setWindowTitle(QStringLiteral("Plynth - ") + (doc_.isModified() ? name + QStringLiteral(" *") : name));
 }
 
 // Reacts to a document change: image, title, menu state and the app state file.
@@ -2464,14 +2796,14 @@ void MainWindow::validateSelection()
 // Checks the active tool in the Edit menu and enables the tools that can be used.
 void MainWindow::updateToolActions()
 {
-    for (ToolId id : kStripTools) {
+    for (ToolId id : kToolMenuOrder) {
         QAction* action = toolActions_[static_cast<size_t>(id)];
         if (action == nullptr)
             continue;
         const bool available = tools_->isAvailable(id);
         action->setEnabled(available);
         action->setChecked(tools_->active() == id);
-        QString tip = tr("%1 tool (%2)").arg(ToolStrip::toolName(id), ToolStrip::toolKey(id));
+        QString tip = tr("%1 tool (%2)").arg(ToolRail::toolName(id), ToolRail::toolKey(id));
         if (!available)
             tip += QStringLiteral(". ") + tools_->unavailableReason(id);
         action->setToolTip(tip);
@@ -2501,12 +2833,10 @@ void MainWindow::updateCursorText(const QPointF* scene)
 {
     const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
     if (scene == nullptr || !ppm.has_value()) {
-        statusBar_->setCursorText(QString());
+        statusBar_->setCursorMetres(std::nullopt);
         return;
     }
-    statusBar_->setCursorText(QStringLiteral("x %1 m  y %2 m")
-                                  .arg(scene->x() / *ppm, 0, 'f', 3)
-                                  .arg(scene->y() / *ppm, 0, 'f', 3));
+    statusBar_->setCursorMetres(QPointF(scene->x() / *ppm, scene->y() / *ppm));
 }
 
 // For checks only: activates a tool by its name.
@@ -3119,6 +3449,7 @@ void MainWindow::syncWatcher()
     outsideJob_->setFolder(doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
     reloadPending_ = false;
     handleCheck();
+    showProjectBuildLog();
 }
 
 // Reads the project files again after an outside change. Keeps trying while the files cannot be read.
@@ -3170,15 +3501,10 @@ void MainWindow::handleCheck()
     reloadOrAsk();
 }
 
-// Fills the box that says which images could not be found and returns its Import anyway button.
-QAbstractButton* MainWindow::fillMissingImagesBox(QMessageBox& box, const QStringList& images)
+// The question asked when a material render stopped because images are missing, naming them.
+QString MainWindow::missingImagesQuestion(const QStringList& images) const
 {
-    box.setIcon(QMessageBox::Warning);
-    box.setText(tr("These images could not be found: %1").arg(images.join(QStringLiteral(", "))));
-    QPushButton* anyway = box.addButton(tr("Import anyway"), QMessageBox::AcceptRole);
-    anyway->setToolTip(tr("Go on with a neutral value for the missing images"));
-    box.addButton(QMessageBox::Close);
-    return anyway;
+    return tr("These images could not be found: %1. Go on with a neutral value for them?").arg(images.join(QStringLiteral(", ")));
 }
 
 // Reloads after an outside change. When there are unsaved changes, asks first: Load or Keep mine.
@@ -3219,6 +3545,7 @@ void MainWindow::updateReadOnlyUi()
     banner_->setVisible(readOnly);
     canvas_->setDimmed(readOnly);
     updateActions();
+    updateTitle();
     tools_->refreshAvailability();
     panel_->refresh();
 }
@@ -3255,11 +3582,13 @@ void MainWindow::unlockNow()
 void MainWindow::showHome()
 {
     terminal_->close();
-    const bool open = doc_.hasFolder() || canvas_->hasImage() || doc_.isModified();
+    const bool open = hasOpenProject();
     home_->setOpenProject(open ? projectName() : QString());
     home_->refresh();
     pages_->setCurrentWidget(home_);
     statusBar_->setHint(QString());
+    applyHomeMenus(true);
+    updateActions();
 }
 
 // Shows the plan, tools and panels.
@@ -3267,6 +3596,8 @@ void MainWindow::showWork()
 {
     pages_->setCurrentWidget(work_);
     statusBar_->setHint(tools_->hint());
+    applyHomeMenus(false);
+    updateActions();
 }
 
 // Asks about unsaved changes, starts an empty project and shows the home screen.
@@ -3730,24 +4061,16 @@ void MainWindow::closeEvent(QCloseEvent* event)
 {
     // The update asked the close questions once already, before it started the installer.
     const QStringList running = runningJobNames();
-    if (!closingForInstaller_ && !screenshotMode_ && !running.isEmpty()) {
-        QMessageBox box(dialogParent());
-        box.setIcon(QMessageBox::NoIcon);
-        box.setTextFormat(Qt::PlainText);
-        box.setWindowTitle(tr("Close Plynth"));
-        box.setText(tr("This work is still running: %1.").arg(running.join(QStringLiteral(", "))) +
-                    QStringLiteral("\n\n") +
-                    tr("Stop it and close Plynth? A stopped build or export keeps the files of the last good one."));
-        QPushButton* stop = box.addButton(tr("Stop and close"), QMessageBox::DestructiveRole);
-        stop->setToolTip(tr("Stop the running work, end the Blender and editor jobs it started and close the window"));
-        QPushButton* keep = box.addButton(tr("Keep working"), QMessageBox::RejectRole);
-        keep->setToolTip(tr("Leave the window open and let the work finish"));
-        box.setDefaultButton(keep);
-        box.exec();
-        if (box.clickedButton() != stop) {
-            event->ignore();
-            return;
-        }
+    if (!closingForInstaller_ && !screenshotMode_ && !running.isEmpty() &&
+        !parts::confirmDanger(dialogParent(), tr("Close Plynth"),
+                              tr("This work is still running: %1.").arg(running.join(QStringLiteral(", "))) +
+                                  QStringLiteral(" ") +
+                                  tr("Stop it and close Plynth? A stopped build or export keeps the files of the last good one."),
+                              tr("Stop and close"),
+                              tr("Stop the running work, end the Blender and editor jobs it started and close the window"),
+                              tr("Keep working"))) {
+        event->ignore();
+        return;
     }
     if (!closingForInstaller_ && !confirmDiscardChanges()) {
         event->ignore();
@@ -3758,6 +4081,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     windowWork()->stopAll();
     terminal_->shutdown();
     removeAppState();
+    windowClosing_ = true;
     for (ToolWindow* window : std::as_const(toolWindows_))
         window->close();
     event->accept();

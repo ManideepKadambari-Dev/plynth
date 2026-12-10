@@ -35,7 +35,9 @@ using Json = nlohmann::ordered_json;
 //   Kit/        SM_Kit_<id>, when the kit is on
 //   Textures/   the textures of the materials file, only with Pack with materials
 //   Materials/  what the Plynth module makes from the materials file, only with Pack with materials
-//   Data/       the gameplay data and license report files, copied as files on disk next to the assets
+// The gameplay data and license report files are copied as plain files to Plynth/<Building>/Data/ in the project
+// folder, beside Content and not in it, so the editor never offers to import them; the result names them by that
+// path relative to the project folder.
 // A material slot whose material in the editor is the user's own (not one this building's link made, and not
 // the engine's default) is never changed by an update, also when the mesh is imported again; the result lists it
 // in user_slots.

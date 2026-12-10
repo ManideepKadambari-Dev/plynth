@@ -54,7 +54,6 @@ class MaterialImportQueue;
 class MaterialImportScreen;
 class MaterialRefresher;
 class MaterialsPanel;
-class BuildBar;
 class BuildController;
 class BuildPanel;
 class DocumentBridge;
@@ -88,13 +87,17 @@ class PlanCanvas;
 class OverlayRenderer;
 class PreviewView;
 class PropertiesPanel;
-class RightPanel;
+class Inspector;
+class BottomPanel;
+class ExportPage;
+class TopBar;
+class ToolRail;
+enum class Step;
 class RunningWork;
 class TaskStrip;
 class Selection;
 class StatusBar;
 class ToolController;
-class ToolStrip;
 class ToolWindow;
 class WallView;
 
@@ -212,16 +215,27 @@ public:
     // The Help window.
     GuideHost* guide() const { return guide_; }
 
-    // Opens one of the app's own windows by name (assets, materials, sources, material-import, build or export),
+    // Opens one of the app's own windows by name (assets, materials, sources, material-import, export or gallery),
     // or brings it to the front when it is open. False for an unknown name.
     bool openToolWindow(const QString& name);
     ToolWindow* toolWindow(const QString& name) const;
     QStringList toolWindowNames() const;
-    // Opens or closes the side panel with the Properties. With remember, the settings keep the new state.
+    // Opens or closes the inspector. With remember, the settings keep the new state.
     void showSidePanel(bool open, bool remember);
     bool sidePanelOpen() const;
     // For checks only: the picture is of the window with this name instead of the main window.
     void setPictureWindow(const QString& name);
+
+    // The regions of the main window, for the check switches.
+    TopBar* topBar() const { return topBar_; }
+    ToolRail* rail() const { return rail_; }
+    Inspector* inspector() const { return inspector_; }
+    BottomPanel* bottomPanel() const { return bottomPanel_; }
+    // Shows one step of the work: the plan, the 3D view or the Export page.
+    void showPage(Step step);
+    // For checks only: opens a dialog by name without waiting (scale, room-types, style, variations, change-many,
+    // settings, new-project, pack, crash). False when that dialog cannot be shown for a check.
+    bool showDialogForCheck(const QString& name);
     // For checks only: the size the app's other windows take when they open, instead of their default size.
     void setScreenshotSize(const QSize& size);
     // For checks only: the panel of the Export window.
@@ -295,7 +309,7 @@ public:
     void startScratchBuild();
     void beginBuild(bool full, bool reuse = true);
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
-    // Build report window. Runs no Blender and writes nothing.
+    // Problems tab. Runs no Blender and writes nothing.
     void checkBuild();
     // For checks only: marks build/building.blend as written now, as a new build does, so the last export dates
     // from an older build. Only the file time changes.
@@ -306,11 +320,11 @@ public:
     void setActualSize();
     // For checks only: turns the 3D overlay on the plan on or off.
     void setOverlay3d(bool on);
-    // For checks only: shows the Build report window.
+    // For checks only: shows the Problems tab of the bottom panel.
     void showBuildTab();
     // Starts an export of the last build, or only its quality checks when write is false. Force goes past failed checks.
     void startExport(bool write, bool force);
-    // For checks only: shows the Export window.
+    // Shows the Export page, or the Export window when the export is in its own window (3 or Ctrl+Shift+X).
     void showExportTab();
     // Opens Build > Make variations. For checks it opens without waiting, so a screenshot shows it.
     void showVariationsDialog(bool wait = true);
@@ -406,8 +420,12 @@ private:
     QWidget* dialogParent() const;
     void makeToolWindows();
     void makeSidePanelToggle();
+    void keepSectionFolds();
+    void makeBottomPanel();
     void applySidePanelWidth();
     void saveSidePanel();
+    // Writes whether the bottom panel is open, its height and its tab, except in screenshot mode.
+    void saveBottomPanel();
     void saveWindowPlace(const ToolWindow* window);
     void saveMainPlace();
     void toggleMaximized();
@@ -486,6 +504,14 @@ private:
     BackgroundTask* runTask(const QString& name, BackgroundTask::Work work, std::function<void(bool cancelled)> done,
                             bool canCancel);
     void showWorkProgress(const QString& text, int percent);
+    // Shows a step of the running build on the Build log tab, with step N of M and the percent.
+    void showBuildStep(const QString& message, int index, int count, int percent);
+    // Shows the Build log tab with the log of the last build.
+    void showBuildLog();
+    // Builds and, when the build ends well, exports, as the Build button's menu asks.
+    void startBuildAndExport();
+    // Keeps View > Export in own window in step and opens or closes the Export window.
+    void exportWindowChosen(bool own);
     void showBuildCheck();
     void forgetSetupCheck();
     const std::string& planFingerprintNow() const;
@@ -494,7 +520,8 @@ private:
     void prefetchFloorImages();
     void writeThumbnailInBackground();
     QString overlayKey() const;
-    QAbstractButton* fillMissingImagesBox(QMessageBox& box, const QStringList& images);
+    // The question asked when a material render stopped because images are missing, naming them.
+    QString missingImagesQuestion(const QStringList& images) const;
     bool buildBlocked(QString* reason) const;
     QString exportNotice(bool* offerBuild) const;
     void exportFinished(const plynth::ExportReport& report);
@@ -516,6 +543,9 @@ private:
     void updateToolActions();
     void updateCursorText(const QPointF* scene);
     void syncWatcher();
+    bool hasOpenProject() const;
+    void applyHomeMenus(bool home);
+    void showProjectBuildLog();
     void handleCheck();
     bool reloadFromDisk();
     void reloadOrAsk();
@@ -541,7 +571,7 @@ private:
     PlanCanvas* canvas_ = nullptr;
     Selection* selection_ = nullptr;
     ToolController* tools_ = nullptr;
-    ToolStrip* toolStrip_ = nullptr;
+    ToolRail* rail_ = nullptr;
     PropertiesPanel* panel_ = nullptr;
     AssetsPanel* assets_ = nullptr;
     MaterialsPanel* materials_ = nullptr;
@@ -549,9 +579,21 @@ private:
     MaterialImportQueue* materialQueue_ = nullptr;
     MaterialImportScreen* materialImport_ = nullptr;
     bool materialImportAsked_ = false;
-    RightPanel* right_ = nullptr;
+    Inspector* inspector_ = nullptr;
     QSplitter* sideSplitter_ = nullptr;
+    TopBar* topBar_ = nullptr;
+    BottomPanel* bottomPanel_ = nullptr;
+    QSplitter* bottomSplitter_ = nullptr;
+    QTimer* bottomPanelTimer_ = nullptr;
+    ExportPage* exportPage_ = nullptr;
+    QPointer<QDialog> checkDialog_;
     QAction* panelAction_ = nullptr;
+    QAction* ownExportWindowAction_ = nullptr;
+    bool exportAfterBuild_ = false;
+    bool outsideShown_ = false;
+    QString lastLogStep_;
+    int buildStepIndex_ = 0;
+    int buildStepCount_ = 0;
     QTimer* panelWidthTimer_ = nullptr;
     bool sidePanelSized_ = false;
     QList<ToolWindow*> toolWindows_;
@@ -561,7 +603,6 @@ private:
     LibraryHost* host_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     QStackedWidget* centreStack_ = nullptr;
-    BuildBar* buildBar_ = nullptr;
     PreviewView* preview_ = nullptr;
     QAction* view3dAction_ = nullptr;
     BuildController* builder_ = nullptr;
@@ -607,6 +648,11 @@ private:
     GuideHost* guide_ = nullptr;
     QAction* homeAction_ = nullptr;
     QAction* closeAction_ = nullptr;
+    QAction* packAction_ = nullptr;
+    QAction* unpackAction_ = nullptr;
+    QAction* terminalAction_ = nullptr;
+    // The actions and menus the home screen hid, to show again at work.
+    QList<QPointer<QAction>> homeHidden_;
     QAction* importAction_ = nullptr;
     QAction* rescanAction_ = nullptr;
     QAction* rescanMaterialsAction_ = nullptr;
@@ -664,6 +710,10 @@ private:
     QAction* updateAction_ = nullptr;
     QAction* updateAtStartAction_ = nullptr;
     bool closingForInstaller_ = false;
+    // True once the main window closes, so closing its own windows then does not count as the user's choice.
+    bool windowClosing_ = false;
+    // True while the Export window choice of the last run is put back, which must not open the window.
+    bool restoringExportChoice_ = false;
     ProjectWatcher* watcher_ = nullptr;
     OutsideJobWatch* outsideJob_ = nullptr;
     TerminalDock* terminal_ = nullptr;

@@ -106,7 +106,7 @@ TEST_CASE("the plan picture of the fixture has the asked long side and the plan'
     CHECK_FALSE(picture.imageShown);
 }
 
-TEST_CASE("walls are signal blue bands, rooms are tinted and the sheet stays plain", "[core][planpicture]") {
+TEST_CASE("walls are plan line blue bands, rooms are tinted and the paper stays plain", "[core][planpicture]") {
     const Plan plan = fromCorePlan();
     PlanPictureOptions options;
     options.longSide = 1200;
@@ -114,22 +114,23 @@ TEST_CASE("walls are signal blue bands, rooms are tinted and the sheet stays pla
     const PlanPicture picture = drawPlanPicture(plan, plan.floors[0], nullptr, options);
     requireOk(picture.status);
 
-    // The middle of plain wall w5, away from window o2.
+    // The middle of plain wall w5, away from window o2: a dark blue band on the light paper.
     const auto wall = pixelAt(picture, {3.0, 4.0});
-    CHECK(wall[2] >= 150);
-    CHECK(wall[2] > wall[0] + 80);
-    CHECK(wall[1] > wall[0] + 50);
+    CHECK(wall[0] < 0xA0);
+    CHECK(wall[2] >= 170);
+    CHECK(wall[2] > wall[0] + 50);
+    CHECK(wall[1] > wall[0] + 25);
 
-    // Inside room r1, away from every door swing.
+    // Inside room r1, away from every door swing: the paper tinted toward the room colour.
     const auto room = pixelAt(picture, {1.5, 2.5});
-    CHECK(room[2] > 0x2C + 15);
-    CHECK(room[0] < 0x2C);
+    CHECK(room[0] < 0xF3 - 6);
+    CHECK(room[2] > room[0] + 5);
 
-    // Outside the building, above window o5: the Raised sheet colour of the theme.
+    // Outside the building, above window o5: the sheet colour of the theme.
     const auto sheet = pixelAt(picture, {6.0, -0.35});
-    CHECK(sheet[0] == 0x1B);
-    CHECK(sheet[1] == 0x22);
-    CHECK(sheet[2] == 0x2C);
+    CHECK(sheet[0] == 0xF3);
+    CHECK(sheet[1] == 0xF1);
+    CHECK(sheet[2] == 0xEC);
 }
 
 TEST_CASE("an opening cuts its wall band", "[core][planpicture]") {
@@ -139,9 +140,9 @@ TEST_CASE("an opening cuts its wall band", "[core][planpicture]") {
     options.labels = false;
     const PlanPicture picture = drawPlanPicture(plan, plan.floors[0], nullptr, options);
     requireOk(picture.status);
-    // The middle of window o2 on w5 is a gap, between its two glass lines.
+    // The middle of window o2 on w5 is a gap, between its two glass lines: paper, not the dark band.
     const auto gap = pixelAt(picture, {2.0, 4.0});
-    CHECK(gap[2] < 150);
+    CHECK(gap[0] > 0xC8);
 }
 
 TEST_CASE("labels carry the plan ids, the room type and area", "[core][planpicture]") {
@@ -237,9 +238,11 @@ TEST_CASE("the plan image is drawn only with a scale and when asked", "[core][pl
     CHECK(shown.imageShown);
     CHECK(shown.origin.x <= -3.0);
     CHECK(shown.origin.y <= -3.0);
+    // Black ink is faded toward the paper to a mid grey; white image areas stay the paper colour.
     const auto dark = pixelAt(shown, {-2.0, -2.5});
-    CHECK(dark[0] <= 0x12);
-    CHECK(dark[2] <= 0x18);
+    CHECK(dark[0] <= 0x96);
+    CHECK(dark[0] >= 0x82);
+    CHECK(dark[2] <= 0x96);
 
     options.image = false;
     const PlanPicture hidden = drawPlanPicture(plan, f, &ink, options);

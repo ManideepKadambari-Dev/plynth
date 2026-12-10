@@ -1,10 +1,16 @@
 #include "SetupCheckDialog.h"
 
 #include "catalog/LibraryHost.h"
+#include "dialogs/DialogParts.h"
+#include "dialogs/Prompts.h"
 #include "preview/GraphicsProbe.h"
+#include "theme/Icons.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 #include "update/UpdateController.h"
+#include "widgets/Card.h"
+#include "widgets/ProgressLine.h"
+#include "widgets/StateChip.h"
 #include "window/BackgroundTask.h"
 #include "window/WindowWork.h"
 
@@ -12,37 +18,36 @@
 #include <plynth/core/SettingsChecks.h>
 #include <plynth/core/Version.h>
 
-#include <QCheckBox>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMessageBox>
 #include <QMetaObject>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStackedWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <string_view>
 
 namespace plynth::app {
 
 namespace {
 
-constexpr int kDialogWidth = 760;
-constexpr int kDialogHeight = 600;
 constexpr double kMegabyte = 1024.0 * 1024.0;
-constexpr int kProgressSteps = 1000;
+constexpr int kDownloadSteps = 4;
+constexpr int kSpeedEveryMs = 1000;
 constexpr auto kProgressEvery = std::chrono::milliseconds(100);
 constexpr long long kCannedZipBytes = 401653760;
 constexpr long long kCannedDoneBytes = 168820736;
@@ -79,14 +84,6 @@ plynth::BlenderOffer cannedOffer()
     return offer;
 }
 
-// Gives a button the blue look of the main action, from the theme.
-void makePrimary(QPushButton* button)
-{
-    const Theme& t = Theme::instance();
-    button->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border-color: %1; }")
-                              .arg(t.signalBlue().name(), t.onBlue().name()));
-}
-
 // Turns a core sentence into Qt text.
 QString fromCore(const std::string& text)
 {
@@ -119,41 +116,62 @@ QString stateWord(plynth::CheckState state)
     return QString();
 }
 
-// The theme color of a state word: blue when found, amber when the user should act, muted when not checked.
-QColor stateColor(plynth::CheckState state)
+// What a state means on its card: found is good, a required item that blocks is bad, one that wants a look is a
+// warning, and an optional item that is missing or was not checked stays quiet.
+Tone stateTone(const plynth::SetupItem& item)
 {
-    const Theme& t = Theme::instance();
-    switch (state) {
-    case plynth::CheckState::Found:
-        return t.signalBlue();
-    case plynth::CheckState::NotChecked:
-        return t.muted();
-    default:
-        return t.signalAmber();
-    }
+    if (item.state == plynth::CheckState::Found)
+        return Tone::Success;
+    if (item.blocks())
+        return Tone::Danger;
+    if (item.state == plynth::CheckState::NeedsAttention)
+        return Tone::Warning;
+    return Tone::Neutral;
 }
 
-// Makes a wrapped label with a color and font.
-QLabel* textLabel(const QString& text, const QFont& font, const QColor& color, QWidget* parent)
+// The icon on the card of an item.
+std::string_view cardIcon(const std::string& id)
 {
-    auto* label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setText(text);
-    label->setWordWrap(true);
-    label->setFont(font);
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
-    label->setTextInteractionFlags(Qt::NoTextInteraction);
-    return label;
+    if (id == plynth::kCheckBlender)
+        return "build";
+    if (id == plynth::kCheckBlenderVersion)
+        return "info";
+    if (id == plynth::kCheckLibrary || id == plynth::kCheckProjects)
+        return "folder";
+    if (id == plynth::kCheckGraphics)
+        return "view-3d";
+    if (id == plynth::kCheckBlenderKit)
+        return "sources";
+    return "plus";
+}
+
+// A download speed in MB/s with one decimal, or in whole KB/s below one MB/s.
+QString speedText(long long bytesPerSecond)
+{
+    if (bytesPerSecond >= 1024 * 1024)
+        return QCoreApplication::translate("SetupCheckDialog", "%1 MB/s").arg(megabytes(bytesPerSecond));
+    return QCoreApplication::translate("SetupCheckDialog", "%1 KB/s").arg(std::max<long long>(1, bytesPerSecond / 1024));
+}
+
+// A button on a card or in the download box. Enter never presses it by accident.
+QPushButton* cardButton(Card* card, const QString& text, Role role, const QString& tip)
+{
+    QPushButton* button = card->addAction(text, role);
+    button->setToolTip(tip);
+    button->setAutoDefault(false);
+    return button;
 }
 
 }
 
 // Builds the summary, the scrolling list of rows and the two buttons, then starts the first check.
 SetupCheckDialog::SetupCheckDialog(LibraryHost& host, QWidget* parent, UpdateController* updates)
-    : QDialog(parent), host_(host), updates_(updates), canned_(cannedDownloadName())
+    : DialogFrame(tr("Setup check"),
+                  tr("What Plynth needs on this computer. Required items block Build and Export until they pass."),
+                  parent, true),
+      host_(host), updates_(updates), canned_(cannedDownloadName())
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Setup check"));
     setModal(true);
     if (canned_ == QStringLiteral("looking")) {
         getStep_ = GetStep::Looking;
@@ -180,53 +198,65 @@ SetupCheckDialog::SetupCheckDialog(LibraryHost& host, QWidget* parent, UpdateCon
         getStep_ = GetStep::Stopped;
     }
 
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    outer->setSpacing(t.unit() * 3);
-
-    summary_ = new QLabel(this);
-    summary_->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
+    auto* head = new QHBoxLayout();
+    head->setContentsMargins(0, 0, 0, 0);
+    summary_ = new StateChip(this);
+    summary_->setFocusPolicy(Qt::NoFocus);
     summary_->setToolTip(tr("The result of the check"));
-    outer->addWidget(summary_);
-    note_ = textLabel(QString(), t.uiFont(t.sizeNormal()), t.muted(), this);
-    note_->hide();
-    outer->addWidget(note_);
+    head->addWidget(summary_);
+    head->addStretch(1);
+    content()->addLayout(head);
+
+    // The note and the progress of a running check share one place, so nothing moves when a check starts or ends.
+    top_ = new QStackedWidget(this);
+    note_ = parts::hint(QString(), TextRole::Body, top_);
+    note_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    note_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight);
+    top_->addWidget(note_);
+    checkLine_ = new ProgressLine(top_);
+    top_->addWidget(checkLine_);
+    top_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    content()->addWidget(top_);
 
     scroll_ = new QScrollArea(this);
-    QScrollArea* scroll = scroll_;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    scroll_->setWidgetResizable(true);
+    scroll_->setFrameShape(QFrame::NoFrame);
+    scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll_->setFocusPolicy(Qt::NoFocus);
     rowsHost_ = new QWidget();
     rows_ = new QVBoxLayout(rowsHost_);
-    rows_->setContentsMargins(0, 0, t.unit() * 2, 0);
-    rows_->setSpacing(t.setupRowGap());
-    scroll->setWidget(rowsHost_);
-    outer->addWidget(scroll, 1);
+    rows_->setContentsMargins(0, 0, t.gapTight(), 0);
+    rows_->setSpacing(t.gap());
+    scroll_->setWidget(rowsHost_);
+    parts::clearBackground(scroll_, rowsHost_);
+    content()->addWidget(scroll_, 1);
 
-    problem_ = textLabel(QString(), t.uiFont(t.sizeSmall()), t.signalAmber(), this);
-    problem_->hide();
-    outer->addWidget(problem_);
+    // The line for a refusal is always there, so nothing moves when one shows.
+    problem_ = parts::text(QString(), TextRole::Body, this);
+    Theme::setTone(problem_, Tone::Danger);
+    problem_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight);
+    problem_->setToolTip(tr("Why the last change was refused"));
+    content()->addWidget(problem_);
 
-    auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 3);
-    again_ = new QPushButton(tr("Check again"), this);
+    again_ = setCancel(tr("Check again"));
     again_->setToolTip(tr("Run every check again without restarting Plynth"));
+    disconnect(again_, &QPushButton::clicked, this, &QDialog::reject);
     connect(again_, &QPushButton::clicked, this, &SetupCheckDialog::recheck);
-    done_ = new QPushButton(tr("Done"), this);
-    done_->setDefault(true);
-    done_->setToolTip(tr("Close the setup check. When everything required is found, it will not open by itself again"));
+    done_ = setMainAction(tr("Continue"));
+    done_->setToolTip(tr("Close the setup check (Enter). When everything required is found, it will not open by itself again"));
+    disconnect(done_, &QPushButton::clicked, this, &QDialog::accept);
     connect(done_, &QPushButton::clicked, this, &SetupCheckDialog::finish);
-    buttons->addWidget(again_);
-    buttons->addStretch(1);
-    buttons->addWidget(done_);
-    outer->addLayout(buttons);
 
-    const QSize room = parent != nullptr ? parent->size() - QSize(t.dialogMargin() * 2, t.dialogMargin() * 2)
-                                         : QSize(kDialogWidth, kDialogHeight);
-    resize(std::min(kDialogWidth, std::max(room.width(), 480)), std::min(kDialogHeight, std::max(room.height(), 320)));
+    const int room = parent != nullptr ? parent->height() - t.sectionGap() * 2 : t.windowMinHeight();
+    resize(width(), std::clamp(room, t.windowMinHeight() / 2, t.windowMinHeight()));
+    setMinimumWidth(width());
     recheck();
+}
+
+// Shows why the last change was refused under the cards; empty text clears the line.
+void SetupCheckDialog::showProblem(const QString& text)
+{
+    problem_->setText(text);
 }
 
 // Stops a running check and a running download before the dialog goes away.
@@ -306,8 +336,7 @@ void SetupCheckDialog::rebuildRows()
 {
     if (!report_)
         return;
-    bar_ = nullptr;
-    progressLabel_ = nullptr;
+    getLine_ = nullptr;
     while (QLayoutItem* item = rows_->takeAt(0)) {
         if (QWidget* w = item->widget())
             w->deleteLater();
@@ -319,102 +348,84 @@ void SetupCheckDialog::rebuildRows()
     rows_->addStretch(1);
 }
 
-// Sets the summary line, the note under it and the button states.
+// Sets the state chip, the note or the progress line under it and the button states.
 void SetupCheckDialog::updateSummary()
 {
-    const Theme& t = Theme::instance();
     // A check during a download could see a half unpacked copy, so it waits.
     again_->setEnabled(!checking_ && !downloadBusy());
     if (checking_ || !report_) {
-        summary_->setText(tr("Checking..."));
-        summary_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        // Core's check reports no steps, so the line names the stage and shows a moving bar.
+        summary_->setState(Tone::Working, tr("Checking"), true);
+        if (!checkLineRuns_) {
+            checkLine_->start();
+            checkLineRuns_ = true;
+        }
+        checkLine_->setStep(tr("Looking for Blender, the folders, the graphics and the add-ons"));
+        top_->setCurrentWidget(checkLine_);
         return;
     }
+    if (checkLineRuns_) {
+        checkLine_->finish();
+        checkLineRuns_ = false;
+    }
+    top_->setCurrentWidget(note_);
     long long blocking = 0;
     for (const plynth::SetupItem& item : report_->items)
         if (item.blocks())
             ++blocking;
-    if (blocking == 0) {
-        summary_->setText(tr("Ready"));
-        summary_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalBlue().name()));
-    } else {
-        summary_->setText(blocking == 1 ? tr("1 item needs you") : tr("%1 items need you").arg(blocking));
-        summary_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    }
+    if (blocking == 0)
+        summary_->setState(Tone::Success, tr("Ready"));
+    else
+        summary_->setState(Tone::Danger, blocking == 1 ? tr("1 item needs you") : tr("%1 items need you").arg(blocking));
     QString note;
     if (report_->firstRun)
-        note = tr("This is the first run. Choose or create the folders, then press Done.");
+        note = tr("This is the first run. Choose or create the folders, then press Continue.");
     else if (report_->updated)
-        note = tr("Plynth was updated. Check that everything still works, then press Done.");
+        note = tr("Plynth was updated. Check that everything still works, then press Continue.");
+    else if (blocking == 0)
+        note = tr("Everything Plynth needs is here.");
     if (!getDone_.isEmpty())
         note += (note.isEmpty() ? QString() : QStringLiteral(" ")) + getDone_;
     note_->setText(note);
-    note_->setVisible(!note.isEmpty());
 }
 
-// Adds the row of one item with the buttons it needs.
+// Adds the card of one item: its name and state, what was found, and the actions that fix it. The action that
+// fixes a missing item is the last one, at the right; the others are quiet.
 void SetupCheckDialog::addRow(const plynth::SetupItem& item)
 {
     const Theme& t = Theme::instance();
-    auto* row = new QFrame(rowsHost_);
-    row->setObjectName(QStringLiteral("setupRow"));
-    row->setStyleSheet(QStringLiteral("QFrame#setupRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                           .arg(t.panel().name(), t.line().name())
-                           .arg(t.radius()));
-    row->setToolTip(plainToolTip(fromCore(item.name)));
-    auto* box = new QVBoxLayout(row);
-    box->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);
-    box->setSpacing(t.unit() * 2);
-
-    auto* head = new QHBoxLayout();
-    head->setSpacing(t.unit() * 3);
-    auto* name = new QLabel(row);
-    name->setTextFormat(Qt::PlainText);
-    name->setText(fromCore(item.name) + (item.required ? QString() : tr(" (optional)")));
-    name->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    head->addWidget(name, 1);
-    auto* state = new QLabel(stateWord(item.state), row);
-    state->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    state->setStyleSheet(QStringLiteral("color: %1;").arg(stateColor(item.state).name()));
-    state->setToolTip(tr("The state of this item"));
-    head->addWidget(state);
-    box->addLayout(head);
+    auto* card = new Card(rowsHost_);
+    card->setToolTip(plainToolTip(fromCore(item.name)));
+    card->setTitle(fromCore(item.name) + (item.required ? QString() : tr(" (optional)")), cardIcon(item.id));
+    card->setState(stateTone(item), stateWord(item.state));
+    QVBoxLayout* box = card->body();
+    const bool needsFix = item.state != plynth::CheckState::Found;
+    const Role fixRole = needsFix ? Role::Secondary : Role::Ghost;
 
     QString facts = fromCore(item.version);
     if (!item.path.empty())
         facts += (facts.isEmpty() ? QString() : QStringLiteral("   ")) + displayPath(item.path);
     if (!facts.isEmpty()) {
-        QLabel* mono = textLabel(facts, t.monoFont(t.sizeSmall()), t.text(), row);
+        QLabel* mono = parts::text(facts, TextRole::Mono, card);
         mono->setToolTip(tr("The version and the place that was found"));
         box->addWidget(mono);
     }
     if (!item.detail.empty())
-        box->addWidget(textLabel(fromCore(item.detail), t.uiFont(t.sizeSmall()), t.muted(), row));
+        box->addWidget(parts::text(fromCore(item.detail), TextRole::Small, card));
     if (!item.action.empty())
-        box->addWidget(textLabel(fromCore(item.action), t.uiFont(t.sizeSmall()), t.muted(), row));
+        box->addWidget(parts::text(fromCore(item.action), TextRole::Small, card));
     if (!item.affects.empty()) {
         QStringList affects;
         for (const std::string& what : item.affects)
             affects << fromCore(what);
-        box->addWidget(textLabel(tr("Stays off without it: %1").arg(affects.join(QStringLiteral(", "))),
-                                 t.uiFont(t.sizeSmall()), t.muted(), row));
+        box->addWidget(parts::text(tr("Stays off without it: %1").arg(affects.join(QStringLiteral(", "))),
+                                   TextRole::Small, card));
     }
-
-    auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
-    bool any = false;
-    const auto addButton = [&](const QString& text, const QString& tip) {
-        auto* button = new QPushButton(text, row);
-        button->setToolTip(tip);
-        buttons->addWidget(button);
-        any = true;
-        return button;
-    };
 
     if (item.id == plynth::kCheckBlender) {
         if (report_ && !report_->blenderInstalls.empty()) {
-            auto* combo = new QComboBox(row);
-            combo->setFont(t.monoFont(t.sizeSmall()));
+            auto* combo = new QComboBox(card);
+            combo->setFont(t.font(TextRole::Mono));
             combo->setStyle(t.controlStyle());
             combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             combo->setToolTip(tr("Every Blender found on this computer. Pick the one Plynth should use"));
@@ -436,157 +447,132 @@ void SetupCheckDialog::addRow(const plynth::SetupItem& item)
             connect(combo, &QComboBox::activated, this, [this, combo](int index) {
                 pickBlender(std::filesystem::path(combo->itemData(index).toString().toStdWString()));
             });
-            buttons->addWidget(combo, 1);
-            any = true;
-        } else {
-            buttons->addStretch(1);
+            box->addWidget(combo);
         }
-        connect(addButton(tr("Browse"), tr("Pick blender.exe by hand")),
+        const bool offersGet = item.offerDownload && getStep_ == GetStep::Idle;
+        QPushButton* page = cardButton(card, tr("Get Blender"), Role::Ghost,
+                                       tr("Open the official Blender download page in your browser"));
+        page->setIcon(icon("external"));
+        connect(page, &QPushButton::clicked, this,
+                [this]() { openLink(QString::fromUtf8(plynth::kBlenderDownloadUrl.data())); });
+        connect(cardButton(card, tr("Browse"), offersGet ? Role::Ghost : fixRole, tr("Pick blender.exe by hand")),
                 &QPushButton::clicked, this, &SetupCheckDialog::browseBlender);
-        connect(addButton(tr("Get Blender"), tr("Open the official Blender download page in your browser")),
-                &QPushButton::clicked, this, [this]() { openLink(QString::fromUtf8(plynth::kBlenderDownloadUrl.data())); });
-        if (item.offerDownload && getStep_ == GetStep::Idle) {
-            QPushButton* getForMe = addButton(
-                tr("Get Blender for me"),
+        if (offersGet) {
+            QPushButton* getForMe = cardButton(
+                card, tr("Get Blender for me"), Role::Secondary,
                 tr("Download the official portable Blender %1 from blender.org after asking you, check it and use it")
                     .arg(testedSeries()));
-            getForMe->setAutoDefault(false);
-            makePrimary(getForMe);
             connect(getForMe, &QPushButton::clicked, this, &SetupCheckDialog::lookForOffer);
         }
     } else if (item.id == plynth::kCheckLibrary || item.id == plynth::kCheckProjects) {
         const bool library = item.id == plynth::kCheckLibrary;
-        buttons->addStretch(1);
-        connect(addButton(tr("Choose folder"),
-                          library ? tr("Choose the folder that holds the library") : tr("Choose the folder for your projects")),
+        const bool canCreate = item.state == plynth::CheckState::Missing;
+        connect(cardButton(card, tr("Choose folder"), canCreate ? Role::Ghost : fixRole,
+                           library ? tr("Choose the folder that holds the library")
+                                   : tr("Choose the folder for your projects")),
                 &QPushButton::clicked, this, [this, library]() { chooseFolder(library); });
-        if (item.state == plynth::CheckState::Missing)
-            connect(addButton(tr("Create"),
-                              library ? tr("Create the library folder and its databases")
-                                      : tr("Create the projects folder")),
+        if (canCreate)
+            connect(cardButton(card, tr("Create"), Role::Secondary,
+                               library ? tr("Create the library folder and its databases")
+                                       : tr("Create the projects folder")),
                     &QPushButton::clicked, this, [this, library]() { createFolder(library); });
     } else if (!item.link.empty()) {
-        buttons->addStretch(1);
         const QString link = fromCore(item.link);
-        connect(addButton(tr("Open page"), tr("Open the official page in your browser")),
-                &QPushButton::clicked, this, [this, link]() { openLink(link); });
+        QPushButton* open = cardButton(card, tr("Open page"), fixRole, tr("Open the official page in your browser"));
+        open->setIcon(icon("external"));
+        connect(open, &QPushButton::clicked, this, [this, link]() { openLink(link); });
     }
-    if (any)
-        box->addLayout(buttons);
-    else
-        delete buttons;
     if (item.id == plynth::kCheckBlender && item.offerDownload && getStep_ != GetStep::Idle)
-        addDownloadPanel(box, row);
-    rows_->addWidget(row);
+        addDownloadPanel(box, card);
+    rows_->addWidget(card);
 }
 
-// Adds the box of "Get Blender for me" under the Blender buttons: the question, the progress or the result.
+// Adds "Get Blender for me" under the Blender facts: the question, the progress line or the result, with its own
+// two buttons at the right.
 void SetupCheckDialog::addDownloadPanel(QVBoxLayout* box, QWidget* row)
 {
     const Theme& t = Theme::instance();
-    auto* panel = new QFrame(row);
-    panel->setObjectName(QStringLiteral("getBlender"));
-    panel->setStyleSheet(QStringLiteral("QFrame#getBlender { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                             .arg(t.ground().name(), t.line().name())
-                             .arg(t.radius()));
+    auto* panel = new QWidget(row);
     auto* inner = new QVBoxLayout(panel);
-    inner->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);
-    inner->setSpacing(t.unit() * 2);
+    inner->setContentsMargins(0, t.gapTight(), 0, 0);
+    inner->setSpacing(t.gapTight());
 
     const QString version = offer_ ? fromCore(plynth::formatBlenderVersion(offer_->version)) : testedSeries();
-    const auto addTitle = [&](const QString& text, const QColor& color) {
-        QLabel* title = textLabel(text, t.uiFont(t.sizeNormal(), QFont::DemiBold), color, panel);
+    const auto addTitle = [&](const QString& text, Tone tone) {
+        QLabel* title = parts::text(text, TextRole::Label, panel);
+        Theme::setTone(title, tone);
         inner->addWidget(title);
     };
-    const auto addSmall = [&](const QString& text, const QFont& font, const QColor& color) {
-        QLabel* label = textLabel(text, font, color, panel);
+    const auto addSmall = [&](const QString& text, TextRole role) {
+        QLabel* label = parts::text(text, role, panel);
         inner->addWidget(label);
         return label;
     };
-    const auto addBar = [&]() {
-        auto* bar = new QProgressBar(panel);
-        bar->setTextVisible(false);
-        bar->setFixedHeight(t.unit() * 2);
-        bar->setToolTip(tr("How far the download has come"));
-        bar->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
-                                          "QProgressBar::chunk { background: %2; border-radius: %3px; }")
-                               .arg(t.raised().name(), t.signalBlue().name())
-                               .arg(t.radius() / 2));
-        inner->addWidget(bar);
-        return bar;
+    const auto addLine = [&](const QString& title) {
+        auto* line = new ProgressLine(panel);
+        line->start(title);
+        line->setCancel([this]() { stopDownload(); });
+        inner->addWidget(line);
+        return line;
     };
 
     auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
+    buttons->setSpacing(t.gapTight());
     buttons->addStretch(1);
-    const auto addButton = [&](const QString& text, const QString& tip, bool primary) {
-        auto* button = new QPushButton(text, panel);
-        button->setToolTip(tip);
-        button->setAutoDefault(false);
-        if (primary)
-            makePrimary(button);
-        buttons->addWidget(button);
-        return button;
-    };
     const auto addNotNow = [&]() {
-        connect(addButton(tr("Not now"), tr("Close this box. Nothing is downloaded"), false), &QPushButton::clicked,
-                this, [this]() { setGetStep(GetStep::Idle); });
+        QPushButton* notNow = parts::button(tr("Not now"), Role::Ghost, tr("Close this box. Nothing is downloaded"), panel);
+        buttons->addWidget(notNow);
+        connect(notNow, &QPushButton::clicked, this, [this]() { setGetStep(GetStep::Idle); });
     };
     const auto addTryAgain = [&]() {
-        connect(addButton(tr("Try again"), tr("Ask blender.org again for the newest Blender %1").arg(testedSeries()), true),
-                &QPushButton::clicked, this, &SetupCheckDialog::lookForOffer);
+        QPushButton* again = parts::button(tr("Try again"), Role::Secondary,
+                                           tr("Ask blender.org again for the newest Blender %1").arg(testedSeries()), panel);
+        buttons->addWidget(again);
+        connect(again, &QPushButton::clicked, this, &SetupCheckDialog::lookForOffer);
     };
 
-    bar_ = nullptr;
-    progressLabel_ = nullptr;
+    getLine_ = nullptr;
     switch (getStep_) {
     case GetStep::Idle:
         break;
     case GetStep::Looking:
-        addTitle(tr("Asking blender.org for the newest Blender %1").arg(testedSeries()), t.text());
-        bar_ = addBar();
-        bar_->setRange(0, 0);
-        connect(addButton(tr("Stop"), tr("Stop asking blender.org. Nothing is downloaded"), false),
-                &QPushButton::clicked, this, &SetupCheckDialog::stopDownload);
+        addLine(tr("Get Blender"))->setStep(tr("Asking blender.org for the newest Blender %1").arg(testedSeries()));
         break;
     case GetStep::Question: {
-        addTitle(tr("Download Blender %1 from blender.org?").arg(version), t.text());
+        addTitle(tr("Download Blender %1 from blender.org?").arg(version), Tone::Neutral);
         QString facts = offer_ ? fromCore(offer_->zipName) : QString();
         facts += QStringLiteral("   ") + (offer_ && offer_->size > 0 ? tr("%1 MB").arg(megabytes(static_cast<long long>(offer_->size)))
                                                                     : tr("size not given"));
         facts += QStringLiteral("   ") + QString::fromUtf8(plynth::kBlenderDownloadHost.data());
-        addSmall(facts, t.monoFont(t.sizeSmall()), t.text())
-            ->setToolTip(tr("The file, its download size and the server it comes from"));
+        addSmall(facts, TextRole::Mono)->setToolTip(tr("The file, its download size and the server it comes from"));
         addSmall(tr("This is the official portable Blender for Windows. Plynth checks the download against the "
                     "SHA-256 checksum blender.org publishes, unpacks it into %1 and selects it in the settings. "
                     "Nothing else on this computer changes.")
                      .arg(displayPath(plynth::downloadedBlenderRoot())),
-                 t.uiFont(t.sizeSmall()), t.muted());
+                 TextRole::Small);
         addNotNow();
-        connect(addButton(tr("Download"), tr("Download Blender %1 from blender.org, check it and use it").arg(version), true),
-                &QPushButton::clicked, this, &SetupCheckDialog::startDownload);
+        QPushButton* download = parts::button(tr("Download"), Role::Secondary,
+                                              tr("Download Blender %1 from blender.org, check it and use it").arg(version),
+                                              panel);
+        buttons->addWidget(download);
+        connect(download, &QPushButton::clicked, this, &SetupCheckDialog::startDownload);
         break;
     }
     case GetStep::Downloading:
-        addTitle(tr("Downloading Blender %1 from blender.org").arg(version), t.text());
-        bar_ = addBar();
-        progressLabel_ = addSmall(QString(), t.monoFont(t.sizeSmall()), t.muted());
-        progressLabel_->setToolTip(tr("What the download is doing now"));
+        getLine_ = addLine(tr("Blender %1").arg(version));
         refreshProgress();
-        connect(addButton(tr("Stop"), tr("Stop the download. Nothing is kept"), false), &QPushButton::clicked, this,
-                &SetupCheckDialog::stopDownload);
         break;
     case GetStep::Failed:
-        addTitle(getProblem_, t.signalAmber());
+        addTitle(getProblem_, Tone::Danger);
         if (!getDetail_.isEmpty())
-            addSmall(getDetail_, t.uiFont(t.sizeSmall()), t.muted());
+            addSmall(getDetail_, TextRole::Small);
         addSmall(tr("You can try again, use Get Blender to install it yourself, or use Browse to pick blender.exe."),
-                 t.uiFont(t.sizeSmall()), t.muted());
+                 TextRole::Small);
         addNotNow();
         addTryAgain();
         break;
     case GetStep::Stopped:
-        addTitle(tr("The download was stopped. Nothing was kept."), t.text());
+        addTitle(tr("The download was stopped. Nothing was kept."), Tone::Neutral);
         addNotNow();
         addTryAgain();
         break;
@@ -653,6 +639,9 @@ void SetupCheckDialog::startDownload()
     getDone_.clear();
     progress_ = plynth::BlenderDownloadProgress();
     progress_.total = static_cast<long long>(offer_->size);
+    speedClock_.invalidate();
+    speedBytes_ = 0;
+    speed_ = 0;
     if (!canned_.isEmpty()) {
         progress_.done = kCannedDoneBytes;
         setGetStep(GetStep::Downloading);
@@ -689,50 +678,61 @@ void SetupCheckDialog::stopDownload()
     downloadStop_.request_stop();
 }
 
-// Takes new progress from the download thread.
+// Takes new progress from the download thread and works out the speed about once a second.
 void SetupCheckDialog::showDownloadProgress(const plynth::BlenderDownloadProgress& progress)
 {
     if (getStep_ != GetStep::Downloading)
         return;
+    if (progress.stage == plynth::BlenderDownloadStage::Downloading) {
+        if (!speedClock_.isValid()) {
+            speedClock_.start();
+            speedBytes_ = progress.done;
+        } else if (speedClock_.elapsed() >= kSpeedEveryMs) {
+            speed_ = std::max(0LL, (progress.done - speedBytes_) * 1000 / speedClock_.elapsed());
+            speedBytes_ = progress.done;
+            speedClock_.restart();
+        }
+    }
     progress_ = progress;
     refreshProgress();
 }
 
-// Shows the progress in the bar and the line under it.
+// Shows the step of the download in its progress line: megabytes, speed, the server and the percent while it
+// downloads, then the name of each later step, always with its number of the four.
 void SetupCheckDialog::refreshProgress()
 {
-    const Theme& t = Theme::instance();
-    const bool bytes = progress_.stage == plynth::BlenderDownloadStage::Downloading;
-    if (bar_) {
-        if (bytes && progress_.total > 0) {
-            bar_->setRange(0, kProgressSteps);
-            bar_->setValue(static_cast<int>(std::clamp(progress_.done * kProgressSteps / progress_.total, 0LL,
-                                                       static_cast<long long>(kProgressSteps))));
-        } else {
-            bar_->setRange(0, 0);
-        }
-    }
-    if (!progressLabel_)
+    if (!getLine_)
         return;
     QString text;
+    int index = 1;
+    int percent = -1;
     switch (progress_.stage) {
     case plynth::BlenderDownloadStage::Downloading:
         text = progress_.total > 0
                    ? tr("%1 of %2 MB").arg(megabytes(progress_.done), megabytes(progress_.total))
                    : tr("%1 MB").arg(megabytes(progress_.done));
+        if (speed_ > 0)
+            text += QStringLiteral(", ") + speedText(speed_);
+        text += QStringLiteral(", ") +
+                tr("from %1").arg(QString::fromUtf8(plynth::kBlenderDownloadHost.data(),
+                                                    static_cast<qsizetype>(plynth::kBlenderDownloadHost.size())));
+        if (progress_.total > 0)
+            percent = static_cast<int>(std::clamp(progress_.done * 100 / progress_.total, 0LL, 100LL));
         break;
     case plynth::BlenderDownloadStage::Checking:
+        index = 2;
         text = tr("Checking it against the SHA-256 checksum blender.org publishes");
         break;
     case plynth::BlenderDownloadStage::Unpacking:
+        index = 3;
         text = tr("Unpacking it into the Plynth Blender folder");
         break;
     case plynth::BlenderDownloadStage::Inspecting:
+        index = 4;
         text = tr("Starting it once to read its version");
         break;
     }
-    progressLabel_->setFont(bytes ? t.monoFont(t.sizeSmall()) : t.uiFont(t.sizeSmall()));
-    progressLabel_->setText(text);
+    getLine_->setStep(text, index, kDownloadSteps, percent);
 }
 
 // Selects the new Blender in the settings and checks again, or says why the download failed.
@@ -762,12 +762,11 @@ void SetupCheckDialog::downloadFinished(const plynth::BlenderDownload& result)
     if (saved.ok()) {
         getDone_ = tr("Blender %1 was downloaded from blender.org, matched its checksum and is now the Blender Plynth uses.")
                        .arg(version);
-        problem_->hide();
+        showProblem(QString());
     } else {
         getDone_.clear();
-        problem_->setText(tr("Blender %1 was downloaded to %2 but could not be selected: %3")
-                              .arg(version, displayPath(install.executable), fromCore(saved.message)));
-        problem_->show();
+        showProblem(tr("Blender %1 was downloaded to %2 but could not be selected: %3")
+                        .arg(version, displayPath(install.executable), fromCore(saved.message)));
     }
     recheck();
 }
@@ -804,74 +803,53 @@ void SetupCheckDialog::showGetFailure(const plynth::Status& status, bool whileLo
     setGetStep(GetStep::Failed);
 }
 
-// Adds the row with the switch "Check for updates at start". It never blocks anything.
+// Adds the card with the switch "Check for updates at start". It never blocks anything.
 void SetupCheckDialog::addUpdateRow()
 {
     if (updates_ == nullptr)
         return;
     const Theme& t = Theme::instance();
-    auto* row = new QFrame(rowsHost_);
-    row->setObjectName(QStringLiteral("setupRow"));
-    row->setStyleSheet(QStringLiteral("QFrame#setupRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                           .arg(t.panel().name(), t.line().name())
-                           .arg(t.radius()));
-    auto* box = new QVBoxLayout(row);
-    box->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);
-    box->setSpacing(t.unit() * 2);
-
-    auto* head = new QHBoxLayout();
-    head->setSpacing(t.unit() * 3);
-    auto* name = new QLabel(tr("Updates (optional)"), row);
-    name->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    head->addWidget(name, 1);
+    auto* card = new Card(rowsHost_);
+    card->setTitle(tr("Updates (optional)"), "info");
     const bool on = updates_->checkAtStart();
-    auto* state = new QLabel(on ? tr("On") : tr("Off"), row);
-    state->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    state->setStyleSheet(QStringLiteral("color: %1;").arg((on ? t.signalBlue() : t.muted()).name()));
-    head->addWidget(state);
-    box->addLayout(head);
+    card->setState(on ? Tone::Success : Tone::Neutral, on ? tr("On") : tr("Off"));
+    QVBoxLayout* box = card->body();
 
-    box->addWidget(textLabel(tr("Once per start, Plynth asks GitHub whether a newer signed release exists and shows a "
-                                "notice. GitHub sees your IP address and the time. Nothing about you, this computer "
-                                "or your projects is sent. Updating always waits for you."),
-                             t.uiFont(t.sizeSmall()), t.muted(), row));
+    box->addWidget(parts::text(tr("Once per start, Plynth asks GitHub whether a newer signed release exists and shows a "
+                                  "notice. GitHub sees your IP address and the time. Nothing about you, this computer "
+                                  "or your projects is sent. Updating always waits for you."),
+                               TextRole::Small, card));
     if (!updates_->installed())
-        box->addWidget(textLabel(tr("This copy of Plynth was not installed, so it never checks. The switch is kept "
-                                    "for an installed copy."),
-                                 t.uiFont(t.sizeSmall()), t.muted(), row));
+        box->addWidget(parts::text(tr("This copy of Plynth was not installed, so it never checks. The switch is kept "
+                                      "for an installed copy."),
+                                   TextRole::Small, card));
 
-    auto* check = new QCheckBox(tr("Check for updates at start"), row);
-    check->setFont(t.uiFont(t.sizeNormal()));
+    auto* check = new QCheckBox(tr("Check for updates at start"), card);
     check->setStyle(t.controlStyle());
     check->setChecked(on);
     check->setToolTip(tr("Once per start, ask GitHub for a newer signed release and show a notice"));
-    connect(check, &QCheckBox::toggled, this, [this, state](bool checked) {
+    connect(check, &QCheckBox::toggled, this, [this, card](bool checked) {
         const plynth::Status status = updates_->setCheckAtStart(checked);
-        problem_->setText(status.ok() ? QString() : fromCore(status.message));
-        problem_->setVisible(!status.ok());
-        const Theme& theme = Theme::instance();
+        showProblem(status.ok() ? QString() : fromCore(status.message));
         const bool now = updates_->checkAtStart();
-        state->setText(now ? tr("On") : tr("Off"));
-        state->setStyleSheet(QStringLiteral("color: %1;").arg((now ? theme.signalBlue() : theme.muted()).name()));
+        card->setState(now ? Tone::Success : Tone::Neutral, now ? tr("On") : tr("Off"));
     });
     box->addWidget(check);
-    rows_->addWidget(row);
+    rows_->addWidget(card);
 }
 
 // Saves new settings, shows a refusal, and checks again.
 void SetupCheckDialog::applySettings(const std::function<void(plynth::MachineSettings&)>& change)
 {
     const plynth::Status status = host_.apply(change);
-    problem_->setText(status.ok() ? QString() : fromCore(status.message));
-    problem_->setVisible(!status.ok());
+    showProblem(status.ok() ? QString() : fromCore(status.message));
     recheck();
 }
 
 // Shows why a picked value was refused. True when it passed.
 bool SetupCheckDialog::acceptChoice(const plynth::Status& status)
 {
-    problem_->setText(status.ok() ? QString() : fromCore(status.message));
-    problem_->setVisible(!status.ok());
+    showProblem(status.ok() ? QString() : fromCore(status.message));
     return status.ok();
 }
 
@@ -881,11 +859,9 @@ bool SetupCheckDialog::checkLibraryFolder(const std::filesystem::path& folder)
 {
     plynth::Status status = plynth::checkLibraryChoice(folder);
     if (status.code == plynth::ErrorCode::NoLibrary) {
-        const QMessageBox::StandardButton answer =
-            QMessageBox::question(this, tr("Choose the library folder"),
-                                  tr("%1\n\nMake a new library in this folder?").arg(fromCore(status.message)),
-                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
-        if (answer != QMessageBox::Yes) {
+        if (!parts::confirmAction(this, tr("Choose the library folder"),
+                                  fromCore(status.message) + QLatin1Char(' ') + tr("Make a new library in this folder?"),
+                                  tr("Make library"), tr("Make the library folders and databases in this folder (Enter)"))) {
             acceptChoice(status);
             return false;
         }
@@ -897,7 +873,8 @@ bool SetupCheckDialog::checkLibraryFolder(const std::filesystem::path& folder)
 }
 
 // Checks a picked blender.exe as "plynth settings set blender" does, and saves it when it can be used.
-// Blender is started once to read its version, on a worker thread so the dialog stays usable.
+// Blender is started once to read its version, on a worker thread so the dialog stays usable; the progress line
+// at the top says so meanwhile.
 void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
 {
     if (pickTask_ == nullptr)
@@ -909,8 +886,10 @@ void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
         pickTask_, &BackgroundTask::finished, this,
         [this, file, check](const QVariant& done, bool cancelled) {
             QApplication::restoreOverrideCursor();
-            if (cancelled || !done.toBool())
+            if (cancelled || !done.toBool()) {
+                updateSummary();
                 return;
+            }
             if (!acceptChoice(check->status)) {
                 // Shows the Blender in use again in the list.
                 recheck();
@@ -920,6 +899,14 @@ void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
         },
         Qt::SingleShotConnection);
     QApplication::setOverrideCursor(Qt::BusyCursor);
+    // The same line as a running check, in the same place, while Blender starts.
+    summary_->setState(Tone::Working, tr("Checking"), true);
+    if (!checkLineRuns_) {
+        checkLine_->start();
+        checkLineRuns_ = true;
+    }
+    checkLine_->setStep(tr("Starting the picked Blender once to read its version"));
+    top_->setCurrentWidget(checkLine_);
     pickTask_->start([file, check](std::stop_token, const std::function<void(const QString&, int)>&) {
         *check = plynth::checkBlenderChoice(file);
         return QVariant(true);
@@ -989,8 +976,7 @@ void SetupCheckDialog::finish()
         const plynth::Status status = host_.apply(
             [](plynth::MachineSettings& s) { s.setupCheckedVersion = std::string(plynth::version()); });
         if (!status.ok()) {
-            problem_->setText(fromCore(status.message));
-            problem_->show();
+            showProblem(fromCore(status.message));
             return;
         }
     }

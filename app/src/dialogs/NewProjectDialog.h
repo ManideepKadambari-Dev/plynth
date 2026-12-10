@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
+
 #include <QString>
 
 class QLabel;
@@ -10,9 +11,9 @@ class QPushButton;
 namespace plynth::app {
 
 // Asks for the name and the location of a new project. The project folder is the location plus the name.
-// Create stays off, with core's sentence that says why, while the name is not a valid folder name or the folder
-// exists and is not empty (checkNewProjectFolder in NewProject.h).
-class NewProjectDialog : public QDialog {
+// Create stays off, with core's sentence that says why under the folder line, while the name is not a valid folder
+// name or the folder exists and is not empty (checkNewProjectFolder in NewProject.h).
+class NewProjectDialog : public DialogFrame {
     Q_OBJECT
 public:
     // location is the folder the project goes in, suggestedName the first name shown.
@@ -28,18 +29,13 @@ public:
     // The first of "base", "base 2", "base 3" and so on that is not yet a folder in location.
     static QString freeName(const QString& location, const QString& base);
 
-protected:
-    void paintEvent(QPaintEvent* event) override;
-
 private:
     void browse();
     void validate();
 
     QLineEdit* name_ = nullptr;
     QLineEdit* location_ = nullptr;
-    QLabel* targetCaption_ = nullptr;
     QLabel* target_ = nullptr;
-    QLabel* problem_ = nullptr;
     QPushButton* create_ = nullptr;
 };
 

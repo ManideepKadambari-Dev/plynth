@@ -1,20 +1,23 @@
 #include "VariationsDialog.h"
 
+#include "dialogs/DialogParts.h"
 #include "theme/Theme.h"
+#include "widgets/EmptyState.h"
+#include "widgets/ProgressLine.h"
 #include "window/BackgroundTask.h"
 
 #include <plynth/core/VariationCopies.h>
 
 #include <QDesktopServices>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSizePolicy>
+#include <QStackedWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -32,98 +35,83 @@ QString nativePath(const std::filesystem::path& path)
     return QDir::toNativeSeparators(QString::fromStdWString(path.wstring()));
 }
 
-// A muted label for the left column.
-QLabel* makeName(const QString& text, QWidget* parent)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    return label;
 }
 
-}
-
-// Builds the seeds and folder boxes, the Make button and the list of folders made.
+// Builds the seeds and folder boxes, the progress line, the list of folders made and the buttons.
 VariationsDialog::VariationsDialog(const plynth::Project& project, const std::filesystem::path& projectFolder,
                                    QWidget* parent)
-    : QDialog(parent, Qt::Dialog | Qt::MSWindowsFixedSizeDialogHint), project_(project), projectFolder_(projectFolder)
+    : DialogFrame(tr("Make variations"),
+                  tr("Saves a copy of this project for each seed. Each copy builds its own variation of furniture, "
+                     "materials and props, and its files never clash with the others."),
+                  parent),
+      project_(project), projectFolder_(projectFolder)
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Make variations"));
     setModal(true);
-    setMinimumWidth(t.unit() * 130);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(t.unit() * 5, t.unit() * 5, t.unit() * 5, t.unit() * 4);
-    layout->setSpacing(t.unit() * 3);
-
-    auto* intro = new QLabel(tr("Saves a copy of this project for each seed. Each copy builds its own variation of "
-                                "furniture, materials and props, and its files never clash with the others."),
-                             this);
-    intro->setWordWrap(true);
-    intro->setFont(t.uiFont(t.sizeNormal()));
-    layout->addWidget(intro);
-
-    auto* grid = new QGridLayout();
-    grid->setHorizontalSpacing(t.unit() * 3);
-    grid->setVerticalSpacing(t.unit() * 2);
-    grid->setColumnStretch(1, 1);
-
-    const QString seedsTip = tr("Seeds separated by commas, with ranges such as 5-8. At most %1 at once.")
-                                 .arg(plynth::kMaxVariationCopies);
+    auto* section = new InspectorSection(tr("Copies"), this);
     seeds_ = new QLineEdit(QStringLiteral("1-4"), this);
-    seeds_->setFont(t.monoFont(t.sizeNormal()));
-    seeds_->setToolTip(seedsTip);
-    QLabel* seedsName = makeName(tr("Seeds"), this);
-    seedsName->setToolTip(seedsTip);
-    grid->addWidget(seedsName, 0, 0);
-    grid->addWidget(seeds_, 0, 1, 1, 2);
+    seeds_->setFont(t.font(TextRole::Mono));
+    seeds_->setToolTip(tr("Seeds separated by commas, with ranges such as 5-8. At most %1 at once.")
+                           .arg(plynth::kMaxVariationCopies));
+    section->addRow(tr("Seeds"), seeds_);
+    parts::reserveError(this, section, seeds_);
 
-    const QString folderTip = tr("The folder the copies go in. Each copy is a folder named after the project and its seed.");
-    folder_ = new QLineEdit(nativePath(projectFolder.parent_path()), this);
-    folder_->setFont(t.monoFont(t.sizeNormal()));
-    folder_->setToolTip(folderTip);
-    auto* browse = new QPushButton(tr("Browse..."), this);
-    browse->setToolTip(tr("Choose the folder for the copies"));
-    QLabel* folderName = makeName(tr("Folder"), this);
-    folderName->setToolTip(folderTip);
-    grid->addWidget(folderName, 1, 0);
-    grid->addWidget(folder_, 1, 1);
-    grid->addWidget(browse, 1, 2);
-    layout->addLayout(grid);
+    auto* place = new QWidget(this);
+    auto* placeRow = new QHBoxLayout(place);
+    placeRow->setContentsMargins(0, 0, 0, 0);
+    placeRow->setSpacing(t.gapTight());
+    folder_ = new QLineEdit(nativePath(projectFolder.parent_path()), place);
+    folder_->setFont(t.font(TextRole::Mono));
+    folder_->setToolTip(tr("The folder the copies go in. Each copy is a folder named after the project and its seed."));
+    placeRow->addWidget(folder_, 1);
+    QPushButton* browse = parts::button(tr("Browse..."), Role::Secondary, tr("Choose the folder for the copies"), place);
+    placeRow->addWidget(browse);
+    section->addRow(tr("Folder"), place);
+    content()->addWidget(section);
 
-    result_ = new QLabel(this);
-    result_->setWordWrap(true);
-    result_->setFont(t.uiFont(t.sizeNormal()));
+    // The result and the progress share one place, so the line never moves or pops up elsewhere.
+    status_ = new QStackedWidget(this);
+    result_ = parts::text(QString(), TextRole::Body, status_);
     result_->setToolTip(tr("What the last Make did"));
-    layout->addWidget(result_);
+    status_->addWidget(result_);
+    progress_ = new ProgressLine(status_);
+    status_->addWidget(progress_);
+    status_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    content()->addWidget(status_);
 
-    made_ = new QListWidget(this);
-    made_->setFont(t.monoFont(t.sizeSmall()));
+    auto* madeRow = new QHBoxLayout();
+    madeRow->setContentsMargins(0, 0, 0, 0);
+    madeRow->addWidget(parts::hint(tr("Folders made"), TextRole::Caption, this), 1);
+    open_ = parts::button(tr("Open folder"), Role::Ghost, tr("Open the folder of the copies in Explorer"), this);
+    madeRow->addWidget(open_);
+    content()->addLayout(madeRow);
+
+    madeStack_ = new QStackedWidget(this);
+    madeStack_->addWidget(new EmptyState("folder", tr("The copies show here once they are made."), madeStack_));
+    made_ = new QListWidget(madeStack_);
+    made_->setStyle(t.controlStyle());
+    made_->setFont(t.font(TextRole::Mono));
     made_->setToolTip(tr("The project folders made. Open one from the home screen to build it."));
-    made_->setMinimumHeight(t.unit() * 30);
-    layout->addWidget(made_, 1);
+    madeStack_->addWidget(made_);
+    madeStack_->setMinimumHeight(t.rowHeight() * 4);
+    content()->addWidget(madeStack_, 1);
 
-    auto* buttons = new QDialogButtonBox(this);
-    make_ = buttons->addButton(tr("Make copies"), QDialogButtonBox::ActionRole);
-    make_->setDefault(true);
-    make_->setToolTip(tr("Save one project folder for each seed. Nothing is overwritten."));
-    open_ = buttons->addButton(tr("Open folder"), QDialogButtonBox::ActionRole);
-    open_->setToolTip(tr("Open the folder of the copies in Explorer"));
-    QPushButton* close = buttons->addButton(tr("Close"), QDialogButtonBox::RejectRole);
-    close->setToolTip(tr("Close this window"));
-    layout->addWidget(buttons);
+    setCancel(tr("Close"))->setToolTip(tr("Close this window (Esc)"));
+    make_ = setMainAction(tr("Make copies"));
+    make_->setToolTip(tr("Save one project folder for each seed. Nothing is overwritten. (Enter)"));
+    disconnect(make_, &QPushButton::clicked, this, &QDialog::accept);
 
     connect(browse, &QPushButton::clicked, this, &VariationsDialog::chooseFolder);
     connect(make_, &QPushButton::clicked, this, &VariationsDialog::make);
     connect(open_, &QPushButton::clicked, this, [this]() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(folder_->text()));
     });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(seeds_, &QLineEdit::textChanged, this, &VariationsDialog::updateButtons);
     connect(folder_, &QLineEdit::textChanged, this, &VariationsDialog::updateButtons);
     updateButtons();
+    parts::fitHeight(this);
+    seeds_->setFocus();
 }
 
 // Fills the seeds box.
@@ -141,10 +129,10 @@ void VariationsDialog::chooseFolder()
 }
 
 // Runs makeVariationCopies on a worker, so the window keeps drawing while the copies are saved (issue 179). Core
-// makes all copies or none, so it runs to its end; the result comes in showMade.
+// makes all copies or none and reports no steps, so the progress line shows the stage with a moving bar and no
+// Cancel; the result comes in showMade.
 void VariationsDialog::make()
 {
-    const Theme& t = Theme::instance();
     const plynth::SeedListRead seeds = plynth::parseSeedList(seeds_->text().toStdString());
     if (!seeds.status.ok() || (task_ != nullptr && task_->running()))
         return;
@@ -157,8 +145,9 @@ void VariationsDialog::make()
     task_ = new BackgroundTask(runningWork_, tr("Make variations"), this);
     connect(task_, &BackgroundTask::finished, this, [this, copies](const QVariant&, bool) { showMade(*copies); });
     make_->setEnabled(false);
-    result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    result_->setText(tr("Making the copies"));
+    progress_->start(tr("Make variations"));
+    progress_->setStep(tr("Saving %n copies", nullptr, static_cast<int>(list.size())));
+    status_->setCurrentWidget(progress_);
     task_->start([copies, project, projectFolder, list, out](std::stop_token, const std::function<void(const QString&, int)>&) {
         *copies = plynth::makeVariationCopies(project, projectFolder, list, out);
         return QVariant(true);
@@ -168,38 +157,31 @@ void VariationsDialog::make()
 // Shows the folders made, or why none were.
 void VariationsDialog::showMade(const plynth::VariationCopies& copies)
 {
-    const Theme& t = Theme::instance();
+    progress_->finish();
+    status_->setCurrentWidget(result_);
     made_->clear();
-    seedsProblemShown_ = false;
     if (!copies.status.ok()) {
-        result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        Theme::setTone(result_, Tone::Danger);
         result_->setText(QString::fromStdString(copies.status.message));
+        madeStack_->setCurrentIndex(0);
         updateButtons();
         return;
     }
-    result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
+    Theme::setTone(result_, Tone::Neutral);
     result_->setText(tr("Made %n copies.", nullptr, static_cast<int>(copies.folders.size())));
     for (const std::filesystem::path& folder : copies.folders)
         made_->addItem(nativePath(folder));
+    madeStack_->setCurrentWidget(made_);
     updateButtons();
 }
 
 // Make needs readable seeds and a folder. Open folder needs the folder to be there. Seeds that cannot be read
-// show the sentence "plynth variation copies --seeds" gives for them.
+// show, under the box, the sentence "plynth variation copies --seeds" gives for them.
 void VariationsDialog::updateButtons()
 {
-    const Theme& t = Theme::instance();
     const plynth::SeedListRead seeds = plynth::parseSeedList(seeds_->text().toStdString());
     const bool seedsOk = seeds.status.ok();
-    seeds_->setStyleSheet(seedsOk ? QString() : QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    if (!seedsOk) {
-        result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-        result_->setText(QString::fromStdString(seeds.status.message));
-        seedsProblemShown_ = true;
-    } else if (seedsProblemShown_) {
-        result_->clear();
-        seedsProblemShown_ = false;
-    }
+    setFieldError(seeds_, seedsOk ? QString() : QString::fromStdString(seeds.status.message));
     const bool running = task_ != nullptr && task_->running();
     make_->setEnabled(seedsOk && !running && !folder_->text().trimmed().isEmpty() && !projectFolder_.empty());
     open_->setEnabled(QDir(folder_->text()).exists());

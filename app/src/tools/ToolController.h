@@ -66,6 +66,8 @@ public:
     void documentChanged(unsigned changes);
 
     QString hint() const;
+    // The longer help of a tool, for its tooltip.
+    QString tooltip(ToolId id) const;
     // For checks: switches to the Stair tool and shows the live preview of a drag from one place to another,
     // in metres. False when the tool is not available (no scale).
     bool showStairPreview(double fromX, double fromY, double toX, double toY);

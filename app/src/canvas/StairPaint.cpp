@@ -119,9 +119,9 @@ void paintStair(QPainter& painter, const OverlayStair& stair, const QTransform& 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    QColor fill = preview ? t.signalBlue() : t.raised();
+    QColor fill = preview ? t.planLine() : t.sheet();
     fill.setAlpha(preview ? t.roomFillAlpha() * 2 : t.itemFillAlpha());
-    const QColor stepLine = selected ? t.signalAmber() : preview ? t.signalBlue() : t.muted();
+    const QColor stepLine = selected ? t.planSelection() : preview ? t.planLine() : t.sheetInk();
     painter.setPen(QPen(stepLine, 1.0));
     painter.setBrush(fill);
     for (const OverlayStairStep& step : stair.steps) {
@@ -134,9 +134,9 @@ void paintStair(QPainter& painter, const OverlayStair& stair, const QTransform& 
         }
     }
 
-    const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+    const QColor accent = selected ? t.planSelection() : t.planLine();
     const bool flagged = stair.problem && !selected;
-    QPen outline(flagged ? t.signalAmber() : accent, selected ? 2.0 : 1.5);
+    QPen outline(flagged ? t.planSelection() : accent, selected ? 2.0 : 1.5);
     if (flagged)
         outline.setDashPattern({4.0, 3.0});
     painter.setPen(outline);
@@ -168,9 +168,9 @@ void paintArrivingStair(QPainter& painter, const OverlayStair& stair, const QTra
     const Theme& t = Theme::instance();
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
-    QColor fill = t.signalBlue();
+    QColor fill = t.planLine();
     fill.setAlpha(t.roomFillAlpha() / 2);
-    QPen outline(t.signalBlue(), 1.5);
+    QPen outline(t.planLine(), 1.5);
     outline.setDashPattern({4.0, 3.0});
     painter.setPen(outline);
     painter.setBrush(fill);
@@ -178,7 +178,7 @@ void paintArrivingStair(QPainter& painter, const OverlayStair& stair, const QTra
     const QPointF at = view.map(stair.arrival);
     const double radius = t.pointDot() / 2.0;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.signalBlue());
+    painter.setBrush(t.planLine());
     painter.drawEllipse(at, radius, radius);
     painter.restore();
 }

@@ -1,7 +1,9 @@
 #include "MainWindow.h"
 
-#include "BuildBar.h"
 #include "StatusBar.h"
+#include "TopBar.h"
+#include "dialogs/Prompts.h"
+#include "export/ExportPage.h"
 #include "building/BuildController.h"
 #include "building/ExportController.h"
 #include "building/OutsideJobWatch.h"
@@ -137,16 +139,14 @@ void MainWindow::exportAnyway()
     for (const plynth::QualityCheckResult& check : exportReport_->checks)
         if (check.status == plynth::QualityStatus::Fail)
             failed.append(fromCore(check.name));
-    const QMessageBox::StandardButton answer = QMessageBox::question(
-        this, tr("Export anyway"),
-        tr("These checks failed: %1.\n\nThe export will go past them and the report will say so. Export anyway?")
-            .arg(failed.join(QStringLiteral(", "))),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (answer == QMessageBox::Yes)
+    if (parts::confirmAction(dialogParent(), tr("Export anyway"),
+                             tr("These checks failed: %1. The export will go past them and the report will say so. Export anyway?")
+                                 .arg(failed.join(QStringLiteral(", "))),
+                             tr("Export anyway"), tr("Export with the failed checks left as they are")))
         startExport(true, true);
 }
 
-// Takes the finished export: keeps its report and shows the Export window.
+// Takes the finished export: keeps its report and shows the Export page, or its own window when the user chose it.
 void MainWindow::exportFinished(const plynth::ExportReport& report)
 {
     if (report.status.code == plynth::ErrorCode::Cancelled) {
@@ -168,7 +168,7 @@ void MainWindow::exportFinished(const plynth::ExportReport& report)
     }
     updateBuildUi();
     if (report.status.code != plynth::ErrorCode::Cancelled)
-        openToolWindow(QStringLiteral("export"));
+        showExportTab();
     // An export refused because another program holds the lock leaves that job to be followed.
     outsideJob_->recheck();
 }
@@ -186,7 +186,7 @@ void MainWindow::loadExportReport()
     updateExportUi();
 }
 
-// Shows the Export window and the Export items of the Build menu from the last export and the state of the work.
+// Fills the Export page and the Export items of the Build menu from the last export and the state of the work.
 void MainWindow::updateExportUi()
 {
     if (exportPanel_ == nullptr || exportAction_ == nullptr)
@@ -194,6 +194,7 @@ void MainWindow::updateExportUi()
     const bool running = workRunning();
     ExportPanelState state;
     state.running = running;
+    state.exporting = exporter_ != nullptr && exporter_->running();
     state.notice = exportNotice(&state.offerBuild);
     state.canRun = state.notice.isEmpty();
     state.error = exportError_;
@@ -232,6 +233,11 @@ void MainWindow::updateExportUi()
         state.review = &exportReviewNow();
     }
     connect(exportPanel_, &ExportPanel::refreshRequested, this, &MainWindow::updateExportUi, Qt::UniqueConnection);
+    connect(exportPanel_, &ExportPanel::packRequested, this, &MainWindow::packProjectDialog, Qt::UniqueConnection);
+    connect(exportPanel_, &ExportPanel::cancelRequested, this, &MainWindow::cancelWork, Qt::UniqueConnection);
+    if (exporter_ != nullptr)
+        connect(exporter_, &ExportController::stepChanged, exportPanel_, &ExportPanel::showExportStep,
+                Qt::UniqueConnection);
     if (statusBar_ != nullptr)
         connect(exportPanel_, &ExportPanel::linkMessage, statusBar_, &StatusBar::showMessage, Qt::UniqueConnection);
     // The Unreal Engine section asks for the project as it is when a send or a sync starts.
@@ -284,10 +290,15 @@ void MainWindow::cancelWork()
         statusBar_->showMessage(tr("The work from the command line could not be asked to stop."));
 }
 
-// For checks only: shows the Export window.
+// Shows the Export page, or the Export window when the user chose to have the export in its own window.
 void MainWindow::showExportTab()
 {
-    openToolWindow(QStringLiteral("export"));
+    if (exportPage_->inOwnWindow()) {
+        openToolWindow(QStringLiteral("export"));
+        return;
+    }
+    showWork();
+    showPage(Step::Export);
 }
 
 }

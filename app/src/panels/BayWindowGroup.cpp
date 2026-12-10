@@ -1,6 +1,7 @@
 #include "BayWindowGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -38,25 +39,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -70,7 +59,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, boo
     const int row = addName(grid, text, tip);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(mono ? t.monoFont(t.sizeNormal()) : t.uiFont(t.sizeNormal()));
+    t.setText(value, mono ? TextRole::Mono : TextRole::Body);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -88,7 +77,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(suffix == QObject::tr(" m") ? 0.01 : 1.0);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -102,7 +91,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip)
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -126,7 +115,7 @@ BayWindowGroup::BayWindowGroup(plynth::Document& document, ToolController& contr
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Bay window"));
+    grid = openSection(grid, tr("Bay window"));
     id_ = addValue(grid, tr("Id"), tr("The id of this bay window. The build names its part after it."));
     wall_ = addValue(grid, tr("Wall"), tr("The wall the bay window stands out from."));
     side_ = addCombo(grid, tr("Side"),
@@ -137,7 +126,7 @@ BayWindowGroup::BayWindowGroup(plynth::Document& document, ToolController& contr
     side_->addItem(tr("Right"), QStringLiteral("right"));
     offset_ = addSpin(grid, tr("Offset"), 0.0, 1000.0, tr("Where the middle of the bay is along the wall, from the wall's first point."));
 
-    addTitle(grid, tr("Shape"));
+    grid = openSection(grid, tr("Shape"));
     shape_ = addCombo(grid, tr("Shape"), tr("The outline of the bay seen from above."));
     for (const plynth::BayShape* shape : plynth::allBayShapes())
         shape_->addItem(fromCore(std::string(shape->name())), fromCore(std::string(shape->id())));
@@ -149,7 +138,7 @@ BayWindowGroup::BayWindowGroup(plynth::Document& document, ToolController& contr
     projection_ = addSpin(grid, tr("Projection"), plynth::kMinBayProjection, plynth::kMaxBayProjection,
                           tr("How far the bay stands out from the wall."));
 
-    addTitle(grid, tr("Height"));
+    grid = openSection(grid, tr("Height"));
     base_ = addSpin(grid, tr("Base"), 0.0, plynth::kMaxBayBase,
                     tr("Where the bottom of the bay is above the floor. Above zero makes an oriel that hangs from the wall."));
     sill_ = addSpin(grid, tr("Sill"), 0.0, plynth::kMaxBaySill, tr("Where the glass starts, above the bottom of the bay."));
@@ -157,22 +146,22 @@ BayWindowGroup::BayWindowGroup(plynth::Document& document, ToolController& contr
                       tr("The height of the glass on each floor."));
     toFloor_ = addCombo(grid, tr("To floor"), tr("The highest floor the bay runs through."));
 
-    addTitle(grid, tr("Roof"));
+    grid = openSection(grid, tr("Roof"));
     roofType_ = addCombo(grid, tr("Roof type"), tr("The kind of roof over the bay. Flat gives a sill top."));
     for (const plynth::RoofType* type : plynth::allRoofTypes())
         roofType_->addItem(fromCore(std::string(type->name())), fromCore(std::string(type->id())));
     roofPitch_ = addSpin(grid, tr("Roof pitch"), 0.0, kMaxBayRoofPitch, tr("How steeply the roof rises."), QObject::tr(" deg"));
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Walls"), tr("The material of the low walls and the floor edge. Without one, the project's wall material shows."), false);
     roofMaterial_ = addValue(grid, tr("Roof"), tr("The material of the roof covering. Without one, the project's roof material shows."), false);
     frameMaterial_ = addValue(grid, tr("Frame"), tr("The material of the frames and mullions. Without one, the project's frame default shows."), false);
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
     editors_ = {shape_, angle_, width_, projection_, offset_, side_, base_, sill_, height_, toFloor_, roofType_, roofPitch_};

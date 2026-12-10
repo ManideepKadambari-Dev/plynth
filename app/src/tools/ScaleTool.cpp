@@ -20,8 +20,15 @@ namespace plynth::app {
 QString ScaleTool::hint() const
 {
     if (first_.has_value())
-        return QObject::tr("Click the second point. Shift keeps it straight. Esc cancels.");
-    return QObject::tr("Click the first point of a length you know on the plan image.");
+        return QObject::tr("Click the second point. Esc cancels.");
+    return QObject::tr("Click the first point of a known length.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString ScaleTool::tooltip() const
+{
+    return QObject::tr("Click the first point of a length you know on the plan image, then click the second point. Shift "
+                       "keeps it straight. Esc cancels.");
 }
 
 // Drops a half made measurement.
@@ -143,13 +150,13 @@ void ScaleTool::paint(QPainter& painter)
     const QPointF a = canvas.sceneToView(*first_);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.signalAmber());
+    painter.setBrush(t.planSelection());
     painter.drawEllipse(a, t.pointDot() / 2.0, t.pointDot() / 2.0);
     if (!last_.has_value())
         return;
     const QPointF endScene = endFor(*last_);
     const QPointF b = canvas.sceneToView(endScene);
-    painter.setPen(QPen(t.signalAmber(), 2));
+    painter.setPen(QPen(t.planSelection(), 2));
     painter.drawLine(a, b);
     painter.setPen(Qt::NoPen);
     painter.drawEllipse(b, t.pointDot() / 2.0, t.pointDot() / 2.0);
@@ -162,9 +169,9 @@ void ScaleTool::paint(QPainter& painter)
     QRectF box(0, 0, fm.horizontalAdvance(text) + t.unit() * 3, fm.height() + t.unit());
     box.moveCenter(mid + QPointF(0, -t.unit() * 5));
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.panel());
+    painter.setBrush(t.sheet());
     painter.drawRoundedRect(box, t.radius(), t.radius());
-    painter.setPen(t.signalAmber());
+    painter.setPen(t.planSelection());
     painter.drawText(box, Qt::AlignCenter, text);
 }
 

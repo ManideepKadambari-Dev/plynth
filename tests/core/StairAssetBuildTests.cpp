@@ -483,11 +483,11 @@ TEST_CASE("the plan picture draws an asset stair as its box with the asset's nam
     const auto edge = pixelAt(picture, {1.5, 2.5});
     CHECK(edge[2] >= 150);
     CHECK(edge[2] > edge[0] + 80);
-    // Inside the box, off the walk line, the paper shows: no step lines.
+    // Inside the box, off the walk line, the light paper shows: no dark step lines.
     const auto inside = pixelAt(picture, {1.8, 2.5});
-    CHECK(inside[2] < 150);
+    CHECK(inside[0] >= 150);
     const auto behind = pixelAt(picture, {1.8, 3.0});
-    CHECK(behind[2] < 150);
+    CHECK(behind[0] >= 150);
 
     // The floor above shows the box as its locked outline.
     const PlanPicture above = drawPlanPicture(plan, plan.floors[1], nullptr, options);

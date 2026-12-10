@@ -21,6 +21,7 @@ public:
 
     ToolId id() const override { return ToolId::Furniture; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void activate() override;
     void deactivate() override;

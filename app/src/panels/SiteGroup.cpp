@@ -2,6 +2,7 @@
 
 #include "canvas/SitePaint.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -47,26 +48,13 @@ QString fromCore(std::string_view text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
-}
-
 // A label for a value in JetBrains Mono.
 QLabel* makeValue(QWidget* parent, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* value = new QLabel(parent);
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setWordWrap(true);
     value->setToolTip(tip);
     return value;
@@ -77,7 +65,7 @@ QComboBox* makeCombo(QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* combo = new QComboBox(parent);
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     return combo;
 }
@@ -87,7 +75,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -103,7 +91,7 @@ QDoubleSpinBox* metreSpin(QWidget* parent, double min, double max, double step)
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     return spin;
@@ -124,9 +112,9 @@ QLabel* addProblems(QGridLayout* grid, const QString& tip)
     const Theme& t = Theme::instance();
     auto* label = new QLabel(grid->parentWidget());
     label->setTextFormat(Qt::PlainText);
-    label->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(label, TextRole::Small);
     label->setWordWrap(true);
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(label, Tone::Warning);
     label->setToolTip(tip);
     grid->addWidget(label, grid->rowCount(), 0, 1, 2);
     return label;
@@ -163,8 +151,8 @@ SiteGroup::Row SiteGroup::addRow(QGridLayout* grid, const QString& text, QWidget
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     editor->setToolTip(tip);
     const int row = grid->rowCount();
@@ -189,8 +177,8 @@ SiteGroup::SiteGroup(plynth::Document& document, ToolController& controller, Sel
     : QObject(parent), document_(document), controller_(controller), selection_(selection),
       materials_(std::move(materials))
 {
+    grid = openSection(grid, tr("Site"), false, &title_);
     QWidget* page = grid->parentWidget();
-    title_ = addTitle(grid, tr("Site"));
     id_ = makeValue(page, QString());
     addRow(grid, tr("Id"), id_, tr("The id of this site element. The build names its part after it."));
 
@@ -466,7 +454,7 @@ void SiteGroup::refresh()
     }
 
     if (boundary != nullptr) {
-        title_->setText(boundaryKindText(boundary->kind));
+        setSectionTitle(title_, boundaryKindText(boundary->kind));
         {
             const QSignalBlocker blocker(style_);
             for (int i = style_->count() - 1; i >= 0; --i)
@@ -504,7 +492,7 @@ void SiteGroup::refresh()
         problems = siteProblemTexts(*boundary) + siteBuildProblemTexts(plan, boundary->id);
         own = boundary->material;
     } else if (gate != nullptr) {
-        title_->setText(gate->sliding ? tr("Sliding gate") : tr("Gate"));
+        setSectionTitle(title_, gate->sliding ? tr("Sliding gate") : tr("Gate"));
         owner_->setText(tr("%1 %2").arg(boundaryKindText(owner->kind), fromCore(owner->id)));
         setSpin(width_, gate->width);
         {
@@ -519,7 +507,7 @@ void SiteGroup::refresh()
         problems = siteProblemTexts(*owner) + siteBuildProblemTexts(plan, gate->id);
         own = gate->material;
     } else if (surface != nullptr) {
-        title_->setText(siteSurfaceKindText(surface->kind));
+        setSectionTitle(title_, siteSurfaceKindText(surface->kind));
         {
             const QSignalBlocker blocker(thickness_);
             thickness_->setRange(0.0, kMaxSurfaceThickness);
@@ -529,7 +517,7 @@ void SiteGroup::refresh()
         problems = siteProblemTexts(*surface) + siteBuildProblemTexts(plan, surface->id);
         own = surface->material;
     } else if (ground) {
-        title_->setText(tr("Ground"));
+        setSectionTitle(title_, tr("Ground"));
         {
             const QSignalBlocker blocker(groundOn_);
             groundOn_->setChecked(plan.site.ground.enabled);
@@ -550,14 +538,16 @@ FoundationGroup::FoundationGroup(plynth::Document& document, ToolController& con
     : QObject(parent), document_(document), controller_(controller), materials_(std::move(materials))
 {
     const Theme& t = Theme::instance();
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Foundation band"), true, &section);
+    title_ = section;
     QWidget* page = grid->parentWidget();
-    title_ = addTitle(grid, tr("Foundation band"));
     on_ = addCheck(grid, tr("Foundation band"),
                    tr("Build a plinth round the bottom of the outer walls of the ground floor. It stops at doorways."));
     const auto addSpinRow = [&](const QString& text, double min, double max, double step, const QString& tip) {
         auto* name = new QLabel(text, page);
-        name->setFont(t.uiFont(t.sizeSmall()));
-        name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(name, TextRole::Label);
+        t.setRole(name, Role::Hint);
         name->setToolTip(tip);
         QDoubleSpinBox* spin = metreSpin(page, min, max, step);
         spin->setToolTip(tip);
@@ -572,8 +562,8 @@ FoundationGroup::FoundationGroup(plynth::Document& document, ToolController& con
                           tr("How far the band stands out from the outer wall faces. It is at least 5 mm, so its faces "
                              "never lie on a wall face."));
     auto* name = new QLabel(tr("Material"), page);
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     const QString tip = tr("The material of the band: stone, brick or render. Without one, the project default for "
                            "the foundation shows.");
     name->setToolTip(tip);

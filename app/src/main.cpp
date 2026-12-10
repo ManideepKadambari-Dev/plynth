@@ -2,6 +2,10 @@
 #include "theme/Theme.h"
 #include "catalog/LibraryHost.h"
 #include "window/MainWindow.h"
+#include "window/TopBar.h"
+#include "bottom/BottomPanel.h"
+#include "inspector/Inspector.h"
+#include "rail/ToolRail.h"
 #include "window/CrashNotice.h"
 #include "setup/SetupCheckDialog.h"
 #include "guide/GuideHost.h"
@@ -26,6 +30,7 @@
 #include <QScreen>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QKeyEvent>
 #include <QMessageBox>
 #include <QPointF>
 #include <QPushButton>
@@ -146,8 +151,10 @@ bool parsePoints(const QString& text, std::vector<plynth::Vec2>& out)
 bool saveScreenshot(plynth::app::MainWindow& window, const QString& file, const QSize& size)
 {
     QImage image = window.grabPicture();
-    if (size.isValid() && image.size() != size) {
-        std::fprintf(stderr, "The window is %d x %d, not the %d x %d asked for.\n", image.width(), image.height(),
+    // Sizes are compared in logical pixels, so a run with QT_SCALE_FACTOR saves the asked size times the factor.
+    const QSize logical = image.deviceIndependentSize().toSize();
+    if (size.isValid() && logical != size) {
+        std::fprintf(stderr, "The window is %d x %d, not the %d x %d asked for.\n", logical.width(), logical.height(),
                      size.width(), size.height());
         return false;
     }
@@ -232,6 +239,8 @@ int main(int argc, char* argv[])
     }
 
     plynth::app::keepLogForCrashes();
+    // Fractional scales such as 125 percent are used as they are, so text and hairlines stay sharp.
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("Plynth"));
     QApplication::setApplicationVersion(QString::fromUtf8(plynth::version().data(), static_cast<qsizetype>(plynth::version().size())));
@@ -334,15 +343,15 @@ int main(int argc, char* argv[])
                                                      "look, move or frame. For checks only."),
                                       QStringLiteral("mode"));
     parser.addOption(flyCheckOption);
-    QCommandLineOption buildTabOption(QStringLiteral("build-tab"), QStringLiteral("Open the Build report window. For checks only."));
+    QCommandLineOption buildTabOption(QStringLiteral("build-tab"), QStringLiteral("Open the bottom panel on Problems. For checks only."));
     QCommandLineOption checkBuildOption(QStringLiteral("check-build"),
                                         QStringLiteral("Run Build > Check build after opening the project and show what it found "
-                                                       "in the Build report window. For checks only."));
+                                                       "in the Problems tab. For checks only."));
     QCommandLineOption touchBuildOption(QStringLiteral("touch-build"),
                                         QStringLiteral("Give build/building.blend the time of now, as a new build would, so the last "
                                                        "export dates from an older build. Only the file time changes. For checks only."));
     QCommandLineOption variationPreviewOption(QStringLiteral("variation-preview"),
-                                              QStringLiteral("Preview the project's seed in the Variation group of Properties. For checks only."));
+                                              QStringLiteral("Preview the project's seed in the Variation group of the inspector. For checks only."));
     parser.addOption(checkBuildOption);
     parser.addOption(touchBuildOption);
     parser.addOption(variationPreviewOption);
@@ -365,7 +374,7 @@ int main(int argc, char* argv[])
                                     QStringLiteral("Export the last build after opening the project and wait for the end. For checks only."));
     QCommandLineOption exportCheckOption(QStringLiteral("export-check"),
                                          QStringLiteral("Run the export quality checks after opening the project and wait for the end. For checks only."));
-    QCommandLineOption exportTabOption(QStringLiteral("export-tab"), QStringLiteral("Open the Export window. For checks only."));
+    QCommandLineOption exportTabOption(QStringLiteral("export-tab"), QStringLiteral("Show the Export page. For checks only."));
     QCommandLineOption packDialogOption(QStringLiteral("pack-dialog"),
                                         QStringLiteral("Show the pack or the unpack dialog, the clean library cache question or the missing images question: "
                                                        "pack, unpack, clean-cache or missing-images. For checks only."),
@@ -387,7 +396,7 @@ int main(int argc, char* argv[])
                                              QStringLiteral("Followed by an integration id and a file: does what its import button does with that file. For checks only."),
                                              QStringLiteral("id"));
     QCommandLineOption exportGroupsExpandedOption(QStringLiteral("export-groups-expanded"),
-                                                  QStringLiteral("Open every group in the Export window. For checks only."));
+                                                  QStringLiteral("Open every group on the Export page. For checks only."));
     QCommandLineOption lightToolOption(QStringLiteral("light-tool"), QStringLiteral("Activate the Light tool. For checks only."));
     QCommandLineOption addLightOption(QStringLiteral("add-light"),
                                       QStringLiteral("Place a light at x,y in metres on the shown floor, with an optional kind "
@@ -538,12 +547,12 @@ int main(int argc, char* argv[])
     parser.addOption(addGateOption);
     parser.addOption(projectFinishOption);
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
-                                              QStringLiteral("Tick the license report box of the Export window and open the window. For checks only."));
+                                              QStringLiteral("Tick the license report box and show the Export page. For checks only."));
     parser.addOption(exportLicensesOnOption);
     QCommandLineOption exportKitOnOption(QStringLiteral("export-kit-on"),
-                                         QStringLiteral("Tick the modular kit box of the Unreal Engine section of the Export window. For checks only."));
+                                         QStringLiteral("Tick the modular kit box of the Unreal Engine section of the Export page. For checks only."));
     QCommandLineOption exportGameplayOnOption(QStringLiteral("export-gameplay-on"),
-                                              QStringLiteral("Tick the gameplay data box of the Unreal Engine section and open the Export window. For checks only."));
+                                              QStringLiteral("Tick the gameplay data box of the Unreal Engine section and show the Export page. For checks only."));
     QCommandLineOption unrealFakeEditorOption(QStringLiteral("unreal-fake-editor"),
                                               QStringLiteral("Answer the Unreal Engine link's search as an open editor with this project, on this "
                                                              "computer only, and open the Export window. For checks only."),
@@ -660,10 +669,11 @@ int main(int argc, char* argv[])
     parser.addOption(terminalOption);
     QCommandLineOption screenshotWindowOption(QStringLiteral("screenshot-window"),
                                               QStringLiteral("With --screenshot, open one of the app's own windows and save its picture instead: "
-                                                             "assets, materials, sources, material-import, build or export."),
+                                                             "assets, materials, sources, material-import, export or gallery. build shows the main window with the "
+                                                             "bottom panel on Problems."),
                                               QStringLiteral("name"));
     QCommandLineOption panelOption(QStringLiteral("panel"),
-                                   QStringLiteral("Open or close the side panel, without saving it: open or closed. For checks only."),
+                                   QStringLiteral("Open or close the inspector, without saving it: open or closed. Same as --inspector. For checks only."),
                                    QStringLiteral("state"));
     QCommandLineOption updateStateOption(QStringLiteral("update-state"),
                                          QStringLiteral("With --screenshot, show a made up update state: ") +
@@ -685,6 +695,34 @@ int main(int argc, char* argv[])
     parser.addOption(windowSizeOption);
     parser.addOption(screenshotWindowOption);
     parser.addOption(panelOption);
+    QCommandLineOption pageOption(QStringLiteral("page"),
+                                  QStringLiteral("Show a step of the work: plan, 3d or export. For checks only."), QStringLiteral("name"));
+    QCommandLineOption bottomPanelOption(QStringLiteral("bottom-panel"),
+                                         QStringLiteral("Open the bottom panel on a tab: terminal, problems or build-log. For checks only."),
+                                         QStringLiteral("tab"));
+    QCommandLineOption inspectorTabOption(QStringLiteral("inspector-tab"),
+                                          QStringLiteral("Show an inspector tab: selection, project or floor. For checks only."),
+                                          QStringLiteral("tab"));
+    QCommandLineOption inspectorOption(QStringLiteral("inspector"),
+                                       QStringLiteral("Open or close the inspector, without saving it: open or closed. For checks only."),
+                                       QStringLiteral("state"));
+    QCommandLineOption railOption(QStringLiteral("rail"),
+                                  QStringLiteral("Show the tool rail open with labels or pinned, without saving it: open or pinned. For checks only."),
+                                  QStringLiteral("state"));
+    QCommandLineOption railGroupOption(QStringLiteral("rail-group"),
+                                       QStringLiteral("Open the menu of a tool group: select, walls, stairs, outside, lights or furniture. For checks only."),
+                                       QStringLiteral("group"));
+    QCommandLineOption buildMenuOption(QStringLiteral("build-menu"), QStringLiteral("Open the Build button's menu. For checks only."));
+    QCommandLineOption dialogOption(QStringLiteral("dialog"),
+                                    QStringLiteral("Open a dialog without waiting: scale, room-types, style, variations, change-many, "
+                                                   "settings, new-project, pack or crash. For checks only."),
+                                    QStringLiteral("name"));
+    QCommandLineOption focusTabOption(QStringLiteral("focus-tab"),
+                                      QStringLiteral("Move the keyboard focus this many times with Tab before the picture. For checks only."),
+                                      QStringLiteral("count"));
+    for (const QCommandLineOption* option : {&pageOption, &bottomPanelOption, &inspectorTabOption, &inspectorOption, &railOption,
+                                             &railGroupOption, &buildMenuOption, &dialogOption, &focusTabOption})
+        parser.addOption(*option);
     parser.addOption(screenshotOption);
 #ifndef NDEBUG
     // Crashes the app on purpose so the crash file and the notice on the next start can be checked. Debug only.
@@ -719,6 +757,28 @@ int main(int argc, char* argv[])
     if (parser.isSet(panelOption)) {
         const QString state = parser.value(panelOption).toLower();
         if (state != QStringLiteral("open") && state != QStringLiteral("closed"))
+            return kExitBadArguments;
+    }
+    // The check switches of the window's regions take one word from a fixed list each.
+    const auto oneOf = [&parser](const QCommandLineOption& option, const QStringList& names) {
+        return !parser.isSet(option) || names.contains(parser.value(option).toLower());
+    };
+    if (!oneOf(pageOption, {QStringLiteral("plan"), QStringLiteral("3d"), QStringLiteral("export")}) ||
+        !oneOf(bottomPanelOption, {QStringLiteral("terminal"), QStringLiteral("problems"), QStringLiteral("build-log")}) ||
+        !oneOf(inspectorTabOption, {QStringLiteral("selection"), QStringLiteral("project"), QStringLiteral("floor")}) ||
+        !oneOf(inspectorOption, {QStringLiteral("open"), QStringLiteral("closed")}) ||
+        !oneOf(railOption, {QStringLiteral("open"), QStringLiteral("pinned")}) ||
+        !oneOf(railGroupOption, {QStringLiteral("select"), QStringLiteral("walls"), QStringLiteral("stairs"),
+                                 QStringLiteral("outside"), QStringLiteral("lights"), QStringLiteral("furniture")}) ||
+        !oneOf(dialogOption, {QStringLiteral("scale"), QStringLiteral("room-types"), QStringLiteral("style"),
+                              QStringLiteral("variations"), QStringLiteral("change-many"), QStringLiteral("settings"),
+                              QStringLiteral("new-project"), QStringLiteral("pack"), QStringLiteral("crash")}))
+        return kExitBadArguments;
+    int focusTabs = 0;
+    if (parser.isSet(focusTabOption)) {
+        bool ok = false;
+        focusTabs = parser.value(focusTabOption).toInt(&ok);
+        if (!ok || focusTabs < 0 || focusTabs > 500)
             return kExitBadArguments;
     }
     if (parser.isSet(cameraOption)) {
@@ -1051,9 +1111,11 @@ int main(int argc, char* argv[])
     const bool checkMode = !parser.optionNames().isEmpty();
 
     plynth::app::Theme& theme = plynth::app::Theme::instance();
-    theme.load(QStringLiteral(":/themes/drafting-dark.json"));
+    theme.load(QStringLiteral(":/themes/ink-and-slate.json"));
     theme.loadBundledFonts();
     theme.apply();
+    // After apply, so motion, progress bars and clocks hold still in every picture.
+    theme.setScreenshotMode(quiet);
 
     // A packaged program marks itself running, and refuses to start while its installer replaces it.
     const plynth::Status packaged = plynth::beginPackagedRun();
@@ -1131,7 +1193,10 @@ int main(int argc, char* argv[])
     QString pictureWindow;
     if (parser.isSet(screenshotWindowOption)) {
         pictureWindow = parser.value(screenshotWindowOption).toLower();
-        if (!window.toolWindowNames().contains(pictureWindow))
+        // The build report is the Problems tab of the main window's bottom panel, so its picture is the main window.
+        if (pictureWindow == QStringLiteral("build"))
+            pictureWindow.clear();
+        else if (!window.toolWindowNames().contains(pictureWindow))
             return kExitBadArguments;
     }
     if (parser.isSet(windowSizeOption)) {
@@ -1139,9 +1204,14 @@ int main(int argc, char* argv[])
         if (!parseSize(parser.value(windowSizeOption), windowSize))
             return kExitBadArguments;
         window.setScreenshotSize(windowSize);
+    } else if (pictureWindow == QStringLiteral("gallery") && hasSize) {
+        // The gallery is a page for checks only, so its picture takes the size asked for.
+        window.setScreenshotSize(size);
     }
     if (parser.isSet(panelOption))
         window.showSidePanel(parser.value(panelOption).toLower() == QStringLiteral("open"), false);
+    if (parser.isSet(inspectorOption))
+        window.showSidePanel(parser.value(inspectorOption).toLower() == QStringLiteral("open"), false);
 
     QString loadError;
     QString loadTitle;
@@ -1291,8 +1361,42 @@ int main(int argc, char* argv[])
     }
     if (parser.isSet(touchBuildOption))
         window.touchBuildForCheck();
-    if (parser.isSet(buildTabOption))
+    if (parser.isSet(buildTabOption) || parser.value(screenshotWindowOption).toLower() == QStringLiteral("build"))
         window.showBuildTab();
+    if (parser.isSet(pageOption)) {
+        const QString page = parser.value(pageOption).toLower();
+        window.showPage(page == QStringLiteral("export") ? plynth::app::Step::Export
+                        : page == QStringLiteral("3d")   ? plynth::app::Step::View3d
+                                                         : plynth::app::Step::Plan);
+    }
+    if (parser.isSet(bottomPanelOption)) {
+        const QString tab = parser.value(bottomPanelOption).toLower();
+        window.bottomPanel()->open(tab == QStringLiteral("problems")    ? plynth::app::BottomPanel::Tab::Problems
+                                   : tab == QStringLiteral("build-log") ? plynth::app::BottomPanel::Tab::BuildLog
+                                                                        : plynth::app::BottomPanel::Tab::Terminal);
+    }
+    if (parser.isSet(inspectorTabOption)) {
+        const QString tab = parser.value(inspectorTabOption).toLower();
+        window.inspector()->setTab(tab == QStringLiteral("project") ? plynth::app::Inspector::Tab::Project
+                                   : tab == QStringLiteral("floor") ? plynth::app::Inspector::Tab::Floor
+                                                                    : plynth::app::Inspector::Tab::Selection);
+    }
+    if (parser.isSet(railOption)) {
+        if (parser.value(railOption).toLower() == QStringLiteral("pinned"))
+            window.rail()->setPinned(true);
+        else
+            window.rail()->openForCheck();
+    }
+    if (parser.isSet(railGroupOption)) {
+        const QString group = parser.value(railGroupOption).toLower();
+        QTimer::singleShot(200, &window, [&window, group]() { window.rail()->openGroupForCheck(group); });
+    }
+    if (parser.isSet(buildMenuOption))
+        QTimer::singleShot(200, &window, [&window]() { window.topBar()->openBuildMenuForCheck(); });
+    if (parser.isSet(dialogOption)) {
+        const QString name = parser.value(dialogOption).toLower();
+        QTimer::singleShot(0, &window, [&window, name]() { window.showDialogForCheck(name); });
+    }
     if (parser.isSet(checkBuildOption))
         QTimer::singleShot(0, &window, [&window]() { window.checkBuild(); });
     if (parser.isSet(exportGroupsExpandedOption))
@@ -1455,7 +1559,7 @@ int main(int argc, char* argv[])
         waited.start();
         auto* poll = new QTimer(&app);
         poll->setInterval(wantsTerminal ? 100 : 400);
-        QObject::connect(poll, &QTimer::timeout, &app, [&window, file, target, loadFailed, wantsTerminal, wantsBuild, poll, waited, wallCheckDone]() {
+        QObject::connect(poll, &QTimer::timeout, &app, [&window, file, target, loadFailed, wantsTerminal, wantsBuild, poll, waited, wallCheckDone, focusTabs]() {
             if (wantsTerminal && !window.terminalPictureReady())
                 return;
             if (!*wallCheckDone)
@@ -1478,6 +1582,20 @@ int main(int argc, char* argv[])
             // Panels rebuilt just before need a few passes to show and lay out their rows.
             for (int pass = 0; pass < 4; ++pass)
                 QApplication::processEvents();
+            // A focus order check presses Tab the asked number of times, then the picture shows where focus is.
+            // Each step gives the focus to the next widget in the chain that Tab would reach, with the Tab reason, so
+            // the focus ring shows as it does for a user; a widget that keeps Tab for itself is passed over.
+            for (int press = 0; press < focusTabs; ++press) {
+                QWidget* from = QApplication::focusWidget() != nullptr ? QApplication::focusWidget() : &window;
+                QWidget* next = from->nextInFocusChain();
+                while (next != nullptr && next != from &&
+                       (!(next->focusPolicy() & Qt::TabFocus) || !next->isVisible() || !next->isEnabled()))
+                    next = next->nextInFocusChain();
+                if (next == nullptr || next == from)
+                    break;
+                next->setFocus(Qt::TabFocusReason);
+                QApplication::processEvents();
+            }
             const bool ok = saveScreenshot(window, file, target);
             const bool problem = loadFailed || window.planImageFailed();
             QApplication::exit(!ok                    ? kExitSaveFailed

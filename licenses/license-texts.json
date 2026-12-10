@@ -2068,6 +2068,30 @@
           "sha256": "3a946598a9f674d44df764279ca0b85b5d6faba08f3bc75d8e0fcf6cd729a9bd"
         }
       ]
+    },
+    {
+      "file": "licenses/texts/fonts/Inter-OFL.txt",
+      "component": "Inter 4.1 font license",
+      "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, LICENSE.txt",
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+    },
+    {
+      "file": "app/resources/fonts/Inter-Bold.ttf",
+      "component": "Inter 4.1 Bold font",
+      "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, extras/ttf/Inter-Bold.ttf",
+      "sha256": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f"
+    },
+    {
+      "file": "app/resources/fonts/InterDisplay-SemiBold.ttf",
+      "component": "Inter Display 4.1 SemiBold font",
+      "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, extras/ttf/InterDisplay-SemiBold.ttf",
+      "sha256": "0310d7a325896129730c6c8cf9a6e0f81ee258bedf77b1ff059b2a7b75f74e02"
+    },
+    {
+      "file": "app/resources/fonts/JetBrainsMono-Medium.ttf",
+      "component": "JetBrains Mono 2.304 Medium font",
+      "url": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip, fonts/ttf/JetBrainsMono-Medium.ttf",
+      "sha256": "31c92d01a8a08528b718a43addf0ad3df0af2ca4b7b3290a452f70f358e14d3d"
     }
   ]
 }

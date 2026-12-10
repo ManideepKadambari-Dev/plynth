@@ -27,9 +27,13 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
+class EmptyState;
+class InspectorSection;
 class LibraryHost;
+class ProgressLine;
 
-// The Materials window: search, a group filter, the thumbnail grid and the details of the selected material. It
+// The Materials window: the title with Rescan and Import, search with the group and class filters and the group
+// buttons, the thumbnail grid with a note when it is empty, and the details of the selected material. It
 // reads the catalog through LibraryHost and changes materials only with catalog calls. A new tile size or Retry
 // asks the window to clean the material again. The texture placement (offset and rotation) is saved as it is.
 class MaterialsPanel : public QWidget {
@@ -71,6 +75,8 @@ private:
     void fillGroupFilter();
     void fillClassFilter();
     void fillGrid();
+    void clearFilters();
+    void showRescan(bool running);
     void showDetails();
     void fitDetails();
     void applyEdit(const plynth::MaterialEdit& edit);
@@ -93,15 +99,18 @@ private:
     QComboBox* group_ = nullptr;
     QComboBox* classFilter_ = nullptr;
     QPushButton* rescan_ = nullptr;
+    ProgressLine* rescanLine_ = nullptr; // shown in the top row while a rescan the user asked for runs
     QPushButton* addGroup_ = nullptr;
     QPushButton* renameGroup_ = nullptr;
     QPushButton* removeGroup_ = nullptr;
     QPushButton* import_ = nullptr;
     QStackedWidget* pages_ = nullptr;
-    QLabel* emptyText_ = nullptr;
-    QLabel* emptyHelp_ = nullptr;
-    QPushButton* openSetup_ = nullptr;
+    EmptyState* noLibrary_ = nullptr;   // shown while no library folder is set
+    EmptyState* noMaterials_ = nullptr; // shown while the library has no material yet
     QPushButton* samples_ = nullptr;
+    // The grid, or a note with Clear filters when the search and the filters match nothing.
+    QStackedWidget* gridPages_ = nullptr;
+    EmptyState* gridEmpty_ = nullptr;
     QVBoxLayout* column_ = nullptr;
     QWidget* controls_ = nullptr;
     QSplitter* splitter_ = nullptr;
@@ -129,6 +138,8 @@ private:
     QLineEdit* author_ = nullptr;
     QString shownAuthor_; // the author of the shown material as saved
     QListWidget* groups_ = nullptr;
+    InspectorSection* groupsSection_ = nullptr;
+    InspectorSection* mapsSection_ = nullptr;
     QLineEdit* tags_ = nullptr;
     QLabel* problems_ = nullptr;
     QPushButton* retry_ = nullptr;

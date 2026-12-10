@@ -4781,7 +4781,7 @@ The answer has the shape of `variation show`. A seed that is not a whole number 
 
 ### variation preview
 
-Shows what a build would make of the plan. It writes nothing and is never refused by the lock. The Variation group of the app's Properties panel shows the same preview.
+Shows what a build would make of the plan. It writes nothing and is never refused by the lock. The Variation group of the app's inspector shows the same preview.
 
 | Option | Meaning |
 |---|---|
@@ -6083,10 +6083,10 @@ plynth settings show
 ```
 
 ```json
-{"ok":true,"command":"settings show","result":{"file":"D:/Demo/config/settings.json","exists":true,"settings":{"library":"D:/Demo/Library","projects":"D:/Demo/Projects","blender":null,"keep_imported_zips":false,"triangle_warning":500000,"update_check":true,"setup_checked_version":null,"recent_projects":[],"side_panel":{"open":true,"width":0},"windows":{}}}}
+{"ok":true,"command":"settings show","result":{"file":"D:/Demo/config/settings.json","exists":true,"settings":{"library":"D:/Demo/Library","projects":"D:/Demo/Projects","blender":null,"keep_imported_zips":false,"triangle_warning":500000,"update_check":true,"setup_checked_version":null,"recent_projects":[],"side_panel":{"open":true,"width":0,"tab":"selection","folds":{}},"bottom_panel":{"open":false,"height":0,"tab":"terminal"},"rail":{"pinned":false},"export_page":{"own_window":false},"windows":{}}}}
 ```
 
-`recent_projects` is the list `project recent` prints, with its own `path`, `name` and `last_opened`. `side_panel` and `windows` are where the app left its Properties panel and its own windows; only the app changes them. `exists` is false until something has been saved, and the settings then show their defaults. `library`, `projects` and `blender` are `null` when not set. `blender` null means Plynth uses the newest supported Blender it finds.
+`recent_projects` is the list `project recent` prints, with its own `path`, `name` and `last_opened`. `side_panel`, `bottom_panel`, `rail`, `export_page` and `windows` are where the app left its inspector, bottom panel, tool rail, Export page and its own windows; only the app changes them. `side_panel.tab` is `selection`, `project` or `floor`, and `side_panel.folds` lists the inspector sections you opened or closed. `bottom_panel.tab` is `terminal`, `problems` or `build_log`, and a `height` of 0 means the standard height. `rail.pinned` is true when the tool rail is kept open with its labels. `export_page.own_window` is true when the Export page opens in a window of its own. `exists` is false until something has been saved, and the settings then show their defaults. `library`, `projects` and `blender` are `null` when not set. `blender` null means Plynth uses the newest supported Blender it finds.
 
 ### settings set
 
@@ -7210,7 +7210,7 @@ After the second command, `plan.json` and `project.json` both say `"version": 3`
 
 **Files from a newer Plynth** than the one you run are refused with `unsupported_version`, and nothing is changed. The version is in the file's `version` field. The shape of each version is in `schema/plan.schema.json` and `schema/project.schema.json` (version 3), `schema/plan.v2.schema.json` and `schema/project.v2.schema.json` (version 2) and `schema/plan.v1.schema.json` and `schema/project.v1.schema.json` (version 1, kept for reference).
 
-The machine settings file has its own version, now 5. Version 2 added `recent_projects`, and a version 1 file is read as having none. Version 5 added `side_panel` and `windows` and dropped `tour_done`, which a version 4 file may still carry. An older file is written back as version 5.
+The machine settings file has its own version, now 7. Version 2 added `recent_projects`, and a version 1 file is read as having none. Version 5 added `side_panel` and `windows` and dropped `tour_done`, which a version 4 file may still carry. Version 6 added `update_check`. Version 7 adds `tab` and `folds` to `side_panel`, and the new `bottom_panel`, `rail` and `export_page`; a version 6 file reads with the defaults (the Selection tab, a closed bottom panel, an unpinned rail, the Export page in the main window). An older file is written back as version 7. A version 7 file is refused by older programs.
 
 ## The script order
 

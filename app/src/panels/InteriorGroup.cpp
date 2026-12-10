@@ -1,6 +1,7 @@
 #include "InteriorGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -41,25 +42,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -73,7 +62,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip)
     const int row = addName(grid, text, tip);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -101,7 +90,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(suffix == QObject::tr(" m") ? 0.01 : 1.0);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -115,7 +104,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip)
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -127,7 +116,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
     return box;
@@ -174,7 +163,7 @@ InteriorGroup::InteriorGroup(plynth::Document& document, ToolController& control
 // The false ceiling rows and the fixture set list of the room page.
 void InteriorGroup::buildRoomRows(QGridLayout* grid)
 {
-    addTitle(grid, tr("False ceiling"));
+    grid = openSection(grid, tr("False ceiling"), true);
     ceilingOn_ = addCheck(grid, tr("False ceiling"), tr("Hang a false ceiling below this room's ceiling"));
     style_ = addCombo(grid, tr("Style"), tr("Flat drop, a stepped edge, a cove with a hidden light, or coffers"));
     for (const plynth::FalseCeilingStyle* style : plynth::allFalseCeilingStyles())
@@ -189,7 +178,7 @@ void InteriorGroup::buildRoomRows(QGridLayout* grid)
                                    tr("The material of the false ceiling. Click to choose one from the library. Without "
                                       "one, the room's ceiling material shows"));
 
-    addTitle(grid, tr("Ceiling fixtures"));
+    grid = openSection(grid, tr("Ceiling fixtures"), true);
     sets_ = addCombo(grid, tr("Sets"), tr("The fixture sets on this room's ceiling"));
     openSet_ = new QPushButton(tr("Open set"), grid->parentWidget());
     openSet_->setToolTip(tr("Show the chosen fixture set to change it"));
@@ -252,7 +241,7 @@ void InteriorGroup::buildRoomRows(QGridLayout* grid)
 void InteriorGroup::buildFixtureRows(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Ceiling fixtures"));
+    grid = openSection(grid, tr("Ceiling fixtures"));
     setId_ = addValue(grid, tr("Id"), tr("The id of this fixture set. The build names its part after it."));
     setRoom_ = addValue(grid, tr("Room"), tr("The room whose ceiling holds the fixtures"));
     kind_ = addCombo(grid, tr("Kind"), tr("What each fixture is"));
@@ -267,7 +256,7 @@ void InteriorGroup::buildFixtureRows(QGridLayout* grid)
     const int countRow = addName(grid, tr("Count"), tr("How many fixtures the count layout spreads"));
     count_ = new QSpinBox(grid->parentWidget());
     count_->setRange(0, 500);
-    count_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(count_, TextRole::Mono);
     count_->setKeyboardTracking(false);
     count_->setStyle(t.controlStyle());
     grid->addWidget(count_, countRow, 1);
@@ -281,9 +270,9 @@ void InteriorGroup::buildFixtureRows(QGridLayout* grid)
     placed_ = addValue(grid, tr("Fixtures"), tr("How many fixtures the layout places in the room"));
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
     // power_ is left out: refreshSet turns it on only for a set with its own power.

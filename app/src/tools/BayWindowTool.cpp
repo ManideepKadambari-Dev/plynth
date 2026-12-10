@@ -23,6 +23,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString BayWindowTool::hint() const
 {
+    return QObject::tr("Click beside a straight wall to add a bay window.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString BayWindowTool::tooltip() const
+{
     return QObject::tr("Click beside a straight wall to put a bay window on that face. Click a bay window to select it.");
 }
 
@@ -145,9 +151,9 @@ void BayWindowTool::paint(QPainter& painter)
     if (!preview_.has_value())
         return;
     const Theme& t = Theme::instance();
-    QColor fill = t.signalAmber();
+    QColor fill = t.planSelection();
     fill.setAlpha(t.overlayAlpha());
-    painter.setPen(QPen(t.signalAmber(), 1.0));
+    painter.setPen(QPen(t.planSelection(), 1.0));
     painter.setBrush(fill);
     const QTransform view = host_.canvas().viewportTransform();
     painter.drawPolygon(view.map(shape_.area));

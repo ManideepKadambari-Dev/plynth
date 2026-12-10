@@ -108,8 +108,16 @@ bool ExportController::start(plynth::ExportRequest request, plynth::MachineSetti
                                                                 static_cast<qsizetype>(step.blender.message.size()))
                                             : stageMessage(step.stage);
                 const int percent = percentOf(step);
-                QMetaObject::invokeMethod(this, [this, message, percent]() { emit progress(message, percent); },
-                                          Qt::QueuedConnection);
+                const bool counted = step.stage == plynth::ExportStage::Blender && step.blender.count > 0;
+                const int index = counted ? step.blender.index : 0;
+                const int count = counted ? step.blender.count : 0;
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, message, index, count, percent]() {
+                        emit progress(message, percent);
+                        emit stepChanged(message, index, count, percent);
+                    },
+                    Qt::QueuedConnection);
             },
             token);
         QMetaObject::invokeMethod(

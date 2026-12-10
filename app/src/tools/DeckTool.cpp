@@ -222,8 +222,8 @@ void DeckEditor::paintHandles(QPainter& painter, bool hover) const
     for (std::size_t i = 0; i < deck->outline.size(); ++i) {
         const QPointF at = toView(host_, *ppm, deck->outline[i].x, deck->outline[i].y);
         const bool active = (mode_ == Mode::Corner && i == corner_) || (hover && mode_ == Mode::None);
-        painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
+        painter.setBrush(t.sheet());
         painter.drawRect(QRectF(at.x() - half, at.y() - half, half * 2.0, half * 2.0));
     }
     if (snap_.has_value())
@@ -234,14 +234,16 @@ void DeckEditor::paintHandles(QPainter& painter, bool hover) const
 QString DeckTool::hint() const
 {
     if (corners_.size() >= 3)
-        return QObject::tr("Click the next corner. Click the first corner or press Enter to add the deck. Backspace takes back a corner. Esc stops.");
-    return QObject::tr("Click each corner of the deck or porch. Shift keeps an edge straight. Ctrl places freely. Esc stops.");
+        return QObject::tr("Click the next corner, Enter to finish.");
+    return QObject::tr("Click the corners of the deck or porch.");
 }
 
-// The tooltip of the tool strip button.
-QString DeckTool::tooltipText()
+// The longer help shown in the tool's tooltip.
+QString DeckTool::tooltip() const
 {
-    return QObject::tr("Deck: click the corners of a deck, porch or terrace outside the walls, then click the first corner again");
+    return QObject::tr("Click each corner of a deck, porch or terrace outside the walls, then click the first corner or "
+                       "press Enter to add the deck. Backspace takes back a corner. Shift keeps an edge straight. Ctrl "
+                       "places freely. Esc stops.");
 }
 
 // Starts with no outline.
@@ -456,18 +458,18 @@ void DeckTool::paint(QPainter& painter)
     if (preview_.has_value() && !corners_.empty() && !closing)
         outline << toView(host_, *ppm, preview_->position.x, preview_->position.y);
     if (outline.size() >= 3) {
-        QColor fill = t.signalAmber();
+        QColor fill = t.planSelection();
         fill.setAlpha(static_cast<int>(std::lround(t.deckAreaOpacity() * 255.0)));
         painter.setPen(Qt::NoPen);
         painter.setBrush(fill);
         painter.drawPolygon(outline);
     }
     if (outline.size() >= 2) {
-        painter.setPen(QPen(t.signalAmber(), 1.5));
+        painter.setPen(QPen(t.planSelection(), 1.5));
         painter.setBrush(Qt::NoBrush);
         painter.drawPolyline(outline);
         if (closing || outline.size() >= 3) {
-            QPen back(t.signalAmber(), 1);
+            QPen back(t.planSelection(), 1);
             back.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
             painter.setPen(back);
             painter.drawLine(outline.last(), outline.first());
@@ -475,11 +477,11 @@ void DeckTool::paint(QPainter& painter)
     }
     const double radius = t.pointDot() / 2.0;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.signalAmber());
+    painter.setBrush(t.planSelection());
     for (const plynth::Vec2& c : corners_)
         painter.drawEllipse(toView(host_, *ppm, c.x, c.y), radius, radius);
     if (corners_.size() >= 3) {
-        painter.setPen(QPen(closing ? t.signalAmber() : t.muted(), 2));
+        painter.setPen(QPen(closing ? t.planSelection() : t.sheetInk(), 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(toView(host_, *ppm, corners_.front().x, corners_.front().y), radius + 4, radius + 4);
     }

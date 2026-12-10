@@ -23,6 +23,7 @@ class Document;
 
 namespace plynth::app {
 
+class EmptyState;
 class Selection;
 class ToolController;
 
@@ -88,6 +89,7 @@ private:
     QCheckBox* frameBottom_ = nullptr;
 
     QListWidget* list_ = nullptr;
+    EmptyState* listEmpty_ = nullptr;
     QPushButton* addAlongBand_ = nullptr;
     QPushButton* addAlongCornice_ = nullptr;
     QPushButton* addWhole_ = nullptr;
@@ -105,6 +107,7 @@ private:
     plynth::Id pickedFrame_;
     std::vector<QWidget*> planFrameRows_;
     QListWidget* planFrameList_ = nullptr;
+    EmptyState* planFramesEmpty_ = nullptr;
     QPushButton* addPlanFrame_ = nullptr;
     QPushButton* removePlanFrame_ = nullptr;
     QDoubleSpinBox* pfStart_ = nullptr;

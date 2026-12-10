@@ -1,6 +1,7 @@
 #include "FinishGroups.h"
 
 #include "catalog/LibraryHost.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "window/BackgroundTask.h"
 #include "tools/ToolController.h"
@@ -61,26 +62,13 @@ QString targetWord(plynth::VariationTarget target)
     return QString();
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
-}
-
 // A muted name for the left column.
 QLabel* makeName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     return name;
 }
@@ -94,7 +82,7 @@ QDoubleSpinBox* makeSpin(QWidget* parent, double min, double max, double step, c
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -116,7 +104,9 @@ void setSpin(QDoubleSpinBox* spin, double value)
 TrimGroup::TrimGroup(plynth::Document& document, ToolController& controller, QGridLayout* grid, QObject* parent)
     : QObject(parent), document_(document), controller_(controller)
 {
-    title_ = addTitle(grid, tr("Trim"));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Trim"), true, &section);
+    title_ = section;
     addKind(grid, plynth::TrimKind::Skirting, tr("Skirting"), tr("Skirting boards along the bottom of the walls of every room"));
     addKind(grid, plynth::TrimKind::Cornice, tr("Cornice"), tr("Cornices where the walls of a room meet the ceiling"));
     addKind(grid, plynth::TrimKind::Casing, tr("Casing"), tr("Casings round both faces of every door"));
@@ -149,10 +139,10 @@ void TrimGroup::addKind(QGridLayout* grid, plynth::TrimKind kind, const QString&
     KindRow row;
     row.kind = kind;
     row.on = new QCheckBox(name, grid->parentWidget());
-    row.on->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(row.on, TextRole::Small);
     row.on->setToolTip(tip + tr(". Untick to leave it out of the build."));
     row.profile = new QComboBox(grid->parentWidget());
-    row.profile->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(row.profile, TextRole::Body);
     row.profile->setStyle(t.controlStyle());
     row.profile->setToolTip(tr("The cross section of the %1. Profiles in the library's shapes folder are listed too.")
                                 .arg(name.toLower()));
@@ -249,13 +239,15 @@ VariationGroup::VariationGroup(plynth::Document& document, ToolController& contr
     : QObject(parent), document_(document), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    title_ = addTitle(grid, tr("Variation"));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Variation"), true, &section);
+    title_ = section;
 
     const QString seedTip = tr("The seed of this build's variation. The same seed always gives the same building. "
                                "0 builds the plan exactly as marked.");
     seed_ = new QSpinBox(grid->parentWidget());
     seed_->setRange(0, INT_MAX);
-    seed_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(seed_, TextRole::Mono);
     seed_->setKeyboardTracking(false);
     seed_->setStyle(t.controlStyle());
     seed_->setToolTip(seedTip);
@@ -272,18 +264,18 @@ VariationGroup::VariationGroup(plynth::Document& document, ToolController& contr
     grid->addWidget(seedRow, at, 1);
 
     furniture_ = new QCheckBox(tr("Vary furniture"), grid->parentWidget());
-    furniture_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(furniture_, TextRole::Body);
     furniture_->setToolTip(tr("Let the seed swap furniture for other measured assets of the same category and a similar size"));
     grid->addWidget(furniture_, grid->rowCount(), 1);
     materials_ = new QCheckBox(tr("Vary materials"), grid->parentWidget());
-    materials_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(materials_, TextRole::Body);
     materials_->setToolTip(tr("Let the seed pick other floor, inside wall and outside materials of the same group"));
     grid->addWidget(materials_, grid->rowCount(), 1);
 
     note_ = new QLabel(grid->parentWidget());
-    note_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(note_, TextRole::Small);
     note_->setWordWrap(true);
-    note_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setRole(note_, Role::Hint);
     grid->addWidget(note_, grid->rowCount(), 0, 1, 2);
 
     const QString previewTip = tr("List what this seed picks without building: the furniture and materials it swaps, "
@@ -295,7 +287,7 @@ VariationGroup::VariationGroup(plynth::Document& document, ToolController& contr
     grid->addWidget(previewButton_, previewRow, 1, Qt::AlignLeft);
     previewText_ = new QLabel(grid->parentWidget());
     previewText_->setTextFormat(Qt::PlainText);
-    previewText_->setFont(t.monoFont(t.sizeSmall()));
+    t.setText(previewText_, TextRole::Mono);
     previewText_->setWordWrap(true);
     previewText_->setToolTip(tr("What the seed picks, as \"plynth variation preview\" lists it. Nothing is built."));
     previewText_->hide();
@@ -357,7 +349,7 @@ void VariationGroup::refresh()
     if (previewed_ && *previewed_ != document_.project()) {
         const Theme& t = Theme::instance();
         previewed_.reset();
-        previewText_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(previewText_, TextRole::Small);
         previewText_->setText(tr("The project changed since this preview. Press Preview again."));
     }
     refreshing_ = false;
@@ -384,7 +376,7 @@ void VariationGroup::preview()
     });
     previewButton_->setEnabled(false);
     const Theme& t = Theme::instance();
-    previewText_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(previewText_, TextRole::Small);
     previewText_->setText(tr("Working out what the seed picks"));
     previewText_->show();
     task_->start([result, project, library](std::stop_token, const std::function<void(const QString&, int)>&) {
@@ -449,7 +441,7 @@ void VariationGroup::showPreview(const plynth::VariationPreview& result, const p
         shown << tr("and %1 more").arg(lines.size() - kPreviewLines);
     if (!result.library)
         shown << tr("No library is open, so nothing is picked from the catalog.");
-    previewText_->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
+    t.setText(previewText_, TextRole::Mono);
     previewText_->setText(shown.join(QLatin1Char('\n')));
     previewText_->show();
     previewed_ = project;

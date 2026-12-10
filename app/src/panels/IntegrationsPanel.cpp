@@ -1,9 +1,13 @@
 #include "IntegrationsPanel.h"
 
 #include "catalog/LibraryHost.h"
+#include "theme/Icons.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 #include "theme/WheelGuard.h"
+#include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
+#include "widgets/StateChip.h"
 
 #include <plynth/core/catalog/FabZip.h>
 #include <plynth/core/catalog/Integrations.h>
@@ -14,7 +18,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPalette>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShowEvent>
@@ -73,27 +76,25 @@ QString shownValue(const plynth::Json& value)
     return fromCore(value.dump());
 }
 
-// A small muted caption.
+// A small quiet line that wraps.
 QLabel* caption(const QString& text, QWidget* parent)
 {
-    const Theme& t = Theme::instance();
     auto* label = new QLabel(parent);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    Theme::instance().setText(label, TextRole::Small);
     label->setWordWrap(true);
     return label;
 }
 
-// A note line in the amber warning color, hidden until it has text.
-QLabel* warningLabel(QWidget* parent)
+// A small note line in a tone, hidden until it has text: yellow for something to know, red for a value that
+// cannot be used.
+QLabel* noteLabel(QWidget* parent, Tone tone = Tone::Warning)
 {
-    const Theme& t = Theme::instance();
     auto* label = new QLabel(parent);
     label->setTextFormat(Qt::PlainText);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    Theme::instance().setText(label, TextRole::Small);
+    Theme::setTone(label, tone);
     label->setWordWrap(true);
     label->setVisible(false);
     return label;
@@ -155,11 +156,19 @@ IntegrationsPanel::IntegrationsPanel(LibraryHost& host, QWidget* parent) : QWidg
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     // The cards sit on the window's own Panel background, so a wide window shows one surface, not a darker strip.
-    scroll->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    scroll->viewport()->setAutoFillBackground(false);
+    scroll->setFocusPolicy(Qt::NoFocus);
     auto* body = new QWidget(scroll);
     cards_ = new QVBoxLayout(body);
-    cards_->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);
-    cards_->setSpacing(t.unit() * 4);
+    cards_->setContentsMargins(t.sectionGap(), t.sectionGap(), t.sectionGap(), t.sectionGap());
+    cards_->setSpacing(t.gapWide());
+    auto* heading = new QLabel(tr("Sources"), body);
+    t.setText(heading, TextRole::Title);
+    cards_->addWidget(heading);
+    QLabel* about = caption(tr("Where assets and materials come from. An import shows its progress on its card."), body);
+    t.setText(about, TextRole::Body);
+    Theme::setRole(about, Role::Hint);
+    cards_->addWidget(about);
     scroll->setWidget(body);
     outer->addWidget(scroll);
 
@@ -196,37 +205,38 @@ IntegrationsPanel::Card* IntegrationsPanel::cardFor(const QString& id)
     return nullptr;
 }
 
-// Builds one card: title, state, options, import buttons and the site link.
+// Builds one card: the title with its state chip, what the source is, the setup line, the folded options, the
+// address field and, in the bottom row, the site link at the left and the import buttons at the right.
 void IntegrationsPanel::buildCard(const plynth::Integration& integration)
 {
     const Theme& t = Theme::instance();
     const QString id = fromView(integration.id());
     const QString name = fromView(integration.name());
+    // Only the first source that takes an address gets the one main button of the window.
+    bool mainTaken = false;
+    for (const Card& other : list_)
+        mainTaken = mainTaken || other.integration->takesAddresses();
     list_.emplace_back();
     Card& card = list_.back();
     card.integration = &integration;
 
     auto* frame = new QFrame(cards_->parentWidget());
-    frame->setObjectName(QStringLiteral("integrationCard"));
-    frame->setStyleSheet(QStringLiteral("QFrame#integrationCard { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                             .arg(t.raised().name(), t.line().name())
-                             .arg(t.radius()));
+    Theme::setRole(frame, Role::Card);
     frame->setToolTip(plainToolTip(tr("%1: %2").arg(name, fromView(integration.description()))));
     auto* box = new QVBoxLayout(frame);
-    box->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);
-    box->setSpacing(t.unit() * 2);
+    box->setContentsMargins(t.panelPadding(), t.panelPadding(), t.panelPadding(), t.panelPadding());
+    box->setSpacing(t.gapTight());
 
     auto* top = new QHBoxLayout();
-    top->setSpacing(t.unit() * 2);
+    top->setSpacing(t.gapTight());
     auto* title = new QLabel(frame);
     title->setTextFormat(Qt::PlainText);
     title->setText(name);
-    title->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
+    t.setText(title, TextRole::Heading);
     title->setToolTip(tr("The name of this source"));
     top->addWidget(title, 1);
-    card.state = new QLabel(frame);
-    card.state->setTextFormat(Qt::PlainText);
-    card.state->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    card.state = new StateChip(frame);
+    card.state->setFocusPolicy(Qt::NoFocus);
     card.state->setToolTip(tr("Whether this source is ready to use"));
     top->addWidget(card.state);
     box->addLayout(top);
@@ -234,7 +244,7 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
     auto* description = new QLabel(frame);
     description->setTextFormat(Qt::PlainText);
     description->setText(fromView(integration.description()));
-    description->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(description, TextRole::Body);
     description->setWordWrap(true);
     description->setToolTip(tr("What this source does and what it needs"));
     box->addWidget(description);
@@ -244,27 +254,46 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
         card.detail->setToolTip(tr("What the setup check found and what to do next"));
         box->addWidget(card.detail);
         card.check = new QPushButton(tr("Check again"), frame);
+        Theme::setRole(card.check, Role::Ghost);
         card.check->setToolTip(tr("Run the setup check again, including Blender and its add-ons"));
         connect(card.check, &QPushButton::clicked, this, &IntegrationsPanel::checkAgain);
+        // The progress of the check shows in the same row, so the card keeps its height while it runs.
+        card.progress = new ProgressLine(frame);
+        QSizePolicy keep = card.progress->sizePolicy();
+        keep.setRetainSizeWhenHidden(true);
+        card.progress->setSizePolicy(keep);
+        card.progress->hide();
         auto* row = new QHBoxLayout();
+        row->setSpacing(t.gap());
         row->addWidget(card.check);
-        row->addStretch(1);
+        row->addWidget(card.progress, 1);
         box->addLayout(row);
     }
 
     if (!integration.note().empty()) {
-        QLabel* note = warningLabel(frame);
+        QLabel* note = noteLabel(frame);
         note->setText(fromView(integration.note()));
         note->setToolTip(tr("What to know before using this source"));
         note->setVisible(true);
         box->addWidget(note);
     }
 
+    if (!integration.optionFields().empty()) {
+        card.options = new InspectorSection(tr("Options"), frame);
+        for (const plynth::OptionField& field : integration.optionFields())
+            addField(card, field);
+        card.optionNote = noteLabel(frame);
+        card.optionNote->setToolTip(tr("Why the options cannot be changed now"));
+        card.options->addWide(card.optionNote);
+        card.options->setAdvanced(true);
+        box->addWidget(card.options);
+    }
+
     const ButtonWords words = wordsFor(integration);
 
     if (integration.takesAddresses()) {
         card.address = new QLineEdit(frame);
-        card.address->setFont(t.monoFont(t.sizeNormal()));
+        card.address->setFont(t.font(TextRole::Mono));
         card.address->setPlaceholderText(tr("Paste a %1 address").arg(name));
         card.address->setClearButtonEnabled(true);
         if (!integration.addressHelp().empty()) {
@@ -276,7 +305,11 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
                                                      "alone. A Get link does not work.")));
         }
         box->addWidget(card.address);
-        card.addressNote = warningLabel(frame);
+        // The line under the field keeps its room, so the card does not grow when an address is refused.
+        card.addressNote = noteLabel(frame, Tone::Danger);
+        QSizePolicy keep = card.addressNote->sizePolicy();
+        keep.setRetainSizeWhenHidden(true);
+        card.addressNote->setSizePolicy(keep);
         card.addressNote->setToolTip(tr("Why this address cannot be used"));
         box->addWidget(card.addressNote);
         connect(card.address, &QLineEdit::textChanged, this, [this, id]() {
@@ -286,30 +319,41 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
     }
 
     auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
-    if (!integration.assetImporters().empty()) {
-        card.importAsset = new QPushButton(words.asset, frame);
-        card.importAsset->setToolTip(words.assetTip);
-        card.importAsset->setDefault(integration.takesAddresses());
-        buttons->addWidget(card.importAsset);
+    buttons->setContentsMargins(0, t.unit(), 0, 0);
+    buttons->setSpacing(t.gapTight());
+    if (!integration.site().empty()) {
+        auto* link = new QPushButton(tr("Open the %1 website").arg(name), frame);
+        Theme::setRole(link, Role::Link);
+        link->setCursor(Qt::PointingHandCursor);
+        link->setToolTip(tr("Open the official site in your browser"));
+        const QString site = fromView(integration.site());
+        connect(link, &QPushButton::clicked, this, [site]() { QDesktopServices::openUrl(QUrl(site)); });
+        buttons->addWidget(link);
     }
+    buttons->addStretch(1);
     if (!integration.materialImporters().empty()) {
         card.importMaterial = new QPushButton(words.material, frame);
+        Theme::setRole(card.importMaterial, Role::Secondary);
         card.importMaterial->setToolTip(words.materialTip);
         buttons->addWidget(card.importMaterial);
     }
-    buttons->addStretch(1);
+    if (!integration.assetImporters().empty()) {
+        card.importAsset = new QPushButton(words.asset, frame);
+        Theme::setRole(card.importAsset, integration.takesAddresses() && !mainTaken ? Role::Primary : Role::Secondary);
+        card.importAsset->setToolTip(words.assetTip);
+        buttons->addWidget(card.importAsset);
+    }
     box->addLayout(buttons);
     if (card.importAsset != nullptr || card.importMaterial != nullptr) {
-        card.notice = warningLabel(frame);
+        card.notice = noteLabel(frame);
         card.notice->setToolTip(tr("Why the last import from this source did not start"));
         box->addWidget(card.notice);
         card.activity = new QVBoxLayout();
         card.activity->setContentsMargins(0, 0, 0, 0);
-        card.activity->setSpacing(t.unit() * 2);
+        card.activity->setSpacing(t.gapTight());
         card.added = new QVBoxLayout();
         card.added->setContentsMargins(0, 0, 0, 0);
-        card.added->setSpacing(t.unit() * 2);
+        card.added->setSpacing(t.gapTight());
         card.activity->addLayout(card.added);
         box->addLayout(card.activity);
     }
@@ -327,30 +371,14 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
         connect(card.importAsset, &QPushButton::clicked, this, [send]() { send(false); });
     if (card.importMaterial != nullptr)
         connect(card.importMaterial, &QPushButton::clicked, this, [send]() { send(true); });
-
-    for (const plynth::OptionField& field : integration.optionFields())
-        addField(card, box, field);
-    if (!card.fields.empty()) {
-        card.optionNote = warningLabel(frame);
-        card.optionNote->setToolTip(tr("Why the options cannot be changed now"));
-        box->addWidget(card.optionNote);
-    }
-
-    if (!integration.site().empty()) {
-        auto* link = new QLabel(frame);
-        link->setFont(t.uiFont(t.sizeSmall()));
-        link->setTextFormat(Qt::RichText);
-        link->setText(QStringLiteral("<a href=\"%1\">%2</a>")
-                          .arg(fromView(integration.site()).toHtmlEscaped(),
-                               tr("Open the %1 website").arg(name).toHtmlEscaped()));
-        QPalette palette = link->palette();
-        palette.setColor(QPalette::Link, t.signalBlue());
-        link->setPalette(palette);
-        link->setToolTip(tr("Open the official site in your browser"));
-        const QString site = fromView(integration.site());
-        connect(link, &QLabel::linkActivated, this, [site]() { QDesktopServices::openUrl(QUrl(site)); });
-        box->addWidget(link);
-    }
+    // Enter in the address field runs the card's first import button, when the address can be used.
+    if (card.address != nullptr)
+        connect(card.address, &QLineEdit::returnPressed, this, [this, id]() {
+            Card* c = cardFor(id);
+            QPushButton* first = c == nullptr ? nullptr : c->importAsset != nullptr ? c->importAsset : c->importMaterial;
+            if (first != nullptr && first->isEnabled())
+                first->click();
+        });
 
     cards_->addWidget(frame);
 }
@@ -395,36 +423,39 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
     const Theme& t = Theme::instance();
     QWidget* parent = card->notice->parentWidget();
     auto* row = new QFrame(parent);
-    row->setObjectName(QStringLiteral("addedRow"));
-    row->setStyleSheet(QStringLiteral("QFrame#addedRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                           .arg(t.panel().name(), t.line().name())
-                           .arg(t.radius()));
+    Theme::setRole(row, Role::Card);
     auto* line = new QHBoxLayout(row);
-    line->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);
-    line->setSpacing(t.unit() * 2);
+    line->setContentsMargins(t.gap(), t.gapTight(), t.gapTight(), t.gapTight());
+    line->setSpacing(t.gapTight());
+    auto* mark = new QLabel(row);
+    mark->setPixmap(iconPixmap("check", t.iconSizeSmall(), t.success(), devicePixelRatioF()));
+    line->addWidget(mark);
     auto* label = new QLabel(row);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
     label->setWordWrap(true);
-    label->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(label, TextRole::Body);
     label->setToolTip(tr("What the import added"));
     line->addWidget(label, 1);
-    if (show) {
-        auto* open = new QPushButton(showText, row);
-        open->setToolTip(showTip);
-        connect(open, &QPushButton::clicked, this, [show]() { show(); });
-        line->addWidget(open);
-    }
+    auto* dismiss = new QPushButton(tr("Dismiss"), row);
+    Theme::setRole(dismiss, Role::Ghost);
+    dismiss->setToolTip(tr("Remove this line"));
+    connect(dismiss, &QPushButton::clicked, row, &QObject::deleteLater);
+    line->addWidget(dismiss);
     if (compare) {
         auto* look = new QPushButton(tr("Compare"), row);
+        Theme::setRole(look, Role::Ghost);
         look->setToolTip(tr("Show the original look next to the imported one"));
         connect(look, &QPushButton::clicked, this, [compare]() { compare(); });
         line->addWidget(look);
     }
-    auto* dismiss = new QPushButton(tr("Dismiss"), row);
-    dismiss->setToolTip(tr("Remove this line"));
-    connect(dismiss, &QPushButton::clicked, row, &QObject::deleteLater);
-    line->addWidget(dismiss);
+    if (show) {
+        auto* open = new QPushButton(showText, row);
+        Theme::setRole(open, Role::Secondary);
+        open->setToolTip(showTip);
+        connect(open, &QPushButton::clicked, this, [show]() { show(); });
+        line->addWidget(open);
+    }
     card->added->insertWidget(0, row);
     while (card->added->count() > kKeptLines) {
         QLayoutItem* item = card->added->takeAt(card->added->count() - 1);
@@ -434,22 +465,15 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
     }
 }
 
-// Adds a captioned control for one saved option, drawn from what core says the option allows.
-void IntegrationsPanel::addField(Card& card, QVBoxLayout* box, const plynth::OptionField& option)
+// Adds a labelled control for one saved option to the card's options section, drawn from what core says the
+// option allows.
+void IntegrationsPanel::addField(Card& card, const plynth::OptionField& option)
 {
     const Theme& t = Theme::instance();
     const QString id = fromView(card.integration->id());
     const QString key = fromCore(option.key);
     const QString tip = plainToolTip(fromCore(option.help));
-    QWidget* parent = box->parentWidget();
-    auto* row = new QHBoxLayout();
-    row->setSpacing(t.unit() * 2);
-    auto* name = new QLabel(parent);
-    name->setTextFormat(Qt::PlainText);
-    name->setText(fromCore(option.label));
-    name->setFont(t.uiFont(t.sizeNormal()));
-    name->setToolTip(tip);
-    row->addWidget(name, 1);
+    QWidget* parent = card.options;
 
     Field field;
     field.key = key;
@@ -458,7 +482,7 @@ void IntegrationsPanel::addField(Card& card, QVBoxLayout* box, const plynth::Opt
     field.maximum = option.maximum;
     if (option.kind == plynth::OptionKind::WholeNumber) {
         auto* number = new QSpinBox(parent);
-        number->setFont(t.uiFont(t.sizeNormal()));
+        number->setFont(t.font(TextRole::Mono));
         number->setStyle(t.controlStyle());
         number->setRange(option.minimum, option.maximum);
         // Saves when the user is done typing, not at every digit.
@@ -471,11 +495,10 @@ void IntegrationsPanel::addField(Card& card, QVBoxLayout* box, const plynth::Opt
             if (Card* c = cardFor(id))
                 saveOption(*c, key, QString::number(value));
         });
-        row->addWidget(number);
+        card.options->addRow(fromCore(option.label), number);
         field.number = number;
     } else {
         auto* combo = new QComboBox(parent);
-        combo->setFont(t.uiFont(t.sizeNormal()));
         combo->setStyle(t.controlStyle());
         combo->setToolTip(tip);
         WheelGuard::guard(combo);
@@ -490,10 +513,9 @@ void IntegrationsPanel::addField(Card& card, QVBoxLayout* box, const plynth::Opt
             if (Card* c = cardFor(id))
                 saveOption(*c, key, combo->itemData(index).toString());
         });
-        row->addWidget(combo);
+        card.options->addRow(fromCore(option.label), combo);
         field.combo = combo;
     }
-    box->addLayout(row);
     card.fields.push_back(field);
 }
 
@@ -522,6 +544,7 @@ void IntegrationsPanel::saveOption(Card& card, const QString& key, const QString
     if (card.optionNote != nullptr) {
         card.optionNote->setText(fromCore(status.message));
         card.optionNote->setVisible(true);
+        card.options->setFolded(false);
     }
 }
 
@@ -584,6 +607,9 @@ void IntegrationsPanel::refresh()
                 note = fromCore(read.status.message);
             card.optionNote->setText(note);
             card.optionNote->setVisible(!note.isEmpty());
+            // A reason the options cannot be used is never hidden in the fold.
+            if (library && !read.status.ok())
+                card.options->setFolded(false);
         }
     }
     refreshing_ = false;
@@ -627,30 +653,32 @@ void IntegrationsPanel::updateAddress(Card& card)
     updateImportButtons();
 }
 
-// Sets the state line of every card from the last report.
+// Sets the state chip of every card from the last report, and shows the progress line while a check runs.
 void IntegrationsPanel::updateStates()
 {
-    const Theme& t = Theme::instance();
     for (Card& card : list_) {
         QString text;
-        QColor color = t.muted();
+        Tone tone = Tone::Neutral;
+        bool busy = false;
         QString detail;
         if (card.integration->setupItem().empty()) {
             text = tr("Ready");
-            color = t.signalBlue();
+            tone = Tone::Success;
         } else if (checking_ && !report_) {
             text = tr("Checking...");
+            tone = Tone::Working;
+            busy = true;
         } else {
             const plynth::IntegrationStatus status =
                 plynth::integrationStatus(*card.integration, report_ ? &*report_ : nullptr);
             switch (status.state) {
             case plynth::IntegrationState::Ready:
                 text = tr("Ready");
-                color = t.signalBlue();
+                tone = Tone::Success;
                 break;
             case plynth::IntegrationState::NeedsSetup:
                 text = tr("Needs setup");
-                color = t.signalAmber();
+                tone = Tone::Warning;
                 break;
             case plynth::IntegrationState::NotChecked:
                 text = tr("Not checked");
@@ -660,15 +688,22 @@ void IntegrationsPanel::updateStates()
             if (!status.action.empty())
                 detail += QStringLiteral(" ") + fromCore(status.action);
         }
-        card.state->setText(text);
-        card.state->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+        card.state->setState(tone, text, busy);
         if (card.detail != nullptr) {
             card.detail->setText(detail);
             card.detail->setVisible(!detail.isEmpty());
         }
-        if (card.check != nullptr) {
+        if (card.check != nullptr)
             card.check->setEnabled(!checking_);
-            card.check->setText(checking_ ? tr("Checking...") : tr("Check again"));
+        if (card.progress != nullptr) {
+            // The check reports no steps, so the line names what runs and shows a moving bar and the time.
+            if (checking_ && card.progress->isHidden()) {
+                card.progress->start();
+                card.progress->setStep(tr("Checking Blender and its add-ons"));
+            } else if (!checking_ && !card.progress->isHidden()) {
+                card.progress->finish();
+            }
+            card.progress->setVisible(checking_);
         }
     }
 }

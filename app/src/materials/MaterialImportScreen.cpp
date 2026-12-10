@@ -1,10 +1,13 @@
 #include "MaterialImportScreen.h"
 
+#include "catalog/CatalogLook.h"
 #include "catalog/LibraryHost.h"
 #include "materials/MaterialImportQueue.h"
 #include "panels/ImportQueueView.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "theme/WheelGuard.h"
+#include "widgets/InspectorSection.h"
 
 #include <plynth/core/catalog/MaterialClass.h>
 #include <plynth/core/catalog/MaterialImporter.h>
@@ -55,18 +58,6 @@ std::filesystem::path toPath(const QString& text)
     return std::filesystem::path(text.toStdWString());
 }
 
-// A small muted caption above a field.
-QLabel* caption(const QString& text, QWidget* parent)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setText(text);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    return label;
-}
-
 // The name a channel has on screen.
 QString channelTitle(plynth::MapChannel channel)
 {
@@ -104,7 +95,7 @@ QDoubleSpinBox* tileSpin(const QString& tip, QWidget* parent)
     spin->setSingleStep(0.05);
     spin->setValue(plynth::kDefaultTileSize);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    spin->setFont(t.font(TextRole::Mono));
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -113,33 +104,48 @@ QDoubleSpinBox* tileSpin(const QString& tip, QWidget* parent)
 
 }
 
-// Builds the screen: sources and queue on the left, the fields on the right.
+// Builds the screen: the title with its line, the sources and the queue on the left, the fields on the right,
+// and Close and Import in the bottom row.
 MaterialImportScreen::MaterialImportScreen(LibraryHost& host, MaterialImportQueue& queue, QWidget* parent)
     : QWidget(parent), host_(host), queue_(queue)
 {
     const Theme& t = Theme::instance();
     setAcceptDrops(true);
     auto* column = new QVBoxLayout(this);
-    column->setContentsMargins(t.unit() * 8, t.unit() * 6, t.unit() * 8, t.unit() * 5);
-    column->setSpacing(t.unit() * 4);
+    column->setContentsMargins(t.pagePadding(), t.sectionGap(), t.pagePadding(), t.sectionGap());
+    column->setSpacing(t.gapWide());
 
-    auto* head = new QHBoxLayout();
-    head->setSpacing(t.unit() * 4);
-    auto* title = new QLabel(tr("Import materials"), this);
-    title->setFont(t.uiFont(t.sizeLarge() + 2, QFont::DemiBold));
-    head->addWidget(title);
-    head->addStretch(1);
-    auto* back = new QPushButton(tr("Close"), this);
-    back->setToolTip(tr("Close the Import materials window. Imports that are queued go on"));
-    connect(back, &QPushButton::clicked, this, &MaterialImportScreen::backRequested);
-    head->addWidget(back);
-    column->addLayout(head);
+    auto* titles = new QVBoxLayout();
+    titles->setSpacing(t.unit());
+    titles->addWidget(textLabel(tr("Import materials"), TextRole::Title, this));
+    QLabel* about = quietLabel(tr("Add texture folders, zip files, images or a .blend file, set what you know and import. "
+                                  "Empty fields are taken from the source."),
+                               TextRole::Body, this);
+    about->setWordWrap(true);
+    titles->addWidget(about);
+    column->addLayout(titles);
 
     auto* body = new QHBoxLayout();
-    body->setSpacing(t.unit() * 8);
+    body->setSpacing(t.pagePadding());
     body->addWidget(buildSources(), 1);
     body->addWidget(buildForm(), 1);
     column->addLayout(body, 1);
+
+    // The main action sits bottom right with Close to its left.
+    auto* actions = new QHBoxLayout();
+    actions->setSpacing(t.gapTight());
+    actions->addStretch(1);
+    auto* back = new QPushButton(tr("Close"), this);
+    Theme::setRole(back, Role::Secondary);
+    back->setToolTip(tr("Close the Import materials window. Imports that are queued go on"));
+    connect(back, &QPushButton::clicked, this, &MaterialImportScreen::backRequested);
+    actions->addWidget(back);
+    import_ = new QPushButton(tr("Import"), this);
+    Theme::setRole(import_, Role::Primary);
+    import_->setToolTip(tr("Add every line of the list to the import queue"));
+    connect(import_, &QPushButton::clicked, this, &MaterialImportScreen::importAll);
+    actions->addWidget(import_);
+    column->addLayout(actions);
     updateState();
 }
 
@@ -150,18 +156,18 @@ void MaterialImportScreen::paintEvent(QPaintEvent*)
     p.fillRect(rect(), Theme::instance().ground());
 }
 
-// The left column: the source list with its buttons, a note, and the queue.
+// The left column: the source list with its buttons, a note, and the queue with the progress of each import.
 QWidget* MaterialImportScreen::buildSources()
 {
     const Theme& t = Theme::instance();
     auto* page = new QWidget(this);
     auto* box = new QVBoxLayout(page);
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(t.unit() * 2);
-    box->addWidget(caption(tr("What to import"), page));
+    box->setSpacing(t.gapTight());
+    box->addWidget(textLabel(tr("What to import"), TextRole::Caption, page));
 
     sources_ = new QListWidget(page);
-    sources_->setFont(t.monoFont(t.sizeSmall()));
+    sources_->setFont(t.font(TextRole::Mono));
     sources_->setStyle(t.controlStyle());
     sources_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     sources_->setTextElideMode(Qt::ElideMiddle);
@@ -169,43 +175,47 @@ QWidget* MaterialImportScreen::buildSources()
     sources_->setMinimumHeight(t.unit() * 40);
     sources_->setToolTip(tr("Folders and zip files of textures, single images, or a .blend file. Drop them here or use the buttons"));
     box->addWidget(sources_, 1);
-    sourcesHint_ = new QLabel(tr("Drop folders, zip files, images or .blend files here, or use Add folder / Add files."),
-                              sources_->viewport());
+    sourcesHint_ = quietLabel(tr("Drop folders, zip files, images or .blend files here, or use Add folder or Add files."),
+                              TextRole::Body, sources_->viewport());
     sourcesHint_->setWordWrap(true);
     sourcesHint_->setAlignment(Qt::AlignCenter);
-    sourcesHint_->setFont(t.uiFont(t.sizeNormal()));
-    sourcesHint_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
     sourcesHint_->setAttribute(Qt::WA_TransparentForMouseEvents);
     auto* hintLayout = new QVBoxLayout(sources_->viewport());
-    hintLayout->setContentsMargins(t.unit() * 8, t.unit() * 4, t.unit() * 8, t.unit() * 4);
+    hintLayout->setContentsMargins(t.pagePadding(), t.gapWide(), t.pagePadding(), t.gapWide());
     hintLayout->addWidget(sourcesHint_);
     connect(sources_, &QListWidget::itemSelectionChanged, this, &MaterialImportScreen::updateState);
 
-    note_ = new QLabel(page);
-    note_->setTextFormat(Qt::PlainText);
+    // The note keeps its line, so the buttons under it do not move when something is left out.
+    note_ = textLabel(QString(), TextRole::Small, page);
     note_->setWordWrap(true);
-    note_->setFont(t.uiFont(t.sizeSmall()));
-    note_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    Theme::setTone(note_, Tone::Warning);
     note_->setToolTip(tr("Why something was left out of the list"));
+    QSizePolicy keep = note_->sizePolicy();
+    keep.setRetainSizeWhenHidden(true);
+    note_->setSizePolicy(keep);
     note_->hide();
     box->addWidget(note_);
 
     auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
+    buttons->setSpacing(t.gapTight());
     auto* folder = new QPushButton(tr("Add folder..."), page);
+    Theme::setRole(folder, Role::Secondary);
     folder->setToolTip(tr("Pick a folder that holds the texture images of one material"));
     connect(folder, &QPushButton::clicked, this, &MaterialImportScreen::chooseFolder);
     auto* files = new QPushButton(tr("Add files..."), page);
+    Theme::setRole(files, Role::Secondary);
     files->setToolTip(tr("Pick zip files, image files or a .blend file"));
     connect(files, &QPushButton::clicked, this, &MaterialImportScreen::chooseFiles);
     remove_ = new QPushButton(tr("Remove"), page);
-    remove_->setToolTip(tr("Take the selected lines off the list"));
+    Theme::setRole(remove_, Role::Ghost);
+    remove_->setToolTip(tr("Take the selected lines off the list. Nothing on disk is deleted"));
     connect(remove_, &QPushButton::clicked, this, [this]() {
         qDeleteAll(sources_->selectedItems());
         updateState();
     });
     clear_ = new QPushButton(tr("Clear"), page);
-    clear_->setToolTip(tr("Empty the list"));
+    Theme::setRole(clear_, Role::Ghost);
+    clear_->setToolTip(tr("Empty the list. Nothing on disk is deleted"));
     connect(clear_, &QPushButton::clicked, this, [this]() {
         sources_->clear();
         note_->hide();
@@ -220,98 +230,73 @@ QWidget* MaterialImportScreen::buildSources()
 
     queueView_ = new ImportQueueView(queue_, page);
     box->addWidget(queueView_);
-
-    import_ = new QPushButton(tr("Import"), page);
-    import_->setDefault(true);
-    import_->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    {
-        const QColor dim = QColor::fromRgbF(t.signalBlue().redF() * 0.35 + t.ground().redF() * 0.65,
-                                            t.signalBlue().greenF() * 0.35 + t.ground().greenF() * 0.65,
-                                            t.signalBlue().blueF() * 0.35 + t.ground().blueF() * 0.65);
-        import_->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; "
-                                              "border-radius: %3px; padding: %4px %5px; }"
-                                              "QPushButton:hover { border-color: %2; }"
-                                              "QPushButton:disabled { background: %6; color: %7; border-color: %6; }")
-                                   .arg(t.signalBlue().name(), t.onBlue().name())
-                                   .arg(t.radius())
-                                   .arg(t.unit())
-                                   .arg(t.unit() * 5)
-                                   .arg(dim.name(), t.muted().name()));
-    }
-    import_->setToolTip(tr("Add every line of the list to the import queue"));
-    connect(import_, &QPushButton::clicked, this, &MaterialImportScreen::importAll);
-    box->addWidget(import_, 0, Qt::AlignRight);
     return page;
 }
 
-// The right column: every field of the material, in a scroll area.
+// The right column: every field of the material on one label grid, in a part that scrolls. What most imports
+// need comes first; the .blend options and the image file for each channel are folded until asked for.
 QWidget* MaterialImportScreen::buildForm()
 {
     const Theme& t = Theme::instance();
     auto* scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    plainPane(scroll);
     auto* body = new QWidget();
     auto* box = new QVBoxLayout(body);
-    box->setContentsMargins(0, 0, t.unit() * 3, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setContentsMargins(0, 0, t.gap(), 0);
+    box->setSpacing(t.gapWide());
 
-    box->addWidget(caption(tr("Name (one source only)"), body));
+    auto* material = new InspectorSection(tr("Material"), body);
     name_ = new QLineEdit(body);
-    name_->setFont(t.uiFont(t.sizeNormal()));
-    name_->setStyle(t.controlStyle());
     name_->setPlaceholderText(tr("From material.json or the folder or file name"));
-    name_->setToolTip(tr("The name shown in the catalog. Leave empty to take it from the source"));
-    box->addWidget(name_);
+    name_->setToolTip(tr("The name shown in the catalog, for one source only. Leave empty to take it from the source"));
+    material->addRow(tr("Name"), name_);
 
-    box->addWidget(caption(tr("Groups"), body));
-    groups_ = new QListWidget(body);
-    groups_->setFont(t.uiFont(t.sizeNormal()));
-    groups_->setStyle(t.controlStyle());
-    groups_->setFixedHeight(t.unit() * 34);
-    groups_->setToolTip(tr("Tick the groups the material goes in. With none ticked, the app asks after the import"));
-    box->addWidget(groups_);
-
-    box->addWidget(caption(tr("Tags, separated by commas"), body));
     tags_ = new QLineEdit(body);
-    tags_->setFont(t.uiFont(t.sizeNormal()));
-    tags_->setStyle(t.controlStyle());
-    tags_->setToolTip(tr("Words that help find the material. Lower case letters, digits, _ and -"));
-    box->addWidget(tags_);
+    tags_->setPlaceholderText(tr("Separated by commas"));
+    tags_->setToolTip(tr("Words that help find the material, separated by commas. Lower case letters, digits, _ and -"));
+    material->addRow(tr("Tags"), tags_);
 
-    box->addWidget(caption(tr("License"), body));
     license_ = new QComboBox(body);
-    license_->setFont(t.uiFont(t.sizeNormal()));
     license_->setStyle(t.controlStyle());
     license_->setToolTip(tr("The license the material came with. The first entry takes it from the source"));
-    box->addWidget(license_);
+    WheelGuard::guard(license_);
+    material->addRow(tr("License"), license_);
 
-    box->addWidget(caption(tr("Class"), body));
     class_ = new QComboBox(body);
-    class_->setFont(t.uiFont(t.sizeNormal()));
     class_->setStyle(t.controlStyle());
     class_->setToolTip(tr("What the material is made of. Guess takes it from material.json, else from the name, tags and groups"));
     class_->addItem(tr("Guess"), QString());
     for (const plynth::MaterialClass value : plynth::allMaterialClasses())
         class_->addItem(fromCore(std::string(plynth::materialClassLabel(value))), fromCore(std::string(plynth::materialClassName(value))));
-    box->addWidget(class_);
+    WheelGuard::guard(class_);
+    material->addRow(tr("Class"), class_);
+    box->addWidget(material);
 
+    auto* groupSection = new InspectorSection(tr("Groups"), body);
+    groups_ = new QListWidget(body);
+    groups_->setStyle(t.controlStyle());
+    groups_->setFixedHeight(t.unit() * 34);
+    groups_->setToolTip(tr("Tick the groups the material goes in. With none ticked, the app asks after the import"));
+    groupSection->addWide(groups_);
+    box->addWidget(groupSection);
+
+    auto* texture = new InspectorSection(tr("Texture"), body);
     setTile_ = new QCheckBox(tr("Set the tile size"), body);
-    setTile_->setFont(t.uiFont(t.sizeNormal()));
     setTile_->setToolTip(tr("How far one repeat of the texture reaches on a wall or floor. Off takes it from material.json, else 1 m"));
-    box->addWidget(setTile_);
-    auto* tile = new QHBoxLayout();
-    tile->setSpacing(t.unit() * 2);
-    tileWidth_ = tileSpin(tr("Width of one tile in metres"), body);
-    tileHeight_ = tileSpin(tr("Height of one tile in metres"), body);
-    auto* by = new QLabel(QStringLiteral("x"), body);
-    by->setFont(t.monoFont(t.sizeNormal()));
+    texture->addWide(setTile_);
+    auto* tileBox = new QWidget(body);
+    auto* tile = new QHBoxLayout(tileBox);
+    tile->setContentsMargins(0, 0, 0, 0);
+    tile->setSpacing(t.gapTight());
+    tileWidth_ = tileSpin(tr("Width of one tile in metres"), tileBox);
+    tileHeight_ = tileSpin(tr("Height of one tile in metres"), tileBox);
+    WheelGuard::guard(tileWidth_);
+    WheelGuard::guard(tileHeight_);
     tile->addWidget(tileWidth_, 1);
-    tile->addWidget(by);
+    tile->addWidget(quietLabel(QStringLiteral("x"), TextRole::Mono, tileBox));
     tile->addWidget(tileHeight_, 1);
-    box->addLayout(tile);
+    texture->addRow(tr("Tile size"), tileBox);
     const auto syncTile = [this]() {
         tileWidth_->setEnabled(setTile_->isChecked());
         tileHeight_->setEnabled(setTile_->isChecked());
@@ -319,49 +304,50 @@ QWidget* MaterialImportScreen::buildForm()
     connect(setTile_, &QCheckBox::toggled, this, syncTile);
     syncTile();
 
-    box->addWidget(caption(tr("Normal map type"), body));
     normal_ = new QComboBox(body);
-    normal_->setFont(t.uiFont(t.sizeNormal()));
     normal_->setStyle(t.controlStyle());
     normal_->addItem(tr("Automatic (from the file name)"), QStringLiteral("auto"));
     normal_->addItem(tr("OpenGL"), QStringLiteral("opengl"));
     normal_->addItem(tr("DirectX (flips green)"), QStringLiteral("directx"));
-    normal_->setToolTip(tr("Pick DirectX when bumps look inverted. A map with dx in its name is found by itself"));
-    box->addWidget(normal_);
+    normal_->setToolTip(tr("The type of the normal map. Pick DirectX when bumps look inverted. A map with dx in its name is found by itself"));
+    WheelGuard::guard(normal_);
+    texture->addRow(tr("Normal map"), normal_);
+    box->addWidget(texture);
 
-    box->addWidget(caption(tr("Material name inside a .blend file"), body));
+    auto* blend = new InspectorSection(tr("From a .blend file"), body);
     blendMaterial_ = new QLineEdit(body);
-    blendMaterial_->setFont(t.uiFont(t.sizeNormal()));
-    blendMaterial_->setStyle(t.controlStyle());
     blendMaterial_->setPlaceholderText(tr("Needed when the file holds several materials"));
-    blendMaterial_->setToolTip(tr("Which material of a .blend file to take. Ignored for textures"));
-    box->addWidget(blendMaterial_);
-
-    box->addWidget(caption(tr("Bake size for .blend materials"), body));
+    blendMaterial_->setToolTip(tr("Which material of a .blend file to take, for one source only. Ignored for textures"));
+    blend->addRow(tr("Material name"), blendMaterial_);
     bake_ = new QComboBox(body);
-    bake_->setFont(t.monoFont(t.sizeNormal()));
+    bake_->setFont(t.font(TextRole::Mono));
     bake_->setStyle(t.controlStyle());
     bake_->addItem(tr("Match the source"), plynth::kAutoBakeSize);
     for (int size = plynth::kMinBakeSize; size <= plynth::kMaxBakeSize; size *= 2)
         bake_->addItem(QStringLiteral("%1 x %1 px").arg(size), size);
     bake_->setCurrentIndex(std::max(0, bake_->findData(plynth::kDefaultBakeSize)));
     bake_->setToolTip(tr("Size of the images made from a .blend material that is not plain image textures"));
-    box->addWidget(bake_);
+    WheelGuard::guard(bake_);
+    blend->addRow(tr("Bake size"), bake_);
+    blend->setAdvanced(true);
+    box->addWidget(blend);
 
-    box->addWidget(caption(tr("Image files per channel (one source only)"), body));
+    auto* images = new InspectorSection(tr("Image files"), body);
+    QLabel* imagesNote = textLabel(tr("For one source only. An empty line matches the image by its file name."), TextRole::Small, body);
+    imagesNote->setWordWrap(true);
+    images->addWide(imagesNote);
     int row = 0;
     for (const plynth::MapChannel channel : plynth::allMapChannels()) {
-        auto* line = new QHBoxLayout();
-        line->setSpacing(t.unit() * 2);
-        auto* label = new QLabel(channelTitle(channel), body);
-        label->setFont(t.uiFont(t.sizeNormal()));
-        label->setFixedWidth(t.unit() * 24);
-        auto* edit = new QLineEdit(body);
-        edit->setFont(t.monoFont(t.sizeSmall()));
-        edit->setStyle(t.controlStyle());
-        edit->setPlaceholderText(tr("Leave empty to match by file name"));
+        auto* lineBox = new QWidget(body);
+        auto* line = new QHBoxLayout(lineBox);
+        line->setContentsMargins(0, 0, 0, 0);
+        line->setSpacing(t.gapTight());
+        auto* edit = new QLineEdit(lineBox);
+        edit->setFont(t.font(TextRole::Mono));
+        edit->setPlaceholderText(tr("Match by file name"));
         edit->setToolTip(tr("The image to use for %1. Leave empty to match by file name").arg(channelTitle(channel).toLower()));
-        auto* browse = new QPushButton(tr("Browse..."), body);
+        auto* browse = new QPushButton(tr("Browse..."), lineBox);
+        Theme::setRole(browse, Role::Ghost);
         browse->setToolTip(tr("Pick the image file for %1").arg(channelTitle(channel).toLower()));
         connect(browse, &QPushButton::clicked, this, [this, edit]() {
             const QString file = QFileDialog::getOpenFileName(this, tr("Pick an image"), lastFolder_,
@@ -371,14 +357,15 @@ QWidget* MaterialImportScreen::buildForm()
                 edit->setText(QDir::toNativeSeparators(file));
             }
         });
-        line->addWidget(label);
         line->addWidget(edit, 1);
         line->addWidget(browse);
-        box->addLayout(line);
+        images->addRow(channelTitle(channel), lineBox);
         channelFiles_[static_cast<size_t>(row)] = edit;
         channelBrowse_[static_cast<size_t>(row)] = browse;
         ++row;
     }
+    images->setAdvanced(true);
+    box->addWidget(images);
     box->addStretch(1);
     scroll->setWidget(body);
     refreshLists();

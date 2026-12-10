@@ -1,28 +1,44 @@
 #include "GuideStyle.h"
 
+#include <QStyle>
+#include <QWidget>
+
 namespace plynth::guide {
 
-// Builds the style sheet from the colors and sizes.
-QString guideStyleSheet(const GuideStyle& s)
+// Names a style role on a widget and has the style sheet look at it again.
+void setGuideRole(QWidget* widget, const char* role)
 {
-    const QString pad = QString::number(s.unit * 2);
-    const QString radius = QString::number(s.radius);
+    if (!widget) return;
+    widget->setProperty("plynthRole", QString::fromLatin1(role));
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+
+// Sets the font of a widget and the text role the style sheet knows it by.
+void setGuideText(QWidget* widget, const QFont& font, const char* textRole)
+{
+    if (!widget) return;
+    widget->setFont(font);
+    if (!textRole) return;
+    widget->setProperty("plynthText", QString::fromLatin1(textRole));
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+
+// Builds the style sheet of the quiet rows and the page views from the style.
+QString guideRowsStyleSheet(const GuideStyle& s)
+{
     return QStringLiteral(
-               "QWidget#guideRoot { background: %1; color: %2; }"
-               "QLabel { color: %2; background: transparent; }"
-               "QLabel[muted=\"true\"] { color: %5; }"
-               "QPushButton { background: %6; color: %2; border: 1px solid %3; border-radius: %4px; padding: %7px %8px; }"
-               "QPushButton:hover { border-color: %5; }"
-               "QPushButton:disabled { color: %5; }"
-               "QPushButton[primary=\"true\"] { background: %9; color: %10; border-color: %9; }"
-               "QLineEdit { background: %11; color: %2; border: 1px solid %3; border-radius: %4px; padding: %7px; }"
-               "QLineEdit:focus { border-color: %9; }"
-               "QListWidget, QTextBrowser { background: %11; color: %2; border: 1px solid %3; }"
-               "QListWidget::item { padding: %7px; border-left: 2px solid transparent; }"
-               "QListWidget::item:selected { background: %6; color: %2; border-left: 2px solid %9; }")
-        .arg(s.panel.name(), s.text.name(), s.line.name(), radius, s.muted.name(), s.raised.name(),
-             QString::number(s.unit), pad, s.blue.name())
-        .arg(s.onBlue.name(), s.ground.name());
+               "QListWidget#guideRows { background: transparent; border: 1px solid transparent; border-radius: %1px; outline: 0px; }"
+               "QListWidget#guideRows::item { color: %2; padding: 0px %3px; border-radius: %1px; }"
+               "QListWidget#guideRows::item:hover { background: %4; }"
+               "QListWidget#guideRows::item:selected { background: %5; color: %6; }"
+               "QTextBrowser#helpPage, QTextBrowser#guideNotices { background: %7; border: 1px solid transparent; }")
+        .arg(QString::number(s.radiusControl), s.text.name(), QString::number(s.gapTight),
+             s.hover.name(), s.raised.name(), s.accent.name())
+        .arg(s.canvas.name());
 }
 
 }

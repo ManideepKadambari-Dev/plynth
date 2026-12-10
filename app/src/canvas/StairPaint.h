@@ -10,7 +10,7 @@ namespace plynth::app {
 
 // How a stair is drawn.
 enum class StairLook {
-    Normal,   // steps in Muted, footprint and arrow in Signal blue
+    Normal,   // steps in ink, footprint and arrow in plan line blue
     Selected, // everything amber
     Preview,  // the tool's live preview: blue, lighter fill
 };

@@ -1,5 +1,6 @@
 #include "RuinGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -41,25 +42,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip, std::vector<QWidget*>& rows)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -72,7 +61,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -94,7 +83,7 @@ RuinGroup::RuinGroup(plynth::Document& document, ToolController& controller, QGr
 {
     const Theme& t = Theme::instance();
     QWidget* page = grid->parentWidget();
-    addTitle(grid, tr("Ruin"));
+    grid = openSection(grid, tr("Ruin"), true);
     on_ = addCheck(grid, tr("Build as a ruin"),
                    tr("Build a ruined version of the building: broken wall tops and openings, holes in the roofs and "
                       "slabs, no glass or doors and rubble at the breaks. The same seed gives the same ruin."));
@@ -103,7 +92,7 @@ RuinGroup::RuinGroup(plynth::Document& document, ToolController& controller, QGr
     int row = addName(grid, tr("Seed"), seedTip, valueRows_);
     seed_ = new QSpinBox(page);
     seed_->setRange(-(std::numeric_limits<int>::max)(), (std::numeric_limits<int>::max)());
-    seed_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(seed_, TextRole::Mono);
     seed_->setKeyboardTracking(false);
     seed_->setStyle(t.controlStyle());
     seed_->setToolTip(seedTip);
@@ -116,7 +105,7 @@ RuinGroup::RuinGroup(plynth::Document& document, ToolController& controller, QGr
     amount_->setDecimals(2);
     amount_->setRange(plynth::kMinRuinAmount, plynth::kMaxRuinAmount);
     amount_->setSingleStep(0.05);
-    amount_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(amount_, TextRole::Mono);
     amount_->setKeyboardTracking(false);
     amount_->setStyle(t.controlStyle());
     amount_->setToolTip(amountTip);
@@ -136,7 +125,7 @@ RuinGroup::RuinGroup(plynth::Document& document, ToolController& controller, QGr
                                 "are built when it is not set or does not fit.");
     row = addName(grid, tr("Rubble asset"), assetTip, valueRows_);
     asset_ = new QPushButton(page);
-    asset_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(asset_, TextRole::Body);
     asset_->setStyle(t.controlStyle());
     asset_->setToolTip(assetTip);
     grid->addWidget(asset_, row, 1);
@@ -144,9 +133,9 @@ RuinGroup::RuinGroup(plynth::Document& document, ToolController& controller, QGr
 
     note_ = new QLabel(page);
     note_->setTextFormat(Qt::PlainText);
-    note_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(note_, TextRole::Small);
     note_->setWordWrap(true);
-    note_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(note_, Tone::Warning);
     note_->setToolTip(tr("Why the ruin cannot be set to these values"));
     note_->setVisible(false);
     grid->addWidget(note_, grid->rowCount(), 0, 1, 2);

@@ -241,17 +241,17 @@ void StairEditor::paintHandles(QPainter& painter, bool hover) const
         const std::optional<double> ppm = host_.pixelsPerMetre();
         if (stair != nullptr && floor != nullptr && ppm.has_value()) {
             const plynth::StairLayout layout = plynth::stairLayout(host_.document().plan(), *floor, *stair);
-            painter.setPen(QPen(t.signalAmber(), 1.5));
+            painter.setPen(QPen(t.planSelection(), 1.5));
             painter.drawLine(host_.canvas().sceneToView(QPointF(layout.arrival.x * *ppm, layout.arrival.y * *ppm)),
                              *turn);
         }
-        painter.setPen(QPen(hover || mode_ == Mode::Rotate ? t.signalAmber() : t.muted(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(hover || mode_ == Mode::Rotate ? t.planSelection() : t.sheetInk(), 2));
+        painter.setBrush(t.sheet());
         painter.drawEllipse(*turn, t.rotationHandle() / 2.0, t.rotationHandle() / 2.0);
     }
     if (const std::optional<QPointF> move = moveHandleView()) {
-        painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
+        painter.setBrush(t.sheet());
         const double half = t.rotationHandle() / 2.0;
         painter.drawRect(QRectF(move->x() - half, move->y() - half, half * 2.0, half * 2.0));
     }
@@ -260,13 +260,14 @@ void StairEditor::paintHandles(QPainter& painter, bool hover) const
 // The status bar hint for this tool.
 QString StairTool::hint() const
 {
-    return QObject::tr("Click the bottom step and drag toward the top, onto a deck for outside steps. Alt turns freely. Esc stops.");
+    return QObject::tr("Drag from the bottom step toward the top.");
 }
 
-// The tooltip of the tool strip button.
-QString StairTool::tooltipText()
+// The longer help shown in the tool's tooltip.
+QString StairTool::tooltip() const
 {
-    return QObject::tr("Stair: click the bottom step and drag toward the top, then pick the type or outside steps");
+    return QObject::tr("Click the bottom step and drag toward the top, onto a deck for outside steps, then pick the type or "
+                       "outside steps. Alt turns freely. Esc stops.");
 }
 
 // Starts with nothing being dragged.

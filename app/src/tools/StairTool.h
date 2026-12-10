@@ -62,6 +62,7 @@ public:
 
     ToolId id() const override { return ToolId::Stair; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void activate() override;
     void deactivate() override;
@@ -73,9 +74,6 @@ public:
     void floorChanged() override;
     void documentChanged(unsigned changes) override;
     void paint(QPainter& painter) override;
-
-    // The tooltip of the tool strip button.
-    static QString tooltipText();
 
     // Shows the live preview of a drag from one place to another, in metres, as the mouse would. For checks.
     void previewDrag(plynth::Vec2 from, plynth::Vec2 to);

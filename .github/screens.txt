@@ -1,6 +1,7 @@
 home: --home
 plan: {project}
 plan-panel-closed: {project} --panel closed
+plan-inspector-closed: {project} --inspector closed
 plan-wall-tool: {project} --tool wall
 plan-detect-tool: {project} --tool detect
 view-3d: {project} --view 3d
@@ -36,3 +37,49 @@ update-not-installed: {project} --update-state not-installed
 assets-author-narrow: {project} --select-asset chair --screenshot-window assets --window-size 760x560
 materials-details: {project} --select-material oak_planks --screenshot-window materials
 plan-wall-selected: {project} --select first-wall
+plan-build-menu: {project} --build-menu
+plan-overlay-3d: {built} --overlay-3d
+page-plan: {project} --page plan
+page-3d: {built} --page 3d
+page-export: {built} --page export
+page-export-unbuilt: {project} --page export
+export-kit: {built} --page export --export-kit-on
+export-gameplay: {built} --page export --export-gameplay-on
+export-groups-expanded: {built} --page export --export-groups-expanded
+export-unreal-not-open: {built} --page export --unreal-not-open
+inspector-selection-wall: {project} --select first-wall --inspector-tab selection
+inspector-project: {project} --inspector-tab project
+inspector-floor: {project} --inspector-tab floor
+rail-open: {project} --rail open
+rail-pinned: {project} --rail pinned
+rail-group-select: {project} --rail-group select
+rail-group-walls: {project} --rail-group walls
+rail-group-stairs: {project} --rail-group stairs
+rail-group-outside: {project} --rail-group outside
+rail-group-lights: {project} --rail-group lights
+rail-group-furniture: {project} --rail-group furniture
+bottom-terminal: {project} --bottom-panel terminal --terminal plynth
+bottom-problems: {built} --bottom-panel problems
+bottom-problems-empty: {project} --bottom-panel problems
+bottom-build-log: {built} --bottom-panel build-log
+wall-view-left: {project} --select first-wall --wall-side left
+wall-view-right: {project} --select first-wall --wall-side right
+view-3d-fly: {built} --view 3d --fly-check look
+gallery: {project} --screenshot-window gallery
+dialog-scale: {project} --dialog scale
+dialog-room-types: {project} --dialog room-types
+dialog-style: {project} --dialog style
+dialog-variations: {project} --dialog variations
+dialog-change-many: {project} --dialog change-many
+dialog-settings: {project} --dialog settings
+dialog-new-project: {project} --dialog new-project
+dialog-pack: {project} --dialog pack
+dialog-crash: {project} --dialog crash
+pack-dialog-unpack: {project} --pack-dialog unpack
+pack-dialog-clean-cache: {project} --pack-dialog clean-cache
+pack-dialog-missing-images: {project} --pack-dialog missing-images
+change-many-openings: {project} --change-many-dialog 1
+new-project-filled: {project} --new-project-dialog --new-project-name Cottage --new-project-location C:/Projects
+focus-main: {project} --focus-tab 6
+focus-home: --home --focus-tab 4
+focus-settings: {project} --dialog settings --focus-tab 5

@@ -97,8 +97,13 @@ public:
     // Opens the library again, for example after the folder was created or the index rescanned.
     void reopen();
 
+    // Says that a rescan the user asked for started or ended, so the catalog windows can show it in place.
+    void noteRescan(bool materials, bool running) { emit rescanRunning(materials, running); }
+
 signals:
     void libraryChanged();
+    // A rescan of the assets, or of the materials, that the user asked for started or ended.
+    void rescanRunning(bool materials, bool running);
     void roomTypesChanged();
     void assetsChanged();
     void materialsChanged();

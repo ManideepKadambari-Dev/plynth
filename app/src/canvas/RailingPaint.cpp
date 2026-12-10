@@ -141,7 +141,7 @@ void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& poi
                   const QVector<QLineF>& joints, bool glass, const QString& label, bool selected, bool problem)
 {
     const Theme& t = Theme::instance();
-    const QColor ink = selected || problem ? t.signalAmber() : t.text();
+    const QColor ink = selected || problem ? t.planSelection() : t.sheetInk();
     const Qt::PenStyle style = problem && !selected ? Qt::DashLine : Qt::SolidLine;
     const double width = t.railingLine();
     painter.save();
@@ -152,7 +152,7 @@ void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& poi
             const double gap = t.railingGlassGap();
             painter.setPen(QPen(ink, gap + width, style, Qt::FlatCap, Qt::MiterJoin));
             painter.drawPolyline(line);
-            painter.setPen(QPen(t.ground(), gap, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+            painter.setPen(QPen(t.sheet(), gap, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
             painter.drawPolyline(line);
             painter.setPen(QPen(ink, width, Qt::SolidLine, Qt::FlatCap));
             for (const QLineF& joint : joints) {
@@ -178,8 +178,8 @@ void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& poi
 
     if (selected) {
         const double handle = t.handleSize() / 2.0;
-        painter.setPen(QPen(t.signalAmber(), t.markStroke()));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(t.planSelection(), t.markStroke()));
+        painter.setBrush(t.sheet());
         for (const QPointF& point : points)
             painter.drawRect(QRectF(point.x() - handle, point.y() - handle, handle * 2.0, handle * 2.0));
     }
@@ -197,11 +197,11 @@ void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& poi
             side = QPointF((b.y() - a.y()) / length, -(b.x() - a.x()) / length);
         const double away = std::max(half, t.railingGlassGap() + width) + pad + chip.height() / 2.0;
         chip.moveCenter((a + b) / 2.0 + side * away);
-        painter.setPen(QPen(selected ? t.signalAmber() : t.line(), 1.0));
-        painter.setBrush(t.panel());
+        painter.setPen(QPen(selected ? t.planSelection() : t.planLine(), 1.0));
+        painter.setBrush(t.sheet());
         painter.drawRoundedRect(chip, t.radius(), t.radius());
         painter.setFont(font);
-        painter.setPen(selected ? t.signalAmber() : t.text());
+        painter.setPen(t.sheetInk());
         painter.drawText(chip, Qt::AlignCenter, label);
     }
     painter.restore();

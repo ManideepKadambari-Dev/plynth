@@ -2,10 +2,10 @@
 
 #include "catalog/ImportQueue.h"
 #include "catalog/LibraryHost.h"
+#include "widgets/DialogFrame.h"
 
 #include <plynth/core/commands/ItemSizeCommands.h>
 
-#include <QMessageBox>
 #include <QPushButton>
 
 namespace plynth::app {
@@ -70,20 +70,19 @@ void TurnUpright::onFinished(int kind, bool ok, const QString& assetId, const QS
     if (count == 0)
         return;
 
-    QMessageBox box(dialogParent_);
-    box.setIcon(QMessageBox::NoIcon);
-    box.setWindowTitle(tr("Update sizes"));
-    box.setTextFormat(Qt::PlainText);
-    box.setText(count == 1 ? tr("Update the size of the 1 placed item?") : tr("Update the size of the %1 placed items?").arg(count));
-    box.setInformativeText(tr("The asset was turned. Placed items keep their old size until you update them. "
-                              "Update sizes is one step you can undo."));
-    QPushButton* yes = box.addButton(tr("Update sizes"), QMessageBox::AcceptRole);
-    QPushButton* no = box.addButton(tr("Not now"), QMessageBox::RejectRole);
+    const QString question =
+        count == 1 ? tr("Update the size of the 1 placed item?") : tr("Update the size of the %1 placed items?").arg(count);
+    DialogFrame box(tr("Update sizes"),
+                    question + QLatin1Char(' ') +
+                        tr("The asset was turned. Placed items keep their old size until you update them. "
+                           "Update sizes is one step you can undo."),
+                    dialogParent_);
+    box.setModal(true);
+    QPushButton* yes = box.setMainAction(tr("Update sizes"));
+    QPushButton* no = box.setCancel(tr("Not now"));
     yes->setToolTip(tr("Give every placed item of this asset its new size"));
     no->setToolTip(tr("Leave the placed items as they are. You can update one item from its properties"));
-    box.setDefaultButton(yes);
-    box.exec();
-    if (box.clickedButton() != yes)
+    if (box.exec() != QDialog::Accepted)
         return;
     // The project may have changed while the question was open.
     project = project_ ? project_() : nullptr;

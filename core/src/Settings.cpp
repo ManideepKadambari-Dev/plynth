@@ -94,8 +94,77 @@ bool readInt(const Json& object, const char* key, int low, int high, const std::
     return true;
 }
 
-// Reads "side_panel": whether the right side panel is open and its width. Missing means open at the theme width.
-bool readSidePanel(const Json& json, MachineSettings& out, Status& status)
+// Reads a field that must be true or false into out. False and a status when it is something else.
+bool readBool(const Json& object, const char* key, const std::string& at, bool& out, Status& status)
+{
+    const auto it = object.find(key);
+    if (it == object.end()) return true;
+    if (!it->is_boolean()) {
+        status = fail(ErrorCode::BadFile, std::string("\"") + key + "\" must be true or false.", at + "/" + key);
+        return false;
+    }
+    out = it->get<bool>();
+    return true;
+}
+
+// Reads a tab name that must be one of the names given. False and a status when it is not.
+bool readTab(const Json& object, const std::array<std::string_view, 3>& names, const std::string& at, std::string& out,
+             Status& status)
+{
+    const auto it = object.find("tab");
+    if (it == object.end()) return true;
+    const bool known = it->is_string() &&
+                       std::find(names.begin(), names.end(), std::string_view(it->get_ref<const std::string&>())) != names.end();
+    if (!known) {
+        std::string list;
+        for (const std::string_view name : names) list += (list.empty() ? "\"" : ", \"") + std::string(name) + "\"";
+        status = fail(ErrorCode::BadFile, "\"tab\" must be one of " + list + ".", at + "/tab");
+        return false;
+    }
+    out = it->get<std::string>();
+    return true;
+}
+
+// Checks that an object holds only the given fields. False and a status naming the first unknown one.
+bool onlyFields(const Json& object, const std::set<std::string>& fields, const std::string& at, Status& status)
+{
+    for (const auto& [key, value] : object.items()) {
+        if (!fields.count(key)) {
+            status = fail(ErrorCode::BadFile, "Unknown field \"" + key + "\".", at + "/" + key);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Reads "folds" of "side_panel": the fold of each inspector section the user changed, by title.
+bool readSectionFolds(const Json& panel, MachineSettings& out, Status& status)
+{
+    const auto it = panel.find("folds");
+    if (it == panel.end()) return true;
+    if (!it->is_object() || it->size() > kMaxSectionFolds) {
+        status = fail(ErrorCode::BadFile, "\"folds\" must be an object with at most 64 sections.", "/side_panel/folds");
+        return false;
+    }
+    for (const auto& [title, folded] : it->items()) {
+        const std::string at = "/side_panel/folds/" + title;
+        if (title.empty() || title.size() > kMaxSectionTitleLength) {
+            status = fail(ErrorCode::BadFile, "A section title must be 1 to 64 characters.", at);
+            return false;
+        }
+        if (!folded.is_boolean()) {
+            status = fail(ErrorCode::BadFile, "A section fold must be true or false.", at);
+            return false;
+        }
+        out.sectionFolds[title] = folded.get<bool>();
+    }
+    return true;
+}
+
+// Reads "side_panel": whether the inspector is open, its width, its tab and its section folds. Missing means open
+// at the theme width on the Selection tab with every section in its own default fold. "tab" and "folds" came with
+// version 7.
+bool readSidePanel(const Json& json, long long fileVersion, MachineSettings& out, Status& status)
 {
     const auto it = json.find("side_panel");
     if (it == json.end()) return true;
@@ -103,21 +172,57 @@ bool readSidePanel(const Json& json, MachineSettings& out, Status& status)
         status = fail(ErrorCode::BadFile, "\"side_panel\" must be an object.", "/side_panel");
         return false;
     }
-    for (const auto& [key, value] : it->items()) {
-        if (key != "open" && key != "width") {
-            status = fail(ErrorCode::BadFile, "Unknown field \"" + key + "\".", "/side_panel/" + key);
-            return false;
-        }
-    }
-    if (const auto open = it->find("open"); open != it->end()) {
-        if (!open->is_boolean()) {
-            status = fail(ErrorCode::BadFile, "\"open\" must be true or false.", "/side_panel/open");
-            return false;
-        }
-        out.sidePanelOpen = open->get<bool>();
-    }
+    const std::set<std::string> fields = fileVersion >= 7 ? std::set<std::string>{"open", "width", "tab", "folds"}
+                                                          : std::set<std::string>{"open", "width"};
+    if (!onlyFields(*it, fields, "/side_panel", status)) return false;
+    if (!readBool(*it, "open", "/side_panel", out.sidePanelOpen, status)) return false;
     if (it->contains("width") && !readInt(*it, "width", 0, 10000, "/side_panel", out.sidePanelWidth, status)) return false;
-    return true;
+    if (!readTab(*it, kInspectorTabs, "/side_panel", out.sidePanelTab, status)) return false;
+    return readSectionFolds(*it, out, status);
+}
+
+// Reads "bottom_panel": whether the panel under the plan is open, its height and its tab. Missing means closed at
+// the theme height on the Terminal tab.
+bool readBottomPanel(const Json& json, MachineSettings& out, Status& status)
+{
+    const auto it = json.find("bottom_panel");
+    if (it == json.end()) return true;
+    if (!it->is_object()) {
+        status = fail(ErrorCode::BadFile, "\"bottom_panel\" must be an object.", "/bottom_panel");
+        return false;
+    }
+    if (!onlyFields(*it, {"open", "height", "tab"}, "/bottom_panel", status)) return false;
+    if (!readBool(*it, "open", "/bottom_panel", out.bottomPanelOpen, status)) return false;
+    if (it->contains("height") && !readInt(*it, "height", 0, 10000, "/bottom_panel", out.bottomPanelHeight, status)) {
+        return false;
+    }
+    return readTab(*it, kBottomPanelTabs, "/bottom_panel", out.bottomPanelTab, status);
+}
+
+// Reads "rail": whether the tool rail is pinned open. Missing means not pinned.
+bool readRail(const Json& json, MachineSettings& out, Status& status)
+{
+    const auto it = json.find("rail");
+    if (it == json.end()) return true;
+    if (!it->is_object()) {
+        status = fail(ErrorCode::BadFile, "\"rail\" must be an object.", "/rail");
+        return false;
+    }
+    if (!onlyFields(*it, {"pinned"}, "/rail", status)) return false;
+    return readBool(*it, "pinned", "/rail", out.railPinned, status);
+}
+
+// Reads "export_page": whether the Export step opens in a window of its own. Missing means on the main window.
+bool readExportPage(const Json& json, MachineSettings& out, Status& status)
+{
+    const auto it = json.find("export_page");
+    if (it == json.end()) return true;
+    if (!it->is_object()) {
+        status = fail(ErrorCode::BadFile, "\"export_page\" must be an object.", "/export_page");
+        return false;
+    }
+    if (!onlyFields(*it, {"own_window"}, "/export_page", status)) return false;
+    return readBool(*it, "own_window", "/export_page", out.exportInOwnWindow, status);
 }
 
 // Says whether a window name is 1 to 32 lower case letters, digits and dashes.
@@ -283,7 +388,22 @@ Json settingsToJson(const MachineSettings& settings)
     Json panel = Json::object();
     panel["open"] = settings.sidePanelOpen;
     panel["width"] = settings.sidePanelWidth;
+    panel["tab"] = settings.sidePanelTab;
+    Json folds = Json::object();
+    for (const auto& [title, folded] : settings.sectionFolds) folds[title] = folded;
+    panel["folds"] = std::move(folds);
     json["side_panel"] = std::move(panel);
+    Json bottom = Json::object();
+    bottom["open"] = settings.bottomPanelOpen;
+    bottom["height"] = settings.bottomPanelHeight;
+    bottom["tab"] = settings.bottomPanelTab;
+    json["bottom_panel"] = std::move(bottom);
+    Json rail = Json::object();
+    rail["pinned"] = settings.railPinned;
+    json["rail"] = std::move(rail);
+    Json exportPage = Json::object();
+    exportPage["own_window"] = settings.exportInOwnWindow;
+    json["export_page"] = std::move(exportPage);
     Json windows = Json::object();
     for (const auto& [name, place] : settings.windows) {
         Json entry = Json::object();
@@ -326,11 +446,12 @@ Status settingsFromJson(const Json& json, MachineSettings& out)
     static const std::set<std::string> known{"format", "version", "library", "projects", "blender",
                                              "keep_imported_zips", "triangle_warning",
                                              "setup_checked_version", "recent_projects", "side_panel", "windows",
-                                             "update_check"};
+                                             "update_check", "bottom_panel", "rail", "export_page"};
     for (const auto& [key, value] : json.items()) {
         const bool dropped = (key == "thumbnail_engine" && fileVersion < 3) || (key == "tour_done" && fileVersion == 4);
         const bool added = ((key == "side_panel" || key == "windows") && fileVersion < 5) ||
-                           (key == "update_check" && fileVersion < 6);
+                           (key == "update_check" && fileVersion < 6) ||
+                           ((key == "bottom_panel" || key == "rail" || key == "export_page") && fileVersion < 7);
         if ((!known.count(key) && !dropped) || added) {
             return fail(ErrorCode::BadFile, "Unknown field \"" + key + "\".", "/" + key);
         }
@@ -376,7 +497,10 @@ Status settingsFromJson(const Json& json, MachineSettings& out)
         if (!it->is_boolean()) return fail(ErrorCode::BadFile, "\"update_check\" must be true or false.", "/update_check");
         result.updateCheck = it->get<bool>();
     }
-    if (!readSidePanel(json, result, status)) return status;
+    if (!readSidePanel(json, fileVersion, result, status)) return status;
+    if (!readBottomPanel(json, result, status)) return status;
+    if (!readRail(json, result, status)) return status;
+    if (!readExportPage(json, result, status)) return status;
     if (!readWindowPlaces(json, result, status)) return status;
     if (const auto it = json.find("recent_projects"); it != json.end()) {
         if (fileVersion < 2) return fail(ErrorCode::BadFile, "Unknown field \"recent_projects\".", "/recent_projects");

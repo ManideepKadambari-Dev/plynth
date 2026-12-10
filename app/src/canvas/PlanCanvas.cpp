@@ -6,6 +6,7 @@
 #include "canvas/StairPaint.h"
 #include "building/ProblemMark.h"
 #include "canvas/Compass.h"
+#include "canvas/ZoomPill.h"
 #include "theme/Theme.h"
 #include "tools/Tool.h"
 
@@ -132,6 +133,13 @@ PlanCanvas::PlanCanvas(QWidget* parent)
     setMouseTracking(true);
     compass_ = new Compass(viewport());
     compass_->resize(compass_->sizeHint());
+    zoomPill_ = new ZoomPill(viewport());
+    zoomPill_->resize(zoomPill_->sizeHint());
+    zoomPill_->hide();
+    connect(zoomPill_, &ZoomPill::zoomOutRequested, this, &PlanCanvas::zoomOut);
+    connect(zoomPill_, &ZoomPill::zoomInRequested, this, &PlanCanvas::zoomIn);
+    connect(zoomPill_, &ZoomPill::fitRequested, this, &PlanCanvas::fitToWindow);
+    connect(this, &PlanCanvas::zoomChanged, zoomPill_, &ZoomPill::setZoom);
     placeCompass();
     viewport()->setMouseTracking(true);
     setToolTip(tr("Plan sheet. Wheel zooms at the cursor. Middle drag or Space and drag pans."));
@@ -148,6 +156,7 @@ void PlanCanvas::setImage(const QImage& image)
         pixmapItem_ = nullptr;
     }
     if (image.isNull()) {
+        zoomPill_->hide();
         updateSceneRect();
         viewport()->update();
         return;
@@ -156,6 +165,8 @@ void PlanCanvas::setImage(const QImage& image)
     pixmapItem_->setPos(imageOffset_);
     pixmapItem_->setZValue(1);
     fitToWindow();
+    zoomPill_->show();
+    placeCompass();
 }
 
 // The hint shown on an empty sheet when nothing else needs saying.
@@ -389,11 +400,11 @@ void PlanCanvas::updateSceneRect()
     setSceneRect(imageRect().adjusted(-margin, -margin, margin, margin));
 }
 
-// Paints the Ground canvas and the Raised sheet with its border.
+// Paints the canvas with its faint dots and the paper sheet with its shadow and hairline border.
 void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
 {
     const Theme& t = Theme::instance();
-    painter->fillRect(rect, t.ground());
+    painter->fillRect(rect, t.canvas());
     if (pixmapItem_ == nullptr)
         return;
 
@@ -402,10 +413,29 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
     const QRect sheet = img.adjusted(-pad, -pad, pad, pad);
     painter->save();
     painter->resetTransform();
-    painter->fillRect(sheet, t.raised());
-    painter->setPen(QPen(t.line(), 1));
-    painter->setBrush(Qt::NoBrush);
-    painter->drawRect(sheet.adjusted(0, 0, -1, -1));
+
+    const int step = std::max(1, t.canvasDotStep());
+    const QRect visible = viewport()->rect();
+    painter->setPen(QPen(t.canvasDot(), 1));
+    for (int y = visible.top() - visible.top() % step; y <= visible.bottom(); y += step)
+        for (int x = visible.left() - visible.left() % step; x <= visible.right(); x += step)
+            if (!sheet.contains(x, y))
+                painter->drawPoint(x, y);
+
+    const plynth::app::Shadow shadow = t.shadow(Elevation::Sheet);
+    const int spread = shadow.blur / 2;
+    const int layers = std::max(1, spread / 2);
+    painter->setPen(Qt::NoPen);
+    for (int i = layers; i >= 1; --i) {
+        QColor layer = shadow.color;
+        layer.setAlphaF(shadow.color.alphaF() / (layers * 2.0));
+        const int grow = spread * i / layers;
+        painter->setBrush(layer);
+        painter->drawRoundedRect(sheet.adjusted(-grow, -grow, grow, grow).translated(0, shadow.offsetY / 2),
+                                 grow, grow);
+    }
+
+    painter->fillRect(sheet, t.sheet());
     painter->restore();
 }
 
@@ -416,7 +446,7 @@ void PlanCanvas::drawForeground(QPainter* painter, const QRectF& rect)
     const Theme& t = Theme::instance();
     if (pixmapItem_ != nullptr) {
         if (dimmed_) {
-            QColor dim = t.ground();
+            QColor dim = t.canvas();
             dim.setAlpha(t.readOnlyDim());
             const int pad = t.sheetPadding();
             painter->save();
@@ -454,8 +484,8 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     if (gridStep_ > 0.0 && gridStep_ * zoom_ >= 8.0) {
         const QRectF img = imageRect();
         painter->setRenderHint(QPainter::Antialiasing, false);
-        QColor gridColor = t.line();
-        gridColor.setAlpha(t.overlayAlpha());
+        QColor gridColor = t.sheetInk();
+        gridColor.setAlpha(t.roomFillAlpha());
         painter->setPen(QPen(gridColor, 0));
         for (double x = std::ceil(img.left() / gridStep_) * gridStep_; x <= img.right(); x += gridStep_)
             painter->drawLine(QPointF(x, img.top()), QPointF(x, img.bottom()));
@@ -466,7 +496,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
 
     if (!overlay_.below.isEmpty()) {
         painter->setPen(Qt::NoPen);
-        QColor faint = t.muted();
+        QColor faint = t.sheetInk();
         faint.setAlphaF(t.floorBelowOpacity());
         painter->setBrush(faint);
         painter->drawPath(overlay_.below);
@@ -478,24 +508,24 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintCanopies(painter);
     paintSiteSurfaces(painter);
 
-    QColor roomBlue = t.signalBlue();
-    roomBlue.setAlpha(t.roomFillAlpha());
+    QColor roomFill = t.planRoom();
+    roomFill.setAlpha(t.overlayAlpha());
     painter->setPen(Qt::NoPen);
-    painter->setBrush(roomBlue);
+    painter->setBrush(roomFill);
     for (const OverlayRoom& room : overlay_.rooms)
         if (!(selectionKind_ == SelectionKind::Room && room.id == selectionId_))
             painter->drawPath(room.floor);
 
-    QColor blue = t.signalBlue();
+    QColor blue = t.planLine();
     blue.setAlpha(t.overlayAlpha());
     painter->setBrush(blue);
     for (const OverlayWall& wall : overlay_.walls)
         painter->drawPath(wall.outline);
 
     if (selectionKind_ == SelectionKind::Room) {
-        QColor amberFill = t.signalAmber();
+        QColor amberFill = t.planSelection();
         amberFill.setAlpha(t.roomFillAlpha());
-        QPen outline(t.signalAmber());
+        QPen outline(t.planSelection());
         outline.setCosmetic(true);
         outline.setWidth(2);
         for (const OverlayRoom& room : overlay_.rooms) {
@@ -510,7 +540,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
         }
     }
     if (selectionKind_ == SelectionKind::Wall) {
-        QColor amber = t.signalAmber();
+        QColor amber = t.planSelection();
         amber.setAlpha(230);
         painter->setPen(Qt::NoPen);
         painter->setBrush(amber);
@@ -538,16 +568,16 @@ void PlanCanvas::paintOverlay(QPainter* painter)
         const QTransform view = viewportTransform();
         OpeningPaintStyle style;
         style.gap = false;
-        style.outlineColor = t.signalAmber();
+        style.outlineColor = t.planSelection();
         for (const OverlayOpening& opening : overlay_.openings) {
             const bool selected = selectionKind_ == SelectionKind::Opening && opening.id == selectionId_;
-            style.line = selected ? t.signalAmber() : t.signalBlue();
+            style.line = selected ? t.planSelection() : t.planLine();
             style.dashedFootprint = opening.problem;
             paintOpening(*painter, opening, view, style);
         }
     }
     painter->setPen(Qt::NoPen);
-    painter->setBrush(t.signalBlue());
+    painter->setBrush(t.planLine());
     const double radius = t.pointDot() / 2.0;
     for (const OverlayPoint& point : overlay_.points)
         painter->drawEllipse(QPointF(mapFromScene(point.position)), radius, radius);
@@ -573,9 +603,9 @@ void PlanCanvas::paintOverlay(QPainter* painter)
                 continue;
             const QPointF at = mapFromScene(point.position);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(t.signalAmber());
+            painter->setBrush(t.planSelection());
             painter->drawEllipse(at, radius, radius);
-            painter->setPen(QPen(t.signalAmber(), 2));
+            painter->setPen(QPen(t.planSelection(), 2));
             painter->setBrush(Qt::NoBrush);
             painter->drawEllipse(at, radius + 4, radius + 4);
         }
@@ -603,7 +633,7 @@ void PlanCanvas::paintProblems(QPainter* painter)
     const Theme& t = Theme::instance();
     for (const ProblemMarker& marker : problems_)
         paintProblemMark(*painter, markerBox(mapFromScene(marker.position), t.problemMarker()), marker.error,
-                         t.signalAmber(), 1.6);
+                         t.planSelection(), 1.6);
 }
 
 // Shows or hides the roof sections.
@@ -663,7 +693,7 @@ void PlanCanvas::paintRoofHatch(QPainter* painter)
     painter->resetTransform();
     for (const OverlayRoof& roof : overlay_.roofs) {
         const bool selected = selectionKind_ == SelectionKind::RoofSection && roof.id == selectionId_;
-        const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected ? t.planSelection() : t.planLine();
         const QPainterPath area = view.map(roof.area);
         QColor fill = accent;
         fill.setAlpha(static_cast<int>(std::lround(t.roofAreaOpacity() * 255.0 * (selected ? 2.0 : 1.0))));
@@ -698,7 +728,7 @@ void PlanCanvas::paintRoofLabels(QPainter* painter)
     bool wallsBuilt = false;
     for (const OverlayRoof& roof : overlay_.roofs) {
         const bool selected = selectionKind_ == SelectionKind::RoofSection && roof.id == selectionId_;
-        const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected ? t.planSelection() : t.planLine();
         if (roof.arrow) {
             const QPointF from = mapFromScene(roof.arrowFrom);
             const QPointF to = mapFromScene(roof.arrowTo);
@@ -737,13 +767,13 @@ void PlanCanvas::paintRoofLabels(QPainter* painter)
         QRectF clear;
         if (findFreeSpot(pill, mapFromScene(roof.area), walls, &clear))
             pill = clear;
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
         painter->setPen(QPen(accent, 1.0));
         painter->setBrush(backing);
         painter->drawRoundedRect(pill, t.radius(), t.radius());
         painter->setFont(font);
-        painter->setPen(selected ? t.signalAmber() : t.text());
+        painter->setPen(t.sheetInk());
         painter->drawText(pill, Qt::AlignCenter, roof.label);
     }
 }
@@ -768,7 +798,7 @@ void PlanCanvas::paintLights(QPainter* painter)
     for (const OverlayLight& light : overlay_.lights) {
         const bool selected = selectionKind_ == SelectionKind::Light && light.id == selectionId_;
         paintLightMarker(*painter, QPointF(mapFromScene(light.position)), light.kind,
-                         selected ? t.signalAmber() : t.signalBlue(), t.panel(), selected);
+                         selected ? t.planSelection() : t.planLine(), t.sheet(), selected);
     }
 }
 
@@ -850,23 +880,23 @@ void PlanCanvas::paintStairCores(QPainter* painter)
         QPainterPath area;
         area.addPolygon(outline);
         area.closeSubpath();
-        QColor fill = t.signalBlue();
+        QColor fill = t.planLine();
         fill.setAlpha(36);
         painter->setPen(Qt::NoPen);
         painter->setBrush(fill);
         painter->drawPath(area);
         painter->setBrush(Qt::NoBrush);
-        painter->setPen(QPen(t.signalBlue(), 2.0));
+        painter->setPen(QPen(t.planLine(), 2.0));
         for (int i = 0; i < outline.size(); ++i) {
             if (i == core.doorEdge)
                 continue;
             painter->drawLine(outline[i], outline[(i + 1) % outline.size()]);
         }
         if (core.doorEdge >= 0 && core.doorEdge < outline.size()) {
-            painter->setPen(QPen(t.signalBlue(), 1.0, Qt::DashLine));
+            painter->setPen(QPen(t.planLine(), 1.0, Qt::DashLine));
             painter->drawLine(outline[core.doorEdge], outline[(core.doorEdge + 1) % outline.size()]);
         }
-        painter->setPen(t.signalBlue());
+        painter->setPen(t.planLine());
         painter->setFont(t.uiFont(t.sizeSmall()));
         painter->drawText(outline.boundingRect().center() - QPointF(8.0, 0.0), core.id);
     }
@@ -886,7 +916,7 @@ void PlanCanvas::paintDecks(QPainter* painter)
     painter->resetTransform();
     for (const OverlayDeck& deck : overlay_.decks) {
         const bool selected = selectionKind_ == SelectionKind::Deck && deck.id == selectionId_;
-        const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected ? t.planSelection() : t.planLine();
         const QPolygonF outline = view.map(deck.outline);
         QPainterPath area;
         area.addPolygon(outline);
@@ -940,13 +970,13 @@ void PlanCanvas::paintDeckLabels(QPainter* painter)
         const QRectF shown = mapFromScene(deck.outline).boundingRect();
         if (pill.width() > shown.width() || pill.height() > shown.height())
             continue;
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
-        painter->setPen(QPen(selected ? t.signalAmber() : t.signalBlue(), 1.0));
+        painter->setPen(QPen(selected ? t.planSelection() : t.planLine(), 1.0));
         painter->setBrush(backing);
         painter->drawRoundedRect(pill, t.radius(), t.radius());
         painter->setFont(font);
-        painter->setPen(selected ? t.signalAmber() : t.text());
+        painter->setPen(t.sheetInk());
         painter->drawText(pill, Qt::AlignCenter, deck.id);
     }
 }
@@ -1136,7 +1166,7 @@ void PlanCanvas::paintPergolas(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlayPergola& entry : overlay_.pergolas) {
         const bool selected = selectionKind_ == SelectionKind::Pergola && entry.id == selectionId_;
-        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QPen thin(accent, 0.75);
         painter->setPen(thin);
         painter->setBrush(Qt::NoBrush);
@@ -1164,7 +1194,7 @@ void PlanCanvas::paintColumns(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlayColumn& entry : overlay_.columns) {
         const bool selected = selectionKind_ == SelectionKind::Column && entry.id == selectionId_;
-        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
         QPen pen(accent, selected ? 1.5 : 1.0);
@@ -1189,7 +1219,7 @@ void PlanCanvas::paintBands(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlayBand& entry : overlay_.bands) {
         const bool selected = selectionKind_ == SelectionKind::Band && entry.id == selectionId_;
-        QPen pen(selected ? t.signalAmber() : t.signalBlue(), selected ? 2.5 : 2.0);
+        QPen pen(selected ? t.planSelection() : t.planLine(), selected ? 2.5 : 2.0);
         if (entry.cornice)
             pen.setDashPattern({dash, dash});
         painter->setPen(pen);
@@ -1209,7 +1239,7 @@ void PlanCanvas::paintSlatScreens(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlaySlatScreen& entry : overlay_.slatScreens) {
         const bool selected = selectionKind_ == SelectionKind::SlatScreen && entry.id == selectionId_;
-        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
         QPen pen(accent, selected ? 1.5 : 1.0);
@@ -1246,7 +1276,7 @@ void PlanCanvas::paintAwnings(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlayAwning& entry : overlay_.awnings) {
         const bool selected = selectionKind_ == SelectionKind::Awning && entry.id == selectionId_;
-        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
         QPen pen(accent, selected ? 1.5 : 1.0);
@@ -1284,7 +1314,7 @@ void PlanCanvas::paintDormers(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlayDormer& entry : overlay_.dormers) {
         const bool selected = selectionKind_ == SelectionKind::Dormer && entry.id == selectionId_;
-        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QPen outline(accent, selected ? 2.0 : 1.5);
         if (entry.problem && !selected)
             outline.setDashPattern({dash, dash});
@@ -1319,13 +1349,13 @@ void PlanCanvas::paintDormers(QPainter* painter)
         }
         QRectF pill(0, 0, metrics.horizontalAdvance(entry.id) + pad * 2.0, metrics.height() + pad);
         pill.moveCenter(centre);
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
         painter->setPen(QPen(accent, 1.0));
         painter->setBrush(backing);
         painter->drawRoundedRect(pill, t.radius(), t.radius());
         painter->setFont(font);
-        painter->setPen(selected ? t.signalAmber() : t.text());
+        painter->setPen(t.sheetInk());
         painter->drawText(pill, Qt::AlignCenter, entry.id);
     }
 }
@@ -1348,7 +1378,7 @@ QString PlanCanvas::canopyAt(const QPointF& scene) const
     return QString();
 }
 
-// Paints the outline of the upper floor where it reaches past the shown floor, as a dashed Muted line.
+// Paints the outline of the upper floor where it reaches past the shown floor, as a dashed ink line.
 void PlanCanvas::paintOverhang(QPainter* painter)
 {
     if (overlay_.overhang.isEmpty())
@@ -1357,7 +1387,7 @@ void PlanCanvas::paintOverhang(QPainter* painter)
     painter->save();
     const QPainterPath path = viewportTransform().map(overlay_.overhang);
     painter->resetTransform();
-    QPen dashed(t.muted(), t.markStroke(), Qt::CustomDashLine);
+    QPen dashed(t.sheetInk(), t.markStroke(), Qt::CustomDashLine);
     dashed.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
     painter->setPen(dashed);
     painter->setBrush(Qt::NoBrush);
@@ -1378,7 +1408,7 @@ void PlanCanvas::paintCanopies(QPainter* painter)
     painter->resetTransform();
     for (const OverlayCanopy& canopy : overlay_.canopies) {
         const bool selected = selectionKind_ == SelectionKind::Canopy && canopy.id == selectionId_;
-        const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected ? t.planSelection() : t.planLine();
         const QPainterPath area = view.map(canopy.area);
         QColor fill = accent;
         fill.setAlpha(static_cast<int>(std::lround(t.roofAreaOpacity() * 255.0 * (selected ? 1.5 : 0.75))));
@@ -1412,7 +1442,7 @@ void PlanCanvas::paintCanopyMarks(QPainter* painter)
     const QFontMetrics metrics(font);
     for (const OverlayCanopy& canopy : overlay_.canopies) {
         const bool selected = selectionKind_ == SelectionKind::Canopy && canopy.id == selectionId_;
-        const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected ? t.planSelection() : t.planLine();
         for (const QPolygonF& post : canopy.posts) {
             const QPolygonF shown = mapFromScene(post);
             const QRectF box = shown.boundingRect();
@@ -1435,13 +1465,13 @@ void PlanCanvas::paintCanopyMarks(QPainter* painter)
         QRectF clear;
         if (findFreeSpot(pill, mapFromScene(canopy.area), {}, &clear))
             pill = clear;
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
         painter->setPen(QPen(accent, 1.0));
         painter->setBrush(backing);
         painter->drawRoundedRect(pill, t.radius(), t.radius());
         painter->setFont(font);
-        painter->setPen(selected ? t.signalAmber() : t.text());
+        painter->setPen(t.sheetInk());
         painter->drawText(pill, Qt::AlignCenter, canopy.label);
     }
 }
@@ -1539,7 +1569,7 @@ bool PlanCanvas::event(QEvent* event)
     return QGraphicsView::event(event);
 }
 
-// Paints every placed item as its footprint at true size: Raised fill, Muted outline, a tick on the front
+// Paints every placed item as its footprint at true size: paper fill, ink outline, a tick on the front
 // edge, a line on the back of a wall item, and the name when it fits. The selected one is amber, one with a
 // problem has a dashed amber outline, and a missing asset reads "Missing asset" with its id in mono. A
 // generator that needs an add-on has a solid amber outline and reads "Needs" and the add-on.
@@ -1548,7 +1578,7 @@ void PlanCanvas::paintItems(QPainter* painter)
     if (overlay_.items.isEmpty())
         return;
     const Theme& t = Theme::instance();
-    QColor fill = t.raised();
+    QColor fill = t.sheet();
     fill.setAlpha(t.itemFillAlpha());
     const QFont nameFont = t.uiFont(t.sizeNormal());
     const QFont idFont = t.monoFont(t.sizeSmall());
@@ -1563,7 +1593,7 @@ void PlanCanvas::paintItems(QPainter* painter)
         for (const QPointF& corner : item.footprint)
             shape << mapFromScene(corner);
         painter->setBrush(fill);
-        QPen outline(selected ? t.signalAmber() : item.problem ? t.signalAmber() : t.muted(), selected ? 2.0 : 1.5);
+        QPen outline(selected ? t.planSelection() : item.problem ? t.planSelection() : t.sheetInk(), selected ? 2.0 : 1.5);
         if (item.problem && !selected && (!item.unavailable || item.otherProblem))
             outline.setDashPattern({4.0, 3.0});
         painter->setPen(outline);
@@ -1576,11 +1606,11 @@ void PlanCanvas::paintItems(QPainter* painter)
         if (reach > 1.0) {
             const QPointF direction = toFront / reach;
             const double tick = std::min(reach / 3.0, double(t.unit() * 3));
-            painter->setPen(QPen(selected ? t.signalAmber() : t.muted(), 2.0, Qt::SolidLine, Qt::RoundCap));
+            painter->setPen(QPen(selected ? t.planSelection() : t.sheetInk(), 2.0, Qt::SolidLine, Qt::RoundCap));
             painter->drawLine(frontMid, frontMid - direction * tick);
         }
         if (item.wall) {
-            painter->setPen(QPen(t.text(), 2.0, Qt::SolidLine, Qt::FlatCap));
+            painter->setPen(QPen(t.sheetInk(), 2.0, Qt::SolidLine, Qt::FlatCap));
             painter->drawLine(shape[0], shape[1]);
         }
 
@@ -1614,17 +1644,17 @@ void PlanCanvas::paintItems(QPainter* painter)
         }
         if (!placed)
             continue;
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
         painter->setPen(Qt::NoPen);
         painter->setBrush(backing);
         painter->drawRoundedRect(padded, t.radius(), t.radius());
         painter->setFont(nameFont);
-        painter->setPen(item.missing ? t.signalAmber() : t.text());
+        painter->setPen(t.sheetInk());
         painter->drawText(QRectF(text.left(), text.top(), text.width(), lineHeight), Qt::AlignCenter, item.label);
         if (!item.detail.isEmpty()) {
             painter->setFont(idFont);
-            painter->setPen(t.muted());
+            painter->setPen(t.planLine());
             painter->drawText(QRectF(text.left(), text.top() + lineHeight, text.width(), idMetrics.height()),
                               Qt::AlignCenter, item.detail);
         }
@@ -1639,9 +1669,9 @@ void PlanCanvas::paintProposals(QPainter* painter)
         return;
     const Theme& t = Theme::instance();
     const QTransform view = viewportTransform();
-    QColor line = t.signalBlue();
+    QColor line = t.planLine();
     line.setAlpha(t.proposalLineAlpha());
-    QColor fill = t.signalBlue();
+    QColor fill = t.planLine();
     fill.setAlpha(t.proposalFillAlpha());
     QPen dashed(line, 1.5);
     dashed.setDashPattern({double(t.proposalDash()), double(t.proposalDash())});
@@ -1704,14 +1734,14 @@ void PlanCanvas::paintProposals(QPainter* painter)
     // Furniture, railings and stairs. Unticked ones are faint, furniture with no asset is amber, the selected
     // one is thicker.
     const auto symbolPen = [&](bool ticked, bool selected, bool amber) {
-        QColor color = amber ? t.signalAmber() : t.signalBlue();
+        QColor color = amber ? t.planSelection() : t.planLine();
         color.setAlpha(ticked ? t.proposalLineAlpha() : t.proposalLineAlpha() / 3);
         QPen pen(color, selected ? 3.0 : 1.5);
         pen.setDashPattern({double(t.proposalDash()), double(t.proposalDash())});
         pen.setCapStyle(Qt::FlatCap);
         return pen;
     };
-    QColor symbolFill = t.signalBlue();
+    QColor symbolFill = t.planLine();
     symbolFill.setAlpha(t.proposalFillAlpha());
     for (const ProposalFurniture& piece : proposals_.furniture) {
         if (piece.footprint.size() < 4)
@@ -1810,16 +1840,16 @@ void PlanCanvas::paintLabels(QPainter* painter)
     const QFont nameFont = t.uiFont(t.sizeNormal());
     const QFont areaFont = t.monoFont(t.sizeSmall());
     for (const RoomChip& chip : roomChips()) {
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
         painter->setPen(Qt::NoPen);
         painter->setBrush(backing);
         painter->drawRoundedRect(chip.pill, t.radius(), t.radius());
         painter->setFont(nameFont);
-        painter->setPen(t.text());
+        painter->setPen(t.sheetInk());
         painter->drawText(chip.nameBox, Qt::AlignCenter, chip.room->name);
         painter->setFont(areaFont);
-        painter->setPen(t.muted());
+        painter->setPen(t.planLine());
         painter->drawText(chip.areaBox, Qt::AlignCenter, chip.room->area);
     }
 }
@@ -2056,12 +2086,15 @@ void PlanCanvas::setCompassShown(bool shown)
     compass_->setVisible(shown);
 }
 
-// Puts the compass in the top right corner of the view.
+// Puts the compass in the top right corner of the view and the zoom pill in the bottom right corner.
 void PlanCanvas::placeCompass()
 {
-    const int margin = Theme::instance().unit() * 3;
+    const int margin = Theme::instance().gapWide();
     compass_->move(viewport()->width() - compass_->width() - margin, margin);
     compass_->raise();
+    zoomPill_->move(viewport()->width() - zoomPill_->width() - margin,
+                    viewport()->height() - zoomPill_->height() - margin);
+    zoomPill_->raise();
 }
 
 // Fits once the real size is known, in case the image was loaded before the first show.
@@ -2158,7 +2191,7 @@ void PlanCanvas::paintBayWindows(QPainter* painter)
     const qreal dash = t.proposalDash();
     for (const OverlayBayWindow& entry : overlay_.bayWindows) {
         const bool selected = selectionKind_ == SelectionKind::BayWindow && entry.id == selectionId_;
-        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
         QPen pen(accent, selected ? 1.5 : 1.0);

@@ -3,6 +3,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
 #include "furniture/AssetPreview.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
@@ -41,25 +42,13 @@ QString fromCore(std::string_view text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // A muted name for the left column.
 QLabel* makeName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     return name;
 }
@@ -70,7 +59,7 @@ QLabel* addValue(QGridLayout* grid, const QString& label, const QString& tip)
     const Theme& t = Theme::instance();
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(makeName(grid, label, tip), row, 0, Qt::AlignTop);
@@ -95,7 +84,7 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Canopy"));
+    grid = openSection(grid, tr("Canopy"));
     id_ = addValue(grid, tr("Canopy"), tr("The id of this canopy, as the command line names it"));
     area_ = addValue(grid, tr("Area"), tr("The plan area inside the outline as drawn"));
     corners_ = addValue(grid, tr("Corners"), tr("How many corners the outline has. Drag a corner on the plan to move it."));
@@ -103,9 +92,9 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
     thickness_ = addSpin(grid, tr("Thickness"), 0.05, 1.0, 0.01,
                          tr("How deep the slab of the canopy is, from its underside to the base of its roof"));
 
-    addTitle(grid, tr("Roof"));
+    grid = openSection(grid, tr("Roof"));
     type_ = new QComboBox(grid->parentWidget());
-    type_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(type_, TextRole::Body);
     type_->setStyle(t.controlStyle());
     const QString typeTip = tr("The shape of the roof on top of this canopy, from the roof types Plynth knows");
     type_->setToolTip(typeTip);
@@ -138,10 +127,10 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
                     tr("The height of a barrel, dome or bow roof, or of the glazed band of a clerestory"), &riseLabel_);
 
     autoDirection_ = new QCheckBox(tr("Automatic direction"), grid->parentWidget());
-    autoDirection_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(autoDirection_, TextRole::Body);
     autoDirection_->setStyle(t.controlStyle());
     autoDirection_->setToolTip(tr("When on, the ridge runs along the longer side of the canopy. Turn it off to set the direction."));
-    grid->addWidget(autoDirection_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(autoDirection_, grid->rowCount(), 1);
     editors_.push_back(autoDirection_);
     direction_ = addSpin(grid, tr("Direction"), 0.0, 359.9, 5.0,
                          tr("The way the ridge runs, or the way a shed roof falls, in degrees clockwise on the plan from the right"),
@@ -154,7 +143,7 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
                        tr("Height of the low wall around a flat roof. Zero for a plain slab with a fascia band."),
                        &parapetLabel_);
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     covering_ = addMaterial(grid, tr("Covering"),
                             tr("The material of the roof covering of this canopy. Without one, the project default shows"),
                             Slot::Covering);
@@ -163,9 +152,9 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     problems_->setToolTip(tr("What the build would report about this canopy now"));
     problems_->setVisible(false);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
@@ -197,7 +186,7 @@ QDoubleSpinBox* CanopyGroup::addSpin(QGridLayout* grid, const QString& label, do
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);

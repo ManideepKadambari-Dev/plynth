@@ -1,6 +1,7 @@
 #include "MaterialPicker.h"
 
 #include "MaterialPreview.h"
+#include "catalog/CatalogLook.h"
 #include "catalog/LibraryHost.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -61,7 +62,7 @@ public:
         return QSize(t.pickerColumnWidth(), height);
     }
 
-    // Paints the row on Raised when the mouse is over it or it is on the open path.
+    // Paints the row with the hover fill under the pointer and the selection fill on the open path.
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         const Theme& t = Theme::instance();
@@ -73,14 +74,14 @@ public:
         const QRect rect = option.rect.adjusted(t.unit() / 2, 1, -t.unit() / 2, -1);
         if (hot) {
             p->setPen(Qt::NoPen);
-            p->setBrush(t.raised());
-            p->drawRoundedRect(rect, t.radius(), t.radius());
+            p->setBrush(pickerRowFill(option.state & QStyle::State_MouseOver));
+            p->drawRoundedRect(rect, t.radiusControl(), t.radiusControl());
         }
         const int pad = t.unit() * 3;
         const QColor nameColor = (blocked || look == kLookNote) ? t.muted() : t.text();
         const QString name = index.data(Qt::DisplayRole).toString();
         const QString sub = index.data(kSubRole).toString();
-        const QColor subColor = index.data(kWarnRole).toBool() ? t.signalAmber() : t.muted();
+        const QColor subColor = index.data(kWarnRole).toBool() ? t.danger() : t.muted();
         const bool submenu = index.data(kSubmenuRole).toBool();
         const bool flipped = parent() != nullptr && parent()->property("flipped").toBool();
         const QRect inner = rect.adjusted(pad, 0, -pad, 0);
@@ -88,11 +89,11 @@ public:
         if (look == kLookMaterial) {
             const QRect top(inner.left(), rect.top() + t.unit(), inner.width(), t.unit() * 5);
             p->setPen(nameColor);
-            p->setFont(t.uiFont(t.sizeNormal()));
+            p->setFont(t.font(TextRole::Body));
             p->drawText(top, Qt::AlignLeft | Qt::AlignVCenter,
                         p->fontMetrics().elidedText(name, Qt::ElideRight, top.width()));
             p->setPen(subColor);
-            p->setFont(t.monoFont(t.sizeSmall()));
+            p->setFont(t.font(TextRole::Mono));
             p->drawText(top.translated(0, t.unit() * 5), Qt::AlignLeft | Qt::AlignVCenter,
                         p->fontMetrics().elidedText(sub, Qt::ElideRight, top.width()));
         } else {
@@ -107,7 +108,7 @@ public:
                     right -= t.unit() * 5;
                 }
             }
-            p->setFont(t.monoFont(t.sizeSmall()));
+            p->setFont(t.font(TextRole::Mono));
             const int subWidth = sub.isEmpty() ? 0 : p->fontMetrics().horizontalAdvance(sub);
             if (!sub.isEmpty()) {
                 p->setPen(subColor);
@@ -117,7 +118,7 @@ public:
             }
             const QRect nameRect(textLeft, rect.top(), qMax(0, right - textLeft), rect.height());
             p->setPen(nameColor);
-            p->setFont(t.uiFont(t.sizeNormal()));
+            p->setFont(t.font(TextRole::Body));
             p->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
                         p->fontMetrics().elidedText(name, Qt::ElideRight, nameRect.width()));
         }
@@ -130,7 +131,7 @@ private:
     {
         const int h = Theme::instance().unit();
         const int dx = right ? -h / 2 : h / 2;
-        p->setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->setPen(QPen(color, Theme::instance().iconStroke(), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p->setBrush(Qt::NoBrush);
         p->drawLine(QPoint(centre.x() + dx, centre.y() - h), QPoint(centre.x() - dx, centre.y()));
         p->drawLine(QPoint(centre.x() - dx, centre.y()), QPoint(centre.x() + dx, centre.y() + h));
@@ -251,15 +252,10 @@ bool MaterialPicker::eventFilter(QObject* watched, QEvent* event)
     return false;
 }
 
-// Paints the Panel body and the Line border.
+// Paints the overlay surface and its hairline.
 void MaterialPicker::paintEvent(QPaintEvent*)
 {
-    const Theme& t = Theme::instance();
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.setBrush(t.panel());
-    p.setPen(QPen(t.line(), 1));
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
+    paintPickerBody(this);
 }
 
 // Removes every column and the hover.
@@ -278,10 +274,7 @@ QListWidget* MaterialPicker::addColumn(Kind kind)
     list->setFrameShape(QFrame::NoFrame);
     list->setFixedWidth(t.pickerColumnWidth());
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list->setStyleSheet(QStringLiteral("QListWidget { background: transparent; border: none; border-right: 1px solid %1; "
-                                       "padding: %2px 0px; outline: none; }")
-                            .arg(t.line().name())
-                            .arg(t.unit()));
+    Theme::setRole(list, Role::ColumnList);
     list->setItemDelegate(new RowDelegate(list));
     list->setMouseTracking(true);
     list->setSelectionMode(QAbstractItemView::SingleSelection);

@@ -1,8 +1,10 @@
 #include "FacadeTrimGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
+#include "widgets/EmptyState.h"
 
 #include <plynth/core/Document.h>
 #include <plynth/core/FacadeTrim.h>
@@ -38,25 +40,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -70,7 +60,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip)
     const int row = addName(grid, text, tip);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -87,7 +77,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(0.01);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -101,7 +91,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip)
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -113,7 +103,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -125,7 +115,7 @@ QPushButton* addButton(QGridLayout* grid, const QString& text, const QString& ti
 {
     const Theme& t = Theme::instance();
     auto* button = new QPushButton(text, grid->parentWidget());
-    button->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(button, TextRole::Body);
     button->setToolTip(tip);
     grid->addWidget(button, grid->rowCount(), 0, 1, 2);
     return button;
@@ -194,7 +184,7 @@ FacadeTrimGroup::FacadeTrimGroup(plynth::Document& document, ToolController& con
                                  QGridLayout* grid, Part part, QObject* parent)
     : QObject(parent), document_(document), controller_(controller), selection_(selection), part_(part)
 {
-    addTitle(grid, tr("Facade trim"));
+    grid = openSection(grid, tr("Facade trim"), part_ != Part::BandPage);
     if (part_ == Part::Frame) {
         buildFrame(grid);
         return;
@@ -210,12 +200,16 @@ FacadeTrimGroup::FacadeTrimGroup(plynth::Document& document, ToolController& con
 void FacadeTrimGroup::buildPlanFrames(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Frames"));
+    grid = openSection(grid, tr("Frames"), true);
     planFrameList_ = new QListWidget(grid->parentWidget());
-    planFrameList_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(planFrameList_, TextRole::Body);
     planFrameList_->setMaximumHeight(t.unit() * 30);
     planFrameList_->setToolTip(tr("The projecting frames of this plan. Pick one to edit it."));
     grid->addWidget(planFrameList_, grid->rowCount(), 0, 1, 2);
+    planFramesEmpty_ = new EmptyState("opening", tr("No frames in this plan yet."), grid->parentWidget());
+    planFramesEmpty_->setToolTip(planFrameList_->toolTip());
+    planFramesEmpty_->setVisible(false);
+    grid->addWidget(planFramesEmpty_, grid->rowCount(), 0, 1, 2);
     addPlanFrame_ = addButton(grid, tr("Add frame on this wall"),
                               tr("Add a projecting frame on the outside face of the selected wall."));
     removePlanFrame_ = addButton(grid, tr("Remove frame"), tr("Remove the picked frame."));
@@ -362,6 +356,8 @@ void FacadeTrimGroup::refreshPlanFrames()
                 planFrameList_->setCurrentItem(item);
         }
     }
+    planFrameList_->setVisible(!plan.frames.empty());
+    planFramesEmpty_->setVisible(plan.frames.empty());
     addPlanFrame_->setVisible(selection_.kind() == SelectionKind::Wall);
     removePlanFrame_->setVisible(picked != nullptr);
     for (QWidget* row : planFrameRows_)
@@ -459,10 +455,14 @@ void FacadeTrimGroup::buildBandList(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
     list_ = new QListWidget(grid->parentWidget());
-    list_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(list_, TextRole::Body);
     list_->setMaximumHeight(t.unit() * 30);
     list_->setToolTip(tr("The bands and cornices of this floor. Pick one to edit it."));
     grid->addWidget(list_, grid->rowCount(), 0, 1, 2);
+    listEmpty_ = new EmptyState("wall", tr("No bands or cornices on this floor yet."), grid->parentWidget());
+    listEmpty_->setToolTip(list_->toolTip());
+    listEmpty_->setVisible(false);
+    grid->addWidget(listEmpty_, grid->rowCount(), 0, 1, 2);
     addAlongBand_ = addButton(grid, tr("Add band along this wall"),
                               tr("Add a band along the outside face of the selected wall."));
     addAlongCornice_ = addButton(grid, tr("Add cornice along this wall"),
@@ -486,7 +486,7 @@ void FacadeTrimGroup::buildBandList(QGridLayout* grid)
 // The fields of the picked band.
 void FacadeTrimGroup::buildBandFields(QGridLayout* grid)
 {
-    addTitle(grid, tr("Band"));
+    grid = openSection(grid, tr("Band"));
     kind_ = addCombo(grid, tr("Kind"),
                      tr("A band sits at a height above the floor. A cornice sits at the top of the wall."));
     kind_->addItem(tr("Band"), QStringLiteral("band"));
@@ -704,6 +704,8 @@ void FacadeTrimGroup::refreshBands()
         if (picked != nullptr && band.id == picked->id)
             list_->setCurrentItem(item);
     }
+    list_->setVisible(!floor->bands.empty());
+    listEmpty_->setVisible(floor->bands.empty());
     const bool wallSelected = selection_.kind() == SelectionKind::Wall;
     addAlongBand_->setVisible(wallSelected);
     addAlongCornice_->setVisible(wallSelected);

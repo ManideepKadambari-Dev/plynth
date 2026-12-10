@@ -16,6 +16,7 @@ public:
 
     ToolId id() const override { return ToolId::Room; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void mousePressed(const ToolMouse& mouse) override;
 

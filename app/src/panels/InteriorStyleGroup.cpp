@@ -2,6 +2,7 @@
 
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -41,8 +42,8 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -80,12 +81,7 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
     : QObject(parent), controller_(controller), selection_(selection), target_(target)
 {
     const Theme& t = Theme::instance();
-    auto* title = new QLabel(tr("Interior style"), grid->parentWidget());
-    title->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int titleRow = grid->rowCount();
-    grid->addWidget(title, titleRow, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(titleRow, t.unit() * 6);
+    grid = openSection(grid, tr("Interior style"), true);
 
     const QString styleTip = target_ == Target::Room
                                  ? tr("A look for the inside of this room: floor, wall and ceiling materials, a false "
@@ -94,7 +90,7 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
                                       "window fill of the whole building");
     const int styleRow = addName(grid, tr("Style"), styleTip);
     style_ = new QComboBox(grid->parentWidget());
-    style_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(style_, TextRole::Body);
     style_->setStyle(t.controlStyle());
     style_->setToolTip(styleTip);
     grid->addWidget(style_, styleRow, 1);
@@ -119,8 +115,8 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
 
     note_ = new QLabel(grid->parentWidget());
     note_->setWordWrap(true);
-    note_->setFont(t.uiFont(t.sizeSmall()));
-    note_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(note_, TextRole::Small);
+    t.setRole(note_, Role::Hint);
     grid->addWidget(note_, grid->rowCount(), 0, 1, 2);
 
     connect(style_, &QComboBox::currentIndexChanged, this, [this]() {
