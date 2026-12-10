@@ -183,6 +183,7 @@ The full list is in the [release notes](https://github.com/ManideepKadambari-Dev
 Plynth is an early preview. These are the next steps. Plans can change.
 
 - **0.5.1, more shapes and lighter game assets.** Split levels, sloped walls, perforated screens and shell buildings such as domes. Trim sheets, a texture atlas, an interior split for culling, a far proxy for distance and decals. Style presets with wear, a material value check and wear baked from shape.
+- **0.5.3, buildings for Unreal Engine games.** One Blueprint for each building, a modular kit shared by every building, fast sync and auto sync, budgets and a performance report, far versions and cheap glass, fake interiors, game-ready doors, windows and lights, PCG and World Partition support. Also jali screens, decals, split levels, sloped walls, shell buildings and double height rooms.
 - **0.5.2, a new interface.** A docked inspector, a grouped tool rail, a bottom panel with the terminal, export as a page and a new home screen.
 - **Later.** A Unity export.
 
