@@ -1,4 +1,5 @@
 #include "SchemaSupport.h"
+#include "SquareFixtures.h"
 #include "TestSupport.h"
 
 #include <plynth/core/BudgetChoices.h>
@@ -382,7 +383,7 @@ TEST_CASE("the light outcome round trips and a bad one is refused", "[core][budg
 
 TEST_CASE("an export job carries each choice only when it is on", "[core][export][schema][budget][choices]")
 {
-    Project project;
+    Project project = test::squareProjectWithWalls();
     project.settings.name = "Flat";
     ExportGroup group;
     group.id = "building";
