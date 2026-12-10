@@ -211,6 +211,7 @@ add_library(plynth_core STATIC
     src/commands/BayWindowCommands.cpp
     src/FloorVoids.cpp
     src/commands/FloorVoidCommands.cpp
+    src/PlanShapes.cpp
     src/RoofCoverings.cpp
     src/EaveLift.cpp
     src/Rafters.cpp

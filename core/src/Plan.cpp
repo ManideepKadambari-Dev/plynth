@@ -15,6 +15,7 @@
 #include "plynth/core/HalfTimber.h"
 #include "plynth/core/LogWalls.h"
 #include "plynth/core/Pergolas.h"
+#include "plynth/core/PlanShapes.h"
 #include "plynth/core/Rafters.h"
 #include "plynth/core/RoofCoverings.h"
 #include "plynth/core/Roofs.h"
@@ -261,6 +262,7 @@ Status checkWalls(const Floor& floor, const std::string& floorPath, IdSet& seen)
             if (auto s = checkLogWallValues(*w.log, base + "/log"); !s.ok()) return s;
             if (auto s = checkAssetField(w.log->cornerAsset, base + "/log/corner_asset"); !s.ok()) return s;
         }
+        if (auto s = checkWallLean(w.lean, w.batter, base); !s.ok()) return s;
     }
     return {};
 }
@@ -287,6 +289,7 @@ Status checkRooms(const Floor& floor, const std::string& floorPath, IdSet& seen)
             if (auto s = checkAssetField(r.falseCeiling->asset, base + "/false_ceiling/asset"); !s.ok()) return s;
         }
         if (auto s = checkOptionalName(r.interiorStyle, "interior style", base + "/interior_style"); !s.ok()) return s;
+        if (auto s = checkLevelOffset(r.levelOffset, base); !s.ok()) return s;
     }
     return {};
 }
@@ -324,6 +327,10 @@ Status checkOpenings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (auto s = checkAssetField(o.cornerPostAsset, base + "/corner_post_asset"); !s.ok()) return s;
         if (o.depth && (!std::isfinite(*o.depth) || std::abs(*o.depth) > kMaxOpeningDepth + 1e-9)) {
             return fail(ErrorCode::InvalidValue, "The opening depth must be from -1 to 1 metre.", base + "/depth");
+        }
+        if (o.jali) {
+            if (auto s = checkJaliValues(*o.jali, base + "/jali"); !s.ok()) return s;
+            if (auto s = checkAssetField(o.jali->asset, base + "/jali/asset"); !s.ok()) return s;
         }
     }
     return {};
@@ -806,6 +813,28 @@ Status checkInteriorObjects(const Floor& floor, const std::string& floorPath, Id
     return {};
 }
 
+// Checks the decals and shells of one floor. A decal whose wall is gone is allowed: the build reports it.
+Status checkShapeObjects(const Floor& floor, const std::string& floorPath, IdSet& seen)
+{
+    for (std::size_t i = 0; i < floor.decals.size(); ++i) {
+        const Decal& d = floor.decals[i];
+        const std::string base = floorPath + "/decals/" + std::to_string(i);
+        if (auto st = checkId(d.id, seen, base + "/id"); !st.ok()) return st;
+        if (auto st = checkDecalValues(d, base); !st.ok()) return st;
+        if (auto st = checkAssetField(d.asset, base + "/asset"); !st.ok()) return st;
+    }
+    for (std::size_t i = 0; i < floor.shells.size(); ++i) {
+        const Shell& sh = floor.shells[i];
+        const std::string base = floorPath + "/shells/" + std::to_string(i);
+        if (auto st = checkId(sh.id, seen, base + "/id"); !st.ok()) return st;
+        if (auto st = checkShellValues(sh, base); !st.ok()) return st;
+        for (std::size_t k = 0; k < sh.openings.size(); ++k) {
+            if (auto st = checkId(sh.openings[k].id, seen, base + "/openings/" + std::to_string(k) + "/id"); !st.ok()) return st;
+        }
+    }
+    return {};
+}
+
 // Checks the flats of one floor. A room or front door that is gone is allowed: flatProblems reports it.
 Status checkFlats(const Floor& floor, const std::string& floorPath, IdSet& seen)
 {
@@ -1017,6 +1046,7 @@ Status checkFloor(const Floor& floor, std::size_t index, IdSet& seen)
     if (auto s = checkSlatScreens(floor, base, seen); !s.ok()) return s;
     if (auto s = checkFacadeObjects(floor, base, seen); !s.ok()) return s;
     if (auto s = checkInteriorObjects(floor, base, seen); !s.ok()) return s;
+    if (auto s = checkShapeObjects(floor, base, seen); !s.ok()) return s;
     return checkFlats(floor, base, seen);
 }
 
@@ -1051,6 +1081,12 @@ Floor* findFloorContaining(Plan& plan, std::string_view objectId)
             return &f;
         }
         if (findFloorVoid(f, objectId) || findFixtureSet(f, objectId)) return &f;
+        if (findDecal(f, objectId) || findShell(f, objectId)) return &f;
+        for (const Shell& shell : f.shells) {
+            for (const ShellOpening& o : shell.openings) {
+                if (o.id == objectId) return &f;
+            }
+        }
     }
     return nullptr;
 }
@@ -1189,6 +1225,10 @@ FloorVoid* findFloorVoid(Floor& floor, std::string_view id) { return findById(fl
 const FloorVoid* findFloorVoid(const Floor& floor, std::string_view id) { return findById(floor.voids, id); }
 FixtureSet* findFixtureSet(Floor& floor, std::string_view id) { return findById(floor.fixtures, id); }
 const FixtureSet* findFixtureSet(const Floor& floor, std::string_view id) { return findById(floor.fixtures, id); }
+Decal* findDecal(Floor& floor, std::string_view id) { return findById(floor.decals, id); }
+const Decal* findDecal(const Floor& floor, std::string_view id) { return findById(floor.decals, id); }
+Shell* findShell(Floor& floor, std::string_view id) { return findById(floor.shells, id); }
+const Shell* findShell(const Floor& floor, std::string_view id) { return findById(floor.shells, id); }
 LightWell* findLightWell(Floor& floor, std::string_view id) { return findById(floor.lightWells, id); }
 const LightWell* findLightWell(const Floor& floor, std::string_view id) { return findById(floor.lightWells, id); }
 
@@ -1289,6 +1329,11 @@ static Id countedId(const Plan& plan, std::string_view prefix)
         for (const auto& l : f.bayWindows) consider(l.id);
         for (const auto& l : f.voids) consider(l.id);
         for (const auto& l : f.fixtures) consider(l.id);
+        for (const auto& l : f.decals) consider(l.id);
+        for (const auto& l : f.shells) {
+            consider(l.id);
+            for (const auto& o : l.openings) consider(o.id);
+        }
     }
     for (const auto& r : plan.roofSections) consider(r.id);
     for (const auto& c : plan.stairCores) consider(c.id);
@@ -1437,6 +1482,26 @@ std::optional<OpeningFit> openingFitFromName(std::string_view name)
     if (name == "keep_proportions") return OpeningFit::KeepProportions;
     if (name == "repeat") return OpeningFit::Repeat;
     if (name == "leaf_only") return OpeningFit::LeafOnly;
+    return std::nullopt;
+}
+
+// The name used in files for a decal surface.
+std::string_view decalSurfaceName(DecalSurface surface)
+{
+    switch (surface) {
+    case DecalSurface::Wall: return "wall";
+    case DecalSurface::Floor: return "floor";
+    case DecalSurface::Ceiling: return "ceiling";
+    }
+    return "wall";
+}
+
+// The decal surface for a name used in files.
+std::optional<DecalSurface> decalSurfaceFromName(std::string_view name)
+{
+    if (name == "wall") return DecalSurface::Wall;
+    if (name == "floor") return DecalSurface::Floor;
+    if (name == "ceiling") return DecalSurface::Ceiling;
     return std::nullopt;
 }
 
