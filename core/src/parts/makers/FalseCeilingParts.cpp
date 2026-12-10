@@ -2,6 +2,7 @@
 #include "plynth/core/FalseCeilings.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/PartAssets.h"
+#include "plynth/core/SplitLevels.h"
 
 #include "ceilings/CeilingShapes.h"
 #include "parts/PartAssetBoxes.h"
@@ -250,7 +251,7 @@ public:
                                                       room.id));
             }
             const double low = level + roomCeilingUnderside(floor, room);
-            if (room.falseCeiling->asset && !ceilingAsset(input, room, area, low, level + floor.ceilingHeight, out)) continue;
+            if (room.falseCeiling->asset && !ceilingAsset(input, room, area, low, level + roomLevel(floor, room).ceiling, out)) continue;
             buildCeiling(input, room, area, low, out);
         }
         return out;

@@ -152,7 +152,7 @@ void addStepPieces(const PartInput& input, const LightStrip& strip, double level
         const Vec2 p = planToWorld(plus(nose->from, times(along, kStepStripInset)));
         const Vec2 q = planToWorld(minus(nose->to, times(along, kStepStripInset)));
         const Vec2 outward{nose->out.x, -nose->out.y};
-        const double z = level + step.top - kStepStripDrop;
+        const double z = level + layout.startLevel + step.top - kStepStripDrop;
 
         StripLight light;
         light.id = strip.id;

@@ -4,6 +4,7 @@
 
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/Stacking.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/catalog/AssetInfo.h"
@@ -571,10 +572,11 @@ bool sharesStack(const Item& a, const Item& b)
 // ceiling otherwise.
 double ceilingOver(const Floor& floor, const Item& item)
 {
-    const bool any = std::any_of(floor.rooms.begin(), floor.rooms.end(), [](const Room& r) { return r.falseCeiling.has_value(); });
+    const bool any = std::any_of(floor.rooms.begin(), floor.rooms.end(),
+                                 [](const Room& r) { return r.falseCeiling.has_value() || r.levelOffset != 0.0 || r.ceilingHeight.has_value(); });
     if (!any) return floor.ceilingHeight;
     const Room* room = findRoom(floor, roomAt(floor, {item.x, item.y}));
-    return room ? roomCeilingUnderside(floor, *room) : floor.ceilingHeight;
+    return room ? roomCeilingUnderside(floor, *room) - roomLevel(floor, *room).floor : floor.ceilingHeight;
 }
 
 // The problems of one item, using the context of its floor.
@@ -731,7 +733,7 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
 // The floor's ceiling height, less the false ceiling's drop.
 double roomCeilingUnderside(const Floor& floor, const Room& room)
 {
-    return floor.ceilingHeight - (room.falseCeiling ? room.falseCeiling->drop : 0.0);
+    return roomLevel(floor, room).ceiling - (room.falseCeiling ? room.falseCeiling->drop : 0.0);
 }
 
 // Tells how an item is fixed.
@@ -758,7 +760,7 @@ double itemCeilingUnderside(const Floor& floor, const Item& item)
 {
     const Room* room = item.room ? findRoom(floor, *item.room) : nullptr;
     if (!room) room = findRoom(floor, roomAt(floor, {item.x, item.y}));
-    return room ? roomCeilingUnderside(floor, *room) : floor.ceilingHeight;
+    return room ? roomCeilingUnderside(floor, *room) - roomLevel(floor, *room).floor : floor.ceilingHeight;
 }
 
 // The z that puts an item's top at the ceiling over it.

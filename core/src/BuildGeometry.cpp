@@ -8,6 +8,7 @@
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
 
@@ -603,11 +604,13 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
 
     conformTouchingSolids(pieces);
 
+    const double bottom = lowestLevel(floor);
     std::vector<WallSolid> solids;
     for (const SolidRings& piece : pieces) {
         if (piece.outline.size() < 3) continue;
         WallSolid solid;
         solid.height = piece.height;
+        solid.bottom = bottom;
         solid.outline = makeRing(piece.outline, *piece.group, rooms);
         for (const std::vector<Vec2>& ring : piece.holes) {
             if (ring.size() >= 3) solid.holes.push_back(makeRing(ring, *piece.group, rooms));
@@ -710,7 +713,8 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
 
     out.width = opening.width;
     out.height = opening.height;
-    out.sill = opening.sill;
+    const double base = openingLevel(floor, opening).base();
+    out.sill = opening.sill + base;
     out.hinge = opening.hinge;
     out.swing = opening.swing;
     out.frame = opening.frame;
@@ -748,7 +752,7 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     }
 
     const double wallTop = wallHeight(floor, *wall);
-    const bool touchesTop = opening.sill + opening.height >= wallTop - 1e-9;
+    const bool touchesTop = base + opening.sill + opening.height >= wallTop - 1e-9;
     const bool touchesFloor = opening.sill <= 1e-9;
     const double reach = wall->thickness / 2.0 + kBuildCutMargin;
     for (const Vec2& uv : cutOutline) {
@@ -762,9 +766,10 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
             centre = detail::plus(centre, tangentPlan, uv.x);
         }
         const Vec2 normal = rightOf(tangent);
-        double z = elevation + opening.sill + uv.y;
+        double z = elevation + out.sill + uv.y;
         if (touchesFloor && uv.y <= 1e-9) z -= kBuildCutMargin;
         if (touchesTop && uv.y >= opening.height - 1e-9) z += kBuildCutMargin;
+        if (base != 0.0) z = std::min(z, elevation + wallTop + kBuildCutMargin);
         const Vec2 r = planToWorld(detail::plus(centre, normal, reach));
         const Vec2 l = planToWorld(detail::plus(centre, normal, -reach));
         out.cutter.right.push_back({r.x, r.y, z});
@@ -791,8 +796,9 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
     out.id = room.id;
     out.type = room.type;
     out.area = shape.area;
-    out.floorZ = elevation;
-    out.ceilingZ = elevation + floor.ceilingHeight;
+    const RoomLevel level = roomLevel(floor, room);
+    out.floorZ = elevation + level.floor;
+    out.ceilingZ = elevation + level.ceiling;
 
     std::vector<AreaRing> outers;
     std::vector<AreaRing> holes;
@@ -907,8 +913,9 @@ void slopedRing(const StairStep& step, double elevation, StairStepBuild& built)
 }
 
 // Turns a stair layout into world coordinates at a floor level.
-StairBuild stairBuild(const StairLayout& layout, double elevation)
+StairBuild stairBuild(const StairLayout& layout, double floorLevel)
 {
+    const double elevation = floorLevel + layout.startLevel;
     const auto ring = [](const std::vector<Vec2>& plan) {
         std::vector<Vec2> world;
         for (const Vec2& p : plan) world.push_back(planToWorld(p));

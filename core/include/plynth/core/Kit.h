@@ -136,6 +136,7 @@ struct KitRing {
 // A part of a piece with one height, from z 0 in the piece's frame.
 struct KitSolid {
     double height = 0.0;
+    double bottom = 0.0; // 0 or less: how far below the piece's origin plane the solid starts (WallSolid::bottom)
     std::string topMaterial;
     std::string topSlot;
     KitRing outline;

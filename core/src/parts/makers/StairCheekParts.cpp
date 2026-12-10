@@ -90,7 +90,7 @@ public:
             part.kind = "stair";
             part.id = stair.id;
             const std::string slot = partSlot(*input.project, Surface::Stair, stair.material).slot;
-            const StairFrame frame = frameOf(stair, level);
+            const StairFrame frame = frameOf(stair, level + layout.startLevel);
             const double half = stair.width / 2.0;
             const double length = (layout.riserCount - 1) * layout.going;
             const double front = layout.riser + kCheekRise;

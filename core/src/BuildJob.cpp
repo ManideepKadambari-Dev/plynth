@@ -14,6 +14,7 @@
 #include "plynth/core/Roofs.h"
 #include "plynth/core/StairAssets.h"
 #include "plynth/core/StairCores.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/Storeys.h"
@@ -421,7 +422,7 @@ const WallEdge* flushWallEdge(const FloorBuild& floor, Vec2 a, Vec2 b, double z,
         return nullptr;
     };
     for (const WallSolid& solid : floor.wallSolids) {
-        const double level = top ? floor.elevation + solid.height : floor.elevation;
+        const double level = top ? floor.elevation + solid.height : floor.elevation + solid.bottom;
         if (std::fabs(level - z) > kSurfaceLineTolerance) continue;
         if (const WallEdge* found = onRing(solid.outline)) return found;
         for (const WallRing& hole : solid.holes) {
@@ -875,6 +876,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
         for (const WallRing& h : s.holes) holes.push_back(ringJson(h, materials));
         Json solid = Json::object();
         solid["height"] = s.height;
+        if (s.bottom != 0.0) solid["bottom"] = s.bottom;
         solid["top_material"] = textOrNull(materials ? materials->wallTop : std::string());
         solid["top_slot"] = materials ? materials->wallTopSlot : std::string(kWallTopSlot);
         solid["outline"] = ringJson(s.outline, materials);
@@ -1979,9 +1981,16 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         bayed = withBayWindows(afterCores);
     }
     const Project& afterBays = bayed ? *bayed : afterCores;
+    // Split levels (SplitLevels.h): rooms are held to levels that can be built. A plan that needs no change is not copied.
+    std::optional<Project> levelled;
+    if (std::optional<Plan> limitedPlan = limitedLevels(afterBays.plan)) {
+        levelled = afterBays;
+        levelled->plan = std::move(*limitedPlan);
+    }
+    const Project& afterLevels = levelled ? *levelled : afterBays;
     std::optional<Project> ruined;
-    if (afterBays.plan.ruin) ruined = withRuins(afterBays);
-    const Project& project = ruined ? *ruined : afterBays;
+    if (afterLevels.plan.ruin) ruined = withRuins(afterLevels);
+    const Project& project = ruined ? *ruined : afterLevels;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -2000,6 +2009,8 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.problems.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
                                              problem.message, {}, problem.core));
     }
+
+    for (BuildProblem& problem : levelProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
@@ -2077,7 +2088,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                     const std::optional<BuildAssetState> state = assets(stair.asset->id);
                     if (state) {
                         used.emplace(stair.asset->id, BuildAsset{stair.asset->id, state->blendFile, state->materials});
-                        const OpeningAssetBuild place = stairAssetBuild(stair, layout, level);
+                        const OpeningAssetBuild place = stairAssetBuild(stair, layout, level + layout.startLevel);
                         StairAssetBuild asset;
                         asset.id = place.asset;
                         asset.location = place.location;
@@ -2095,7 +2106,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                             if (state->parts && !checkItemPart(info, part).ok()) continue;
                             asset.hiddenParts.push_back(part);
                         }
-                        asset.hull = straightStairHull(stair, layout.rise, level);
+                        asset.hull = straightStairHull(stair, layout.rise, level + layout.startLevel);
                         built.asset = std::move(asset);
                     }
                 }
@@ -2228,7 +2239,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 continue;
             }
             used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials, state->light});
-            const ItemPlacement placement = itemPlacement(item, level);
+            const ItemPlacement placement = itemPlacement(item, level + levelAt(floor, {item.x, item.y}));
             ItemBuild built;
             built.id = item.id;
             built.asset = item.asset;

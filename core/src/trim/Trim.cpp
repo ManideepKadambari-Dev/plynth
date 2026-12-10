@@ -1,5 +1,6 @@
 #include "plynth/core/Trim.h"
 
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/WallGeometry.h"
 
@@ -234,6 +235,14 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
     const TrimStyle& style = trimStyle(settings, kind);
     const bool skirting = kind == TrimKind::Skirting;
     const double z = skirting ? build.elevation : build.elevation + floor.ceilingHeight - style.height;
+    const bool split = usesSplitLevels(floor);
+    // Where a room's skirting or cornice runs: at its own floor or ceiling when the floor has split levels.
+    const auto roomTrimZ = [&](const Id& room) {
+        for (const RoomBuild& r : build.rooms) {
+            if (r.id == room) return skirting ? r.floorZ : r.ceilingZ - style.height;
+        }
+        return z;
+    };
 
     // The gaps each wall's openings make.
     std::vector<std::pair<const Wall*, std::vector<WallGap>>> wallGaps;
@@ -264,22 +273,35 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
         std::vector<const WallRing*> rings = {&solid.outline};
         for (const WallRing& hole : solid.holes) rings.push_back(&hole);
         for (const WallRing* ring : rings) {
-            auto qualifies = [&](std::size_t i) { return !ring->edges[i].room.empty(); };
-            auto cut = [&](std::size_t i, Vec2 p) {
-                if (inPolygons(p, skip)) return true;
-                for (std::size_t w = 0; w < floor.walls.size(); ++w) {
-                    if (floor.walls[w].id == ring->edges[i].wall) {
-                        return inWallGap(p, floor.walls[w], curves[w], wallGaps[w].second);
-                    }
+            // With split levels every room's faces get their own trim height, so a ring is cut by room.
+            std::vector<Id> onRing{Id()};
+            if (split) {
+                onRing.clear();
+                for (const WallEdge& e : ring->edges) {
+                    if (!e.room.empty() && std::find(onRing.begin(), onRing.end(), e.room) == onRing.end()) onRing.push_back(e.room);
                 }
-                return false;
-            };
-            for (const auto& [points, closed] : ringPaths(*ring, qualifies, cut)) {
-                if (!closed && polylineLength(points) < kMinPieceLength) continue;
-                std::vector<Vec3> path;
-                for (const Vec2& p : points) path.push_back({p.x, p.y, z});
-                Sweep s = sweepPath(path, closed, profile, {0.0, 0.0, 1.0});
-                if (!s.sections.empty()) sweeps.push_back(std::move(s));
+            }
+            for (const Id& only : onRing) {
+                auto qualifies = [&](std::size_t i) {
+                    return !ring->edges[i].room.empty() && (only.empty() || ring->edges[i].room == only);
+                };
+                const double zHere = only.empty() ? z : roomTrimZ(only);
+                auto cut = [&](std::size_t i, Vec2 p) {
+                    if (inPolygons(p, skip)) return true;
+                    for (std::size_t w = 0; w < floor.walls.size(); ++w) {
+                        if (floor.walls[w].id == ring->edges[i].wall) {
+                            return inWallGap(p, floor.walls[w], curves[w], wallGaps[w].second);
+                        }
+                    }
+                    return false;
+                };
+                for (const auto& [points, closed] : ringPaths(*ring, qualifies, cut)) {
+                    if (!closed && polylineLength(points) < kMinPieceLength) continue;
+                    std::vector<Vec3> path;
+                    for (const Vec2& p : points) path.push_back({p.x, p.y, zHere});
+                    Sweep s = sweepPath(path, closed, profile, {0.0, 0.0, 1.0});
+                    if (!s.sections.empty()) sweeps.push_back(std::move(s));
+                }
             }
         }
     }
@@ -360,7 +382,7 @@ std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const
             std::vector<Vec3> path;
             std::vector<Vec3> ups;
             for (const Vec2& uv : ordered) {
-                path.push_back(faceAt(curve, *opening, wall->thickness, side, build.elevation, uv));
+                path.push_back(faceAt(curve, *opening, wall->thickness, side, build.elevation + (ob.sill - opening->sill), uv));
                 ups.push_back(faceNormal(curve, opening->offset + uv.x, side));
             }
             Sweep s = sweepWithUps(path, ups, closed, swapped);
@@ -397,7 +419,7 @@ std::vector<Sweep> sillTrim(const Floor& floor, const FloorBuild& build, const T
         if (onBottom < 2 || high - low < kMinSillWidth - 1e-9) continue;
         const double from = opening->offset + low - kSillOverhang;
         const double to = opening->offset + high + kSillOverhang;
-        const double z = build.elevation + opening->sill + bottom - style.height;
+        const double z = build.elevation + ob.sill + bottom - style.height;
         for (double side : {1.0, -1.0}) {
             std::vector<Vec2> centre = curvePoints(curve, from, to);
             if (side < 0.0) std::reverse(centre.begin(), centre.end());

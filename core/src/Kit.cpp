@@ -299,6 +299,7 @@ KitSolid makeKitSolid(const Poly& poly, const WallSolid& source, const std::vect
 {
     KitSolid solid;
     solid.height = source.height;
+    solid.bottom = source.bottom;
     solid.topMaterial = materials.wallTop;
     solid.topSlot = materials.wallTopSlot.empty() ? std::string(kWallTopSlot) : materials.wallTopSlot;
     KitEdge cut;
@@ -942,6 +943,7 @@ KitPiece localPiece(const Cand& c, const FloorCtx& ctx, const Frame& f)
     for (const KitSolid& s : c.solids) {
         KitSolid local;
         local.height = s.height;
+        local.bottom = s.bottom;
         local.topMaterial = s.topMaterial;
         local.topSlot = s.topSlot;
         local.outline = ringInFrame(s.outline, f);
@@ -1024,7 +1026,9 @@ std::string serialize(const KitPiece& p)
         }
     };
     for (const KitSolid& s : p.solids) {
-        o << 'S' << q(s.height) << ',' << s.topSlot << ',' << s.topMaterial << '{';
+        o << 'S' << q(s.height) << ',';
+        if (s.bottom != 0.0) o << 'B' << q(s.bottom) << ',';
+        o << s.topSlot << ',' << s.topMaterial << '{';
         ring(s.outline);
         for (const KitRing& h : s.holes) {
             o << 'H';
@@ -1126,7 +1130,7 @@ bool nearlySame(const KitPiece& a, const KitPiece& b)
     for (std::size_t i = 0; i < a.solids.size(); ++i) {
         const KitSolid& x = a.solids[i];
         const KitSolid& y = b.solids[i];
-        if (!near(x.height, y.height) || x.topSlot != y.topSlot || x.topMaterial != y.topMaterial) return false;
+        if (!near(x.height, y.height) || !near(x.bottom, y.bottom) || x.topSlot != y.topSlot || x.topMaterial != y.topMaterial) return false;
         if (!sameRing(x.outline, y.outline) || x.holes.size() != y.holes.size()) return false;
         for (std::size_t h = 0; h < x.holes.size(); ++h) {
             if (!sameRing(x.holes[h], y.holes[h])) return false;
@@ -1207,13 +1211,13 @@ std::vector<CollisionPiece> pieceCollision(const KitPiece& piece)
             if (Clipper2Lib::Area(hit) < kAreaEps) continue;
             Gap g;
             g.footprint = std::move(footprint);
-            g.low = std::clamp(k.opening.sill, 0.0, solid.height);
+            g.low = std::clamp(k.opening.sill, solid.bottom, solid.height);
             g.high = k.opening.sill + k.opening.height >= solid.height - kLevelEps ? solid.height
                                                                                   : k.opening.sill + k.opening.height;
             if (g.high - g.low < kLevelEps) continue;
             gaps.push_back(std::move(g));
         }
-        std::vector<double> levels{0.0, solid.height};
+        std::vector<double> levels{solid.bottom, solid.height};
         for (const Gap& g : gaps) {
             levels.push_back(g.low);
             levels.push_back(g.high);

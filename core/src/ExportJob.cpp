@@ -217,6 +217,7 @@ Json kitPieceJson(const KitPiece& piece)
         for (const KitRing& h : s.holes) holes.push_back(kitRingJson(h));
         Json solid = Json::object();
         solid["height"] = s.height;
+        if (s.bottom != 0.0) solid["bottom"] = s.bottom;
         solid["top_material"] = textOrNull(s.topMaterial);
         solid["top_slot"] = s.topSlot;
         solid["outline"] = kitRingJson(s.outline);
@@ -329,7 +330,7 @@ std::optional<ExportBounds> expectedWallBounds(const Project& project)
     bool any = false;
     for (std::size_t i = 0; i < project.plan.floors.size(); ++i) {
         for (const WallSolid& solid : wallSolids(project.plan.floors[i])) {
-            const double low = levels[i];
+            const double low = levels[i] + solid.bottom;
             const double high = levels[i] + solid.height;
             for (const Vec2& p : solid.outline.points) {
                 bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y), std::min(bounds.min.z, low)};

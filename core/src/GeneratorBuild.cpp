@@ -1,6 +1,7 @@
 #include <plynth/core/GeneratorBuild.h>
 
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/SplitLevels.h>
 
 #include <algorithm>
 #include <set>
@@ -104,7 +105,7 @@ GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibra
             }
             const GeneratorSize size = generatorSize(*info, fit.params);
 
-            const ItemPlacement placement = itemPlacement(item, levels[f]);
+            const ItemPlacement placement = itemPlacement(item, levels[f] + levelAt(floor, {item.x, item.y}));
             GeneratorItemBuild entry;
             entry.id = item.id;
             entry.generator = info->id;

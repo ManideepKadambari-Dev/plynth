@@ -153,6 +153,10 @@ struct StairLayout {
     std::vector<Vec2> walkLine;   // plan coordinates, bottom to top
     Vec2 arrival;                 // the walk line's last point: where the stair reaches the upper floor
     double length = 0.0;          // the walk line's length, metres
+    // How far above the lower floor's level the stair starts: the level of the room it stands in (SplitLevels.h), 0
+    // for a plan without split levels and for outside steps. The steps' bottom and top are measured from where the
+    // stair starts, so the build adds startLevel to the floor's level; rise is what is left to climb.
+    double startLevel = 0.0;
 };
 
 // Works out a stair on its floor. The floor must be in the plan and hold the stair.

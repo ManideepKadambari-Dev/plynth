@@ -1030,6 +1030,7 @@
             "additionalProperties": false,
             "properties": {
               "height": { "type": "number", "exclusiveMinimum": 0 },
+              "bottom": { "description": "How far below z 0 the solid starts. Left out at 0.", "type": "number", "maximum": 0 },
               "top_material": { "$ref": "#/definitions/materialRef" },
               "top_slot": { "$ref": "#/definitions/slotRef" },
               "outline": { "$ref": "#/definitions/wallRing" },
@@ -1432,6 +1433,7 @@
             "additionalProperties": false,
             "properties": {
               "height": { "description": "Above the floor's level.", "type": "number", "exclusiveMinimum": 0 },
+              "bottom": { "description": "How far below the floor's level the solid starts, 0 or less. Left out at 0 (plan format 15, split levels).", "type": "number", "maximum": 0 },
               "top_material": { "description": "The material of the solid's top and bottom faces.", "$ref": "#/definitions/materialRef" },
               "top_slot": { "$ref": "#/definitions/slotRef" },
               "outline": { "$ref": "#/definitions/wallRing" },
@@ -1752,7 +1754,7 @@
         "shape": { "type": "string", "minLength": 1 },
         "width": { "type": "number", "exclusiveMinimum": 0 },
         "height": { "type": "number", "exclusiveMinimum": 0 },
-        "sill": { "type": "number", "minimum": 0 },
+        "sill": { "description": "Above the floor's level as built: the plan's sill plus the level the opening stands on (below 0 only for an opening between two sunken rooms).", "type": "number" },
         "hinge": { "enum": ["start", "end"] },
         "swing": { "enum": ["left", "right"] },
         "frame": { "type": ["string", "null"] },

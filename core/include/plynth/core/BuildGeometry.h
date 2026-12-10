@@ -81,6 +81,9 @@ struct WallRing {
 // A piece of a floor's walls that has one height: an outline with holes, raised from the floor's level.
 struct WallSolid {
     double height = 0.0; // above the floor's level
+    // How far below the floor's level the solid starts, 0 or less (plan format 15, SplitLevels.h: the walls of a floor
+    // go down to its lowest room floor). "bottom" in the job, left out at 0.
+    double bottom = 0.0;
     WallRing outline;
     std::vector<WallRing> holes;
 
@@ -148,6 +151,8 @@ struct OpeningBuild {
     std::string shape;
     double width = 0.0;
     double height = 0.0;
+    // Above the floor's level as built: the plan's sill plus the level the opening stands on (SplitLevels.h,
+    // OpeningLevel::base, 0 for every plan without split levels).
     double sill = 0.0;
     HingeEnd hinge = HingeEnd::Start;
     WallSide swing = WallSide::Right;
@@ -201,8 +206,8 @@ struct RoomBuild {
     Id id;
     std::optional<std::string> type;
     double area = 0.0;     // RoomShape::area, square metres
-    double floorZ = 0.0;   // the floor's level
-    double ceilingZ = 0.0; // the floor's level plus its ceiling height
+    double floorZ = 0.0;   // the floor's level plus the room's level offset (SplitLevels.h)
+    double ceilingZ = 0.0; // the floor's level plus the floor's ceiling height, or the room's own (SplitLevels.h)
     std::vector<WorldPolygon> polygons; // RoomShape::floorArea minus floorHoles: the floor face
     std::vector<WorldPolygon> ceilingPolygons; // RoomShape::floorArea minus ceilingHoles: the ceiling face
 
@@ -309,7 +314,8 @@ struct StairBuild {
     bool operator==(const StairBuild&) const = default;
 };
 
-// Turns a stair layout whose status is ok into world coordinates at a floor level.
+// Turns a stair layout whose status is ok into world coordinates at a floor level. The stair starts at that level
+// plus layout.startLevel.
 StairBuild stairBuild(const StairLayout& layout, double elevation);
 
 // What one side face of a slab is, for its material. The ring's kind does not say it: a courtyard is a hole

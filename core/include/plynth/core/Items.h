@@ -57,7 +57,8 @@ ItemMountKind itemMountKind(const Item& item);
 std::string_view itemMountName(ItemMountKind kind);
 
 // The underside of the ceiling over an item: its room's underside (false ceiling included) when the item has a room
-// or stands in one, the floor's ceiling height otherwise.
+// or stands in one, the floor's ceiling height otherwise. Measured from the floor of that room, which is where an
+// item's z is measured from (a room that stands above or below its floor's level, SplitLevels.h).
 double itemCeilingUnderside(const Floor& floor, const Item& item);
 
 // The z that hangs an item from the ceiling over it: that underside less the item's height, never below 0.
@@ -227,8 +228,9 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
 std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup,
                                       const GeneratorItemLookup& generators);
 
-// The height of a room's ceiling underside above its floor: the floor's ceiling height less the drop of the room's
-// false ceiling (FalseCeilings.h) when it has one. itemProblems and the light height check use it.
+// The height of a room's ceiling underside above the floor's level: the room's ceiling (the floor's ceiling height
+// unless the room has its own, SplitLevels.h) less the drop of the room's false ceiling (FalseCeilings.h) when it has
+// one. itemProblems and the light height check use it.
 double roomCeilingUnderside(const Floor& floor, const Room& room);
 
 }
