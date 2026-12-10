@@ -138,7 +138,7 @@ def master_material(ctx, defaults):
         material = tools.create_asset(MASTER_NAME, ctx.master_folder, unreal.Material, unreal.MaterialFactoryNew())
     if not isinstance(material, unreal.Material):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % path)
-    unreal.MaterialEditingLibrary.delete_all_material_expressions(material)
+    clear_graph(material)
     problems = master.build_graph(material, defaults, mode)
     claim_shared(ctx, material, path, action, source_hash)
     ue.set_tag(material, master.TAG_MASTER_PROBLEMS, ",".join(problems))
@@ -146,3 +146,19 @@ def master_material(ctx, defaults):
     for problem in problems:
         ue.warn("the master material could not build the %s feature; its switch does nothing" % problem)
     return material
+
+
+# The most delete calls clear_graph makes before it gives up.
+CLEAR_TRIES = 32
+
+
+# Removes every expression of a material. The engine's delete call removes only about half of them each time (seen in
+# 5.8: 385 nodes left 192), and a master rebuilt over the rest does not compile, so it is called until none is left.
+def clear_graph(material):
+    library = unreal.MaterialEditingLibrary
+    for _ in range(CLEAR_TRIES):
+        library.delete_all_material_expressions(material)
+        if library.get_num_material_expressions(material) == 0:
+            return
+    raise LinkError("material_failed", "Unreal Engine could not clear the old graph of %s to make it again."
+                    % material.get_name())

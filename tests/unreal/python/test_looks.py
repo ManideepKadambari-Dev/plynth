@@ -339,3 +339,30 @@ class InteriorsFileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClearGraphTests(unittest.TestCase):
+    # The engine's delete call removes half the nodes each time, so the master is cleared by calling it until none is
+    # left, and a graph that never empties is refused.
+    def test_clear_until_empty(self):
+        from unittest import mock
+        from plynth_unreal.steps import master as master_step
+        left = {"count": 385, "calls": 0}
+
+        def delete(material):
+            left["calls"] += 1
+            left["count"] //= 2
+
+        with mock.patch.object(unreal.MaterialEditingLibrary, "delete_all_material_expressions", delete, create=True), \
+                mock.patch.object(unreal.MaterialEditingLibrary, "get_num_material_expressions",
+                                  lambda material: left["count"], create=True):
+            master_step.clear_graph(object())
+            self.assertEqual(left["count"], 0)
+            self.assertGreater(left["calls"], 1)
+            left["count"] = 1
+            with mock.patch.object(unreal.MaterialEditingLibrary, "delete_all_material_expressions",
+                                   lambda material: None, create=True):
+                material = mock.Mock()
+                material.get_name.return_value = "M_Plynth_Master"
+                with self.assertRaises(LinkError):
+                    master_step.clear_graph(material)
