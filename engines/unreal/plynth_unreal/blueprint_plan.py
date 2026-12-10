@@ -12,7 +12,7 @@ CLASS_PREFIX = "PlynthClass:"
 GROUP_PREFIX = "PlynthGroup:"
 
 # The component kinds and the send groups of the assembly file (plan 1.5).
-KINDS = ("mesh", "instanced", "child", "light", "spline", "marker")
+KINDS = ("mesh", "instanced", "child", "light", "spline", "marker", "switch")
 LIGHTS = ("point", "spot", "rect")
 GROUPS = ("shell", "openings", "props")
 

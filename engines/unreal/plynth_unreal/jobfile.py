@@ -29,6 +29,7 @@ ROUTES = ("blueprint", "level_instance")
 BLUEPRINT_NAME = re.compile(r"^BP_[A-Za-z0-9_-]+$")
 ASSEMBLY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_assembly\.json$")
 CONTENT_REF = re.compile(r"^/[A-Za-z0-9_./-]+$")
+BUILDING_TYPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$")
 KIT_PATH = "/Game/Plynth/Kit"
 
 # The keys every version 4 job has. The meshes, instances and parts sections are transitional: the building's
@@ -205,9 +206,13 @@ def content_ref(value, where):
     text(value, where, CONTENT_REF, 2, 250)
 
 
-# Checks the blueprint object: its name, route, the upgrade switch and the class paths.
+# Checks the blueprint object: its name, route, the upgrade switch, the class paths and the building type, which a
+# job of an earlier 0.5.3 build may leave out.
 def validate_blueprint(blueprint):
-    keys(blueprint, "blueprint", ("name", "route", "upgrade_old", "classes"))
+    names = ("name", "route", "upgrade_old", "classes")
+    keys(blueprint, "blueprint", names + (("type",) if isinstance(blueprint, dict) and "type" in blueprint else ()))
+    if blueprint.get("type") is not None:
+        text(blueprint["type"], "blueprint.type", BUILDING_TYPE, 1, 40)
     text(blueprint["name"], "blueprint.name", BLUEPRINT_NAME, 4, 128)
     if blueprint["route"] not in ROUTES:
         fail("blueprint.route", "is not blueprint or level_instance")

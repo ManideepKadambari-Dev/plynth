@@ -4,6 +4,7 @@ import os
 import re
 
 from . import blueprint_plan as bp
+from . import game_classes as gc
 from . import placements_file
 from .errors import LinkError
 
@@ -148,7 +149,10 @@ def unreal_transform(t):
 
 
 # Returns the planned components of an assembly document, and the moving pieces that need a Blueprint of their
-# own: (specs, pieces). Each piece is the door or window component with its leaf mesh path and Blueprint name.
+# own: (specs, pieces). Doors and windows are child actors of Plynth's door and window classes, or of the user's
+# own classes, with the leaf mesh and the rooms set on each copy, so no piece needs a Blueprint of its own and the
+# list of pieces is empty. Lights are light components that the building's light switch drives, or child actors
+# of the user's own light class.
 def from_assembly(job, doc, building, places=None):
     meshes = dict((mesh["id"], mesh) for mesh in doc["meshes"])
 
@@ -178,20 +182,20 @@ def from_assembly(job, doc, building, places=None):
                                  slots=slots_of(component), mesh=path_of(component), instances=instances))
         elif kind in ("door", "window"):
             chosen = user_class(job, kind)
-            piece_bp = "BP_%s_%s" % (building, bp.component_name(component["name"]))
-            if chosen is None and not component.get("leaf_mesh"):
+            leaf = path_of(component, "leaf_mesh") if component.get("leaf_mesh") else None
+            if chosen is None and leaf is None:
                 continue
-            if chosen is None and component.get("leaf_mesh"):
-                pieces.append({"name": piece_bp, "label": component["name"], "kind": kind,
-                               "path": path_of(component, "leaf_mesh"),
-                               "open_angle": float(component.get("open_angle") or 90.0)})
             hinge = component.get("hinge")
             if isinstance(hinge, list) and len(hinge) == 3:
                 where = bp.transform(placements_file_vector(hinge), where["rotation"], where["scale"])
             specs.append(bp.spec(component["name"], "child", group, transform=where, tags=tags,
-                                 actor_class=chosen or ("%s/Blueprints/%s" % (job["content_path"], piece_bp))))
+                                 actor_class=chosen or gc.class_path(kind),
+                                 data=gc.opening_data(leaf, component.get("open_angle") or 90.0,
+                                                      component.get("opening"), tags)))
         elif kind == "light":
-            specs.append(light_spec(component, group, where, tags))
+            chosen = user_class(job, "light")
+            light = light_spec(component, group, where, tags)
+            specs.append(gc.user_light_spec(light, chosen) if chosen else light)
         elif kind == "spline":
             points = [placements_file_vector(point) for point in component.get("points") or []]
             specs.append(bp.spec(component["name"], "spline", group, transform=where, tags=tags,
@@ -202,6 +206,8 @@ def from_assembly(job, doc, building, places=None):
         else:
             raise LinkError("bad_job", "The assembly file has a component %s of the kind %s, which this version "
                             "does not know. Update the Plynth script in Unreal." % (component["name"], kind))
+    if any(item["kind"] == "light" for item in specs):
+        specs.append(gc.switch_spec())
     return specs, pieces
 
 
@@ -264,7 +270,9 @@ def assembly_path(ctx):
 def plan(ctx):
     path = assembly_path(ctx)
     if path is not None:
-        specs, pieces = from_assembly(ctx.job, read(path), ctx.building, import_places(ctx))
+        doc = read(path)
+        ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]
+        specs, pieces = from_assembly(ctx.job, doc, ctx.building, import_places(ctx))
         ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
         ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]
         return specs, pieces
