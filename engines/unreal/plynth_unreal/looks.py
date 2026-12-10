@@ -73,9 +73,10 @@ def is_kit(item):
 # pairs. looks is what read gave. keys_of(item) returns the materials file key of each slot of the component's mesh
 # in slot order, for a component that names no materials; is_glass(key) says a key is see-through; needs_kit(key)
 # says a key shows differently on a kit piece. Far glass adds a twin of each component with glass, named
-# <name>_Far, shown from the distance on where the component itself stops; fake interiors swap the glass for the
-# interior window instead and need no twin.
-def apply(specs, looks, keys_of, is_glass, needs_kit):
+# <name>_Far, shown from the distance on where the component itself stops; fake interiors swap the glass, and the keys
+# is_interior names (the back plane of the exterior-only version), for the interior window instead and need no twin.
+def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
+    is_interior = is_interior or is_glass
     out = []
     needed = set()
     distance = looks["far_glass"]
@@ -95,8 +96,9 @@ def apply(specs, looks, keys_of, is_glass, needs_kit):
             changed = kit_keys != keys
             keys = kit_keys
         glass = [key for key in keys if key and is_glass(split_key(key)[0])]
-        if glass and looks["fake_interiors"]:
-            keys = [variant_key(split_key(key)[0], INTERIOR) if key in glass else key for key in keys]
+        rooms = [key for key in keys if key and is_interior(split_key(key)[0])]
+        if rooms and looks["fake_interiors"]:
+            keys = [variant_key(split_key(key)[0], INTERIOR) if key in rooms else key for key in keys]
             changed = True
         elif glass and distance is not None:
             twin = copy.deepcopy(item)

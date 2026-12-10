@@ -17,6 +17,9 @@ from . import instances as instance_step
 INTERIORS_FORMAT = "plynth-interiors"
 INTERIORS_VERSION = 1
 INTERIORS_SUFFIX = "_interiors.json"
+# The slot of the back plane that closes a window of the exterior-only version (issue 256); fake interiors show the
+# rooms there too.
+BACK_SLOT = "Window_Back"
 # The asset name ending of each material version.
 VERSION_SUFFIX = {looks.FAR: "_Far", looks.INTERIOR: "_Interior", looks.KIT: "_Kit"}
 
@@ -47,8 +50,9 @@ def run(ctx):
         entry = entries.get(key)
         return entry is not None and instance_plan.kit_tiling(entry) is not None
 
+    back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
     ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
-                                         needs_kit)
+                                         needs_kit, lambda key: is_glass(key) or (back is not None and key == back))
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
     summary = []

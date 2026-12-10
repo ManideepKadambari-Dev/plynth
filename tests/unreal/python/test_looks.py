@@ -134,6 +134,20 @@ class ApplyTests(unittest.TestCase):
         self.assertNotIn("max_distance", out[0]["values"])
         self.assertEqual(needed, [("glass_clear", "interior")])
 
+    # The back plane of the exterior-only version shows the rooms too, with fake interiors on, and keeps its own
+    # material otherwise.
+    def test_back_plane(self):
+        specs = [bp.spec("Exterior", "mesh", "shell", mesh="/Game/E", materials=["wall", "back"],
+                         slots=["Wall_Outside", "Window_Back"])]
+        rooms = looks.read(job_looks(fake_interiors=True))
+        out, needed = looks.apply(specs, rooms, lambda item: [], lambda key: False, lambda key: False,
+                                  lambda key: key == "back")
+        self.assertEqual(out[0]["values"]["materials"], ["wall", "back@interior"])
+        self.assertEqual(needed, [("back", "interior")])
+        plain, _ = looks.apply(specs, looks.read({}), lambda item: [], lambda key: False, lambda key: False,
+                               lambda key: key == "back")
+        self.assertEqual(plain[0]["values"]["materials"], ["wall", "back"])
+
     # A shared kit piece gets the kit version of a material whose tile is not one metre; other components and other
     # materials keep theirs.
     def test_kit(self):
