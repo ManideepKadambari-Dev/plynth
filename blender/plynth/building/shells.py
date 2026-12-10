@@ -184,12 +184,12 @@ def finish(ctx, obj, recipe, kind, panes, temporary):
             if name not in used:
                 used.append(name)
             face.material_index = used.index(name)
+        obj.data.materials.clear()
+        meshes.add_slots(obj, used)
         bm.to_mesh(obj.data)
     finally:
         bm.free()
-    obj.data.materials.clear()
     obj.data.update()
-    meshes.add_slots(obj, used)
 
 
 # Shades the two big surfaces smooth, keeping the edges where faces meet at more than SMOOTH_ANGLE sharp, so the rim, the
