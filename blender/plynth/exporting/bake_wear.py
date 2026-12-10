@@ -7,7 +7,7 @@ from . import Step, share_repeats
 from . import bake_wear_rules as rules
 from ..registry import EXPORT_STEPS
 
-ORDER = 54
+ORDER = 54.5
 SKIPPED_KINDS = ("instance", "kit", "light", "lod")
 
 
