@@ -554,6 +554,12 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             wroteKit.pieces = static_cast<int>(count(kit, "pieces", "/output/kit"));
             wroteKit.objects = count(kit, "objects", "/output/kit");
             wroteKit.triangles = count(kit, "triangles", "/output/kit");
+            if (kit.contains("meshes")) {
+                const Json& pieces = list(kit, "meshes", "/output/kit");
+                for (std::size_t i = 0; i < pieces.size(); ++i) {
+                    wroteKit.meshes.push_back(readMesh(pieces[i], "/output/kit/meshes/" + std::to_string(i)));
+                }
+            }
             out.kit = std::move(wroteKit);
         }
         if (output.contains("texture_files")) {
@@ -662,6 +668,30 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                     asset.materials[slot] = id.get<std::string>();
                 }
                 parts.assets.push_back(std::move(asset));
+            }
+            if (found.contains("meshes")) {
+                const Json& meshes = list(found, "meshes", "/output/parts");
+                for (std::size_t i = 0; i < meshes.size(); ++i) {
+                    const std::string where = "/output/parts/meshes/" + std::to_string(i);
+                    ExportPartsMesh mesh;
+                    mesh.mesh = text(meshes[i], "mesh", where);
+                    mesh.asset = text(meshes[i], "asset", where);
+                    mesh.variant = text(meshes[i], "variant", where);
+                    mesh.slotCount = static_cast<int>(count(meshes[i], "slots", where));
+                    mesh.triangles = count(meshes[i], "triangles", where);
+                    mesh.texturesUnknown = flag(meshes[i], "textures_unknown", where);
+                    for (const Json& picture : list(meshes[i], "textures", where)) {
+                        ExportAssetTexture texture;
+                        texture.key = text(picture, "key", where + "/textures");
+                        texture.memory = count(picture, "memory", where + "/textures");
+                        mesh.textures.push_back(std::move(texture));
+                    }
+                    for (const Json& floor : list(meshes[i], "floors", where)) {
+                        if (!floor.is_string()) throw Problem{where + "/floors", "Must be a list of text."};
+                        mesh.floors.push_back(floor.get<std::string>());
+                    }
+                    parts.meshes.push_back(std::move(mesh));
+                }
             }
             out.parts = std::move(parts);
         }

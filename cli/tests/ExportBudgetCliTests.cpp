@@ -432,11 +432,17 @@ TEST_CASE("export performance shows the building and each floor against the limi
                          {{"building", counts(3, 300, 12, 2)},
                           {"floors", nlohmann::json::array({{{"id", "f1"}, {"name", "Ground"}, {"counts", counts(2, 200, 7, 1)}},
                                                             {{"id", "f2"}, {"name", "Upper"}, {"counts", counts(1, 100, 5, 1)}}})}}}};
+    report["budget"]["performance"]["building"]["library_placements"] = 1;
+    report["budget"]["performance"]["building"]["memory_partial"] = true;
+    report["budget"]["performance"]["kit"] = counts(1, 10, 2, 0);
     std::ofstream(file, std::ios::binary) << report.dump(2);
 
     const auto shown = flat.sample.run({"export", "performance"});
     REQUIRE(shown.exitCode == kExitOk);
     CHECK(shown.answer.at("command") == "export performance");
+    CHECK(shown.answer.at("result").at("building").at("library_placements") == 1);
+    CHECK(shown.answer.at("result").at("building").at("memory_partial") == true);
+    CHECK(shown.answer.at("result").at("kit").at("triangles") == 10);
     const auto& result = shown.answer.at("result");
     CHECK(result.at("building").at("draw_calls") == 12);
     REQUIRE(result.at("floors").size() == 2);

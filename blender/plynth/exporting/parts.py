@@ -4,9 +4,10 @@ import os
 import bpy
 
 from . import Step, pascal, sanitize, will_write
-from . import part_kinds
+from . import part_kinds, performance
 from . import shape_rules as rules
 from .groups import group_of
+from .split_meshes import floor_of
 from .instances import (asset_meshes, list_items, matrix_rows, placement_id, placing_empties,
                         remove_placements)
 from ..registry import EXPORT_STEPS
@@ -97,6 +98,7 @@ def library_placements(ctx, empties):
 # the engine's library supplies the mesh and its hulls. What has no asset stays a Plynth-made part.
 def run(ctx):
     ctx.state["part_records"] = []
+    ctx.state["part_performance"] = []
     ctx.state["parts_output"] = None
     if not parts_apart(ctx):
         return
@@ -106,6 +108,7 @@ def run(ctx):
     placed = library_placements(ctx, empties)
     records = {}
     variants = {}
+    facts = {}
     for entry in placed:
         variant = part_kinds.variant_name(entry["hidden"], entry["materials"])
         base = pascal(entry["asset"]) or sanitize(entry["asset"]) or "Asset"
@@ -118,12 +121,20 @@ def run(ctx):
                             "mirrored": False, "slots": entry["slots"], "triangles": entry["triangles"],
                             "placements": []}
         obj = entry["object"]
+        if key not in facts:
+            meshes = asset_meshes(obj.instance_collection) if obj.type == "EMPTY" else [obj]
+            textures, unknown = performance.asset_textures(meshes)
+            facts[key] = {"mesh": records[key]["mesh"], "asset": entry["asset"], "variant": variant,
+                          "slots": entry["slots"], "triangles": entry["triangles"], "textures": textures,
+                          "textures_unknown": unknown, "floors": []}
+        facts[key]["floors"].append(floor_of(obj))
         records[key]["placements"].append({"id": placement_id(obj, entry["kind"]), "group": entry["group"],
                                            "matrix": rules.flatten(matrix_rows(obj))})
     remove_placements([entry["object"] for entry in placed])
     for record in records.values():
         record["placements"].sort(key=lambda p: (p["id"] or "", p["matrix"]))
     ctx.state["part_records"] = [records[key] for key in sorted(records)]
+    ctx.state["part_performance"] = [facts[key] for key in sorted(facts)]
     ctx.state["part_variants"] = {key: {"hidden_parts": sorted(entry["hidden"]),
                                         "materials": dict(entry["materials"])}
                                   for key, entry in variants.items()}
@@ -151,6 +162,7 @@ def write(ctx):
     variants = ctx.state.get("part_variants", {})
     seen = sorted({(r["asset"], r["library"]["variant"]) for r in records})
     ctx.state["parts_output"] = {"file": file_name, "placements": sum(len(r["placements"]) for r in records),
+                                 "meshes": ctx.state.get("part_performance", []),
                                  "assets": [{"asset": a, "variant": v,
                                              "hidden_parts": variants.get((a, v), {}).get("hidden_parts", []),
                                              "materials": variants.get((a, v), {}).get("materials", {})}

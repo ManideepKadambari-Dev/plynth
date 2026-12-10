@@ -51,6 +51,20 @@ class PartsStepTests(helpers.TempFolderTest):
             self.assertEqual(record["library"]["variant"], "")
         self.assertEqual([o for o in bpy.data.objects if o.type == "EMPTY"], [])
 
+    # The performance report gets, for each asset mesh, its slots, triangles, pictures and the floor of every
+    # placement.
+    def test_performance_facts_of_each_asset_mesh(self):
+        self.make()
+        ctx = self.run_step()
+        facts = ctx.state["part_performance"]
+        self.assertEqual(sum(len(f["floors"]) for f in facts), 4)
+        self.assertEqual({f["mesh"] for f in facts}, {r["mesh"] for r in ctx.state["part_records"]})
+        for fact in facts:
+            self.assertGreater(fact["triangles"], 0)
+            self.assertGreaterEqual(fact["slots"], 1)
+            self.assertIsInstance(fact["textures"], list)
+            self.assertIsInstance(fact["textures_unknown"], bool)
+
     # Without the switch nothing is taken out.
     def test_off_leaves_the_scene(self):
         self.make()

@@ -1190,7 +1190,7 @@ std::vector<CommandSpec> exportCommands() {
                        "material slots) in the building, 1 to 1000000, or none for no limit (the default).")
             ->type_name("count|none");
         sub.add_option("--texture-memory-mb", options->textureMemory, "For 'export budget set': most texture memory "
-                       "in megabytes before compression, 1 to 1000000, or none for no limit (the default).")
+                       "in megabytes before compression, 1 to 1048576, or none for no limit (the default).")
             ->type_name("megabytes|none");
         sub.add_option("--lights", options->lights, "For 'export budget set': most lights, 0 to 100000, or none for "
                        "no limit (the default).")

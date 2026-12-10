@@ -619,7 +619,16 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
-    report.budget.performance = measurePerformance(out, &materialSet, performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan));
+    std::vector<PerformanceKitPlacement> kitPlaced;
+    if (kitInJob && out.kit) {
+        std::map<std::string, std::string> pieceMesh;
+        for (const KitPiece& piece : kit.pieces) pieceMesh[piece.id] = piece.mesh;
+        for (const KitPlacement& placement : kit.placements) {
+            const auto it = pieceMesh.find(placement.piece);
+            if (it != pieceMesh.end()) kitPlaced.push_back({it->second, placement.floor});
+        }
+    }
+    report.budget.performance = measurePerformance(out, &materialSet, performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan), kitPlaced);
     report.checks.push_back(budgetCheck(report.budget, settings.shaping));
 
     std::vector<std::string> failed;

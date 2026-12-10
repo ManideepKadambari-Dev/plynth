@@ -19,6 +19,7 @@ constexpr const char* kNotOnOneFloor = "Not on one floor";
 struct Row {
     PerformanceCounts counts;
     std::set<std::string> textures;
+    std::map<std::string, long long> assetTextures; // pictures of library assets: image name to memory
 };
 
 // The file name of a picture inside Textures/, from the path the materials file gives.
@@ -97,6 +98,35 @@ void addMesh(Rows& rows, const ExportMeshOutput& mesh, const std::string& floor,
     }
 }
 
+// Adds one placement of a library asset mesh to its floor's row.
+void addLibraryPlacement(Rows& rows, const ExportPartsMesh& mesh, const std::string& floor)
+{
+    Row& row = rows.of(floor);
+    ++row.counts.meshes;
+    ++row.counts.libraryPlacements;
+    row.counts.drawCalls += std::max(1, mesh.slotCount);
+    if (mesh.triangles >= 0) {
+        row.counts.triangles += mesh.triangles;
+    } else {
+        row.counts.trianglesPartial = true;
+    }
+    for (const ExportAssetTexture& t : mesh.textures) row.assetTextures[t.key] = t.memory;
+    if (mesh.texturesUnknown) row.counts.memoryPartial = true;
+}
+
+// Adds a count row into a total: sums, and a partial flag is kept.
+void addCounts(PerformanceCounts& total, const PerformanceCounts& c)
+{
+    total.meshes += c.meshes;
+    total.triangles += c.triangles;
+    total.drawCalls += c.drawCalls;
+    total.lights += c.lights;
+    total.shadowLights += c.shadowLights;
+    total.libraryPlacements += c.libraryPlacements;
+    total.trianglesPartial = total.trianglesPartial || c.trianglesPartial;
+    total.memoryPartial = total.memoryPartial || c.memoryPartial;
+}
+
 }
 
 // The floors of a plan in plan order.
@@ -109,7 +139,8 @@ std::vector<PerformanceFloorName> performanceFloorNames(const Plan& plan)
 
 // Measures one export.
 PerformanceReport measurePerformance(const ExportWorkerOutput& output, const ExportMaterialSet* materials,
-                                     const std::vector<PerformanceFloorName>& floors)
+                                     const std::vector<PerformanceFloorName>& floors,
+                                     const std::vector<PerformanceKitPlacement>& kitPlacements)
 {
     PerformanceReport report;
     report.measured = true;
@@ -134,6 +165,31 @@ PerformanceReport measurePerformance(const ExportWorkerOutput& output, const Exp
             for (const auto& [floor, count] : placed) addMesh(rows, instance.mesh, floor, count, slotTextures);
         }
     }
+    if (output.parts) {
+        if (output.parts->meshes.empty() && output.parts->placements > 0) {
+            // A result from before the report: only the number of placements is known, one draw call each at least.
+            Row& shared = rows.of({});
+            shared.counts.meshes += static_cast<int>(output.parts->placements);
+            shared.counts.libraryPlacements += static_cast<int>(output.parts->placements);
+            shared.counts.drawCalls += output.parts->placements;
+            shared.counts.trianglesPartial = true;
+            shared.counts.memoryPartial = true;
+        }
+        for (const ExportPartsMesh& mesh : output.parts->meshes) {
+            for (const std::string& floor : mesh.floors) addLibraryPlacement(rows, mesh, floor);
+        }
+    }
+    Rows kitRows(floors);
+    if (output.kit) {
+        std::map<std::string, const ExportMeshOutput*> pieces;
+        for (const ExportMeshOutput& m : output.kit->meshes) pieces[m.name] = &m;
+        for (const PerformanceKitPlacement& placement : kitPlacements) {
+            const auto it = pieces.find(placement.mesh);
+            if (it == pieces.end()) continue;
+            addMesh(rows, *it->second, placement.floor, 1, slotTextures);
+            addMesh(kitRows, *it->second, placement.floor, 1, slotTextures);
+        }
+    }
     for (const ExportLightOutput& light : output.lights) {
         Row& row = rows.of(light.floor);
         ++row.counts.lights;
@@ -150,6 +206,10 @@ PerformanceReport measurePerformance(const ExportWorkerOutput& output, const Exp
             if (it == pictures.end()) continue;
             ++row.counts.textures;
             row.counts.textureMemory += pictureMemory(*it->second);
+        }
+        for (const auto& [key, memory] : row.assetTextures) {
+            ++row.counts.textures;
+            row.counts.textureMemory += memory;
         }
     };
 
@@ -171,16 +231,32 @@ PerformanceReport measurePerformance(const ExportWorkerOutput& output, const Exp
     }
 
     PerformanceCounts& total = report.building;
-    for (const PerformanceFloor& f : report.floors) {
-        total.meshes += f.counts.meshes;
-        total.triangles += f.counts.triangles;
-        total.drawCalls += f.counts.drawCalls;
-        total.lights += f.counts.lights;
-        total.shadowLights += f.counts.shadowLights;
-    }
+    for (const PerformanceFloor& f : report.floors) addCounts(total, f.counts);
     for (const auto& [file, picture] : pictures) {
         ++total.textures;
         total.textureMemory += pictureMemory(*picture);
+    }
+    std::map<std::string, long long> assetPictures;
+    for (const auto& [id, row] : rows.all()) assetPictures.insert(row.assetTextures.begin(), row.assetTextures.end());
+    for (const auto& [key, memory] : assetPictures) {
+        ++total.textures;
+        total.textureMemory += memory;
+    }
+
+    if (output.kit && !kitPlacements.empty()) {
+        PerformanceCounts kit;
+        std::set<std::string> kitFiles;
+        for (const auto& [id, row] : kitRows.all()) {
+            addCounts(kit, row.counts);
+            kitFiles.insert(row.textures.begin(), row.textures.end());
+        }
+        for (const std::string& file : kitFiles) {
+            const auto it = pictures.find(file);
+            if (it == pictures.end()) continue;
+            ++kit.textures;
+            kit.textureMemory += pictureMemory(*it->second);
+        }
+        report.kit = kit;
     }
     return report;
 }
@@ -235,13 +311,17 @@ namespace {
 // One row of counts in the report's form.
 Json countsToJson(const PerformanceCounts& c)
 {
-    return Json{{"meshes", c.meshes},
+    Json json{{"meshes", c.meshes},
                 {"triangles", c.triangles},
                 {"draw_calls", c.drawCalls},
                 {"textures", c.textures},
                 {"texture_memory", c.textureMemory},
                 {"lights", c.lights},
                 {"shadow_lights", c.shadowLights}};
+    if (c.libraryPlacements > 0) json["library_placements"] = c.libraryPlacements;
+    if (c.trianglesPartial) json["triangles_partial"] = true;
+    if (c.memoryPartial) json["memory_partial"] = true;
+    return json;
 }
 
 // Reads a whole number of at least 0, throwing where it is when it is not one.
@@ -264,6 +344,15 @@ PerformanceCounts countsFromJson(const Json& json, const std::string& where)
     c.textureMemory = wholeNumber(json, "texture_memory", where);
     c.lights = static_cast<int>(wholeNumber(json, "lights", where));
     c.shadowLights = static_cast<int>(wholeNumber(json, "shadow_lights", where));
+    if (json.contains("library_placements")) c.libraryPlacements = static_cast<int>(wholeNumber(json, "library_placements", where));
+    if (json.contains("triangles_partial")) {
+        if (!json["triangles_partial"].is_boolean()) throw std::string(where + "/triangles_partial");
+        c.trianglesPartial = json["triangles_partial"].get<bool>();
+    }
+    if (json.contains("memory_partial")) {
+        if (!json["memory_partial"].is_boolean()) throw std::string(where + "/memory_partial");
+        c.memoryPartial = json["memory_partial"].get<bool>();
+    }
     return c;
 }
 
@@ -279,6 +368,7 @@ Json performanceToJson(const PerformanceReport& report, const ExportBudget& budg
     Json json = Json::object();
     json["building"] = countsToJson(report.building);
     json["floors"] = std::move(floors);
+    if (report.kit) json["kit"] = countsToJson(*report.kit);
     Json over = Json::array();
     for (const PerformanceOver& o : performanceOver(report, budget)) {
         over.push_back(Json{{"limit", o.limit}, {"value", o.value}, {"budget", o.budget}, {"message", o.message}});
@@ -309,6 +399,7 @@ std::optional<PerformanceReport> performanceFromJson(const Json& json, Status& s
             report.floors.push_back({floors[i]["id"].get<std::string>(), floors[i]["name"].get<std::string>(),
                                      countsFromJson(floors[i]["counts"], where + "/counts")});
         }
+        if (json.contains("kit")) report.kit = countsFromJson(json["kit"], "/performance/kit");
         return report;
     } catch (const std::string& where) {
         status = fail(ErrorCode::BadFile, "The performance report is not valid: the field " + where + " is missing or has the wrong type.", where);

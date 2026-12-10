@@ -567,3 +567,45 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
     REQUIRE_FALSE(resultProblem(bad).empty());
     REQUIRE(readExportResult(bad, "export-00000001").header.status.code == ErrorCode::BadFile);
 }
+
+TEST_CASE("the export result's performance facts are read", "[core][exportjob][performance]")
+{
+    Json result = readData("result-valid.json");
+    Json& output = result["output"];
+    output["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 2}, {"triangles", 900}, {"translucent", false},
+                                                     {"floor", "f1"}, {"materials", Json::array({"Brick", "Oak"})}},
+                                                Json{{"name", "SM_Joined"}, {"slots", 3}, {"triangles", 30}, {"translucent", false},
+                                                     {"floor", ""}, {"floor_triangles", Json{{"f1", 10}, {"f2", 20}}},
+                                                     {"materials", Json::array({"Brick"})}}});
+    output["lights"] = Json::array({Json{{"name", "Light_f1_l1"}, {"floor", "f1"}, {"kind", "point"}, {"shadow", true}}});
+    output["parts"] = Json{{"file", "Flat_parts.json"},
+                           {"placements", 2},
+                           {"assets", Json::array()},
+                           {"meshes", Json::array({Json{{"mesh", "SofaGrey"}, {"asset", "sofa_grey"}, {"variant", ""}, {"slots", 2},
+                                                        {"triangles", 800},
+                                                        {"textures", Json::array({Json{{"key", "sofa_base"}, {"memory", 4000}}})},
+                                                        {"textures_unknown", false},
+                                                        {"floors", Json::array({"f1", ""})}}})}};
+    output["kit"] = Json{{"file", "Flat_Kit.fbx"}, {"pieces", 1}, {"objects", 2}, {"triangles", 10},
+                         {"meshes", Json::array({Json{{"name", "SM_Kit_Wall"}, {"slots", 1}, {"triangles", 10}, {"translucent", false},
+                                                      {"floor", ""}, {"materials", Json::array({"Brick"})}}})}};
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    const ExportMeshOutput& first = out.files[0].meshes[0];
+    CHECK(first.floor == "f1");
+    CHECK(first.materials == std::vector<std::string>{"Brick", "Oak"});
+    CHECK(out.files[0].meshes[1].floorTriangles == std::map<std::string, long long>{{"f1", 10}, {"f2", 20}});
+    REQUIRE(out.lights.size() == 1);
+    CHECK(out.lights[0] == ExportLightOutput{"Light_f1_l1", "f1", "point", true});
+    REQUIRE(out.parts.has_value());
+    REQUIRE(out.parts->meshes.size() == 1);
+    CHECK(out.parts->meshes[0].triangles == 800);
+    CHECK(out.parts->meshes[0].textures[0].memory == 4000);
+    CHECK(out.parts->meshes[0].floors == std::vector<std::string>{"f1", ""});
+    REQUIRE(out.kit.has_value());
+    REQUIRE(out.kit->meshes.size() == 1);
+    CHECK(out.kit->meshes[0].name == "SM_Kit_Wall");
+}

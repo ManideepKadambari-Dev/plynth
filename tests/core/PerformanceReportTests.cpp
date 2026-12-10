@@ -371,3 +371,136 @@ TEST_CASE("performanceFloorNames lists the plan's floors in order", "[core][perf
     CHECK(names[0].name == "Ground");
     CHECK(names[1].name == "f2");
 }
+
+namespace {
+
+// A library asset mesh with two slots, 800 triangles and one picture, placed once on f1 and once on f2.
+ExportPartsMesh libraryMesh()
+{
+    ExportPartsMesh m;
+    m.mesh = "SofaGrey";
+    m.asset = "sofa_grey";
+    m.slotCount = 2;
+    m.triangles = 800;
+    m.textures = {{"sofa_base", 4000}};
+    m.floors = {"f1", "f2"};
+    return m;
+}
+
+}
+
+TEST_CASE("library asset placements count as draw calls, triangles and pictures", "[core][performance]")
+{
+    ExportWorkerOutput out = workerOutput();
+    ExportPartsOutput parts;
+    parts.placements = 2;
+    parts.meshes = {libraryMesh()};
+    out.parts = parts;
+    const PerformanceReport base = measurePerformance(workerOutput(), nullptr, twoFloors());
+    const PerformanceReport report = measurePerformance(out, nullptr, twoFloors());
+
+    CHECK(report.floors[0].counts.meshes == base.floors[0].counts.meshes + 1);
+    CHECK(report.floors[0].counts.drawCalls == base.floors[0].counts.drawCalls + 2);
+    CHECK(report.floors[0].counts.triangles == base.floors[0].counts.triangles + 800);
+    CHECK(report.floors[0].counts.libraryPlacements == 1);
+    CHECK(report.floors[1].counts.libraryPlacements == 1);
+    CHECK(report.building.libraryPlacements == 2);
+    CHECK(report.building.triangles == base.building.triangles + 1600);
+    // The picture counts on each floor but once in the building.
+    CHECK(report.floors[0].counts.textures == 1 + base.floors[0].counts.textures);
+    CHECK(report.floors[0].counts.textureMemory == 4000 + base.floors[0].counts.textureMemory);
+    CHECK(report.building.textures == base.building.textures + 1);
+    CHECK(report.building.textureMemory == base.building.textureMemory + 4000);
+    CHECK_FALSE(report.building.trianglesPartial);
+    CHECK_FALSE(report.building.memoryPartial);
+}
+
+TEST_CASE("an asset with unknown triangles or pictures is counted and marked partial", "[core][performance]")
+{
+    ExportWorkerOutput out;
+    ExportPartsOutput parts;
+    ExportPartsMesh m = libraryMesh();
+    m.triangles = -1;
+    m.texturesUnknown = true;
+    parts.placements = 2;
+    parts.meshes = {m};
+    out.parts = parts;
+    const PerformanceReport report = measurePerformance(out, nullptr, twoFloors());
+    CHECK(report.building.drawCalls == 4);
+    CHECK(report.building.triangles == 0);
+    CHECK(report.building.trianglesPartial);
+    CHECK(report.building.memoryPartial);
+
+    // A result with only the number of placements counts one draw call each and is partial in both.
+    ExportWorkerOutput old;
+    ExportPartsOutput oldParts;
+    oldParts.placements = 3;
+    old.parts = oldParts;
+    const PerformanceReport counted = measurePerformance(old, nullptr, twoFloors());
+    CHECK(counted.building.meshes == 3);
+    CHECK(counted.building.drawCalls == 3);
+    CHECK(counted.building.libraryPlacements == 3);
+    CHECK(counted.building.trianglesPartial);
+    CHECK(counted.building.memoryPartial);
+    REQUIRE(counted.floors.size() == 3);
+    CHECK(counted.floors[2].counts.libraryPlacements == 3);
+}
+
+TEST_CASE("kit pieces are counted as they are placed and listed apart", "[core][performance]")
+{
+    ExportWorkerOutput out;
+    ExportKitOutput kit;
+    kit.meshes = {mesh("SM_Kit_Wall", 2, 100, "", {"Brick"})};
+    out.kit = kit;
+    const std::vector<PerformanceKitPlacement> placed = {{"SM_Kit_Wall", "f1"}, {"SM_Kit_Wall", "f1"}, {"SM_Kit_Wall", "f2"},
+                                                         {"SM_Missing", "f1"}};
+    const ExportMaterialSet set = materials();
+    out.textureFiles = {picture("Brick_BaseColor.jpg", 1024, 1000), picture("T_Brick_ORM.png", 512, 300)};
+    const PerformanceReport report = measurePerformance(out, &set, twoFloors(), placed);
+    CHECK(report.floors[0].counts.meshes == 2);
+    CHECK(report.floors[0].counts.triangles == 200);
+    CHECK(report.floors[0].counts.drawCalls == 4);
+    CHECK(report.floors[1].counts.meshes == 1);
+    CHECK(report.building.triangles == 300);
+    REQUIRE(report.kit.has_value());
+    CHECK(report.kit->meshes == 3);
+    CHECK(report.kit->triangles == 300);
+    CHECK(report.kit->drawCalls == 6);
+    CHECK(report.kit->textures == 2);
+    CHECK(report.kit->textureMemory == 1300);
+
+    // Without a kit file, or without placements, there is no kit entry.
+    CHECK_FALSE(measurePerformance(ExportWorkerOutput{}, &set, twoFloors(), placed).kit.has_value());
+    CHECK_FALSE(measurePerformance(out, &set, twoFloors()).kit.has_value());
+}
+
+TEST_CASE("library placements, partial marks and the kit round trip through JSON", "[core][performance][json]")
+{
+    ExportWorkerOutput out;
+    ExportPartsOutput parts;
+    ExportPartsMesh m = libraryMesh();
+    m.texturesUnknown = true;
+    parts.placements = 2;
+    parts.meshes = {m};
+    out.parts = parts;
+    ExportKitOutput kit;
+    kit.meshes = {mesh("SM_Kit_Wall", 1, 10, "", {})};
+    out.kit = kit;
+    const PerformanceReport report = measurePerformance(out, nullptr, twoFloors(), {{"SM_Kit_Wall", "f1"}});
+
+    const Json json = performanceToJson(report, ExportBudget{});
+    CHECK(json["building"]["library_placements"] == 2);
+    CHECK(json["building"]["memory_partial"] == true);
+    CHECK_FALSE(json["building"].contains("triangles_partial"));
+    CHECK(json.contains("kit"));
+
+    Status status;
+    const auto back = performanceFromJson(json, status);
+    test::requireOk(status);
+    REQUIRE(back.has_value());
+    CHECK(*back == report);
+
+    const Json plainJson = performanceToJson(measurePerformance(workerOutput(), nullptr, twoFloors()), ExportBudget{});
+    CHECK_FALSE(plainJson["building"].contains("library_placements"));
+    CHECK_FALSE(plainJson.contains("kit"));
+}

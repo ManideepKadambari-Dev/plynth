@@ -667,6 +667,25 @@
               "properties": {
                 "file": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
                 "placements": { "type": "integer", "minimum": 0 },
+                "meshes": {
+                  "description": "Each library asset mesh (an asset and variant) with what the performance report counts: the slots and triangles of one placement, the pictures its materials show with their memory, and the floor of every placement. Missing means not measured.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["mesh", "asset", "variant", "slots", "triangles", "textures", "textures_unknown", "floors"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "mesh": { "type": "string", "minLength": 1 },
+                      "asset": { "type": "string", "minLength": 1 },
+                      "variant": { "type": "string" },
+                      "slots": { "type": "integer", "minimum": 0 },
+                      "triangles": { "type": "integer", "minimum": 0 },
+                      "textures": { "type": "array", "items": { "type": "object", "required": ["key", "memory"], "additionalProperties": false, "properties": { "key": { "type": "string", "minLength": 1 }, "memory": { "type": "integer", "minimum": 0 } } } },
+                      "textures_unknown": { "description": "A picture of the asset's materials could not be sized, so its memory is not in textures.", "type": "boolean" },
+                      "floors": { "description": "The floor id of each placement, in placement order; empty for one built outside every floor.", "type": "array", "items": { "type": "string" } }
+                    }
+                  }
+                },
                 "assets": {
                   "type": "array",
                   "items": {
@@ -763,7 +782,8 @@
                 "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                 "pieces": { "type": "integer", "minimum": 1 },
                 "objects": { "description": "Piece meshes and their collision.", "type": "integer", "minimum": 1 },
-                "triangles": { "type": "integer", "minimum": 0 }
+                "triangles": { "type": "integer", "minimum": 0 },
+                "meshes": { "description": "Each piece mesh with its slots and triangles, for the performance report. Missing means not measured.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } }
               }
             }
           ]

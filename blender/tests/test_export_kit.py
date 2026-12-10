@@ -162,6 +162,9 @@ class ExportKitTests(ExportTest):
             "UCX_%s_%02d" % (meshes[2], n) for n in range(3)}
         self.assertEqual(set(objects), wanted)
         self.assertEqual(output["kit"]["file"], FILE)
+        self.assertEqual({m["name"] for m in output["kit"]["meshes"]}, set(meshes))
+        for mesh in output["kit"]["meshes"]:
+            self.assertGreater(mesh["triangles"], 0)
         for obj in objects.values():
             for row in range(4):
                 for column in range(4):

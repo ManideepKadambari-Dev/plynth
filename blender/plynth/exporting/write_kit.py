@@ -1,6 +1,6 @@
 import os
 
-from . import Step
+from . import Step, split_meshes
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -27,8 +27,10 @@ def run(ctx):
         raise WorkerError("export_failed", "%s could not be written: %s" % (kit["file"], error))
     pieces = [o for o in objects if o.name in ctx.state["kit_pieces"]]
     ctx.state["kit_path"] = target
+    translucent = set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
     ctx.state["kit_output"] = {"file": kit["file"], "pieces": len(pieces), "objects": len(objects),
-                               "triangles": scene.triangle_count(pieces)}
+                               "triangles": scene.triangle_count(pieces),
+                               "meshes": [split_meshes.performance_summary(o, translucent) for o in pieces]}
 
 
 EXPORT_STEPS.register("write_kit", Step(ORDER, "Writing the kit", run))

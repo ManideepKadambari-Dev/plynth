@@ -30,8 +30,20 @@ using Json = nlohmann::ordered_json;
 //   textures       different pictures the meshes show
 //   textureMemory  bytes in an engine before compression: the pictures' pixels times channels, a third more for
 //                  their smaller copies (the worker's "memory", else 4 bytes a pixel)
+//   libraryPlacements  how many of the meshes are placements of library assets (the parts file of the Unreal Engine
+//                  link): the asset is in the engine's library, but each placement is a real draw call there, so
+//                  it counts with the slots, triangles and pictures the worker measured on the asset
 //   lights         lights the export holds
 //   shadowLights   the lights among them that cast shadows
+//
+// trianglesPartial and memoryPartial say that something counted is not fully known: a library placement whose
+// triangles were not measured counts its draw calls and adds no triangles, and a picture of an asset that could not
+// be sized adds no memory. They are written only when true, so a figure with them is "at least".
+//
+// The kit (the Unreal Engine link with the kit on) is counted as its pieces are placed: each placement of a piece
+// adds that piece's meshes, triangles, draw calls and pictures, at the detail the kit file holds (LOD0 only; the
+// distance versions in Textures/Lods are never counted). The kit is a second way to build the same building, so
+// with it on the totals hold the shell and the placed pieces; "kit" says how much of the totals the pieces are.
 //
 // A floor row counts the meshes built on that floor. Its textures are those its meshes show, so a picture two
 // floors share counts on both and the floor rows can add up to more than the building's texture memory. The
@@ -48,6 +60,9 @@ struct PerformanceCounts {
     long long textureMemory = 0;
     int lights = 0;
     int shadowLights = 0;
+    int libraryPlacements = 0;
+    bool trianglesPartial = false;
+    bool memoryPartial = false;
 
     bool operator==(const PerformanceCounts&) const = default;
 };
@@ -64,6 +79,7 @@ struct PerformanceReport {
     bool measured = false; // false for a report from before this field, or an export that stopped before the worker
     PerformanceCounts building;
     std::vector<PerformanceFloor> floors; // plan order, then the row with the empty id when it holds something
+    std::optional<PerformanceCounts> kit; // what the placed kit pieces add, already in the totals; empty without a kit
 
     bool operator==(const PerformanceReport&) const = default;
 };
@@ -77,11 +93,21 @@ struct PerformanceFloorName {
 };
 std::vector<PerformanceFloorName> performanceFloorNames(const Plan& plan);
 
+// One placement of a kit piece: the piece's mesh name in the kit file and the floor it stands on.
+struct PerformanceKitPlacement {
+    std::string mesh;
+    std::string floor;
+
+    bool operator==(const PerformanceKitPlacement&) const = default;
+};
+
 // Measures one export. materials is the export's material set (null when the export stopped before it was worked
 // out: floors then show no textures). floors lists the plan's floors; a mesh or light on a floor not listed goes to
-// the row with the empty id.
+// the row with the empty id. kitPlacements are the placements of the kit written with the export, empty without
+// one; a placement whose mesh the worker did not measure adds nothing.
 PerformanceReport measurePerformance(const ExportWorkerOutput& output, const ExportMaterialSet* materials,
-                                     const std::vector<PerformanceFloorName>& floors);
+                                     const std::vector<PerformanceFloorName>& floors,
+                                     const std::vector<PerformanceKitPlacement>& kitPlacements = {});
 
 // One limit of the budget that the measure is over.
 struct PerformanceOver {
@@ -103,7 +129,9 @@ std::string memoryWords(long long bytes);
 
 // The report's JSON form, schema/export-report.schema.json "performance":
 //   {"building": counts, "floors": [{"id", "name", "counts"}]}
-// counts: {"meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"}. The
+// counts: {"meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"} and,
+// only when they apply, "library_placements", "triangles_partial": true and "memory_partial": true. "kit" is
+// counts of the placed kit pieces and is written only with a kit. The
 // row without a floor has "id": "" and is last. "over" lists what is over the budget ({"limit", "value",
 // "budget", "message"}) and is written only when something is.
 Json performanceToJson(const PerformanceReport& report, const ExportBudget& budget);

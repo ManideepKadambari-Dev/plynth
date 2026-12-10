@@ -395,11 +395,37 @@ struct ExportPartsAsset {
     bool operator==(const ExportPartsAsset&) const = default;
 };
 
+// One picture of a library asset's materials, for the performance report: the image's name and what it takes in an
+// engine before compression.
+struct ExportAssetTexture {
+    std::string key;
+    long long memory = 0;
+
+    bool operator==(const ExportAssetTexture&) const = default;
+};
+
+// What the performance report counts for one library asset mesh (an asset and variant) in the parts file: the slots
+// and triangles of one placement, its pictures, and the floor of every placement. triangles is -1 when it was not
+// measured. The mesh itself is in the engine's library, not in the export.
+struct ExportPartsMesh {
+    std::string mesh;
+    std::string asset;
+    std::string variant;
+    int slotCount = 0;
+    long long triangles = -1;
+    std::vector<ExportAssetTexture> textures;
+    bool texturesUnknown = false;          // a picture could not be sized, so textures leaves it out
+    std::vector<std::string> floors;       // one entry for each placement
+
+    bool operator==(const ExportPartsMesh&) const = default;
+};
+
 // The parts file the worker wrote (issue 169): <Stem>_parts.json, every library asset placement.
 struct ExportPartsOutput {
     std::string file; // the file name inside the staging folder
     long long placements = 0;
     std::vector<ExportPartsAsset> assets;
+    std::vector<ExportPartsMesh> meshes; // empty when the result has none
 
     bool operator==(const ExportPartsOutput&) const = default;
 };
@@ -410,6 +436,7 @@ struct ExportKitOutput {
     int pieces = 0;
     long long objects = 0; // piece meshes and their collision
     long long triangles = 0;
+    std::vector<ExportMeshOutput> meshes; // each piece mesh, for the performance report; empty when the result has none
 
     bool operator==(const ExportKitOutput&) const = default;
 };
