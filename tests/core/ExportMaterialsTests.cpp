@@ -792,7 +792,7 @@ TEST_CASE("the outside only version is written, moved with the group files, repo
     CHECK(written["exterior"]["file"] == pathToUtf8(report.exteriorFile));
     CHECK(written["exterior"]["back_planes"] == 3);
     CHECK(written["interior_split"]["split_objects"] == 2);
-    CHECK(written["files"][0]["meshes"][0]["zone"] == "outside");
+    CHECK(written["outputs"]["files"][0]["meshes"][0]["zone"] == "outside");
     const ExportReport read = readExportReport(f.projectFolder).report;
     CHECK(read.exteriorFile == report.exteriorFile);
     CHECK(read.exteriorData == report.exteriorData);
