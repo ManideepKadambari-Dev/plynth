@@ -45,7 +45,9 @@ TEST_CASE("the schema files are valid schemas", "[core][schema]") {
                              "project.v6.schema.json", "settings.schema.json", "settings.v1.schema.json",
                              "settings.v2.schema.json", "settings.v3.schema.json", "settings.v4.schema.json", "settings.v5.schema.json", "settings.v6.schema.json", "update-state.schema.json", "export-report.schema.json", "export-options.schema.json", "export-options.v1.schema.json", "export-options.v2.schema.json", "export-options.v4.schema.json",
                              "gameplay.schema.json", "trim-profile.schema.json", "asset-supports.schema.json",
-                             "kit-layout.schema.json", "fab-source.schema.json", "integrations.schema.json"}) {
+                             "kit-layout.schema.json", "fab-source.schema.json", "integrations.schema.json", "export-assembly.schema.json", "export-options.v5.schema.json",
+                             "link-report.schema.json", "link-report.v1.schema.json", "unreal-job.schema.json", "unreal-job.v3.schema.json", "unreal-result.schema.json",
+                             "unreal-result.v1.schema.json", "kit-layout.v1.schema.json"}) {
         INFO(file);
         // An empty object is not a plan or a project, so a working validator complains about it
         // with a message about the instance, not about reading or loading the schema.
