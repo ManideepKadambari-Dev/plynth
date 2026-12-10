@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -334,4 +335,93 @@ TEST_CASE("room ceiling sets a room's own ceiling height and none clears it", "[
     REQUIRE(none.exitCode == kExitOk);
     CHECK(none.answer.at("result").at("ceiling_height").is_null());
     CHECK_FALSE(planOf(sample).at("floors").at(0).at("rooms").at(0).contains("ceiling_height"));
+}
+
+TEST_CASE("opening patterns lists the jali registry and the picture mask, and a bad pattern is refused", "[cli][shapes][jali]") {
+    Sample sample("shape-jali-patterns");
+    drawHouse(sample);
+    const auto list = sample.run({"opening", "patterns"});
+    REQUIRE(list.exitCode == kExitOk);
+    std::vector<std::string> ids;
+    for (const auto& entry : list.answer.at("result").at("patterns")) {
+        ids.push_back(entry.at("id").get<std::string>());
+        CHECK_FALSE(entry.at("name").get<std::string>().empty());
+    }
+    for (const char* id : {"floral", "hexagonal", "image", "lattice", "perforated", "star"}) {
+        INFO(id);
+        CHECK(std::find(ids.begin(), ids.end(), id) != ids.end());
+    }
+    const auto refused = sample.run({"opening", "jali", "o1", "--pattern", "moire"});
+    CHECK(refused.exitCode == kExitFailed);
+    CHECK(errorCode(refused) == "not_found");
+    CHECK_FALSE(planOf(sample).at("floors").at(0).at("openings").at(0).contains("jali"));
+    CHECK(sample.run({"opening", "jali", "o1", "--pattern", "hexagonal"}).exitCode == kExitOk);
+}
+
+TEST_CASE("the jali fill can be set from opening set on a window and is refused on a door", "[cli][shapes][jali]") {
+    Sample sample("shape-jali-fill");
+    drawHouse(sample);
+    REQUIRE(sample.run({"opening", "add", "--wall", "w3", "--offset", "2", "--type", "window"}).exitCode == kExitOk);
+    const auto set = sample.run({"opening", "set", "o2", "--fill", "jali"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(planOf(sample).at("floors").at(0).at("openings").at(1).at("fill") == "jali");
+    CHECK(errorCode(sample.run({"opening", "set", "o1", "--fill", "jali"})) == "invalid_value");
+    const auto fills = sample.run({"opening", "fills"});
+    REQUIRE(fills.exitCode == kExitOk);
+    bool listed = false;
+    for (const auto& fill : fills.answer.at("result").at("fills")) {
+        listed = listed || fill.at("id") == "jali";
+    }
+    CHECK(listed);
+}
+
+TEST_CASE("decal catalog and decal rules list the library", "[cli][shapes][decal]") {
+    Sample sample("shape-decal-catalog");
+    const auto catalog = sample.run({"decal", "catalog"});
+    REQUIRE(catalog.exitCode == kExitOk);
+    const auto& decals = catalog.answer.at("result").at("decals");
+    CHECK(decals.size() >= 12);
+    bool crack = false;
+    for (const auto& entry : decals) {
+        CHECK(entry.at("width").get<double>() > 0.0);
+        CHECK_FALSE(entry.at("surfaces").empty());
+        if (entry.at("id") == "decal_wall_crack") {
+            crack = true;
+            CHECK(entry.at("category") == "crack");
+        }
+    }
+    CHECK(crack);
+    const auto rules = sample.run({"decal", "rules"});
+    REQUIRE(rules.exitCode == kExitOk);
+    CHECK(rules.answer.at("result").at("rules").size() >= 3);
+}
+
+TEST_CASE("decal add takes the size of a library decal when none is given", "[cli][shapes][decal]") {
+    Sample sample("shape-decal-defaults");
+    drawHouse(sample);
+    const auto added = sample.run({"decal", "add", "--decal", "decal_ground_dirt", "--wall", "w1", "--side", "left", "--x", "1",
+                                    "--y", "0"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK_THAT(added.answer.at("result").at("width").get<double>(), WithinAbs(1.6, 1e-9));
+    CHECK_THAT(added.answer.at("result").at("height").get<double>(), WithinAbs(0.5, 1e-9));
+    CHECK_THAT(added.answer.at("result").at("z").get<double>(), WithinAbs(0.3, 1e-9));
+}
+
+TEST_CASE("decal place lays decals by a rule in one step and refuses an unknown rule or decal", "[cli][shapes][decal]") {
+    Sample sample("shape-decal-place");
+    drawHouse(sample);
+    const auto placed = sample.run({"decal", "place", "--rule", "near_ground", "--seed", "3"});
+    REQUIRE(placed.exitCode == kExitOk);
+    const auto& result = placed.answer.at("result");
+    CHECK(result.at("rule") == "near_ground");
+    CHECK(result.at("added").get<int>() >= 1);
+    CHECK(result.at("added").get<int>() == static_cast<int>(result.at("decals").size()));
+    CHECK(planOf(sample).at("floors").at(0).at("decals").size() == result.at("decals").size());
+    CHECK(result.at("decals").at(0).at("decal") == "decal_ground_dirt");
+    const auto again = sample.run({"decal", "place", "--rule", "near_ground", "--seed", "3", "--decal", "decal_soot"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("decals").at(0).at("decal") == "decal_soot");
+    CHECK(errorCode(sample.run({"decal", "place", "--rule", "no_such_rule"})) == "not_found");
+    CHECK(errorCode(sample.run({"decal", "place", "--rule", "near_ground", "--decal", "no_such_decal"})) == "not_found");
+    CHECK(sample.run({"decal", "place"}).exitCode == kExitBadArguments);
 }
