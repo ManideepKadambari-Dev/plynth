@@ -69,14 +69,11 @@ class ShellTests(ShellBase):
 
     # Returns a BVH tree of the polygons of an object whose slot name is in names.
     def tree_of(self, obj, names):
-        bm = bmesh.new()
-        bm.from_mesh(obj.data)
-        keep = [f for f in bm.faces if obj.data.materials[f.material_index].name in names]
-        for face in [f for f in bm.faces if f not in keep]:
-            bm.faces.remove(face)
-        tree = BVHTree.FromBMesh(bm)
-        bm.free()
-        return tree
+        mesh = obj.data
+        verts = [tuple(v.co) for v in mesh.vertices]
+        polys = [tuple(p.vertices) for p in mesh.polygons if mesh.materials[p.material_index].name in names]
+        self.assertTrue(polys, "no faces in " + str(names))
+        return BVHTree.FromPolygons(verts, polys)
 
     # The shell is one closed solid with its normals out, in its floor's collection, with the kind and id and the five
     # slots, and the build reports no problem about it.
