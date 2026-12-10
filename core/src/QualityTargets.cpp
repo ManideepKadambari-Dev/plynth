@@ -183,6 +183,11 @@ Status SetQualityTargetCommand::apply(Project& project)
     budget.textureMemory = previous_.budget.textureMemory;
     budget.lights = previous_.budget.lights;
     budget.shadowLights = previous_.budget.shadowLights;
+    // So are the choices that keep an export light (BudgetChoices.h).
+    budget.partTextures = previous_.budget.partTextures;
+    budget.lightBudget = previous_.budget.lightBudget;
+    budget.cull = previous_.budget.cull;
+    budget.farProxy = previous_.budget.farProxy;
     project.settings.budget = budget;
     return {};
 }

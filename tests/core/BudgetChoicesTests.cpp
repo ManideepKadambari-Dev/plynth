@@ -9,6 +9,7 @@
 #include <plynth/core/LightBudgetPlan.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/ProjectJson.h>
+#include <plynth/core/QualityTargets.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -497,4 +498,20 @@ TEST_CASE("readExportResult reads the far version, the cull distances and the pa
 
     output["far_proxy"]["file"] = "sub/Far.fbx";
     CHECK(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
+}
+
+TEST_CASE("picking a quality target keeps the budget choices", "[core][budget][choices][quality]")
+{
+    Project project;
+    project.settings.budget = everyChoice();
+    const ExportBudget choices = project.settings.budget;
+    SetQualityTargetCommand command("console");
+    test::requireOk(command.apply(project));
+    CHECK(project.settings.budget.partTextures == choices.partTextures);
+    CHECK(project.settings.budget.lightBudget == choices.lightBudget);
+    CHECK(project.settings.budget.cull == choices.cull);
+    CHECK(project.settings.budget.farProxy == choices.farProxy);
+    CHECK(project.settings.budget.textureSize == 4096);
+    command.undo(project);
+    CHECK(project.settings.budget == choices);
 }
