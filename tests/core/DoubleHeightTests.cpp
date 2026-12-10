@@ -238,6 +238,21 @@ TEST_CASE("walls the floor above stands over keep the storey and the others rise
     CHECK(storey);
 }
 
+TEST_CASE("a wall shared with another double height room is raised, one shared with a low room is not", "[core][doubleheight]")
+{
+    Project p = gallery(6.2);
+    CHECK(doubleHeightRooms(p.plan).at(0).raisedWalls.empty());
+    p.plan.floors[0].rooms[1].ceilingHeight = 6.2;
+    const std::vector<DoubleHeightRoom> rooms = doubleHeightRooms(p.plan);
+    REQUIRE(rooms.size() == 2);
+    CHECK(rooms[0].raisedWalls == std::vector<Id>{"f1w7"});
+    CHECK(rooms[1].raisedWalls == std::vector<Id>{"f1w7"});
+    const std::optional<Plan> built = withDoubleHeight(p.plan);
+    REQUIRE(built);
+    CHECK(built->floors[0].walls[6].height == std::optional<double>(6.2));
+    CHECK(built->floors[1].voids.size() == 2);
+}
+
 TEST_CASE("a wall with a height of its own is not raised", "[core][doubleheight]")
 {
     Project p = house(6.2, 3.0);
@@ -252,7 +267,7 @@ TEST_CASE("the opening has a gallery rail on its free edges and the room can tur
     Project p = gallery(6.2);
     const std::vector<DoubleHeightRoom> rooms = doubleHeightRooms(p.plan);
     REQUIRE(rooms.size() == 1);
-    CHECK(rooms[0].raisedWalls == std::vector<Id>{"f1w7"});
+    CHECK(rooms[0].raisedWalls.empty());
     CHECK(railParts(makeBuildPlan(p, {}), 1, "f1r1") == 1);
 
     p.plan.floors[0].rooms[0].galleryRailing = false;

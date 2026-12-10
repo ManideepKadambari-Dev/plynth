@@ -1057,13 +1057,13 @@ plynth room double-height --floor f1
 {"ok":true,"command":"room double-height","result":{"rooms":[{"room":"r1","floor":"f1","upper_floor":"f2","ceiling":6.2,"storey":3.0,"gallery_railing":true,"gallery_railing_style":"glass","raised_walls":["w1","w2","w3","w4"]}],"problems":[]}}
 ```
 
-`ceiling` is above the floor's level. `raised_walls` are the walls built up to the ceiling, those the floor above does not stand over. `problems` are the `room_over_double_height`, `item_over_double_height` and `wall_over_double_height` warnings, each with its `floor`, `object` and `message`. `not_found` for an unknown floor.
+`ceiling` is above the floor's level. `raised_walls` are the walls built up to the ceiling: those the floor above does not stand over and that no low room shares. `problems` are the `room_over_double_height`, `item_over_double_height` and `wall_over_double_height` warnings, each with its `floor`, `object` and `message`. `not_found` for an unknown floor.
 
 **Double height rooms.** A room whose `ceiling_height` takes its ceiling above the floor's ceiling height is double height when a floor above exists. No other value is needed. In metres above the floor's level:
 
 - The ceiling has to reach past the slab above (the floor's ceiling height plus its slab thickness), else it is held to the floor's ceiling height (`room_ceiling_in_slab`). It stops at the ceiling of the floor above (`room_ceiling_too_tall`). On the top floor it is held to the floor's ceiling height.
 - The floor above is cut over the room's floor area: its floor, its own ceiling over the opening and the slab between. The room's ceiling is the real ceiling. The opening is a floor void on the upper floor with the id `dh_<room id>`, made by the build only and never saved; its rail is the part `void_railing` with that id.
-- The walls of the room that no wall of the floor above stands over are built up to the ceiling. The kit lists them as pieces of their own height.
+- The walls of the room that no wall of the floor above stands over are built up to the ceiling, except a wall shared with a room that is not double height: the slab edge and the rail stand over that one. The kit lists the raised walls as pieces of their own height.
 - The rail runs along the free edges of the opening, not along a wall. Turn it off with `room gallery --railing off`. It can be swapped for a library asset like any floor void rail.
 - A ceiling light of the room and a ceiling item hang from the real ceiling. A sunken double height room counts its ceiling from its own floor.
 

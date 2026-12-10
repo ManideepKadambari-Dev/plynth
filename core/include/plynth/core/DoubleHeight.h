@@ -20,7 +20,8 @@ namespace plynth {
 //   plus the room's id, made for the build only and never saved. Its guard rail is the room's gallery rail
 //   (Room::galleryRailing and galleryRailingStyle), made by the void railing part maker like any void rail.
 // - The walls of the room that no wall of the floor above stands over are built up to the room's ceiling. A wall the floor
-//   above continues is left at the storey, so no two walls share a face.
+//   above continues is left at the storey, so no two walls share a face, and so is a wall shared with a room that is not
+//   double height (the slab edge and the rail stand over it).
 // Works with split levels: the ceiling counts from the room's own floor.
 //
 // Problems (step kCheckStep, warnings; the object is on the floor above):

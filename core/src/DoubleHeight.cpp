@@ -75,6 +75,18 @@ double railingHeightFor(const std::string& styleId)
     return usual;
 }
 
+// Whether a wall of a room is shared with another room of the floor whose ceiling is not raised. Above that room is the slab
+// of the floor above, so the wall stays at the storey and the slab edge and the rail stand on top of it.
+bool sharedWithLowRoom(const Floor& floor, const Room& room, const Id& wallId)
+{
+    for (const Room& other : floor.rooms) {
+        if (other.id == room.id) continue;
+        if (std::find(other.walls.begin(), other.walls.end(), wallId) == other.walls.end()) continue;
+        if (roomLevel(floor, other).ceiling <= floor.ceilingHeight + 1e-9) return true;
+    }
+    return false;
+}
+
 // The bands of the solid walls of a floor that can continue a wall below, as Clipper paths.
 Clipper2Lib::PathsD continuingBands(const Floor& upper)
 {
@@ -163,6 +175,7 @@ std::vector<DoubleHeightRoom> doubleHeightRooms(const Plan& given)
             for (const Id& wallId : room.walls) {
                 const Wall* wall = findWall(floor, wallId);
                 if (!wall || wall->kind != WallKind::Solid || wall->height) continue;
+                if (sharedWithLowRoom(floor, room, wallId)) continue;
                 if (coveredAbove(floor, *wall, bands)) continue;
                 d.raisedWalls.push_back(wallId);
             }
