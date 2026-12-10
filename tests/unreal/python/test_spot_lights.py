@@ -62,6 +62,11 @@ class RectLight:
     pass
 
 
+class PointLight:
+    # The class of the engine's point light actor.
+    pass
+
+
 class Rotators:
     # Turns one rotation after another by adding the angles, which is right for the turns these tests use.
     @staticmethod
@@ -83,6 +88,8 @@ class SpotLightTests(unittest.TestCase):
         module.SpotLight = SpotLight
         module.SpotLightComponent = type("SpotLightComponent", (), {})
         module.RectLight = RectLight
+        module.PointLight = PointLight
+        module.PointLightComponent = type("PointLightComponent", (), {})
         module.RectLightComponent = type("RectLightComponent", (), {})
         module.MathLibrary = Rotators
         module.LightUnits = fake_unreal.EnumStandIn("LightUnits")
@@ -208,6 +215,40 @@ class SpotLightTests(unittest.TestCase):
         with self.assertRaises(LinkError):
             self.send()
 
+
+    # A point light of a lamp asset gets a point light actor, labelled Point, with its brightness and colour and no cone.
+    def test_point_light_of_a_lamp_asset(self):
+        point = {"id": "i1", "floor": "f1", "room": "r1", "kind": "point", "position": [1.0, -1.0, 0.4], "power": 10.0,
+                 "colour": [1.0, 0.9, 0.8]}
+        self.write([point])
+        self.send()
+        lights = self.spots()
+        self.assertEqual(sorted(lights), ["Square_Point_i1_00"])
+        actor = lights["Square_Point_i1_00"]
+        self.assertEqual(actor.actor_class, PointLight)
+        self.assertAlmostEqual(actor.location.as_list()[2], 40.0)
+        self.assertIs(actor.parent, self.building)
+
+    # A rect light of a lamp asset gets a rect light actor, labelled Rect, sized in centimetres and turned to its facing.
+    def test_rect_light_of_a_lamp_asset(self):
+        rect = {"id": "i2", "floor": "f1", "room": "r1", "kind": "rect", "position": [1.0, -1.0, 2.0],
+                "facing": [0.0, 0.0, -1.0], "width": 0.6, "height": 0.3, "power": 20.0, "colour": [1.0, 1.0, 1.0]}
+        self.write([rect])
+        self.send()
+        lights = self.spots()
+        self.assertEqual(sorted(lights), ["Square_Rect_i2_00"])
+        actor = lights["Square_Rect_i2_00"]
+        self.assertEqual(actor.actor_class, RectLight)
+        self.assertAlmostEqual(actor.rotation.pitch, -90.0, places=4)
+
+    # A point light without a power, and a rect light without a size, are left out with a warning.
+    def test_broken_lamp_lights_are_left_out(self):
+        self.write([{"id": "i3", "floor": "f1", "room": None, "kind": "point", "position": [0.0, 0.0, 1.0],
+                     "colour": [1.0, 1.0, 1.0]},
+                    {"id": "i4", "floor": "f1", "room": None, "kind": "rect", "position": [0.0, 0.0, 1.0],
+                     "facing": [0.0, 0.0, -1.0], "power": 5.0, "colour": [1.0, 1.0, 1.0]}])
+        self.send()
+        self.assertEqual(self.spots(), {})
 
 if __name__ == "__main__":
     unittest.main()
