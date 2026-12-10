@@ -644,7 +644,8 @@ TEST_CASE("a metal needs a bright base colour", "[core][aaacheck]")
     Fixture f;
     f.materials.materials.push_back(plainMaterial("DarkMetal", 0.1, 0.4, 1.0));
     f.materials.materials.push_back(plainMaterial("Aluminium", 0.9, 0.4, 1.0));
-    const ScoreFinding* albedo = findingOf(f.score("full"), "material_albedo");
+    const QualityScore score = f.score("full");
+    const ScoreFinding* albedo = findingOf(score, "material_albedo");
     REQUIRE(albedo != nullptr);
     CHECK(has(albedo->message, "1 material has"));
     CHECK(has(albedo->message, "DarkMetal"));
@@ -658,7 +659,8 @@ TEST_CASE("a metallic value between metal and non-metal is named", "[core][aaach
     f.materials.materials.push_back(plainMaterial("HalfMetal", 0.5, 0.5, 0.5));
     f.materials.materials.push_back(plainMaterial("Almost", 0.5, 0.5, 0.95));
     f.materials.materials.push_back(plainMaterial("Zero", 0.5, 0.5, 0.05));
-    const ScoreFinding* metallic = findingOf(f.score("full"), "material_metallic");
+    const QualityScore score = f.score("full");
+    const ScoreFinding* metallic = findingOf(score, "material_metallic");
     REQUIRE(metallic != nullptr);
     CHECK(metallic->severity == "warning");
     CHECK(metallic->message == "1 material has a metallic value between metal and non-metal: HalfMetal (0.5).");
@@ -670,7 +672,8 @@ TEST_CASE("a roughness of zero is a warning and a small one is not", "[core][aaa
     Fixture f;
     f.materials.materials.push_back(plainMaterial("Mirror", 0.5, 0.0, 0.0));
     f.materials.materials.push_back(plainMaterial("Polished", 0.5, 0.05, 0.0));
-    const ScoreFinding* rough = findingOf(f.score("full"), "material_roughness");
+    const QualityScore score = f.score("full");
+    const ScoreFinding* rough = findingOf(score, "material_roughness");
     REQUIRE(rough != nullptr);
     CHECK(rough->severity == "warning");
     CHECK(rough->message == "1 material has a roughness of 0, a perfect mirror: Mirror.");
