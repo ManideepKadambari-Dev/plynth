@@ -63,7 +63,7 @@ TEST_CASE("export gameplay shows the switch and on and off change it in links.un
     CHECK(on.answer.at("result").at("enabled") == true);
     CHECK(on.answer.at("result").at("note").get<std::string>().find("Unreal Engine link") != std::string::npos);
     const auto options = nlohmann::json::parse(readFile(sample.folder / "export-options.json"));
-    CHECK(options.at("version") == kExportOptionsVersion);
+    CHECK(options.at("version") == plynth::kExportOptionsVersion);
     CHECK_FALSE(options.contains("gameplay"));
     CHECK_FALSE(options.contains("kit"));
     CHECK(options.at("links").at("unreal").at("gameplay") == true);
@@ -95,7 +95,7 @@ TEST_CASE("a version 3 export-options.json keeps its switches under links.unreal
 
     REQUIRE(sample.run({"export", "kit", "off"}).exitCode == kExitOk);
     const auto options = nlohmann::json::parse(readFile(sample.folder / "export-options.json"));
-    CHECK(options.at("version") == kExportOptionsVersion);
+    CHECK(options.at("version") == plynth::kExportOptionsVersion);
     CHECK_FALSE(options.contains("kit"));
     CHECK_FALSE(options.contains("gameplay"));
     CHECK(options.at("links").at("unreal").at("kit") == false);
