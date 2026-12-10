@@ -18,6 +18,7 @@ SETTINGS = ("blend_method", "surface_render_method", "use_backface_culling", "al
             "use_transparency_overlap", "use_screen_refraction")
 BASE_PROPERTY = "plynth_base_slot"
 SCRATCH_KEY = "sheet_scratch"
+REASON_MEMORY = "stays separate because a page would use more memory than its pictures"
 NUMBER_DIGITS = 6
 
 
@@ -167,6 +168,7 @@ class Member:
         self.band = None
         self.place = None
         self.page = None
+        self.pad = rules.ATLAS_PAD
 
 
 # Returns the objects that show each material, from every exported object and every object in a scene, so a material
@@ -403,16 +405,17 @@ def group_members(members, mode):
 
 # Lays the members of one group out on pages: sets each member's page size and place, and returns the pages as lists
 # of members. An atlas packs padded rectangles; a trim sheet stacks bands of the one width.
-def lay_out(group, mode):
+def lay_out(group, mode, pad=rules.ATLAS_PAD):
     by_name = {member.final: member for member in group}
     pages = []
     if mode == "atlas":
-        sizes = [(m.final, m.size[0] + 2 * rules.ATLAS_PAD, m.size[1] + 2 * rules.ATLAS_PAD) for m in group]
+        sizes = [(m.final, m.size[0] + 2 * pad, m.size[1] + 2 * pad) for m in group]
         for page in rules.pack_rects(sizes, rules.MAX_PAGE):
             members = []
             for name, place in sorted(page["places"].items()):
                 member = by_name[name]
                 member.place = place
+                member.pad = pad
                 member.page = (page["width"], page["height"])
                 members.append(member)
             pages.append(members)
@@ -429,10 +432,38 @@ def lay_out(group, mode):
     return pages
 
 
+# Returns the pixels the pictures of the members take in an engine on their own: each side rounded up to a power of
+# two, as an engine keeps a texture with its smaller copies.
+def separate_pixels(members):
+    return sum(rules.pow2_up(member.size[0]) * rules.pow2_up(member.size[1]) for member in members)
+
+
+# Returns the pages of a group that do not cost memory, as lists of members, and says why the others were left out. An
+# atlas is tried with the full edge padding first, then with a thin one; a page or sheet that still holds more pixels
+# than the separate pictures it replaces is not made, and its pictures stay separate.
+def lay_out_saving(group, mode, skipped):
+    tries = (rules.ATLAS_PAD, rules.THIN_PAD) if mode == "atlas" else (None,)
+    kept = []
+    for pad in tries:
+        pages = lay_out(group, mode, pad) if pad is not None else lay_out(group, mode)
+        kept = [members for members in pages if len(members) >= 2 and members[0].page[0] * members[0].page[1]
+                <= separate_pixels(members)]
+        if len(kept) == sum(1 for members in pages if len(members) >= 2):
+            break
+    placed = {m.final for members in kept for m in members}
+    alone = {members[0].final for members in pages if len(members) == 1}
+    for member in group:
+        if member.final in alone:
+            skipped.append({"material": member.final, "reason": "is alone on its page"})
+        elif member.final not in placed:
+            skipped.append({"material": member.final, "reason": REASON_MEMORY})
+    return kept
+
+
 # Puts one member's picture on a page of its mode.
 def blit_member(mode):
     if mode == "atlas":
-        return lambda page, picture, member: rules.blit_atlas(page, picture, member.place)
+        return lambda page, picture, member: rules.blit_atlas(page, picture, member.place, member.pad)
     return lambda page, picture, member: rules.blit_band(page, picture, member.place, member.band[0], member.band[1])
 
 
@@ -440,7 +471,7 @@ def blit_member(mode):
 def place_uv(mode):
     if mode == "atlas":
         return lambda member, uv, starts, counts, shift: rules.atlas_uv(
-            uv, starts, counts, shift, member.size, member.place, member.page)
+            uv, starts, counts, shift, member.size, member.place, member.page, member.pad)
     return lambda member, uv, starts, counts, shift: rules.trim_uv(
         uv, counts, shift, member.size[1], member.band[0], member.band[1], member.place, member.page[1])
 
@@ -467,10 +498,7 @@ def process(ctx, mode, wanted):
         if len(group) < 2:
             skipped.append({"material": group[0].final, "reason": "is the only one of its kind"})
             continue
-        for page_members in lay_out(group, mode):
-            if len(page_members) < 2:
-                skipped.append({"material": page_members[0].final, "reason": "is alone on its page"})
-                continue
+        for page_members in lay_out_saving(group, mode, skipped):
             number += 1
             carrier = page_members[0]
             width, height = carrier.page

@@ -95,24 +95,26 @@ class SheetTests(ExportTest):
         (width, height), pixels = picture
         return pixels[min(int(uv[1] * height), height - 1) % height, min(int(uv[0] * width), width - 1) % width, :3]
 
-    # Three small props with their own materials go on one atlas page, nothing is made smaller, and every corner of
-    # every face reads the same texel as before.
+    # Eight small props with their own materials go on one atlas page, nothing is made smaller, and every corner of every
+    # face reads the same texel as before.
     def test_atlas_keeps_every_texel(self):
         scenes.empty_scene()
-        sizes = {"PropA": (64, 64, 1), "PropB": (64, 32, 2), "PropC": (128, 128, 3)}
+        names = ["Prop%d" % i for i in range(8)]
+        sizes = {name: (100, 100, i + 1) for i, name in enumerate(names)}
         sources = {}
-        corners = [(0.25 + 1 / 64, 0.25 + 1 / 64), (0.75 + 1 / 64, 0.25 + 1 / 64), (0.75 + 1 / 64, 0.75 + 1 / 64),
-                   (0.25 + 1 / 64, 0.75 + 1 / 64)]
+        shift = 1 / 100
+        corners = [(0.25 + shift, 0.25 + shift), (0.75 + shift, 0.25 + shift), (0.75 + shift, 0.75 + shift),
+                   (0.25 + shift, 0.75 + shift)]
         for index, (name, (width, height, seed)) in enumerate(sizes.items()):
             material, maps = self.make_material(name, width, height, seed)
             sources[name] = maps
             self.add_prop(name, (index * 2, 0, 0), (index * 2 + 0.3, 0.3, 0.3), material, corners, asset="asset_" + name)
         output = self.run_scene([{"name": name, "asset": "asset_" + name} for name in sizes], atlas=True)
         entry = output["sheets"]["atlas"]
-        self.assertEqual(len(entry["pages"]), 1)
+        self.assertEqual(len(entry["pages"]), 1, entry["skipped"])
         page = entry["pages"][0]
-        self.assertEqual(sorted(self.plain(page["members"])), ["PropA", "PropB", "PropC"])
-        self.assertEqual(entry["materials_before"] - entry["materials_after"], 2)
+        self.assertEqual(sorted(self.plain(page["members"])), names)
+        self.assertEqual(entry["materials_before"] - entry["materials_after"], 7)
         self.assertGreaterEqual(entry["pixels_after"], entry["pixels_before"])
         base = [f for f in output["texture_files"] if f["file"].endswith("BaseColor.png")]
         self.assertEqual(len(base), 1)
@@ -133,12 +135,29 @@ class SheetTests(ExportTest):
             got_rough = {tuple(np.round(self.texel(rough, uv), 4)) for uv in uvs}
             self.assertEqual(wanted_rough, got_rough, name)
 
+    # Pictures that already fill their power of two sizes would cost memory on a page, so they stay separate and the
+    # report says why.
+    def test_atlas_never_costs_memory(self):
+        scenes.empty_scene()
+        corners = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)]
+        names = ["Prop%d" % i for i in range(3)]
+        for index, name in enumerate(names):
+            material, _ = self.make_material(name, 128, 128, index + 1)
+            self.add_prop(name, (index * 2, 0, 0), (index * 2 + 0.3, 0.3, 0.3), material, corners, asset="a" + name)
+        output = self.run_scene([{"name": n, "asset": "a" + n} for n in names], atlas=True)
+        entry = output["sheets"]["atlas"]
+        self.assertEqual(entry["pages"], [])
+        self.assertEqual(entry["materials_before"], entry["materials_after"])
+        self.assertEqual(len(entry["skipped"]), 3)
+        self.assertIn("more memory", entry["skipped"][0]["reason"])
+        self.assertEqual(len([f for f in output["texture_files"] if f["file"].endswith("BaseColor.png")]), 3)
+
     # A job without the switch leaves the textures and materials as they were.
     def test_atlas_off_by_default(self):
         scenes.empty_scene()
         corners = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)]
         for index, name in enumerate(("PropA", "PropB")):
-            material, _ = self.make_material(name, 64, 64, index + 1)
+            material, _ = self.make_material(name, 100, 100, index + 1)
             self.add_prop(name, (index * 2, 0, 0), (index * 2 + 0.3, 0.3, 0.3), material, corners, asset="a" + name)
         output = self.run_scene([{"name": "PropA", "asset": "aPropA"}, {"name": "PropB", "asset": "aPropB"}])
         self.assertNotIn("sheets", output)
@@ -150,7 +169,7 @@ class SheetTests(ExportTest):
         flat = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)]
         tiled = [(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0)]
         for index, (name, corners) in enumerate((("PropA", flat), ("PropB", flat), ("PropC", tiled))):
-            material, _ = self.make_material(name, 64, 64, index + 1)
+            material, _ = self.make_material(name, 100, 100, index + 1)
             self.add_prop(name, (index * 2, 0, 0), (index * 2 + 0.3, 0.3, 0.3), material, corners, asset="a" + name)
         output = self.run_scene([{"name": n, "asset": "a" + n} for n in ("PropA", "PropB", "PropC")], atlas=True)
         entry = output["sheets"]["atlas"]
@@ -165,7 +184,7 @@ class SheetTests(ExportTest):
         sheet_rules.MAX_PAGE = 256
         self.addCleanup(setattr, sheet_rules, "MAX_PAGE", old)
         corners = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)]
-        names = ["Prop%d" % i for i in range(6)]
+        names = ["Prop%d" % i for i in range(8)]
         for index, name in enumerate(names):
             material, _ = self.make_material(name, 100, 100, index + 1)
             self.add_prop(name, (index * 2, 0, 0), (index * 2 + 0.3, 0.3, 0.3), material, corners, asset="a" + name)

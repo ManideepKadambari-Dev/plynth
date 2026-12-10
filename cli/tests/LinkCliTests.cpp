@@ -311,6 +311,34 @@ TEST_CASE("link unreal set switches the starter level and keeps it in the option
     CHECK(flat.link({"set", "--starter-level", "maybe"}).exitCode != kExitOk);
 }
 
+TEST_CASE("link unreal set switches the atlas, trim sheets and wear bake and keeps them in the options file", "[cli][link][sheets]") {
+    LinkSample flat("link-sheets", 7061);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("atlas") == false);
+    CHECK(before.answer.at("result").at("settings").at("trim_sheets") == false);
+    CHECK(before.answer.at("result").at("settings").at("bake_wear") == false);
+
+    const auto on = flat.link({"set", "--atlas", "on", "--bake-wear", "on"});
+    REQUIRE(on.exitCode == kExitOk);
+    const auto& settings = on.answer.at("result").at("settings");
+    CHECK(settings.at("atlas") == true);
+    CHECK(settings.at("trim_sheets") == false);
+    CHECK(settings.at("bake_wear") == true);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("atlas") == true);
+    CHECK(saved.at("links").at("unreal").at("bake_wear") == true);
+    CHECK_FALSE(saved.at("links").at("unreal").contains("trim_sheets"));
+
+    const auto off = flat.link({"set", "--atlas", "off", "--bake-wear", "off", "--trim-sheets", "on"});
+    REQUIRE(off.exitCode == kExitOk);
+    nlohmann::json again = flat.options();
+    CHECK_FALSE(again.at("links").at("unreal").contains("atlas"));
+    CHECK(again.at("links").at("unreal").at("trim_sheets") == true);
+    CHECK(flat.link({"set", "--atlas", "maybe"}).exitCode != kExitOk);
+}
+
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {
     LinkSample flat("link-set", 7041);
     const auto set = flat.link({"set", "--pack-materials", "off", "--grouped", "on", "--kit", "on"});

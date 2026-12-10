@@ -922,6 +922,30 @@ TEST_CASE("the gameplay switch is written like the kit switch", "[core][exportgu
     CHECK(filesOf(f.folder) == before);
 }
 
+TEST_CASE("the atlas, trim sheet and wear switches are written like the gameplay switch", "[core][exportguard][sheets]") {
+    GuardFixture f("guard-sheets");
+    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::Atlas, true));
+    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::BakeWear, true));
+    EngineLinkOptions link = engineLinkOptions(f.saved(), kUnrealLinkId);
+    CHECK(link.atlas);
+    CHECK_FALSE(link.trimSheets);
+    CHECK(link.bakeWear);
+    CHECK_FALSE(link.gameplay);
+    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::TrimSheets, true));
+    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::Atlas, false));
+    link = engineLinkOptions(f.saved(), kUnrealLinkId);
+    CHECK_FALSE(link.atlas);
+    CHECK(link.trimSheets);
+    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::TrimSheets, false));
+    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::BakeWear, false));
+    CHECK(f.saved().links.empty());
+
+    writeText(optionsFile(f.folder), "{not json");
+    const auto before = filesOf(f.folder);
+    CHECK_FALSE(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::Atlas, true).status.ok());
+    CHECK(filesOf(f.folder) == before);
+}
+
 TEST_CASE("the kit switch never writes over a file that cannot be read", "[core][exportguard]") {
     GuardFixture f("guard-kit-bad");
     writeText(optionsFile(f.folder), "{not json");

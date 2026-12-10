@@ -484,3 +484,23 @@ TEST_CASE("repairing a bad version 4 file keeps the Unreal link settings", "[cor
     CHECK_FALSE(unrealOf(repair.options).packMaterials);
     CHECK(readExportOptions(dir.path()).options == repair.options);
 }
+
+TEST_CASE("the link's atlas, trim sheet and wear switches round trip and are written only when on", "[core][export][sheets]") {
+    ExportOptions options;
+    CHECK_FALSE(exportOptionsToJson(options).contains("links"));
+
+    EngineLinkOptions link;
+    link.atlas = true;
+    link.bakeWear = true;
+    options.links[std::string(kUnrealLinkId)] = link;
+    const nlohmann::ordered_json json = exportOptionsToJson(options);
+    const auto& stored = json.at("links").at("unreal");
+    CHECK(stored.at("atlas") == true);
+    CHECK(stored.at("bake_wear") == true);
+    CHECK_FALSE(stored.contains("trim_sheets"));
+    CHECK(schemaProblem("export-options.schema.json", nlohmann::json::parse(json.dump())).empty());
+
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    CHECK(back.status.ok());
+    CHECK(engineLinkOptions(back.options, kUnrealLinkId) == link);
+}

@@ -11,6 +11,9 @@ MAX_PAGE = 8192
 # Pixels of the picture's own edge repeated around it in an atlas, so mip levels and filtering never read a
 # neighbour's colours.
 ATLAS_PAD = 8
+# The thinner edge padding tried when the full one makes a page larger than its pictures; it still covers bilinear
+# filtering and the first mip level.
+THIN_PAD = 2
 # Rows of the picture's true neighbour rows added above and below a trim band, for the same reason.
 TRIM_PAD = 4
 # How far a UV may lie outside its range before the face no longer fits.
