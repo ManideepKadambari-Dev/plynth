@@ -594,3 +594,114 @@ TEST_CASE("scoreLastExport reads the last export, takes the project's target and
     CHECK(asked.score.target == "full");
     CHECK(findingOf(asked.score, "texture_over_cap") == nullptr);
 }
+
+namespace {
+
+// A material of plain values only, named by key.
+ExportMaterial plainMaterial(const std::string& key, double grey, double roughness, double metallic)
+{
+    ExportMaterial m;
+    m.key = key;
+    m.name = key;
+    m.material = key;
+    m.baseColour = {grey, grey, grey};
+    m.roughness = roughness;
+    m.metallic = metallic;
+    return m;
+}
+
+}
+
+TEST_CASE("a material of ordinary plain values raises no value finding", "[core][aaacheck]")
+{
+    Fixture f;
+    f.materials.materials.push_back(plainMaterial("Plaster", 0.5, 0.6, 0.0));
+    f.materials.materials.push_back(plainMaterial("Steel", 0.8, 0.3, 1.0));
+    const QualityScore score = f.score("full");
+    CHECK(findingOf(score, "material_albedo") == nullptr);
+    CHECK(findingOf(score, "material_metallic") == nullptr);
+    CHECK(findingOf(score, "material_roughness") == nullptr);
+}
+
+TEST_CASE("a base colour too dark or too bright for a non-metal is a warning", "[core][aaacheck]")
+{
+    Fixture f;
+    f.materials.materials.push_back(plainMaterial("Soot", 0.0, 0.6, 0.0));
+    f.materials.materials.push_back(plainMaterial("Snow", 1.0, 0.6, 0.0));
+    const QualityScore score = f.score("full");
+    const ScoreFinding* albedo = findingOf(score, "material_albedo");
+    REQUIRE(albedo != nullptr);
+    CHECK(albedo->severity == "warning");
+    CHECK(has(albedo->message, "2 materials have a base colour no real surface has"));
+    CHECK(has(albedo->message, "Soot (0)"));
+    CHECK(has(albedo->message, "Snow (255)"));
+    CHECK(has(albedo->message, "the average of a texture was not"));
+    CHECK(has(albedo->fix, "between 30 and 240"));
+}
+
+TEST_CASE("a metal needs a bright base colour", "[core][aaacheck]")
+{
+    Fixture f;
+    f.materials.materials.push_back(plainMaterial("DarkMetal", 0.1, 0.4, 1.0));
+    f.materials.materials.push_back(plainMaterial("Aluminium", 0.9, 0.4, 1.0));
+    const ScoreFinding* albedo = findingOf(f.score("full"), "material_albedo");
+    REQUIRE(albedo != nullptr);
+    CHECK(has(albedo->message, "1 material has"));
+    CHECK(has(albedo->message, "DarkMetal"));
+    CHECK_FALSE(has(albedo->message, "Aluminium"));
+    CHECK(has(albedo->fix, "at least 180 for a metal"));
+}
+
+TEST_CASE("a metallic value between metal and non-metal is named", "[core][aaacheck]")
+{
+    Fixture f;
+    f.materials.materials.push_back(plainMaterial("HalfMetal", 0.5, 0.5, 0.5));
+    f.materials.materials.push_back(plainMaterial("Almost", 0.5, 0.5, 0.95));
+    f.materials.materials.push_back(plainMaterial("Zero", 0.5, 0.5, 0.05));
+    const ScoreFinding* metallic = findingOf(f.score("full"), "material_metallic");
+    REQUIRE(metallic != nullptr);
+    CHECK(metallic->severity == "warning");
+    CHECK(metallic->message == "1 material has a metallic value between metal and non-metal: HalfMetal (0.5).");
+    CHECK(has(metallic->fix, "0 for a non-metal or to 1 for a metal"));
+}
+
+TEST_CASE("a roughness of zero is a warning and a small one is not", "[core][aaacheck]")
+{
+    Fixture f;
+    f.materials.materials.push_back(plainMaterial("Mirror", 0.5, 0.0, 0.0));
+    f.materials.materials.push_back(plainMaterial("Polished", 0.5, 0.05, 0.0));
+    const ScoreFinding* rough = findingOf(f.score("full"), "material_roughness");
+    REQUIRE(rough != nullptr);
+    CHECK(rough->severity == "warning");
+    CHECK(rough->message == "1 material has a roughness of 0, a perfect mirror: Mirror.");
+}
+
+TEST_CASE("values under a texture, glass and glowing materials are not checked", "[core][aaacheck]")
+{
+    Fixture f;
+    ExportMaterial textured = plainMaterial("Textured", 0.0, 0.0, 0.5);
+    textured.textures[0] = "Textures/T_Textured_BaseColor.png";
+    textured.textures[2] = "Textures/T_Textured_Roughness.png";
+    textured.textures[3] = "Textures/T_Textured_Metallic.png";
+    ExportMaterial packed = plainMaterial("Packed", 0.5, 0.0, 0.5);
+    packed.ormTexture = "Textures/T_Packed_ORM.png";
+    ExportMaterial glass = plainMaterial("Glass", 0.0, 0.0, 0.0);
+    glass.materialClass = MaterialClass::Glass;
+    ExportMaterial strip = plainMaterial("Strip", 1.0, 0.0, 0.0);
+    strip.settings.emissiveColour = std::array<double, 3>{1.0, 1.0, 1.0};
+    f.materials.materials.insert(f.materials.materials.end(), {textured, packed, glass, strip});
+    const QualityScore score = f.score("full");
+    CHECK(findingOf(score, "material_albedo") == nullptr);
+    CHECK(findingOf(score, "material_metallic") == nullptr);
+    CHECK(findingOf(score, "material_roughness") == nullptr);
+}
+
+TEST_CASE("the value findings cost a warning each and are the same for every target", "[core][aaacheck]")
+{
+    Fixture f;
+    f.materials.materials.push_back(plainMaterial("Bright", 1.0, 0.6, 0.0));
+    f.materials.materials.push_back(plainMaterial("Odd", 0.5, 0.0, 0.5));
+    const QualityScore full = f.score("full");
+    CHECK(full.score == 100 - 3 * kScoreWarningCost);
+    CHECK(findingOf(f.score("mobile"), "material_roughness") != nullptr);
+}

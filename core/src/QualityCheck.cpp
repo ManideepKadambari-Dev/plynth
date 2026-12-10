@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <initializer_list>
@@ -495,6 +496,72 @@ void addMissingMaps(std::vector<ScoreFinding>& out, const ExportMaterialSet& mat
                           "values."));
 }
 
+// Albedo limits in sRGB (0 to 255) from physically based material guides: real non-metals sit between these, real
+// metals are bright. A metallic value is near 0 or near 1; the band between is a blend a real material seldom has.
+constexpr double kNonMetalAlbedoMin = 30.0;
+constexpr double kNonMetalAlbedoMax = 240.0;
+constexpr double kMetalAlbedoMin = 180.0;
+constexpr double kMetallicLow = 0.1;
+constexpr double kMetallicHigh = 0.9;
+constexpr double kRoughnessMin = 0.02;
+
+// A linear colour value as sRGB from 0 to 255, clamped.
+double srgbOf(double linear)
+{
+    const double c = std::clamp(linear, 0.0, 1.0);
+    const double encoded = c <= 0.0031308 ? 12.92 * c : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055;
+    return encoded * 255.0;
+}
+
+// Plain values that no real material has: an albedo too dark or too bright for its kind, a metallic value between
+// metal and non-metal, a roughness of zero. Only the values the material really uses are read: a channel with a
+// texture is skipped, because the export does not measure the average of a picture.
+void addMaterialValues(std::vector<ScoreFinding>& out, const ExportMaterialSet& materials)
+{
+    std::vector<std::string> albedo;
+    std::vector<std::string> metallic;
+    std::vector<std::string> roughness;
+    for (const ExportMaterial& m : materials.materials) {
+        if (needsNoMaps(m)) continue;
+        const bool hasOrm = !m.ormTexture.empty();
+        const double metal = m.metallic * m.settings.metallicScale;
+        const bool metalFromValue = m.textures[kMetallic].empty() && !hasOrm;
+        if (metalFromValue && metal > kMetallicLow && metal < kMetallicHigh)
+            metallic.push_back(shownName(m) + " (" + oneDecimal(std::round(metal * 100.0) / 100.0) + ")");
+        if (m.textures[kBaseColour].empty() && (!metalFromValue || metal <= kMetallicLow || metal >= kMetallicHigh)) {
+            double sum = 0.0;
+            for (std::size_t i = 0; i < 3; ++i) sum += srgbOf(m.baseColour[i] * m.settings.tint[i]);
+            const double level = sum / 3.0;
+            const bool isMetal = metalFromValue && metal >= kMetallicHigh;
+            const bool bad = isMetal ? level < kMetalAlbedoMin : (level < kNonMetalAlbedoMin || level > kNonMetalAlbedoMax);
+            if (bad) albedo.push_back(shownName(m) + " (" + std::to_string(static_cast<int>(std::lround(level))) + ")");
+        }
+        const double rough = m.roughness * m.settings.roughnessScale;
+        if (m.textures[kRoughness].empty() && !hasOrm && rough < kRoughnessMin)
+            roughness.push_back(shownName(m));
+    }
+    if (!albedo.empty())
+        out.push_back(finding("material_albedo", "warning",
+                              counted(static_cast<long long>(albedo.size()), "material has", "materials have") +
+                                  " a base colour no real surface has, as a level from 0 to 255: " + listed(albedo) +
+                                  ". Plain values were checked; the average of a texture was not.",
+                              "Set the base colour between " + std::to_string(static_cast<int>(kNonMetalAlbedoMin)) +
+                                  " and " + std::to_string(static_cast<int>(kNonMetalAlbedoMax)) +
+                                  " for a non-metal, and at least " + std::to_string(static_cast<int>(kMetalAlbedoMin)) +
+                                  " for a metal. Pure black and pure white do not exist in nature."));
+    if (!metallic.empty())
+        out.push_back(finding("material_metallic", "warning",
+                              counted(static_cast<long long>(metallic.size()), "material has", "materials have") +
+                                  " a metallic value between metal and non-metal: " + listed(metallic) + ".",
+                              "Set metallic to 0 for a non-metal or to 1 for a metal. Use a map for rust or paint "
+                              "on metal."));
+    if (!roughness.empty())
+        out.push_back(finding("material_roughness", "warning",
+                              counted(static_cast<long long>(roughness.size()), "material has", "materials have") +
+                                  " a roughness of 0, a perfect mirror: " + listed(roughness) + ".",
+                              "Set roughness above 0.02. Even polished surfaces are slightly rough."));
+}
+
 // Meshes that got no lightmap UV map, so an engine cannot bake light on them.
 void addLightmaps(std::vector<ScoreFinding>& out, const ExportReport& report)
 {
@@ -681,6 +748,7 @@ QualityScore scoreExport(const ExportReport& report, const ExportMaterialSet& ma
     addHeavyItems(out, measure, target);
     addNeutralMaterials(out, materials);
     addMissingMaps(out, materials, textures);
+    addMaterialValues(out, materials);
     if (report.exported) {
         addLightmaps(out, report);
         addOverCap(out, measure, target);
