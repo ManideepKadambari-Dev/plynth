@@ -36,6 +36,7 @@
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
+#include "panels/DecalGroup.h"
 #include "panels/FloorVoidGroup.h"
 #include "panels/RoofShapeGroup.h"
 #include "panels/WallFinishGroup.h"
@@ -1679,6 +1680,9 @@ void PropertiesPanel::buildWallPage()
 
     wallUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Wall, this);
     editors_.insert(editors_.end(), wallUvGroup_->editors().begin(), wallUvGroup_->editors().end());
+
+    wallDecalGroup_ = new DecalGroup(document_, controller_, selection_, grid, DecalGroup::Mode::Wall, this);
+    editors_.insert(editors_.end(), wallDecalGroup_->editors().begin(), wallDecalGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -1772,6 +1776,9 @@ void PropertiesPanel::buildRoomPage()
 
     roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
     editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
+
+    roomDecalGroup_ = new DecalGroup(document_, controller_, selection_, grid, DecalGroup::Mode::Room, this);
+    editors_.insert(editors_.end(), roomDecalGroup_->editors().begin(), roomDecalGroup_->editors().end());
 
     interiorGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::Room, materialHooks(), this);
     editors_.insert(editors_.end(), interiorGroup_->editors().begin(), interiorGroup_->editors().end());
@@ -2401,11 +2408,13 @@ void PropertiesPanel::refresh()
         curtainWallGroup_->refresh();
         wallFinishGroup_->refresh();
         wallUvGroup_->refresh();
+        wallDecalGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
         refreshRoom();
         roomUvGroup_->refresh();
+        roomDecalGroup_->refresh();
         interiorGroup_->refresh();
         falseCeilingAssets_->refresh();
         break;

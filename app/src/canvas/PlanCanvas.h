@@ -196,6 +196,16 @@ struct OverlaySlatScreen {
     QString tip;
 };
 
+// One decal of the shown floor, in scene units: its footprint on the plan, a thin strip on the wall face for a wall decal
+// and the turned rectangle for a floor or ceiling decal. ceiling marks one on the ceiling, drawn dashed.
+struct OverlayDecal {
+    QString id;
+    QPolygonF shape;
+    bool wall = false;
+    bool ceiling = false;
+    bool problem = false;
+};
+
 // One pergola of the shown floor, in scene units: its outline, the places of its posts, the centre lines of its rafters,
 // and a tooltip with its size and what is wrong with it.
 struct OverlayPergola {
@@ -329,6 +339,8 @@ struct OverlayData {
     QVector<OverlayDormer> dormers;
     // The slat screens of the shown floor.
     QVector<OverlaySlatScreen> slatScreens;
+    // The decals of the shown floor.
+    QVector<OverlayDecal> decals;
     // The pergolas of the shown floor.
     QVector<OverlayPergola> pergolas;
     // The columns of the shown floor.
@@ -563,6 +575,7 @@ private:
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
+    void paintDecals(QPainter* painter);
     void paintPergolas(QPainter* painter);
     void paintColumns(QPainter* painter);
     void paintAwnings(QPainter* painter);

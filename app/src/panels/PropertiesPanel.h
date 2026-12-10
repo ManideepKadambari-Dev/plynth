@@ -54,6 +54,7 @@ class SlatScreenGroup;
 class PergolaGroup;
 class ColumnGroup;
 class CurtainWallGroup;
+class DecalGroup;
 class WallFinishGroup;
 class AwningGroup;
 class BayWindowGroup;
@@ -527,6 +528,8 @@ private:
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     CurtainWallGroup* curtainWallGroup_ = nullptr;
+    DecalGroup* wallDecalGroup_ = nullptr;
+    DecalGroup* roomDecalGroup_ = nullptr;
     WallFinishGroup* wallFinishGroup_ = nullptr;
     SurfaceUvGroup* wallUvGroup_ = nullptr;
     SurfaceUvGroup* roomUvGroup_ = nullptr;

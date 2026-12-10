@@ -62,6 +62,10 @@ void addOverlayOpenings(OverlayData& overlay, const plynth::Floor& floor, double
 // horizontal screen, and a tooltip with the number of slats and what is wrong.
 OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm);
 
+// A decal as what the canvas draws, in image pixels: a strip on its wall's face, or the turned rectangle on the floor or
+// ceiling. A wall decal whose wall is gone has a small box at its place and is marked as a problem.
+OverlayDecal makeOverlayDecal(const plynth::Floor& floor, const plynth::Decal& decal, double ppm);
+
 // An awning as what the canvas draws, in image pixels: its footprint on the plan, and a tooltip with its size and
 // what is wrong.
 OverlayAwning makeOverlayAwning(const plynth::Floor& floor, const plynth::Awning& awning, double ppm);
