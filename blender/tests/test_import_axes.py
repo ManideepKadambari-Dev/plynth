@@ -1,7 +1,6 @@
 """Which way is up after an import. Every model is built in code: a cabinet standing on the floor is written in each
 format with the axes that format uses, read back through the cleanup and must stand again. A flat panel lying on its
 back gets the maybe_lying warning, one standing or meant to lie flat does not."""
-import copy
 import math
 import os
 import sys
@@ -94,13 +93,9 @@ class LyingWarningTests(CleanupTest):
     def lying(self, result):
         return [w for w in result["warnings"] if w["code"] == "maybe_lying"]
 
-    # The warning code is not in the schema until its owner adds it, so the schema is checked with it listed.
+    # The result, with its warning, matches the schema.
     def assert_valid(self, result):
-        schema = copy.deepcopy(load_schema("blender-result"))
-        codes = schema["properties"]["warnings"]["items"]["properties"]["code"]["enum"]
-        if "maybe_lying" not in codes:
-            codes.append("maybe_lying")
-        self.assertEqual(validate(result, schema), [])
+        self.assertEqual(validate(result, load_schema("blender-result")), [])
 
     # A picture 1.0 by 0.8 m and 3 cm thick lying on its back is named, with the turn that stands it up.
     def test_lying_picture_is_named(self):
