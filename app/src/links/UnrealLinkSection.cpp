@@ -8,6 +8,7 @@
 #include "widgets/ProgressLine.h"
 
 #include <plynth/core/EditSession.h>
+#include <plynth/core/ExportBudgetReport.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/UnrealLink.h>
 
@@ -25,6 +26,7 @@
 #include <QVBoxLayout>
 
 #include <functional>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -651,6 +653,24 @@ void UnrealLinkSection::addLastSend()
                        r.grouped ? tr("Grouped") : tr("One building asset")}
                .join(QStringLiteral(", ")),
            false);
+
+    const plynth::ExportBudgetReport& measure = r.exported.budget;
+    if (measure.performance.measured) {
+        const plynth::PerformanceCounts& b = measure.performance.building;
+        const auto of = [](long long value, const std::optional<long long>& limit) {
+            return limit ? UnrealLinkSection::tr("%1 of %2").arg(value).arg(*limit) : QString::number(value);
+        };
+        const std::optional<long long> drawLimit = measure.budget.drawCalls ? std::optional<long long>(*measure.budget.drawCalls) : std::nullopt;
+        const std::optional<long long> lightLimit = measure.budget.lights ? std::optional<long long>(*measure.budget.lights) : std::nullopt;
+        const std::optional<long long> shadowLimit = measure.budget.shadowLights ? std::optional<long long>(*measure.budget.shadowLights) : std::nullopt;
+        addRow(grid, tr("Draw calls"), of(b.drawCalls, drawLimit), false);
+        addRow(grid, tr("Texture memory"),
+               measure.budget.textureMemory ? tr("%1 of %2").arg(fromCore(plynth::memoryWords(b.textureMemory)),
+                                                                  fromCore(plynth::memoryWords(*measure.budget.textureMemory)))
+                                            : fromCore(plynth::memoryWords(b.textureMemory)),
+               false);
+        addRow(grid, tr("Lights"), tr("%1, %2 cast shadows").arg(of(b.lights, lightLimit), of(b.shadowLights, shadowLimit)), false);
+    }
 
     int meshes = 0, textures = 0, materials = 0, files = 0;
     int created = 0, updated = 0, unchanged = 0, removed = 0;

@@ -372,3 +372,102 @@ TEST_CASE("help lists export budget", "[cli][export][budget]") {
     CHECK(help.text.find("export budget set") != std::string::npos);
     CHECK(help.text.find("--item-triangles") != std::string::npos);
 }
+
+TEST_CASE("export budget set takes the performance limits and none clears them", "[cli][export][budget][performance]") {
+    BudgetSettingsReset reset;
+    Sample sample("budget-performance");
+    sample.drawRoomSquare();
+
+    const auto set = sample.run({"export", "budget", "set", "--draw-calls", "500", "--texture-memory-mb", "256",
+                                 "--lights", "8", "--shadow-lights", "4"});
+    REQUIRE(set.exitCode == kExitOk);
+    const auto& limits = set.answer.at("result").at("budget");
+    CHECK(limits.at("draw_calls") == 500);
+    CHECK(limits.at("texture_memory_bytes") == 268435456);
+    CHECK(limits.at("lights") == 8);
+    CHECK(limits.at("shadow_lights") == 4);
+    CHECK(savedBudget(sample).at("draw_calls") == 500);
+    CHECK(savedBudget(sample).at("texture_memory_bytes") == 268435456);
+    CHECK(set.answer.at("result").at("is_default") == false);
+
+    const auto cleared = sample.run({"export", "budget", "set", "--draw-calls", "none", "--shadow-lights", "none"});
+    REQUIRE(cleared.exitCode == kExitOk);
+    CHECK_FALSE(savedBudget(sample).contains("draw_calls"));
+    CHECK_FALSE(savedBudget(sample).contains("shadow_lights"));
+    CHECK(savedBudget(sample).at("lights") == 8);
+
+    const auto refused = sample.run({"export", "budget", "set", "--shadow-lights", "9"});
+    CHECK(refused.exitCode == kExitFailed);
+    CHECK(errorCode(refused) == "invalid_value");
+    CHECK(savedBudget(sample).at("lights") == 8);
+    CHECK_FALSE(savedBudget(sample).contains("shadow_lights"));
+
+    const auto text = sample.run({"export", "budget", "set", "--lights", "many"});
+    CHECK(text.exitCode == kExitFailed);
+
+    const auto back = sample.run({"export", "budget", "set", "--reset"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK(back.answer.at("result").at("is_default") == true);
+    CHECK_FALSE(savedBudget(sample).contains("lights"));
+}
+
+TEST_CASE("export performance shows the building and each floor against the limits", "[cli][export][performance]") {
+    ExportedSample flat("budget-performance-show");
+    REQUIRE(flat.sample.run({"export", "budget", "set", "--draw-calls", "10", "--lights", "1"}).exitCode == kExitOk);
+
+    const fs::path file = flat.sample.folder / "export" / "export_report.json";
+    nlohmann::json report = nlohmann::json::parse(readFile(file));
+    const auto counts = [](int meshes, int triangles, int drawCalls, int lights) {
+        return nlohmann::json{{"meshes", meshes},   {"triangles", triangles}, {"draw_calls", drawCalls},
+                              {"textures", 2},      {"texture_memory", 5592405}, {"lights", lights},
+                              {"shadow_lights", lights}};
+    };
+    report["budget"] = {{"limits", {{"materials", 16}, {"texture_size", nullptr}, {"small_item_texture_size", nullptr},
+                                    {"building_triangles", 3000000}, {"item_triangles", 150000}}},
+                        {"materials", 1}, {"furniture_materials", 0}, {"slots", 12}, {"max_mesh_slots", 6},
+                        {"max_slots_mesh", "SM_Flat_f1"}, {"textures", nlohmann::json::array()}, {"texture_bytes", 0},
+                        {"drawn_triangles", 300}, {"unique_triangles", 300}, {"items", nlohmann::json::array()},
+                        {"instance_meshes", 0}, {"placements", 0}, {"hidden_faces_removed", 0},
+                        {"performance",
+                         {{"building", counts(3, 300, 12, 2)},
+                          {"floors", nlohmann::json::array({{{"id", "f1"}, {"name", "Ground"}, {"counts", counts(2, 200, 7, 1)}},
+                                                            {{"id", "f2"}, {"name", "Upper"}, {"counts", counts(1, 100, 5, 1)}}})}}}};
+    std::ofstream(file, std::ios::binary) << report.dump(2);
+
+    const auto shown = flat.sample.run({"export", "performance"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("command") == "export performance");
+    const auto& result = shown.answer.at("result");
+    CHECK(result.at("building").at("draw_calls") == 12);
+    REQUIRE(result.at("floors").size() == 2);
+    CHECK(result.at("floors").at(0).at("id") == "f1");
+    CHECK(result.at("floors").at(1).at("counts").at("triangles") == 100);
+    CHECK(result.at("limits").at("draw_calls") == 10);
+    REQUIRE(result.at("over").size() == 2);
+    CHECK(result.at("over").at(0).at("limit") == "draw_calls");
+    CHECK(result.at("over").at(1).at("limit") == "lights");
+    CHECK(result.at("line").get<std::string>().find("12 draw calls") != std::string::npos);
+    CHECK(hasWarning(shown, "over_budget"));
+
+    const auto again = flat.sample.run({"export", "report"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("budget").at("performance").at("building").at("meshes") == 3);
+
+    const auto bad = flat.sample.run({"export", "performance", "--lights", "3"});
+    CHECK(bad.exitCode == kExitBadArguments);
+}
+
+TEST_CASE("export performance after an export gives zero counts and refuses an old report", "[cli][export][performance]") {
+    ExportedSample flat("budget-performance-old");
+    const auto shown = flat.sample.run({"export", "performance"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("result").at("building").at("lights") == 0);
+
+    const fs::path file = flat.sample.folder / "export" / "export_report.json";
+    nlohmann::json report = nlohmann::json::parse(readFile(file));
+    report.at("budget").erase("performance");
+    std::ofstream(file, std::ios::binary) << report.dump(2);
+    const auto old = flat.sample.run({"export", "performance"});
+    CHECK(old.exitCode == kExitFailed);
+    CHECK(errorCode(old) == "not_found");
+}

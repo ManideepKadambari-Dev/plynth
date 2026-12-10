@@ -65,5 +65,25 @@ class ExportLightTests(ExportTest):
         for group in fbx_scale.light_setting_groups():
             self.assertNotIn("cast_shadow", group.bl_rna.properties, group.__name__)
 
+    # The performance report: the plain export holds no light, the unreal export lists it with its floor and shadow
+    # switch, every mesh names its floor and its material slots, and each picture says its memory.
+    def test_performance_facts(self):
+        blend = self.blend_with_light()
+        result = self.export(blend_file=blend, clean=True, profile="plain")
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(result["output"]["lights"], [])
+        for entry in result["output"]["files"]:
+            for mesh in entry["meshes"]:
+                self.assertIn("floor", mesh)
+                self.assertEqual(mesh["slots"], len(mesh["materials"]))
+        for picture in result["output"]["texture_files"]:
+            self.assertGreater(picture["memory"], 0)
+
+        result = self.export(blend_file=blend, clean=True, profile="unreal")
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(result["output"]["lights"],
+                         [{"name": "Light_f1_l1", "floor": "", "kind": "point", "shadow": True}])
+
+
 if __name__ == "__main__":
     unittest.main()

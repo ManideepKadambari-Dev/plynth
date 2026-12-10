@@ -487,7 +487,10 @@
         "name": { "type": "string", "minLength": 1 },
         "slots": { "type": "integer", "minimum": 0 },
         "triangles": { "type": "integer", "minimum": 0 },
-        "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" }
+        "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" },
+        "floor": { "description": "The floor the mesh is on: the id of the collection it was built in. Empty for a mesh that joins several floors (floor_triangles says how many triangles each gave) or one built outside any floor. Missing in a result from before the performance report.", "type": "string" },
+        "floor_triangles": { "description": "Only on a mesh joined from several floors: the triangles each floor gave it, by floor id.", "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "materials": { "description": "The names of the material slots of the mesh, sorted, each once. Core finds the textures of each floor from them.", "type": "array", "items": { "type": "string" } }
       }
     },
     "qualityCheck": {
@@ -564,9 +567,25 @@
               "source_height": { "type": "integer", "minimum": 0 },
               "bytes": { "type": "integer", "minimum": 0 },
               "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
+              "memory": { "description": "What the picture takes in an engine before compression: pixels times its channels, a third more for its smaller copies. Missing in a result from before the performance report.", "type": "integer", "minimum": 0 },
               "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 },
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
               "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true }
+            }
+          }
+        },
+        "lights": {
+          "description": "The lights the export holds, one entry each, sorted by name: point lights at light markers, strip pieces and spot lights. Empty for a profile that leaves lights out of its files (the plain export). Missing means none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "floor", "kind", "shadow"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "floor": { "description": "The floor id of the collection the light was built in; empty when it has none.", "type": "string" },
+              "kind": { "description": "plynth_light: point, strip or spot.", "type": "string", "minLength": 1 },
+              "shadow": { "description": "The light casts shadows.", "type": "boolean" }
             }
           }
         },
@@ -610,6 +629,9 @@
                       "slots": { "type": "integer", "minimum": 0 },
                       "triangles": { "type": "integer", "minimum": 0 },
                       "translucent": { "type": "boolean" },
+                      "floor": { "description": "As in meshSummary.", "type": "string" },
+                      "floor_triangles": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+                      "materials": { "type": "array", "items": { "type": "string" } },
                       "asset": { "type": "string", "minLength": 1 },
                       "kind": { "enum": ["item", "door", "window", "dressing", "railing"] },
                       "mirrored": { "type": "boolean" },
@@ -622,7 +644,8 @@
                           "properties": {
                             "id": { "description": "The plan id; null or empty for set dressing.", "type": ["string", "null"] },
                             "group": { "type": "string", "minLength": 1 },
-                            "matrix": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } }
+                            "matrix": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } },
+                            "floor": { "description": "The floor the placement was built on, the id of its collection. Missing or empty when it has none.", "type": "string" }
                           }
                         }
                       }

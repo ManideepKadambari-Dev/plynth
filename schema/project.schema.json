@@ -143,7 +143,11 @@
         "texture_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null], "default": null },
         "small_item_texture_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null], "default": null },
         "building_triangles": { "type": "integer", "minimum": 1000, "maximum": 1000000000, "default": 3000000 },
-        "item_triangles": { "type": "integer", "minimum": 100, "maximum": 1000000000, "default": 150000 }
+        "item_triangles": { "type": "integer", "minimum": 100, "maximum": 1000000000, "default": 150000 },
+        "draw_calls": { "description": "Optional, written only when set. The most draw calls (meshes times material slots) the building may make before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "texture_memory_bytes": { "description": "Optional, written only when set. The most texture memory in bytes, before compression, before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 1048576, "maximum": 1099511627776 },
+        "lights": { "description": "Optional, written only when set. The most lights an export may hold before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
+        "shadow_lights": { "description": "Optional, written only when set. The most lights that cast shadows, not above lights when both are set. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 }
       }
     },
     "quality_target": {

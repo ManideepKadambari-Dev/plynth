@@ -234,3 +234,10 @@ TEST_CASE("skill install needs a folder in --out", "[cli][agent][skill]") {
     CHECK(errorCode(empty) == "invalid_value");
     CHECK(fs::is_empty(temp.path()));
 }
+
+TEST_CASE("the agent guides name export performance", "[cli][agent][performance]") {
+    const fs::path templates = fs::path(PLYNTH_DOCS_DIR) / "templates";
+    CHECK(skillTemplate().find("plynth export performance") != std::string::npos);
+    CHECK(readFile(templates / "project-agents.md").find("plynth export performance") != std::string::npos);
+    CHECK(readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md").find("plynth export performance") != std::string::npos);
+}

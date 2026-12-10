@@ -177,7 +177,13 @@ Status SetQualityTargetCommand::apply(Project& project)
     }
     previous_ = project.settings;
     project.settings.qualityTarget = target->id;
-    project.settings.budget = qualityTargetBudget(*target);
+    // The performance limits are the project's own choice, so a target keeps them.
+    ExportBudget budget = qualityTargetBudget(*target);
+    budget.drawCalls = previous_.budget.drawCalls;
+    budget.textureMemory = previous_.budget.textureMemory;
+    budget.lights = previous_.budget.lights;
+    budget.shadowLights = previous_.budget.shadowLights;
+    project.settings.budget = budget;
     return {};
 }
 

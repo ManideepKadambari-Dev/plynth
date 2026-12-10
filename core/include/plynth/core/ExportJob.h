@@ -449,6 +449,7 @@ struct ExportWorkerOutput {
     std::optional<ExportKitOutput> kit;    // empty unless the kit was written
     std::vector<ExportTextureOutput> textureFiles; // the pictures written, with sizes; empty when none
     std::vector<ExportItemOutput> items;           // every asset and generator item, one placement's triangles
+    std::vector<ExportLightOutput> lights;         // the lights the export holds; empty when the result has none
     std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
     std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;

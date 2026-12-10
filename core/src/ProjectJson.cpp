@@ -2239,6 +2239,10 @@ Json budgetToJson(const ExportBudget& b)
     out["small_item_texture_size"] = b.smallItemTextureSize ? Json(*b.smallItemTextureSize) : Json(nullptr);
     out["building_triangles"] = b.buildingTriangles;
     out["item_triangles"] = b.itemTriangles;
+    if (b.drawCalls) out["draw_calls"] = *b.drawCalls;
+    if (b.textureMemory) out["texture_memory_bytes"] = *b.textureMemory;
+    if (b.lights) out["lights"] = *b.lights;
+    if (b.shadowLights) out["shadow_lights"] = *b.shadowLights;
     return out;
 }
 
@@ -2267,7 +2271,8 @@ std::optional<int> budgetTextureCap(const Json& j, const char* key, const std::s
 // Reads the game budget, missing fields keeping their defaults.
 ExportBudget readBudget(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"});
+    expectObject(j, where, {"materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles",
+                            "draw_calls", "texture_memory_bytes", "lights", "shadow_lights"});
     ExportBudget b;
     const long long materials = budgetWholeNumber(j, "materials", where, b.materials);
     if (materials < 0 || materials > 1000000) refuse("The material budget must be a whole number from 1 to 1000.", child(where, "materials"));
@@ -2276,6 +2281,18 @@ ExportBudget readBudget(const Json& j, const std::string& where)
     b.smallItemTextureSize = budgetTextureCap(j, "small_item_texture_size", where, "small item texture size");
     b.buildingTriangles = budgetWholeNumber(j, "building_triangles", where, b.buildingTriangles);
     b.itemTriangles = budgetWholeNumber(j, "item_triangles", where, b.itemTriangles);
+    if (auto it = j.find("draw_calls"); it != j.end() && !it->is_null()) {
+        b.drawCalls = static_cast<int>(std::clamp(budgetWholeNumber(j, "draw_calls", where, 0), -1LL, 2000000LL));
+    }
+    if (auto it = j.find("texture_memory_bytes"); it != j.end() && !it->is_null()) {
+        b.textureMemory = budgetWholeNumber(j, "texture_memory_bytes", where, 0);
+    }
+    if (auto it = j.find("lights"); it != j.end() && !it->is_null()) {
+        b.lights = static_cast<int>(std::clamp(budgetWholeNumber(j, "lights", where, 0), -1LL, 2000000LL));
+    }
+    if (auto it = j.find("shadow_lights"); it != j.end() && !it->is_null()) {
+        b.shadowLights = static_cast<int>(std::clamp(budgetWholeNumber(j, "shadow_lights", where, 0), -1LL, 2000000LL));
+    }
     if (Status s = checkExportBudget(b); !s.ok()) refuse(s.message, where);
     return b;
 }

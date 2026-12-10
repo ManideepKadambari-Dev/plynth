@@ -4,6 +4,7 @@ from mathutils import Matrix, Vector
 
 from . import COLLISION_KIND, Step, pascal, sanitize, unique_name
 from . import shape_rules as rules
+from . import split_meshes
 from .groups import INSTANCE_HULL, INSTANCE_KIND, group_of
 from .prepare import world_matrix
 from .. import scene
@@ -249,7 +250,7 @@ def make_instances(ctx, key, found, target, taken):
                                  "placements": []}
         placed = rules.with_mirror_x(rows) if mirrored else rows
         records[mirrored]["placements"].append({"id": placement_id(empty, kind), "group": group,
-                                                "matrix": rules.flatten(placed)})
+                                                "matrix": rules.flatten(placed), "floor": split_meshes.floor_of(empty)})
     remove_placements([empty for empty, _ in found])
     ctx.state["instance_records"] += [records[mirrored] for mirrored in sorted(records)]
 

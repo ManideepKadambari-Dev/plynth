@@ -214,6 +214,9 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
                                           " triangles and the budget for one item is " + std::to_string(budget.itemTriangles) + "."});
         }
     }
+    for (const PerformanceOver& over : performanceOver(report.performance, budget)) {
+        check.findings.push_back({"", "", over.message});
+    }
     if (shaping.maxMeshSlots > 0 && report.maxMeshSlots > shaping.maxMeshSlots) {
         check.findings.push_back({report.maxSlotsMesh, "",
                                   "The mesh " + report.maxSlotsMesh + " has " + std::to_string(report.maxMeshSlots) +
@@ -273,6 +276,10 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                           {"small_item_texture_size", b.smallItemTextureSize ? Json(*b.smallItemTextureSize) : Json(nullptr)},
                           {"building_triangles", b.buildingTriangles},
                           {"item_triangles", b.itemTriangles}};
+    if (b.drawCalls) json["limits"]["draw_calls"] = *b.drawCalls;
+    if (b.textureMemory) json["limits"]["texture_memory_bytes"] = *b.textureMemory;
+    if (b.lights) json["limits"]["lights"] = *b.lights;
+    if (b.shadowLights) json["limits"]["shadow_lights"] = *b.shadowLights;
     if (!report.target.empty() && report.target != "full") json["target"] = report.target;
     json["materials"] = report.materials;
     json["material_names"] = report.materialNames;
@@ -296,6 +303,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     const bool packedAny = std::any_of(report.textures.begin(), report.textures.end(),
                                        [](const ExportTextureOutput& t) { return !t.packed.empty(); });
     if (packedAny) json["orm_saved_bytes"] = report.ormSavedBytes;
+    if (report.performance.measured) json["performance"] = performanceToJson(report.performance, b);
     return json;
 }
 
@@ -348,6 +356,10 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         if (json.contains("target")) report.target = text(json, "target", "/budget");
         report.budget.buildingTriangles = whole(limits, "building_triangles", "/budget/limits");
         report.budget.itemTriangles = whole(limits, "item_triangles", "/budget/limits");
+        if (limits.contains("draw_calls")) report.budget.drawCalls = static_cast<int>(whole(limits, "draw_calls", "/budget/limits"));
+        if (limits.contains("texture_memory_bytes")) report.budget.textureMemory = whole(limits, "texture_memory_bytes", "/budget/limits");
+        if (limits.contains("lights")) report.budget.lights = static_cast<int>(whole(limits, "lights", "/budget/limits"));
+        if (limits.contains("shadow_lights")) report.budget.shadowLights = static_cast<int>(whole(limits, "shadow_lights", "/budget/limits"));
         report.materials = static_cast<int>(whole(json, "materials", "/budget"));
         if (json.contains("material_names")) {
             for (const Json& name : array(json, "material_names", "/budget")) {
@@ -397,6 +409,14 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         report.placements = static_cast<int>(whole(json, "placements", "/budget"));
         report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
         if (json.contains("orm_saved_bytes")) report.ormSavedBytes = whole(json, "orm_saved_bytes", "/budget");
+        if (json.contains("performance")) {
+            Status performanceStatus;
+            if (const auto performance = performanceFromJson(json["performance"], performanceStatus)) {
+                report.performance = *performance;
+            } else if (!performanceStatus.ok()) {
+                throw performanceStatus.where.empty() ? std::string("/budget/performance") : "/budget" + performanceStatus.where;
+            }
+        }
         return report;
     } catch (const std::string& where) {
         return bad(where);

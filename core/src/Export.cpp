@@ -619,6 +619,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
+    report.budget.performance = measurePerformance(out, &materialSet, performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan));
     report.checks.push_back(budgetCheck(report.budget, settings.shaping));
 
     std::vector<std::string> failed;

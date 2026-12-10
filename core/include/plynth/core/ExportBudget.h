@@ -3,6 +3,7 @@
 #include "Status.h"
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +31,8 @@ inline constexpr double kSmallItemSize = 0.5;
 // The most distance versions an export makes for one mesh (exporting/lod_rules.py).
 inline constexpr int kDefaultLodCount = 3;
 inline constexpr int kMaxLodCount = 7;
+inline constexpr long long kMinTextureMemoryBudget = 1048576;       // 1 MiB
+inline constexpr long long kMaxTextureMemoryBudget = 1099511627776; // 1 TiB
 // Two faces closer than this many metres along their normal are touching for hidden face removal.
 inline constexpr double kHiddenFaceGap = 0.02;
 
@@ -39,14 +42,21 @@ struct ExportBudget {
     std::optional<int> smallItemTextureSize; // for textures only small items use; empty: the texture size cap, if any
     long long buildingTriangles = kDefaultBuildingTriangles; // drawn in the whole export, instances per placement
     long long itemTriangles = kDefaultItemTriangles;         // one placement of one item
+    // The performance limits (PerformanceReport.h), each empty (no limit) by default and saved in project.json only
+    // when set, so a project without them reads and writes as before.
+    std::optional<int> drawCalls;               // meshes times material slots drawn in the whole building
+    std::optional<long long> textureMemory;     // bytes in an engine before compression, textures of the building
+    std::optional<int> lights;                  // every light the export holds
+    std::optional<int> shadowLights;            // the lights among them that cast shadows
 
     bool operator==(const ExportBudget&) const = default;
 };
 
 // Checks a budget. InvalidValue with one plain sentence when materials is not 1 to 1000, a set texture size is not
 // a power of two from kMinBudgetTextureSize to kMaxBudgetTextureSize, both caps are set and smallItemTextureSize
-// is above textureSize, buildingTriangles is not 1000 to 1000000000, or itemTriangles is not 100 to
-// buildingTriangles.
+// is above textureSize, buildingTriangles is not 1000 to 1000000000, itemTriangles is not 100 to
+// buildingTriangles, a set drawCalls is not 1 to 1000000, a set textureMemory is not kMinTextureMemoryBudget to
+// kMaxTextureMemoryBudget bytes, a set lights or shadowLights is not 0 to 100000, or shadowLights is above lights.
 Status checkExportBudget(const ExportBudget& budget);
 
 // How the worker reshapes the objects for whatever receives them, in engine neutral words. The plain export uses
@@ -131,6 +141,12 @@ struct ExportMeshOutput {
     int slotCount = 0;          // material slots on it
     long long triangles = 0;
     bool translucent = false;   // at least one slot shows a translucent material
+    // Performance report (PerformanceReport.h), all missing in a result from before it. floor is the plan floor the
+    // mesh is on; empty for a mesh built outside any floor or one that joins several floors, which then lists the
+    // triangles each floor gave it in floorTriangles. materials are the names of its material slots, each once.
+    std::string floor;
+    std::map<std::string, long long> floorTriangles;
+    std::vector<std::string> materials;
 
     bool operator==(const ExportMeshOutput&) const = default;
 };
@@ -148,6 +164,7 @@ struct ExportTextureOutput {
     long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
     bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
+    long long memory = 0;             // what it takes in an engine before compression, pixels times channels and mips; 0 when the result has none
 
     bool operator==(const ExportTextureOutput&) const = default;
 };
@@ -164,12 +181,23 @@ struct ExportItemOutput {
     bool operator==(const ExportItemOutput&) const = default;
 };
 
+// One light the export holds (the performance report counts them).
+struct ExportLightOutput {
+    std::string name;
+    std::string floor;          // the plan floor it was built on; empty when it has none
+    std::string kind;           // "point", "strip" or "spot"
+    bool shadow = true;         // it casts shadows
+
+    bool operator==(const ExportLightOutput&) const = default;
+};
+
 // One placement of an instanced mesh. matrix is the 4 by 4 transform, row by row, in the building's frame (metres,
 // Z up, as building.blend), always with a positive determinant: a mirrored placement uses the mirrored mesh.
 struct ExportPlacement {
     std::string id;             // the plan id of the item, opening or railing; empty for set dressing
     std::string group;          // the export group the placement belongs to
     std::array<double, 16> matrix{};
+    std::string floor;          // the plan floor it was built on; empty when the result has none
 
     bool operator==(const ExportPlacement&) const = default;
 };

@@ -95,6 +95,23 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
     mesh.slotCount = static_cast<int>(count(object, "slots", where));
     mesh.triangles = count(object, "triangles", where);
     mesh.translucent = flag(object, "translucent", where);
+    if (object.contains("floor")) mesh.floor = text(object, "floor", where);
+    if (object.contains("floor_triangles")) {
+        const Json& spread = object["floor_triangles"];
+        if (!spread.is_object()) throw Problem{where + "/floor_triangles", "Must be an object."};
+        for (const auto& [floor, triangles] : spread.items()) {
+            if (!triangles.is_number_integer() || triangles.get<long long>() < 0) {
+                throw Problem{where + "/floor_triangles", "Must map floors to whole numbers of at least 0."};
+            }
+            mesh.floorTriangles[floor] = triangles.get<long long>();
+        }
+    }
+    if (object.contains("materials")) {
+        for (const Json& name : list(object, "materials", where)) {
+            if (!name.is_string()) throw Problem{where + "/materials", "Must be a list of text."};
+            mesh.materials.push_back(name.get<std::string>());
+        }
+    }
     return mesh;
 }
 
@@ -558,6 +575,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 if (pictures[i].contains("source_pixels")) picture.packedSourcePixels = count(pictures[i], "source_pixels", where);
                 if (pictures[i].contains("constant")) picture.constant = flag(pictures[i], "constant", where);
                 if (pictures[i].contains("value")) picture.value = flag(pictures[i], "value", where);
+                if (pictures[i].contains("memory")) picture.memory = count(pictures[i], "memory", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }
@@ -573,6 +591,18 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 item.smallItem = flag(items[i], "small", where);
                 item.triangles = count(items[i], "triangles", where);
                 out.items.push_back(std::move(item));
+            }
+        }
+        if (output.contains("lights")) {
+            const Json& found = list(output, "lights", "/output");
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                const std::string where = "/output/lights/" + std::to_string(i);
+                ExportLightOutput light;
+                light.name = text(found[i], "name", where);
+                light.floor = text(found[i], "floor", where);
+                light.kind = text(found[i], "kind", where);
+                light.shadow = flag(found[i], "shadow", where);
+                out.lights.push_back(std::move(light));
             }
         }
         if (output.contains("instances") && !output["instances"].is_null()) {
@@ -596,6 +626,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                     ExportPlacement placement;
                     placement.id = optionalText(placements[k], "id", at);
                     placement.group = text(placements[k], "group", at);
+                    if (placements[k].contains("floor")) placement.floor = text(placements[k], "floor", at);
                     const Json& matrix = list(placements[k], "matrix", at);
                     if (matrix.size() != placement.matrix.size()) throw Problem{at + "/matrix", "Must hold 16 numbers."};
                     for (std::size_t n = 0; n < matrix.size(); ++n) {

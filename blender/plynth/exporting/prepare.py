@@ -1,7 +1,7 @@
 import bpy
 from mathutils import Matrix
 
-from . import COLLISION_KIND, Step, share_repeats, unique_name
+from . import COLLISION_KIND, Step, performance, share_repeats, unique_name
 from .. import scene
 from ..building import weathering
 from ..jobs import WorkerError
@@ -147,6 +147,7 @@ def run(ctx):
     # when the profile takes them.
     ctx.state["lights"] = [o for o in scene.scene_objects() if o.type == "LIGHT" and o.get("plynth_kind") == "light"]
     drop_lights(ctx)
+    ctx.state["light_report"] = performance.light_report(ctx.state["lights"])
     if not ctx.state["meshes"]:
         raise WorkerError("no_geometry", "Nothing is left to export.")
 

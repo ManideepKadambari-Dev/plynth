@@ -221,7 +221,7 @@ void ExportBudgetGroup::readControls()
 {
     if (filling_)
         return;
-    plynth::ExportBudget budget;
+    plynth::ExportBudget budget = shown_;
     budget.materials = materials_->value();
     budget.textureSize = sizeOf(textureSize_);
     budget.smallItemTextureSize = sizeOf(smallTextureSize_);
@@ -362,6 +362,32 @@ void ExportBudgetList::rebuild()
     if (r.maxMeshSlots > 0 && !r.maxSlotsMesh.empty())
         slotText += tr(", most on one mesh: %1 (%2)").arg(r.maxMeshSlots).arg(fromCore(r.maxSlotsMesh));
     addRow(tr("Slots"), slotText, tr("Material slots on every written mesh"), false);
+    if (r.performance.measured) {
+        const plynth::PerformanceCounts& b = r.performance.building;
+        addHeading(tr("What it costs an engine"), tr("Whole building, then each floor. Set the limits with plynth export budget set"));
+        addRow(tr("Draw calls"), r.budget.drawCalls ? tr("%1 of %2").arg(locale.toString(b.drawCalls)).arg(*r.budget.drawCalls)
+                                                    : locale.toString(b.drawCalls),
+               tr("Meshes times material slots"), r.budget.drawCalls && b.drawCalls > *r.budget.drawCalls);
+        addRow(tr("Texture memory"),
+               r.budget.textureMemory ? tr("%1 of %2").arg(fromCore(plynth::memoryWords(b.textureMemory)))
+                                            .arg(fromCore(plynth::memoryWords(*r.budget.textureMemory)))
+                                      : fromCore(plynth::memoryWords(b.textureMemory)),
+               tr("What the pictures take in the engine before compression, smaller copies included"),
+               r.budget.textureMemory && b.textureMemory > *r.budget.textureMemory);
+        addRow(tr("Lights"), r.budget.lights ? tr("%1 of %2").arg(b.lights).arg(*r.budget.lights) : QString::number(b.lights),
+               tr("Lights in the export. The plain export has none"), r.budget.lights && b.lights > *r.budget.lights);
+        addRow(tr("Shadow lights"),
+               r.budget.shadowLights ? tr("%1 of %2").arg(b.shadowLights).arg(*r.budget.shadowLights) : QString::number(b.shadowLights),
+               tr("Lights that cast shadows"), r.budget.shadowLights && b.shadowLights > *r.budget.shadowLights);
+        for (const plynth::PerformanceFloor& floor : r.performance.floors) {
+            const plynth::PerformanceCounts& c = floor.counts;
+            addWideRow(fromCore(floor.name),
+                       tr("%1 triangles, %2 draw calls, %3, %4 lights (%5 shadows)")
+                           .arg(locale.toString(c.triangles)).arg(locale.toString(c.drawCalls))
+                           .arg(fromCore(plynth::memoryWords(c.textureMemory))).arg(c.lights).arg(c.shadowLights),
+                       tr("The meshes and lights built on this floor"), false);
+        }
+    }
     addRow(tr("Triangles"), tr("%1 of %2").arg(locale.toString(r.drawnTriangles)).arg(locale.toString(r.budget.buildingTriangles)),
            tr("Triangles drawn in the whole export. A repeated item counts for each place it stands"),
            r.drawnTriangles > r.budget.buildingTriangles);
