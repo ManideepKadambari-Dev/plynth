@@ -443,7 +443,10 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: each export group is its own asset in the level. off: one building asset. auto: follow the "
                    "project's export mode.")
         ->check(CLI::IsMember({"on", "off", "auto"}));
-    sub.add_option("--kit", args.kit, "Send the modular kit.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--kit", args.kit,
+                   "on: send the building as a modular kit too. off: the building only. On unless the project turned "
+                   "it off.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--gameplay", args.gameplay, "Send the gameplay data file.")->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--starter-level", args.starterLevel,
                    "on: also make a starter level with sky, sun, fog and exposure, once. A level that is already there "

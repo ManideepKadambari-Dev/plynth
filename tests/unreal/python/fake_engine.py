@@ -280,12 +280,15 @@ def document(materials, slots):
             "slots": [{"slot": slot, "material": key, "base": slot, "part": None} for slot, key in slots]}
 
 
-# Returns a job of version 2 with a source folder that exists, for the given overrides.
+# Returns a job of version 4 with a source folder that exists, for the given overrides.
 def job(source_folder, **changes):
     value = {
-        "format": "plynth-unreal-job", "version": 3, "job_id": "link-0123abcd", "plynth_version": "0.3.0",
+        "format": "plynth-unreal-job", "version": 4, "action": "send", "job_id": "link-0123abcd", "plynth_version": "0.3.0",
         "building": "House", "project_folder": "C:/Plynth/House", "content_path": "/Game/Plynth/House",
-        "source_folder": source_folder, "pack_materials": True, "grouped": False, "send": "all", "library": None, "parts": None,
+        "source_folder": source_folder, "pack_materials": True, "send": {"shell": True, "openings": True, "props": True},
+        "blueprint": {"name": "BP_House", "route": "blueprint", "upgrade_old": True,
+                      "classes": {"door": None, "window": None, "light": None}},
+        "assembly_file": None, "world": {"spatially_loaded": True, "hlod_layer": None}, "library": None, "parts": None,
         "meshes": [{"group": "walls", "file": "House.fbx", "actor": "House",
                     "assets": [{"asset": "SM_House", "translucent": False}]}],
         "instances": None,

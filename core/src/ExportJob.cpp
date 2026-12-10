@@ -95,6 +95,7 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
     mesh.slotCount = static_cast<int>(count(object, "slots", where));
     mesh.triangles = count(object, "triangles", where);
     mesh.translucent = flag(object, "translucent", where);
+    if (object.contains("hash")) mesh.hash = text(object, "hash", where);
     return mesh;
 }
 
@@ -558,6 +559,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 if (pictures[i].contains("source_pixels")) picture.packedSourcePixels = count(pictures[i], "source_pixels", where);
                 if (pictures[i].contains("constant")) picture.constant = flag(pictures[i], "constant", where);
                 if (pictures[i].contains("value")) picture.value = flag(pictures[i], "value", where);
+                if (pictures[i].contains("hash")) picture.hash = text(pictures[i], "hash", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }

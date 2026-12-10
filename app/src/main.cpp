@@ -549,8 +549,8 @@ int main(int argc, char* argv[])
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
                                               QStringLiteral("Tick the license report box and show the Export page. For checks only."));
     parser.addOption(exportLicensesOnOption);
-    QCommandLineOption exportKitOnOption(QStringLiteral("export-kit-on"),
-                                         QStringLiteral("Tick the modular kit box of the Unreal Engine section of the Export page. For checks only."));
+    QCommandLineOption exportKitOffOption(QStringLiteral("export-kit-off"),
+                                          QStringLiteral("Untick the Send as modular kit box of the Unreal Engine section of the Export page. For checks only."));
     QCommandLineOption exportGameplayOnOption(QStringLiteral("export-gameplay-on"),
                                               QStringLiteral("Tick the gameplay data box of the Unreal Engine section and show the Export page. For checks only."));
     QCommandLineOption unrealFakeEditorOption(QStringLiteral("unreal-fake-editor"),
@@ -560,7 +560,7 @@ int main(int argc, char* argv[])
     QCommandLineOption unrealNotOpenOption(QStringLiteral("unreal-not-open"),
                                            QStringLiteral("Make the Unreal Engine link look where no editor answers, so it shows that Unreal "
                                                           "Engine is not open, and open the Export window. For checks only."));
-    parser.addOption(exportKitOnOption);
+    parser.addOption(exportKitOffOption);
     parser.addOption(exportGameplayOnOption);
     parser.addOption(unrealFakeEditorOption);
     parser.addOption(unrealNotOpenOption);
@@ -1403,8 +1403,8 @@ int main(int argc, char* argv[])
         window.exportPanel()->setGroupsExpanded(true);
     if (parser.isSet(exportLicensesOnOption))
         window.exportPanel()->setLicensesEnabled(true);
-    if (parser.isSet(exportKitOnOption))
-        window.exportPanel()->setKitEnabled(true);
+    if (parser.isSet(exportKitOffOption))
+        window.exportPanel()->setKitEnabled(false);
     if (parser.isSet(exportGameplayOnOption))
         window.exportPanel()->setGameplayEnabled(true);
     if (parser.isSet(exportTabOption) || parser.isSet(exportLicensesOnOption) || parser.isSet(exportGameplayOnOption) ||

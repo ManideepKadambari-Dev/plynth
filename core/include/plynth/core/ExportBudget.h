@@ -131,6 +131,10 @@ struct ExportMeshOutput {
     int slotCount = 0;          // material slots on it
     long long triangles = 0;
     bool translucent = false;   // at least one slot shows a translucent material
+    // Unreal 2.0 (issue 241): SHA-1 of the positions, normals, UVs, indices and slot names, with the maker version
+    // mixed in, as 40 lower case hex digits. Empty when the worker did not report one; the link then treats the
+    // mesh as changed.
+    std::string hash;
 
     bool operator==(const ExportMeshOutput&) const = default;
 };
@@ -148,6 +152,7 @@ struct ExportTextureOutput {
     long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
     bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
+    std::string hash;                 // SHA-1 of the file's bytes, 40 hex digits; empty when not worked out (issue 241)
 
     bool operator==(const ExportTextureOutput&) const = default;
 };

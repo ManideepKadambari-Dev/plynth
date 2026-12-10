@@ -43,7 +43,7 @@ page-plan: {project} --page plan
 page-3d: {built} --page 3d
 page-export: {built} --page export
 page-export-unbuilt: {project} --page export
-export-kit: {built} --page export --export-kit-on
+export-kit-off: {built} --page export --export-kit-off
 export-gameplay: {built} --page export --export-gameplay-on
 export-groups-expanded: {built} --page export --export-groups-expanded
 export-unreal-not-open: {built} --page export --unreal-not-open

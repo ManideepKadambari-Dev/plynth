@@ -2005,9 +2005,8 @@ The texture paths in the file point into your library. If you move the library, 
 
 Export is a page, the third step of the top bar after Plan and 3D. Click **Export**, press **3**, or press Ctrl+Shift+X. The page says **Check the building, then send it where it goes next.** and holds one card for each place the building can go:
 
-- **Unreal Engine**: link to your open Unreal project and send the building. See "The Unreal Engine link".
+- **Unreal Engine**: link to your open Unreal project and send the building, as a modular kit too unless you turn that off. See "The Unreal Engine link".
 - **Plain FBX or GLB**: write the plain files for any tool. See "Exporting". It has **Check**, **Export** and, when a check failed, **Export anyway...**.
-- **Modular kit**: the kit of wall pieces for the Unreal link.
 - **Project pack**: **Pack project...** makes one file you can move to another machine.
 - **Quality checks**: the result of the last check or export. Click a finding to see it on the plan.
 - **Material slots**: the slot names of the last export, each with **Copy**.
@@ -2139,7 +2138,7 @@ A refused edit shows its reason in amber under the list. Group edits are export 
 
 ### Modular kit
 
-The modular kit is not part of the plain export. It belongs to the Unreal Engine link (see "Unreal Engine link"), which sends the kit with the building when you switch it on. From the command line the switch is `plynth export kit on`, and it is saved under `links.unreal` in `export-options.json`. Plain export never writes the kit files. The rest of this section describes what the kit is.
+The modular kit is not part of the plain export. It belongs to the Unreal Engine link (see "Unreal Engine link"), which sends the kit with the building. The switch is **Send as modular kit** in the Unreal Engine section of the Export page. It is on for every project unless you turn it off. From the command line the switch is `plynth export kit on` or `off`, and it is saved under `links.unreal` in `export-options.json`. Plain export (FBX and glTF) never writes the kit files and always writes the full building. The rest of this section describes what the kit is.
 
 Instead of one large mesh of walls, the kit gives you the few unique wall pieces the building is made of, each once, and a layout file that says where each copy goes. The kit needs the library, because its pieces use the same material slot names as the building. A plan with no walls gives no kit.
 
@@ -2283,7 +2282,7 @@ A build, an export and a send reuse the work that did not change, and give the s
 - **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
 - **Grouped.** Off: one building asset. On: the furniture, walls and floors arrive as separate assets, each placed in the level, so you can move them in Unreal. It starts from the project's export mode (see "Export mode") and you can change it here without changing the project. See "Grouped export" for how the groups are made.
 
-Two more switches are in the section, for the **Modular kit** (see "Modular kit") and the **Gameplay data** files. They are off until you turn them on. The kit pieces go to `Kit/`. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
+A third choice, **Send as modular kit**, is on by default (see "Modular kit"). The kit needs a library. With none, the send carries on without the kit and says why. Turn it off to send the building only. The kit pieces go to `Kit/`. The **Gameplay data** files are a switch in the folded **Send options**, off until you turn it on. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
 ### Updates after a build
 

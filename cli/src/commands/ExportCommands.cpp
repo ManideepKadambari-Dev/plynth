@@ -1028,8 +1028,8 @@ std::vector<CommandSpec> exportCommands() {
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
         "'export groups new --name <text>' and 'export groups reset' edit them. "
-        "'export kit' shows the modular kit switch of the Unreal Engine link; 'export kit on' and 'export kit off' "
-        "change it. 'export gameplay' shows the gameplay data switch of the Unreal Engine link; 'export gameplay on' "
+        "'export kit' shows the modular kit switch of the Unreal Engine link, which is on unless the project turned it off; "
+        "'export kit on' and 'export kit off' change it. 'export gameplay' shows the gameplay data switch of the Unreal Engine link; 'export gameplay on' "
         "and 'export gameplay off' change it. Plain export writes neither. "
         "'export licenses' shows the license report switch and the report of the last build; 'export licenses on' and "
         "'export licenses off' change the switch.";

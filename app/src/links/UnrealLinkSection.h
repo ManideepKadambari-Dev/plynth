@@ -50,10 +50,9 @@ struct UnrealSectionState {
 };
 
 // The body of the Unreal Engine card on the Export page (DESIGN.md section 7.16, owner 2026-11-27): whether the
-// editor is open and with which project, the two choices Pack with materials and Grouped, the gameplay data and
-// starter level switches, Send to Unreal, Unlink, the progress of a send and the last send. The modular kit switch
-// lives in kitPart(), which the page shows in its own card. Its switches save through core; the search, the send
-// and the sync after a build run off the window's thread.
+// editor is open and with which project, the three choices Pack with materials, Grouped and Send as modular kit,
+// the gameplay data and starter level switches, Send to Unreal, Unlink, the progress of a send and the last send.
+// Its switches save through core; the search, the send and the sync after a build run off the window's thread.
 class UnrealLinkSection : public QWidget {
     Q_OBJECT
 public:
@@ -78,9 +77,6 @@ public:
     void setStarterLevelEnabled(bool enabled);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
-    // The modular kit switch and its line, for the page's Modular kit card. The section keeps it up to date and
-    // frees it.
-    QWidget* kitPart() const { return kitPart_; }
     // True when Send to Unreal is the next step: an editor with a project is open and a send may start.
     bool sendIsMain() const;
     // The short state of the editor for the card's chip, such as "Open" or "Not open", and its tone.
@@ -102,7 +98,6 @@ private:
     void addEditorStatus();
     void addTargetLine();
     void addSwitches();
-    void addKitSwitch();
     void addButtons();
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
@@ -147,8 +142,6 @@ private:
     QVBoxLayout* column_ = nullptr;       // redrawn: status, target, switches, buttons and notes
     QVBoxLayout* reportColumn_ = nullptr; // redrawn: the last send
     ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
-    QPointer<QWidget> kitPart_;
-    QVBoxLayout* kitColumn_ = nullptr;
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
     QPointer<QPushButton> sendShellButton_;

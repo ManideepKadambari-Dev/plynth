@@ -1,0 +1,38 @@
+{
+  "format": "plynth-export-options",
+  "version": 5,
+  "groups": {
+    "added": [
+      {
+        "id": "group_1",
+        "name": "Garden"
+      }
+    ],
+    "renames": [
+      {
+        "group": "structure",
+        "name": "Shell"
+      }
+    ],
+    "merges": [],
+    "moves": [
+      {
+        "kind": "item",
+        "id": "i1",
+        "to": "group_1"
+      }
+    ]
+  },
+  "licenses": {
+    "enabled": true
+  },
+  "links": {
+    "unreal": {
+      "kit": true,
+      "gameplay": true
+    }
+  },
+  "plain": {
+    "format": "glb"
+  }
+}

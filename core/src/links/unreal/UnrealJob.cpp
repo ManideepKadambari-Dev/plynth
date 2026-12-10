@@ -163,6 +163,18 @@ fs::path unrealScriptsFolder()
     return {};
 }
 
+// The name of a route in the job.
+std::string_view unrealRouteName(UnrealRoute route)
+{
+    return route == UnrealRoute::LevelInstance ? "level_instance" : "blueprint";
+}
+
+// The Blueprint's asset name for a building.
+std::string unrealBlueprintName(std::string_view building)
+{
+    return std::string(kUnrealBlueprintPrefix) + std::string(building);
+}
+
 // Gives the building's folder name in Content/Plynth.
 std::string unrealBuildingName(std::string_view projectName)
 {
@@ -232,6 +244,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     Json job = Json::object();
     job["format"] = std::string(kUnrealJobFormat);
     job["version"] = kUnrealJobVersion;
+    job["action"] = std::string(engineActionName(delivery.action));
     job["job_id"] = delivery.jobId;
     job["plynth_version"] = std::string(version());
     job["building"] = building;
@@ -239,8 +252,20 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     job["content_path"] = std::string(kUnrealContentRoot) + "/" + building;
     job["source_folder"] = folderText(source);
     job["pack_materials"] = pack;
-    job["grouped"] = delivery.grouped;
-    job["send"] = std::string(engineSendPartName(delivery.part));
+    job["send"] = Json{{"shell", delivery.send.shell}, {"openings", delivery.send.openings}, {"props", delivery.send.props}};
+    const auto classOrNull = [](const std::string& path) { return path.empty() ? Json(nullptr) : Json(path); };
+    job["blueprint"] = Json{{"name", unrealBlueprintName(building)},
+                            {"route", std::string(unrealRouteName(kUnrealRoute))},
+                            {"upgrade_old", true},
+                            {"classes", Json{{"door", classOrNull(delivery.options.doorClass)},
+                                             {"window", classOrNull(delivery.options.windowClass)},
+                                             {"light", classOrNull(delivery.options.lightClass)}}}};
+    {
+        const std::string assembly = fileInside(exported.assemblyFile, source);
+        job["assembly_file"] = assembly.empty() ? Json(nullptr) : Json(assembly);
+    }
+    job["world"] = Json{{"spatially_loaded", delivery.options.spatiallyLoaded},
+                        {"hlod_layer", classOrNull(delivery.options.hlodLayer)}};
 
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
@@ -258,8 +283,12 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 
     Json kit = nullptr;
     if (exported.kit.written) {
+        kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
         const std::string file = fileInside(exported.kit.file, source);
-        if (!file.empty()) kit = Json{{"file", file}, {"pieces", kitPieces(exported.kit.layoutFile)}};
+        if (!file.empty()) {
+            kit["file"] = file;
+            kit["pieces"] = kitPieces(exported.kit.layoutFile);
+        }
     }
     job["kit"] = std::move(kit);
 
@@ -303,7 +332,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         if (checks.expectedBounds) bounds = Json{{"min", xyz(checks.expectedBounds->min)}, {"max", xyz(checks.expectedBounds->max)}};
         job["checks"] = Json{{"expected_bounds", std::move(bounds)},
                              {"screenshot", checks.screenshot.empty() ? Json(nullptr) : Json(pathToUtf8(fs::absolute(checks.screenshot)))},
-                             {"swap_probe", checks.swapProbe.empty() ? Json(nullptr) : Json(checks.swapProbe)}};
+                             {"swap_probe", checks.swapProbe.empty() ? Json(nullptr) : Json(checks.swapProbe)},
+                             {"perf", checks.perfSeconds > 0 ? Json{{"seconds", checks.perfSeconds}} : Json(nullptr)}};
     } else {
         job["checks"] = nullptr;
     }
@@ -338,7 +368,8 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
         };
 
         if (text(json, "format", "") != kUnrealResultFormat) throw std::string("/format");
-        if (member(json, "version", "") != kUnrealResultVersion) throw std::string("/version");
+        const Json& resultVersion = member(json, "version", "");
+        if (resultVersion != kUnrealResultVersion && resultVersion != 1) throw std::string("/version");
         if (text(json, "job_id", "") != jobId) throw std::string("/job_id");
         const Json& ok = member(json, "ok", "");
         if (!ok.is_boolean()) throw std::string("/ok");
@@ -378,6 +409,28 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             const Json& placed = json["instances"];
             if (!placed.is_number_integer() || placed.get<long long>() < 0) throw std::string("/instances");
             result.instances = static_cast<int>(placed.get<long long>());
+        }
+        if (json.contains("blueprint")) result.blueprint = text(json, "blueprint", "");
+        for (const auto& [key, field] : {std::pair<const char*, int*>{"components_added", &result.componentsAdded},
+                                         std::pair<const char*, int*>{"components_changed", &result.componentsChanged},
+                                         std::pair<const char*, int*>{"components_removed", &result.componentsRemoved}}) {
+            if (!json.contains(key)) continue;
+            if (!json[key].is_number_integer() || json[key].get<long long>() < 0) throw std::string("/") + key;
+            *field = static_cast<int>(json[key].get<long long>());
+        }
+        if (json.contains("old_actors_elsewhere")) {
+            for (const Json& level : array(json, "old_actors_elsewhere", "")) {
+                if (!level.is_string()) throw std::string("/old_actors_elsewhere");
+                result.oldActorsElsewhere.push_back(level.get<std::string>());
+            }
+        }
+        if (json.contains("perf") && !json["perf"].is_null()) {
+            const Json& perf = json["perf"];
+            if (!perf.is_object() || !perf.contains("frame_ms") || !perf["frame_ms"].is_number() || !perf.contains("memory_mb") ||
+                !perf["memory_mb"].is_number()) {
+                throw std::string("/perf");
+            }
+            result.perf = UnrealResult::Perf{perf["frame_ms"].get<double>(), perf["memory_mb"].get<double>()};
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

@@ -76,9 +76,17 @@ class Context:
         self.groups = set(("shell", "openings", "props"))  # the send groups this run writes
         self.blueprint_plan = None  # what the blueprint step did to the components
 
-    # Returns what the job sends: "all", "shell" or "parts". A job without the key sends everything.
+    # Returns what the job sends as the older steps know it: "all", "shell" or "parts". The job's send object (shell,
+    # openings, props) maps to shell and parts (openings or props). A job without the key sends everything.
     def send(self):
-        return self.job.get("send", "all")
+        value = self.job.get("send", "all")
+        if isinstance(value, dict):
+            shell = bool(value.get("shell", True))
+            parts = bool(value.get("openings", True)) or bool(value.get("props", True))
+            if shell and parts:
+                return "all"
+            return "shell" if shell else "parts"
+        return value
 
     # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
     def send_shell(self):

@@ -1,0 +1,190 @@
+#pragma once
+
+#include "BuildGeometry.h"
+#include "Export.h"
+#include "Kit.h"
+#include "Project.h"
+#include "Status.h"
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace plynth {
+
+using Json = nlohmann::ordered_json;
+
+// The export assembly (Unreal 2.0, issues 238 to 241): one engine neutral file that says how a building is put
+// together from the meshes, materials and textures an export wrote. Core writes it next to the other export files as
+// <Stem>_assembly.json (schema/export-assembly.schema.json); an engine link reads it and builds its own form, a
+// Blueprint in Unreal, so a later Unity link reads the same file. Metres, Z up, in the building frame like the
+// placements files; the Unreal side converts with the placements file's to_unreal.
+//
+// meshes: every mesh file entry the building uses, by id, with its role, the file inside the export folder, the
+// asset name and folder it gets in the engine, the hash of its data, whether it changed since the last good send,
+// whether it is translucent, its slot names and the collision it carries. The ids of kit meshes are "kit:<piece id>".
+// materials and textures: every entry of the materials file and every texture file with its hash and changed flag.
+// components: what the building holds, in the order the engine makes them. Each has a unique name, which is also
+// its component name in the engine, and a group (shell, openings or props) that the send checkboxes pick by.
+//   mesh       one static mesh component: mesh, materials, transform, custom data, distances
+//   instanced  copies of one mesh: mesh, materials (the override list), instances with a transform and custom data each
+//   door, window  an opening with its leaf mesh, hinge point and open angle
+//   light      a point, spot or rect light with real light values
+//   spline     a closed or open line of points (the footprint for PCG)
+//   marker     a point with a direction (the front door for PCG)
+// "changed" comes from the last good send (EngineLink.h readSentRecord): everything is changed when there is none.
+
+inline constexpr std::string_view kExportAssemblySuffix = "_assembly.json";
+inline constexpr std::string_view kExportAssemblyFormat = "plynth-export-assembly";
+inline constexpr int kExportAssemblyVersion = 1;
+
+enum class AssemblyMeshRole { Shell, Part, Opening, Kit, Library, Far }; // "shell", "part", "opening", "kit", "library", "far"
+enum class AssemblyCollision { Ucx, Box, Convex, None };                 // "ucx", "box", "convex", "none"
+enum class AssemblyComponentKind { Mesh, Instanced, Door, Window, Light, Spline, Marker };
+enum class AssemblyLightKind { Point, Spot, Rect };                      // "point", "spot", "rect"
+
+std::string_view assemblyMeshRoleName(AssemblyMeshRole role);
+std::optional<AssemblyMeshRole> assemblyMeshRoleFromName(std::string_view name);
+std::string_view assemblyCollisionName(AssemblyCollision collision);
+std::optional<AssemblyCollision> assemblyCollisionFromName(std::string_view name);
+std::string_view assemblyComponentKindName(AssemblyComponentKind kind);
+std::optional<AssemblyComponentKind> assemblyComponentKindFromName(std::string_view name);
+std::string_view assemblyLightKindName(AssemblyLightKind kind);
+std::optional<AssemblyLightKind> assemblyLightKindFromName(std::string_view name);
+
+struct AssemblyMesh {
+    std::string id;                    // for example "shell_f1", "kit:Wall_300x300x20_a1b2c3d4e5f6"
+    AssemblyMeshRole role = AssemblyMeshRole::Shell;
+    std::string file;                  // inside the export folder, for example "Shell/SM_My_Flat_Shell_f1.fbx"
+    std::string asset;                 // the engine asset name, for example "SM_My_Flat_Shell_f1"
+    std::string folder;                // inside the building's content folder, for example "Meshes/Shell"
+    std::string hash;                  // 40 lower case hex digits (SHA-1 of the mesh data)
+    bool changed = true;
+    bool translucent = false;
+    std::vector<std::string> slots;
+    AssemblyCollision collision = AssemblyCollision::None;
+
+    bool operator==(const AssemblyMesh&) const = default;
+};
+
+struct AssemblyMaterial {
+    std::string key;   // the materials file entry's key, for example "brick_red"
+    std::string hash;
+    bool changed = true;
+
+    bool operator==(const AssemblyMaterial&) const = default;
+};
+
+struct AssemblyTexture {
+    std::string file;  // inside the export folder, for example "Textures/T_brick_red_C.png"
+    std::string hash;
+    bool changed = true;
+
+    bool operator==(const AssemblyTexture&) const = default;
+};
+
+// {"location": [x, y, z], "rotation_z_degrees": r, "rotation": [x, y, z] degrees for tilted items, "scale": [x, y, z]}.
+// rotation is written only when set; scale is written always.
+struct AssemblyTransform {
+    Vec3 location;
+    double rotationZDegrees = 0.0;
+    std::optional<Vec3> rotation;
+    Vec3 scale{1.0, 1.0, 1.0};
+
+    bool operator==(const AssemblyTransform&) const = default;
+};
+
+struct AssemblyInstance {
+    AssemblyTransform transform;
+    std::vector<double> customData; // tint R, G, B, wear, dirt (issue 245); empty for none
+
+    bool operator==(const AssemblyInstance&) const = default;
+};
+
+struct AssemblyComponent {
+    std::string name;                  // unique; the component's name in the engine
+    AssemblyComponentKind kind = AssemblyComponentKind::Mesh;
+    std::string group;                 // "shell", "openings" or "props"; empty only for a spline or marker
+    std::vector<std::string> tags;
+
+    // Mesh and Instanced.
+    std::string mesh;                  // an AssemblyMesh id
+    std::vector<std::string> materials; // materials file keys per slot; empty text keeps the mesh's own slot material
+    std::vector<double> customData;    // Mesh only: five values as AssemblyInstance::customData
+    double maxDistance = 0.0;          // metres, 0 for none (issues 124 and 258)
+    double minDistance = 0.0;
+    std::vector<AssemblyInstance> instances; // Instanced only
+
+    // Mesh, Door, Window, Light and Marker.
+    AssemblyTransform transform;
+
+    // Door and Window.
+    std::string opening;               // the opening's plan id
+    std::string leafMesh;              // an AssemblyMesh id; empty when the opening has no moving leaf mesh
+    Vec3 hinge;
+    double openAngle = 90.0;           // degrees
+
+    // Light.
+    AssemblyLightKind light = AssemblyLightKind::Point;
+    double intensityLm = 0.0;
+    std::array<double, 3> color{1.0, 1.0, 1.0};
+    double radius = 0.0;               // metres
+    bool castShadows = true;
+    std::string fixture;               // the plan item id of the fixture the light belongs to, or empty
+
+    // Spline.
+    std::vector<Vec3> points;
+    bool closed = false;
+
+    bool operator==(const AssemblyComponent&) const = default;
+};
+
+// What the project's game budget allows, for the engine side to enforce (issue 252). Missing values are null.
+struct AssemblyBudgets {
+    std::optional<int> lights;
+    std::optional<int> shadowedLights;
+
+    bool operator==(const AssemblyBudgets&) const = default;
+};
+
+struct ExportAssembly {
+    std::string building;              // exportFileStem of the project name
+    std::vector<AssemblyMesh> meshes;
+    std::vector<AssemblyMaterial> materials;
+    std::vector<AssemblyTexture> textures;
+    std::vector<AssemblyComponent> components;
+    std::vector<std::string> tags;     // "Plynth.Building", style tags
+    std::optional<AssemblyBudgets> budgets;
+
+    bool operator==(const ExportAssembly&) const = default;
+};
+
+// Works out the assembly of an export from its report, the kit and the project. This is the declaration the shared
+// contracts stream makes; the stream that writes the fewer-meshes work fills it. Until then it returns an assembly
+// that holds only the building name and the "Plynth.Building" tag.
+ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project);
+
+// The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.
+Json exportAssemblyToJson(const ExportAssembly& assembly);
+
+struct ExportAssemblyRead {
+    Status status; // BadFile with the JSON pointer of the first bad value, UnsupportedVersion for a newer file
+    ExportAssembly assembly;
+};
+
+// Reads the file form and checks it: unique mesh ids and component names, components that name a mesh that is in
+// the list, groups that are shell, openings or props, hashes of 40 hex digits, unknown fields refused.
+ExportAssemblyRead exportAssemblyFromJson(const Json& json);
+
+// Writes the assembly to a file through a temporary file and a rename.
+Status writeExportAssembly(const std::filesystem::path& file, const ExportAssembly& assembly);
+
+// Reads and checks an assembly file. CannotRead or NotFound when it cannot be opened.
+ExportAssemblyRead readExportAssembly(const std::filesystem::path& file);
+
+}
