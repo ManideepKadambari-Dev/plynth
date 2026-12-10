@@ -327,12 +327,12 @@ void ExportChoicesGroup::setReport(const plynth::ExportBudgetReport& report)
     }
     if (report.culledProps > 0)
         lines << tr("%1 props got a cull distance.").arg(report.culledProps);
-    if (report.far) {
+    if (report.farOutput) {
         lines << tr("Far version: %1 triangles from %2, texture %3 px, swaps at %4 m.")
-                     .arg(report.far->triangles)
-                     .arg(report.far->sourceTriangles)
-                     .arg(report.far->textureSize)
-                     .arg(report.far->distance, 0, 'f', 0);
+                     .arg(report.farOutput->triangles)
+                     .arg(report.farOutput->sourceTriangles)
+                     .arg(report.farOutput->textureSize)
+                     .arg(report.farOutput->distance, 0, 'f', 0);
     }
     result_->setText(lines.join(QStringLiteral("\n")));
     result_->setVisible(!lines.isEmpty());

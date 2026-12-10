@@ -745,14 +745,14 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
         if (output.contains("far_proxy") && !output["far_proxy"].is_null()) {
             const Json& found = output["far_proxy"];
             if (!found.is_object()) throw Problem{"/output/far_proxy", "Must be an object or null."};
-            ExportFarOutput far;
-            far.file = fileName(found, "file", "/output/far_proxy");
-            far.texture = fileName(found, "texture", "/output/far_proxy");
-            far.textureSize = static_cast<int>(count(found, "texture_size", "/output/far_proxy"));
-            far.triangles = count(found, "triangles", "/output/far_proxy");
-            far.sourceTriangles = count(found, "source_triangles", "/output/far_proxy");
-            if (found.contains("distance") && found["distance"].is_number()) far.distance = found["distance"].get<double>();
-            out.far = std::move(far);
+            ExportFarOutput farFound;
+            farFound.file = fileName(found, "file", "/output/far_proxy");
+            farFound.texture = fileName(found, "texture", "/output/far_proxy");
+            farFound.textureSize = static_cast<int>(count(found, "texture_size", "/output/far_proxy"));
+            farFound.triangles = count(found, "triangles", "/output/far_proxy");
+            farFound.sourceTriangles = count(found, "source_triangles", "/output/far_proxy");
+            if (found.contains("distance") && found["distance"].is_number()) farFound.distance = found["distance"].get<double>();
+            out.farOutput = std::move(farFound);
         }
         if (output.contains("culled_props")) out.culledProps = count(output, "culled_props", "/output");
         if (output.contains("hidden_faces_removed")) out.hiddenFacesRemoved = count(output, "hidden_faces_removed", "/output");

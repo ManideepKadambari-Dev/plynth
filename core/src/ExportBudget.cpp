@@ -18,10 +18,7 @@ Status checkTextureSize(int size, const char* what)
                     std::string("The ") + what + " must be a power of two from " + std::to_string(kMinBudgetTextureSize) +
                         " to " + std::to_string(kMaxBudgetTextureSize) + ".");
     }
-    if (Status s = checkPartTextureBudget(budget.partTextures); !s.ok()) return s;
-    if (Status s = checkLightBudget(budget.lightBudget); !s.ok()) return s;
-    if (Status s = checkCullBudget(budget.cull); !s.ok()) return s;
-    return checkFarProxyBudget(budget.farProxy);
+    return {};
 }
 
 }

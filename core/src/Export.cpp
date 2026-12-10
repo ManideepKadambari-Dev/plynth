@@ -767,7 +767,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                                     previous.report.assemblyFile}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
-        if (previous.report.budget.far) fs::remove(exportDir / pathFromUtf8(previous.report.budget.far->file).filename(), ec);
+        if (previous.report.budget.farOutput) fs::remove(exportDir / pathFromUtf8(previous.report.budget.farOutput->file).filename(), ec);
     }
     // The moving pieces of an earlier export go too, even when this one has none, so the engine never reads old ones.
     std::error_code exportWalk;
@@ -801,7 +801,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (instancesWritten) engineFiles.insert(engineFiles.end(), {out.instances->file, instancesDataName});
     if (out.openings) engineFiles.insert(engineFiles.end(), {out.openings->file, out.openings->data});
     if (out.parts) engineFiles.push_back(out.parts->file);
-    if (out.far) engineFiles.push_back(out.far->file);
+    if (out.farOutput) engineFiles.push_back(out.farOutput->file);
     if (!engineFiles.empty()) {
         for (const std::string& name : engineFiles) {
             const fs::path target = exportDir / pathFromUtf8(name);

@@ -513,7 +513,7 @@ struct ExportWorkerOutput {
     // the result has none.
     std::optional<Json> sheets;
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
-    std::optional<ExportFarOutput> far;           // issue 124: empty unless the far version was written
+    std::optional<ExportFarOutput> farOutput;           // issue 124: empty unless the far version was written
     long long culledProps = 0;                    // issue 258: props that got a cull distance; 0 when the result has none
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.

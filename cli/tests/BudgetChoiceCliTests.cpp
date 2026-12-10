@@ -228,9 +228,9 @@ TEST_CASE("budget cull refuses an unknown class and a distance out of range", "[
     const auto unknown = sample.run({"budget", "cull", "--distance", "huge=10"});
     CHECK(unknown.exitCode == kExitFailed);
     CHECK(errorCode(unknown) == "invalid_value");
-    const auto near = sample.run({"budget", "cull", "--distance", "tiny=0.2"});
-    CHECK(near.exitCode == kExitFailed);
-    CHECK(errorCode(near) == "invalid_value");
+    const auto tooNear = sample.run({"budget", "cull", "--distance", "tiny=0.2"});
+    CHECK(tooNear.exitCode == kExitFailed);
+    CHECK(errorCode(tooNear) == "invalid_value");
     CHECK(sample.run({"budget", "cull", "--distance", "tiny"}).exitCode == kExitFailed);
     CHECK_FALSE(savedBudget(sample).contains("cull"));
 }
@@ -243,11 +243,11 @@ TEST_CASE("budget far sets the far version and refuses numbers out of range", "[
                                  "--distance", "300"});
     REQUIRE(set.exitCode == kExitOk);
     CHECK(set.answer.at("command") == "budget far");
-    const auto& far = set.answer.at("result").at("far_proxy");
-    CHECK(far.at("enabled") == true);
-    CHECK(far.at("texture_size") == 2048);
-    CHECK(far.at("triangles") == 5000);
-    CHECK_THAT(far.at("distance").get<double>(), WithinAbs(300.0, 1e-9));
+    const auto& farJson = set.answer.at("result").at("far_proxy");
+    CHECK(farJson.at("enabled") == true);
+    CHECK(farJson.at("texture_size") == 2048);
+    CHECK(farJson.at("triangles") == 5000);
+    CHECK_THAT(farJson.at("distance").get<double>(), WithinAbs(300.0, 1e-9));
     CHECK(savedBudget(sample).at("far_proxy").at("texture_size") == 2048);
 
     const auto size = sample.run({"budget", "far", "--texture-size", "1000"});
@@ -255,7 +255,7 @@ TEST_CASE("budget far sets the far version and refuses numbers out of range", "[
     CHECK(errorCode(size) == "invalid_value");
     CHECK(sample.run({"budget", "far", "--triangles", "50"}).exitCode == kExitFailed);
     CHECK(sample.run({"budget", "far", "--distance", "2"}).exitCode == kExitFailed);
-    CHECK(sample.run({"budget", "far", "--distance", "near"}).exitCode == kExitFailed);
+    CHECK(sample.run({"budget", "far", "--distance", "tooNear"}).exitCode == kExitFailed);
     CHECK(savedBudget(sample).at("far_proxy").at("texture_size") == 2048);
 
     const auto reset1 = sample.run({"budget", "far", "--reset"});

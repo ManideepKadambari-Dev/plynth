@@ -175,7 +175,7 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
     });
     report.hiddenFacesRemoved = output.hiddenFacesRemoved;
     report.culledProps = output.culledProps;
-    report.far = output.far;
+    report.farOutput = output.farOutput;
     report.hiddenTrianglesRemoved = output.hiddenTrianglesRemoved;
     if (output.sheets) report.sheets = *output.sheets;
     report.noCollision = output.noCollision;
@@ -318,13 +318,13 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     if (report.performance.measured) json["performance"] = performanceToJson(report.performance, b);
     if (report.lightBudget.enabled) json["light_budget"] = lightBudgetOutcomeToJson(report.lightBudget);
     if (report.culledProps > 0) json["culled_props"] = report.culledProps;
-    if (report.far) {
-        json["far_proxy"] = Json{{"file", report.far->file},
-                                 {"texture", report.far->texture},
-                                 {"texture_size", report.far->textureSize},
-                                 {"triangles", report.far->triangles},
-                                 {"source_triangles", report.far->sourceTriangles},
-                                 {"distance", report.far->distance}};
+    if (report.farOutput) {
+        json["far_proxy"] = Json{{"file", report.farOutput->file},
+                                 {"texture", report.farOutput->texture},
+                                 {"texture_size", report.farOutput->textureSize},
+                                 {"triangles", report.farOutput->triangles},
+                                 {"source_triangles", report.farOutput->sourceTriangles},
+                                 {"distance", report.farOutput->distance}};
     }
     if (!report.sheets.is_null()) json["sheets"] = report.sheets;
     if (!report.noCollision.empty()) json["no_collision"] = report.noCollision;
@@ -460,14 +460,14 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         if (json.contains("culled_props")) report.culledProps = whole(json, "culled_props", "/budget");
         if (json.contains("far_proxy")) {
             const Json& found = json["far_proxy"];
-            ExportFarOutput far;
-            far.file = text(found, "file", "/budget/far_proxy");
-            far.texture = text(found, "texture", "/budget/far_proxy");
-            far.textureSize = static_cast<int>(whole(found, "texture_size", "/budget/far_proxy"));
-            far.triangles = whole(found, "triangles", "/budget/far_proxy");
-            far.sourceTriangles = whole(found, "source_triangles", "/budget/far_proxy");
-            if (found.contains("distance") && found["distance"].is_number()) far.distance = found["distance"].get<double>();
-            report.far = std::move(far);
+            ExportFarOutput farFound;
+            farFound.file = text(found, "file", "/budget/far_proxy");
+            farFound.texture = text(found, "texture", "/budget/far_proxy");
+            farFound.textureSize = static_cast<int>(whole(found, "texture_size", "/budget/far_proxy"));
+            farFound.triangles = whole(found, "triangles", "/budget/far_proxy");
+            farFound.sourceTriangles = whole(found, "source_triangles", "/budget/far_proxy");
+            if (found.contains("distance") && found["distance"].is_number()) farFound.distance = found["distance"].get<double>();
+            report.farOutput = std::move(farFound);
         }
         if (json.contains("sheets")) {
             if (!json["sheets"].is_object()) throw std::string("/budget/sheets");

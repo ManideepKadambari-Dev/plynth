@@ -444,14 +444,14 @@ TEST_CASE("the export report keeps the choices, the light outcome, the far versi
     capped.partKind = "item";
     out.textureFiles = {capped};
     out.culledProps = 12;
-    ExportFarOutput far;
-    far.file = "Flat_Far.fbx";
-    far.texture = "Flat_Far_BaseColor.png";
-    far.textureSize = 1024;
-    far.triangles = 2800;
-    far.sourceTriangles = 90000;
-    far.distance = 200.0;
-    out.far = far;
+    ExportFarOutput farResult;
+    farResult.file = "Flat_Far.fbx";
+    farResult.texture = "Flat_Far_BaseColor.png";
+    farResult.textureSize = 1024;
+    farResult.triangles = 2800;
+    farResult.sourceTriangles = 90000;
+    farResult.distance = 200.0;
+    out.farOutput = farResult;
 
     ExportBudgetReport report = measureExportBudget(everyChoice(), out, nullptr);
     report.lightBudget.enabled = true;
@@ -460,7 +460,7 @@ TEST_CASE("the export report keeps the choices, the light outcome, the far versi
     report.lightBudget.fittedRanges = 2;
     report.lightBudget.lost = {{"d1", std::string("r1")}};
     CHECK(report.culledProps == 12);
-    REQUIRE(report.far.has_value());
+    REQUIRE(report.farOutput.has_value());
 
     const Json json = exportBudgetToJson(report);
     CHECK(json["limits"]["part_textures"]["sizes"]["item"] == 1024);
@@ -492,9 +492,9 @@ TEST_CASE("readExportResult reads the far version, the cull distances and the pa
     CHECK(schemaProblem("blender-result.schema.json", plain(result)) == "");
     const ExportWorkerOutput read = readExportResult(result, "export-00000001");
     test::requireOk(read.header.status);
-    REQUIRE(read.far.has_value());
-    CHECK(read.far->triangles == 2800);
-    CHECK(read.far->texture == "Flat_Far_BaseColor.png");
+    REQUIRE(read.farOutput.has_value());
+    CHECK(read.farOutput->triangles == 2800);
+    CHECK(read.farOutput->texture == "Flat_Far_BaseColor.png");
     CHECK(read.culledProps == 7);
 
     output["far_proxy"]["file"] = "sub/Far.fbx";

@@ -336,15 +336,15 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         }
         if (!files.empty()) choices["streaming_textures"] = std::move(files);
     }
-    if (exported.budget.far) {
-        const ExportFarOutput& far = *exported.budget.far;
-        const std::string file = fileInside(source / pathFromUtf8(far.file), source);
+    if (exported.budget.farOutput) {
+        const ExportFarOutput& farOut = *exported.budget.farOutput;
+        const std::string file = fileInside(source / pathFromUtf8(farOut.file), source);
         std::error_code farFound;
         if (!file.empty() && fs::is_regular_file(source / pathFromUtf8(file), farFound)) {
             choices["far_proxy"] = Json{{"file", file},
-                                        {"texture", far.texture},
-                                        {"triangles", far.triangles},
-                                        {"distance", far.distance}};
+                                        {"texture", farOut.texture},
+                                        {"triangles", farOut.triangles},
+                                        {"distance", farOut.distance}};
         }
     }
     if (!choices.empty()) job["export_choices"] = std::move(choices);

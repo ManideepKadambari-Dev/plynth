@@ -97,12 +97,12 @@ Json cullJson(const CullBudget& cull) {
 }
 
 // The far version choice with every field.
-Json farJson(const FarProxyBudget& far) {
+Json farJson(const FarProxyBudget& farChoice) {
     Json out = Json::object();
-    out["enabled"] = far.enabled;
-    out["texture_size"] = far.textureSize;
-    out["triangles"] = far.triangles;
-    out["distance"] = far.distance;
+    out["enabled"] = farChoice.enabled;
+    out["texture_size"] = farChoice.textureSize;
+    out["triangles"] = farChoice.triangles;
+    out["distance"] = farChoice.distance;
     return out;
 }
 
@@ -418,29 +418,29 @@ Answer farCommand(const ChoiceOptions& options, const RunContext& context) {
     }
     return setBudget(command, context, options.project, "far_proxy",
                      [&](ExportBudget& budget) -> std::optional<Answer> {
-                         FarProxyBudget& far = budget.farProxy;
+                         FarProxyBudget& farChoice = budget.farProxy;
                          if (options.reset) {
-                             far = {};
+                             farChoice = {};
                          }
                          Answer failed;
                          long long value = 0;
-                         if (!options.enabled.empty() && !parseSwitch(command, "--enabled", options.enabled, far.enabled, failed)) {
+                         if (!options.enabled.empty() && !parseSwitch(command, "--enabled", options.enabled, farChoice.enabled, failed)) {
                              return failed;
                          }
                          if (!options.textureSize.empty()) {
                              if (!parseWhole(command, "--texture-size", options.textureSize, value, failed)) {
                                  return failed;
                              }
-                             far.textureSize = static_cast<int>(value);
+                             farChoice.textureSize = static_cast<int>(value);
                          }
                          if (!options.triangles.empty()) {
                              if (!parseWhole(command, "--triangles", options.triangles, value, failed)) {
                                  return failed;
                              }
-                             far.triangles = static_cast<int>(value);
+                             farChoice.triangles = static_cast<int>(value);
                          }
                          if (!options.distance.empty() &&
-                             !parseMetres(command, "--distance", options.distance, far.distance, failed)) {
+                             !parseMetres(command, "--distance", options.distance, farChoice.distance, failed)) {
                              return failed;
                          }
                          return std::nullopt;
@@ -472,16 +472,16 @@ Answer showCommand(const ChoiceOptions& options, const RunContext& context) {
     Json last = Json::object();
     last["light_budget"] = lightBudgetOutcomeToJson(report.lightBudget);
     last["culled_props"] = report.culledProps;
-    Json far = nullptr;
-    if (report.far) {
-        far = Json{{"file", report.far->file},
-                   {"texture", report.far->texture},
-                   {"texture_size", report.far->textureSize},
-                   {"triangles", report.far->triangles},
-                   {"source_triangles", report.far->sourceTriangles},
-                   {"distance", report.far->distance}};
+    Json farJsonValue = nullptr;
+    if (report.farOutput) {
+        farJsonValue = Json{{"file", report.farOutput->file},
+                   {"texture", report.farOutput->texture},
+                   {"texture_size", report.farOutput->textureSize},
+                   {"triangles", report.farOutput->triangles},
+                   {"source_triangles", report.farOutput->sourceTriangles},
+                   {"distance", report.farOutput->distance}};
     }
-    last["far_proxy"] = std::move(far);
+    last["far_proxy"] = std::move(farJsonValue);
     Json capped = Json::array();
     for (const ExportTextureOutput& texture : report.textures) {
         if (!texture.partKind.empty()) {
@@ -581,12 +581,12 @@ std::vector<CommandSpec> budgetChoiceCommands() {
         return [options](const RunContext& context) { return cullCommand(*options, context); };
     };
 
-    CommandSpec far;
-    far.words = {"budget", "far"};
-    far.description =
+    CommandSpec farSpec;
+    farSpec.words = {"budget", "far"};
+    farSpec.description =
         "Show or set the far version of each building: one merged, simplified mesh with one baked texture, written next to "
         "the full building for use at long distances. Off by default.";
-    far.setup = [](CLI::App& sub) -> Handler {
+    farSpec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ChoiceOptions>();
         addProjectOption(sub, options->project);
         sub.add_option("--enabled", options->enabled, "Make the far version on every export, or not.")
@@ -613,7 +613,7 @@ std::vector<CommandSpec> budgetChoiceCommands() {
         return [options](const RunContext& context) { return showCommand(*options, context); };
     };
 
-    return {parts, lights, light, cull, far, show};
+    return {parts, lights, light, cull, farSpec, show};
 }
 
 }

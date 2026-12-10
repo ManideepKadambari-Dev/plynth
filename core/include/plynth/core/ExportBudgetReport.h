@@ -43,7 +43,7 @@ struct ExportBudgetReport {
     // The choices of BudgetChoices.h and what they did (issues 249, 252, 258 and 124). All empty when the choice is off.
     LightBudgetOutcome lightBudget;     // the lights the light budget handled, and the ones that lost their shadows
     long long culledProps = 0;          // props that got a cull distance
-    std::optional<ExportFarOutput> far; // the far version, when one was made
+    std::optional<ExportFarOutput> farOutput; // the far version, when one was made
     Json sheets;                        // what the atlas, trim sheets and baked wear did (ExportJob.h); null when none
     // Issue 248: the part models and meshes left without collision (tiny props and doors and windows, which are walked
     // through), by mesh name, sorted. "no_collision", written only when not empty.
