@@ -2220,7 +2220,9 @@ The **Quality target** menu at the top of the game budget says what the exports 
 
 ### Quality check
 
-After an export the **Quality check** group scores it from 0 to 100 against the project's target, or against another one picked in **Score against**. Changing that menu changes only the score. Under the score it lists what to fix: texture memory, materials, draw calls, triangles, missing maps and lightmap UVs, with fixes that lose nothing first. A warning costs points and an error costs more. Full size textures are never a problem for a target without a texture cap. On the command line it is `plynth check`.
+After an export the **Quality check** group scores it from 0 to 100 against the project's target, or against another one picked in **Score against**. Changing that menu changes only the score. Under the score it lists what to fix: texture memory, materials, draw calls, triangles, missing maps, material values and lightmap UVs, with fixes that lose nothing first. A warning costs points and an error costs more. Full size textures are never a problem for a target without a texture cap. On the command line it is `plynth check`.
+
+The material value check warns about plain values no real material has: a base colour darker than level 30 or brighter than 240 (of 255) for a non-metal, a metal darker than 180, a metallic value between 0.1 and 0.9, and a roughness of 0. Each message names the materials and says what to change. It reads only plain values. A channel that has a texture is skipped, because the export does not measure the average of a picture. Glass and glowing materials are left out. These are warnings, never errors.
 
 ## Unreal Engine link
 

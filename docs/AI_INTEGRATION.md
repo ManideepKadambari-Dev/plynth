@@ -164,6 +164,7 @@ A pack can come from someone else. Plynth checks it before it writes anything an
 - "Furnish the bedroom r3 with a double bed, two bedside tables and a wardrobe from my library. Check that everything fits and nothing blocks the door. Build and render it from all four sides."
 - "Give every bathroom a tiled floor from the materials catalog and put a wood floor everywhere else. Render the top view without roofs."
 - "Run the export quality check and tell me what fails. Do not use --force."
+- "Run plynth check and fix every material_albedo, material_metallic and material_roughness warning." (These warn about plain material values no real material has: set the base colour between level 30 and 240 for a non-metal (at least 180 for a metal), set metallic to 0 or 1, and keep roughness above 0.02. Change it with `plynth material set` or pick another library material. They are warnings, not errors. Textures are not measured.)
 - "Compare the top render with the plan image and list every wall or opening that does not match."
 - "Pack this project so I can take it to my laptop. Show me what is only named and why before you write the pack."
 - "Try seeds 1 to 6, render each from the front, and show me the three that look most different."

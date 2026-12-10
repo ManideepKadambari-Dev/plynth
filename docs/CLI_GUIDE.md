@@ -5146,7 +5146,7 @@ The answer has every number as JSON, and `default` names the target a project ha
 
 ### check
 
-Scores the last export from 0 to 100 against the project's quality target, or the one `--target` names: texture memory, materials, draw calls, triangles, missing maps and lightmap UVs. Each finding says what to fix, lossless fixes first. Full size textures are never a problem for a target without a texture cap. Export first: it reads `export\`.
+Scores the last export from 0 to 100 against the project's quality target, or the one `--target` names: texture memory, materials, draw calls, triangles, missing maps, material values and lightmap UVs. Each finding says what to fix, lossless fixes first. Full size textures are never a problem for a target without a texture cap. Export first: it reads `export\`.
 
 ```
 plynth check
@@ -5154,6 +5154,8 @@ plynth check --target mobile
 ```
 
 `--target` with no id uses the project's target. The answer has the score, a plain summary, `target_name`, `project_target`, `export_target` and the findings. This is a different command from `build --check` and `export --check`, which check the plan.
+
+The findings `material_albedo`, `material_metallic` and `material_roughness` are warnings about plain material values no real material has: a base colour under level 30 or over 240 for a non-metal (under 180 for a metal), a metallic value between 0.1 and 0.9, a roughness under 0.02. Channels that have a texture are not checked, because the export does not measure a picture's average.
 
 ### export format
 
