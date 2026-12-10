@@ -3,11 +3,13 @@ import json
 
 import unreal
 
-from .. import check_cache, ue
+from .. import check_cache, texture_settings, ue
 from ..context import MAKER_VERSION
-from ..master import TAG_MASTER_PROBLEMS, TAG_SHADING_MODE
-from ..parameters import MASTER_NAME, expected_parameters, feature_switches
+from ..master import FEATURE_TEXTURES, TAG_MASTER_PROBLEMS, TAG_SHADING_MODE
+from ..parameters import (ALL_DEFAULT_ROLES, MAP_PARAMETERS, MASTER_NAME, SHADING_MODELS, default_for,
+                          expected_parameters, feature_switches)
 from ..registry import check
+from ..steps import instances
 
 # The library calls that list a material's parameter names, by the kind of parameter.
 NAME_LISTS = {
@@ -25,6 +27,11 @@ ENGINE_LIMITS = ("displacement", "coat_normal", "subsurface_color", "custom_data
 SCRATCH = "_MasterCheck"
 # The name the compile answers are kept under in the check results file.
 COMPILE_CACHE = "master/compile"
+# How the compile test shows each feature: the surface model and blend a material with that feature gets, so the
+# parts of the graph only that model or blend reads are compiled too (issue 212: the subsurface model reads a map
+# the standard model never does). Features not listed use the standard model and the opaque blend.
+FEATURE_LOOKS = dict((name, {"model": name, "blend": "opaque"}) for name in SHADING_MODELS if name != "standard")
+FEATURE_LOOKS["transmission"] = {"model": "standard", "blend": "translucent"}
 
 
 # Checks the master has every parameter of the tables, that no feature fell back to doing nothing, that each
@@ -46,12 +53,39 @@ def run(ctx):
             ctx.result.note(limit_note(item))
         else:
             problems.append("could not build %s" % item)
+    problems += default_texture_problems(ctx)
     if not missing:
         problems += cached_compile_problems(ctx, material)
     if problems:
         return "fail", "%d master problems: %s." % (len(problems), "; ".join(problems[:10]))
     return "pass", "The master has every parameter, each feature switch compiles on its own (shading model by %s)." % (
         ue.get_tag(material, TAG_SHADING_MODE) or "unknown")
+
+
+# Returns the texture parameters of the master with the default texture role and the channel each is read as.
+def sampler_defaults():
+    found = {}
+    for channel, (_, map_name, _) in MAP_PARAMETERS.items():
+        found[map_name] = (default_for(channel), channel)
+    found.update(FEATURE_TEXTURES)
+    return found
+
+
+# Returns what is wrong with the master's default textures: each must exist and have the settings of the sampler
+# that reads it, because the engine fails every material that compiles such a sampler and shows its grey checker.
+def default_texture_problems(ctx):
+    problems = []
+    for parameter, (role, channel) in sorted(sampler_defaults().items()):
+        name = ALL_DEFAULT_ROLES[role][0]
+        texture = ue.load(ctx.master_folder + "/" + name)
+        if not texture_settings.is_texture(texture):
+            problems.append("the default texture %s of %s is missing" % (name, parameter))
+            continue
+        problem = texture_settings.problem(texture, channel)
+        if problem:
+            problems.append("the default texture %s of %s %s, so a material that reads %s shows the engine's "
+                            "checker" % (name, parameter, problem, parameter))
+    return problems
 
 
 # Returns the note for a feature this engine version cannot show, for example its displacement output.
@@ -82,8 +116,8 @@ def compile_key(ctx, material):
         state = ue.package_state(ctx.master_folder + "/" + MASTER_NAME, ue.dirty_packages())
         if not source or state is None:
             return None
-        text = json.dumps([MAKER_VERSION, ue.engine_version(), source, state, sorted(feature_switches().items())],
-                          sort_keys=True)
+        text = json.dumps([MAKER_VERSION, ue.engine_version(), source, state, sorted(feature_switches().items()),
+                           FEATURE_LOOKS], sort_keys=True)
     except Exception:
         return None
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
@@ -115,7 +149,8 @@ def missing_parameters(found):
     return sorted(missing)
 
 
-# Turns each feature's switch on alone in a short lived instance and returns what did not compile.
+# Turns each feature's switch on alone in a short lived instance, with the surface model and blend that feature
+# brings, and returns what did not compile.
 def compile_problems(ctx, material):
     problems = []
     folder = ctx.master_folder + "/" + SCRATCH
@@ -131,6 +166,8 @@ def compile_problems(ctx, material):
                 continue
             library.set_material_instance_parent(instance, material)
             library.set_material_instance_static_switch_parameter_value(instance, switch, True)
+            look = FEATURE_LOOKS.get(feature, {"model": "standard", "blend": "opaque"})
+            instances.set_overrides(instance, dict(look, two_sided=False), ue.get_tag(material, TAG_SHADING_MODE))
             library.update_material_instance(instance)
             if not compiles(instance):
                 problems.append("does not compile with %s on" % switch)

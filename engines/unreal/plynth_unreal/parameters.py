@@ -29,7 +29,9 @@ PARENT_CHANNELS = {
     "translucent": CHANNELS,
 }
 
-# The textures the master's samplers show until an instance sets its own: name, color, channel, sRGB.
+# The textures the master's samplers show until an instance sets its own: name, color, channel, sRGB. The channel
+# gives each one the settings of the sampler that reads it. The engine checks a sampler against its default texture
+# when it compiles, and a mismatch fails the whole material, which then shows the engine's grey checker (issue 212).
 DEFAULT_TEXTURES = {
     "color": ("T_Plynth_Default_Color", (255, 255, 255), "base_color", True),
     "normal": ("T_Plynth_Default_Normal", (128, 128, 255), "normal", False),
@@ -37,7 +39,7 @@ DEFAULT_TEXTURES = {
     "height": ("T_Plynth_Default_Height", (128, 128, 128), "roughness", False),
     "emissive": ("T_Plynth_Default_Emissive", (0, 0, 0), "base_color", True),
     "orm": ("T_Plynth_Default_ORM", (255, 128, 0), "roughness", False),
-    "color_linear": ("T_Plynth_Default_ColorLinear", (255, 255, 255), "base_color", False),
+    "color_linear": ("T_Plynth_Default_ColorLinear", (255, 255, 255), "subsurface_radius", False),
 }
 
 # The one default texture that is not a flat color: a small grey noise for macro variation. The size is the
