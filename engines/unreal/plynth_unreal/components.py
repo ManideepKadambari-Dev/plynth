@@ -115,7 +115,7 @@ def load_mesh(path, name):
 # Returns the material instances of material keys, in slot order. A key without a made instance leaves its slot
 # to the mesh's own material.
 def materials(ctx, keys):
-    return [ctx.instances.get(key) for key in keys]
+    return [ctx.instances.get(key) if key else None for key in keys]
 
 
 # Writes everything a spec holds into its template: the place, the tags and what its kind carries.
@@ -137,12 +137,31 @@ def write(ctx, template, item):
         write_spline(template, values)
 
 
-# Sets the mesh and the material overrides of a mesh or instanced mesh template.
+# Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
+# on the mesh's slots of those names, wherever they are in its list; without names they go in slot order.
 def write_mesh(ctx, template, item):
     mesh = load_mesh(item["values"].get("mesh"), item["name"])
     ue.try_set(template, "static_mesh", mesh)
-    overrides = materials(ctx, item["values"].get("materials") or [])
-    ue.try_set(template, "override_materials", overrides)
+    keys = item["values"].get("materials") or []
+    names = item["values"].get("slots")
+    if names and mesh is not None:
+        keys = keys_by_slot(mesh_slot_names(mesh), names, keys)
+    ue.try_set(template, "override_materials", materials(ctx, keys))
+
+
+# Returns the slot names of a mesh in its own order.
+def mesh_slot_names(mesh):
+    return [str(slot.get_editor_property("material_slot_name")) for slot in ue.try_get(mesh, "static_materials", [])]
+
+
+# Returns material keys in the order of the mesh's slots, from keys given for slot names. A slot the names do not
+# list, or one with an empty key, keeps the mesh's own material.
+def keys_by_slot(mesh_slots, names, keys):
+    given = dict(zip(names, keys))
+    out = [given.get(name, "") for name in mesh_slots]
+    while out and not out[-1]:
+        out.pop()
+    return out
 
 
 # Writes the instances of an instanced mesh template. The template must not be editable in placed copies, or each

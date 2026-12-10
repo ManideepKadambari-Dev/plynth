@@ -1,5 +1,6 @@
 from . import blueprint_plan as bp
-from . import placements_file, ue
+from . import kit_shared, ue
+from .assembly import unreal_transform
 
 CM = 100.0
 
@@ -9,7 +10,7 @@ CM = 100.0
 # are the shell, the doors and windows the openings, the library parts, Plynth-made parts and lights the props.
 def plan(ctx):
     from .steps import part_slots, spot_lights, strip_lights
-    specs = shell_specs(ctx)
+    specs = shell_specs(ctx) + kit_specs(ctx)
     if ctx.send_parts() and ctx.job.get("parts") is not None:
         specs += part_specs(ctx, part_slots.plan(ctx, part_slots.read_doc(ctx)), part_slots.plain_parts(ctx))
     pieces = piece_list(ctx)
@@ -32,9 +33,45 @@ def shell_specs(ctx):
     specs = []
     for item in level.actor_plan(ctx):
         specs.append(bp.spec("Shell_" + item["label"], "mesh", "shell", mesh=item["path"], materials=[]))
+    layout = ctx.read_kit_layout() if ctx.job.get("kit") is not None else None
     for item in placements.plan(ctx):
+        if layout is not None and item["mesh"].startswith("SM_Kit_"):
+            continue
         specs.append(bp.spec("Inst_" + item["label"], "instanced", "shell", mesh=item["path"], materials=[],
                              instances=[bp.transform(*transform) for transform in item["transforms"]]))
+    return specs
+
+
+# Returns one instanced component for each kit piece and set of materials on it, from the kit layout: the shared
+# piece from the kit folder, every placement with that set as an instance, and the materials by the piece's slot
+# names, since a shared piece's slots are S0, S1 and so on.
+def kit_specs(ctx):
+    if ctx.job.get("kit") is None or not ctx.send_shell():
+        return []
+    layout = ctx.read_kit_layout()
+    if layout is None:
+        return []
+    pieces = dict((piece["id"], piece) for piece in layout["pieces"])
+    sets = {}
+    order = []
+    for placement in layout["placements"]:
+        piece = pieces.get(placement["piece"])
+        if piece is None:
+            ue.warn("a kit placement names the piece %s, which the layout does not list" % placement["piece"])
+            continue
+        key = (piece["id"], tuple(placement["materials"]))
+        if key not in sets:
+            number = sum(1 for other in order if other[0] == piece["id"])
+            sets[key] = {"name": "Kit_%s_%d" % (piece["id"], number), "piece": piece, "instances": []}
+            order.append(key)
+        sets[key]["instances"].append(unreal_transform({"location": placement["location"],
+                                                       "rotation_z_degrees": placement["rotation_z_degrees"]}))
+    specs = []
+    for key in order:
+        found = sets[key]
+        specs.append(bp.spec(found["name"], "instanced", "shell", mesh=kit_shared.piece_path(ctx.kit_folder, found["piece"]),
+                             materials=list(key[1]), slots=list(found["piece"]["slots"]), instances=found["instances"],
+                             tags=["Plynth.Kit"]))
     return specs
 
 

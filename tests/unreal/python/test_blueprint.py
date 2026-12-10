@@ -575,5 +575,39 @@ class StepTests(unittest.TestCase):
         self.assertEqual(ctx.components[0]["values"]["materials"], ["brick"])
 
 
+class KitTests(unittest.TestCase):
+    # Materials given for slot names land on the mesh's slots of those names, and a trailing neutral slot is left
+    # to the mesh.
+    def test_keys_by_slot(self):
+        self.assertEqual(components.keys_by_slot(["S1", "S0"], ["S0", "S1"], ["brick", "plaster"]), ["plaster", "brick"])
+        self.assertEqual(components.keys_by_slot(["S0", "S1"], ["S0", "S1"], ["brick", ""]), ["brick"])
+
+    # Kit placements become one instanced component for each piece and material set, from the shared kit folder.
+    def test_kit_specs(self):
+        layout = {"pieces": [{"id": "Wall_300x300x20_a1b2c3d4e5f6", "mesh": "SM_Kit_Wall_300x300x20_a1b2c3d4e5f6",
+                              "kind": "wall", "slots": ["S0", "S1"]}],
+                  "placements": [
+                      {"piece": "Wall_300x300x20_a1b2c3d4e5f6", "location": [1, -2, 0], "rotation_z_degrees": 90,
+                       "materials": ["brick", "plaster"]},
+                      {"piece": "Wall_300x300x20_a1b2c3d4e5f6", "location": [4, -2, 0], "rotation_z_degrees": 0,
+                       "materials": ["brick", "plaster"]},
+                      {"piece": "Wall_300x300x20_a1b2c3d4e5f6", "location": [7, -2, 0], "rotation_z_degrees": 0,
+                       "materials": ["stone", "plaster"]}]}
+        ctx = mock.Mock()
+        ctx.job = {"kit": {"content_path": "/Game/Plynth/Kit"}}
+        ctx.kit_folder = "/Game/Plynth/Kit"
+        ctx.send_shell.return_value = True
+        ctx.read_kit_layout.return_value = layout
+        specs = older_job.kit_specs(ctx)
+        self.assertEqual([item["name"] for item in specs],
+                         ["Kit_Wall_300x300x20_a1b2c3d4e5f6_0", "Kit_Wall_300x300x20_a1b2c3d4e5f6_1"])
+        first = specs[0]["values"]
+        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6")
+        self.assertEqual((first["materials"], first["slots"]), (["brick", "plaster"], ["S0", "S1"]))
+        self.assertEqual(len(first["instances"]), 2)
+        self.assertEqual(first["instances"][0]["location"], [100.0, 200.0, 0.0])
+        self.assertEqual(len(specs[1]["values"]["instances"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
