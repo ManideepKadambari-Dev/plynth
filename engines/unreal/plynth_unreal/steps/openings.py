@@ -5,16 +5,13 @@ import re
 import unreal
 
 from .. import importing, ue
-from ..context import file_hash, value_hash
+from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
 
 SIDECAR_SUFFIX = "_openings.json"
 SIDECAR_FORMAT = "plynth-openings"
 SIDECAR_VERSION = 1
-BLUEPRINT_VERSION = "hinged-piece-1"
-# The name a Blueprint is made under until it is complete; only a complete one gets its real name.
-MAKING_SUFFIX = "_Making"
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CM = 100.0
 LEAF = "Leaf"
@@ -90,74 +87,6 @@ def import_pieces(ctx):
         for old, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
     ctx.pieces = [dict(piece, path=path) for piece, path in zip(data["pieces"], paths)]
-
-
-# Returns the name of the Blueprint the building's moving pieces are placed with.
-def blueprint_name(ctx):
-    return "BP_%s_HingedPiece" % ctx.building
-
-
-# Makes the Blueprint of a moving piece, once: an actor with the piece's mesh that simulates physics and a
-# physics constraint on its hinge that locks everything but the turn about the vertical axis, so the piece swings
-# open and closed when it is pushed in play. A complete Blueprint that is there is left as it is, so the user's
-# changes to it stay; one without its parts, such as one an older version left half made, is made again (issue
-# 187). It is made under a temporary name and gets its real name only when complete, so a half made one is never
-# kept. When the engine cannot build it, a warning is logged, the pieces are placed as plain mesh actors and the
-# openings check fails.
-def make_blueprint(ctx):
-    path = ctx.blueprints_folder + "/" + blueprint_name(ctx)
-    stamp = value_hash("blueprint", BLUEPRINT_VERSION)
-    ctx.blueprint_problem = None
-    existing = ue.load(path)
-    if existing is not None:
-        problem = blueprint_problem(existing, path)
-        if problem is None:
-            ctx.claim(existing, path, "unchanged")
-            ctx.piece_blueprint = path
-            return
-        ue.warn("the Blueprint %s is not complete (%s), so it is made again" % (path, problem))
-        if not ue.delete(path):
-            ctx.blueprint_problem = "the broken Blueprint %s could not be replaced" % path
-            ue.warn(ctx.blueprint_problem)
-            return
-    temporary = blueprint_name(ctx) + MAKING_SUFFIX
-    try:
-        ue.make_folder(ctx.blueprints_folder)
-        ue.delete(ctx.blueprints_folder + "/" + temporary)
-        blueprint = build_blueprint(ctx, temporary)
-        problem = blueprint_problem(blueprint, ctx.blueprints_folder + "/" + temporary)
-        if problem is not None:
-            raise RuntimeError(problem)
-        if not ue.assets().rename_asset(ctx.blueprints_folder + "/" + temporary, path):
-            raise RuntimeError("it could not be given its name")
-        ue.delete(ctx.blueprints_folder + "/" + temporary)
-    except Exception as error:
-        ue.delete(ctx.blueprints_folder + "/" + temporary)
-        ctx.blueprint_problem = "the Blueprint for the moving pieces could not be made (%s)" % error
-        ue.warn("%s, so they are placed as plain meshes" % ctx.blueprint_problem)
-        return
-    blueprint = ue.load(path)
-    ctx.claim(blueprint, path, "created", stamp)
-    ctx.piece_blueprint = path
-
-
-# Builds the Blueprint asset with its two components and compiles it. Raises when the engine lacks a call.
-def build_blueprint(ctx, name):
-    tools = unreal.AssetToolsHelpers.get_asset_tools()
-    factory = unreal.BlueprintFactory()
-    factory.set_editor_property("parent_class", unreal.Actor)
-    blueprint = tools.create_asset(name, ctx.blueprints_folder, unreal.Blueprint, factory)
-    if blueprint is None:
-        raise RuntimeError("the asset could not be created")
-    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
-    root = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
-    leaf = add_component(subsystem, blueprint, root, unreal.StaticMeshComponent, LEAF)
-    hinge = add_component(subsystem, blueprint, root, unreal.PhysicsConstraintComponent, HINGE)
-    set_up_leaf(template_of(leaf))
-    if not set_up_hinge(template_of(hinge), 90.0):
-        raise RuntimeError("the hinge could not be joined to the leaf")
-    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
-    return blueprint
 
 
 # Returns what the Blueprint at a path lacks to swing a piece, or None when it is complete: a leaf mesh component,
@@ -305,133 +234,7 @@ def call(component, method, *args):
         return False
 
 
-# Returns the label of a piece's actor: the kind, the opening and the part, for example Door_o1_Leaf.
+# Returns the label of a moving piece, which names its Blueprint and the component that holds it: the kind, the
+# opening and the part, for example Door_o1_Leaf.
 def actor_label(piece):
     return "%s_%s_%s" % (piece["kind"].capitalize(), piece["opening"], piece["part"].capitalize())
-
-
-# Returns the tag every moving piece actor of the building carries, apart from the building's own tag so the
-# actors check still counts only the building's meshes.
-def pieces_tag(ctx):
-    return ctx.job["level"]["tag"] + ":Openings"
-
-
-# Returns the building's first actor, whose place the pieces follow, or None.
-def building_actor(ctx):
-    from .level import has_tag
-    tag = ctx.job["level"]["tag"]
-    for actor in ue.actors().get_all_level_actors():
-        if has_tag(actor, tag):
-            return actor
-    return None
-
-
-# Turns a point of the piece file's frame (metres, Z up, right handed) into the level, following the building's
-# actor when there is one. The FBX import mirrors Y.
-def level_location(point, base):
-    local = unreal.Vector(point[0] * CM, -point[1] * CM, point[2] * CM)
-    if base is None:
-        return local
-    return base.get_actor_transform().transform_location(local)
-
-
-# Gives each moving piece one actor in the open level, at its hinge, and removes the ones of pieces that are gone.
-# A piece's actor that is already there stays where the user left it. One that is a plain mesh while the Blueprint
-# is there, as an older version left it when its Blueprint broke (issue 187), is made again from the Blueprint at
-# the same place. The level is not saved.
-def place_pieces(ctx):
-    from .level import has_tag, transaction
-    tag = pieces_tag(ctx)
-    wanted = {actor_label(piece): piece for piece in ctx.pieces}
-    with transaction("Plynth: update the doors and windows of %s" % ctx.building):
-        ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
-        kept = {}
-        places = {}
-        swing_class = blueprint_class(ctx) if ctx.job["level"]["place_actors"] else None
-        for actor in ours:
-            label = actor.get_actor_label()
-            if label in wanted and label not in kept and label not in places:
-                if swing_class is None or same_class(actor, swing_class):
-                    kept[label] = actor
-                    continue
-                places[label] = (actor.get_actor_location(), actor.get_actor_rotation())
-            ue.actors().destroy_actor(actor)
-            ctx.result.actor(label, "", "removed")
-        if not ctx.job["level"]["place_actors"]:
-            return
-        base = building_actor(ctx)
-        for label, piece in wanted.items():
-            mesh = ue.load(piece["path"])
-            if mesh is None:
-                raise LinkError("level_failed", "The mesh %s is missing, so it could not be placed." % piece["path"])
-            actor = kept.get(label)
-            action = "kept"
-            if actor is None:
-                actor = spawn_piece(ctx, piece, label, tag, base, places.get(label))
-                action = "spawned"
-            set_piece_mesh(actor, mesh, piece)
-            ctx.result.actor(label, piece["path"], action)
-
-
-# Returns the class of the building's Blueprint for moving pieces, or None when there is none.
-def blueprint_class(ctx):
-    if ctx.piece_blueprint is None:
-        return None
-    try:
-        return unreal.EditorAssetLibrary.load_blueprint_class(ctx.piece_blueprint)
-    except Exception:
-        return None
-
-
-# True when the actor was made from the class.
-def same_class(actor, actor_class):
-    try:
-        return actor.get_class() == actor_class
-    except Exception:
-        return True
-
-
-# Spawns the actor of one piece: the Blueprint when it was made, else a plain mesh actor. It goes at the piece's
-# hinge, or at the place given, which is where an actor it stands in for was.
-def spawn_piece(ctx, piece, label, tag, base, place=None):
-    location = level_location(piece["hinge"], base)
-    rotation = base.get_actor_rotation() if base is not None else unreal.Rotator(0.0, 0.0, 0.0)
-    if place is not None:
-        location, rotation = place
-    actor = None
-    if ctx.piece_blueprint is not None:
-        actor_class = unreal.EditorAssetLibrary.load_blueprint_class(ctx.piece_blueprint)
-        if actor_class is not None:
-            actor = ue.actors().spawn_actor_from_class(actor_class, location, rotation)
-    if actor is None:
-        actor = ue.actors().spawn_actor_from_object(ue.load(piece["path"]), location, rotation)
-    if actor is None:
-        raise LinkError("level_failed", "Unreal Engine could not place %s in the level." % label)
-    actor.set_actor_label(label)
-    actor.set_editor_property("tags", [unreal.Name(tag)])
-    try:
-        actor.set_folder_path(unreal.Name("Plynth/" + ctx.building))
-    except Exception as error:
-        ue.warn("could not put %s in an outliner folder: %s" % (label, error))
-    if base is not None:
-        try:
-            actor.attach_to_actor(base, unreal.Name(""), unreal.AttachmentRule.KEEP_WORLD,
-                                  unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD, False)
-        except Exception as error:
-            ue.warn("could not attach %s to the building: %s" % (label, error))
-    return actor
-
-
-# Shows the piece's mesh on the actor's mesh component, and sets how far its hinge opens. Doors simulate
-# physics; windows are left closed until the user turns it on.
-def set_piece_mesh(actor, mesh, piece):
-    components = actor.get_components_by_class(unreal.StaticMeshComponent)
-    if not components:
-        return
-    leaf = components[0]
-    if ue.try_get(leaf, "static_mesh") != mesh:
-        leaf.set_static_mesh(mesh)
-    constraints = actor.get_components_by_class(unreal.PhysicsConstraintComponent)
-    if constraints:
-        set_up_hinge(constraints[0], abs(float(piece["open_angle"])))
-        set_simulating(leaf, piece["kind"] == "door")

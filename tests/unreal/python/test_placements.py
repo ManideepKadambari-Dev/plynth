@@ -3,127 +3,18 @@ import os
 import random
 import sys
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
-from fake_engine import Obj, StaticMesh, Store, UNREAL, engine  # noqa: E402
-from plynth_unreal import placements_file, ue  # noqa: E402
+from fake_engine import Store, engine  # noqa: E402
+from plynth_unreal import placements_file  # noqa: E402
 from plynth_unreal.checks import placements as placements_check  # noqa: E402
 from plynth_unreal.steps import level, placements  # noqa: E402
 
 MESHES = "/Game/Plynth/House/Meshes"
 TAG = "Plynth:House"
-
-
-class FakeComponent(Obj):
-    # A static mesh component, or an instanced one when it keeps instances.
-    def __init__(self):
-        super().__init__(static_mesh=None)
-        self.instances = []
-
-    def set_static_mesh(self, mesh):
-        self.props["static_mesh"] = mesh
-
-    def clear_instances(self):
-        self.instances = []
-
-    def add_instance(self, transform, world_space=False):
-        self.instances.append((transform, world_space))
-
-    def get_instance_count(self):
-        return len(self.instances)
-
-
-class FakeActor:
-    # An actor in the pretend level.
-    def __init__(self, mesh=None):
-        self.tags = []
-        self.label = ""
-        self.parent = None
-        self.components = []
-        self.location = (0.0, 0.0, 0.0)
-        self.scale = None
-        self.component = None
-        if mesh is not None:
-            self.component = FakeComponent()
-            self.component.props["static_mesh"] = mesh
-
-    def get_actor_label(self):
-        return self.label
-
-    def set_actor_label(self, label):
-        self.label = label
-
-    def set_editor_property(self, name, value):
-        if name == "tags":
-            self.tags = list(value)
-
-    def get_editor_property(self, name):
-        if name == "static_mesh_component" and self.component is not None:
-            return self.component
-        raise KeyError(name)
-
-    def set_folder_path(self, path):
-        self.folder = path
-
-    def set_actor_scale3d(self, scale):
-        self.scale = scale
-
-    def get_attach_parent_actor(self):
-        return self.parent
-
-    def attach_to_actor(self, parent, socket, *rules):
-        self.parent = parent
-
-    def get_components_by_class(self, cls):
-        return [item for item in self.components if isinstance(item, cls)]
-
-
-class FakeActors:
-    # The actor subsystem of the pretend level.
-    def __init__(self):
-        self.all = []
-        self.destroyed = []
-
-    def get_all_level_actors(self):
-        return list(self.all)
-
-    def spawn_actor_from_object(self, asset, location, rotation):
-        actor = FakeActor(asset)
-        actor.location = (location.x, location.y, location.z)
-        actor.rotation = rotation
-        self.all.append(actor)
-        return actor
-
-    def spawn_actor_from_class(self, cls, location, rotation):
-        actor = FakeActor()
-        self.all.append(actor)
-        return actor
-
-    def destroy_actor(self, actor):
-        self.all.remove(actor)
-        self.destroyed.append(actor.label)
-
-
-class FakeISM(FakeComponent):
-    pass
-
-
-class FakeSubobjects:
-    # The subobject subsystem, adding an instanced component to an actor unless told to refuse.
-    def __init__(self, refuse=False):
-        self.refuse = refuse
-
-    def k2_gather_subobject_data_for_instance(self, actor):
-        return [actor]
-
-    def add_new_subobject(self, params):
-        if self.refuse:
-            raise RuntimeError("not available")
-        params.values["parent_handle"].components.append(FakeISM())
 
 
 # Returns a matrix of 16 numbers, row by row, from a rotation about Z in degrees, a position and a scale.
@@ -210,40 +101,19 @@ def rotation_rows(a, b, c):
 
 
 class LevelTests(unittest.TestCase):
-    # Starts a pretend project and level with two group meshes and, under the walls, a chair and a door.
+    # Starts a pretend project with two group meshes and, under the walls, a chair and a door.
     def setUp(self):
         self.store = Store()
         self.engine = engine(self.store)
         self.engine.__enter__()
-        self.level = FakeActors()
-        self.saved = {}
-        self.subobjects = FakeSubobjects()
-        replaced = {"InstancedStaticMeshComponent": FakeISM, "Actor": FakeActor, "get_engine_subsystem":
-                    lambda cls: self.subobjects}
-        for name, value in replaced.items():
-            self.saved[name] = UNREAL.__dict__.get(name)
-            setattr(UNREAL, name, value)
-        self.patch = mock.patch.object(ue, "actors", lambda: self.level)
-        self.patch.start()
-        for name in ("SM_House_f1", "SM_House_f1_Glass", "SM_ChairOak", "SM_DoorOak"):
-            self.store.add(StaticMesh(MESHES + "/" + name, ["Wall_w1"]))
-        self.chairs = 3
-
-    def tearDown(self):
-        self.patch.stop()
-        for name, value in self.saved.items():
-            if value is None:
-                UNREAL.__dict__.pop(name, None)
-            else:
-                setattr(UNREAL, name, value)
-        self.engine.__exit__(None, None, None)
+        self.addCleanup(self.engine.__exit__, None, None, None)
 
     # Returns a context for a job with one group and its glass mesh, and the placements of the given chairs.
-    def context(self, chairs=3, groups=None, place=True):
+    def context(self, chairs=3, groups=None):
         entries = [{"group": "walls", "file": "House.fbx", "actor": "House",
                     "assets": [{"asset": "SM_House_f1", "translucent": False},
                                {"asset": "SM_House_f1_Glass", "translucent": True}]}]
-        ctx = fake_engine.context(".", None, meshes=entries, level={"place_actors": place, "tag": TAG})
+        ctx = fake_engine.context(".", None, meshes=entries, level={"place_actors": True, "tag": TAG})
         ctx.instance_doc = {"meshes": [
             {"mesh": "SM_ChairOak", "kind": "item", "mirrored": False,
              "placements": [{"id": "i%d" % number, "group": (groups or ["walls"] * 9)[number],
@@ -254,94 +124,26 @@ class LevelTests(unittest.TestCase):
         ctx.job["instances"] = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
         return ctx
 
-    def named(self, label):
-        return next((actor for actor in self.level.all if actor.label == label), None)
-
-    def test_a_group_with_two_meshes_has_one_actor_for_the_first_and_an_attached_one_for_the_other(self):
-        ctx = self.context()
-        level.run(ctx)
-        main = self.named("House")
-        glass = self.named("House_f1_Glass")
-        self.assertIsNotNone(main)
-        self.assertIsNotNone(glass)
-        self.assertEqual(len(self.level.all), 2)
-        self.assertIs(glass.parent, main)
-        self.assertEqual(level.actor_mesh_path(glass), MESHES + "/SM_House_f1_Glass")
+    # A group's first mesh takes the group's label and its other meshes hang from it with their own labels.
+    def test_a_group_with_two_meshes_plans_the_first_and_one_that_hangs_from_it(self):
+        planned = level.actor_plan(self.context())
+        self.assertEqual([(item["label"], item["parent"]) for item in planned],
+                         [("House", None), ("House_f1_Glass", "House")])
+        self.assertEqual(planned[1]["path"], MESHES + "/SM_House_f1_Glass")
         self.assertEqual(level.child_label("House", "SM_Other_f2"), "House_Other_f2")
         self.assertEqual(level.child_label("My_Flat", "SM_My_Flat_f2"), "My_Flat_f2")
 
-    def test_a_house_actor_of_the_old_version_keeps_its_place_and_gets_the_new_first_mesh(self):
-        old = FakeActor(self.store.assets[MESHES + "/SM_ChairOak"])
-        old.label = "House"
-        old.tags = [TAG]
-        old.location = (500.0, 0.0, 0.0)
-        self.level.all.append(old)
-        ctx = self.context()
-        level.run(ctx)
-        self.assertIn(old, self.level.all)
-        self.assertEqual(old.location, (500.0, 0.0, 0.0))
-        self.assertEqual(level.actor_mesh_path(old), MESHES + "/SM_House_f1")
-        self.assertEqual(len(self.level.all), 2)
-        self.assertEqual(self.level.destroyed, [])
-
-    def test_the_level_step_leaves_the_actors_of_repeated_meshes_alone(self):
-        ctx = self.context()
-        level.run(ctx)
-        placements.run(ctx)
-        count = len(self.level.all)
-        level.run(self.context())
-        self.assertEqual(len(self.level.all), count)
-        self.assertEqual(self.level.destroyed, [])
-
-    def test_each_repeated_mesh_gets_one_actor_with_every_placement_attached_to_the_group_actor(self):
-        ctx = self.context(chairs=3)
-        level.run(ctx)
-        placements.run(ctx)
-        chairs = self.named("House_ChairOak")
-        self.assertIsNotNone(chairs)
-        self.assertEqual(len(chairs.components), 1)
-        self.assertEqual(chairs.components[0].get_instance_count(), 3)
-        self.assertIs(chairs.parent, self.named("House"))
-        self.assertIn(TAG, chairs.tags)
-        self.assertIn(level.PLACEMENT_TAG, chairs.tags)
-        self.assertEqual(self.named("House_DoorOak").components[0].get_instance_count(), 1)
-        self.assertEqual(ctx.result.instances, 4)
-        self.assertEqual(chairs.components[0].props["static_mesh"], self.store.assets[MESHES + "/SM_ChairOak"])
-
-    def test_the_placements_are_in_unreal_units_and_not_in_world_space(self):
-        ctx = self.context(chairs=2)
-        level.run(ctx)
-        placements.run(ctx)
-        added = self.named("House_ChairOak").components[0].instances
-        transform, world = added[1]
-        self.assertFalse(world)
-        self.assertEqual((transform.location.x, transform.location.y, transform.location.z), (100.0, -50.0, 0.0))
-        self.assertAlmostEqual(transform.rotation.yaw, -90.0, places=4)
-
-    def test_a_second_run_keeps_the_actor_where_the_user_moved_it_and_does_not_double_the_copies(self):
-        level.run(self.context())
-        placements.run(self.context())
-        chairs = self.named("House_ChairOak")
-        chairs.location = (900.0, 0.0, 0.0)
-        again = self.context()
-        level.run(again)
-        placements.run(again)
-        self.assertIs(self.named("House_ChairOak"), chairs)
-        self.assertEqual(chairs.location, (900.0, 0.0, 0.0))
-        self.assertEqual(chairs.components[0].get_instance_count(), 3)
-        self.assertEqual(sum(1 for actor in self.level.all if actor.label == "House_ChairOak"), 1)
-        self.assertEqual(again.result.actors[-1]["action"], "kept")
-
-    def test_fewer_placements_after_a_change_and_a_mesh_that_is_gone_are_written_again_or_removed(self):
-        level.run(self.context())
-        placements.run(self.context(chairs=3))
-        shorter = self.context(chairs=1)
-        shorter.instance_doc["meshes"].pop()
-        shorter.instance_meshes.pop("SM_DoorOak")
-        placements.run(shorter)
-        self.assertEqual(self.named("House_ChairOak").components[0].get_instance_count(), 1)
-        self.assertIsNone(self.named("House_DoorOak"))
-        self.assertIn("House_DoorOak", self.level.destroyed)
+    # Each repeated mesh is planned once for its group with every placement, in Unreal's units and frame.
+    def test_each_repeated_mesh_is_planned_once_with_every_placement_in_unreal_units(self):
+        planned = placements.plan(self.context(chairs=3))
+        chairs = next(item for item in planned if item["mesh"] == "SM_ChairOak")
+        self.assertEqual((chairs["label"], chairs["parent"], chairs["path"]),
+                         ("House_ChairOak", "House", MESHES + "/SM_ChairOak"))
+        self.assertEqual(len(chairs["transforms"]), 3)
+        location, rotation, scale = chairs["transforms"][1]
+        self.assertEqual([round(value, 4) for value in location], [100.0, -50.0, 0.0])
+        self.assertAlmostEqual(rotation[1], -90.0, places=4)
+        self.assertEqual(len(next(item for item in planned if item["mesh"] == "SM_DoorOak")["transforms"]), 1)
 
     def test_a_placement_in_a_group_the_job_does_not_have_goes_to_the_first_group(self):
         ctx = self.context(chairs=2, groups=["furniture_r4", "walls"])
@@ -358,20 +160,6 @@ class LevelTests(unittest.TestCase):
         labels = sorted(item["label"] for item in placements.plan(ctx) if item["mesh"] == "SM_ChairOak")
         self.assertEqual(labels, ["House_ChairOak", "Porch_ChairOak"])
 
-    def test_when_the_engine_will_not_add_the_component_each_copy_is_its_own_actor(self):
-        self.subobjects.refuse = True
-        ctx = self.context(chairs=2)
-        level.run(ctx)
-        placements.run(ctx)
-        self.assertIsNone(self.named("House_ChairOak"))
-        self.assertEqual(sorted(actor.label for actor in self.level.all if actor.label.startswith("House_ChairOak_")),
-                         ["House_ChairOak_001", "House_ChairOak_002"])
-        self.assertEqual(ctx.result.instances, 3)
-        self.assertTrue(any("actor of its own" in warning for warning in self.store.warnings))
-        again = self.context(chairs=2)
-        placements.run(again)
-        self.assertEqual(sum(1 for actor in self.level.all if actor.label.startswith("House_ChairOak_")), 2)
-
     def test_the_placements_check_passes_without_instances(self):
         ctx = self.context()
         ctx.instance_doc = None
@@ -385,6 +173,8 @@ class LevelTests(unittest.TestCase):
         for gone in ("level", "placements", "openings_actors", "part_slots", "spot_lights", "strip_lights"):
             self.assertNotIn(gone, names)
         self.assertIn("blueprint", names)
+        for module, gone in ((level, "run"), (placements, "run"), (level, "spawn"), (placements, "instance_component")):
+            self.assertFalse(hasattr(module, gone))
 
 
 if __name__ == "__main__":

@@ -70,7 +70,6 @@ class Context:
         self.instance_meshes = {}  # instance mesh name to its kind, from the placements file
         self.ownership_checked = False
         self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
-        self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
         self.kit_layout = None     # the kit layout file, read the first time it is asked for
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file

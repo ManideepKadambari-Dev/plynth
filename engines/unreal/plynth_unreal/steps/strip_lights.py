@@ -1,12 +1,8 @@
 import json
 import math
 
-import unreal
-
 from .. import placements_file, ue
 from ..errors import LinkError
-from .level import attach, has_tag, transaction
-from .starter_level import make_movable
 
 GAMEPLAY_SUFFIX = "_gameplay.json"
 GAMEPLAY_FORMAT = "plynth-gameplay"
@@ -21,12 +17,6 @@ MAX_RADIUS_CM = 1500.0
 # The colour Plynth gives a strip when the file names none, the same as the build's.
 DEFAULT_COLOUR = (1.0, 0.9, 0.8)
 SHORTEST = 1e-6
-
-
-# Returns the tag every strip light of the building carries. It is not the building's own tag, so the level step
-# and the actors check leave the lights alone.
-def lights_tag(ctx):
-    return ctx.job["level"]["tag"] + ":Lights"
 
 
 # Returns the name of the gameplay data file the job lists among its data files, or None.
@@ -135,115 +125,3 @@ def plan(ctx, strips):
             continue
         planned.append(light)
     return planned
-
-
-# Returns the actor the building's lights follow: the first group's actor, else any actor of the building.
-def building_actor(ctx):
-    tag = ctx.job["level"]["tag"]
-    first = ctx.job["meshes"][0]["actor"]
-    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
-    for actor in ours:
-        if actor.get_actor_label() == first:
-            return actor
-    return ours[0] if ours else None
-
-
-# Returns the place and turn of a light in the level, following the building's actor when there is one.
-def level_place(light, base):
-    location = unreal.Vector(*light["location"])
-    pitch, yaw, roll = light["rotation"]
-    rotation = unreal.Rotator(roll, pitch, yaw)
-    if base is None:
-        return location, rotation
-    location = base.get_actor_transform().transform_location(location)
-    try:
-        rotation = unreal.MathLibrary.compose_rotators(rotation, base.get_actor_rotation())
-    except Exception as error:
-        ue.warn("could not turn %s with the building: %s" % (light["label"], error))
-    return location, rotation
-
-
-# Gives every light strip piece a rect light in the open level, so the strips light the rooms round them, and
-# removes the lights of pieces that are gone. Needs the gameplay data file, so with the gameplay data switched
-# off the building has no strip lights. A light that is already there is set again in place, so a send never
-# makes a second one. The level is not saved.
-def run(ctx):
-    name = gameplay_name(ctx)
-    ctx.strip_lights = plan(ctx, read_strips(ctx.source(name))) if name is not None else []
-    tag = lights_tag(ctx)
-    wanted = dict((light["label"], light) for light in ctx.strip_lights)
-    with transaction("Plynth: update the strip lights of %s" % ctx.building):
-        kept = {}
-        for actor in [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]:
-            label = actor.get_actor_label()
-            if label in wanted and label not in kept:
-                kept[label] = actor
-                continue
-            ue.actors().destroy_actor(actor)
-            ctx.result.actor(label, "", "removed")
-        if not ctx.job["level"]["place_actors"]:
-            return
-        base = building_actor(ctx)
-        for label, light in wanted.items():
-            location, rotation = level_place(light, base)
-            actor = kept.get(label)
-            action = "kept"
-            if actor is None:
-                actor = spawn_light(ctx, label, tag, location, rotation)
-                action = "spawned"
-            else:
-                place(actor, location, rotation)
-            attach(actor, base)
-            set_light(actor, light)
-            ctx.result.actor(label, "", action)
-
-
-# Spawns a light, a rect light unless another class is given, with the label, the tag and the building's
-# outliner folder.
-def spawn_light(ctx, label, tag, location, rotation, light_class=None):
-    actor = ue.actors().spawn_actor_from_class(light_class or unreal.RectLight, location, rotation)
-    if actor is None:
-        raise LinkError("level_failed", "Unreal Engine could not place the light %s in the level." % label)
-    actor.set_actor_label(label)
-    actor.set_editor_property("tags", [unreal.Name(tag)])
-    try:
-        actor.set_folder_path(unreal.Name("Plynth/" + ctx.building))
-    except Exception as error:
-        ue.warn("could not put %s in an outliner folder: %s" % (label, error))
-    return actor
-
-
-# Moves a light that is already there to where its strip piece now is.
-def place(actor, location, rotation):
-    try:
-        actor.set_actor_location_and_rotation(location, rotation, False, False)
-    except Exception as error:
-        ue.warn("could not move %s: %s" % (actor.get_actor_label(), error))
-
-
-# Sets the light's size, brightness in lumens, reach, colour and shadows. It moves, like the starter level's
-# lights, so it needs no light build.
-def set_light(actor, light):
-    component = ue.try_get(actor, "rect_light_component")
-    if component is None:
-        found = actor.get_components_by_class(unreal.RectLightComponent)
-        component = found[0] if found else None
-    if component is None:
-        ue.warn("the light %s has no rect light component to set" % light["label"])
-        return
-    make_movable(component)
-    units = ue.enum_value("LightUnits", "LUMENS")
-    if units is not None:
-        ue.try_set(component, "intensity_units", units)
-    else:
-        ue.warn("this engine has no lumens for lights, so %s keeps its own brightness units" % light["label"])
-    ue.try_set(component, "intensity", light["lumens"])
-    ue.try_set(component, "source_width", light["length"])
-    ue.try_set(component, "source_height", light["width"])
-    ue.try_set(component, "attenuation_radius", light["radius"])
-    ue.try_set(component, "cast_shadows", True)
-    red, green, blue = light["colour"]
-    try:
-        component.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
-    except Exception as error:
-        ue.warn("could not set the colour of %s: %s" % (light["label"], error))
