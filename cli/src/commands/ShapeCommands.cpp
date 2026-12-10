@@ -895,7 +895,7 @@ Answer shellList(const RunContext& context, const ListOptions& options) {
 
 // Adds the value options that decal add and decal set share.
 void addDecalValueOptions(CLI::App& sub, DecalOptions& options) {
-    sub.add_option("--decal", options.decal, "Id of the decal in the decal library, such as damp_stain or crack_1.")
+    sub.add_option("--decal", options.decal, "Id of the decal in the decal library, such as decal_water_stain. decal catalog lists them.")
         ->type_name("id");
     sub.add_option("--surface", options.surface, "What the decal sticks to. Default: wall when --wall is given.")
         ->type_name("wall|floor|ceiling")

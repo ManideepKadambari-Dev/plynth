@@ -985,7 +985,7 @@ plynth void list --floor f2
 
 ### Shape fields of plan 15
 
-Plan format 15 (0.5.3) carries the data of five shapes: split levels, jali screens, leaning walls, shell buildings and decals. The commands below set and clear it. A plan that uses none of them is saved as before and builds as before, and each value is written to the file only when it is not at its default. The same values are set from the app. These commands only store the values: the Blender build of each shape arrives with that shape's own feature, so until then the build ignores them.
+Plan format 15 (0.5.3) carries the data of five shapes: split levels, jali screens, leaning walls, shell buildings and decals. The commands below set and clear it. A plan that uses none of them is saved as before and builds as before, and each value is written to the file only when it is not at its default. The same values are set from the app. Jali screens and decals are built (see `opening jali` and `decal add`); for the other shapes these commands only store the values until their own feature builds them.
 
 ### room level
 
@@ -1064,12 +1064,12 @@ The answer is the wall entry, as for `wall list`, with `lean` and `batter`. `wal
 
 ### opening jali
 
-Makes an opening a jali screen: a panel with a pattern cut through it. The pattern is an entry of the jali pattern registry, or a picture inside the project folder used as the mask. The command sets the opening's `fill` to `jali` and stores the pattern in the opening's `jali` object. What you leave out stays; `--off` takes the pattern off and the fill goes back to the opening's own when it was `jali`. The panel can be swapped for a library asset (role `jali` in `part roles`), with Plynth's panel as the fallback.
+Makes an opening a jali screen: a panel with a pattern cut through it. The pattern is an entry of the jali pattern registry, or a picture inside the project folder used as the mask. The command sets the opening's `fill` to `jali` and stores the pattern in the opening's `jali` object. What you leave out stays; `--off` takes the pattern off and the fill goes back to the opening's own when it was `jali`. The panel is built as real holes cut through a plate in a frame, in the opening's outline (a rectangle, an arch or any custom shape), for windows and plain openings; a picture's white parts are cut out and its dark or clear parts stay solid. A cut shallower than the thickness leaves a solid back. The panel can be swapped for a library asset (role `jali` in `part roles`), with Plynth's panel as the fallback. The build warns with `jali_pattern_unknown`, `jali_image_failed` or `jali_no_holes` and still builds a panel.
 
 | Option | Meaning |
 |---|---|
 | `<id>` | Required. The opening. |
-| `--pattern <id>` | A pattern id, or `image` to use `--image`. Default `lattice`. |
+| `--pattern <id>` | A pattern id from `opening patterns` (`lattice`, `hexagonal`, `star`, `floral`, `perforated`), or `image` to use `--image`. Default `lattice`. |
 | `--image <path>` | A picture in the project folder, as a relative path with forward slashes. Sets the pattern to `image` when `--pattern` is not given. |
 | `--thickness <metres>` | The panel's thickness, 0.005 to 0.5. Default 0.05. |
 | `--depth <metres>` | How far the pattern is cut through, 0.002 up to the thickness. Default 0.05. |
@@ -1083,11 +1083,23 @@ plynth opening jali o1 --image patterns/screen.png
 plynth opening jali o1 --off
 ```
 
-The answer is the opening entry, as for `opening show`, with `fill` and a `jali` object holding `pattern`, `image`, `thickness`, `depth` and `asset`, or `jali: null` after `--off`. Refusals: `invalid_value` for a bad pattern name, a pattern `image` without `--image`, an image path that is absolute or goes up with `..`, or a depth beyond the thickness; `not_found` for an unknown opening or asset; `bad_arguments` when no option is given or `--off` is given with another.
+The answer is the opening entry, as for `opening show`, with `fill` and a `jali` object holding `pattern`, `image`, `thickness`, `depth` and `asset`, or `jali: null` after `--off`. Refusals: `not_found` for a pattern that is not in `opening patterns`, `invalid_value` for a badly formed pattern name, a pattern `image` without `--image`, an image path that is absolute or goes up with `..`, or a depth beyond the thickness; `not_found` for an unknown opening or asset; `bad_arguments` when no option is given or `--off` is given with another.
+
+### opening patterns
+
+Lists the jali patterns an opening can use, and the picture mask. Needs no project.
+
+```
+plynth opening patterns
+```
+
+```json
+{"ok":true,"command":"opening patterns","result":{"patterns":[{"id":"floral","name":"Floral","description":"Six petal flowers in staggered rows."},{"id":"image","name":"Image","description":"A picture of your own as the mask: white parts are cut out, dark and clear parts stay solid."}]}}
+```
 
 ### decal add
 
-Lays a decal (a stain, crack, leak or mark) on a wall, a floor or a ceiling. `--decal` is an id of the decal library; Plynth does not check it, like a material id. A wall decal names its wall and the side of it as seen on the plan along the wall from its start. The decal can be swapped for a library asset (role `decal` in `part roles`), with Plynth's decal as the fallback.
+Lays a decal (a stain, crack, leak or mark) on a wall, a floor or a ceiling. `--decal` is an id of the decal library (`decal catalog`); the id is also the id of the library material that holds the decal's picture, and Plynth does not check it, like a material id, so a decal of your own is a material of your own library with an opacity map. A decal of the catalog takes its size and, on a wall, its height from the catalog when `--width`, `--height` and `--z` are not given. The sample decals are added to the library with the other sample items (`samples add`). A decal is laid on its surface as a flat quad 3 mm off it with the picture's colour and opacity, so it goes through the FBX, the glTF and the Unreal materials like any surface; the build warns with `decal_wall_missing` for a decal whose wall is gone and `decal_picture_missing` when the library has no such picture. A wall decal names its wall and the side of it as seen on the plan along the wall from its start. The decal can be swapped for a library asset (role `decal` in `part roles`), with Plynth's decal as the fallback.
 
 | Option | Meaning |
 |---|---|
@@ -1149,6 +1161,44 @@ plynth decal list --floor f1
 ```json
 {"ok":true,"command":"decal list","result":{"decals":[{"id":"dc1","floor":"f1","decal":"crack_1","surface":"floor","wall":null,"side":null,"x":3.0,"y":5.0,"z":0.0,"width":0.5,"height":0.5,"rotation":45.0,"asset":null}]}}
 ```
+
+### decal catalog
+
+Lists the decals of the library: `id` (also the library material id), `name`, `category` (`stain`, `crack`, `leak` or `dirt`), the default `width` and `height` in metres and the `surfaces` the picture suits. Needs no project.
+
+```
+plynth decal catalog
+```
+
+```json
+{"ok":true,"command":"decal catalog","result":{"decals":[{"id":"decal_damp_patch","name":"Damp patch","category":"stain","width":1.0,"height":0.8,"surfaces":["wall","ceiling"]}]}}
+```
+
+### decal rules
+
+Lists the rules that place decals by where they belong: `under_sills` (a streak under each outside window), `near_ground` (a band of dirt along the foot of the outside walls) and `random_stains` (a stain here and there). Each has `id`, `name`, `description` and its own `decal`. Needs no project.
+
+```
+plynth decal rules
+```
+
+### decal place
+
+Lays decals on a floor by a rule, as one step. The same plan and seed give the same decals.
+
+| Option | Meaning |
+|---|---|
+| `--rule <id>` | Required. A rule from `decal rules`. |
+| `--decal <id>` | A decal from `decal catalog`. Default: the rule's own. |
+| `--floor <id>` | The floor. Default: the first. |
+| `--seed <number>` | Decides the layout. Default 1. |
+
+```
+plynth decal place --rule under_sills
+plynth decal place --rule near_ground --decal decal_soot --seed 4
+```
+
+The answer holds `rule`, `added` (a count) and `decals`, the entries as for `decal add`. Refusals: `not_found` for an unknown rule, decal or floor, `invalid_value` when the rule finds no place on the floor, `bad_arguments` without `--rule`.
 
 ### shell add
 
