@@ -173,8 +173,10 @@ def set_tag(asset, tag, value):
     assets().set_metadata_tag(asset, tag, value)
 
 
-# Returns the result's kind for an asset: static_mesh, texture, material, material_instance or file.
+# Returns the result's kind for an asset: static_mesh, texture, material, material_instance, blueprint or file.
 def kind_of(asset):
+    if isinstance(asset, unreal.Blueprint):
+        return "blueprint"
     if isinstance(asset, unreal.StaticMesh):
         return "static_mesh"
     if isinstance(asset, unreal.MaterialInstanceConstant):

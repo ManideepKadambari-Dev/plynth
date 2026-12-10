@@ -74,6 +74,11 @@ class Context:
         self.kit_layout = None     # the kit layout file, read the first time it is asked for
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
+        self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
+        self.piece_specs = []      # the moving pieces that each get a Blueprint of their own
+        self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
+        self.groups = set(("shell", "openings", "props"))  # the send groups this run writes
+        self.blueprint_plan = None  # what the blueprint step did to the components
 
     # Returns what the job sends as the older steps know it: "all", "shell" or "parts". The job's send object (shell,
     # openings, props) maps to shell and parts (openings or props). A job without the key sends everything.
@@ -95,6 +100,14 @@ class Context:
     # the slot filling.
     def send_parts(self):
         return self.send() in ("all", "parts")
+
+    # Returns False when the job's changed section says an item is the same as at the last good send, True when it
+    # changed, is not listed or the job has no such section (issue 241). kind is meshes, materials or textures.
+    def changed(self, kind, name):
+        found = self.job.get("changed")
+        if not isinstance(found, dict) or found.get("everything", True):
+            return True
+        return bool(found.get(kind, {}).get(name, True))
 
     # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
     # what its shorter base name (Glass) shows.

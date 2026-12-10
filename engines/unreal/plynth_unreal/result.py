@@ -2,7 +2,7 @@ import json
 import os
 
 RESULT_FORMAT = "plynth-unreal-result"
-RESULT_VERSION = 1
+RESULT_VERSION = 2
 
 
 class Result:
@@ -23,6 +23,8 @@ class Result:
         self.instances = 0
         self.shader_permutations = None
         self.ms = 0
+        self.blueprint = None
+        self.components = {"added": 0, "changed": 0, "removed": 0}
 
     # Records what happened to one asset. A later record of the same path replaces the earlier one.
     def asset(self, path, kind, action):
@@ -102,6 +104,10 @@ class Result:
             data["notes"] = self.notes
         if self.shader_permutations is not None:
             data["shader_permutations"] = int(self.shader_permutations)
+        if self.blueprint:
+            data["blueprint"] = self.blueprint
+            for key, count in self.components.items():
+                data["components_" + key] = count
         return data
 
     # Writes the result file through a temporary file, so a reader never sees half of it.

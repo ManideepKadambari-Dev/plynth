@@ -1,0 +1,213 @@
+import time
+
+import unreal
+
+from .. import assembly, components, ue
+from .. import blueprint_plan as bp
+from ..context import value_hash
+from ..errors import LinkError
+from ..registry import step
+from . import openings
+
+PIECE_VERSION = "piece-blueprint-1"
+MAKING = "_Making_"
+ACTOR_TAGS = ("Plynth", "Plynth.Building")
+FOLDER = "Plynth"
+
+
+# Returns the package path of the building's Blueprint.
+def blueprint_path(ctx):
+    return ctx.content_path + "/" + bp.blueprint_name(ctx.building)
+
+
+# Works out what the building's Blueprint holds this send, before anything is made: the components and the moving
+# pieces. Refuses a route this version does not make.
+@step("assembly", 84, "bad_job")
+def gather(ctx):
+    route = assembly.route_of(ctx.job)
+    if route != "blueprint":
+        raise LinkError("bad_job", "The job asks for the %s route, but this version makes each building as one "
+                        "Blueprint only. Choose the Blueprint route in Plynth." % route)
+    ctx.components, ctx.piece_specs = assembly.plan(ctx)
+    ctx.groups = assembly.groups_of(ctx.job)
+
+
+# Makes or updates the small Blueprint of each door leaf and window sash: its mesh, which simulates physics for a
+# door, and a hinge that lets it turn about its vertical axis only. The building's Blueprint holds each one in a
+# child actor component. A Blueprint that is there is updated in place, never made again, so its placed copies and
+# the user's changes stay.
+@step("piece_blueprints", 85, "import_failed", applies=lambda ctx: bool(getattr(ctx, "piece_specs", None)))
+def make_pieces(ctx):
+    ue.make_folder(ctx.blueprints_folder)
+    ctx.piece_blueprints = {}
+    for piece in ctx.piece_specs:
+        path = ctx.blueprints_folder + "/" + piece["name"]
+        blueprint, action, _ = load_or_make(ctx, ctx.blueprints_folder, piece["name"], build_piece)
+        changed = update_piece(blueprint, piece)
+        if changed or action == "created":
+            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        problem = openings.blueprint_problem(blueprint, path)
+        if problem is not None:
+            raise LinkError("import_failed", "The Blueprint %s of a moving piece is not complete: %s." % (path, problem))
+        ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"),
+                  value_hash("piece", PIECE_VERSION, piece))
+        ctx.piece_blueprints[piece["label"]] = path
+
+
+# Adds the leaf and the hinge to a new piece Blueprint.
+def build_piece(blueprint):
+    subsystem = components.subsystem()
+    root = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
+    openings.add_component(subsystem, blueprint, root, unreal.StaticMeshComponent, openings.LEAF)
+    openings.add_component(subsystem, blueprint, root, unreal.PhysicsConstraintComponent, openings.HINGE)
+
+
+# Writes the piece's mesh, physics and hinge into its Blueprint. Returns True when anything changed.
+def update_piece(blueprint, piece):
+    _, found = components.read(blueprint)
+    leaf = found.get(openings.LEAF, (None, None))[1]
+    hinge = found.get(openings.HINGE, (None, None))[1]
+    if leaf is None or hinge is None:
+        raise LinkError("import_failed", "The Blueprint %s lacks its leaf or hinge." % blueprint.get_name())
+    stamp = value_hash("piece", PIECE_VERSION, piece)
+    tags = [str(tag) for tag in ue.try_get(leaf, "component_tags", [])]
+    if bp.HASH_PREFIX + stamp in tags:
+        return False
+    mesh = ue.load(piece["path"])
+    if mesh is None:
+        raise LinkError("import_failed", "The mesh %s of a moving piece is missing." % piece["path"])
+    leaf.set_editor_property("static_mesh", mesh)
+    openings.set_up_leaf(leaf)
+    openings.set_simulating(leaf, piece["kind"] == "door")
+    openings.set_up_hinge(hinge, abs(float(piece["open_angle"])))
+    ue.try_set(leaf, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.HASH_PREFIX + stamp)])
+    return True
+
+
+# Loads the Blueprint at folder/name, or makes it: under a temporary name first, filled by build, compiled and
+# only then given its name, so a half made Blueprint is never kept. Returns (Blueprint, "created" or "kept", what
+# build returned or None).
+def load_or_make(ctx, folder, name, build):
+    path = folder + "/" + name
+    found = ue.load(path)
+    if found is not None:
+        return found, "kept", None
+    temporary = name + MAKING + ctx.job["job_id"].replace("-", "_")
+    ue.delete(folder + "/" + temporary)
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", unreal.Actor)
+    blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(temporary, folder, unreal.Blueprint, factory)
+    if blueprint is None:
+        raise LinkError("level_failed", "The Blueprint %s could not be made." % path)
+    try:
+        built = build(blueprint)
+        unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        if not ue.assets().rename_asset(folder + "/" + temporary, path):
+            raise RuntimeError("it could not be given its name")
+    except Exception as error:
+        ue.delete(folder + "/" + temporary)
+        raise LinkError("level_failed", "The Blueprint %s could not be made: %s" % (path, error))
+    return ue.load(path) or blueprint, "created", built
+
+
+# Makes or updates BP_<Building>, the one Blueprint that holds the whole building, then places one copy in the open
+# level the first time. Only the components whose fingerprint changed are written again, a component the user
+# added is never touched, and the Blueprint is compiled once when anything changed, which updates every placed
+# copy in every loaded level. Later sends never move, add or remove placed copies.
+@step("blueprint", 100, "level_failed")
+def run(ctx):
+    started = time.monotonic()
+    path = blueprint_path(ctx)
+    blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
+                                           lambda made: update(ctx, made))
+    if action != "created":
+        plan = update(ctx, blueprint)
+        if bp.changes_anything(plan):
+            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    set_class_tags(ctx, blueprint)
+    changed = action == "created" or bp.changes_anything(plan)
+    ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"))
+    ctx.blueprint_plan = plan
+    ctx.result.blueprint = path
+    ctx.result.components = {"added": len(plan["add"]), "changed": len(plan["change"]), "removed": len(plan["remove"])}
+    ctx.result.note("%s: %d components added, %d changed, %d removed, %d kept in %.1f s." % (
+        bp.blueprint_name(ctx.building), len(plan["add"]), len(plan["change"]), len(plan["remove"]),
+        len(plan["keep"]), time.monotonic() - started))
+    for item in plan["blocked"]:
+        ctx.result.note("%s already has a component %s of its own, so Plynth left it and did not add its own."
+                        % (bp.blueprint_name(ctx.building), item["name"]))
+    ctx.result.instances = sum(len(item["values"]["instances"]) for item in ctx.components
+                               if item["kind"] == "instanced")
+    if ctx.job["level"]["place_actors"]:
+        place(ctx, blueprint)
+
+
+# Brings the Blueprint's components in line with the plan. Returns the diff it carried out.
+def update(ctx, blueprint):
+    actor_root, found = components.read(blueprint)
+    root = components.root(blueprint, actor_root, found)
+    plan = bp.diff(components.notes(found), ctx.components, ctx.groups)
+    for name in plan["remove"]:
+        if not components.remove(blueprint, actor_root, found[name][0]):
+            raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
+        del found[name]
+    for item in plan["change"]:
+        components.write(ctx, found_template(found, item["name"]), item)
+    for item in plan["add"]:
+        _, template = components.add(blueprint, root, bp.class_key(item), item["name"])
+        components.write(ctx, template, item)
+    return plan
+
+
+# Returns the template of a component by name, whatever the case of its name.
+def found_template(found, name):
+    for key, (_, template) in found.items():
+        if key.lower() == name.lower():
+            return template
+    raise LinkError("level_failed", "The component %s is gone from the Blueprint." % name)
+
+
+# Gives the Blueprint's default object the building's actor tags, so every placed copy carries them.
+def set_class_tags(ctx, blueprint):
+    try:
+        actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx))
+        default = unreal.get_default_object(actor_class)
+        wanted = actor_tags(ctx)
+        if [str(tag) for tag in default.get_editor_property("tags")] != wanted:
+            default.set_editor_property("tags", [unreal.Name(tag) for tag in wanted])
+    except Exception as error:
+        ue.warn("could not give %s its actor tags: %s" % (blueprint.get_name(), error))
+
+
+# Returns the actor tags every copy of the building carries.
+def actor_tags(ctx):
+    return [ACTOR_TAGS[0], ctx.job["level"]["tag"], ACTOR_TAGS[1]]
+
+
+# Returns the placed copies of the building's Blueprint in the open level.
+def placed_copies(ctx):
+    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx))
+    return [actor for actor in ue.actors().get_all_level_actors() if actor.get_class() == actor_class]
+
+
+# Places one copy of the Blueprint at the origin when the open level has none yet, with the building's label,
+# tags and outliner folder. A copy that is there is left where the user put it.
+def place(ctx, blueprint):
+    label = ctx.building
+    copies = placed_copies(ctx)
+    if copies:
+        for actor in copies:
+            ctx.result.actor(actor.get_actor_label(), blueprint_path(ctx), "kept")
+        return
+    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx))
+    actor = ue.actors().spawn_actor_from_class(actor_class, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
+    if actor is None:
+        raise LinkError("level_failed", "Unreal Engine could not place %s in the level." % label)
+    actor.set_actor_label(label)
+    if [str(tag) for tag in actor.get_editor_property("tags")] != actor_tags(ctx):
+        actor.set_editor_property("tags", [unreal.Name(tag) for tag in actor_tags(ctx)])
+    try:
+        actor.set_folder_path(unreal.Name(FOLDER))
+    except Exception as error:
+        ue.warn("could not put %s in an outliner folder: %s" % (label, error))
+    ctx.result.actor(label, blueprint_path(ctx), "spawned")

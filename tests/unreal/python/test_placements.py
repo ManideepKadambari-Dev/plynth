@@ -11,7 +11,7 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from fake_engine import Obj, StaticMesh, Store, UNREAL, engine  # noqa: E402
 from plynth_unreal import placements_file, ue  # noqa: E402
-from plynth_unreal.checks import actors as actors_check, placements as placements_check  # noqa: E402
+from plynth_unreal.checks import placements as placements_check  # noqa: E402
 from plynth_unreal.steps import level, placements  # noqa: E402
 
 MESHES = "/Game/Plynth/House/Meshes"
@@ -372,52 +372,19 @@ class LevelTests(unittest.TestCase):
         placements.run(again)
         self.assertEqual(sum(1 for actor in self.level.all if actor.label.startswith("House_ChairOak_")), 2)
 
-    def test_the_placements_check_counts_copies(self):
-        ctx = self.context(chairs=3)
-        level.run(ctx)
-        placements.run(ctx)
-        self.assertEqual(placements_check.run(ctx)[0], "pass")
-        self.named("House_ChairOak").components[0].instances.pop()
-        status, message = placements_check.run(ctx)
-        self.assertEqual(status, "fail")
-        self.assertIn("SM_ChairOak has 2 copies instead of 3", message)
-
     def test_the_placements_check_passes_without_instances(self):
         ctx = self.context()
         ctx.instance_doc = None
         self.assertEqual(placements_check.run(ctx)[0], "pass")
 
-    def test_the_actors_check_counts_group_meshes_and_ignores_repeated_meshes(self):
-        ctx = self.context()
-        level.run(ctx)
-        placements.run(ctx)
-        self.assertEqual(actors_check.run(ctx)[0], "pass")
-        self.level.all.remove(self.named("House_f1_Glass"))
-        self.assertEqual(actors_check.run(ctx)[0], "fail")
-
-    def test_a_cull_distance_in_the_file_sets_the_end_cull_distance_in_centimetres(self):
-        ctx = self.context(chairs=3)
-        ctx.instance_doc["meshes"][0]["cull_distance"] = 10.0
-        level.run(ctx)
-        placements.run(ctx)
-        self.assertEqual(self.named("House_ChairOak").components[0].props["instance_end_cull_distance"], 1000)
-        self.assertNotIn("instance_end_cull_distance", self.named("House_DoorOak").components[0].props)
-
-    def test_without_a_cull_distance_nothing_is_set_and_a_distance_of_an_earlier_send_is_taken_off(self):
-        ctx = self.context(chairs=3)
-        level.run(ctx)
-        placements.run(ctx)
-        chairs = self.named("House_ChairOak").components[0]
-        self.assertNotIn("instance_end_cull_distance", chairs.props)
-        chairs.props["instance_end_cull_distance"] = 2500
-        placements.run(ctx)
-        self.assertEqual(chairs.props["instance_end_cull_distance"], 0)
-
-    def test_nothing_is_placed_when_the_job_asks_for_no_actors(self):
-        ctx = self.context(place=False)
-        from plynth_unreal.registry import STEPS
-        entry = [item for item in STEPS.ordered() if item.name == "placements"][0]
-        self.assertFalse(entry.applies(ctx))
+    def test_the_loose_actor_steps_are_no_longer_in_the_delivery_order(self):
+        from plynth_unreal import steps
+        from plynth_unreal.registry import STEPS, discover
+        discover(steps)
+        names = [item.name for item in STEPS.ordered()]
+        for gone in ("level", "placements", "openings_actors", "part_slots", "spot_lights", "strip_lights"):
+            self.assertNotIn(gone, names)
+        self.assertIn("blueprint", names)
 
 
 if __name__ == "__main__":

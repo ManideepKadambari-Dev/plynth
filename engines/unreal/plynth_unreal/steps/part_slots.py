@@ -4,7 +4,6 @@ import unreal
 
 from .. import placements_file, ue
 from ..errors import LinkError
-from ..registry import step
 from .level import attach, child_label, spawn_folder, transaction, has_tag
 from .placements import apply_actor_cull, apply_cull, find_component, instance_component, transform_of
 
@@ -90,8 +89,6 @@ def slot_actors(ctx):
 # when this run sends the parts. A shell send makes the same actors empty, so the bare house shows its slots. An
 # actor that is already there stays where the user left it, and keeps a mesh the user swapped in; an actor of a
 # part that is no longer in the plan is removed.
-@step("part_slots", 106, "level_failed",
-      applies=lambda ctx: ctx.job.get("parts") is not None and ctx.job["level"]["place_actors"])
 def run(ctx):
     doc = read_doc(ctx)
     planned = plan(ctx, doc)
