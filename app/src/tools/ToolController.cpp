@@ -34,6 +34,7 @@
 
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/Rooms.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/Railings.h>
 #include <plynth/core/Site.h>
@@ -907,7 +908,7 @@ plynth::Vec2 ToolController::snapItem(const plynth::Item& item, plynth::Vec2 wan
 }
 
 // Checks the asset, snaps the place, runs PlaceItemCommand and selects the new item.
-bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free)
+bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free, plynth::ItemMountKind mount)
 {
     const plynth::Floor* current = floor();
     plynth::AssetCatalog* assets = catalog();
@@ -925,9 +926,32 @@ bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, boo
     plynth::Item item;
     item.asset = assetId.toStdString();
     item.size = asset.size;
+    if (mount == plynth::ItemMountKind::Wall) {
+        const plynth::Id wallId = plynth::nearestWallForMount(*current, wanted, std::max(snapRadiusMetres(), 0.5));
+        if (wallId.empty()) {
+            showMessage(tr("No wall is near the click. Click closer to a wall."));
+            return false;
+        }
+        item.x = wanted.x;
+        item.y = wanted.y;
+        item.wall = wallId;
+        const plynth::WallItemSpot spot = plynth::wallItemSpot(*current, item);
+        if (!spot.valid) {
+            showMessage(tr("That wall has no valid shape."));
+            return false;
+        }
+        return placeWallAsset(assetId, wallId, spot.side, spot.offset);
+    }
     const plynth::Vec2 at = snapItem(item, wanted, free);
     item.x = at.x;
     item.y = at.y;
+    if (mount == plynth::ItemMountKind::Ceiling) {
+        if (plynth::roomAt(*current, at).empty()) {
+            showMessage(tr("The click is not in a room, so there is no ceiling to hang from."));
+            return false;
+        }
+        item.onCeiling = true;
+    }
     return placeFloorItem(std::move(item));
 }
 
@@ -1110,6 +1134,8 @@ bool ToolController::placeFloorItem(plynth::Item item)
     const plynth::Floor* current = floor();
     if (current == nullptr)
         return false;
+    if (item.onCeiling)
+        return placeStacked(current->id, std::move(item), {}, StackChoice::Floor);
     if (const std::optional<plynth::Id> underlay = plynth::automaticStackTarget(*current, item.x, item.y, {})) {
         item.on = *underlay;
     } else if (const std::optional<plynth::Id> other = plynth::stackTargetAt(*current, item.x, item.y, {})) {

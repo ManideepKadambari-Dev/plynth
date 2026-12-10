@@ -7,6 +7,7 @@
 
 #include <plynth/core/Document.h>
 #include <plynth/core/Geometry.h>
+#include <plynth/core/Items.h>
 #include <plynth/core/Plan.h>
 #include <plynth/core/catalog/AssetCatalog.h>
 
@@ -130,7 +131,11 @@ public:
     plynth::Vec2 snapItem(const plynth::Item& item, plynth::Vec2 wanted, bool free) const;
     // Places a catalog asset on the shown floor at a wanted place, snapped, and selects the new item. A
     // missing, broken or unmeasured asset is refused with a message. Returns true when placed.
-    bool placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free);
+    // With mount Wall the item hangs flush on the wall face nearest the wanted place (refused with a message when
+    // no wall is near); with Ceiling it hangs from the ceiling of the room at the wanted place (refused when it is in
+    // no room).
+    bool placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free,
+                    plynth::ItemMountKind mount = plynth::ItemMountKind::None);
     // Places a generator from the library on the shown floor at a wanted place, snapped, with its default
     // values and the floor's ceiling height, and selects the new item. An unknown generator or one whose
     // add-on is off is refused with a message. Returns true when placed.
