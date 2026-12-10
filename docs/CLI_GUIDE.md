@@ -3511,7 +3511,7 @@ An unknown kind and a height below 0 or above the ceiling are `invalid_value`. A
 
 Moves a light, changes its kind or height, or swaps it for a lamp asset. What you leave out stays. Give at least one of `--x`, `--y`, `--z`, `--kind` and `--asset`. Changing the kind keeps the height. All changes are one step.
 
-`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its bulb (see `assets light`) at the marker's place, and the marker's light stays as it is, with its power, colour and place. Only the mesh changes. `--asset none` goes back to the plain light. With no asset, or one that is not in the library or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
+`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its bulb (see `assets light`) at the marker's place, and the marker's light stays as it is, with its power, colour and place. Only the mesh changes. `--asset none` goes back to the plain light. An asset that is not in the library is refused with `not_found` (`--library <folder>` names another library; the default is the one in the settings). If the asset later goes missing or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
 
 ```
 plynth light set l1 --x 4 --kind wall --z 2.0
@@ -4197,7 +4197,7 @@ plynth item tilt i7 --x 20
 plynth item tilt i7 --by-y -5
 ```
 
-The answer is the item entry with `"tilt_x"` and `"tilt_y"`. A tilt beyond 180 is `invalid_value`, no option is `bad_arguments`.
+In the app the same lean is set with the two tilt handles on the plan or the inspector fields. The answer is the item entry with `"tilt_x"` and `"tilt_y"`. A tilt beyond 180 is `invalid_value`, no option is `bad_arguments`.
 
 The item entry also has `"mount"`, which is `"none"`, `"wall"` or `"ceiling"`.
 
