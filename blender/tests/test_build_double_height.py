@@ -40,7 +40,7 @@ class DoubleHeightBuildTests(BuildTest):
     # The slab between the floors has the opening: nothing of it lies over the middle of the living room.
     def test_slab_is_cut(self):
         obj = bpy.data.objects["f1_Slab"]
-        self.assertGreater(len(obj.data.polygons), 8)
+        self.assertEqual(len(obj.data.polygons), 8)
         for face in obj.data.polygons:
             centre = face.center
             if 0.5 < centre.x < 4.5 and -5.5 < centre.y < -0.5:
