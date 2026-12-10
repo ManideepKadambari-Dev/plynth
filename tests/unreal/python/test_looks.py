@@ -1,0 +1,325 @@
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
+
+import fake_unreal  # noqa: E402
+
+unreal = fake_unreal.install()
+
+from plynth_unreal import blueprint_plan as bp  # noqa: E402
+from plynth_unreal import components, instance_plan, jobfile, looks, parameters, shader_budget  # noqa: E402
+from plynth_unreal import master as master_graph  # noqa: E402
+from plynth_unreal import assembly  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
+from plynth_unreal.steps import looks as looks_step  # noqa: E402
+
+from test_blueprint import Template  # noqa: E402
+
+
+# Returns a materials file entry of a blend with the settings the plans read.
+def entry(key, blend="opaque", tile=(1.0, 1.0), mapping="uv", colour=(0.9, 0.95, 1.0)):
+    return {"key": key, "material": None, "asset": None, "surface": None, "name": key, "class": "other",
+            "blend": blend, "two_sided": False,
+            "textures": {"base_color": None, "normal": None, "roughness": None, "metallic": None, "opacity": None,
+                         "occlusion": None, "orm": None},
+            "values": {"base_color": list(colour), "roughness": 0.0, "metallic": 0.0,
+                       "opacity": 0.2 if blend == "translucent" else 1.0},
+            "settings": {"mapping": mapping, "tiling": [1.0, 1.0], "offset": [0.0, 0.0], "rotation": 0.0,
+                         "world_tile_size": list(tile), "tint": [1.0, 1.0, 1.0], "roughness_scale": 1.0,
+                         "metallic_scale": 1.0, "normal_strength": 1.0, "occlusion_strength": 1.0,
+                         "emissive": None}}
+
+
+# Returns the looks of a job with the given parts set.
+def job_looks(**parts):
+    found = {"variation": None, "copies": [], "shape_wear": False, "far_glass": None, "fake_interiors": False}
+    found.update(parts)
+    return {"looks": found}
+
+
+GLASS = {"glass_clear"}
+KIT_KEYS = {"brick"}
+
+
+# Runs looks.apply with plain lookups: glass_clear is see-through, brick needs the kit tiling, and every mesh without
+# named materials has the slots of slots.
+def apply(specs, found, slots=()):
+    return looks.apply(specs, found, lambda item: list(slots), lambda key: key in GLASS, lambda key: key in KIT_KEYS)
+
+
+class ReadTests(unittest.TestCase):
+    # A job without looks reads as nothing to do; a variation at its defaults reads as none.
+    def test_defaults(self):
+        found = looks.read({})
+        self.assertEqual(found, {"custom_data": None, "copies": [], "shape_wear": False, "far_glass": None,
+                                 "fake_interiors": False})
+        plain = looks.read(job_looks(variation={"tint": [1, 1, 1], "wear": 0, "dirt": 0, "random": 0}))
+        self.assertIsNone(plain["custom_data"])
+
+    # The variation becomes the six custom data numbers in their order; copies keep their labels.
+    def test_variation(self):
+        found = looks.read(job_looks(variation={"tint": [0.9, 0.8, 0.7], "wear": 0.25, "dirt": 0.5, "random": 1.0},
+                                     copies=[{"label": "Villa2", "tint": [1, 1, 1], "wear": 0.0, "dirt": 0.75,
+                                              "random": 0.0}],
+                                     far_glass={"distance": 60}, fake_interiors=True, shape_wear=True))
+        self.assertEqual(found["custom_data"], [0.9, 0.8, 0.7, 0.25, 0.5, 1.0])
+        self.assertEqual(found["copies"], [{"label": "Villa2", "custom_data": [1.0, 1.0, 1.0, 0.0, 0.75, 0.0]}])
+        self.assertEqual(found["far_glass"], 60.0)
+        self.assertTrue(found["fake_interiors"])
+        self.assertTrue(found["shape_wear"])
+
+    # The custom data indices fit the six numbers and match the master's parameters.
+    def test_indices(self):
+        self.assertEqual(parameters.CUSTOM_DATA_FLOATS, len(parameters.CUSTOM_DATA_DEFAULT))
+        self.assertEqual(parameters.CUSTOM_DATA_INDEX, {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5})
+        self.assertEqual(parameters.default_of("PlynthVariation"), (1.0, 1.0, 1.0, 0.0))
+
+
+class ApplyTests(unittest.TestCase):
+    # The Blueprint's variation goes on every mesh and instanced component, never on lights, and an assembly's own
+    # custom data wins.
+    def test_custom_data(self):
+        specs = [bp.spec("Shell_f1", "mesh", "shell", mesh="/Game/M", materials=["brick_plain"]),
+                 bp.spec("Own", "mesh", "shell", mesh="/Game/M", custom_data=[0.5, 0.5, 0.5, 0, 0, 0]),
+                 bp.spec("Light_1", "light", "props", light="point", lumens=1, color=[1, 1, 1], radius=1,
+                         shadows=True)]
+        found = looks.read(job_looks(variation={"tint": [0.8, 0.8, 0.8], "wear": 0.1, "dirt": 0.2, "random": 0.3}))
+        out, needed = apply(specs, found)
+        self.assertEqual(out[0]["values"]["custom_data"], [0.8, 0.8, 0.8, 0.1, 0.2, 0.3])
+        self.assertEqual(out[1]["values"]["custom_data"], [0.5, 0.5, 0.5, 0, 0, 0])
+        self.assertNotIn("custom_data", out[2]["values"])
+        self.assertEqual(needed, [])
+        self.assertNotIn("custom_data", specs[0]["values"], "the plan given in is not changed")
+
+    # No looks leaves every spec as it was, so a send without them keeps every fingerprint.
+    def test_nothing(self):
+        specs = [bp.spec("Shell_f1_Glass", "mesh", "shell", mesh="/Game/G", materials=[])]
+        out, needed = apply(specs, looks.read({}), slots=["glass_clear"])
+        self.assertEqual(out, specs)
+        self.assertEqual(needed, [])
+
+    # Far glass: the glass component stops at the distance and an opaque twin takes over from there, with the glass
+    # keys swapped and the other slots kept; slot keys read from the mesh go on in slot order.
+    def test_far_glass(self):
+        specs = [bp.spec("Shell_f1_Glass", "mesh", "shell", mesh="/Game/G", materials=[]),
+                 bp.spec("Shell_f1", "mesh", "shell", mesh="/Game/S", materials=[])]
+        out, needed = looks.apply(specs, looks.read(job_looks(far_glass={"distance": 80})),
+                                  lambda item: ["frame", "glass_clear"] if item["name"].endswith("Glass") else ["wall"],
+                                  lambda key: key in GLASS, lambda key: False)
+        self.assertEqual([item["name"] for item in out], ["Shell_f1_Glass", "Shell_f1_Glass_Far", "Shell_f1"])
+        near, far, wall = out
+        self.assertEqual(near["values"]["max_distance"], 8000.0)
+        self.assertEqual(near["values"]["materials"], [])
+        self.assertEqual(far["values"]["min_distance"], 8000.0)
+        self.assertEqual(far["values"]["materials"], ["frame", "glass_clear@far"])
+        self.assertIn("Plynth.FarGlass", far["values"]["tags"])
+        self.assertNotIn("max_distance", wall["values"])
+        self.assertEqual(needed, [("glass_clear", "far")])
+
+    # Fake interiors swap the glass for the interior window and make no twin, even with far glass on.
+    def test_interiors(self):
+        specs = [bp.spec("Win", "instanced", "openings", mesh="/Game/W", materials=["frame", "glass_clear"],
+                         slots=["Frame", "Glass"], instances=[bp.transform()])]
+        out, needed = apply(specs, looks.read(job_looks(far_glass={"distance": 50}, fake_interiors=True)))
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["values"]["materials"], ["frame", "glass_clear@interior"])
+        self.assertEqual(out[0]["values"]["slots"], ["Frame", "Glass"])
+        self.assertNotIn("max_distance", out[0]["values"])
+        self.assertEqual(needed, [("glass_clear", "interior")])
+
+    # A shared kit piece gets the kit version of a material whose tile is not one metre; other components and other
+    # materials keep theirs.
+    def test_kit(self):
+        specs = [bp.spec("Kit_Wall_a_0", "instanced", "shell", mesh="/Game/Plynth/Kit/Wall/SM", materials=["brick", "paint"],
+                         slots=["S0", "S1"], instances=[], tags=["Plynth.Kit"]),
+                 bp.spec("Shell_f1", "mesh", "shell", mesh="/Game/S", materials=["brick"])]
+        out, needed = apply(specs, looks.read({}))
+        self.assertEqual(out[0]["values"]["materials"], ["brick@kit", "paint"])
+        self.assertEqual(out[1]["values"]["materials"], ["brick"])
+        self.assertEqual(needed, [("brick", "kit")])
+        self.assertTrue(looks.is_kit(bp.spec("K", "instanced", "shell", slots=["S0", "S12"], instances=[])))
+        self.assertFalse(looks.is_kit(bp.spec("K", "instanced", "shell", slots=["Wall_Outside"], instances=[])))
+
+    # The far twin's name is still a valid, unique component name.
+    def test_twin_names(self):
+        long_name = "P" * 95
+        specs = [bp.spec(long_name, "mesh", "shell", mesh="/Game/G", materials=["glass_clear"])]
+        out, _ = apply(specs, looks.read(job_looks(far_glass={"distance": 10})))
+        self.assertEqual(len(set(item["name"] for item in out)), 2)
+        self.assertLessEqual(max(len(item["name"]) for item in out), bp.NAME_LIMIT)
+
+    # The assembly's per instance custom data is filled up to six numbers for every instance.
+    def test_assembly_instance_data(self):
+        self.assertEqual(assembly.instance_data([0.5, 0.5]), [0.5, 0.5, 1.0, 0.0, 0.0, 0.0])
+        self.assertEqual(assembly.instance_data(None), [1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+
+
+class PlanTests(unittest.TestCase):
+    # The far glass is opaque, dark, smooth and reflective, and takes out every see-through part.
+    def test_opaque_glass(self):
+        glass = entry("glass_clear", "translucent")
+        wanted = instance_plan.plan(glass, {})
+        self.assertEqual(wanted["overrides"]["blend"], "translucent")
+        far = instance_plan.opaque_glass_plan(glass, wanted)
+        self.assertEqual(far["overrides"]["blend"], "opaque")
+        self.assertNotIn("Opacity", far["scalars"])
+        self.assertTrue(far["switches"]["UseSpecular"])
+        self.assertEqual(far["scalars"]["Roughness"], instance_plan.FAR_GLASS_ROUGHNESS)
+        self.assertLess(max(far["vectors"]["BaseColor"][:3]), 0.1)
+        self.assertEqual(wanted["overrides"]["blend"], "translucent", "the plan given in is not changed")
+
+    # The interior window adds the switch, the atlas and the atlas layout and room size in centimetres.
+    def test_interior(self):
+        glass = entry("glass_clear", "translucent")
+        found = instance_plan.interior_plan(glass, instance_plan.plan(glass, {}), {
+            "asset": "/Game/Plynth/V/Textures/T_V_Interiors", "columns": 4, "rows": 2, "rooms": 6,
+            "far_fraction": 0.5, "room_size": [4.0, 2.8, 5.0]})
+        self.assertTrue(found["switches"]["UseInteriorMapping"])
+        self.assertEqual(found["textures"]["InteriorAtlas"], "/Game/Plynth/V/Textures/T_V_Interiors")
+        self.assertEqual(found["vectors"]["InteriorGrid"], [4.0, 2.0, 6.0, 0.5])
+        self.assertEqual(found["vectors"]["InteriorRoomSize"], [400.0, 280.0, 500.0, 0.0])
+        self.assertEqual(found["overrides"]["blend"], "opaque")
+
+    # A kit piece's material gets its tile size into the tiling; one metre tiles and world mapping need nothing.
+    def test_kit_tiling(self):
+        brick = entry("brick", tile=(0.5, 0.25))
+        found = instance_plan.kit_plan(brick, instance_plan.plan(brick, {}))
+        self.assertEqual(found["vectors"]["Tiling"], [2.0, 4.0, 0.0, 0.0])
+        self.assertIsNone(instance_plan.kit_plan(entry("paint"), instance_plan.plan(entry("paint"), {})))
+        world = entry("stone", tile=(2.0, 2.0), mapping="world")
+        self.assertIsNone(instance_plan.kit_tiling(world))
+
+    # With the shape layer sent, building surfaces read it and leave the painted weathering out; assets and glass
+    # never read it.
+    def test_shape_wear(self):
+        wall = instance_plan.plan(entry("wall"), {}, weathering=True, shape_wear=True)
+        self.assertTrue(wall["switches"]["UseShapeWear"])
+        self.assertNotIn("UseWeathering", wall["switches"])
+        self.assertNotIn("UseShapeWear", instance_plan.plan(entry("glass", "translucent"), {}, shape_wear=True)["switches"])
+        self.assertNotIn("UseShapeWear", instance_plan.plan(entry("wall"), {}, weathering=True)["switches"])
+
+    # The two new switches are on the agreed list with a reason, so the shader budget check passes.
+    def test_budget(self):
+        self.assertEqual(shader_budget.unlisted_switches(shader_budget.table_switches()), [])
+        self.assertIn("UseShapeWear", shader_budget.STATIC_SWITCHES)
+        self.assertIn("UseInteriorMapping", shader_budget.STATIC_SWITCHES)
+        self.assertEqual(shader_budget.missing_reasons(), [])
+
+
+class GraphTests(unittest.TestCase):
+    # Builds the master with the stand-in engine and returns the recorder.
+    def build(self):
+        recorder = fake_unreal.RECORDER
+        recorder.made, recorder.links, recorder.outputs = [], [], {}
+        recorder.functions_exist = True
+        recorder.refuse = set()
+        defaults = dict((role, object()) for role in parameters.ALL_DEFAULT_ROLES)
+        master_graph.build_graph(fake_unreal.Expression(), defaults, master_graph.MODE_OVERRIDE)
+        return recorder
+
+    # The variation parameters read the custom primitive data at their indices, and each per instance read falls back
+    # to them.
+    def test_custom_primitive_data(self):
+        recorder = self.build()
+        found = dict((made.properties.get("parameter_name"), made) for made in recorder.made
+                     if made.properties.get("use_custom_primitive_data"))
+        self.assertEqual(sorted(found), ["PlynthDirt", "PlynthRandom", "PlynthVariation"])
+        for name, index in parameters.CUSTOM_DATA_INDEX.items():
+            self.assertEqual(found[name].properties["primitive_data_index"], index)
+        reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionPerInstanceCustomData"]
+        self.assertEqual(sorted(made.properties["data_index"] for made in reads), [0, 1, 2, 3, 4, 5])
+        fed = [link for link in recorder.links if link[3] == "DefaultValue"]
+        self.assertEqual(len(fed), 6)
+
+    # The variation and interior code get every input their code reads, and the interior switch feeds the base colour
+    # and the glow.
+    def test_code_nodes(self):
+        recorder = self.build()
+        custom = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionCustom"]
+        self.assertEqual(sorted(made.properties["description"] for made in custom), ["Plynth interior", "Plynth variation"])
+        for made in custom:
+            names = [item.values["input_name"] for item in made.properties["inputs"]]
+            wired = sorted(link[3] for link in recorder.links if link[2] is made)
+            self.assertEqual(sorted(names), wired)
+            for name in names:
+                self.assertIn(name, made.properties["code"])
+        base = recorder.outputs["MaterialProperty.MP_BASE_COLOR"]
+        glow = recorder.outputs["MaterialProperty.MP_EMISSIVE_COLOR"]
+        for output in (base, glow):
+            self.assertEqual(output.properties["parameter_name"], "UseInteriorMapping")
+
+    # The graph version changed, so every project builds its master again once.
+    def test_graph_version(self):
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-4")
+
+
+class JobTests(unittest.TestCase):
+    # A good looks section passes; each wrong part fails with its place named.
+    def test_validate(self):
+        good = {"variation": {"tint": [0.9, 1, 1], "wear": 0.2, "dirt": 0.1, "random": 0.5},
+                "copies": [{"label": "Villa", "tint": [1, 1, 1], "wear": 0, "dirt": 0, "random": 0}],
+                "shape_wear": True, "far_glass": {"distance": 60}, "fake_interiors": False}
+        jobfile.validate_looks(good)
+        for change, where in ((("variation", {"tint": [1, 1], "wear": 0, "dirt": 0, "random": 0}), "looks.variation.tint"),
+                              (("far_glass", {"distance": 0}), "looks.far_glass.distance"),
+                              (("copies", [good["copies"][0], good["copies"][0]]), "looks.copies[1].label"),
+                              (("shape_wear", "yes"), "looks.shape_wear")):
+            bad = copy.deepcopy(good)
+            bad[change[0]] = change[1]
+            with self.assertRaises(LinkError) as caught:
+                jobfile.validate_looks(bad)
+            self.assertIn(where, str(caught.exception))
+        missing = copy.deepcopy(good)
+        del missing["fake_interiors"]
+        with self.assertRaises(LinkError):
+            jobfile.validate_looks(missing)
+
+
+class ComponentTests(unittest.TestCase):
+    # A mesh template gets its custom data and draw distances; an instanced one its instance cull range and the
+    # per instance data.
+    def test_write_looks(self):
+        mesh = Template("StaticMeshComponent")
+        components.write_looks(mesh, {"custom_data": [0.5, 1, 1, 0, 0.25, 0], "max_distance": 6000.0}, False)
+        self.assertEqual(components.custom_data_of(mesh), [0.5, 1.0, 1.0, 0.0, 0.25, 0.0])
+        self.assertEqual(mesh.props["ld_max_draw_distance"], 6000.0)
+        self.assertEqual(mesh.props["min_draw_distance"], 0.0)
+        many = Template("InstancedStaticMeshComponent")
+        many.set_custom_data_value = lambda index, slot, value, dirty: many.props.setdefault("data", []).append(
+            (index, slot, value))
+        components.write_instances(many, [bp.transform(), bp.transform()], [[0.5] * 6, [1.0] * 6])
+        components.write_looks(many, {"min_distance": 6000.0}, True)
+        self.assertEqual(many.props["num_custom_data_floats"], 6)
+        self.assertEqual(len(many.props["data"]), 12)
+        self.assertEqual(many.props["instance_start_cull_distance"], 6000)
+        self.assertEqual(many.props["instance_end_cull_distance"], 0)
+        self.assertEqual(components.custom_data_of(many), [])
+
+
+class InteriorsFileTests(unittest.TestCase):
+    # A good interiors file reads; a wrong one is refused.
+    def test_read(self):
+        good = {"format": "plynth-interiors", "version": 1, "atlas": "Textures/T_V_Interiors.png", "columns": 4,
+                "rows": 2, "rooms": 5, "room_size": [4.0, 2.8, 4.5], "far_fraction": 0.5, "pictures": []}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "V_interiors.json")
+            for doc, ok in ((good, True), (dict(good, rooms=0), False), (dict(good, atlas="T.png"), False),
+                            (dict(good, far_fraction=1.0), False), (dict(good, version=2), False)):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(doc, handle)
+                if ok:
+                    self.assertEqual(looks_step.read_interiors(path)["rooms"], 5)
+                else:
+                    with self.assertRaises(LinkError):
+                        looks_step.read_interiors(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

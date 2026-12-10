@@ -91,7 +91,7 @@
         "required": ["id", "status", "message"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "blueprint", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget"] },
+          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "blueprint", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget", "looks"] },
           "status": { "enum": ["pass", "warning", "fail"] },
           "message": { "type": "string" }
         }
