@@ -1605,6 +1605,31 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan)
     return kit;
 }
 
+// Groups the placements of every piece by what goes on its slots.
+std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit)
+{
+    std::vector<KitMaterialSet> sets;
+    for (const KitPiece& piece : kit.pieces) {
+        const std::size_t first = sets.size();
+        for (std::size_t i = 0; i < kit.placements.size(); ++i) {
+            const KitPlacement& at = kit.placements[i];
+            if (at.piece != piece.id) continue;
+            std::size_t found = first;
+            while (found < sets.size() && !(sets[found].slots == at.slots && sets[found].materials == at.materials)) ++found;
+            if (found == sets.size()) {
+                KitMaterialSet set;
+                set.piece = piece.id;
+                set.index = static_cast<int>(found - first);
+                set.slots = at.slots;
+                set.materials = at.materials;
+                sets.push_back(std::move(set));
+            }
+            sets[found].placements.push_back(i);
+        }
+    }
+    return sets;
+}
+
 // The layout file's form.
 Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
 {

@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -240,6 +241,22 @@ struct ModularKit {
 // Works out the kit of a project from its build plan (makeBuildPlan of the same project): the floors' wall
 // solids and openings, and their materials and slots. Empty when no floor has walls.
 ModularKit modularKit(const Project& project, const BuildPlan& plan);
+
+// The placements of one piece that put the same slots and materials on it: the engine makes one component for each
+// set, named <piece id>_<index>, and gives it the materials as overrides.
+struct KitMaterialSet {
+    std::string piece;                   // KitPiece::id
+    int index = 0;                       // 0, 1, ... for the sets of one piece, in the order their first placement is found
+    std::vector<std::string> slots;      // the build slot name on each generic slot of the piece
+    std::vector<std::string> materials;  // the catalog material on each generic slot ("" for the neutral look)
+    std::vector<std::size_t> placements; // indexes into ModularKit::placements, in order
+
+    bool operator==(const KitMaterialSet&) const = default;
+};
+
+// Groups the placements of every piece by what goes on its slots. Pieces come in the order of ModularKit::pieces.
+// Two placements are in one set when both their slot names and their materials are equal.
+std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit);
 
 // The layout file's form, schema/kit-layout.schema.json: {"format", "version", "project", "kit_file",
 // "coordinates": "blender_world_metres", "floors": [{"id", "elevation", "grid_size"}],

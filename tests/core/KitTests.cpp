@@ -668,6 +668,42 @@ TEST_CASE("the same wall in two materials is one piece with two material sets", 
     }
 }
 
+TEST_CASE("material sets group the placements of a piece by what goes on its slots", "[kit][shared]") {
+    Project p = squareRoom();
+    addSecondRoom(p, 6.0, "living");
+    for (Wall& w : p.plan.floors[0].walls) w.materialOutside = w.id[0] == 'w' ? "tile" : "white_paint";
+    const ModularKit kit = kitOf(p);
+    const std::vector<KitMaterialSet> sets = kitMaterialSets(kit);
+
+    std::size_t grouped = 0;
+    std::set<std::pair<std::string, int>> names;
+    for (const KitMaterialSet& set : sets) {
+        REQUIRE_FALSE(set.placements.empty());
+        REQUIRE(names.insert({set.piece, set.index}).second);
+        for (const std::size_t i : set.placements) {
+            REQUIRE(kit.placements[i].piece == set.piece);
+            REQUIRE(kit.placements[i].slots == set.slots);
+            REQUIRE(kit.placements[i].materials == set.materials);
+        }
+        grouped += set.placements.size();
+    }
+    REQUIRE(grouped == kit.placements.size());
+    for (const KitPiece& piece : kit.pieces) {
+        int count = 0;
+        for (const KitMaterialSet& set : sets) {
+            if (set.piece == piece.id) {
+                REQUIRE(set.index == count);
+                ++count;
+            }
+        }
+        REQUIRE(count >= 2);
+    }
+    // One room alone needs fewer sets than two rooms made of different things.
+    std::size_t single = 0;
+    for (const KitMaterialSet& set : kitMaterialSets(kitOf(squareRoom()))) single += set.index == 0 ? 1 : 0;
+    REQUIRE(single == kitOf(squareRoom()).pieces.size());
+}
+
 TEST_CASE("two buildings with the same wall share the name and hash of its piece", "[kit][shared]") {
     const ModularKit flat = kitOf(squareRoom());
     Project other = squareRoom(0.5);
