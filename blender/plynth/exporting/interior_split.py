@@ -237,6 +237,20 @@ def cut_inside(obj, flags, new_name):
     return taken
 
 
+# Gives the inside piece cut from an object a copy of each collision mesh the object has, so a mesh the player walks in
+# has its own collision. Returns the new collision objects.
+def copy_collision(ctx, obj, twin):
+    made = []
+    for hull in [h for h in ctx.state["collision"] if h.get("plynth_collision_for") == obj.name]:
+        copy = hull.copy()
+        copy.data = hull.data.copy()
+        for collection in hull.users_collection:
+            collection.objects.link(copy)
+        copy["plynth_collision_for"] = twin.name
+        made.append(copy)
+    return made
+
+
 # Says whether the job asks for anything that needs the faces told apart: the split, the outside only version, or a far
 # version of the building (which leaves the rooms out and reads the tags this step gives).
 def wanted(params):
@@ -301,6 +315,7 @@ def run(ctx):
         write_flags(obj, [0] * len(obj.data.polygons))
         write_flags(twin, [1] * len(twin.data.polygons))
         added.append(twin)
+        ctx.state["collision"] = ctx.state["collision"] + copy_collision(ctx, obj, twin)
         report["split_objects"] += 1
     ctx.state["meshes"] = ctx.state["meshes"] + added
     ctx.state["zone_report"] = report

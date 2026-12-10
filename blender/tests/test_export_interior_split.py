@@ -35,6 +35,8 @@ class InteriorSplitTests(helpers.TempFolderTest):
     def run_job(self, job):
         result = self.run_task("export", job["params"], job_id="export-1")
         self.assertTrue(result["ok"], result["error"])
+        failed = [c for c in result["output"]["checks"] if c["status"] in ("fail", "error")]
+        self.assertEqual(failed, [], "checks failed")
         return result["output"]
 
     # Reads the names of the objects of a written file.
