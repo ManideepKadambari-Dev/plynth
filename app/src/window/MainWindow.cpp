@@ -1142,6 +1142,11 @@ void MainWindow::buildMenus()
     takeOffAction_ = addMenuAction(edit, tr("Take item off wall"), tr("Take the selected item off its wall"),
                                    {});
     connect(takeOffAction_, &QAction::triggered, this, [this]() { panel_->takeOffItem(); });
+    mountCeilingAction_ = addMenuAction(edit, tr("Mount item on ceiling"),
+                                        tr("Hang the selected item from the ceiling of its room"), {});
+    connect(mountCeilingAction_, &QAction::triggered, this, [this]() { panel_->mountItemOnCeiling(); });
+    takeOffCeilingAction_ = addMenuAction(edit, tr("Take item off ceiling"), tr("Take the selected item off the ceiling"), {});
+    connect(takeOffCeilingAction_, &QAction::triggered, this, [this]() { panel_->takeOffCeiling(); });
     swapAction_ = addMenuAction(edit, tr("Swap item asset..."), tr("Pick another asset for the selected item"),
                                 {});
     connect(swapAction_, &QAction::triggered, this, [this]() { panel_->swapItemAsset(); });
@@ -2821,6 +2826,10 @@ void MainWindow::updateToolActions()
         mountAction_->setEnabled(item != nullptr && !item->wall.has_value());
     if (takeOffAction_ != nullptr)
         takeOffAction_->setEnabled(item != nullptr && item->wall.has_value());
+    if (mountCeilingAction_ != nullptr)
+        mountCeilingAction_->setEnabled(item != nullptr && !item->wall.has_value() && !item->onCeiling);
+    if (takeOffCeilingAction_ != nullptr)
+        takeOffCeilingAction_->setEnabled(item != nullptr && item->onCeiling);
     const bool assetItem = item != nullptr && !plynth::isGeneratorItem(*item) && host_ != nullptr && host_->hasLibrary();
     if (swapAction_ != nullptr)
         swapAction_->setEnabled(assetItem);

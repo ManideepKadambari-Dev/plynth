@@ -3849,6 +3849,10 @@ void PropertiesPanel::buildItemPage()
     itemZ_ = addKeyedSpinRow(grid, tr("Bottom height"), 0.0, 100.0, 0.05, tr("Height of the bottom of the item above the floor"));
     itemCentre_ = addKeyedSpinRow(grid, tr("Centre height"), 0.0, 100.0, 0.05,
                                   tr("Height of the middle of the item above the floor"));
+    itemTiltX_ = addKeyedSpinRow(grid, tr("Tilt forward"), -plynth::kItemTiltLimit, plynth::kItemTiltLimit, plynth::kItemTiltStep,
+                                 tr("Lean about the item's left to right axis, in degrees. Positive tips the top forward"));
+    itemTiltY_ = addKeyedSpinRow(grid, tr("Tilt right"), -plynth::kItemTiltLimit, plynth::kItemTiltLimit, plynth::kItemTiltStep,
+                                 tr("Lean about the item's front to back axis, in degrees. Positive tips the top to the right"));
     itemRoom_ = addLabelRow(grid, tr("Room"), false);
     itemRoom_->setToolTip(tr("The room the item stands in"));
     itemWall_ = addLabelRow(grid, tr("Wall"));
@@ -3873,6 +3877,20 @@ void PropertiesPanel::buildItemPage()
     grid->addWidget(wallButtons, grid->rowCount(), 0, 1, 2);
     editors_.push_back(itemMount_);
     editors_.push_back(itemTakeOff_);
+
+    auto* ceilingButtons = new QWidget(page);
+    auto* ceilingBox = new QHBoxLayout(ceilingButtons);
+    ceilingBox->setContentsMargins(0, 0, 0, 0);
+    ceilingBox->setSpacing(t.unit() * 2);
+    itemMountCeiling_ = new QPushButton(tr("Mount on ceiling"), ceilingButtons);
+    itemMountCeiling_->setToolTip(tr("Hang the item from the ceiling of its room. Its height then follows the ceiling"));
+    itemTakeOffCeiling_ = new QPushButton(tr("Take off ceiling"), ceilingButtons);
+    itemTakeOffCeiling_->setToolTip(tr("Take the item off the ceiling. It stays where it is"));
+    ceilingBox->addWidget(itemMountCeiling_);
+    ceilingBox->addWidget(itemTakeOffCeiling_);
+    grid->addWidget(ceilingButtons, grid->rowCount(), 0, 1, 2);
+    editors_.push_back(itemMountCeiling_);
+    editors_.push_back(itemTakeOffCeiling_);
 
     itemSwap_ = new QPushButton(tr("Swap asset..."), page);
     itemSwap_->setToolTip(tr("Pick another asset for this item. It keeps its place"));
@@ -3955,6 +3973,20 @@ void PropertiesPanel::buildItemPage()
             return;
         runItemCommand(std::make_unique<plynth::SetItemOnCommand>(item->id, std::nullopt));
     });
+    connect(itemTiltX_, &QDoubleSpinBox::valueChanged, this, [this, currentItem](double value) {
+        const plynth::Item* item = currentItem();
+        if (refreshing_ || item == nullptr)
+            return;
+        runItemCommand(std::make_unique<plynth::SetItemTiltCommand>(item->id, value, item->tiltY, focusKey_));
+    });
+    connect(itemTiltY_, &QDoubleSpinBox::valueChanged, this, [this, currentItem](double value) {
+        const plynth::Item* item = currentItem();
+        if (refreshing_ || item == nullptr)
+            return;
+        runItemCommand(std::make_unique<plynth::SetItemTiltCommand>(item->id, item->tiltX, value, focusKey_));
+    });
+    connect(itemMountCeiling_, &QPushButton::clicked, this, &PropertiesPanel::mountItemOnCeiling);
+    connect(itemTakeOffCeiling_, &QPushButton::clicked, this, &PropertiesPanel::takeOffCeiling);
     connect(itemTakeOff_, &QPushButton::clicked, this, &PropertiesPanel::takeOffItem);
     connect(itemMount_, &QPushButton::clicked, this, &PropertiesPanel::mountItem);
     connect(itemSwap_, &QPushButton::clicked, this, &PropertiesPanel::swapItemAsset);
@@ -3983,6 +4015,28 @@ void PropertiesPanel::mountItem()
         return;
     }
     runItemCommand(std::make_unique<plynth::SetItemWallCommand>(item->id, wall));
+}
+
+// Hangs the selected item from the ceiling of its room.
+void PropertiesPanel::mountItemOnCeiling()
+{
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Item* item = floor && selection_.kind() == SelectionKind::Item
+                                   ? plynth::findItem(*floor, selection_.id().toStdString())
+                                   : nullptr;
+    if (item != nullptr)
+        runItemCommand(std::make_unique<plynth::SetItemCeilingCommand>(item->id, true));
+}
+
+// Takes the selected item off the ceiling.
+void PropertiesPanel::takeOffCeiling()
+{
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Item* item = floor && selection_.kind() == SelectionKind::Item
+                                   ? plynth::findItem(*floor, selection_.id().toStdString())
+                                   : nullptr;
+    if (item != nullptr)
+        runItemCommand(std::make_unique<plynth::SetItemCeilingCommand>(item->id, false));
 }
 
 // Takes the selected item off its wall.
@@ -4141,6 +4195,10 @@ void PropertiesPanel::refreshItem()
     setSpin(itemZ_, item->z);
     itemCentre_->setMinimum(item->size.height / 2.0);
     setSpin(itemCentre_, plynth::itemCentreHeight(*item));
+    setSpin(itemTiltX_, item->tiltX);
+    setSpin(itemTiltY_, item->tiltY);
+    itemZ_->setReadOnly(item->onCeiling);
+    itemCentre_->setReadOnly(item->onCeiling);
 
     QString roomText = tr("None");
     if (item->room.has_value()) {
@@ -4163,7 +4221,9 @@ void PropertiesPanel::refreshItem()
         widget->setVisible(!onWall);
     for (QWidget* widget : wallOnly_)
         widget->setVisible(onWall);
-    itemMount_->setVisible(!onWall);
+    itemMount_->setVisible(!onWall && !item->onCeiling);
+    itemMountCeiling_->setVisible(!onWall && !item->onCeiling);
+    itemTakeOffCeiling_->setVisible(item->onCeiling);
     itemOn_->setVisible(!onWall);
     itemToFloor_->setVisible(!onWall && item->on.has_value());
     // The rows of a wall item and the labels of the hidden rows follow their editors.

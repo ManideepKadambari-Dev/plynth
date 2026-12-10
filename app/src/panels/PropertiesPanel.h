@@ -100,6 +100,8 @@ public:
     void swapItemAsset();
     void mountItem();
     void takeOffItem();
+    void mountItemOnCeiling();
+    void takeOffCeiling();
     void updateItemSize();
     // For checks only: selects what a material target such as "w3.outside" or "default.floor" names and opens the
     // material picker on its row. With a material id, hovers it. False when the target is unknown or not shown.
@@ -357,6 +359,10 @@ private:
     QPushButton* itemSwap_ = nullptr;
     QPushButton* itemMount_ = nullptr;
     QPushButton* itemTakeOff_ = nullptr;
+    QPushButton* itemMountCeiling_ = nullptr;
+    QPushButton* itemTakeOffCeiling_ = nullptr;
+    QDoubleSpinBox* itemTiltX_ = nullptr;
+    QDoubleSpinBox* itemTiltY_ = nullptr;
     QPushButton* itemTurnLeft_ = nullptr;
     QPushButton* itemTurnRight_ = nullptr;
     struct GeneratorRow {
