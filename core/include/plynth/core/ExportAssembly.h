@@ -187,17 +187,9 @@ struct ExportAssembly {
 // Footprint spline from the ground floor's slab outline and a FrontDoor marker from its first door with outside on
 // one side. Transforms are in the building's frame: "rotation_z_degrees" is the yaw and "rotation" [roll, pitch, yaw]
 // in degrees of R = Rz * Ry * Rx, so a light or marker looks along +X turned by it. Everything is "changed" until
-// applySentRecord says otherwise. Ids and names come from the plan ids, mesh names and hashes, so two exports of an
+// the engine link applies the sent record (EngineSync.h applyChangesToAssembly). Ids and names come from the plan ids, mesh names and hashes, so two exports of an
 // unchanged building give the same assembly, and a hash changes only when a mesh's data does.
 ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project);
-
-// Marks the meshes, materials and textures the last good send already holds as unchanged: the sent record
-// (EngineLink.h readSentRecord) maps an asset's package path to its hash. A mesh's path is
-// <contentPath>/<folder>/<asset>, a kit mesh's <kitContentPath>/<folder without "Kit/">/<asset>, a material's
-// <contentPath>/Materials/<key> and a texture's <contentPath>/Textures/<file stem>. Library meshes are left changed:
-// the library keeps its own cache.
-void applySentRecord(ExportAssembly& assembly, const std::string& contentPath, const std::string& kitContentPath,
-                     const std::map<std::string, std::string>& sent);
 
 // The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.
 Json exportAssemblyToJson(const ExportAssembly& assembly);

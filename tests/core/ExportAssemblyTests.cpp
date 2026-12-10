@@ -542,24 +542,6 @@ TEST_CASE("two exports of the same building give the same ids, and a hash change
     CHECK(changed.materials == first.materials);
 }
 
-TEST_CASE("the sent record marks what the editor already holds as unchanged", "[core][assembly]")
-{
-    TempDir tmp("assembly-sent");
-    ExportAssembly assembly = makeExportAssembly(houseReport(tmp.path()), nullptr, houseProject());
-    for (const AssemblyMesh& m : assembly.meshes) CHECK(m.changed);
-    const std::map<std::string, std::string> sent{
-        {"/Game/Plynth/My_Flat/Meshes/Shell/SM_My_Flat_f1", std::string(40, 'a')},
-        {"/Game/Plynth/My_Flat/Meshes/Shell/SM_My_Flat_f1_Glass", std::string(40, '0')},
-        {"/Game/Plynth/My_Flat/Textures/T_Plaster_BaseColor", std::string(40, 'd')}};
-    applySentRecord(assembly, "/Game/Plynth/My_Flat", "/Game/Plynth/Kit", sent);
-    CHECK_FALSE(meshWithId(assembly, "shell_My_Flat_f1").changed);
-    CHECK(meshWithId(assembly, "shell_My_Flat_f1_Glass").changed);
-    CHECK(meshWithId(assembly, "part_column_cccccc").changed);
-    REQUIRE(assembly.textures.size() == 1);
-    CHECK_FALSE(assembly.textures[0].changed);
-    for (const AssemblyMaterial& m : assembly.materials) CHECK(m.changed);
-}
-
 TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds the walls", "[core][assembly]")
 {
     TempDir tmp("assembly-kit");

@@ -87,12 +87,6 @@ struct ExportRequest {
     // ExportFormat id and its textures inside the file. Empty: the project's saved plain options (ExportGroups.h).
     std::optional<std::string> format;
     std::optional<bool> embedTextures;
-    // Unreal 2.0 (issue 241): what the last good send put in the editor (EngineLink.h readSentRecord) and the content paths
-    // its keys start with, so the assembly can say which meshes, materials and textures changed (applySentRecord). Empty:
-    // everything counts as changed. Only an engine link that has a target fills them.
-    std::map<std::string, std::string> sentAssets;
-    std::string sentContentPath;
-    std::string sentKitPath;
 };
 
 // What happened to the modular kit in one export.

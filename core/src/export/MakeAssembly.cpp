@@ -760,27 +760,4 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     return assembly;
 }
 
-// Marks what the last good send already holds as unchanged.
-void applySentRecord(ExportAssembly& assembly, const std::string& contentPath, const std::string& kitContentPath,
-                     const std::map<std::string, std::string>& sent)
-{
-    const auto same = [&](const std::string& key, const std::string& hash) {
-        const auto it = sent.find(key);
-        return it != sent.end() && it->second == hash;
-    };
-    for (AssemblyMesh& mesh : assembly.meshes) {
-        if (mesh.role == AssemblyMeshRole::Library) continue;
-        if (mesh.role == AssemblyMeshRole::Kit) {
-            mesh.changed = !same(kitContentPath + "/" + withoutStart(mesh.folder, "Kit/") + "/" + mesh.asset, mesh.hash);
-        } else {
-            mesh.changed = !same(contentPath + "/" + mesh.folder + "/" + mesh.asset, mesh.hash);
-        }
-    }
-    for (AssemblyMaterial& material : assembly.materials) material.changed = !same(contentPath + "/Materials/" + material.key, material.hash);
-    for (AssemblyTexture& texture : assembly.textures) {
-        texture.changed = !same(contentPath + "/" + pathToUtf8(fs::path(texture.file).parent_path()) + "/" + pathToUtf8(fs::path(texture.file).stem()),
-                                texture.hash);
-    }
-}
-
 }

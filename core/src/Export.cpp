@@ -869,7 +869,6 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         Project built = request.project;
         built.plan = review.plan;
         ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built);
-        if (!request.sentAssets.empty()) applySentRecord(assembly, request.sentContentPath, request.sentKitPath, request.sentAssets);
         if (const Status written = writeExportAssembly(assemblyFile, assembly); !written.ok()) {
             report.status = written;
             finish(true);
