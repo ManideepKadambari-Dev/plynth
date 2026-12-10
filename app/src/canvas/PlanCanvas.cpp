@@ -549,6 +549,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
                 painter->drawPath(wall.outline);
     }
     paintOverhang(painter);
+    paintGalleryOpening(painter);
 
     painter->resetTransform();
     paintSiteLines(painter);
@@ -1395,6 +1396,28 @@ void PlanCanvas::paintOverhang(QPainter* painter)
     painter->restore();
 }
 
+// Paints the opening a double height room of the floor below makes in this floor: a dashed ink outline over a light hatch.
+void PlanCanvas::paintGalleryOpening(QPainter* painter)
+{
+    if (overlay_.gallery.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    painter->save();
+    const QPainterPath path = viewportTransform().map(overlay_.gallery);
+    painter->resetTransform();
+    QColor hatch = t.sheetInk();
+    hatch.setAlpha(45);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(QBrush(hatch, Qt::BDiagPattern));
+    painter->drawPath(path);
+    QPen dashed(t.sheetInk(), t.markStroke(), Qt::CustomDashLine);
+    dashed.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
+    painter->setPen(dashed);
+    painter->setBrush(Qt::NoBrush);
+    painter->drawPath(path);
+    painter->restore();
+}
+
 // Paints every canopy as a light fill with a sparse hatch and a thin outline, amber for the selected one. Drawn
 // under the rooms and walls, like the roof sections.
 void PlanCanvas::paintCanopies(QPainter* painter)
@@ -1489,6 +1512,8 @@ bool PlanCanvas::event(QEvent* event)
                     text = roof.tip;
         if (!overlay_.overhang.isEmpty() && overlay_.overhang.contains(scene))
             text = overlay_.overhangTip;
+        if (!overlay_.gallery.isEmpty() && overlay_.gallery.contains(scene))
+            text = overlay_.galleryTip;
         const QString canopy = canopyAt(scene);
         for (const OverlayCanopy& entry : overlay_.canopies)
             if (!canopy.isEmpty() && entry.id == canopy)
