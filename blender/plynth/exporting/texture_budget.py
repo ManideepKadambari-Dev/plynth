@@ -39,16 +39,84 @@ def target_size(width, height, cap):
     return min(nearest_power_of_two(width), cap), min(nearest_power_of_two(height), cap)
 
 
-# Returns the cap for a picture: the small item cap when every user of it is a small item, else the general
-# one, and never above the general one. A cap the budget does not give means no limit (None).
-def cap_for(small, budget):
+# Returns the cap for a picture: the small item cap when every user of it is a small item, the part cap of its kinds
+# of part (issue 249) when it has one, the stricter of those two when both apply, and never above the general one.
+# A hero picture (issue 249) gets neither the small item cap nor the part cap, only the general one. A cap the budget
+# does not give means no limit (None).
+def cap_for(small, budget, part_cap=None, hero=False):
     if not budget:
         return None
     general = int(budget.get("max_size") or 0)
+    if hero:
+        return general or None
+    caps = []
     small_cap = int(budget.get("small_item_max_size") or 0)
     if small and small_cap:
-        return min(small_cap, general) if general else small_cap
-    return general or None
+        caps.append(small_cap)
+    if part_cap:
+        caps.append(int(part_cap))
+    if general:
+        caps.append(general)
+    return min(caps) if caps else None
+
+
+# Returns the part cap of a picture whose users are of the given kinds of part: the largest cap of those kinds, or
+# None (no part cap) when a user is shell (a wall, floor or roof), has no kind that sizes names, or there is nothing
+# to cap. sizes maps a kind of part to its largest side.
+def part_cap(sizes, kinds, shell):
+    if shell or not kinds or not sizes:
+        return None
+    caps = [sizes.get(kind) for kind in kinds]
+    if any(not cap for cap in caps):
+        return None
+    return max(int(cap) for cap in caps)
+
+
+# Returns the kind of part a part cap is reported for: the kind with the largest cap, the first by name on a tie.
+def report_kind(sizes, kinds):
+    capped = [kind for kind in kinds if sizes.get(kind)]
+    if not capped:
+        return ""
+    return sorted(capped, key=lambda kind: (-int(sizes[kind]), kind))[0]
+
+
+# Notes one object that shows a material of owner into usage: the owner's kinds of part (a part's plynth_kind as the
+# parts file names it, or the kind an instanced mesh stands for), whether anything of the shell shows it, and whether
+# it is a hero material. kind is the object's plynth_kind, instance_kind its plynth_instance_kind.
+def note_usage(usage, owner, kind, instance_kind, hero):
+    from . import part_kinds
+    found = usage.setdefault(owner, {"kinds": set(), "shell": False, "hero": False})
+    if kind == "instance" and instance_kind:
+        kind = instance_kind
+    if part_kinds.is_part(kind):
+        found["kinds"].add(part_kinds.parts_file_kind(kind))
+    else:
+        found["shell"] = True
+    found["hero"] = found["hero"] or bool(hero)
+
+
+# Returns the part cap, hero flag and kinds of a picture from the usage of its users (note_usage). An owner nothing
+# showed counts as shell, so its picture keeps its size.
+def entry_usage(usage, owners, sizes):
+    kinds = set()
+    shell = not owners
+    hero = False
+    for owner in owners:
+        found = usage.get(owner)
+        if found is None:
+            shell = True
+            continue
+        kinds |= found["kinds"]
+        shell = shell or found["shell"]
+        hero = hero or found["hero"]
+    return {"part_cap": part_cap(sizes, kinds, shell), "hero": hero, "part_kinds": sorted(kinds)}
+
+
+# Returns the part cap of two merged pictures: none when either is uncapped, else the larger.
+def merge_part_caps(first, second):
+    if not first or not second:
+        return None
+    return max(first, second)
 
 
 # Returns the ids of the assets whose largest side is at most the limit. sides lists one (asset id, largest
@@ -107,6 +175,10 @@ def merge_same_content(plan, keyer):
             if image not in first["images"]:
                 first["images"].append(image)
         first["small"] = first["small"] and entry["small"]
+        if "part_cap" in first or "part_cap" in entry:
+            first["part_cap"] = merge_part_caps(first.get("part_cap"), entry.get("part_cap"))
+            first["hero"] = bool(first.get("hero")) or bool(entry.get("hero"))
+            first["part_kinds"] = sorted(set(first.get("part_kinds", ())) | set(entry.get("part_kinds", ())))
         first["users"] = sorted(set(first["users"]) | set(entry["users"]))
         first["uses"] = sorted(set(first["uses"]) | set(entry["uses"]))
     return kept
@@ -285,13 +357,15 @@ def write_orm(target, sources, constants, width, height):
 # image only: the pixels of the separate maps it holds. constant marks a picture of one colour written as a 4 by 4
 # PNG (issue 182), a lossless cut and not a cap, so the budget never counts it as made smaller.
 def file_entry(name, width, height, source_width, source_height, size_bytes, packed=(), source_pixels=0,
-               constant=False):
+               constant=False, part_kind=""):
     entry = {"file": name, "width": int(width), "height": int(height), "source_width": int(source_width),
              "source_height": int(source_height), "bytes": int(size_bytes), "packed": list(packed)}
     if packed and source_pixels:
         entry["source_pixels"] = int(source_pixels)
     if constant:
         entry["constant"] = True
+    if part_kind:
+        entry["part_kind"] = part_kind
     return entry
 
 

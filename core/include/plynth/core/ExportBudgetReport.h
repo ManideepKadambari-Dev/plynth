@@ -3,6 +3,7 @@
 #include "ExportBudget.h"
 #include "ExportJob.h"
 #include "ExportMaterials.h"
+#include "LightBudgetPlan.h"
 #include "PerformanceReport.h"
 
 #include <nlohmann/json.hpp>
@@ -38,6 +39,10 @@ struct ExportBudgetReport {
     long long hiddenFacesRemoved = 0;
     long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
     PerformanceReport performance;      // draw calls, texture memory and lights, per floor (PerformanceReport.h)
+    // The choices of BudgetChoices.h and what they did (issues 249, 252, 258 and 124). All empty when the choice is off.
+    LightBudgetOutcome lightBudget;     // the lights the light budget handled, and the ones that lost their shadows
+    long long culledProps = 0;          // props that got a cull distance
+    std::optional<ExportFarOutput> far; // the far version, when one was made
 
     bool operator==(const ExportBudgetReport&) const = default;
 };

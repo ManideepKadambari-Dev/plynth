@@ -147,7 +147,60 @@
         "draw_calls": { "description": "Optional, written only when set. The most draw calls (meshes times material slots) the building may make before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 1, "maximum": 1000000 },
         "texture_memory_bytes": { "description": "Optional, written only when set. The most texture memory in bytes, before compression, before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 1048576, "maximum": 1099511627776 },
         "lights": { "description": "Optional, written only when set. The most lights an export may hold before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
-        "shadow_lights": { "description": "Optional, written only when set. The most lights that cast shadows, not above lights when both are set. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 }
+        "shadow_lights": { "description": "Optional, written only when set. The most lights that cast shadows, not above lights when both are set. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
+        "part_textures": {
+          "description": "Optional, written only when set (issue 249). A largest texture size for the textures only one kind of part uses, hero materials that never get it, and mipmaps and streaming on import. Missing: every texture keeps its size.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sizes": { "type": "object", "propertyNames": { "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] }, "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
+            "hero_materials": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "streaming": { "type": "boolean", "default": false }
+          }
+        },
+        "light_budget": {
+          "description": "Optional, written only when set (issue 252). Off (enabled false) lights keep today's shadows and range. On, a light casts shadows only when shadows is true or its own choice says so, its range is fitted to its room, and a room holds at most shadow_lights_per_room lights that cast shadows.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "shadows": { "type": "boolean", "default": false },
+            "fit_range": { "type": "boolean", "default": true },
+            "shadow_lights_per_room": { "type": ["integer", "null"], "minimum": 0, "maximum": 1000 },
+            "lights": {
+              "description": "A choice per light, by the plan id of the marker, strip, fixture set or lamp item.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "shadow": { "type": "boolean" },
+                  "range": { "description": "Metres.", "type": "number", "minimum": 0.5, "maximum": 500 }
+                }
+              }
+            }
+          }
+        },
+        "cull": {
+          "description": "Optional, written only when set (issue 258). Props stop drawing beyond a distance per size class: tiny up to 0.15 m (default 10 m), small up to 0.5 m (25 m), medium up to 1.5 m (60 m). A distance of 0 means never.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "distances": { "type": "object", "propertyNames": { "enum": ["tiny", "small", "medium"] }, "additionalProperties": { "type": "number", "minimum": 0, "maximum": 10000 } }
+          }
+        },
+        "far_proxy": {
+          "description": "Optional, written only when set (issue 124). One merged mesh with one baked texture per building for long distances.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "texture_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192], "default": 1024 },
+            "triangles": { "type": "integer", "minimum": 100, "maximum": 200000, "default": 3000 },
+            "distance": { "description": "Metres from where the engine swaps to it.", "type": "number", "minimum": 10, "maximum": 100000, "default": 200 }
+          }
+        }
       }
     },
     "quality_target": {

@@ -74,9 +74,19 @@ def read_strips(path):
             ue.warn("a light strip piece of the gameplay data file has broken values and gets no light")
             continue
         colour = three(light.get("colour")) or list(DEFAULT_COLOUR)
+        shadow, reach = budget_values(light)
         strips.append({"id": light["id"], "start": start, "end": end, "facing": facing, "width": float(width),
-                       "power": float(power), "colour": colour})
+                       "power": float(power), "colour": colour, "shadow": shadow, "reach": reach})
     return strips
+
+
+# Reads the light budget's choices of a gameplay file light (issue 252): whether it casts shadows (true when the file
+# says nothing) and its range in centimetres, or None when the file gives none.
+def budget_values(light):
+    shadow = light.get("shadow")
+    reach = light.get("range")
+    valid = isinstance(reach, (int, float)) and not isinstance(reach, bool) and reach > 0.0
+    return (shadow if isinstance(shadow, bool) else True), (float(reach) * CM if valid else None)
 
 
 # Returns a point or direction of the building's frame (metres, Z up) in Unreal's (centimetres, Y mirrored).
@@ -119,7 +129,8 @@ def piece_light(strip, label):
     lumens = strip["power"] * LUMENS_PER_WATT
     return {"label": label, "id": strip["id"], "location": [(start[i] + end[i]) / 2.0 for i in range(3)],
             "rotation": rotation, "length": length, "width": strip["width"] * CM, "lumens": lumens,
-            "radius": reach_cm(lumens), "colour": strip["colour"]}
+            "radius": strip.get("reach") or reach_cm(lumens), "colour": strip["colour"],
+            "shadow": strip.get("shadow", True)}
 
 
 # Returns the planned light of every strip piece, labelled <building>_Light_<strip>_<NN> with the pieces of a
@@ -243,7 +254,7 @@ def set_light(actor, light):
     ue.try_set(component, "source_width", light["length"])
     ue.try_set(component, "source_height", light["width"])
     ue.try_set(component, "attenuation_radius", light["radius"])
-    ue.try_set(component, "cast_shadows", True)
+    ue.try_set(component, "cast_shadows", light.get("shadow", True))
     red, green, blue = light["colour"]
     try:
         component.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)

@@ -1,4 +1,5 @@
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/LightBudgetPlan.h"
 
 #include "plynth/core/Collision.h"
 #include "plynth/core/Items.h"
@@ -234,7 +235,7 @@ std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<st
 }
 
 // Writes the gameplay file's JSON.
-Json gameplayToJson(const GameplayData& data)
+Json gameplayToJson(const GameplayData& data, const LightBudgetPlan* plan)
 {
     Json out;
     out["format"] = std::string(kGameplayFormat);
@@ -313,6 +314,12 @@ Json gameplayToJson(const GameplayData& data)
             }
             light["power"] = l.spot->power;
             light["colour"] = pointJson(l.spot->colour);
+        }
+        if (plan && plan->enabled) {
+            if (const PlannedLight* planned = plan->find(l.id)) {
+                light["shadow"] = planned->shadow;
+                if (planned->range) light["range"] = *planned->range;
+            }
         }
         lights.push_back(std::move(light));
     }

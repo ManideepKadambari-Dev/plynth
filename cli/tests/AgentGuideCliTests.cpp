@@ -285,3 +285,16 @@ TEST_CASE("the agent guides name export performance", "[cli][agent][performance]
     CHECK(readFile(templates / "project-agents.md").find("plynth export performance") != std::string::npos);
     CHECK(readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md").find("plynth export performance") != std::string::npos);
 }
+
+TEST_CASE("the agent guides name the budget choices", "[cli][agent][budget]") {
+    const fs::path templates = fs::path(PLYNTH_DOCS_DIR) / "templates";
+    const std::vector<std::string> texts = {skillTemplate(), readFile(templates / "project-agents.md"),
+                                            readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md")};
+    for (const std::string& text : texts) {
+        for (const char* command : {"plynth budget parts", "plynth budget lights", "plynth budget cull", "plynth budget far", "plynth budget show"}) {
+            INFO(command);
+            CHECK(text.find(command) != std::string::npos);
+        }
+        CHECK(text.find("plynth budget light <id>") != std::string::npos);
+    }
+}

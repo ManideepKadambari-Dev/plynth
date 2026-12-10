@@ -570,7 +570,8 @@
               "memory": { "description": "What the picture takes in an engine before compression: pixels times its channels, a third more for its smaller copies. Missing in a result from before the performance report.", "type": "integer", "minimum": 0 },
               "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 },
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
-              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true }
+              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
+              "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to (and only when the job asked for streaming): the kind of part.", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] }
             }
           }
         },
@@ -635,6 +636,7 @@
                       "asset": { "type": "string", "minLength": 1 },
                       "kind": { "enum": ["item", "door", "window", "dressing", "railing"] },
                       "mirrored": { "type": "boolean" },
+                      "cull_distance": { "description": "Issue 258, only when the job gave cull classes and the asset is in one with a distance. Metres.", "type": "number", "exclusiveMinimum": 0 },
                       "placements": {
                         "type": "array",
                         "items": {
@@ -705,6 +707,26 @@
           ]
         },
         "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
+        "culled_props": { "description": "Issue 258: objects that got a plynth_cull_distance because the job gave cull classes. Missing means 0.", "type": "integer", "minimum": 0 },
+        "far_proxy": {
+          "description": "Issue 124: the far version the job asked for, or null when it could not be made (a warning check says why). Missing: none asked.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["file", "texture", "texture_size", "triangles", "source_triangles"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "minLength": 1 },
+                "texture": { "type": "string", "minLength": 1 },
+                "texture_size": { "type": "integer", "minimum": 1 },
+                "triangles": { "type": "integer", "minimum": 0 },
+                "source_triangles": { "type": "integer", "minimum": 0 },
+                "distance": { "type": "number", "minimum": 0 }
+              }
+            }
+          ]
+        },
         "weight": {
           "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
           "type": "object",

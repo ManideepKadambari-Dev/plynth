@@ -549,7 +549,64 @@
                 "properties": {
                   "max_size": { "description": "null: full size, no picture is made smaller.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
                   "small_item_max_size": { "description": "null: small items get max_size.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
-                  "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 }
+                  "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 },
+                  "part_max_size": { "description": "Issue 249, written only when the user set it. Kind of part (item, dressing, door, window, railing, stair, part) to the largest side of the pictures only that kind uses. A picture a wall or another uncapped kind also shows keeps its size.", "type": "object", "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
+                  "hero_materials": { "description": "Issue 249, written only when the user set it. Catalog material ids whose pictures never get part_max_size or small_item_max_size.", "type": "array", "items": { "type": "string" } },
+                  "part_streaming": { "description": "Issue 249, written only when true. Report each picture a part cap applied to with its part_kind so the engine can import it with mipmaps and streaming.", "const": true }
+                }
+              },
+              "light_budget": {
+                "description": "Issue 252, written only when the light budget is on. The shadow and range each light (by its plan id, the object's plynth_id) gets.",
+                "type": "object",
+                "required": ["lights"],
+                "additionalProperties": false,
+                "properties": {
+                  "lights": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": ["shadow"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "shadow": { "type": "boolean" },
+                        "range": { "description": "Metres. Left out: the engine keeps its own range.", "type": "number", "exclusiveMinimum": 0 }
+                      }
+                    }
+                  }
+                }
+              },
+              "cull": {
+                "description": "Issue 258, written only when culling is on. Size classes by the largest side of a prop, smallest first, and the distance in metres each gets (0: never).",
+                "type": "object",
+                "required": ["classes"],
+                "additionalProperties": false,
+                "properties": {
+                  "classes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "max_side", "distance"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": { "type": "string" },
+                        "max_side": { "type": "number", "exclusiveMinimum": 0 },
+                        "distance": { "type": "number", "minimum": 0 }
+                      }
+                    }
+                  }
+                }
+              },
+              "far_proxy": {
+                "description": "Issue 124, written only when the far version is on. Make one merged, simplified mesh of the shell with one baked picture, written beside the building files.",
+                "type": "object",
+                "required": ["file", "texture", "texture_size", "triangles", "distance"],
+                "additionalProperties": false,
+                "properties": {
+                  "file": { "type": "string", "minLength": 1 },
+                  "texture": { "type": "string", "minLength": 1 },
+                  "texture_size": { "type": "integer", "minimum": 128, "maximum": 8192 },
+                  "triangles": { "type": "integer", "minimum": 100 },
+                  "distance": { "type": "number", "exclusiveMinimum": 0 }
                 }
               },
               "force": { "description": "Write the files even when a scene check fails.", "type": "boolean" },

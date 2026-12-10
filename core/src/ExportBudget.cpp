@@ -18,7 +18,10 @@ Status checkTextureSize(int size, const char* what)
                     std::string("The ") + what + " must be a power of two from " + std::to_string(kMinBudgetTextureSize) +
                         " to " + std::to_string(kMaxBudgetTextureSize) + ".");
     }
-    return {};
+    if (Status s = checkPartTextureBudget(budget.partTextures); !s.ok()) return s;
+    if (Status s = checkLightBudget(budget.lightBudget); !s.ok()) return s;
+    if (Status s = checkCullBudget(budget.cull); !s.ok()) return s;
+    return checkFarProxyBudget(budget.farProxy);
 }
 
 }
@@ -60,7 +63,10 @@ Status checkExportBudget(const ExportBudget& budget)
     if (budget.lights && budget.shadowLights && *budget.shadowLights > *budget.lights) {
         return fail(ErrorCode::InvalidValue, "The shadow light budget must not be above the light budget.");
     }
-    return {};
+    if (Status s = checkPartTextureBudget(budget.partTextures); !s.ok()) return s;
+    if (Status s = checkLightBudget(budget.lightBudget); !s.ok()) return s;
+    if (Status s = checkCullBudget(budget.cull); !s.ok()) return s;
+    return checkFarProxyBudget(budget.farProxy);
 }
 
 }

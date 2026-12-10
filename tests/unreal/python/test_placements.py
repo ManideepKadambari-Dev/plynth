@@ -395,6 +395,24 @@ class LevelTests(unittest.TestCase):
         self.level.all.remove(self.named("House_f1_Glass"))
         self.assertEqual(actors_check.run(ctx)[0], "fail")
 
+    def test_a_cull_distance_in_the_file_sets_the_end_cull_distance_in_centimetres(self):
+        ctx = self.context(chairs=3)
+        ctx.instance_doc["meshes"][0]["cull_distance"] = 10.0
+        level.run(ctx)
+        placements.run(ctx)
+        self.assertEqual(self.named("House_ChairOak").components[0].props["instance_end_cull_distance"], 1000)
+        self.assertNotIn("instance_end_cull_distance", self.named("House_DoorOak").components[0].props)
+
+    def test_without_a_cull_distance_nothing_is_set_and_a_distance_of_an_earlier_send_is_taken_off(self):
+        ctx = self.context(chairs=3)
+        level.run(ctx)
+        placements.run(ctx)
+        chairs = self.named("House_ChairOak").components[0]
+        self.assertNotIn("instance_end_cull_distance", chairs.props)
+        chairs.props["instance_end_cull_distance"] = 2500
+        placements.run(ctx)
+        self.assertEqual(chairs.props["instance_end_cull_distance"], 0)
+
     def test_nothing_is_placed_when_the_job_asks_for_no_actors(self):
         ctx = self.context(place=False)
         from plynth_unreal.registry import STEPS

@@ -7,6 +7,7 @@
 #include "BuildJob.h"
 #include "Exporter.h"
 #include "Kit.h"
+#include "LightBudgetPlan.h"
 #include "PartSlots.h"
 #include "catalog/MaterialInfo.h"
 #include "Project.h"
@@ -351,6 +352,9 @@ struct ExportSettings {
     // "embed_textures": true, written only when true and ignored for a format that always embeds.
     std::string format = "fbx";
     bool embedTextures = false;
+    // Issue 252. The light budget worked out from the gameplay data (LightBudgetPlan.h); core fills it before the job
+    // is made. Empty (not enabled) writes nothing.
+    LightBudgetPlan lights;
 
     bool operator==(const ExportSettings&) const = default;
 };
@@ -481,6 +485,8 @@ struct ExportWorkerOutput {
     std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
+    std::optional<ExportFarOutput> far;           // issue 124: empty unless the far version was written
+    long long culledProps = 0;                    // issue 258: props that got a cull distance; 0 when the result has none
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.
     std::optional<ExportWeight> weight;

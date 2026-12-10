@@ -160,6 +160,7 @@ add_library(plynth_core STATIC
     src/SeededChoice.cpp
     src/FinishSettings.cpp
     src/Lighting.cpp
+    src/BudgetChoices.cpp
     src/ExportBudget.cpp
     src/ExportBudgetReport.cpp
     src/PerformanceReport.cpp
@@ -167,6 +168,7 @@ add_library(plynth_core STATIC
     src/catalog/AssetSupports.cpp
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp
+    src/LightBudgetPlan.cpp
     src/OpeningAssets.cpp
     src/dressing/Dressing.cpp
     src/trim/Trim.cpp

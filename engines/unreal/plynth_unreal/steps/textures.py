@@ -6,17 +6,26 @@ from ..errors import LinkError
 from ..registry import step
 
 
+# Returns the file names of the textures the job wants imported with mipmaps and streaming (issue 249).
+def streaming_files(ctx):
+    choices = ctx.job.get("export_choices") or {}
+    return set(choices.get("streaming_textures") or [])
+
+
 # Imports each texture of the materials file into Textures/ with the compression and sRGB of its channel.
 @step("textures", 50, "material_failed", applies=lambda ctx: ctx.pack and ctx.job["library"] is None)
 def run(ctx):
     if ctx.texture_list:
         ue.make_folder(ctx.textures_folder)
+    streaming = streaming_files(ctx)
     for texture in ctx.texture_list:
         filename = ctx.source(texture["file"])
+        streamed = os.path.basename(texture["file"]) in streaming
         if not os.path.isfile(filename):
             raise LinkError("material_failed", "The texture file %s is missing." % filename)
         path = ctx.textures_folder + "/" + texture["asset"]
-        source_hash = file_hash(filename, texture["channel"], texture["srgb"])
+        extra = (texture["channel"], texture["srgb"]) + (("streaming",) if streamed else ())
+        source_hash = file_hash(filename, *extra)
         asset = ue.load(path)
         if ctx.unchanged(asset, source_hash):
             ctx.claim(asset, path, "unchanged")
@@ -24,4 +33,6 @@ def run(ctx):
         action = "created" if asset is None else "updated"
         asset = importing.import_texture(filename, ctx.textures_folder, texture["asset"])
         texture_settings.apply(asset, texture["channel"], texture["srgb"])
+        if streamed:
+            texture_settings.apply_streaming(asset)
         ctx.claim(asset, path, action, source_hash)

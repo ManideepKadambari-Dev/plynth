@@ -6,7 +6,7 @@ from .. import placements_file, ue
 from ..errors import LinkError
 from ..registry import step
 from .level import attach, child_label, spawn_folder, transaction, has_tag
-from .placements import find_component, instance_component, transform_of
+from .placements import apply_actor_cull, apply_cull, find_component, instance_component, transform_of
 
 SLOT_TAG = "PlynthSlot:"
 
@@ -58,7 +58,8 @@ def plan(ctx, doc):
             key = (owner, mesh["mesh"], library["variant"])
             if key not in found:
                 found[key] = {"owner": owner, "mesh": mesh["mesh"], "library": library, "kind": mesh["kind"],
-                              "path": library_mesh_path(ctx, mesh["mesh"], library), "placements": []}
+                              "path": library_mesh_path(ctx, mesh["mesh"], library), "placements": [],
+                              "cull": mesh.get("cull_distance")}
                 order.append(key)
             found[key]["placements"].append(
                 (placement.get("id"), placements_file.to_unreal(placement["matrix"])))
@@ -171,6 +172,7 @@ def place_slot(ctx, item, asset, ours, parent, tag, kept):
         actor = spawn_slot(ctx, label, tag, item["placements"][0][1])
         action = "spawned"
     fill_mesh(actor, asset)
+    apply_actor_cull(actor, item.get("cull"))
     kept.add(label)
     attach(actor, parent)
     ctx.result.actor(label, item["path"], action)
@@ -203,6 +205,7 @@ def place_many(ctx, item, asset, ours, parent, tag, kept):
     component.clear_instances()
     for _, (location, rotation, scale) in item["placements"]:
         component.add_instance(transform_of(location, rotation, scale), False)
+    apply_cull(component, item.get("cull"))
     kept.add(label)
     attach(actor, parent)
     ctx.result.actor(label, item["path"], action)
@@ -219,6 +222,7 @@ def place_each(ctx, item, asset, ours, parent, tag, kept):
             actor = spawn_slot(ctx, label, tag, transform)
             action = "spawned"
         fill_mesh(actor, asset)
+        apply_actor_cull(actor, item.get("cull"))
         kept.add(label)
         attach(actor, parent)
         ctx.result.actor(label, item["path"], action)

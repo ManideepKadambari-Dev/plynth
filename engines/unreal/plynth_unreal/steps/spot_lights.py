@@ -48,7 +48,8 @@ def read_spots(path):
             ue.warn("a %s light of the gameplay data file has broken values and gets no light" % kind)
             continue
         colour = strips.three(light.get("colour")) or list(strips.DEFAULT_COLOUR)
-        spots.append({"id": light["id"], "kind": kind, "position": position, "facing": facing,
+        shadow, reach = strips.budget_values(light)
+        spots.append({"id": light["id"], "kind": kind, "shadow": shadow, "reach": reach, "position": position, "facing": facing,
                       "angle": float(angle) if kind == "spot" else 0.0, "power": float(power), "colour": colour,
                       "width": float(width) if kind == "rect" else 0.0, "height": float(height) if kind == "rect" else 0.0})
     return spots
@@ -68,7 +69,8 @@ def spot_light(spot, label):
     outer = min(MAX_HALF_ANGLE, spot["angle"] / 2.0)
     return {"label": label, "id": spot["id"], "kind": spot.get("kind", "spot"), "location": strips.to_unreal(spot["position"], strips.CM),
             "rotation": rotation, "outer": outer, "inner": outer * (1.0 - SPOT_BLEND), "lumens": lumens,
-            "radius": max(MIN_RADIUS_CM, strips.reach_cm(lumens)), "colour": spot["colour"],
+            "radius": spot.get("reach") or max(MIN_RADIUS_CM, strips.reach_cm(lumens)), "colour": spot["colour"],
+            "shadow": spot.get("shadow", True),
             "length": spot.get("width", 0.0) * strips.CM, "width": spot.get("height", 0.0) * strips.CM}
 
 
@@ -155,7 +157,7 @@ def set_light(actor, light):
     ue.try_set(component, "outer_cone_angle", light["outer"])
     ue.try_set(component, "inner_cone_angle", light["inner"])
     ue.try_set(component, "attenuation_radius", light["radius"])
-    ue.try_set(component, "cast_shadows", True)
+    ue.try_set(component, "cast_shadows", light.get("shadow", True))
     red, green, blue = light["colour"]
     try:
         component.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
@@ -178,7 +180,7 @@ def set_point_light(actor, light):
         ue.try_set(component, "intensity_units", units)
     ue.try_set(component, "intensity", light["lumens"])
     ue.try_set(component, "attenuation_radius", light["radius"])
-    ue.try_set(component, "cast_shadows", True)
+    ue.try_set(component, "cast_shadows", light.get("shadow", True))
     red, green, blue = light["colour"]
     try:
         component.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)

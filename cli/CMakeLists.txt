@@ -45,6 +45,7 @@ add_library(plynth_cli STATIC
     src/commands/DetectSymbols.cpp
     src/commands/DormerCommands.cpp
     src/commands/DoctorCommands.cpp
+    src/commands/BudgetChoiceCommands.cpp
     src/commands/ExportCommands.cpp
     src/commands/LinkCommands.cpp
     src/commands/HelpCommand.cpp
