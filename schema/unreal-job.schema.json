@@ -19,6 +19,25 @@
     "grouped": { "type": "boolean" },
     "send": { "description": "Issue 169. What this run delivers: the shell steps run for all and shell; the library steps, the Plynth-made parts meshes, the openings pieces and the slot filling run for all and parts. A part that is not sent still claims its existing assets as unchanged.", "enum": ["all", "shell", "parts"] },
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
+    "export_choices": {
+      "description": "Optional (issues 249 and 124), only when the export made them. streaming_textures: files of Textures/ that a part texture cap applied to, to import with mipmaps and streaming on. far_proxy: the far version of the building, an FBX in the source folder with the picture's file name in Textures/, its triangles and the distance in metres from where the engine swaps to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "streaming_textures": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "far_proxy": {
+          "type": "object",
+          "required": ["file", "texture", "triangles", "distance"],
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string", "minLength": 1 },
+            "texture": { "type": "string", "minLength": 1 },
+            "triangles": { "type": "integer", "minimum": 0 },
+            "distance": { "type": "number", "minimum": 0 }
+          }
+        }
+      }
+    },
     "quality": {
       "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",
       "type": "object",

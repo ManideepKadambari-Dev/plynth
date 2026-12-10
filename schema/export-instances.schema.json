@@ -42,6 +42,7 @@
             }
           },
           "mirrored": { "description": "The asset mirrored on its own X axis, used by mirrored placements.", "type": "boolean" },
+          "cull_distance": { "description": "Issue 258, only when the project turned culling on and the asset is a small prop. Metres beyond which the engine stops drawing every placement of the mesh.", "type": "number", "exclusiveMinimum": 0 },
           "slots": { "type": "integer", "minimum": 0 },
           "triangles": { "type": "integer", "minimum": 0 },
           "placements": {

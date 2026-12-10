@@ -1,0 +1,500 @@
+#include "SchemaSupport.h"
+#include "TestSupport.h"
+
+#include <plynth/core/BudgetChoices.h>
+#include <plynth/core/ExportBudget.h>
+#include <plynth/core/ExportBudgetReport.h>
+#include <plynth/core/ExportJob.h>
+#include <plynth/core/GameplayData.h>
+#include <plynth/core/LightBudgetPlan.h>
+#include <plynth/core/Project.h>
+#include <plynth/core/ProjectJson.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <functional>
+#include <string>
+
+using namespace plynth;
+using Catch::Matchers::WithinAbs;
+using plynth::test::schemaProblem;
+
+namespace {
+
+// Turns ordered JSON into the plain kind the validator takes.
+nlohmann::json plain(const Json& j)
+{
+    return nlohmann::json::parse(j.dump());
+}
+
+// Checks a changed default budget.
+Status checkChanged(const std::function<void(ExportBudget&)>& change)
+{
+    ExportBudget b;
+    change(b);
+    return checkExportBudget(b);
+}
+
+// A budget with every choice away from its defaults.
+ExportBudget everyChoice()
+{
+    ExportBudget b;
+    b.partTextures.sizes = {{"item", 1024}, {"dressing", 512}};
+    b.partTextures.heroMaterials = {"brick_red"};
+    b.partTextures.streaming = true;
+    b.lightBudget.enabled = true;
+    b.lightBudget.shadows = false;
+    b.lightBudget.fitRange = true;
+    b.lightBudget.shadowLightsPerRoom = 2;
+    b.lightBudget.perLight["l1"] = LightChoice{true, 8.0};
+    b.lightBudget.perLight["l2"] = LightChoice{false, std::nullopt};
+    b.cull.enabled = true;
+    b.cull.distances = {{"tiny", 5.0}, {"medium", 0.0}};
+    b.farProxy.enabled = true;
+    b.farProxy.textureSize = 2048;
+    b.farProxy.triangles = 5000;
+    b.farProxy.distance = 300.0;
+    return b;
+}
+
+// A light of the gameplay data.
+GameplayLight marker(const std::string& id, const std::string& room, Vec3 at)
+{
+    GameplayLight l;
+    l.id = id;
+    l.floor = "f1";
+    l.room = room;
+    l.position = at;
+    return l;
+}
+
+// A spot light piece with watts.
+GameplayLight spot(const std::string& id, const std::string& room, Vec3 at, double watts)
+{
+    GameplayLight l = marker(id, room, at);
+    GameplaySpot s;
+    s.power = watts;
+    s.angle = 90.0;
+    l.spot = s;
+    return l;
+}
+
+// A room of 4 by 3 metres from the origin, 2.5 metres high.
+GameplayRoom room(const std::string& id, double x0)
+{
+    GameplayRoom r;
+    r.id = id;
+    r.floor = "f1";
+    r.floorZ = 0.0;
+    r.ceilingZ = 2.5;
+    r.boundsMin = {x0, 0.0, 0.0};
+    r.boundsMax = {x0 + 4.0, 3.0, 2.5};
+    return r;
+}
+
+}
+
+TEST_CASE("the choices are off by default and the default budget is unchanged", "[core][budget][choices]")
+{
+    const ExportBudget b;
+    CHECK(b.partTextures.isDefault());
+    CHECK(b.lightBudget.isDefault());
+    CHECK(b.cull.isDefault());
+    CHECK(b.farProxy.isDefault());
+    CHECK(checkExportBudget(b).ok());
+    CHECK(cullClasses(b.cull).empty());
+    CHECK_FALSE(cullDistanceFor(b.cull, 0.1).has_value());
+}
+
+TEST_CASE("the choices refuse what is out of range with a sentence", "[core][budget][choices]")
+{
+    const auto refused = [](const std::function<void(ExportBudget&)>& change) {
+        const Status s = checkChanged(change);
+        CHECK(s.code == ErrorCode::InvalidValue);
+        CHECK_FALSE(s.message.empty());
+    };
+    refused([](ExportBudget& b) { b.partTextures.sizes["lamp"] = 512; });
+    refused([](ExportBudget& b) { b.partTextures.sizes["item"] = 1000; });
+    refused([](ExportBudget& b) { b.partTextures.sizes["item"] = 64; });
+    refused([](ExportBudget& b) { b.partTextures.sizes["item"] = 16384; });
+    refused([](ExportBudget& b) { b.partTextures.heroMaterials = {""}; });
+    refused([](ExportBudget& b) { b.lightBudget.shadowLightsPerRoom = -1; });
+    refused([](ExportBudget& b) { b.lightBudget.shadowLightsPerRoom = 1001; });
+    refused([](ExportBudget& b) { b.lightBudget.perLight["l1"].range = 0.1; });
+    refused([](ExportBudget& b) { b.lightBudget.perLight["l1"].range = 501.0; });
+    refused([](ExportBudget& b) { b.lightBudget.perLight[""] = LightChoice{true, std::nullopt}; });
+    refused([](ExportBudget& b) { b.cull.distances["huge"] = 10.0; });
+    refused([](ExportBudget& b) { b.cull.distances["tiny"] = 0.5; });
+    refused([](ExportBudget& b) { b.cull.distances["tiny"] = 20000.0; });
+    refused([](ExportBudget& b) { b.farProxy.textureSize = 1000; });
+    refused([](ExportBudget& b) { b.farProxy.textureSize = 64; });
+    refused([](ExportBudget& b) { b.farProxy.triangles = 50; });
+    refused([](ExportBudget& b) { b.farProxy.triangles = 300000; });
+    refused([](ExportBudget& b) { b.farProxy.distance = 5.0; });
+    CHECK(checkChanged([](ExportBudget& b) { b.partTextures.sizes["part"] = 8192; }).ok());
+    CHECK(checkChanged([](ExportBudget& b) { b.cull.distances["small"] = 0.0; }).ok());
+    CHECK(checkChanged([](ExportBudget& b) { b.lightBudget.shadowLightsPerRoom = 0; }).ok());
+    CHECK(checkExportBudget(everyChoice()).ok());
+}
+
+TEST_CASE("cull classes take the defaults and the user's distances", "[core][budget][choices]")
+{
+    CullBudget cull;
+    cull.enabled = true;
+    const std::vector<CullClass> defaults = cullClasses(cull);
+    REQUIRE(defaults.size() == 3);
+    CHECK(defaults[0].name == "tiny");
+    CHECK_THAT(defaults[0].maxSide, WithinAbs(0.15, 1e-9));
+    CHECK_THAT(defaults[0].distance, WithinAbs(10.0, 1e-9));
+    CHECK(defaults[1].name == "small");
+    CHECK_THAT(defaults[1].distance, WithinAbs(25.0, 1e-9));
+    CHECK(defaults[2].name == "medium");
+    CHECK_THAT(defaults[2].maxSide, WithinAbs(1.5, 1e-9));
+    CHECK_THAT(defaults[2].distance, WithinAbs(60.0, 1e-9));
+
+    CHECK_THAT(*cullDistanceFor(cull, 0.1), WithinAbs(10.0, 1e-9));
+    CHECK_THAT(*cullDistanceFor(cull, 0.15), WithinAbs(10.0, 1e-9));
+    CHECK_THAT(*cullDistanceFor(cull, 0.3), WithinAbs(25.0, 1e-9));
+    CHECK_THAT(*cullDistanceFor(cull, 1.2), WithinAbs(60.0, 1e-9));
+    CHECK_FALSE(cullDistanceFor(cull, 1.6).has_value());
+
+    cull.distances = {{"small", 40.0}, {"medium", 0.0}};
+    CHECK_THAT(*cullDistanceFor(cull, 0.3), WithinAbs(40.0, 1e-9));
+    CHECK_THAT(*cullDistanceFor(cull, 0.05), WithinAbs(10.0, 1e-9));
+    CHECK_FALSE(cullDistanceFor(cull, 1.2).has_value());
+
+    cull.enabled = false;
+    CHECK_FALSE(cullDistanceFor(cull, 0.05).has_value());
+}
+
+TEST_CASE("the choices round trip through project.json and match the schema", "[core][json][budget][choices]")
+{
+    ProjectSettings settings;
+    settings.name = "Choices";
+    settings.budget = everyChoice();
+    const Json json = settingsToJson(settings);
+    REQUIRE(json["budget"].contains("part_textures"));
+    CHECK(json["budget"]["part_textures"]["sizes"]["item"] == 1024);
+    CHECK(json["budget"]["part_textures"]["hero_materials"][0] == "brick_red");
+    CHECK(json["budget"]["part_textures"]["streaming"] == true);
+    CHECK(json["budget"]["light_budget"]["enabled"] == true);
+    CHECK(json["budget"]["light_budget"]["shadow_lights_per_room"] == 2);
+    CHECK(json["budget"]["light_budget"]["lights"]["l1"]["range"] == 8.0);
+    CHECK(json["budget"]["light_budget"]["lights"]["l2"]["shadow"] == false);
+    CHECK_FALSE(json["budget"]["light_budget"]["lights"]["l2"].contains("range"));
+    CHECK(json["budget"]["cull"]["distances"]["medium"] == 0.0);
+    CHECK(json["budget"]["far_proxy"]["texture_size"] == 2048);
+    CHECK(schemaProblem("project.schema.json", plain(json)) == "");
+
+    const SettingsRead read = settingsFromJson(json);
+    test::requireOk(read.status);
+    CHECK(read.settings.budget == settings.budget);
+    CHECK(settingsToJson(read.settings) == json);
+}
+
+TEST_CASE("a budget without choices writes none of their keys", "[core][json][budget][choices]")
+{
+    ProjectSettings settings;
+    settings.name = "Plain";
+    const Json json = settingsToJson(settings);
+    for (const char* key : {"part_textures", "light_budget", "cull", "far_proxy"}) CHECK_FALSE(json["budget"].contains(key));
+
+    // A choice put back to its defaults is left out again.
+    settings.budget.cull.enabled = true;
+    CHECK(settingsToJson(settings)["budget"].contains("cull"));
+    settings.budget.cull.enabled = false;
+    CHECK_FALSE(settingsToJson(settings)["budget"].contains("cull"));
+}
+
+TEST_CASE("a saved choice that is out of range or the wrong type is refused", "[core][json][budget][choices]")
+{
+    const auto read = [](const std::function<void(Json&)>& change) {
+        ProjectSettings settings;
+        settings.name = "Bad";
+        Json json = settingsToJson(settings);
+        change(json["budget"]);
+        return settingsFromJson(json);
+    };
+    CHECK(read([](Json& b) { b["part_textures"] = Json{{"sizes", Json{{"item", 1000}}}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["part_textures"] = Json{{"sizes", Json{{"lamp", 512}}}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["part_textures"] = "yes"; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["light_budget"] = Json{{"enabled", "yes"}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["light_budget"] = Json{{"lights", Json{{"l1", Json{{"range", 0.01}}}}}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["cull"] = Json{{"distances", Json{{"tiny", 0.2}}}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["far_proxy"] = Json{{"triangles", 10}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["far_proxy"] = Json{{"enabled", true}, {"texture_size", 4096}}; }).status.ok());
+}
+
+TEST_CASE("the light budget is empty when off", "[core][budget][lights]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0)};
+    data.lights = {marker("l1", "r1", {1.0, 1.0, 2.4})};
+    const LightBudgetPlan plan = planLightBudget(data, LightBudget{});
+    CHECK_FALSE(plan.enabled);
+    CHECK(plan.lights.empty());
+    CHECK(lightBudgetPlanToJob(plan).is_null());
+    CHECK_FALSE(lightBudgetOutcome(plan).enabled);
+    CHECK(lightBudgetOutcomeToJson(lightBudgetOutcome(plan)).is_null());
+}
+
+TEST_CASE("the light budget turns shadows off and fits each range to its room", "[core][budget][lights]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0)};
+    data.lights = {marker("l1", "r1", {0.0, 0.0, 2.5}), marker("out", "", {50.0, 50.0, 2.0})};
+    data.lights.back().room.reset();
+    LightBudget budget;
+    budget.enabled = true;
+    const LightBudgetPlan plan = planLightBudget(data, budget);
+    REQUIRE(plan.enabled);
+    REQUIRE(plan.lights.size() == 2);
+    const PlannedLight* inside = plan.find("l1");
+    REQUIRE(inside);
+    CHECK_FALSE(inside->shadow);
+    REQUIRE(inside->range.has_value());
+    CHECK(inside->fitted);
+    // From the corner above the room's origin to the far bottom corner: sqrt(4 * 4 + 3 * 3 + 2.5 * 2.5).
+    CHECK_THAT(*inside->range, WithinAbs(std::sqrt(16.0 + 9.0 + 6.25), 1e-9));
+    const PlannedLight* outside = plan.find("out");
+    REQUIRE(outside);
+    CHECK_FALSE(outside->shadow);
+    CHECK_FALSE(outside->range.has_value());
+    CHECK_FALSE(outside->fitted);
+    CHECK(plan.find("nothing") == nullptr);
+    CHECK(plan.shadowLights() == 0);
+    CHECK(plan.fittedRanges() == 1);
+
+    budget.fitRange = false;
+    CHECK_FALSE(planLightBudget(data, budget).find("l1")->range.has_value());
+}
+
+TEST_CASE("a light's own choice beats the project default", "[core][budget][lights]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0)};
+    data.lights = {marker("l1", "r1", {1.0, 1.0, 2.4}), marker("l2", "r1", {2.0, 1.0, 2.4})};
+    LightBudget budget;
+    budget.enabled = true;
+    budget.shadows = true;
+    budget.perLight["l1"] = LightChoice{false, 7.5};
+    LightBudgetPlan plan = planLightBudget(data, budget);
+    CHECK_FALSE(plan.find("l1")->shadow);
+    CHECK_THAT(*plan.find("l1")->range, WithinAbs(7.5, 1e-9));
+    CHECK_FALSE(plan.find("l1")->fitted);
+    CHECK(plan.find("l2")->shadow);
+    CHECK(plan.shadowLights() == 1);
+}
+
+TEST_CASE("a room keeps its limit of shadow lights and lists the rest", "[core][budget][lights]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0), room("r2", 10.0)};
+    data.lights = {spot("d1", "r1", {1.0, 1.0, 2.4}, 5.0), spot("d2", "r1", {2.0, 1.0, 2.4}, 20.0),
+                   spot("d3", "r1", {3.0, 1.0, 2.4}, 10.0), marker("m1", "r1", {1.0, 2.0, 2.4}),
+                   spot("e1", "r2", {11.0, 1.0, 2.4}, 5.0)};
+    LightBudget budget;
+    budget.enabled = true;
+    budget.shadows = true;
+    budget.shadowLightsPerRoom = 2;
+    const LightBudgetPlan plan = planLightBudget(data, budget);
+    // The marker first, then the strongest: m1 and d2 keep theirs; d3 and d1 lose them. Room r2 is under its limit.
+    CHECK(plan.find("m1")->shadow);
+    CHECK(plan.find("d2")->shadow);
+    CHECK_FALSE(plan.find("d3")->shadow);
+    CHECK(plan.find("d3")->lostShadow);
+    CHECK_FALSE(plan.find("d1")->shadow);
+    CHECK(plan.find("d1")->lostShadow);
+    CHECK(plan.find("e1")->shadow);
+    CHECK(plan.shadowLights() == 3);
+    CHECK(plan.lostShadows() == 2);
+
+    const LightBudgetOutcome outcome = lightBudgetOutcome(plan);
+    CHECK(outcome.enabled);
+    CHECK(outcome.lights == 5);
+    CHECK(outcome.shadowLights == 3);
+    REQUIRE(outcome.lost.size() == 2);
+    CHECK(outcome.lost[0].light == "d1");
+    CHECK(outcome.lost[0].room == "r1");
+
+    budget.shadowLightsPerRoom = 0;
+    CHECK(planLightBudget(data, budget).shadowLights() == 0);
+    budget.shadowLightsPerRoom.reset();
+    CHECK(planLightBudget(data, budget).lostShadows() == 0);
+}
+
+TEST_CASE("the pieces of one fixture set are one light with the widest range", "[core][budget][lights]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0)};
+    data.lights = {spot("fx", "r1", {0.5, 0.5, 2.4}, 5.0), spot("fx", "r1", {2.0, 1.5, 2.4}, 5.0)};
+    LightBudget budget;
+    budget.enabled = true;
+    budget.shadows = true;
+    budget.shadowLightsPerRoom = 1;
+    const LightBudgetPlan plan = planLightBudget(data, budget);
+    REQUIRE(plan.lights.size() == 1);
+    CHECK(plan.lights[0].shadow);
+    CHECK_THAT(*plan.lights[0].range, WithinAbs(std::sqrt(3.5 * 3.5 + 2.5 * 2.5 + 2.4 * 2.4), 1e-9));
+}
+
+TEST_CASE("the gameplay file carries shadow and range only with a plan", "[core][budget][lights][schema]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0)};
+    data.lights = {spot("d1", "r1", {1.0, 1.0, 2.4}, 5.0)};
+    const Json before = gameplayToJson(data);
+    CHECK_FALSE(before["lights"][0].contains("shadow"));
+    LightBudget budget;
+    budget.enabled = true;
+    const LightBudgetPlan plan = planLightBudget(data, budget);
+    const Json json = gameplayToJson(data, &plan);
+    CHECK(json["lights"][0]["shadow"] == false);
+    CHECK(json["lights"][0]["range"].get<double>() > 1.0);
+    const LightBudgetPlan off;
+    CHECK(gameplayToJson(data, &off) == before);
+}
+
+TEST_CASE("the light outcome round trips and a bad one is refused", "[core][budget][lights]")
+{
+    LightBudgetOutcome outcome;
+    outcome.enabled = true;
+    outcome.lights = 4;
+    outcome.shadowLights = 1;
+    outcome.fittedRanges = 3;
+    outcome.lost = {{"d1", std::string("r1")}, {"d2", std::nullopt}};
+    const Json json = lightBudgetOutcomeToJson(outcome);
+    Status status;
+    CHECK(lightBudgetOutcomeFromJson(json, status) == outcome);
+    test::requireOk(status);
+    Json broken = json;
+    broken.erase("fitted_ranges");
+    lightBudgetOutcomeFromJson(broken, status);
+    CHECK(status.code == ErrorCode::BadFile);
+    CHECK(lightBudgetOutcomeFromJson(Json(nullptr), status) == LightBudgetOutcome{});
+    test::requireOk(status);
+}
+
+TEST_CASE("an export job carries each choice only when it is on", "[core][export][schema][budget][choices]")
+{
+    Project project;
+    project.settings.name = "Flat";
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    const std::filesystem::path root = std::filesystem::temp_directory_path();
+
+    ExportSettings plainSettings;
+    const Json plainJob = makeExportJob(project, {group}, {}, ExportBuildState{}, plainSettings, root, root / "s", "export-1a2b3c4d", root / "r.json");
+    CHECK(schemaProblem("blender-job.schema.json", plain(plainJob)) == "");
+    const Json& plainParams = plainJob["params"];
+    CHECK(plainParams["texture_budget"].size() == 3);
+    for (const char* key : {"light_budget", "cull", "far_proxy"}) CHECK_FALSE(plainParams.contains(key));
+
+    ExportSettings settings;
+    settings.budget = everyChoice();
+    GameplayData data;
+    data.rooms = {room("r1", 0.0)};
+    data.lights = {marker("l1", "r1", {1.0, 1.0, 2.4})};
+    settings.lights = planLightBudget(data, settings.budget.lightBudget);
+    const Json job = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, root, root / "s", "export-1a2b3c4d", root / "r.json");
+    INFO(schemaProblem("blender-job.schema.json", plain(job)));
+    CHECK(schemaProblem("blender-job.schema.json", plain(job)) == "");
+    const Json& params = job["params"];
+    CHECK(params["texture_budget"]["part_max_size"]["item"] == 1024);
+    CHECK(params["texture_budget"]["part_max_size"]["dressing"] == 512);
+    CHECK(params["texture_budget"]["hero_materials"][0] == "brick_red");
+    CHECK(params["texture_budget"]["part_streaming"] == true);
+    CHECK(params["light_budget"]["lights"]["l1"]["shadow"] == false);
+    REQUIRE(params["cull"]["classes"].size() == 3);
+    CHECK(params["cull"]["classes"][0]["name"] == "tiny");
+    CHECK(params["cull"]["classes"][0]["distance"] == 5.0);
+    CHECK(params["cull"]["classes"][2]["distance"] == 0.0);
+    CHECK(params["far_proxy"]["file"] == "Flat_Far.fbx");
+    CHECK(params["far_proxy"]["texture"] == "Flat_Far_BaseColor.png");
+    CHECK(params["far_proxy"]["texture_size"] == 2048);
+    CHECK(params["far_proxy"]["triangles"] == 5000);
+
+    // Streaming needs a size to apply to: with no part sizes it is not sent.
+    ExportSettings noSizes;
+    noSizes.budget.partTextures.streaming = true;
+    noSizes.budget.partTextures.heroMaterials = {"brick_red"};
+    const Json noSizesJob = makeExportJob(project, {group}, {}, ExportBuildState{}, noSizes, root, root / "s", "export-1a2b3c4d", root / "r.json");
+    CHECK_FALSE(noSizesJob["params"]["texture_budget"].contains("part_streaming"));
+    CHECK(noSizesJob["params"]["texture_budget"].contains("hero_materials"));
+}
+
+TEST_CASE("the export report keeps the choices, the light outcome, the far version and the part kinds", "[core][export][budget][schema][choices]")
+{
+    ExportWorkerOutput out;
+    out.written = true;
+    ExportTextureOutput capped;
+    capped.file = "T_Chair_BaseColor.png";
+    capped.width = 1024;
+    capped.height = 1024;
+    capped.sourceWidth = 4096;
+    capped.sourceHeight = 4096;
+    capped.bytes = 1000;
+    capped.partKind = "item";
+    out.textureFiles = {capped};
+    out.culledProps = 12;
+    ExportFarOutput far;
+    far.file = "Flat_Far.fbx";
+    far.texture = "Flat_Far_BaseColor.png";
+    far.textureSize = 1024;
+    far.triangles = 2800;
+    far.sourceTriangles = 90000;
+    far.distance = 200.0;
+    out.far = far;
+
+    ExportBudgetReport report = measureExportBudget(everyChoice(), out, nullptr);
+    report.lightBudget.enabled = true;
+    report.lightBudget.lights = 3;
+    report.lightBudget.shadowLights = 1;
+    report.lightBudget.fittedRanges = 2;
+    report.lightBudget.lost = {{"d1", std::string("r1")}};
+    CHECK(report.culledProps == 12);
+    REQUIRE(report.far.has_value());
+
+    const Json json = exportBudgetToJson(report);
+    CHECK(json["limits"]["part_textures"]["sizes"]["item"] == 1024);
+    CHECK(json["limits"]["far_proxy"]["distance"] == 300.0);
+    CHECK(json["textures"][0]["part_kind"] == "item");
+    CHECK(json["culled_props"] == 12);
+    CHECK(json["far_proxy"]["source_triangles"] == 90000);
+    CHECK(json["light_budget"]["lost_shadows"][0]["light"] == "d1");
+
+    Status status;
+    const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
+    test::requireOk(status);
+    REQUIRE(back);
+    CHECK(*back == report);
+
+    // A report of a default budget has none of these keys.
+    const Json plainJson = exportBudgetToJson(measureExportBudget(ExportBudget{}, ExportWorkerOutput{}, nullptr));
+    for (const char* key : {"light_budget", "culled_props", "far_proxy"}) CHECK_FALSE(plainJson.contains(key));
+    for (const char* key : {"part_textures", "light_budget", "cull", "far_proxy"}) CHECK_FALSE(plainJson["limits"].contains(key));
+}
+
+TEST_CASE("readExportResult reads the far version, the cull distances and the part kinds", "[core][export][choices]")
+{
+    Json result = Json::parse(plynth::test::readTextFile(std::filesystem::path(PLYNTH_TEST_DATA_DIR) / "export" / "result-valid.json"));
+    Json& output = result["output"];
+    output["far_proxy"] = Json{{"file", "Flat_Far.fbx"}, {"texture", "Flat_Far_BaseColor.png"}, {"texture_size", 1024},
+                               {"triangles", 2800}, {"source_triangles", 90000}, {"distance", 200.0}};
+    output["culled_props"] = 7;
+    CHECK(schemaProblem("blender-result.schema.json", plain(result)) == "");
+    const ExportWorkerOutput read = readExportResult(result, "export-00000001");
+    test::requireOk(read.header.status);
+    REQUIRE(read.far.has_value());
+    CHECK(read.far->triangles == 2800);
+    CHECK(read.far->texture == "Flat_Far_BaseColor.png");
+    CHECK(read.culledProps == 7);
+
+    output["far_proxy"]["file"] = "sub/Far.fbx";
+    CHECK(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
+}

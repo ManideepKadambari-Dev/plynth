@@ -2238,6 +2238,15 @@ Lighting readLighting(const Json& j, const std::string& where)
     return l;
 }
 
+// Adds the choices of BudgetChoices.h to a budget's JSON, each only when it is not at its defaults.
+void addBudgetChoices(Json& out, const ExportBudget& b)
+{
+    if (Json v = partTextureBudgetToJson(b.partTextures); !v.is_null()) out["part_textures"] = std::move(v);
+    if (Json v = lightBudgetToJson(b.lightBudget); !v.is_null()) out["light_budget"] = std::move(v);
+    if (Json v = cullBudgetToJson(b.cull); !v.is_null()) out["cull"] = std::move(v);
+    if (Json v = farProxyBudgetToJson(b.farProxy); !v.is_null()) out["far_proxy"] = std::move(v);
+}
+
 // Turns the game budget into its project.json form.
 Json budgetToJson(const ExportBudget& b)
 {
@@ -2251,6 +2260,7 @@ Json budgetToJson(const ExportBudget& b)
     if (b.textureMemory) out["texture_memory_bytes"] = *b.textureMemory;
     if (b.lights) out["lights"] = *b.lights;
     if (b.shadowLights) out["shadow_lights"] = *b.shadowLights;
+    addBudgetChoices(out, b);
     return out;
 }
 
@@ -2280,7 +2290,8 @@ std::optional<int> budgetTextureCap(const Json& j, const char* key, const std::s
 ExportBudget readBudget(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles",
-                            "draw_calls", "texture_memory_bytes", "lights", "shadow_lights"});
+                            "draw_calls", "texture_memory_bytes", "lights", "shadow_lights", "part_textures", "light_budget",
+                            "cull", "far_proxy"});
     ExportBudget b;
     const long long materials = budgetWholeNumber(j, "materials", where, b.materials);
     if (materials < 0 || materials > 1000000) refuse("The material budget must be a whole number from 1 to 1000.", child(where, "materials"));
@@ -2301,6 +2312,15 @@ ExportBudget readBudget(const Json& j, const std::string& where)
     if (auto it = j.find("shadow_lights"); it != j.end() && !it->is_null()) {
         b.shadowLights = static_cast<int>(std::clamp(budgetWholeNumber(j, "shadow_lights", where, 0), -1LL, 2000000LL));
     }
+    const auto choice = [&](const char* key, auto&& read) {
+        auto it = j.find(key);
+        if (it == j.end()) return;
+        if (Status s = read(*it); !s.ok()) refuse(s.message, child(where, key));
+    };
+    choice("part_textures", [&](const Json& v) { return partTextureBudgetFromJson(v, b.partTextures); });
+    choice("light_budget", [&](const Json& v) { return lightBudgetFromJson(v, b.lightBudget); });
+    choice("cull", [&](const Json& v) { return cullBudgetFromJson(v, b.cull); });
+    choice("far_proxy", [&](const Json& v) { return farProxyBudgetFromJson(v, b.farProxy); });
     if (Status s = checkExportBudget(b); !s.ok()) refuse(s.message, where);
     return b;
 }

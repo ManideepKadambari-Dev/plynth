@@ -527,10 +527,32 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // One material slot per part, named from the plan that was built and the objects of build/materials.json.
     std::vector<PartSlot> parts;
     if (builtPlan && materials.status.ok()) parts = partSlots(builtPlan->plan, builtMaterials, materials.objects);
+    // The lights of the building with the rooms that hold them: the gameplay file's data, and the light budget's plan
+    // (issue 252). Worked out once, only when one of them needs it.
+    std::optional<GameplayData> gameplayCache;
+    const auto lightsAndRooms = [&]() -> const GameplayData& {
+        if (!gameplayCache) {
+            Project built = request.project;
+            built.plan = review.plan;
+            // The asset catalog gives the lights of lamp assets their place in the gameplay data.
+            std::unique_ptr<AssetCatalog> assetCatalog;
+            if (request.library) {
+                Status assetsOpened;
+                assetCatalog = AssetCatalog::open(*request.library, assetsOpened);
+            }
+            const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
+            std::vector<GameplayLight> lights = planLights(built.plan);
+            for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
+            for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
+            gameplayCache = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
+        }
+        return *gameplayCache;
+    };
     ExportSettings settings = request.settings;
     settings.format = report.format;
     settings.embedTextures = embedTextures;
     settings.budget = request.project.settings.budget;
+    if (settings.budget.lightBudget.enabled) settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget);
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
     Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
@@ -620,6 +642,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
+    report.budget.lightBudget = lightBudgetOutcome(settings.lights);
     std::vector<PerformanceKitPlacement> kitPlaced;
     if (kitInJob && out.kit) {
         std::map<std::string, std::string> pieceMesh;
@@ -741,6 +764,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                                     previous.report.instancesFile, previous.report.instancesData, previous.report.partsData}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
+        if (previous.report.budget.far) fs::remove(exportDir / pathFromUtf8(previous.report.budget.far->file).filename(), ec);
     }
     // The moving pieces of an earlier export go too, even when this one has none, so the engine never reads old ones.
     std::error_code exportWalk;
@@ -774,6 +798,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (instancesWritten) engineFiles.insert(engineFiles.end(), {out.instances->file, instancesDataName});
     if (out.openings) engineFiles.insert(engineFiles.end(), {out.openings->file, out.openings->data});
     if (out.parts) engineFiles.push_back(out.parts->file);
+    if (out.far) engineFiles.push_back(out.far->file);
     if (!engineFiles.empty()) {
         for (const std::string& name : engineFiles) {
             const fs::path target = exportDir / pathFromUtf8(name);
@@ -815,20 +840,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.gameplay.enabled = unreal && request.gameplay;
     const fs::path gameplayFile = exportDir / pathFromUtf8(kitStem + std::string(kGameplayFileSuffix));
     if (report.gameplay.enabled) {
-        Project built = request.project;
-        built.plan = review.plan;
-        // The asset catalog gives the lights of lamp assets their place in the gameplay data.
-        std::unique_ptr<AssetCatalog> assetCatalog;
-        if (request.library) {
-            Status assetsOpened;
-            assetCatalog = AssetCatalog::open(*request.library, assetsOpened);
-        }
-        const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
-        std::vector<GameplayLight> lights = planLights(built.plan);
-        for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
-        for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
-        const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
-        const std::string text = gameplayToJson(data).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        const GameplayData& data = lightsAndRooms();
+        const std::string text = gameplayToJson(data, settings.lights.enabled ? &settings.lights : nullptr).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
             report.status = written;
             finish(true);

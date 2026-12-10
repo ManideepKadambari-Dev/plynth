@@ -165,7 +165,42 @@
             "draw_calls": { "description": "Only when the project sets it.", "type": "integer", "minimum": 1 },
             "texture_memory_bytes": { "description": "Only when the project sets it.", "type": "integer", "minimum": 1 },
             "lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 },
-            "shadow_lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 }
+            "shadow_lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 },
+            "part_textures": { "description": "Only when the project sets it (issue 249): the project.json form.", "type": "object" },
+            "light_budget": { "description": "Only when the project sets it (issue 252): the project.json form.", "type": "object" },
+            "cull": { "description": "Only when the project sets it (issue 258): the project.json form.", "type": "object" },
+            "far_proxy": { "description": "Only when the project sets it (issue 124): the project.json form.", "type": "object" }
+          }
+        },
+        "light_budget": {
+          "description": "Issue 252, only when the light budget was on. What it did to the building's lights.",
+          "type": "object",
+          "required": ["lights", "shadow_lights", "fitted_ranges", "lost_shadows"],
+          "additionalProperties": false,
+          "properties": {
+            "lights": { "description": "Lights handled, by plan id.", "type": "integer", "minimum": 0 },
+            "shadow_lights": { "type": "integer", "minimum": 0 },
+            "fitted_ranges": { "type": "integer", "minimum": 0 },
+            "lost_shadows": {
+              "description": "The lights that wanted shadows but sent without, because their room was at its limit.",
+              "type": "array",
+              "items": { "type": "object", "required": ["light", "room"], "additionalProperties": false, "properties": { "light": { "type": "string" }, "room": { "type": ["string", "null"] } } }
+            }
+          }
+        },
+        "culled_props": { "description": "Issue 258, only when above 0: props that got a cull distance.", "type": "integer", "minimum": 1 },
+        "far_proxy": {
+          "description": "Issue 124, only when the far version was made.",
+          "type": "object",
+          "required": ["file", "texture", "texture_size", "triangles", "source_triangles", "distance"],
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string" },
+            "texture": { "type": "string" },
+            "texture_size": { "type": "integer", "minimum": 1 },
+            "triangles": { "type": "integer", "minimum": 0 },
+            "source_triangles": { "type": "integer", "minimum": 0 },
+            "distance": { "type": "number", "minimum": 0 }
           }
         },
         "performance": {
@@ -228,7 +263,8 @@
               "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
               "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds.", "type": "integer", "minimum": 0 },
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
-              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true }
+              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
+              "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to: the kind of part (item, dressing, door, window, railing, stair or part).", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] }
             }
           }
         },

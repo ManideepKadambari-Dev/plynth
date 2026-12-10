@@ -482,6 +482,29 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},
                                     {"small_item_size", kSmallItemSize}};
+    // Issues 249, 252, 258 and 124. Each is written only when the user turned it on, so a job without them is as before.
+    const PartTextureBudget& partTextures = settings.budget.partTextures;
+    if (!partTextures.sizes.empty()) {
+        Json sizes = Json::object();
+        for (const auto& [kind, size] : partTextures.sizes) sizes[kind] = size;
+        params["texture_budget"]["part_max_size"] = std::move(sizes);
+    }
+    if (!partTextures.heroMaterials.empty()) params["texture_budget"]["hero_materials"] = partTextures.heroMaterials;
+    if (partTextures.streaming && !partTextures.sizes.empty()) params["texture_budget"]["part_streaming"] = true;
+    if (settings.lights.enabled) params["light_budget"] = lightBudgetPlanToJob(settings.lights);
+    if (const std::vector<CullClass> classes = cullClasses(settings.budget.cull); !classes.empty()) {
+        Json list = Json::array();
+        for (const CullClass& c : classes) list.push_back(Json{{"name", c.name}, {"max_side", c.maxSide}, {"distance", c.distance}});
+        params["cull"] = Json{{"classes", std::move(list)}};
+    }
+    if (settings.budget.farProxy.enabled) {
+        const std::string stem = exportFileStem(project.settings.name);
+        params["far_proxy"] = Json{{"file", stem + std::string(kFarFileSuffix)},
+                                   {"texture", stem + std::string(kFarTextureSuffix)},
+                                   {"texture_size", settings.budget.farProxy.textureSize},
+                                   {"triangles", settings.budget.farProxy.triangles},
+                                   {"distance", settings.budget.farProxy.distance}};
+    }
     params["force"] = settings.force;
     params["write"] = settings.write;
     if (settings.format != kFbxFormatId) params["format"] = settings.format;
@@ -582,6 +605,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 if (pictures[i].contains("constant")) picture.constant = flag(pictures[i], "constant", where);
                 if (pictures[i].contains("value")) picture.value = flag(pictures[i], "value", where);
                 if (pictures[i].contains("memory")) picture.memory = count(pictures[i], "memory", where);
+                if (pictures[i].contains("part_kind")) picture.partKind = text(pictures[i], "part_kind", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }
@@ -626,6 +650,11 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 mesh.asset = text(meshes[i], "asset", where);
                 mesh.kind = text(meshes[i], "kind", where);
                 mesh.mirrored = flag(meshes[i], "mirrored", where);
+                if (meshes[i].contains("cull_distance")) {
+                    const Json& distance = meshes[i]["cull_distance"];
+                    if (!distance.is_number() || distance.get<double>() < 0.0) throw Problem{where + "/cull_distance", "Must be a number of metres."};
+                    mesh.cullDistance = distance.get<double>();
+                }
                 const Json& placements = list(meshes[i], "placements", where);
                 for (std::size_t k = 0; k < placements.size(); ++k) {
                     const std::string at = where + "/placements/" + std::to_string(k);
@@ -695,6 +724,19 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             }
             out.parts = std::move(parts);
         }
+        if (output.contains("far_proxy") && !output["far_proxy"].is_null()) {
+            const Json& found = output["far_proxy"];
+            if (!found.is_object()) throw Problem{"/output/far_proxy", "Must be an object or null."};
+            ExportFarOutput far;
+            far.file = fileName(found, "file", "/output/far_proxy");
+            far.texture = fileName(found, "texture", "/output/far_proxy");
+            far.textureSize = static_cast<int>(count(found, "texture_size", "/output/far_proxy"));
+            far.triangles = count(found, "triangles", "/output/far_proxy");
+            far.sourceTriangles = count(found, "source_triangles", "/output/far_proxy");
+            if (found.contains("distance") && found["distance"].is_number()) far.distance = found["distance"].get<double>();
+            out.far = std::move(far);
+        }
+        if (output.contains("culled_props")) out.culledProps = count(output, "culled_props", "/output");
         if (output.contains("hidden_faces_removed")) out.hiddenFacesRemoved = count(output, "hidden_faces_removed", "/output");
         if (output.contains("openings") && !output["openings"].is_null()) {
             const Json& openings = output["openings"];

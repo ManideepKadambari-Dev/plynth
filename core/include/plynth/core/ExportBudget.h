@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BudgetChoices.h"
 #include "Status.h"
 
 #include <array>
@@ -48,6 +49,11 @@ struct ExportBudget {
     std::optional<long long> textureMemory;     // bytes in an engine before compression, textures of the building
     std::optional<int> lights;                  // every light the export holds
     std::optional<int> shadowLights;            // the lights among them that cast shadows
+    // The choices that keep an export light (BudgetChoices.h), each off or empty by default and saved only when set.
+    PartTextureBudget partTextures;             // issue 249
+    LightBudget lightBudget;                    // issue 252
+    CullBudget cull;                            // issue 258
+    FarProxyBudget farProxy;                    // issue 124
 
     bool operator==(const ExportBudget&) const = default;
 };
@@ -56,7 +62,8 @@ struct ExportBudget {
 // a power of two from kMinBudgetTextureSize to kMaxBudgetTextureSize, both caps are set and smallItemTextureSize
 // is above textureSize, buildingTriangles is not 1000 to 1000000000, itemTriangles is not 100 to
 // buildingTriangles, a set drawCalls is not 1 to 1000000, a set textureMemory is not kMinTextureMemoryBudget to
-// kMaxTextureMemoryBudget bytes, a set lights or shadowLights is not 0 to 100000, or shadowLights is above lights.
+// kMaxTextureMemoryBudget bytes, a set lights or shadowLights is not 0 to 100000, shadowLights is above lights, or
+// one of the choices in BudgetChoices.h is out of range (their own check functions).
 Status checkExportBudget(const ExportBudget& budget);
 
 // How the worker reshapes the objects for whatever receives them, in engine neutral words. The plain export uses
@@ -165,6 +172,7 @@ struct ExportTextureOutput {
     bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
     long long memory = 0;             // what it takes in an engine before compression, pixels times channels and mips; 0 when the result has none
+    std::string partKind;             // issue 249: the kind of part a part texture cap applied to ("item", "door", ...); empty when none did
 
     bool operator==(const ExportTextureOutput&) const = default;
 };
@@ -208,9 +216,23 @@ struct ExportInstanceMesh {
     std::string asset;          // the asset id
     std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "dressing", "railing"
     bool mirrored = false;      // the asset mirrored on its own X axis, for mirrored placements
+    double cullDistance = 0.0;  // issue 258: metres beyond which the engine stops drawing it; 0 when the budget gives none
     std::vector<ExportPlacement> placements;
 
     bool operator==(const ExportInstanceMesh&) const = default;
+};
+
+// Issue 124: the far version of the building the worker wrote: one merged mesh and one baked picture, next to the
+// full building. The picture is in Textures/.
+struct ExportFarOutput {
+    std::string file;           // the FBX file name inside the staging folder
+    std::string texture;        // the picture's file name inside Textures/
+    int textureSize = 0;        // its side in pixels
+    long long triangles = 0;    // of the far mesh
+    long long sourceTriangles = 0; // of the shell it was made from
+    double distance = 0.0;      // metres from where the engine swaps to it
+
+    bool operator==(const ExportFarOutput&) const = default;
 };
 
 struct ExportInstancesOutput {
@@ -223,6 +245,8 @@ struct ExportInstancesOutput {
 };
 
 // The name of the instances FBX and of the placements file an export writes when shaping.instances is on.
+inline constexpr std::string_view kFarFileSuffix = "_Far.fbx";
+inline constexpr std::string_view kFarTextureSuffix = "_Far_BaseColor.png";
 inline constexpr std::string_view kInstancesFileSuffix = "_Instances.fbx";
 inline constexpr std::string_view kInstancesDataSuffix = "_instances.json";
 // Issue 169: the parts file (placements, export-instances form) and the Plynth-made parts' mesh file of a group.
