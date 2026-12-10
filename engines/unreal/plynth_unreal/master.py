@@ -405,12 +405,19 @@ return c;
 """
 
 
+# Returns one named input of a material code expression.
+def custom_input(name):
+    made = unreal.CustomInput()
+    made.set_editor_property("input_name", unreal.Name(name))
+    return made
+
+
 # Returns an expression of material code with named inputs, each as (name, source, output), and a type for its one
 # output ("CMOT_FLOAT1" to "CMOT_FLOAT4").
 def code(g, text, inputs, output_type, description):
     made = g.node(unreal.MaterialExpressionCustom, code=text, description=description,
                   output_type=ue.enum_value("CustomMaterialOutputType", output_type))
-    made.set_editor_property("inputs", [unreal.CustomInput(input_name=name) for name, _, _ in inputs])
+    made.set_editor_property("inputs", [custom_input(name) for name, _, _ in inputs])
     for name, source, output in inputs:
         connect(source, output, made, name)
     return made

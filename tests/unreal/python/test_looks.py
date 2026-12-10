@@ -261,7 +261,7 @@ class GraphTests(unittest.TestCase):
         custom = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionCustom"]
         self.assertEqual(sorted(made.properties["description"] for made in custom), ["Plynth interior", "Plynth variation"])
         for made in custom:
-            names = [item.values["input_name"] for item in made.properties["inputs"]]
+            names = [item.get_editor_property("input_name") for item in made.properties["inputs"]]
             wired = sorted(link[3] for link in recorder.links if link[2] is made)
             self.assertEqual(sorted(names), wired)
             for name in names:
