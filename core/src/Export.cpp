@@ -437,6 +437,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.pieces = previous.report.kit.pieces;
                 report.kit.placements = previous.report.kit.placements;
                 report.kit.triangles = previous.report.kit.triangles;
+                report.kit.replacesWalls = previous.report.kit.replacesWalls;
                 report.partSlots = previous.report.partSlots;
                 report.lightmapMeshes = previous.report.lightmapMeshes;
                 report.lodMeshes = previous.report.lodMeshes;
@@ -520,7 +521,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (bad != plan.problems.end()) {
                 report.kit.skipped = "The kit was left out because opening " + bad->object + " cannot be built. " + bad->message;
             } else {
-                kit = modularKit(boundsSource, plan, KitKinds{true});
+                kit = modularKit(boundsSource, plan, KitKinds{true, true});
                 kitInJob = !kit.pieces.empty();
                 if (!kitInJob) report.kit.skipped = "The plan has no walls, so there is no kit to make.";
             }
@@ -673,7 +674,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         finish(true);
         return report;
     }
-    if (!out.written || out.files.empty()) {
+    // A building made only of what the kit covers has no group file left; the kit file is then the output.
+    const bool kitOnly = out.files.empty() && out.kit.has_value() && kitInJob;
+    if ((!out.written || out.files.empty()) && !kitOnly) {
         report.status = fail(ErrorCode::BlenderFailed, "Blender did not write the export files.\nThe log is in " + pathToUtf8(report.logFile));
         finish(true);
         return report;
@@ -838,6 +841,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.kit.pieces = kitWritten ? static_cast<int>(kit.pieces.size()) : 0;
     report.kit.placements = kitWritten ? static_cast<int>(kit.placements.size()) : 0;
     report.kit.triangles = kitWritten ? out.kit->triangles : 0;
+    // The worker left the covered kinds out of the group files, so the assembly places the kit in their place.
+    report.kit.replacesWalls = kitWritten && std::find(out.kit->covers.begin(), out.kit->covers.end(), "walls") != out.kit->covers.end();
 
     // The gameplay data is written by core from the plan the build used.
     report.gameplay.enabled = unreal && request.gameplay;

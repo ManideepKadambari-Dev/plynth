@@ -172,8 +172,8 @@ struct KitRing {
 
 // A part of a piece with one height, from z 0 in the piece's frame.
 struct KitSolid {
-    double height = 0.0;
-    double bottom = 0.0; // 0 or less: how far below the piece's origin plane the solid starts (WallSolid::bottom)
+    double height = 0.0; // where it ends: its top, from z 0
+    double bottom = 0.0; // where it starts in the piece's frame: 0 or less for a wall that reaches below the origin plane (WallSolid::bottom), above 0 for a floating stair step
     std::string topMaterial;
     std::string topSlot;
     KitRing outline;
@@ -242,6 +242,7 @@ struct ModularKit {
     std::vector<KitPiece> pieces;         // sorted by id
     std::vector<KitPlacement> placements; // in the order found (rule 9)
     std::vector<KitFloorGrid> floors;     // every floor with walls, in plan order
+    std::vector<Id> coveredStairs;        // the plan ids of the stairs the Stair pieces hold
 
     bool operator==(const ModularKit&) const = default;
 };
@@ -253,6 +254,10 @@ struct ModularKit {
 // the ceiling's. Roofs, stairs and railings are not made yet.
 struct KitKinds {
     bool surfaces = false;
+    // Stair pieces (issue 244): one piece for each distinct flight of steps with flat tops, built from the steps. A
+    // piece is in the frame of its lowest corner, turned a quarter turn at a time, so a flight matches whichever way
+    // it points. A stair made from a catalog asset or with sloped steps stays in the shell.
+    bool stairs = false;
 };
 
 // Works out the kit of a project from its build plan (makeBuildPlan of the same project): the floors' wall
@@ -274,6 +279,11 @@ struct KitMaterialSet {
 // Groups the placements of every piece by what goes on its slots. Pieces come in the order of ModularKit::pieces.
 // Two placements are in one set when both their slot names and their materials are equal.
 std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit);
+
+// The kinds of build object the kit pieces replace in the shell files, as the Blender objects' plynth_kind names them:
+// "walls" when the kit holds wall pieces, "floor" and "ceiling" when it holds those tiles, "stair" when it holds stairs
+// (only the stairs of ModularKit::coveredStairs, which the job names). Empty for an empty kit.
+std::vector<std::string> kitCovers(const ModularKit& kit);
 
 // The layout file's form, schema/kit-layout.schema.json: {"format", "version", "project", "kit_file",
 // "coordinates": "blender_world_metres", "floors": [{"id", "elevation", "grid_size"}],

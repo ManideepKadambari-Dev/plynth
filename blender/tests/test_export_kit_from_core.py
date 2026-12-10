@@ -236,6 +236,28 @@ class FromCoreKitTests(helpers.TempFolderTest):
         self.assertGreater(answer["walls_top_area"], 10.0)
         for name in answer["renders"]:
             self.assertGreater(os.path.getsize(self.path("renders", name)), 1000)
+        keep = os.environ.get("PLYNTH_KIT_RENDERS")
+        if keep:
+            os.makedirs(keep, exist_ok=True)
+            for name in answer["renders"]:
+                shutil.copyfile(self.path("renders", name), os.path.join(keep, name))
+
+    # With covers the group files are written without the walls the kit pieces replace, the walls are still
+    # checked in the scene, and the files hold fewer triangles. The pieces rebuild the walls in test_layout_check.
+    def test_covers_drop_the_walls_from_the_group_files(self):
+        before = self.export(self.job())
+        covering = self.job()
+        covering["params"]["kit"]["covers"] = ["walls"]
+        after = self.export(covering)
+        self.assertTrue(before["ok"] and after["ok"], (before["error"], after["error"]))
+        self.assertEqual(validate(after, load_schema("blender-result")), [])
+        self.assertEqual(after["output"]["kit"]["covers"], ["walls"])
+        checks = {c["id"]: c["status"] for c in after["output"]["checks"]}
+        self.assertEqual([i for i, s in checks.items() if s == "fail"], [])
+        self.assertEqual(checks["scale"], "pass")
+        total = lambda output: sum(f["triangles"] for f in output["files"])
+        self.assertLess(total(after["output"]), total(before["output"]) - 100)
+        self.assertEqual(after["output"]["kit"]["pieces"], before["output"]["kit"]["pieces"])
 
 
 if __name__ == "__main__":

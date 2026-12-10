@@ -10,7 +10,7 @@ ORDER = 105
 # left out of the export without a word. Uses the same assignment as the writer.
 def run(ctx):
     groups = ctx.params["groups"]
-    found, unassigned = assign(groups, ctx.state["meshes"], ctx.state["collision"])
+    found, unassigned = assign(groups, ctx.state["meshes"], ctx.state["collision"], ctx.state.get("kit_covers") or (), ctx.state.get("kit_covers_ids"))
     problems = [finding("%s is in no group, so no file would hold it." % o.name, o.name, plan_id(o))
                 for o in unassigned]
     if problems:

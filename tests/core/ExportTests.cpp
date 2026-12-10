@@ -804,6 +804,23 @@ void askKit(ExportFixture& f, bool on)
 
 }
 
+TEST_CASE("a building the kit covers entirely still writes the kit when no group file is left", "[core][export][run][kit]") {
+    TestLibrary lib("export-kit-only");
+    ExportFixture f("run-kit-only", "kit_only");
+    f.request.library = lib.paths;
+    askKit(f, true);
+
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.kit.written);
+    REQUIRE(report.kit.replacesWalls);
+    REQUIRE(report.kit.file == f.exportDir() / "Square_Kit.fbx");
+    const std::set<std::string> entries = f.exportEntries();
+    REQUIRE(entries.count("Square_Kit.fbx") == 1);
+    REQUIRE(entries.count("Square_Kit_layout.json") == 1);
+    REQUIRE(entries.count("Square.fbx") == 0);
+}
+
 TEST_CASE("the kit is written with its layout when the options switch it on", "[core][export][run][kit]") {
     TestLibrary lib("export-kit");
     ExportFixture f("run-kit");

@@ -782,6 +782,66 @@ TEST_CASE("the floors and ceilings of rooms are cut into tiles on the grid", "[k
     }
 }
 
+TEST_CASE("stairs made of steps are one kit piece whichever way they point", "[kit][stairs]") {
+    Project p = squareRoom();
+    Floor upper = p.plan.floors[0];
+    upper.id = "f2";
+    for (Point& pt : upper.points) pt.id = "u" + pt.id;
+    for (Wall& w : upper.walls) {
+        w.id = "u" + w.id;
+        w.from = "u" + w.from;
+        w.to = "u" + w.to;
+    }
+    for (Room& r : upper.rooms) {
+        r.id = "u" + r.id;
+        for (Id& w : r.walls) w = "u" + w;
+    }
+    p.plan.floors.push_back(upper);
+    Stair first;
+    first.id = "s1";
+    first.type = "u_shape";
+    first.x = 1.0;
+    first.y = 0.5;
+    Stair second = first;
+    second.id = "s2";
+    second.x = 6.0;
+    second.y = 0.5;
+    second.rotation = 90.0;
+    p.plan.floors[0].stairs = {first, second};
+
+    const BuildPlan plan = planOf(p);
+    REQUIRE(plan.floors[0].stairs.size() == 2);
+    const StairBuild& stair = plan.floors[0].stairs[0];
+    REQUIRE_FALSE(stair.steps.empty());
+    const ModularKit kit = modularKit(p, plan, KitKinds{false, true});
+    const auto pieces = piecesOfKind(kit, KitPieceKind::Stair);
+    REQUIRE(pieces.size() == 1);
+    CHECK(pieces[0]->count == 2);
+    CHECK(pieces[0]->solids.size() == stair.steps.size());
+    CHECK(pieces[0]->slots == std::vector<std::string>{"S0"});
+    CHECK(pieces[0]->id.rfind("Stair_", 0) == 0);
+    double top = 0.0;
+    for (const StairStepBuild& step : stair.steps) top = std::max(top, step.top);
+    CHECK(pieces[0]->height == Approx(top - plan.floors[0].elevation));
+    CHECK(kit.coveredStairs == std::vector<Id>{"s1", "s2"});
+    CHECK(kitCovers(kit) == std::vector<std::string>{"walls", "stair"});
+    for (const KitSolid& solid : pieces[0]->solids) {
+        CHECK(solid.bottom >= 0.0);
+        CHECK(solid.height > solid.bottom);
+    }
+    for (const KitPlacement& at : kit.placements) {
+        if (at.piece == pieces[0]->id) CHECK(at.slots.size() == 1);
+    }
+}
+
+TEST_CASE("the kit says which kinds of build object its pieces replace", "[kit][surfaces]") {
+    const Project p = squareRoom();
+    const BuildPlan plan = planOf(p);
+    CHECK(kitCovers(modularKit(p, plan)) == std::vector<std::string>{"walls"});
+    CHECK(kitCovers(modularKit(p, plan, KitKinds{true})) == std::vector<std::string>{"walls", "floor", "ceiling"});
+    CHECK(kitCovers(ModularKit{}).empty());
+}
+
 TEST_CASE("two rooms of one size share their floor tiles whatever the floor is made of", "[kit][surfaces][shared]") {
     Project p = squareRoom();
     addSecondRoom(p, 6.0, "living");

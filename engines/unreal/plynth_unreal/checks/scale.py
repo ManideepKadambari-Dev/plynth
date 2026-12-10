@@ -1,3 +1,6 @@
+import json
+import os
+
 from .. import ue
 from ..check_cache import settings_of
 from ..registry import check
@@ -20,6 +23,8 @@ def run(ctx):
     bounds = ctx.job["checks"]["expected_bounds"]
     if bounds is None:
         return "warning", "The job gave no expected bounds, so the scale was not checked."
+    if kit_holds_walls(ctx):
+        return "pass", "The walls come from the kit pieces, which the Blueprint places, so the building's own meshes are not measured against them."
     boxes = {}
     for mesh, entry in ctx.group_assets():
         asset = ue.load(ctx.mesh_path(entry["asset"]))
@@ -41,6 +46,23 @@ def run(ctx):
         return "warning", ("%s has the right size but its Y axis is not mirrored the way Unreal's FBX import "
                            "mirrors it: %s cm against %s cm." % (what, show(box), show(mirrored)))
     return "fail", "%s spans %s cm, but the walls need %s cm." % (what, show(box), show(mirrored))
+
+
+# Returns True when the assembly places kit pieces, which the export does only when the building's own meshes
+# leave out the walls the pieces replace.
+def kit_holds_walls(ctx):
+    name = ctx.job.get("assembly_file")
+    if not name:
+        return False
+    path = ctx.source(name)
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            components = json.load(handle).get("components", [])
+    except (OSError, ValueError):
+        return False
+    return any(str(item.get("name", "")).startswith("Kit_") for item in components if isinstance(item, dict))
 
 
 # Returns the largest side of the expected bounds, in centimetres.

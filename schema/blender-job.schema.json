@@ -403,6 +403,8 @@
                     "properties": {
                       "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                       "fill_openings": { "description": "Put the door or window into the pieces listed in their fills.", "type": "boolean" },
+                      "covers": { "description": "The kinds of build object the pieces replace (walls, floor, ceiling): the group files are written without them. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } },
+                      "covers_ids": { "description": "For a kind in covers, the plan ids it is limited to; a kind not listed here covers every object of it. Stairs are always listed: only the stairs made of steps are in the pieces.", "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
                       "bevel": {
                         "description": "The build's bevel. Edges of faces with kit_cut are not bevelled.",
                         "type": "object",
@@ -1089,8 +1091,8 @@
             "required": ["height", "top_material", "top_slot", "outline", "holes"],
             "additionalProperties": false,
             "properties": {
+              "bottom": { "description": "Where the solid starts in the piece frame: above z 0 for a stair step that floats, below it (0 or less) for a wall that reaches under the origin plane. Left out at 0.", "type": "number" },
               "height": { "type": "number", "exclusiveMinimum": 0 },
-              "bottom": { "description": "How far below z 0 the solid starts. Left out at 0.", "type": "number", "maximum": 0 },
               "top_material": { "$ref": "#/definitions/materialRef" },
               "top_slot": { "$ref": "#/definitions/slotRef" },
               "outline": { "$ref": "#/definitions/wallRing" },

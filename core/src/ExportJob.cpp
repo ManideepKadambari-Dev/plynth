@@ -428,6 +428,10 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         const double kitBevel = project.settings.look.bevel.value_or(kitBuild.bevelWidth);
         kitJson["bevel"] = Json{{"width", kitBevel}, {"segments", kitBuild.bevelSegments}};
         kitJson["pieces"] = std::move(pieces);
+        // The kinds of object the pieces replace: the worker leaves them out of the group files.
+        kitJson["covers"] = kitCovers(*kit);
+        // Of the stairs, only those the pieces hold.
+        if (!kit->coveredStairs.empty()) kitJson["covers_ids"] = Json{{"stair", kit->coveredStairs}};
         params["kit"] = std::move(kitJson);
     } else {
         params["kit"] = nullptr;
@@ -606,6 +610,11 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 const Json& pieces = list(kit, "meshes", "/output/kit");
                 for (std::size_t i = 0; i < pieces.size(); ++i) {
                     wroteKit.meshes.push_back(readMesh(pieces[i], "/output/kit/meshes/" + std::to_string(i)));
+                }
+            }
+            if (kit.contains("covers") && kit["covers"].is_array()) {
+                for (const Json& item : kit["covers"]) {
+                    if (item.is_string()) wroteKit.covers.push_back(item.get<std::string>());
                 }
             }
             out.kit = std::move(wroteKit);

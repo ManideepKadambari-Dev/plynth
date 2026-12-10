@@ -1125,7 +1125,7 @@ std::string serialize(const KitPiece& p)
     };
     for (const KitSolid& s : p.solids) {
         o << 'S' << q(s.height);
-        if (s.bottom != 0.0) o << 'B' << q(s.bottom);
+        if (q(s.bottom) != 0) o << 'B' << q(s.bottom);
         o << '{';
         ring(s.outline);
         for (const KitRing& h : s.holes) {
@@ -1488,6 +1488,45 @@ struct Builder {
         addPlacement(id, floorId, location, look);
     }
 
+    // A stair: a placement of a piece found before, in the first quarter turn that matches, or a new piece in the
+    // quarter turn whose text sorts first.
+    void placeStair(std::vector<KitPiece> locals, const std::vector<Frame>& frames, const std::vector<double>& bases,
+                    const Id& floorId)
+    {
+        for (const KitPiece& existing : pieces) {
+            for (std::size_t v = 0; v < locals.size(); ++v) {
+                if (nearlySame(locals[v], existing)) {
+                    addStairPlacement(existing.id, floorId, frames[v], bases[v], walkSlots(locals[v]));
+                    return;
+                }
+            }
+        }
+        std::size_t best = 0;
+        std::string bestKey = serialize(locals[0]);
+        for (std::size_t v = 1; v < locals.size(); ++v) {
+            std::string key = serialize(locals[v]);
+            if (key < bestKey) {
+                bestKey = std::move(key);
+                best = v;
+            }
+        }
+        KitPiece piece = std::move(locals[best]);
+        piece.id = uniqueId(piece, bestKey, piece.hash);
+        piece.mesh = std::string(kKitMeshPrefix) + piece.id;
+        piece.collision = pieceCollision(piece);
+        const SlotWalk look = walkSlots(piece);
+        makeGeneric(piece);
+        const std::string id = piece.id;
+        pieces.push_back(std::move(piece));
+        addStairPlacement(id, floorId, frames[best], bases[best], look);
+    }
+
+    void addStairPlacement(const std::string& id, const Id& floorId, const Frame& f, double base, const SlotWalk& look)
+    {
+        addPlacement(id, floorId, {f.origin.x, f.origin.y, base}, look);
+        placements.back().rotationZ = wrappedAngle(f.theta);
+    }
+
     // Adds the placement of a tile, which has no wall or plan point and no turn.
     void addPlacement(const std::string& id, const Id& floorId, const Vec3& location, const SlotWalk& look)
     {
@@ -1531,6 +1570,84 @@ KitPiece tilePiece(KitPieceKind kind, const Poly& poly, const std::string& slot,
     normalize(piece);
     measure(piece);
     return piece;
+}
+
+// A flight of steps as a piece in the frame that turns the world by -theta and puts the lowest corner of the steps at
+// the origin, with the steps' heights counted from the lowest step bottom. frame is set to where that origin is.
+KitPiece stairPiece(const StairBuild& stair, double theta, const std::string& slot, const std::string& material, Frame& frame,
+                    double& base)
+{
+    const double c = std::cos(theta);
+    const double s = std::sin(theta);
+    const auto turned = [&](Vec2 p) { return Vec2{p.x * c + p.y * s, -p.x * s + p.y * c}; };
+    double minX = 1e300;
+    double minY = 1e300;
+    base = 1e300;
+    for (const StairStepBuild& step : stair.steps) {
+        base = std::min(base, step.bottom);
+        for (const Vec2& p : step.outline) {
+            const Vec2 t = turned(p);
+            minX = std::min(minX, t.x);
+            minY = std::min(minY, t.y);
+        }
+    }
+    frame.theta = theta;
+    frame.origin = {minX * c - minY * s, minX * s + minY * c};
+    KitPiece piece;
+    piece.kind = KitPieceKind::Stair;
+    for (const StairStepBuild& step : stair.steps) {
+        KitSolid solid;
+        solid.bottom = cleanValue(step.bottom - base);
+        solid.height = step.top - base;
+        solid.topSlot = slot;
+        solid.topMaterial = material;
+        KitRing ring;
+        for (const Vec2& p : step.outline) {
+            const Vec2 t = turned(p);
+            ring.points.push_back({cleanValue(t.x - minX), cleanValue(t.y - minY)});
+            KitEdge e;
+            e.slot = slot;
+            e.material = material;
+            ring.edges.push_back(e);
+        }
+        solid.outline = std::move(ring);
+        piece.solids.push_back(std::move(solid));
+    }
+    normalize(piece);
+    measure(piece);
+    return piece;
+}
+
+// Cuts the stairs of one floor that can be a kit piece: made from steps, every step with a flat top. Each stair is a
+// placement of a piece found before, in the first quarter turn that matches, or a new piece in the quarter turn
+// whose text sorts first.
+void cutStairs(const FloorBuild& build, const FloorMaterials& materials, const Id& floorId, Builder& builder,
+               std::vector<Id>& covered)
+{
+    for (std::size_t k = 0; k < build.stairs.size(); ++k) {
+        const StairBuild& stair = build.stairs[k];
+        if (stair.asset || stair.steps.empty()) continue;
+        const bool flat = std::all_of(stair.steps.begin(), stair.steps.end(), [](const StairStepBuild& step) {
+            return step.slopedTop.empty() && step.top > step.bottom && step.outline.size() >= 3;
+        });
+        if (!flat) continue;
+        std::string slot(kExteriorWallSlot);
+        std::string material;
+        for (const StairMaterialId& m : materials.stairs) {
+            if (m.stair == stair.id) {
+                slot = m.slot;
+                material = m.material;
+            }
+        }
+        std::vector<Frame> frames(4);
+        std::vector<KitPiece> locals;
+        std::vector<double> bases(4);
+        for (int quarter = 0; quarter < 4; ++quarter) {
+            locals.push_back(stairPiece(stair, quarter * std::numbers::pi / 2.0, slot, material, frames[quarter], bases[quarter]));
+        }
+        builder.placeStair(std::move(locals), frames, bases, floorId);
+        covered.push_back(stair.id);
+    }
 }
 
 // Cuts the floors and ceilings of the rooms of one floor on the grid, a tile for each grid cell a room's surface
@@ -1743,6 +1860,7 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
         kit.floors.push_back({floor->id, build.elevation, ctx.grid});
         cutFloor(ctx, builder);
         if (kinds.surfaces && i < plan.floorMaterials.size()) cutSurfaces(build, plan.floorMaterials[i], ctx.grid, floor->id, builder);
+        if (kinds.stairs && i < plan.floorMaterials.size()) cutStairs(build, plan.floorMaterials[i], floor->id, builder, kit.coveredStairs);
     }
     kit.pieces = std::move(builder.pieces);
     kit.placements = std::move(builder.placements);
@@ -1777,6 +1895,33 @@ std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit)
         }
     }
     return sets;
+}
+
+// The kinds of build object the kit pieces replace in the shell files.
+std::vector<std::string> kitCovers(const ModularKit& kit)
+{
+    bool walls = false;
+    bool floors = false;
+    bool ceilings = false;
+    bool stairs = false;
+    for (const KitPiece& piece : kit.pieces) {
+        switch (piece.kind) {
+        case KitPieceKind::Wall:
+        case KitPieceKind::Corner:
+        case KitPieceKind::Opening:
+        case KitPieceKind::Curved: walls = true; break;
+        case KitPieceKind::Floor: floors = true; break;
+        case KitPieceKind::Ceiling: ceilings = true; break;
+        case KitPieceKind::Stair: stairs = true; break;
+        default: break;
+        }
+    }
+    std::vector<std::string> out;
+    if (walls) out.push_back("walls");
+    if (floors) out.push_back("floor");
+    if (ceilings) out.push_back("ceiling");
+    if (stairs) out.push_back("stair");
+    return out;
 }
 
 // The layout file's form.

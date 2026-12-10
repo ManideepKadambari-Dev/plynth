@@ -621,7 +621,8 @@ Json exportOutput(const Json& params, const std::string& mode)
             const Json& kitJob = params["kit"];
             const int pieces = static_cast<int>(kitJob["pieces"].size());
             writeFile(folder / pathFrom(kitJob["file"].get<std::string>()), "FAKEKIT");
-            kitOutput = Json{{"file", kitJob["file"]}, {"pieces", pieces}, {"objects", pieces * 2}, {"triangles", 100 * pieces}};
+            kitOutput = Json{{"file", kitJob["file"]}, {"pieces", pieces}, {"objects", pieces * 2}, {"triangles", 100 * pieces},
+                                {"covers", kitJob.contains("covers") ? kitJob["covers"] : Json::array()}};
         }
         // A job that puts the textures inside the files (issues 183 and 184) leaves no Textures folder behind.
         if (!params.value("embed_textures", false)) {
@@ -705,6 +706,11 @@ Json exportOutput(const Json& params, const std::string& mode)
 
     Json out = Json::object();
     out["written"] = write;
+    // Mode kit_only: the kit covers all the building, so no group file is left, and only the kit is written.
+    if (mode == "kit_only") {
+        out["written"] = false;
+        files = Json::array();
+    }
     out["texture_files"] = textureFiles;
     out["items"] = items;
     out["instances"] = instancesOutput;

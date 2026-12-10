@@ -47,8 +47,12 @@ def run(ctx):
     ctx.state["kit_objects"] = []
     ctx.state["kit_pieces"] = {}
     ctx.state["kit_output"] = None
+    ctx.state["kit_covers"] = ()
+    ctx.state["kit_covers_ids"] = {}
     if not kit or not ctx.state["profile"].kit:
         return
+    ctx.state["kit_covers"] = tuple(kit.get("covers") or ())
+    ctx.state["kit_covers_ids"] = kit.get("covers_ids") or {}
     collection = kit_collection()
     shim = SimpleNamespace(
         params={"settings": {"bevel_width": kit["bevel"]["width"], "bevel_segments": kit["bevel"]["segments"],
@@ -114,7 +118,7 @@ def resolve_slot(ctx, slot, look=None):
         look = neutral_look(slot)
     material = surfaces.material(clean)
     surfaces.apply_look(material, surfaces.LOOKS[look])
-    ctx.state["materials"][clean] = {"material": material, "original": slot,
+    ctx.state["materials"][clean] = {"material": material, "original": slot, "generic": generic,
                                      "entry": {"name": slot, "surface": None if generic else look}}
     return clean
 
