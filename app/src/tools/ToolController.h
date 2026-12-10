@@ -240,6 +240,10 @@ public:
     // A new opening on a wall at an offset, with the tool settings and the project's default sizes. No id.
     plynth::Opening newOpening(const plynth::Id& wall, double offset) const;
     double newWallThickness() const { return newWallThickness_; }
+    // What the Furniture tool places: None on the floor, Wall on the wall nearest the click, Ceiling from the ceiling of
+    // the room under it. Alt while choosing an asset overrides it (Alt wall, Alt and Shift ceiling).
+    plynth::ItemMountKind furnitureMount() const { return furnitureMount_; }
+    void setFurnitureMount(plynth::ItemMountKind mount);
     void setNewWallThickness(double metres);
     // Grid step in image pixels for the canvas, or 0 when no grid should show.
     double gridStepPixels() const;
@@ -271,6 +275,7 @@ signals:
     void furnishingChanged();
     void gridChanged();
     void newWallThicknessChanged(double metres);
+    void furnitureMountChanged();
     void openingSettingsChanged();
 
 private:
@@ -311,6 +316,7 @@ private:
     plynth::ImageOffset alignFrom_;
     bool snapToGrid_ = true;
     double newWallThickness_ = 0.2;
+    plynth::ItemMountKind furnitureMount_ = plynth::ItemMountKind::None;
 };
 
 }

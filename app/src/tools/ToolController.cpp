@@ -756,6 +756,15 @@ double ToolController::snapRadiusMetres() const
     return Theme::instance().snapRadius() / canvas_->zoom() / *ppm;
 }
 
+// Sets what the Furniture tool places: floor, wall or ceiling items.
+void ToolController::setFurnitureMount(plynth::ItemMountKind mount)
+{
+    if (furnitureMount_ == mount)
+        return;
+    furnitureMount_ = mount;
+    emit furnitureMountChanged();
+}
+
 // Turns snapping to the grid on or off.
 void ToolController::setSnapToGrid(bool on)
 {

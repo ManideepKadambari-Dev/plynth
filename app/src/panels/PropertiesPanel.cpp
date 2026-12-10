@@ -267,6 +267,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildFloorPage();
     buildEmptyPage();
     buildWallToolPage();
+    buildFurnitureToolPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view. The page shows the
     // inspector's own fill through it.
     scroll_ = new QScrollArea(this);
@@ -309,6 +310,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     connect(&controller_, &ToolController::activeChanged, this, &PropertiesPanel::refresh);
     connect(&controller_.detection(), &DetectionSession::changed, this, &PropertiesPanel::refresh);
     connect(&controller_, &ToolController::openingSettingsChanged, this, &PropertiesPanel::refresh);
+    connect(&controller_, &ToolController::furnitureMountChanged, this, &PropertiesPanel::refresh);
     if (controller_.library() != nullptr) {
         connect(controller_.library(), &LibraryHost::materialsChanged, this, &PropertiesPanel::refresh);
         connect(controller_.library(), &LibraryHost::libraryChanged, this, &PropertiesPanel::refresh);
@@ -572,6 +574,31 @@ void PropertiesPanel::buildEmptyPage()
     connect(project, &QPushButton::clicked, this, [this]() { setView(View::Project); });
     pages_->addWidget(empty);
     emptyPage_ = pages_->count() - 1;
+}
+
+// The page of the Selection view while the Furniture tool is in use and nothing is selected: what a click places.
+void PropertiesPanel::buildFurnitureToolPage()
+{
+    const Theme& t = Theme::instance();
+    QGridLayout* grid = nullptr;
+    QWidget* page = makePage(&grid);
+    furnitureToolPage_ = pages_->count() - 1;
+    furnitureMode_ = addComboRow(grid, tr("Place on"), tr("Where a click puts the item you pick"));
+    furnitureMode_->addItem(tr("Floor"), static_cast<int>(plynth::ItemMountKind::None));
+    furnitureMode_->addItem(tr("Wall"), static_cast<int>(plynth::ItemMountKind::Wall));
+    furnitureMode_->addItem(tr("Ceiling"), static_cast<int>(plynth::ItemMountKind::Ceiling));
+    auto* note = new QLabel(tr("Floor: stands where you click. Wall: hangs flat on the wall face nearest the click. "
+                               "Ceiling: hangs from the ceiling of the room under the click. Alt picks the wall for one "
+                               "click, Alt and Shift the ceiling."),
+                            page);
+    t.setText(note, TextRole::Small);
+    note->setWordWrap(true);
+    t.setRole(note, Role::Hint);
+    grid->addWidget(note, grid->rowCount(), 0, 1, 2);
+    connect(furnitureMode_, &QComboBox::activated, this, [this](int index) {
+        if (!refreshing_)
+            controller_.setFurnitureMount(static_cast<plynth::ItemMountKind>(furnitureMode_->itemData(index).toInt()));
+    });
 }
 
 // The page of the Selection view while the Wall tool is in use and nothing is selected: the thickness of new walls.
@@ -2482,6 +2509,7 @@ void PropertiesPanel::refresh()
     // A new pick on the plan, or a tool with its own settings, turns the panel to the Selection view. A light well
     // has its rows on the Floor page.
     const bool wallTool = controller_.active() == ToolId::Wall && selection_.isEmpty();
+    const bool furnitureTool = controller_.active() == ToolId::Furniture && selection_.isEmpty();
     const QString followKey = QString::number(static_cast<int>(selection_.kind())) + QLatin1Char(':') + selection_.id() +
                               QLatin1Char(':') + QString::number(static_cast<int>(controller_.active()));
     bool viewMoved = false;
@@ -2490,7 +2518,7 @@ void PropertiesPanel::refresh()
         std::optional<View> follow;
         if (selection_.kind() == SelectionKind::LightWell)
             follow = View::Floor;
-        else if (page != kNothingPage || wallTool)
+        else if (page != kNothingPage || wallTool || furnitureTool)
             follow = View::Selection;
         if (follow && *follow != view_) {
             view_ = *follow;
@@ -2500,7 +2528,7 @@ void PropertiesPanel::refresh()
     switch (view_) {
     case View::Selection:
         if (page == kNothingPage)
-            page = wallTool ? wallToolPage_ : emptyPage_;
+            page = wallTool ? wallToolPage_ : furnitureTool ? furnitureToolPage_ : emptyPage_;
         break;
     case View::Project:
         page = kNothingPage;
@@ -2511,6 +2539,8 @@ void PropertiesPanel::refresh()
     }
     if (page == kNothingPage || page == floorPage_ || page == wallToolPage_)
         refreshNothing();
+    if (page == furnitureToolPage_)
+        furnitureMode_->setCurrentIndex(std::max(0, furnitureMode_->findData(static_cast<int>(controller_.furnitureMount()))));
 
     pages_->setCurrentIndex(page);
     pages_->updateGeometry();
@@ -2556,6 +2586,8 @@ void PropertiesPanel::updateHeader(int page)
             title = fromCore(floor->name);
             id = fromCore(floor->id);
         }
+    } else if (page == furnitureToolPage_) {
+        title = tr("Place furniture");
     } else if (page == wallToolPage_) {
         title = tr("New walls");
     } else if (page == kDetectPage) {

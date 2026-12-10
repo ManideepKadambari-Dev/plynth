@@ -190,6 +190,7 @@ private:
     void buildFloorPage();
     void buildEmptyPage();
     void buildWallToolPage();
+    void buildFurnitureToolPage();
     void updateHeader(int page);
     void refreshUnusedRoofEntries();
     // The widgets of one roof settings group: the Roof default on the project page and the page of a section.
@@ -289,6 +290,8 @@ private:
     int floorPage_ = -1;
     int emptyPage_ = -1;
     int wallToolPage_ = -1;
+    int furnitureToolPage_ = -1;
+    QComboBox* furnitureMode_ = nullptr;
     std::vector<QWidget*> editors_;
     std::vector<MaterialSlot> materialSlots_;
     MaterialPicker* picker_ = nullptr;
