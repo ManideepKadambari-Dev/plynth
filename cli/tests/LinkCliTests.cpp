@@ -85,6 +85,24 @@ public:
                                  {"project_name", "Game"}, {"content_path", content},
                                  {"assets", nlohmann::json::array()}, {"actors", nlohmann::json::array()},
                                  {"checks", nlohmann::json::array()}, {"screenshot", nullptr}, {"ms", 900}};
+        if (job.at("action") == "remove") {
+            // A remove takes the actors out, and with the folder the assets too.
+            result["version"] = 2;
+            for (const std::string& label : actors_) {
+                result["actors"].push_back({{"label", label}, {"asset", content + "/BP_Game"}, {"action", "removed"}});
+            }
+            actors_.clear();
+            if (job.at("remove").at("folder").get<bool>()) {
+                for (const std::string& path : assets_) {
+                    result["assets"].push_back({{"path", path}, {"kind", "static_mesh"}, {"action", "removed"}});
+                }
+                assets_.clear();
+                result["used_elsewhere"] = nlohmann::json::array({"/Game/Maps/L_Town"});
+            }
+            result["removed"] = true;
+            std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
+            return {{"Info", "plynth_link: ok"}};
+        }
         const auto asset = [&](const std::string& path, const char* kind) {
             const bool known = !assets_.insert(path).second;
             result["assets"].push_back({{"path", path}, {"kind", kind}, {"action", known ? "updated" : "created"}});
@@ -266,7 +284,7 @@ TEST_CASE("help lists the link commands", "[cli][link]") {
     const auto outcome = plynth::cli::testing::runChecked({"help"});
     REQUIRE(outcome.exitCode == kExitOk);
     for (const char* words : {"link list", "link unreal status", "link unreal send", "link unreal sync", "link unreal set",
-                              "link unreal unlink", "link unreal report"}) {
+                              "link unreal unlink", "link unreal remove", "link unreal report"}) {
         INFO(words);
         CHECK(outcome.text.find(std::string("\"") + words + "\"") != std::string::npos);
     }
@@ -848,6 +866,65 @@ TEST_CASE("link unreal set --kit off removes the kit files at the next send", "[
     CHECK(flat.script.job().at("kit").is_null());
 }
 
+TEST_CASE("link unreal remove takes the building out, unlinks it and needs --yes for the folder", "[cli][link][remove]") {
+    LinkSample flat("link-remove", 7063);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    const fs::path sent = flat.work() / "sent.json";
+    REQUIRE(fs::exists(sent));
+
+    const auto refused = flat.link({"remove", "--with-folder"});
+    CHECK(refused.exitCode == kExitBadArguments);
+    CHECK(errorCode(refused) == "bad_arguments");
+    CHECK(flat.script.runs() == 1);
+
+    const auto removed = flat.link({"remove"});
+    REQUIRE(removed.exitCode == kExitOk);
+    CHECK(removed.answer.at("command") == "link unreal remove");
+    const auto& report = removed.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    CHECK(report.at("removed") == true);
+    REQUIRE_FALSE(report.at("actors").empty());
+    CHECK(report.at("actors").at(0).at("action") == "removed");
+    CHECK(report.at("assets").empty());
+    CHECK(report.at("export").is_null());
+    CHECK(flat.script.job().at("action") == "remove");
+    CHECK(flat.script.job().at("remove").at("folder") == false);
+    CHECK_FALSE(flat.script.job().contains("meshes"));
+    CHECK_FALSE(flat.options().contains("links"));
+    CHECK_FALSE(fs::exists(sent));
+    // Not linked any more, so a build sends nothing.
+    CHECK_FALSE(flat.build().answer.at("result").contains("links"));
+    CHECK(flat.script.runs() == 2);
+}
+
+TEST_CASE("link unreal remove --with-folder --yes deletes the assets and says what still uses them", "[cli][link][remove]") {
+    LinkSample flat("link-remove-folder", 7064);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    const auto removed = flat.link({"remove", "--with-folder", "--yes"});
+    REQUIRE(removed.exitCode == kExitOk);
+    const auto& report = removed.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    REQUIRE_FALSE(report.at("assets").empty());
+    for (const auto& asset : report.at("assets")) {
+        CHECK(asset.at("action") == "removed");
+    }
+    CHECK(report.at("used_elsewhere") == nlohmann::json::array({"/Game/Maps/L_Town"}));
+    CHECK(flat.script.job().at("remove").at("folder") == true);
+    bool warned = false;
+    for (const auto& warning : removed.answer.at("warnings")) {
+        warned = warned || warning.at("code") == "kept_in_use";
+    }
+    CHECK(warned);
+
+    flat.closeEditor();
+    const auto closed = flat.link({"remove"});
+    CHECK(closed.exitCode == kExitFailed);
+    CHECK(errorCode(closed) == "engine_not_found");
+    CHECK(flat.link({"remove", "--screenshot", "shot.png"}).exitCode == kExitBadArguments);
+}
+
 TEST_CASE("the link commands never change plan.json or project.json", "[cli][link]") {
     LinkSample flat("link-files", 7059);
     const std::string plan = readFile(flat.sample.folder / "plan.json");
@@ -856,6 +933,7 @@ TEST_CASE("the link commands never change plan.json or project.json", "[cli][lin
     REQUIRE(flat.link({"set", "--kit", "on", "--send", "shell"}).exitCode == kExitOk);
     REQUIRE(flat.send().exitCode == kExitOk);
     REQUIRE(flat.link({"unlink"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"remove", "--editor", "node-Game"}).exitCode == kExitOk);
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);
     CHECK(readFile(flat.sample.folder / "project.json") == project);
 }
