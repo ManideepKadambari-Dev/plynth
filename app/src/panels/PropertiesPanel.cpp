@@ -3264,6 +3264,24 @@ void PropertiesPanel::buildLightPage()
     lightY_ = addKeyedSpinRow(grid, tr("Y"), -10000.0, 10000.0, 0.05, tr("Place of the light down the plan"));
     lightRoom_ = addLabelRow(grid, tr("Room"));
     lightRoom_->setToolTip(tr("The room the light is in. A light outside every room still builds."));
+    lightAsset_ = addLabelRow(grid, tr("Lamp asset"));
+    lightAsset_->setToolTip(tr("The lamp asset that stands in for this marker. Its bulb is at the marker, and the light keeps "
+                               "its power and colour"));
+    lightSwap_ = new QPushButton(tr("Swap for lamp asset..."), grid->parentWidget());
+    lightSwap_->setToolTip(tr("Pick a lamp asset from the library. Only the mesh changes: the light stays where it is"));
+    lightPlain_ = new QPushButton(tr("Use the plain light"), grid->parentWidget());
+    lightPlain_->setToolTip(tr("Go back to the Plynth light with no lamp mesh"));
+    grid->addWidget(lightSwap_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(lightPlain_, grid->rowCount(), 0, 1, 2);
+    editors_.push_back(lightSwap_);
+    editors_.push_back(lightPlain_);
+    connect(lightSwap_, &QPushButton::clicked, this, &PropertiesPanel::swapLightAsset);
+    connect(lightPlain_, &QPushButton::clicked, this, [this]() {
+        const plynth::Floor* floor = controller_.floor();
+        const plynth::LightMarker* light = floor ? plynth::findLight(*floor, selection_.id().toStdString()) : nullptr;
+        if (light != nullptr && light->asset.has_value())
+            runItemCommand(std::make_unique<plynth::SetLightAssetCommand>(light->id, std::nullopt));
+    });
 
     connect(lightKind_, &QComboBox::activated, this, [this]() { editLight(false); });
     connect(lightHeight_, &QDoubleSpinBox::valueChanged, this, [this]() { editLight(false); });
@@ -3361,6 +3379,31 @@ void PropertiesPanel::refreshLight()
                     room += QStringLiteral(" (%1)").arg(QString::fromUtf8(type->name.data(), static_cast<qsizetype>(type->name.size())));
     }
     lightRoom_->setText(room);
+    lightAsset_->setText(light->asset.has_value() ? fromCore(*light->asset) : tr("None"));
+    lightPlain_->setVisible(light->asset.has_value());
+}
+
+// Picks a lamp asset for the selected light marker and swaps it in. The check that the asset is in the library is the
+// picker's own: it lists only what the library has.
+void PropertiesPanel::swapLightAsset()
+{
+    const plynth::Floor* floor = controller_.floor();
+    if (floor == nullptr || selection_.kind() != SelectionKind::Light || controller_.catalog() == nullptr)
+        return;
+    const plynth::LightMarker* light = plynth::findLight(*floor, selection_.id().toStdString());
+    if (light == nullptr)
+        return;
+    PlanCanvas& canvas = controller_.canvas();
+    const QPoint button = canvas.mapFromGlobal(lightSwap_->mapToGlobal(QPoint(0, lightSwap_->height() / 2)));
+    const plynth::Id lightId = light->id;
+    controller_.pickAsset(&canvas, QPoint(canvas.width() - 4, button.y()), QString(), [this, lightId](const QString& assetId) {
+        plynth::AssetCatalog* catalog = controller_.catalog();
+        if (catalog == nullptr || !catalog->asset(assetId.toStdString()).has_value()) {
+            controller_.showMessage(tr("The asset %1 is not in the library.").arg(assetId));
+            return;
+        }
+        runItemCommand(std::make_unique<plynth::SetLightAssetCommand>(lightId, assetId.toStdString()));
+    });
 }
 
 // The Light strip group: id, kind, height, power, the total it draws, its color, its line or stair, and its problem.

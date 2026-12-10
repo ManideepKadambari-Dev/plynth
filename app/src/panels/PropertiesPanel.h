@@ -100,6 +100,7 @@ public:
     void swapItemAsset();
     void mountItem();
     void takeOffItem();
+    void swapLightAsset();
     void mountItemOnCeiling();
     void takeOffCeiling();
     void updateItemSize();
@@ -494,6 +495,9 @@ private:
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;
+    QLabel* lightAsset_ = nullptr;
+    QPushButton* lightSwap_ = nullptr;
+    QPushButton* lightPlain_ = nullptr;
     QComboBox* lightKind_ = nullptr;
     QDoubleSpinBox* lightHeight_ = nullptr;
     QDoubleSpinBox* lightX_ = nullptr;
