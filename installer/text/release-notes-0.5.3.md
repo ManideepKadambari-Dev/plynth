@@ -15,3 +15,10 @@
 - Fast sync to Unreal. Plynth keeps a fingerprint of every mesh, material and texture it sends and the next send tells Unreal which ones changed, so only those are imported again, in place. The first send is **Send to Unreal**, after that the button is **Sync**, and the **Auto sync** switch syncs after every good build. The link report now says what changed and how long the export, the Blender part and the Unreal import took.
 - **Shell**, **Doors and windows** and **Furniture and props** are boxes in Send options and replace the Send shell and Send parts buttons. They are saved with the project and used by Send, Sync and Auto sync. The command line has `plynth link unreal sync`, `send --what`, `set --send` and `set --auto-sync`. `--part` and `set --sync` still work for one more release and say so.
 - The Grouped switch is gone for Unreal, because the Blueprint holds the groups. `plynth link unreal set --grouped` now answers `invalid_value`.
+
+## Fixes
+
+- A fabric or other asset material with subsurface scattering no longer shows Unreal's grey checker: the master material's default texture for the subsurface radius map now has the settings that map's sampler needs.
+- Ceilings in Unreal are no longer black: Plynth meshes now build their distance field as if two sided, so Lumen brings bounced light to the floors and ceilings, which are single faces.
+- The Unreal self check now names a material that does not compile, a master default texture that does not match its sampler, each surface model feature that does not compile, a ceiling that faces up, and a mesh whose ceilings get no bounced light.
+

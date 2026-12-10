@@ -367,6 +367,7 @@ class MasterNotesTests(unittest.TestCase):
         patches = [mock.patch.object(master_check, "compile_problems", self.fake_compile),
                    mock.patch.object(master_check, "missing_parameters", lambda found: []),
                    mock.patch.object(master_check, "found_parameters", lambda material: {}),
+                   mock.patch.object(master_check, "default_texture_problems", lambda ctx: []),
                    mock.patch.object(ue, "engine_version", lambda: "5.8.4"),
                    mock.patch.object(ue, "dirty_packages", lambda: set()),
                    mock.patch.object(ue, "package_state", lambda path, dirty: "100:1")]
