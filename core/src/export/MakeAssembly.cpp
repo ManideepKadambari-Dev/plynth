@@ -358,33 +358,34 @@ void addKit(const ExportReport& report, const ModularKit& kit, const MaterialFac
     }
     if (!report.kit.replacesWalls) return;
 
-    // One component for each piece and list of materials; the list's number counts in the order of first use.
-    std::map<std::string, std::vector<std::vector<std::string>>> setsOfPiece;
-    std::map<std::pair<std::string, std::size_t>, std::vector<const KitPlacement*>> placed;
-    for (const KitPlacement& placement : kit.placements) {
-        if (!pieceById.contains(placement.piece)) continue;
-        std::vector<std::string> materials;
-        for (const std::string& catalog : placement.materials) {
-            const auto it = facts.keyOfCatalog.find(catalog);
-            materials.push_back(it == facts.keyOfCatalog.end() ? std::string() : it->second);
-        }
-        auto& sets = setsOfPiece[placement.piece];
-        std::size_t index = 0;
-        while (index < sets.size() && sets[index] != materials) ++index;
-        if (index == sets.size()) sets.push_back(materials);
-        placed[{placement.piece, index}].push_back(&placement);
-    }
-    for (const auto& [key, placements] : placed) {
+    // One component for each material set of each piece (kitMaterialSets): the slot names go through the materials
+    // file's slot table, else the catalog material through its key, else the slot keeps the neutral look.
+    for (const KitMaterialSet& set : kitMaterialSets(kit)) {
+        const auto piece = pieceById.find(set.piece);
+        if (piece == pieceById.end() || set.placements.empty()) continue;
         AssemblyComponent c;
-        c.name = names.component("Kit_" + plain(key.first) + "_" + std::to_string(key.second));
+        c.name = names.component("Kit_" + plain(set.piece) + "_" + std::to_string(set.index));
         c.kind = AssemblyComponentKind::Instanced;
         c.group = "shell";
-        c.mesh = meshOfPiece[key.first];
-        c.materials = setsOfPiece[key.first][key.second];
-        for (const KitPlacement* p : placements) {
+        c.mesh = meshOfPiece[set.piece];
+        for (std::size_t i = 0; i < piece->second->slots.size(); ++i) {
+            std::string key;
+            if (i < set.slots.size()) {
+                const auto bySlot = facts.keyOfSlot.find(set.slots[i]);
+                if (bySlot != facts.keyOfSlot.end()) key = bySlot->second;
+            }
+            if (key.empty() && i < set.materials.size()) {
+                const auto byCatalog = facts.keyOfCatalog.find(set.materials[i]);
+                if (byCatalog != facts.keyOfCatalog.end()) key = byCatalog->second;
+            }
+            c.materials.push_back(key);
+        }
+        for (const std::size_t index : set.placements) {
+            if (index >= kit.placements.size()) continue;
+            const KitPlacement& p = kit.placements[index];
             AssemblyInstance instance;
-            instance.transform.location = p->location;
-            instance.transform.rotationZDegrees = turnDegrees(p->rotationZ * 180.0 / kPi);
+            instance.transform.location = p.location;
+            instance.transform.rotationZDegrees = turnDegrees(p.rotationZ * 180.0 / kPi);
             c.instances.push_back(std::move(instance));
         }
         out.components.push_back(std::move(c));
