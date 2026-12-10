@@ -1,3 +1,4 @@
+from .. import blueprint_plan as bp
 from .. import ue
 from ..registry import check
 from . import blueprint
@@ -7,7 +8,7 @@ from . import blueprint
 # placements file lists for it.
 @check("placements", 65)
 def run(ctx):
-    items = [item for item in blueprint.planned(ctx, ("instanced",)) if item["group"] == "shell"]
+    items = [item for item in blueprint.planned(ctx, ("instanced",)) if bp.send_group(item["group"]) == "shell"]
     if not items:
         return "pass", "The job lists no instances."
     found = blueprint.built(ctx)

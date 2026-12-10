@@ -22,6 +22,8 @@ from plynth_unreal.context import Context  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 from plynth_unreal.steps import blueprint as step  # noqa: E402
+from plynth_unreal.steps import exterior_blueprint as exterior_step  # noqa: E402
+from plynth_unreal.checks import exterior as exterior_check  # noqa: E402
 
 CONTENT = "/Game/Plynth/Square"
 
@@ -439,6 +441,8 @@ class StepTests(unittest.TestCase):
         if ctx.piece_specs:
             step.make_pieces(ctx)
         step.run(ctx)
+        if ctx.exterior_components:
+            exterior_step.run(ctx)
         return ctx
 
     def blueprint(self):
@@ -580,6 +584,37 @@ class StepTests(unittest.TestCase):
         self.assertEqual(self.editor.actors, [])
         self.assertIn(CONTENT + "/BP_Square", self.editor.assets)
 
+    # A send with an outside only mesh makes BP_Square_Exterior beside BP_Square, without a placed copy, and a later
+    # send without it leaves the Blueprint unclaimed for the cleanup.
+    def test_exterior_blueprint(self):
+        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
+            json.dump(make_split_assembly(), handle)
+        job = copy.deepcopy(older(self.source))
+        job["assembly_file"] = "Square_assembly.json"
+        for name in ("SM_Square_f1", "SM_Square_f1_Inside", "SM_Square_Exterior", "SM_Square_Column", "SM_Square_Chair"):
+            self.editor.assets[CONTENT + "/Meshes/" + name] = "mesh " + name
+        ctx = self.send(self.context(job=job))
+        self.assertIn("Shell_f1_Inside", self.names())
+        self.assertNotIn("Shell_Exterior", self.names())
+        made = self.editor.assets[CONTENT + "/BP_Square_Exterior"]
+        self.assertEqual([h.name for h in made.handles], ["DefaultSceneRoot", "Root", "Shell_Exterior", "Part_aaaaaa_0",
+                                                          "Footprint"])
+        self.assertEqual(made.handles[2].template.props["static_mesh"], "mesh SM_Square_Exterior")
+        self.assertEqual(len(self.editor.actors), 1)
+        self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square_Exterior"), "created")
+        self.assertEqual(exterior_check.run(ctx)[0], "pass")
+        self.assertEqual(blueprint_check.run(ctx)[0], "pass")
+        again = self.send(self.context(job=job))
+        self.assertEqual(again.result.asset_action(CONTENT + "/BP_Square_Exterior"), "unchanged")
+        doc = make_split_assembly()
+        doc["components"] = [c for c in doc["components"] if c["group"] != "exterior"]
+        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
+            json.dump(doc, handle)
+        later = self.context(job=job)
+        step.gather(later)
+        self.assertEqual(later.exterior_components, [])
+        self.assertEqual(exterior_check.run(later)[0], "pass")
+
     # A job with an assembly file is planned from it.
     def test_assembly_file(self):
         doc = make_assembly()
@@ -593,6 +628,69 @@ class StepTests(unittest.TestCase):
         self.assertIn("Shell_f1", self.names())
         self.assertEqual(ctx.components[0]["values"]["mesh"], CONTENT + "/Meshes/SM_Square_Shell_f1")
         self.assertEqual(ctx.components[0]["values"]["materials"], ["brick"])
+
+
+# Returns an assembly document of a building with its inside apart and an outside only mesh: an outside and an inside
+# shell mesh, the outside only mesh, an outside door, an inside door, a facade part, a piece of furniture and a marker.
+def make_split_assembly():
+    return {"format": "plynth-export-assembly", "version": 1, "building": "Square",
+            "meshes": [{"id": "shell_out", "role": "shell", "asset": "SM_Square_f1", "folder": "Meshes/Shell"},
+                       {"id": "shell_in", "role": "shell", "asset": "SM_Square_f1_Inside", "folder": "Meshes/Shell"},
+                       {"id": "exterior", "role": "exterior", "asset": "SM_Square_Exterior", "folder": "Meshes/Exterior"},
+                       {"id": "part_a", "role": "part", "asset": "SM_Square_Column", "folder": "Meshes/Parts"},
+                       {"id": "part_b", "role": "part", "asset": "SM_Square_Chair", "folder": "Meshes/Parts"}],
+            "components": [
+                {"name": "Shell_f1", "kind": "mesh", "mesh": "shell_out", "group": "shell_outside"},
+                {"name": "Shell_f1_Inside", "kind": "mesh", "mesh": "shell_in", "group": "shell_inside"},
+                {"name": "Shell_Exterior", "kind": "mesh", "mesh": "exterior", "group": "exterior"},
+                {"name": "Part_aaaaaa_0", "kind": "mesh", "mesh": "part_a", "group": "props", "tags": ["Plynth.Outside"]},
+                {"name": "Part_bbbbbb_0", "kind": "mesh", "mesh": "part_b", "group": "props"},
+                {"name": "Footprint", "kind": "spline", "points": [[0, 0, 0], [5, 0, 0], [5, 4, 0]], "closed": True,
+                 "tags": ["PCG.Footprint"], "group": "shell"}]}
+
+
+class ExteriorPlanTests(unittest.TestCase):
+    # The exterior mesh group is its own, the shell halves are sent with the shell, and neither is a send choice.
+    def test_groups(self):
+        self.assertEqual(bp.send_group("shell_inside"), "shell")
+        self.assertEqual(bp.send_group("shell_outside"), "shell")
+        self.assertEqual(bp.send_group("exterior"), "shell")
+        self.assertEqual(bp.send_group("props"), "props")
+        self.assertEqual(assembly.groups_of({"send": "all"}), {"shell", "openings", "props"})
+
+    # The outside only Blueprint takes its own mesh, the outside parts and the markers, and leaves out the inside
+    # half of the shell, the furniture and the inside doors. The full building never holds the exterior mesh.
+    def test_exterior_specs(self):
+        job = {"content_path": CONTENT, "kit": None, "blueprint": {"name": "BP_Square", "route": "blueprint",
+                                                                   "classes": {"door": None, "window": None, "light": None}}}
+        specs, _ = assembly.from_assembly(job, make_split_assembly(), "Square", {"exterior": CONTENT + "/Meshes"})
+        full = [item["name"] for item in bp.full_specs(specs)]
+        outer = [item["name"] for item in bp.exterior_specs(specs)]
+        self.assertEqual(full, ["Shell_f1", "Shell_f1_Inside", "Part_aaaaaa_0", "Part_bbbbbb_0", "Footprint"])
+        self.assertEqual(outer, ["Shell_Exterior", "Part_aaaaaa_0", "Footprint"])
+        mesh = [item for item in specs if item["name"] == "Shell_Exterior"][0]["values"]["mesh"]
+        self.assertEqual(mesh, CONTENT + "/Meshes/SM_Square_Exterior")
+
+    # A send without an exterior mesh has no outside only Blueprint, whatever else it holds.
+    def test_no_exterior_without_mesh(self):
+        specs = [bp.spec("Footprint", "spline", "shell", points=[], closed=True),
+                 bp.spec("Door_o1", "child", "openings", actor_class="/Game/X")]
+        self.assertEqual(bp.exterior_specs(specs), [])
+
+    # A door that stands in an inside wall is left out of the outside only Blueprint.
+    def test_inside_doors_stay_out(self):
+        outer = bp.spec("Door_o1", "child", "openings", actor_class="/Game/X", tags=["Plynth.Door"])
+        inner = bp.spec("Door_o2", "child", "openings", actor_class="/Game/X", tags=["Plynth.Door", "Plynth.Inside"])
+        mesh = bp.spec("Shell_Exterior", "mesh", "exterior", mesh="/Game/M", materials=[])
+        self.assertEqual([item["name"] for item in bp.exterior_specs([outer, inner, mesh])],
+                         ["Door_o1", "Shell_Exterior"])
+
+    # The component of the inside half is removed only by a send that carries the shell.
+    def test_diff_keeps_inside_for_parts_send(self):
+        old = bp.spec("Shell_f1_Inside", "mesh", "shell_inside", mesh="/Game/M", materials=[])
+        existing = {"Shell_f1_Inside": bp.read_tags(bp.spec_tags(old))}
+        self.assertEqual(bp.diff(existing, [], {"props"})["remove"], [])
+        self.assertEqual(bp.diff(existing, [], {"shell"})["remove"], ["Shell_f1_Inside"])
 
 
 class KitTests(unittest.TestCase):

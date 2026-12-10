@@ -21,12 +21,12 @@ DEFAULT_RADIUS_M = 6.0
 def groups_of(job):
     send = job.get("send", "all")
     if isinstance(send, dict):
-        return set(name for name in bp.GROUPS if send.get(name, True))
+        return set(name for name in bp.SEND_GROUPS if send.get(name, True))
     if send == "shell":
         return {"shell"}
     if send == "parts":
         return {"openings", "props"}
-    return set(bp.GROUPS)
+    return set(bp.SEND_GROUPS)
 
 
 # Returns the route the job asks for, "blueprint" when it names none.
@@ -244,6 +244,7 @@ def import_places(ctx):
                 variant = str(tag)[len("Library.Variant:"):]
         return library_mesh_path(ctx, mesh["asset"], {"variant": variant})
     return {"shell": ctx.meshes_folder, "part": ctx.meshes_folder, "far": ctx.meshes_folder,
+            "exterior": ctx.meshes_folder,
             "opening": ctx.openings_folder, "library": library}
 
 

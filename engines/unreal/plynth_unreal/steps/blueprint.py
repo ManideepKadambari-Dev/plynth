@@ -28,7 +28,9 @@ def gather(ctx):
     if route != "blueprint":
         raise LinkError("bad_job", "The job asks for the %s route, but this version makes each building as one "
                         "Blueprint only. Choose the Blueprint route in Plynth." % route)
-    ctx.components, ctx.piece_specs = assembly.plan(ctx)
+    specs, ctx.piece_specs = assembly.plan(ctx)
+    ctx.components = bp.full_specs(specs)
+    ctx.exterior_components = bp.exterior_specs(specs)
     ctx.groups = assembly.groups_of(ctx.job)
 
 
@@ -142,11 +144,12 @@ def run(ctx):
         place(ctx, blueprint)
 
 
-# Brings the Blueprint's components in line with the plan. Returns the diff it carried out.
-def update(ctx, blueprint):
+# Brings the Blueprint's components in line with the plan (the building's components unless others are given).
+# Returns the diff it carried out.
+def update(ctx, blueprint, planned=None):
     actor_root, found = components.read(blueprint)
     root = components.root(blueprint, actor_root, found)
-    plan = bp.diff(components.notes(found), ctx.components, ctx.groups)
+    plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
     for name in plan["remove"]:
         if not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
@@ -167,12 +170,13 @@ def found_template(found, name):
     raise LinkError("level_failed", "The component %s is gone from the Blueprint." % name)
 
 
-# Gives the Blueprint's default object the building's actor tags, so every placed copy carries them.
-def set_class_tags(ctx, blueprint):
+# Gives the Blueprint's default object the building's actor tags (and any extra ones), so every placed copy carries
+# them. path is the Blueprint's package path, the building's own when none is given.
+def set_class_tags(ctx, blueprint, path=None, extra=()):
     try:
-        actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx))
+        actor_class = unreal.EditorAssetLibrary.load_blueprint_class(path or blueprint_path(ctx))
         default = unreal.get_default_object(actor_class)
-        wanted = actor_tags(ctx)
+        wanted = actor_tags(ctx) + list(extra)
         if [str(tag) for tag in default.get_editor_property("tags")] != wanted:
             default.set_editor_property("tags", [unreal.Name(tag) for tag in wanted])
     except Exception as error:

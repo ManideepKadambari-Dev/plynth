@@ -1,3 +1,4 @@
+from .. import blueprint_plan as bp
 from ..registry import check
 from . import blueprint
 
@@ -7,7 +8,7 @@ from . import blueprint
 def run(ctx):
     found = blueprint.built(ctx)
     items = blueprint.planned(ctx, ("mesh",))
-    items = [item for item in items if item["group"] == "shell"]
+    items = [item for item in items if bp.send_group(item["group"]) == "shell"]
     if found is None:
         return "fail", "The building's Blueprint is missing."
     problems = blueprint.differences(ctx, found, items)
