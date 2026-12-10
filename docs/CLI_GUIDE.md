@@ -985,11 +985,11 @@ plynth void list --floor f2
 
 ### Shape fields of plan 15
 
-Plan format 15 (0.5.3) carries the data of five shapes: split levels, jali screens, leaning walls, shell buildings and decals. The commands below set and clear it. A plan that uses none of them is saved as before and builds as before, and each value is written to the file only when it is not at its default. The same values are set from the app. Jali screens and decals are built (see `opening jali` and `decal add`); for the other shapes these commands only store the values until their own feature builds them.
+Plan format 15 (0.5.3) carries the data of five shapes: split levels, jali screens, leaning walls, shell buildings and decals. The commands below set and clear it. A plan that uses none of them is saved as before and builds as before, and each value is written to the file only when it is not at its default. The same values are set from the app. Split levels (`room level`, `room ceiling`, `floor steps`), jali screens and decals are built (see "Split levels" below, `opening jali` and `decal add`); for the other shapes these commands only store the values until their own feature builds them.
 
 ### room level
 
-Puts a room's floor above or below the level of its floor, in metres from -3 to 3, for a split level. Its walls, slab and ceiling follow in the build. An offset of 0 puts the room back and removes the key from the plan.
+Puts a room's floor above or below the level of its floor, in metres from -3 to 3, for a split level. Its walls, ceiling, doors, stairs and items follow in the build (see "Split levels" below). An offset of 0 puts the room back and removes the key from the plan.
 
 | Option | Meaning |
 |---|---|
@@ -1042,6 +1042,24 @@ plynth floor steps --floor f2 --at-doors on
 ```
 
 `not_found` for an unknown floor.
+
+**Split levels.** A plan with no room level builds exactly as before. With one, the build follows these rules, in metres above the floor's level:
+
+- A room's floor is at its `level_offset`. Its ceiling is the floor's ceiling height, or `ceiling_height` above the room's own floor when the room has one, never above the floor's ceiling height (the slab above sits there). A level that would leave less than 2 m of headroom is lowered. The build job lists `floor_z` and `ceiling_z` for every built room.
+- Every wall of the floor goes down to the lowest room floor, so the drop between two levels is closed. The wall solids of the build job carry `bottom` (0 or less, left out at 0).
+- An opening stands at the higher of the two levels it joins, 0 for a side with no room, and its `sill` in the build job is the plan's sill plus that level. The plan's own `sill` is not changed.
+- A door or plain opening at floor level between two levels gets steps on the lower side when `floor steps --at-doors` is on (the default): risers of at most 0.19 m and treads 0.28 m deep, one object `<floor>_<opening>_Steps` of kind `level_step` in the stair material. More than 0.9 m of difference gets no steps.
+- A stair starts at the level of the room it stands in and climbs the rest of the way. An item stands on its room's floor, and its `z` (also a ceiling item's) is measured from there. Both use the level of the room that holds the item's or the stair's position.
+- A room on a floor that has a floor below cannot be sunk into the slab: a negative level there is built at the floor's level.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `room_level_sunk_in_slab` | warning | A room on a floor with a floor below has a negative level. It is built at the floor's level. The `object` is the room. |
+| `room_level_too_high` | warning | The level leaves less than 2 m of headroom, so the room is built lower. |
+| `room_ceiling_too_tall` | warning | The room's own ceiling would go through the slab above, so it stops at the floor's ceiling height. Raise the floor's ceiling height for a taller room. |
+| `door_step_too_tall` | warning | A door joins two levels more than 0.9 m apart, so it has no steps. The `object` is the opening. Use a stair. |
+| `door_level_drop` | warning | A door joins two levels more than 0.45 m apart and steps at doors are off, so there is a drop at the door. |
+| `opening_above_wall` | warning | An opening in a raised room would reach above its wall's top. Make it lower or shorter. |
 
 ### wall lean
 

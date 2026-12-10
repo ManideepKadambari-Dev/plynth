@@ -44,6 +44,7 @@
 - The first send to a level that holds a building sent by 0.5.2 replaces its loose actors with one copy of the Blueprint where the old building stood. Old meshes that other levels still use are kept, and the report lists those levels as `old_actors_elsewhere` so you can open and sync them.
 - Jali screens: the fill **Jali screen** cuts a pattern (lattice, hexagonal, star, floral, perforated, or a picture of your own as the mask) right through a panel as real holes, in any opening outline, with a frame, a thickness and a cut depth. It can be swapped for a library asset. In the inspector and with `opening jali` and `opening patterns`.
 - Decals: twelve stains, cracks, leaks and dirt patches drawn for Plynth, laid on walls, floors and ceilings as flat pictures with opacity that export to FBX, glTF and Unreal. Place them from the Decals group of the wall and room inspector, or by rule (`decal place`: under sills, near the ground, scattered stains). `decal catalog` and `decal rules` list them. They can be swapped for a library asset.
+- Split levels: a room can stand higher or lower than its floor and have a ceiling of its own (inspector fields Level and Ceiling, `room level`, `room ceiling`). Its floor, ceiling, walls, doors, steps, stairs, items and the kit follow, the plan label shows the level, and `floor steps` turns the steps at doors off. Impossible cases are reported in plain words.
 
 ## Fixes
 

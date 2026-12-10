@@ -286,6 +286,19 @@ If you click where no closed area exists, the status bar says "No closed area he
 
 The same room finding is available to scripts with `room find` and `room add`. See the [Command line guide](CLI_GUIDE.md).
 
+### Split levels
+
+A villa often has a living room a few steps down, or a study a few steps up. Select the room and set **Level** in the inspector, from -3 m to 3 m: positive puts the room's floor above the floor's level, negative below it. The plan shows it in the room's label, for example "14.44 m², level +0.30 m". A room with no level is at its floor's level, as before.
+
+- **Ceiling.** The room's ceiling stays at the floor's ceiling height unless you tick **Own ceiling height** and set **Ceiling**, the height from the room's own floor. A ceiling never goes above the floor's ceiling height, because the slab above sits there, so raise the floor's ceiling height for a taller room. A room keeps at least 2 m between its floor and ceiling.
+- **Walls.** The walls of a floor with a sunken room go down to its lowest floor, so the room is walled all round and the drop between two levels is closed. Walls keep their height above the floor's level.
+- **Doors and windows.** An opening stands at the higher of the two levels it joins, with its sill on top of that. The level outside a room is the floor's level, so a door out of a raised room gets steps outside, and a door out of a sunken room gets steps inside.
+- **Steps at doors.** A door between two levels gets steps on the lower side, built from the stair material. Turn **Steps at doors** off in the floor's inspector to leave the drop. A difference of more than 0.9 m gets no steps and the build says so: use a stair.
+- **Stairs, items and lights.** A stair starts at the level of the room it stands in and climbs the rest of the way to the floor above. An item stands on its room's floor, and its height is measured from there, so a ceiling item hangs from its own room's ceiling.
+- **Upper floors.** A room on a floor that has a floor below cannot be sunk into the slab, so a negative level there is built at the floor's level and the build says so. Raise the other rooms instead.
+
+The build reports problems in plain words: `room_level_sunk_in_slab`, `room_level_too_high`, `room_ceiling_too_tall`, `door_step_too_tall`, `door_level_drop` and `opening_above_wall`. The 3D view shows the levels, steps and walls as built. Scripts set the same values with `room level`, `room ceiling` and `floor steps`. See the [Command line guide](CLI_GUIDE.md).
+
 ## Openings
 
 An opening is a cut through a wall: a door, a window, or a plain opening with nothing in it. It sits on one wall and cuts the wall's band, so the plan image shows through the gap.

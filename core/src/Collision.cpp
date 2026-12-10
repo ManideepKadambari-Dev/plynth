@@ -1,6 +1,7 @@
 #include "plynth/core/Collision.h"
 
 #include "plynth/core/Roofs.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/WallGeometry.h"
 
 #include "BandOutline.h"
@@ -111,12 +112,13 @@ void makeAnticlockwise(std::vector<Vec2>& ring)
     if (signedArea(ring) < 0.0) std::reverse(ring.begin(), ring.end());
 }
 
-// The solid height ranges of a wall slice from 0 to height, once the openings that cover it are taken out.
-std::vector<HeightRange> solidRanges(double height, std::vector<HeightRange> gaps)
+// The solid height ranges of a wall slice from base (0, or lower where the floor has a sunken room) to height, once
+// the openings that cover it are taken out.
+std::vector<HeightRange> solidRanges(double height, std::vector<HeightRange> gaps, double base = 0.0)
 {
     std::sort(gaps.begin(), gaps.end(), [](const HeightRange& a, const HeightRange& b) { return a.low < b.low; });
     std::vector<HeightRange> out;
-    double at = 0.0;
+    double at = base;
     for (const HeightRange& gap : gaps) {
         if (gap.low > at + kLevelEps) out.push_back({at, std::min(gap.low, height)});
         at = std::max(at, gap.high);
@@ -233,6 +235,7 @@ void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, s
     const std::vector<Vec2>& line = path.centreLine;
     const double half = wall.thickness / 2.0;
     const double height = wallHeight(floor, wall);
+    const double bottom = lowestLevel(floor);
 
     std::vector<double> cumulative(line.size(), 0.0);
     for (std::size_t i = 1; i < line.size(); ++i) cumulative[i] = cumulative[i - 1] + distance(line[i - 1], line[i]);
@@ -248,7 +251,7 @@ void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, s
         const Opening* opening = findOpening(floor, built.id);
         if (!opening) continue;
         WallCut cut;
-        cut.low = std::max(0.0, built.sill);
+        cut.low = std::max(bottom, built.sill);
         cut.high = built.sill + built.height >= height - kLevelEps ? height : built.sill + built.height;
         double keys[2];
         for (int k = 0; k < 2; ++k) {
@@ -291,7 +294,7 @@ void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, s
                 gaps.push_back({cut.low, cut.high});
             }
         }
-        ranges[i] = solidRanges(height, std::move(gaps));
+        ranges[i] = solidRanges(height, std::move(gaps), bottom);
     }
 
     Clipper2Lib::PathsD subject;
@@ -780,7 +783,7 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
         WorldPolygon polygon;
         polygon.outline = opening.threshold;
         makeAnticlockwise(polygon.outline);
-        slabPieces(thresholds.pieces, polygon, build.elevation - down, build.elevation);
+        slabPieces(thresholds.pieces, polygon, build.elevation + opening.sill - down, build.elevation + opening.sill);
     }
     if (!thresholds.pieces.empty()) shapes.push_back(std::move(thresholds));
 

@@ -270,7 +270,7 @@ std::vector<StairRailing> stairRailings(const Plan& plan, const TrimSettings& se
             const StairLayout layout = stairLayout(plan, floor, stair);
             if (!layout.status.ok()) continue;
             if (!stair.asset) {
-                StairRailing sides = stairSides(floor, stair, layout, elevations[i], settings, profile);
+                StairRailing sides = stairSides(floor, stair, layout, elevations[i] + layout.startLevel, settings, profile);
                 sides.profileMissing = missing;
                 if (!sides.sweeps.empty()) out.push_back(std::move(sides));
             }
