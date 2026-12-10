@@ -261,8 +261,8 @@ TEST_CASE("budget: the report form round trips and validates", "[core][export][b
     const nlohmann::json budgetOnly = plain(json);
     nlohmann::json schema = nlohmann::json::parse(plynth::test::readTextFile(std::filesystem::path(PLYNTH_SCHEMA_DIR) / "export-report.schema.json"));
     REQUIRE(schema["properties"].contains("budget"));
-    // material_names, reduced and orm_saved_bytes are the keys that are not required.
-    REQUIRE(schema["properties"]["budget"]["required"].size() == budgetOnly.size() - 3);
+    // material_names, hidden_triangles_removed, reduced and orm_saved_bytes are the keys that are not required.
+    REQUIRE(schema["properties"]["budget"]["required"].size() == budgetOnly.size() - 4);
 }
 
 TEST_CASE("budget: one colour pictures written as 4 by 4 are not counted as made smaller", "[core][export][budget]") {

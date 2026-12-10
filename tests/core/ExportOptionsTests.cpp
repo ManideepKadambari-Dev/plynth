@@ -677,7 +677,7 @@ TEST_CASE("building types and Unreal content paths are checked as the link optio
 
 TEST_CASE("the link's atlas, trim sheet and wear switches round trip and are written only when on", "[core][export][sheets]") {
     ExportOptions options;
-    CHECK_FALSE(exportOptionsToJson(options).contains("links"));
+    CHECK(exportOptionsToJson(options).at("links").empty());
 
     EngineLinkOptions link;
     link.atlas = true;

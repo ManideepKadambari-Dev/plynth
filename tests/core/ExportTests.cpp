@@ -873,7 +873,8 @@ TEST_CASE("without a library the export goes on and says why the kit was left ou
     REQUIRE(report.kit.asked);
     REQUIRE_FALSE(report.kit.written);
     REQUIRE(report.kit.skipped == "No library is set, so the kit was left out.");
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json",
+                                                       "Square_assembly.json"});
     REQUIRE(lastJob(f)["params"]["kit"].is_null());
     REQUIRE(reportProblem(f.reportFile()).empty());
 }
@@ -891,7 +892,8 @@ TEST_CASE("switching the kit off removes the old kit files at the next export", 
     plynth::test::requireOk(report.status);
     REQUIRE_FALSE(report.kit.asked);
     REQUIRE_FALSE(report.kit.written);
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json",
+                                                       "Square_assembly.json"});
 }
 
 TEST_CASE("a blocked export leaves the old kit files", "[core][export][run][kit]") {
