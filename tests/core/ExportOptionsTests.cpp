@@ -592,6 +592,7 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     link.hlodLayer = "/Game/Plynth/HLOD_Plynth_Buildings";
     link.splitInterior = true;
     link.exteriorVersion = true;
+    link.buildingType = "Corner shop";
     const Json json = exportOptionsToJson(options);
     CHECK(json["version"] == 6);
     CHECK(json["links"]["unreal"]["send"] == Json::array({"shell", "props"}));
@@ -600,6 +601,7 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     CHECK(json["links"]["unreal"]["hlod_layer"] == "/Game/Plynth/HLOD_Plynth_Buildings");
     CHECK(json["links"]["unreal"]["split_interior"] == true);
     CHECK(json["links"]["unreal"]["exterior_version"] == true);
+    CHECK(json["links"]["unreal"]["building_type"] == "Corner shop");
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);
     REQUIRE(back.status.ok());
@@ -615,6 +617,7 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     CHECK_FALSE(smallJson["links"]["unreal"].contains("hlod_layer"));
     CHECK_FALSE(smallJson["links"]["unreal"].contains("split_interior"));
     CHECK_FALSE(smallJson["links"]["unreal"].contains("exterior_version"));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("building_type"));
     CHECK(schemaProblem("export-options.schema.json", plain(smallJson)).empty());
 
     // A link at its defaults still leaves no entry.
@@ -639,6 +642,8 @@ TEST_CASE("bad version 6 link settings are refused with the field named", "[core
     CHECK(where(R"({"hlod_layer": "HLOD"})") == "/links/unreal/hlod_layer");
     CHECK(where(R"({"split_interior": "yes"})") == "/links/unreal/split_interior");
     CHECK(where(R"({"exterior_version": 1})") == "/links/unreal/exterior_version");
+    CHECK(where(R"({"building_type": " House"})") == "/links/unreal/building_type");
+    CHECK(where(R"({"building_type": "Shop/Office"})") == "/links/unreal/building_type");
     CHECK(where(R"({"colour": 1})") == "/links/unreal/colour");
     CHECK_FALSE(schemaProblem("export-options.schema.json",
                               nlohmann::json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"send": []}}})")).empty());
@@ -657,6 +662,7 @@ TEST_CASE("a version 5 options file reads with send all on and no classes and is
     CHECK(link.hlodLayer.empty());
     CHECK_FALSE(link.splitInterior);
     CHECK_FALSE(link.exteriorVersion);
+    CHECK(link.buildingType.empty());
     CHECK_FALSE(link.packMaterials);
     CHECK_FALSE(link.kit);
     const Json written = exportOptionsToJson(old.options);
@@ -674,4 +680,17 @@ TEST_CASE("a version 5 options file reads with send all on and no classes and is
     const Json saved = Json::parse(readTextFile(dir.path() / "export-options.json"));
     CHECK(saved["version"] == 6);
     CHECK(schemaProblem("export-options.schema.json", plain(saved)).empty());
+}
+
+TEST_CASE("building types and Unreal content paths are checked as the link options take them", "[core][exportoptions][send]") {
+    CHECK(isBuildingType("House"));
+    CHECK(isBuildingType("Corner shop"));
+    CHECK(isBuildingType("Tower_2-B"));
+    CHECK_FALSE(isBuildingType(""));
+    CHECK_FALSE(isBuildingType(" House"));
+    CHECK_FALSE(isBuildingType("Shop/Office"));
+    CHECK_FALSE(isBuildingType(std::string(41, 'a')));
+    CHECK(isUnrealContentPath("/Game/Gameplay/BP_MyDoor"));
+    CHECK_FALSE(isUnrealContentPath("BP_MyDoor"));
+    CHECK_FALSE(isUnrealContentPath("/Game/My Door"));
 }

@@ -48,6 +48,12 @@ struct LinkArgs {
     std::string atlas;
     std::string trimSheets;
     std::string bakeWear;
+    std::optional<std::string> doorClass;
+    std::optional<std::string> windowClass;
+    std::optional<std::string> lightClass;
+    std::string spatiallyLoaded;
+    std::optional<std::string> hlodLayer;
+    std::optional<std::string> buildingType;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -124,6 +130,13 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["send"] = engineSendSetNames(options.send);
     json["split_interior"] = options.splitInterior;
     json["exterior_version"] = options.exteriorVersion;
+    const auto textOrNull = [](const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); };
+    json["door_class"] = textOrNull(options.doorClass);
+    json["window_class"] = textOrNull(options.windowClass);
+    json["light_class"] = textOrNull(options.lightClass);
+    json["spatially_loaded"] = options.spatiallyLoaded;
+    json["hlod_layer"] = textOrNull(options.hlodLayer);
+    json["building_type"] = textOrNull(options.buildingType);
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -364,12 +377,28 @@ std::optional<bool> onOff(const std::string& value) {
 Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
+    const bool gameSettings = args.doorClass || args.windowClass || args.lightClass || !args.spatiallyLoaded.empty() ||
+                              args.hlodLayer || args.buildingType;
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
         args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
-        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty()) {
+        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
-                            "--trim-sheets, --bake-wear, --split-interior or --exterior-version.");
+                            "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
+                            "--light-class, --spatially-loaded, --hlod-layer or --building-type.");
+    }
+    for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
+                                      std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
+        if (*value && !(*value)->empty() && **value != "none" && !isUnrealContentPath(**value)) {
+            return badArguments(command, "bad_arguments",
+                                std::string(flag) + " takes an Unreal path such as /Game/Gameplay/BP_MyDoor, or none for "
+                                "Plynth's own.");
+        }
+    }
+    if (args.buildingType && !args.buildingType->empty() && *args.buildingType != "none" && !isBuildingType(*args.buildingType)) {
+        return badArguments(command, "bad_arguments",
+                            "--building-type takes up to 40 letters, digits, spaces, _ or -, starting with a letter or "
+                            "digit, for example House or \"Corner shop\", or none.");
     }
     if (!args.sync.empty() && !args.autoSync.empty()) {
         return badArguments(command, "bad_arguments", "Give --auto-sync or the older --sync, not both.");
@@ -437,6 +466,17 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.exteriorVersion)) {
         options.exteriorVersion = *value;
+    }
+    const auto chosen = [](const std::optional<std::string>& value, std::string& out) {
+        if (value) out = *value == "none" ? std::string() : *value;
+    };
+    chosen(args.doorClass, options.doorClass);
+    chosen(args.windowClass, options.windowClass);
+    chosen(args.lightClass, options.lightClass);
+    chosen(args.hlodLayer, options.hlodLayer);
+    chosen(args.buildingType, options.buildingType);
+    if (const auto value = onOff(args.spatiallyLoaded)) {
+        options.spatiallyLoaded = *value;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -663,6 +703,27 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: also send BP_<Building>_Exterior, the outside only version of the building for buildings the "
                    "player never enters. Off by default.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--door-class", args.doorClass,
+                   "Your own door Blueprint, placed in place of Plynth's door class with the same mesh, place and "
+                   "values, for example /Game/Gameplay/BP_MyDoor. none: Plynth's own.")
+        ->type_name("PATH|none");
+    sub.add_option("--window-class", args.windowClass, "Your own window Blueprint, as --door-class. none: Plynth's own.")
+        ->type_name("PATH|none");
+    sub.add_option("--light-class", args.lightClass,
+                   "Your own light Blueprint, placed in place of each light with its brightness, colour, reach and "
+                   "room. none: Plynth's lights and light switch.")
+        ->type_name("PATH|none");
+    sub.add_option("--spatially-loaded", args.spatiallyLoaded,
+                   "World Partition: on, copies stream in and out with the grid. off: always loaded.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--hlod-layer", args.hlodLayer,
+                   "World Partition: the HLOD layer that merges far copies, made when missing, for example "
+                   "/Game/Plynth/HLOD_Plynth_Buildings. none: no layer.")
+        ->type_name("PATH|none");
+    sub.add_option("--building-type", args.buildingType,
+                   "The kind of building, sent as the actor tag Type.<type> for PCG and game code, for example House. "
+                   "none: no type tag.")
+        ->type_name("TEXT|none");
 }
 
 }
@@ -736,7 +797,8 @@ std::vector<CommandSpec> linkCommands() {
                                  &linkSync, &addSyncOptions));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
-                                 "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior and --exterior-version.",
+                                 "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
+                                 "the door, window and light classes, World Partition and the building type.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "

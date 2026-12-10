@@ -12,7 +12,7 @@ CLASS_PREFIX = "PlynthClass:"
 GROUP_PREFIX = "PlynthGroup:"
 
 # The component kinds and the send groups of the assembly file (plan 1.5).
-KINDS = ("mesh", "instanced", "child", "light", "spline", "marker")
+KINDS = ("mesh", "instanced", "child", "light", "spline", "marker", "switch")
 LIGHTS = ("point", "spot", "rect")
 # shell_inside and shell_outside (issue 123) are the shell split by the rooms' side; exterior (issue 256) is the mesh of
 # the outside only version. All three are sent with the shell.

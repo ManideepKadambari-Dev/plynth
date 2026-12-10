@@ -41,6 +41,7 @@ def describe(actor):
     found = {}
     instances = 0
     children = 0
+    child_classes = {}
     names = []
     for component in actor.get_components_by_class(unreal.ActorComponent):
         kind = type(component).__name__
@@ -50,8 +51,12 @@ def describe(actor):
             instances += component.get_instance_count()
         if isinstance(component, unreal.ChildActorComponent) and component.get_editor_property("child_actor"):
             children += 1
+            kind = component.get_editor_property("child_actor").get_class().get_name()
+            child_classes[kind] = child_classes.get(kind, 0) + 1
     return {"label": actor.get_actor_label(), "classes": found, "instances": instances, "child_actors": children,
-            "has_users_lamp": USERS in names, "tags": [str(tag) for tag in actor.tags]}
+            "has_users_lamp": USERS in names, "tags": [str(tag) for tag in actor.tags], "child_classes": child_classes,
+            "spatially_loaded": actor.get_editor_property("is_spatially_loaded"),
+            "hlod_layer": str(actor.get_editor_property("hlod_layer"))}
 
 
 # Adds a point light of the user's own to the Blueprint, as a user would in the Blueprint editor.

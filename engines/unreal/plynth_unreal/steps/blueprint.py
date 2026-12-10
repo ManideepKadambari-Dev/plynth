@@ -158,7 +158,8 @@ def update(ctx, blueprint, planned=None):
     for item in plan["change"]:
         components.write(ctx, found_template(found, item["name"]), item)
     for item in plan["add"]:
-        _, template = components.add(blueprint, root, bp.class_key(item), item["name"])
+        parent = actor_root if item["kind"] == "switch" else root
+        _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
         components.write(ctx, template, item)
     return plan
 
@@ -184,9 +185,16 @@ def set_class_tags(ctx, blueprint, path=None, extra=()):
         ue.warn("could not give %s its actor tags: %s" % (blueprint.get_name(), error))
 
 
-# Returns the actor tags every copy of the building carries.
+# Returns the actor tags every copy of the building carries: Plynth's own, then the building's type, size, floor
+# count and style tags from the assembly and the job, which PCG rules and game code pick buildings by.
 def actor_tags(ctx):
-    return [ACTOR_TAGS[0], ctx.job["level"]["tag"], ACTOR_TAGS[1]]
+    tags = [ACTOR_TAGS[0], ctx.job["level"]["tag"], ACTOR_TAGS[1]]
+    found = ctx.job.get("blueprint")
+    kind = found.get("type") if isinstance(found, dict) else None
+    if isinstance(kind, str) and kind:
+        tags.append("Type." + kind.replace(" ", "_"))
+    tags += [tag for tag in getattr(ctx, "building_tags", None) or [] if tag not in tags]
+    return tags
 
 
 # Returns the placed copies of the building's Blueprint in the open level.

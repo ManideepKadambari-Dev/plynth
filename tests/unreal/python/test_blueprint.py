@@ -16,6 +16,7 @@ unreal = fake_unreal.install()
 
 from plynth_unreal import assembly, components, older_job, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
+from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal.checks import blueprint as blueprint_check, lights as lights_check  # noqa: E402
 from plynth_unreal.checks import placements as placements_check  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
@@ -39,11 +40,16 @@ class Template:
 
     def set_editor_property(self, name, value):
         self.props[name] = value
+        if name == "child_actor_class":
+            self.props["child_actor_template"] = ChildActor(value)
 
     def get_editor_property(self, name):
         if name not in self.props:
             raise AttributeError(name)
         return self.props[name]
+
+    def get_name(self):
+        return self.class_name
 
     def clear_instances(self):
         self.instances = []
@@ -62,6 +68,24 @@ class Template:
 
     def set_closed_loop(self, closed, update):
         self.props["closed"] = closed
+
+
+class ChildActor:
+    # The actor a child actor component makes, with the variables of Plynth's door class when its class is that
+    # one and none for any other class.
+    def __init__(self, actor_class):
+        door = getattr(getattr(actor_class, "blueprint", None), "name", "") == "BP_PlynthDoor"
+        self.props = dict((name, None) for name in gc.opening_data("x", 90.0, "o", [])) if door else {}
+
+    def set_editor_property(self, name, value):
+        if name not in self.props:
+            raise AttributeError(name)
+        self.props[name] = value
+
+    def get_editor_property(self, name):
+        if name not in self.props:
+            raise AttributeError(name)
+        return self.props[name]
 
 
 class Handle:
@@ -286,9 +310,11 @@ def make_assembly():
                  "instances": [{"transform": {"location": [1, 2, 0], "rotation_z_degrees": 90}},
                                {"transform": {"location": [4, 2, 0]}}]},
                 {"name": "Door_o3", "kind": "door", "opening": "o3", "leaf_mesh": "leaf_o3", "hinge": [1, 2, 0],
-                 "open_angle": 90, "group": "openings", "tags": ["Plynth.Door"], "transform": {"location": [1, 2, 0]}},
+                 "open_angle": 90, "group": "openings", "tags": ["Plynth.Door", "Room:r1", "Room.Kitchen", "Room:Outside"],
+                 "transform": {"location": [1, 2, 0]}},
                 {"name": "Light_l4", "kind": "light", "light": "point", "intensity_lm": 800, "color": [1, 0.9, 0.8],
-                 "radius": 6, "cast_shadows": True, "group": "props", "transform": {"location": [2, 2, 2.5]}},
+                 "radius": 6, "cast_shadows": True, "group": "props", "transform": {"location": [2, 2, 2.5]},
+                 "tags": ["Plynth.Light", "Room:r1", "Room.Kitchen"]},
                 {"name": "Footprint", "kind": "spline", "points": [[0, 0, 0], [5, 0, 0], [5, 4, 0]], "closed": True,
                  "tags": ["PCG.Footprint"], "group": "shell"},
                 {"name": "FrontDoor", "kind": "marker", "transform": {"location": [1, 0, 0]}, "tags": ["PCG.FrontDoor"],
@@ -301,7 +327,8 @@ class AssemblyTests(unittest.TestCase):
             "name": "BP_Square", "route": "blueprint", "classes": {"door": None, "window": None, "light": None}}}
 
     # Every assembly component kind becomes its spec, kit pieces come from the shared kit folder, places go to
-    # centimetres with Y mirrored, and a door gets its own piece Blueprint.
+    # centimetres with Y mirrored, a door is a copy of Plynth's door class with its leaf mesh, angle and rooms, and
+    # the lights get the building's light switch.
     def test_from_assembly(self):
         specs, pieces = assembly.from_assembly(self.job(), make_assembly(), "Square")
         named = dict((item["name"], item) for item in specs)
@@ -313,22 +340,46 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(kit["materials"], ["brick"])
         door = named["Door_o3"]
         self.assertEqual(door["kind"], "child")
-        self.assertEqual(door["values"]["actor_class"], CONTENT + "/Blueprints/BP_Square_Door_o3")
+        self.assertEqual(door["values"]["actor_class"], "/Game/Plynth/Classes/BP_PlynthDoor")
         self.assertEqual(door["values"]["transform"]["location"], [100.0, -200.0, 0.0])
-        self.assertEqual(pieces[0]["path"], CONTENT + "/Meshes/Openings/SM_Square_Leaf_o3")
+        self.assertEqual(door["values"]["data"], {"LeafMesh": CONTENT + "/Meshes/Openings/SM_Square_Leaf_o3",
+                                                  "OpenAngle": -90.0, "Opening": "o3", "RoomFront": "r1",
+                                                  "RoomBack": "Outside"})
+        self.assertEqual(door["values"]["tags"], ["Plynth.Door", "Room:r1", "Room.Kitchen", "Room:Outside"])
+        self.assertEqual(pieces, [])
+        self.assertEqual(named["LightSwitch"]["kind"], "switch")
+        self.assertEqual(named["LightSwitch"]["values"]["component_class"], "/Game/Plynth/Classes/BPC_PlynthLightSwitch")
+        self.assertEqual(named["Light_l4"]["values"]["tags"], ["Plynth.Light", "Room:r1", "Room.Kitchen"])
         light = named["Light_l4"]["values"]
         self.assertEqual((light["light"], light["lumens"], light["radius"]), ("point", 800.0, 600.0))
         self.assertEqual(named["Footprint"]["values"]["points"][2], [500.0, -400.0, 0.0])
         self.assertEqual(named["FrontDoor"]["values"]["tags"], ["PCG.FrontDoor"])
 
-    # The user's own door class is used as it is and no piece Blueprint is made for it.
+    # The user's own door class is placed in place of Plynth's with the same place and values, and no piece
+    # Blueprint is made for it.
     def test_user_door_class(self):
         job = self.job()
         job["blueprint"]["classes"]["door"] = "/Game/MyDoors/BP_MyDoor"
         specs, pieces = assembly.from_assembly(job, make_assembly(), "Square")
         door = [item for item in specs if item["name"] == "Door_o3"][0]
         self.assertEqual(door["values"]["actor_class"], "/Game/MyDoors/BP_MyDoor")
+        self.assertEqual(door["values"]["data"]["LeafMesh"], CONTENT + "/Meshes/Openings/SM_Square_Leaf_o3")
+        self.assertEqual(door["values"]["transform"]["location"], [100.0, -200.0, 0.0])
         self.assertEqual(pieces, [])
+
+    # The user's own light class takes the place of each light as a child actor with the light's values, and the
+    # building then needs no light switch of Plynth's.
+    def test_user_light_class(self):
+        job = self.job()
+        job["blueprint"]["classes"]["light"] = "/Game/MyLights/BP_MyLamp"
+        specs, _ = assembly.from_assembly(job, make_assembly(), "Square")
+        named = dict((item["name"], item) for item in specs)
+        lamp = named["Light_l4"]
+        self.assertEqual(lamp["kind"], "child")
+        self.assertEqual(lamp["values"]["actor_class"], "/Game/MyLights/BP_MyLamp")
+        self.assertEqual(lamp["values"]["data"], {"Intensity": 800.0, "LightColor": [1.0, 0.9, 0.8, 1.0],
+                                                  "AttenuationRadius": 600.0, "Room": "r1"})
+        self.assertNotIn("LightSwitch", named)
 
     # A broken assembly file is refused, as is a component of a kind this version does not know.
     def test_refuses(self):
@@ -358,7 +409,9 @@ class AssemblyTests(unittest.TestCase):
         specs, pieces = assembly.from_assembly(self.job(), doc, "Square", places)
         named = dict((item["name"], item) for item in specs)
         self.assertEqual(named["Shell_f1"]["values"]["mesh"], CONTENT + "/Meshes/SM_Square_Shell_f1")
-        self.assertEqual(pieces[0]["path"], CONTENT + "/Openings/SM_Square_Leaf_o3")
+        self.assertEqual(named["Door_o3"]["values"]["data"]["LeafMesh"], CONTENT + "/Openings/SM_Square_Leaf_o3")
+        self.assertNotIn("Door_o9", named)
+        self.assertEqual(pieces, [])
         self.assertEqual(named["Lib_sofa_blue"]["values"]["mesh"], "/Game/Plynth/Library/Assets/Sofa/Library.Variant:blue")
         self.assertNotIn("Door_o9", named)
 
@@ -591,36 +644,6 @@ class StepTests(unittest.TestCase):
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 0)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 0.0)
 
-    # With a far version, the leaf of a door or window stops drawing at the swap distance too, and a send without one
-    # takes the distance away again.
-    def test_far_distance_on_moving_pieces(self):
-        doc = make_assembly()
-        doc["components"] = [doc["components"][2]]
-        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
-            json.dump(doc, handle)
-        job = copy.deepcopy(older(self.source))
-        job["assembly_file"] = "Square_assembly.json"
-        self.editor.assets[CONTENT + "/Openings/SM_Square_Leaf_o3"] = "leaf"
-        ctx = self.context(job=job)
-        ctx.far_proxy = {"mesh": CONTENT + "/Meshes/Far/SM_Square_Far", "distance_cm": 25000.0}
-        step.gather(ctx)
-        self.assertEqual(ctx.piece_specs[0]["max_draw_cm"], 25000.0)
-        with mock.patch("plynth_unreal.steps.openings.set_up_hinge", lambda hinge, angle: True), \
-                mock.patch("plynth_unreal.steps.openings.blueprint_problem", lambda made, path: None):
-            self.far_pieces(ctx, job)
-
-    # Makes the pieces with and without a far version and checks the leaf's farthest draw distance.
-    def far_pieces(self, ctx, job):
-        step.make_pieces(ctx)
-        piece = self.editor.assets[CONTENT + "/Blueprints/BP_Square_Door_o3"]
-        leaf = [h for h in piece.handles if h.name == "Leaf"][0].template
-        self.assertEqual(leaf.props["ld_max_draw_distance"], 25000.0)
-        plain = self.context(job=job)
-        step.gather(plain)
-        self.assertNotIn("max_draw_cm", plain.piece_specs[0])
-        step.make_pieces(plain)
-        self.assertEqual(leaf.props["ld_max_draw_distance"], 0.0)
-
     # A light component gets lumens, its cone and colour, moves, and is counted by its check.
     def test_lights(self):
         ctx = self.context()
@@ -638,25 +661,34 @@ class StepTests(unittest.TestCase):
         self.assertEqual(lights_check.count_check(ctx, "spot", 1, "spot lights")[0], "pass")
         self.assertEqual(lights_check.count_check(ctx, "spot", 2, "spot lights")[0], "warning")
 
-    # A moving piece gets its own Blueprint with a leaf and a hinge, held by a child actor component at its hinge
-    # whose class is set through the property (issue 237).
+    # A moving piece is a child actor of Plynth's door class at its hinge, its class set through the property
+    # (issue 237), with the leaf mesh and the open angle set on the copy it makes; no piece Blueprint is made.
     def test_moving_piece(self):
         leaf = CONTENT + "/Openings/SM_f1_o1_Leaf"
         self.editor.assets[leaf] = "leaf mesh"
+        door_class = Blueprint("BP_PlynthDoor")
+        self.editor.assets[gc.class_path("door")] = door_class
         ctx = self.context()
         ctx.pieces = [{"mesh": "SM_f1_o1_Leaf", "opening": "o1", "kind": "door", "part": "leaf", "hinge": [1.0, 2.0, 0.0],
                        "axis": [0, 0, 1], "open_angle": -90.0, "path": leaf}]
-        with mock.patch("plynth_unreal.steps.openings.set_up_hinge", lambda hinge, angle: True), \
-                mock.patch("plynth_unreal.steps.openings.blueprint_problem", lambda made, path: None):
-            self.send(ctx)
-        piece = self.editor.assets[CONTENT + "/Blueprints/BP_Square_Door_o1_Leaf"]
-        self.assertEqual([h.name for h in piece.handles], ["DefaultSceneRoot", "Leaf", "Hinge"])
-        self.assertEqual(piece.handles[1].template.props["static_mesh"], "leaf mesh")
+        self.send(ctx)
+        self.assertNotIn(CONTENT + "/Blueprints/BP_Square_Door_o1_Leaf", self.editor.assets)
         holder = [h for h in self.blueprint().handles if h.name == "Door_o1_Leaf"][0].template
         self.assertEqual(holder.class_name, "ChildActorComponent")
-        self.assertIs(holder.props["child_actor_class"].blueprint, piece)
+        self.assertIs(holder.props["child_actor_class"].blueprint, door_class)
         self.assertEqual(holder.props["relative_location"].x, 100.0)
         self.assertEqual(holder.props["relative_location"].y, -200.0)
+        copy = holder.props["child_actor_template"].props
+        self.assertEqual(copy["LeafMesh"], "leaf mesh")
+        self.assertEqual(copy["OpenAngle"], 90.0)
+        self.assertEqual(str(copy["Opening"]), "o1")
+
+    # A user's own door class gets only the values it has variables for.
+    def test_user_class_gets_what_it_has(self):
+        template = Template("ChildActorComponent")
+        template.set_editor_property("child_actor_class", ActorClass(Blueprint("BP_MyDoor")))
+        components.write_child_data(template, gc.opening_data(None, 90.0, "o1", []))
+        self.assertEqual(template.props["child_actor_template"].props, {})
 
     # A shell send leaves the props as they are, a send of everything removes the ones that are gone.
     def test_groups_keep_other_parts(self):

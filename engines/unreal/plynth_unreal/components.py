@@ -1,6 +1,7 @@
 import unreal
 
 from . import blueprint_plan as bp
+from . import game_classes as gc
 from . import ue
 from .errors import LinkError
 
@@ -26,8 +27,13 @@ def subsystem():
     return unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
 
 
-# Returns the engine class of a class key.
+# Returns the engine class of a class key. The light switch is Plynth's own component class.
 def engine_class(key):
+    if key == "switch":
+        found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path("switch"))
+        if found is None:
+            raise LinkError("level_failed", "The light switch class %s is missing." % gc.class_path("switch"))
+        return found
     return getattr(unreal, CLASS_NAMES[key])
 
 
@@ -206,6 +212,34 @@ def write_child(template, item):
     if actor_class is None:
         raise LinkError("level_failed", "The class %s for %s could not be loaded." % (path, item["name"]))
     template.set_editor_property("child_actor_class", actor_class)
+    write_child_data(template, item["values"].get("data") or {})
+
+
+# Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the
+# open angle, the rooms and the like. A value the class has no variable for is left out, so a user's own class
+# gets only what it asks for.
+def write_child_data(template, data):
+    if not data:
+        return
+    actor = ue.try_get(template, "child_actor_template")
+    if actor is None:
+        ue.warn("the child actor of %s has no template, so its values were not set" % template.get_name())
+        return
+    for name, value in sorted(data.items()):
+        try:
+            actor.get_editor_property(name)
+        except Exception:
+            continue
+        if name == "LeafMesh":
+            value = load_mesh(value, template.get_name())
+        elif name == "LightColor":
+            value = unreal.LinearColor(*value)
+        elif name in ("Opening", "RoomFront", "RoomBack", "Room"):
+            value = unreal.Name(value)
+        try:
+            actor.set_editor_property(name, value)
+        except Exception as error:
+            ue.warn("could not set %s on the child actor of %s: %s" % (name, template.get_name(), error))
 
 
 # Sets a light template's brightness in lumens, reach, colour, shadows, and its cone or size. Lights move, so the

@@ -573,6 +573,25 @@ bool isContentPath(const std::string& text)
     });
 }
 
+}
+
+// True for an Unreal content path such as "/Game/Gameplay/BP_MyDoor".
+bool isUnrealContentPath(std::string_view text)
+{
+    return isContentPath(std::string(text));
+}
+
+// True for a building type: 1 to 40 letters, digits, spaces, "_" or "-", starting with a letter or digit.
+bool isBuildingType(std::string_view text)
+{
+    if (text.empty() || text.size() > 40 || !std::isalnum(static_cast<unsigned char>(text[0]))) return false;
+    return std::all_of(text.begin(), text.end(), [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '_' || c == '-';
+    });
+}
+
+namespace {
+
 // Reads an optional content path field that is text, null or missing; empty text and null both read as none.
 Status readContentPath(const Json& json, const char* key, const std::string& where, std::string& out)
 {
@@ -593,7 +612,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (!json.is_object()) return fail(ErrorCode::BadFile, "The options of a link must be an object.", where);
     if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "atlas", "trim_sheets", "bake_wear", "target",
                                   "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
-                                  "split_interior", "exterior_version"},
+                                  "split_interior", "exterior_version", "building_type"},
                     where);
         !s.ok()) {
         return s;
@@ -629,6 +648,13 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readContentPath(json, "hlod_layer", where, link.hlodLayer); !s.ok()) return s;
     if (Status s = readFlag(json, "split_interior", where, link.splitInterior); !s.ok()) return s;
     if (Status s = readFlag(json, "exterior_version", where, link.exteriorVersion); !s.ok()) return s;
+    if (const auto type = json.find("building_type"); type != json.end() && !type->is_null()) {
+        if (!type->is_string() || (!type->get<std::string>().empty() && !isBuildingType(type->get<std::string>()))) {
+            return fail(ErrorCode::BadFile, "\"building_type\" must be up to 40 letters, digits, spaces, \"_\" or \"-\", or null.",
+                        where + "/building_type");
+        }
+        link.buildingType = type->get<std::string>();
+    }
     if (const auto target = json.find("target"); target != json.end() && !target->is_null()) {
         const std::string at = where + "/target";
         if (!target->is_object()) return fail(ErrorCode::BadFile, "\"target\" must be an object or null.", at);
@@ -672,6 +698,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.hlodLayer.empty()) json["hlod_layer"] = link.hlodLayer;
     if (link.splitInterior) json["split_interior"] = true;
     if (link.exteriorVersion) json["exterior_version"] = true;
+    if (!link.buildingType.empty()) json["building_type"] = link.buildingType;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;

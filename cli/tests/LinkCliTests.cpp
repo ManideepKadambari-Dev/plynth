@@ -452,6 +452,51 @@ TEST_CASE("link unreal set stores what to send, takes the older --sync with a no
     CHECK_FALSE(flat.options().at("links").at("unreal").contains("send"));
 }
 
+TEST_CASE("link unreal set stores the classes, World Partition settings and building type, and a send carries them", "[cli][link][game]") {
+    LinkSample flat("link-set-game", 7083);
+    const auto stored = flat.link({"set", "--door-class", "/Game/Gameplay/BP_MyDoor", "--light-class", "/Game/Gameplay/BP_MyLamp",
+                                   "--spatially-loaded", "off", "--hlod-layer", "/Game/Plynth/HLOD_Plynth_Buildings",
+                                   "--building-type", "Corner shop"});
+    REQUIRE(stored.exitCode == kExitOk);
+    const auto& settings = stored.answer.at("result").at("settings");
+    CHECK(settings.at("door_class") == "/Game/Gameplay/BP_MyDoor");
+    CHECK(settings.at("window_class").is_null());
+    CHECK(settings.at("light_class") == "/Game/Gameplay/BP_MyLamp");
+    CHECK(settings.at("spatially_loaded") == false);
+    CHECK(settings.at("hlod_layer") == "/Game/Plynth/HLOD_Plynth_Buildings");
+    CHECK(settings.at("building_type") == "Corner shop");
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("door_class") == "/Game/Gameplay/BP_MyDoor");
+    CHECK(saved.at("links").at("unreal").at("building_type") == "Corner shop");
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("light_class") == "/Game/Gameplay/BP_MyLamp");
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send({}).exitCode == kExitOk);
+    const nlohmann::json job = flat.script.job();
+    CHECK(job.at("blueprint").at("classes") ==
+          nlohmann::json{{"door", "/Game/Gameplay/BP_MyDoor"}, {"window", nullptr}, {"light", "/Game/Gameplay/BP_MyLamp"}});
+    CHECK(job.at("blueprint").at("type") == "Corner shop");
+    CHECK(job.at("world") == nlohmann::json{{"spatially_loaded", false}, {"hlod_layer", "/Game/Plynth/HLOD_Plynth_Buildings"}});
+
+    const std::string before = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--door-class", "BP_MyDoor"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--hlod-layer", "/Game/My Layer"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--building-type", "Shop/Office"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--spatially-loaded", "maybe"}).exitCode == kExitBadArguments);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == before);
+
+    const auto cleared = flat.link({"set", "--door-class", "none", "--light-class", "none", "--hlod-layer", "none",
+                                    "--building-type", "none", "--spatially-loaded", "on"});
+    REQUIRE(cleared.exitCode == kExitOk);
+    CHECK(cleared.answer.at("result").at("settings").at("door_class").is_null());
+    CHECK(cleared.answer.at("result").at("settings").at("building_type").is_null());
+    const nlohmann::json after = flat.options();
+    CHECK_FALSE(after.at("links").at("unreal").contains("door_class"));
+    CHECK_FALSE(after.at("links").at("unreal").contains("hlod_layer"));
+    CHECK_FALSE(after.at("links").at("unreal").contains("spatially_loaded"));
+}
+
 TEST_CASE("link unreal send puts the building into the open editor and links it", "[cli][link]") {
     LinkSample flat("link-send", 7042);
     flat.openEditor("Game");

@@ -1,6 +1,7 @@
 from . import blueprint_plan as bp
+from . import game_classes as gc
 from . import kit_shared, ue
-from .assembly import unreal_transform
+from .assembly import unreal_transform, user_class
 
 CM = 100.0
 
@@ -13,17 +14,19 @@ def plan(ctx):
     specs = shell_specs(ctx) + kit_specs(ctx)
     if ctx.send_parts() and ctx.job.get("parts") is not None:
         specs += part_specs(ctx, part_slots.plan(ctx, part_slots.read_doc(ctx)), part_slots.plain_parts(ctx))
-    pieces = piece_list(ctx)
-    specs += [piece_spec(ctx, piece) for piece in pieces]
+    specs += [piece_spec(ctx, piece) for piece in piece_list(ctx)]
     name = strip_lights.gameplay_name(ctx)
     if name is not None:
         ctx.strip_lights = strip_lights.plan(ctx, strip_lights.read_strips(ctx.source(name)))
         ctx.spot_lights = spot_lights.plan(ctx, spot_lights.read_spots(ctx.source(name)))
     else:
         ctx.strip_lights, ctx.spot_lights = [], []
-    specs += [rect_spec(light) for light in ctx.strip_lights]
-    specs += [spot_spec(light) for light in ctx.spot_lights]
-    return specs, pieces
+    lights = [rect_spec(light) for light in ctx.strip_lights] + [spot_spec(light) for light in ctx.spot_lights]
+    chosen = user_class(ctx.job, "light")
+    specs += [gc.user_light_spec(light, chosen) for light in lights] if chosen else lights
+    if lights and not chosen:
+        specs.append(gc.switch_spec())
+    return specs, []
 
 
 # Returns the mesh components of the job's group meshes, at the building's origin, and one instanced component
@@ -103,16 +106,20 @@ def piece_list(ctx):
         label = actor_label(piece)
         pieces.append({"name": "BP_%s_%s" % (ctx.building, bp.component_name(label)), "label": label,
                        "kind": piece["kind"], "path": piece["path"], "hinge": piece["hinge"],
-                       "open_angle": abs(float(piece["open_angle"]))})
+                       "open_angle": float(piece["open_angle"]), "opening": piece.get("opening", "")})
     return pieces
 
 
-# Returns the child actor component of a moving piece, at its hinge, holding the piece's own Blueprint.
+# Returns the child actor component of a moving piece, at its hinge: Plynth's door or window class, or the user's
+# own, with the leaf mesh and open angle set on its copy.
 def piece_spec(ctx, piece):
     hinge = piece["hinge"]
     where = bp.transform([hinge[0] * CM, -hinge[1] * CM, hinge[2] * CM])
-    return bp.spec(piece["label"], "child", "openings", transform=where, tags=["Plynth." + piece["kind"].capitalize()],
-                   actor_class=ctx.blueprints_folder + "/" + piece["name"])
+    kind = piece["kind"] if piece["kind"] in ("door", "window") else "door"
+    tags = ["Plynth." + kind.capitalize()]
+    return bp.spec(piece["label"], "child", "openings", transform=where, tags=tags,
+                   actor_class=user_class(ctx.job, kind) or gc.class_path(kind),
+                   data=gc.opening_data(piece["path"], piece["open_angle"], piece.get("opening", ""), tags))
 
 
 # Returns the rect light component of a light strip piece.

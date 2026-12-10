@@ -2430,6 +2430,41 @@ The **Grouped** switch is gone for Unreal: the building arrives as one Blueprint
 
 A third choice, **Send as modular kit**, is on by default (see "Modular kit"). The kit needs a library. With none, the send carries on without the kit and says why. Turn it off to send the building only. The kit pieces go to the shared `Content/Plynth/Kit/` folder, one for every building (see "One kit for every building"). The **Gameplay data** files are a switch in the folded **Send options**, off until you turn it on. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
+### Doors, windows and lights for your game
+
+Every door and window arrives as a copy of Plynth's own class, kept once for the whole project in `Content/Plynth/Classes/`:
+
+- **BP_PlynthDoor** and **BP_PlynthWindow** turn their leaf about the hinge. Call **Open**, **Close**, **Lock**, **Unlock** and **IsOpen** on them from your own Blueprints. A locked door does not open or close. Each copy carries **LeafMesh**, **OpenAngle**, **Opening**, **RoomFront** and **RoomBack**, so your code knows which rooms a door joins ("Outside" for the outside).
+- **BPC_PlynthLightSwitch** is a component every building with lights holds, named **LightSwitch**. **TurnOn**, **TurnOff** and **SetLevel** take a group: a room tag such as `Room.Kitchen`, or `None` for every light of the building. **SetLevel** with 0.5 dims the group to half its own brightness; level 0 hides the lights.
+
+Plynth makes these classes the first time a building needs them and never changes them after that, so your changes to them stay.
+
+**Tags for game code.** Doors and lights carry name tags: `Plynth.Door`, `Plynth.Window` or `Plynth.Light`, `Room:<id>` for each room they are in or join (`Room:Outside` for the outside), and `Room.<Type>` when the room has a type, such as `Room.Kitchen`. Find them with Get Components by Tag. They are name tags, not Gameplay Tags: Unreal can only register Gameplay Tags through the project's settings files, and Plynth never changes those.
+
+**Your own classes.** In the folded **Game settings** of the card, **Door class**, **Window class** and **Light class** take the path of your own Blueprint, for example `/Game/Gameplay/BP_MyDoor`. Plynth then places your class instead of its own, at the same place, and sets the values above on each copy when your class has variables of those names (a light gets `Intensity` in lumens, `LightColor`, `AttenuationRadius` and `Room`). Leave the field empty for Plynth's own. The command line is `plynth link unreal set --door-class`, `--window-class` and `--light-class`.
+
+Unreal 5.8 can make a Blueprint Interface from a script but cannot add one to a Blueprint, so Plynth's classes have the calls without an interface. To call them through your own interface, add it to the class in Unreal by hand; Plynth never changes the class again.
+
+### PCG and World Partition
+
+Each building Blueprint holds what PCG needs to place it:
+
+- **Footprint**, a closed spline of the ground floor outline with the component tag `PCG.Footprint`.
+- **FrontDoor**, an arrow at the main entrance pointing outward, tag `PCG.FrontDoor`, so a graph can turn buildings to face a street.
+- Actor tags: `Plynth.Building`, `Size.Small`, `Size.Medium` or `Size.Large` (ground floor under 100, under 300, or 300 square metres and more), `Floors.<count>`, `Style.<style>` when an interior style was applied, and `Type.<type>` when you set **Building type** in **Game settings** (`plynth link unreal set --building-type House`).
+
+A small PCG graph that scatters Plynth buildings without overlap:
+
+1. Make a PCG Graph and a PCG Volume over the area. Turn on the PCG plugin first if your project has it off.
+2. **Surface Sampler** on the landscape, with **Points Per Squared Meter** low and **Point Extents** about half the width of your largest building, so each point stands for a whole plot.
+3. **Self Pruning** with **Large to Small**, which removes points whose extents overlap, so no two buildings touch.
+4. **Spawn Actor** with **Template Actor Class** set to `BP_<Building>`. For a mix, give each kind of building its own Spawn Actor after a **Random Choice** node.
+5. To face a street, turn the points with **Transform Points** before spawning. A copy at rotation 0 has its FrontDoor arrow pointing where the front door faces, so add the street's direction minus that arrow's angle.
+
+Your graph or game code can read the actor tags of the spawned copies (Actor Has Tag) to treat small houses, shops or styles differently.
+
+**World Partition.** In **Game settings**, **Stream with World Partition** (on by default) lets placed copies load and unload with the grid, and **HLOD layer** names the layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes that layer when it is missing, as a mesh approximation layer. Both settings are on the Blueprint, so every copy follows them. They only do something in a World Partition level (File > New Level > Open World, or a level with World Partition turned on); the HLODs are made by Build > Build HLODs. Putting interiors on their own data layer is not part of this release.
+
 ### Updates after a build
 
 After the first send, Plynth remembers which Unreal project you sent to. With **Auto sync** on, every good build syncs the building by itself, sending only what changed, and the assets are updated in place. Anything in your level that uses them keeps working. A mesh or material the building no longer has is removed from its folder.
