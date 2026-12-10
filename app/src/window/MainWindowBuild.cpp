@@ -21,6 +21,7 @@
 #include "window/RunningWork.h"
 #include "window/TaskStrip.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Blender.h>
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/BuildJob.h>
@@ -518,7 +519,7 @@ void MainWindow::updateBuildUi()
 void MainWindow::refreshProblemMarkers()
 {
     QVector<ProblemMarker> markers;
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (report_ && ppm.has_value() && focus_->floor() != nullptr) {
         const plynth::Floor& shown = *focus_->floor();
         for (const plynth::BuildProblem& problem : report_->problems) {
@@ -544,7 +545,7 @@ QString MainWindow::overlayKey() const
 {
     std::error_code ignored;
     const std::filesystem::path fbx = preview_->fbxPath();
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (fbx.empty() || !std::filesystem::exists(fbx, ignored) || !ppm.has_value())
         return QString();
     const QFileInfo info(QString::fromStdWString(fbx.wstring()));
@@ -575,7 +576,7 @@ void MainWindow::refreshBuilding3d()
     overlayPending_ = key;
     const std::filesystem::path fbx = preview_->fbxPath();
     overlayRenderer_->render(QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), doc_.plan(),
-                             *doc_.plan().scale.pixelsPerMetre, focus_->floorId());
+                             *plynth::viewPixelsPerMetre(doc_.plan()), focus_->floorId());
 }
 
 // For checks only: shows the plan at 100 percent.
@@ -609,12 +610,12 @@ void MainWindow::showProblem(const QString& objectId)
                 selection_->set(SelectionKind::RoofSection, QStringLiteral("%1:%2").arg(fromCore(area.floor)).arg(area.index));
                 break;
             }
-        if (const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre)
+        if (const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan()))
             canvas_->centerOn(QPointF(entry->x * *ppm, entry->y * *ppm));
         return;
     }
     selectById(objectId);
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (!ppm.has_value())
         return;
     plynth::BuildProblem problem;

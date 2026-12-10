@@ -302,6 +302,10 @@ struct OverlayData {
     QVector<OverlayRoom> rooms;
     // Where the plan image sits, in scene units: the floor's image offset times the scale.
     QPointF imageOffset;
+    // True for a floor without a plan image: the canvas shows a blank sheet of blankSheetRect, in scene units.
+    bool blankSheet = false;
+    QRectF blankSheetRect;
+    double blankGridStep = 0.0;
     // The walls of the floor below, drawn faint under everything else. Not selectable.
     QPainterPath below;
     // The stairs of the shown floor, and the ones that arrive on it from the floor below (locked, not selectable).
@@ -415,6 +419,9 @@ public:
     void setImage(const QImage& image);
     void clearImage();
     bool hasImage() const { return pixmapItem_ != nullptr; }
+    // True when there is a sheet to draw on: a plan image or a blank sheet.
+    bool hasSheet() const { return pixmapItem_ != nullptr || blankSheet_; }
+    void setBlankSheet(const QRectF& rect, double gridStep);
     void setEmptyText(const QString& text);
     static QString defaultEmptyText();
     void setDimmed(bool dimmed);
@@ -576,6 +583,9 @@ private:
 
     QGraphicsScene* scene_ = nullptr;
     QGraphicsPixmapItem* pixmapItem_ = nullptr;
+    bool blankSheet_ = false;
+    QRectF blankRect_;
+    double blankGridStep_ = 0.0;
     QString emptyText_;
     bool dimmed_ = false;
     OverlayData overlay_;

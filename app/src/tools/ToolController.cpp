@@ -35,6 +35,7 @@
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Openings.h>
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Railings.h>
 #include <plynth/core/Site.h>
 #include <plynth/core/Snapping.h>
@@ -202,7 +203,8 @@ bool ToolController::setActive(ToolId id)
     return true;
 }
 
-// Select is always on. The others need an image, and the drawing tools need a scale as well.
+// Select is always on. The others need a sheet, the drawing tools need a scale as well, and the Scale and
+// Detect tools need a plan image.
 bool ToolController::isAvailable(ToolId id) const
 {
     return unavailableReason(id).isEmpty() && tool(id) != nullptr;
@@ -217,6 +219,8 @@ QString ToolController::unavailableReason(ToolId id) const
         return tr("Not available yet");
     if (document_.isReadOnly())
         return tr("The project is read only");
+    if ((id == ToolId::Scale || id == ToolId::Detect) && !canvas_->hasImage())
+        return tr("Open a plan image first");
     if (!hasImage())
         return tr("Open a plan image first");
     if (id != ToolId::Scale && !pixelsPerMetre().has_value())
@@ -686,7 +690,7 @@ void ToolController::floorChanged()
 // True when the image cannot be aligned now: read only, no image on this floor, or no scale.
 bool ToolController::alignRefusal() const
 {
-    return document_.isReadOnly() || floor() == nullptr || !floor()->image.has_value() || !hasImage() ||
+    return document_.isReadOnly() || floor() == nullptr || !floor()->image.has_value() || !canvas_->hasImage() ||
            !pixelsPerMetre().has_value();
 }
 
@@ -734,16 +738,17 @@ void ToolController::nudgeImage(const QPoint& direction, bool big)
         true, nextMergeKey()));
 }
 
-// Pixels per metre, when the scale is set.
+// Pixels per metre the plan is drawn with: its scale, or the fixed blank sheet scale for a plan without an
+// image. Empty while a plan image waits for its scale.
 std::optional<double> ToolController::pixelsPerMetre() const
 {
-    return document_.plan().scale.pixelsPerMetre;
+    return plynth::viewPixelsPerMetre(document_.plan());
 }
 
-// True when the shown floor has an image on the sheet.
+// True when the shown floor has a sheet to draw on: its plan image or a blank sheet.
 bool ToolController::hasImage() const
 {
-    return canvas_->hasImage();
+    return canvas_->hasSheet();
 }
 
 // Turns the pixel snap radius of the theme into metres with the zoom and the scale.

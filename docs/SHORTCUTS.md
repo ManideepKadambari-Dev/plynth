@@ -73,11 +73,11 @@ The menu shows the name of the change, for example "Undo Set plan image". The it
 
 The tool keys work when the canvas has focus. While you type in a box in the inspector, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
-The Scale tool needs a plan image. Every tool except Select also needs a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
+The Scale and Detect tools need a plan image. When a plan image is set, every tool except Select also needs its scale, and the tooltip then says "Set the scale first (S)". A project without a plan image is drawn on a blank sheet and needs neither. The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
 
 ## View
 
-The zoom actions work once a plan image is loaded.
+The zoom actions work once a plan image or a blank sheet is shown.
 
 | Shortcut | Action |
 |---|---|

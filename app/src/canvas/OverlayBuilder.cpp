@@ -18,6 +18,7 @@
 #include <plynth/core/Storeys.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Pergolas.h>
+#include <plynth/core/PlanView.h>
 #include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
@@ -474,6 +475,13 @@ OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& f
     return out;
 }
 
+// The blank sheet of a plan without an image in scene units, from core's blankSheetBox.
+QRectF blankSheetRect(const plynth::Plan& plan, double ppm)
+{
+    const plynth::PlanBox box = plynth::blankSheetBox(plan);
+    return QRectF(QPointF(box.minX * ppm, box.minY * ppm), QPointF(box.maxX * ppm, box.maxY * ppm));
+}
+
 // Gives the canvas the points, walls and rooms of the first floor.
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog,
                          const plynth::GeneratorLibrary* generators, const std::optional<plynth::AddonCache>* addons)
@@ -489,10 +497,16 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
 {
     OverlayData overlay;
     const plynth::Floor* shown = plynth::findFloor(plan, floorId);
-    if (!plan.scale.pixelsPerMetre.has_value() || shown == nullptr)
+    const std::optional<double> viewScale = plynth::viewPixelsPerMetre(plan);
+    if (!viewScale.has_value() || shown == nullptr)
         return overlay;
-    const double ppm = *plan.scale.pixelsPerMetre;
+    const double ppm = *viewScale;
     const plynth::Floor& floor = *shown;
+    if (!floor.image.has_value()) {
+        overlay.blankSheet = true;
+        overlay.blankSheetRect = blankSheetRect(plan, ppm);
+        overlay.blankGridStep = ppm;
+    }
     overlay.imageOffset = QPointF(floor.imageOffset.x * ppm, floor.imageOffset.y * ppm);
 
     if (const plynth::Floor* below = plynth::floorBelow(plan, floorId)) {

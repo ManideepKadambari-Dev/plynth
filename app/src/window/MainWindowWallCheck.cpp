@@ -4,6 +4,7 @@
 #include "document/Selection.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
 
@@ -69,7 +70,7 @@ QString roomsText(const plynth::Floor& floor)
 // Sends one mouse event to the plan at a place in metres, as the mouse would.
 void MainWindow::sendPlanMouse(QEvent::Type type, double x, double y, Qt::MouseButton button, Qt::MouseButtons buttons)
 {
-    const double ppm = doc_.project().plan.scale.pixelsPerMetre.value_or(1.0);
+    const double ppm = plynth::viewPixelsPerMetre(doc_.project().plan).value_or(1.0);
     const QPointF local = canvas_->sceneToView(QPointF(x * ppm, y * ppm));
     QWidget* viewport = canvas_->viewport();
     const QPointF global = viewport->mapToGlobal(local);
@@ -90,7 +91,7 @@ bool MainWindow::runWallCheck(const QString& spec, const QString& report, const 
     const QString kind = spec.left(colon);
     const QString args = spec.mid(colon + 1);
     const plynth::Floor* floor = tools_->floor();
-    bool ok = colon > 0 && floor != nullptr && doc_.project().plan.scale.pixelsPerMetre.has_value();
+    bool ok = colon > 0 && floor != nullptr && plynth::viewPixelsPerMetre(doc_.project().plan).has_value();
     const auto current = [this]() { return *tools_->floor(); };
 
     if (ok && kind == QStringLiteral("guides")) {
