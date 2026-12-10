@@ -2022,10 +2022,15 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
             text += QLatin1Char(' ') + tr("The thumbnail render failed.");
         const plynth::AssetInfoRead read = plynth::readAssetInfo(
             record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
+        bool lying = false;
         if (read.status.ok())
-            for (const plynth::BlenderWarning& warning : read.info.warnings)
-                if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed")
+            for (const plynth::BlenderWarning& warning : read.info.warnings) {
+                if (warning.code == "maybe_lying")
+                    lying = true;
+                if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed" ||
+                    warning.code == "maybe_lying")
                     text += QLatin1Char('\n') + fromCore(warning.message);
+            }
         std::function<void()> compare;
         std::error_code compareError;
         const std::filesystem::path picture = record->folder / plynth::pathFromUtf8(plynth::kComparePictureName);
@@ -2038,7 +2043,9 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
                                      if (noCategories)
                                          assets_->showCategories();
                                  },
-                                 compare);
+                                 compare,
+                                 lying ? std::function<void()>([this, assetId]() { emit assets_->turnUprightRequested(assetId, 90, 0, 0); })
+                                       : std::function<void()>());
         statusBar_->showMessage(text, false);
         return;
     }

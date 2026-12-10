@@ -414,7 +414,8 @@ void IntegrationsPanel::showNotice(const QString& integrationId, const QString& 
 
 // Adds a line for a finished import at the top of the card's list, keeping the last few.
 void IntegrationsPanel::showAdded(const QString& integrationId, const QString& text, const QString& showText,
-                                  const QString& showTip, std::function<void()> show, std::function<void()> compare)
+                                  const QString& showTip, std::function<void()> show, std::function<void()> compare,
+                                  std::function<void()> standUp)
 {
     constexpr int kKeptLines = 5;
     Card* card = cardFor(integrationId);
@@ -448,6 +449,16 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
         look->setToolTip(tr("Show the original look next to the imported one"));
         connect(look, &QPushButton::clicked, this, [compare]() { compare(); });
         line->addWidget(look);
+    }
+    if (standUp) {
+        auto* stand = new QPushButton(tr("Stand it up"), row);
+        Theme::setRole(stand, Role::Secondary);
+        stand->setToolTip(tr("Turn the model a quarter about X, as Turn upright with Turn X 90 does"));
+        connect(stand, &QPushButton::clicked, this, [standUp, stand]() {
+            stand->setEnabled(false);
+            standUp();
+        });
+        line->addWidget(stand);
     }
     if (show) {
         auto* open = new QPushButton(showText, row);

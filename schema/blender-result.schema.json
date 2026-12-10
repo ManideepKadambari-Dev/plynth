@@ -42,7 +42,7 @@
         "required": ["code", "message"],
         "additionalProperties": false,
         "properties": {
-          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range"] },
+          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range", "maybe_lying"] },
           "message": { "type": "string", "minLength": 1 }
         }
       }
