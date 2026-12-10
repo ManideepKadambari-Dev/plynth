@@ -46,9 +46,20 @@ def sampler_type(channel):
         return ue.enum_value("MaterialSamplerType", "SAMPLERTYPE_MASKS")
 
 
-# Returns the key of the master: it changes when the graph changes or the virtual texture setting does.
+# Returns the key of the master: it changes when the graph, a parameter's default or the virtual texture setting does.
 def master_key(value_hash, mode):
-    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode)
+    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode, parameter_defaults())
+
+
+# Returns every parameter of the master with its default value, so a changed default makes the master again.
+def parameter_defaults():
+    from .parameters import FEATURES, SETTINGS, VARIATION
+    found = {}
+    for feature in [SETTINGS, VARIATION] + list(FEATURES.values()):
+        for param in feature.params:
+            if param.kind != "texture":
+                found[param.name] = param.default
+    return found
 
 
 # Connects one expression's output to another's input, or fails the job.
