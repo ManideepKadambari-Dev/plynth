@@ -255,6 +255,9 @@ def draw(entry, index):
     h, w = pixel_size(width, height)
     rng = np.random.default_rng(1200 + index)
     colour, alpha = function(rng, h, w)
+    x, y = grid(h, w)
+    edge = np.minimum(np.minimum(x, 1.0 - x), np.minimum(y, 1.0 - y))
+    alpha = alpha * smoothstep(0.0, 0.03, edge)
     folder = os.path.join(HERE, decal_id)
     if os.path.isdir(folder):
         shutil.rmtree(folder)
