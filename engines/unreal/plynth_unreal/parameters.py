@@ -210,7 +210,7 @@ FEATURES = {
         Param("InteriorAtlas", "texture", None, "color", "base_color"),
         Param("InteriorGrid", "vector", (4.0, 2.0, 8.0, 0.5)),
         Param("InteriorRoomSize", "vector", (400.0, 300.0, 400.0, 0.0)),
-        Param("InteriorLight", "scalar", 4.0),
+        Param("InteriorLight", "scalar", 1.0),
         Param("InteriorReflection", "vector", (0.03, 0.035, 0.04, 1.0)),
     ]),
 }
