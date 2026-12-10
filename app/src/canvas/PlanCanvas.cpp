@@ -150,6 +150,7 @@ PlanCanvas::PlanCanvas(QWidget* parent)
 // Shows a new image on the sheet and fits it to the window.
 void PlanCanvas::setImage(const QImage& image)
 {
+    blankSheet_ = false;
     if (pixmapItem_ != nullptr) {
         scene_->removeItem(pixmapItem_);
         delete pixmapItem_;
@@ -167,6 +168,33 @@ void PlanCanvas::setImage(const QImage& image)
     fitToWindow();
     zoomPill_->show();
     placeCompass();
+}
+
+// Shows a blank sheet in place of a plan image, for a floor without one. The rectangle is in scene units and
+// gridStep is the length of one metre in scene units, for the faint grid. The view keeps its place when the
+// sheet only grows, and fits again when it was fitted before.
+void PlanCanvas::setBlankSheet(const QRectF& rect, double gridStep)
+{
+    const bool wasBlank = blankSheet_ && pixmapItem_ == nullptr;
+    const bool same = wasBlank && rect == blankRect_ && gridStep == blankGridStep_;
+    if (pixmapItem_ != nullptr) {
+        scene_->removeItem(pixmapItem_);
+        delete pixmapItem_;
+        pixmapItem_ = nullptr;
+    }
+    blankSheet_ = true;
+    blankRect_ = rect;
+    blankGridStep_ = gridStep;
+    if (same)
+        return;
+    zoomPill_->show();
+    placeCompass();
+    if (!wasBlank || fitMode_) {
+        fitToWindow();
+        return;
+    }
+    updateSceneRect();
+    viewport()->update();
 }
 
 // The hint shown on an empty sheet when nothing else needs saying.
@@ -187,6 +215,8 @@ void PlanCanvas::setDimmed(bool dimmed)
 void PlanCanvas::setOverlay(const OverlayData& overlay)
 {
     overlay_ = overlay;
+    if (overlay.blankSheet && !hasImage())
+        setBlankSheet(overlay.blankSheetRect, overlay.blankGridStep);
     setImageOffset(overlay.imageOffset);
     QPainterPath gaps;
     for (const OverlayOpening& opening : overlay_.openings) {
@@ -304,13 +334,14 @@ void PlanCanvas::setEmptyText(const QString& text)
 void PlanCanvas::clearImage()
 {
     setImage(QImage());
+    blankSheet_ = false;
     emit zoomChanged(zoom_);
 }
 
 // Zooms in one step around the centre of the view.
 void PlanCanvas::zoomIn()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = false;
     setZoomAt(zoom_ * kStep, viewport()->rect().center());
@@ -319,7 +350,7 @@ void PlanCanvas::zoomIn()
 // Zooms out one step around the centre of the view.
 void PlanCanvas::zoomOut()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = false;
     setZoomAt(zoom_ / kStep, viewport()->rect().center());
@@ -328,7 +359,7 @@ void PlanCanvas::zoomOut()
 // Fits the whole sheet in the window and keeps it fitted while the window is resized.
 void PlanCanvas::fitToWindow()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = true;
     applyFit();
@@ -337,7 +368,7 @@ void PlanCanvas::fitToWindow()
 // Shows the image at 100 percent around the centre of the view.
 void PlanCanvas::actualSize()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = false;
     setZoomAt(1.0, viewport()->rect().center());
@@ -356,8 +387,9 @@ void PlanCanvas::applyFit()
     scale(zoom_, zoom_);
     updateSceneRect();
     centerOn(img.center());
-    pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
-                                                             : Qt::SmoothTransformation);
+    if (pixmapItem_ != nullptr)
+        pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
+                                                                 : Qt::SmoothTransformation);
     viewport()->update();
     emit zoomChanged(zoom_);
 }
@@ -375,8 +407,9 @@ void PlanCanvas::setZoomAt(double zoom, const QPoint& viewportAnchor)
     const QPoint delta = now - viewportAnchor;
     horizontalScrollBar()->setValue(horizontalScrollBar()->value() + delta.x());
     verticalScrollBar()->setValue(verticalScrollBar()->value() + delta.y());
-    pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
-                                                             : Qt::SmoothTransformation);
+    if (pixmapItem_ != nullptr)
+        pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
+                                                                 : Qt::SmoothTransformation);
     viewport()->update();
     emit zoomChanged(zoom_);
 }
@@ -385,14 +418,14 @@ void PlanCanvas::setZoomAt(double zoom, const QPoint& viewportAnchor)
 QRectF PlanCanvas::imageRect() const
 {
     if (pixmapItem_ == nullptr)
-        return QRectF();
+        return blankSheet_ ? blankRect_ : QRectF();
     return QRectF(imageOffset_, QSizeF(pixmapItem_->pixmap().size()));
 }
 
 // Grows the scene around the image so it can be pushed partly off screen but never lost.
 void PlanCanvas::updateSceneRect()
 {
-    if (pixmapItem_ == nullptr) {
+    if (!hasSheet()) {
         setSceneRect(QRectF());
         return;
     }
@@ -405,7 +438,7 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
 {
     const Theme& t = Theme::instance();
     painter->fillRect(rect, t.canvas());
-    if (pixmapItem_ == nullptr)
+    if (!hasSheet())
         return;
 
     const QRect img = mapFromScene(imageRect()).boundingRect();
@@ -436,6 +469,20 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
     }
 
     painter->fillRect(sheet, t.sheet());
+    if (pixmapItem_ == nullptr && blankGridStep_ > 0.0 && blankGridStep_ * zoom_ >= 8.0) {
+        QColor line = t.sheetInk();
+        line.setAlpha(t.roomFillAlpha());
+        painter->setPen(QPen(line, 1));
+        const QRectF area = imageRect();
+        for (double x = std::ceil(area.left() / blankGridStep_) * blankGridStep_; x <= area.right(); x += blankGridStep_) {
+            const int vx = mapFromScene(QPointF(x, area.top())).x();
+            painter->drawLine(vx, img.top(), vx, img.bottom());
+        }
+        for (double y = std::ceil(area.top() / blankGridStep_) * blankGridStep_; y <= area.bottom(); y += blankGridStep_) {
+            const int vy = mapFromScene(QPointF(area.left(), y)).y();
+            painter->drawLine(img.left(), vy, img.right(), vy);
+        }
+    }
     painter->restore();
 }
 
@@ -444,7 +491,7 @@ void PlanCanvas::drawForeground(QPainter* painter, const QRectF& rect)
 {
     Q_UNUSED(rect);
     const Theme& t = Theme::instance();
-    if (pixmapItem_ != nullptr) {
+    if (hasSheet()) {
         if (dimmed_) {
             QColor dim = t.canvas();
             dim.setAlpha(t.readOnlyDim());
@@ -1857,7 +1904,7 @@ void PlanCanvas::paintLabels(QPainter* painter)
 // Zooms at the cursor. One notch is 1.25 times, touchpad deltas count in proportion.
 void PlanCanvas::wheelEvent(QWheelEvent* event)
 {
-    if (!hasImage()) {
+    if (!hasSheet()) {
         event->ignore();
         return;
     }
@@ -1893,7 +1940,7 @@ void PlanCanvas::mousePressEvent(QMouseEvent* event)
 {
     const bool middle = event->button() == Qt::MiddleButton;
     const bool spaceLeft = event->button() == Qt::LeftButton && spaceHeld_;
-    if (hasImage() && (middle || spaceLeft)) {
+    if (hasSheet() && (middle || spaceLeft)) {
         panning_ = true;
         panButton_ = event->button();
         lastPanPos_ = event->pos();
@@ -1909,7 +1956,7 @@ void PlanCanvas::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (hasImage() && roofsShown_ && tool_ != nullptr && tool_->id() == ToolId::Select &&
+    if (hasSheet() && roofsShown_ && tool_ != nullptr && tool_->id() == ToolId::Select &&
         event->button() == Qt::LeftButton) {
         const ToolMouse mouse = toolMouse(*this, event);
         const QString roof = roofAt(mouse.scene);
@@ -1919,7 +1966,7 @@ void PlanCanvas::mousePressEvent(QMouseEvent* event)
             return;
         }
     }
-    if (hasImage() && tool_ != nullptr) {
+    if (hasSheet() && tool_ != nullptr) {
         tool_->mousePressed(toolMouse(*this, event));
         event->accept();
         return;
@@ -1945,7 +1992,7 @@ void PlanCanvas::mouseMoveEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (hasImage()) {
+    if (hasSheet()) {
         const ToolMouse mouse = toolMouse(*this, event);
         emit cursorMoved(mouse.scene);
         if (tool_ != nullptr)
@@ -1973,7 +2020,7 @@ void PlanCanvas::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (hasImage() && tool_ != nullptr) {
+    if (hasSheet() && tool_ != nullptr) {
         tool_->mouseReleased(toolMouse(*this, event));
         event->accept();
         return;
@@ -2065,7 +2112,7 @@ void PlanCanvas::resizeEvent(QResizeEvent* event)
 {
     QGraphicsView::resizeEvent(event);
     placeCompass();
-    if (!hasImage())
+    if (!hasSheet())
         return;
     if (fitMode_)
         applyFit();
@@ -2101,7 +2148,7 @@ void PlanCanvas::placeCompass()
 void PlanCanvas::showEvent(QShowEvent* event)
 {
     QGraphicsView::showEvent(event);
-    if (hasImage() && fitMode_)
+    if (hasSheet() && fitMode_)
         applyFit();
 }
 
@@ -2118,7 +2165,7 @@ static bool hasImageFile(const QMimeData& mime)
 void PlanCanvas::dragEnterEvent(QDragEnterEvent* event)
 {
     if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset"))) {
-        if (hasImage())
+        if (hasSheet())
             event->acceptProposedAction();
         else
             event->ignore();
@@ -2130,7 +2177,7 @@ void PlanCanvas::dragEnterEvent(QDragEnterEvent* event)
 // Keeps accepting the tile, or the image file, while it moves over the plan.
 void PlanCanvas::dragMoveEvent(QDragMoveEvent* event)
 {
-    if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset")) && hasImage())
+    if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset")) && hasSheet())
         event->acceptProposedAction();
     else if (event->mimeData()->hasUrls() && hasImageFile(*event->mimeData()))
         event->acceptProposedAction();
@@ -2142,7 +2189,7 @@ void PlanCanvas::dragMoveEvent(QDragMoveEvent* event)
 void PlanCanvas::dropEvent(QDropEvent* event)
 {
     if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset"))) {
-        if (!hasImage()) {
+        if (!hasSheet()) {
             event->ignore();
             return;
         }

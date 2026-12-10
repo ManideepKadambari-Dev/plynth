@@ -27,6 +27,10 @@ Never end or unlock a session you did not start. Never work against edits the us
 
 All lengths are in metres. Floors, walls, points, rooms, openings, items and stairs have ids such as `f1`, `w3`, `r2`, `o4`, `i5`. Get ids from the `list` commands (`wall list`, `room list`, `opening list`, `item list`). Do not invent ids.
 
+## A project without a plan image
+
+A project may have no plan image. Floor 1 then has no image and the scale is not set. Draw in metres with `plynth wall draw --from-x 0 --from-y 0 --to-x 8 --to-y 0` (and `--from p2 --to-x 8 --to-y 6` to carry on from a point), then rooms, openings and the rest of the order below. Do not run `scale`, `detect` or `detect symbols`, they need an image. The app shows the plan on a blank sheet at 100 pixels per metre, and `plynth render --plan` draws the marks on a white sheet. To add a drawing later, run `plynth floor set --image <file>` and then `plynth scale from-points`: the marks keep their metre values.
+
 ## The command order
 
 Each step needs the one before it.

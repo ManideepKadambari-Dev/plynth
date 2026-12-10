@@ -97,6 +97,7 @@ add_library(plynth_core STATIC
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp
+    src/PlanView.cpp
     src/PackContents.cpp
     src/PackManifest.cpp
     src/PackPolicy.cpp

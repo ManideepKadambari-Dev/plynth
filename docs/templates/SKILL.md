@@ -17,6 +17,16 @@ Use this when there is no Plynth project yet. Plynth makes a project only in a n
 4. Set the scale. Ask the user for one real length on the drawing, such as a wall in metres, then run `plynth scale from-points --x1 .. --y1 .. --x2 .. --y2 .. --distance <metres>`. If the user gives pixels per metre, run `plynth scale set --pixels-per-metre <n>`.
 5. Read `AGENTS.md` in the project folder. From here it takes over: follow it for the rest of the work.
 
+## Make a project without a plan image
+
+Use this when the user describes a building in words or sizes and has no drawing. Plynth does not need a plan image or a scale for it. The app shows such a project on a blank sheet at 100 pixels per metre, so the plan is always visible in the app.
+
+1. Make the project with no `--image`: `plynth project new --project <new folder>`. Floor 1 has no image and the scale stays unset. Do not run `plynth scale`, `plynth detect` or `plynth detect symbols`: they need an image.
+2. Draw in metres. `plynth wall draw --from-x 0 --from-y 0 --to-x 8 --to-y 0` makes the points and the wall, and `--from p2 --to-x 8 --to-y 6` carries on from an existing point. `plynth room add --x 4 --y 3 --type living` makes a room in a closed loop of walls.
+3. Carry on with openings, furniture, floors and the rest of the command order below. All of it works without an image.
+4. Check with `plynth render --plan`. Without an image it draws the marks on a white sheet with the same ids. Add `--grid` to see the metres.
+5. If the user later gives a drawing, set it with `plynth floor set --image <file>` and then `plynth scale from-points`. Points and walls keep their metre values.
+
 ## The command order
 
 Each step needs the one before it. Begin with `plynth session begin --tool <your name>` and finish with `plynth session end`, also when you stop early.

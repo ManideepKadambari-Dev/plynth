@@ -84,13 +84,13 @@ A new project always has its folder. Starting a new project with unsaved changes
 
 ## The plan image
 
-Right-click a floor tab under the plan, such as **Floor 1**, and choose **Set plan image...**, or **Replace plan image...** when the floor has one. Then pick a PNG, JPEG or BMP. The image is set on that floor, and that floor is shown. You can undo it. Ctrl+Shift+O and dropping an image file on the window set the image of the floor that is shown. A floor with no image says "Right-click the floor tab to set a plan image" in the middle of the plan.
+Right-click a floor tab under the plan, such as **Floor 1**, and choose **Set plan image...**, or **Replace plan image...** when the floor has one. Then pick a PNG, JPEG or BMP. The image is set on that floor, and that floor is shown. You can undo it. Ctrl+Shift+O and dropping an image file on the window set the image of the floor that is shown. A floor with no image shows a blank sheet instead (see "A plan without an image" below).
 
 Plynth fits the image to the window. Zoom with the mouse wheel, pan with the middle button or with Space and the left button. Ctrl+0 fits again and Ctrl+1 shows 100 percent. The full list is in the shortcuts page.
 
 The plan sits on a sheet of paper in the middle of the dark window, like a drawing on a table. Dots in the canvas around it help you judge distances. A compass and a zoom control float over the corners of the plan.
 
-Once the scale is set, points and walls are drawn over the image: walls as blue bands of their real thickness, points as small blue dots, openings as gaps in the bands, rooms as a faint blue fill with a name and an area.
+Once the scale is set (or when there is no image, see below), points and walls are drawn over the image: walls as blue bands of their real thickness, points as small blue dots, openings as gaps in the bands, rooms as a faint blue fill with a name and an area.
 
 If the image file is missing, the sheet shows "The plan image ... could not be opened." You can still edit and save. See "When a plan image is missing" below.
 
@@ -142,7 +142,7 @@ This table lists every tool and its key:
 
 The status bar at the bottom shows the position of the cursor in metres and a short hint for the active tool. If a tool cannot do what you asked, the reason shows there in amber for a few seconds instead of in a dialog.
 
-The Scale tool needs a plan image. Every tool except Select also needs a scale, because without one a click cannot be turned into metres. Until the scale is set, their buttons are greyed and their tooltips say "Set the scale first (S)". The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
+The Scale and Detect tools need a plan image. A project with no plan image needs neither: it is drawn on a blank sheet and every other tool works on it. When a plan image is set and the scale is not, those tools are greyed and their tooltips say "Set the scale first (S)", because a click on the image cannot be turned into metres without it. The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
 
 ## The inspector and the app's windows
 
@@ -190,6 +190,12 @@ The catalogs each open in a window of their own, so you can keep them beside the
 - The windows have the same title bar as the main window: drag it to move, double click to maximize, and drag an edge to resize.
 - The shortcuts with Ctrl, Alt or a function key, such as Ctrl+Z, Ctrl+S, Ctrl+B and F1, work in these windows too.
 - Closing the main window closes them all.
+
+## A plan without an image
+
+A project does not need a plan image. A new project, or one made from the command line, shows its floors on a blank paper sheet instead: a faint grid with one line for each metre, sized to the building with a margin of 3 metres (and at least 12 by 9 metres), so an empty floor shows a sheet of 20 by 15 metres. The sheet is drawn at a fixed 100 pixels per metre and is the same on every floor. It grows as the building grows. Fit, zoom, selection, the inspector and every drawing tool work as on a traced plan, and the plan always shows what is in the project file.
+
+Nothing is written to the project to make this sheet, so the command line and the app stay equal. The inspector shows the scale as "Not set" with a line saying the plan is drawn at 100 px per m. To trace a drawing later, set a plan image on a floor and then set the scale with the Scale tool. Marks keep their metre values and are shown again once the scale is set.
 
 ## Setting the scale
 
@@ -376,7 +382,7 @@ The plan sets where an opening is along the floor, the wall view sets how high a
 
 ## Placing furniture
 
-Furniture comes from the library, so import some models first. See "The assets catalog". You need a library folder, a plan image and a scale.
+Furniture comes from the library, so import some models first. See "The assets catalog". You need a library folder. With a plan image you also need its scale.
 
 1. Press **P**, or click the Furniture tool. The hint reads "Click to place furniture."
 2. Click on the plan where you want the item. A small amber cross marks the spot, and the picker opens next to it.
@@ -1173,7 +1179,7 @@ The wall bands meet in the middle of the arc, so the corner has no notch. Room f
 
 Instead of clicking every wall and opening, you can let Plynth look at the plan image and propose the walls, the openings and the rooms. You check the result, tune it with sliders, and accept it. You can always draw walls by hand instead, or to finish what detection missed.
 
-**What you need.** A plan image and a scale. Set the scale first (S).
+**What you need.** A plan image and its scale. Set the scale first (S).
 
 **Which plans work best.** Clean plans where the walls are dark and solid, on light paper. Right now Plynth finds horizontal and vertical walls only. A scan that is a few degrees crooked is fine. Diagonal walls and curved walls are not found, so draw those by hand. Plans where walls are drawn as two thin outlines with nothing between them, or very noisy or textured scans, give poor results. Thin marks such as text, dimension lines, door arcs, window lines and furniture outlines are ignored on purpose.
 
@@ -1415,7 +1421,7 @@ Problems do not stop a build. Fix what you care about and press Build again.
 
 ## The 3D overlay on the plan
 
-**View > 3D overlay on plan** (Alt+3) draws the top view of the built building over the plan image, so you can check that the walls sit on the walls of the drawing. It needs a build and a scale. It is drawn a little see-through, over the plan image and under the marks and handles, and it pans and zooms with the plan. It is redrawn after each build.
+**View > 3D overlay on plan** (Alt+3) draws the top view of the built building over the plan image, so you can check that the walls sit on the walls of the drawing. It needs a build, and a scale when the plan has an image. It is drawn a little see-through, over the plan image and under the marks and handles, and it pans and zooms with the plan. It is redrawn after each build.
 
 The plan view draws the same mitred corners as the build, so the overlay lines up with the plan's walls at corners and at T junctions.
 

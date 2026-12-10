@@ -68,6 +68,7 @@
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/NewProject.h>
@@ -451,7 +452,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(home_, &HomeScreen::helpPageRequested, this, [this](const QString& page) { guide_->openHelp(page); });
     connect(home_, &HomeScreen::backRequested, this, &MainWindow::showWork);
     connect(canvas_, &PlanCanvas::zoomChanged, this, [this](double zoom) {
-        if (canvas_->hasImage())
+        if (canvas_->hasSheet())
             statusBar_->setZoom(zoom);
         else
             statusBar_->clearZoom();
@@ -603,7 +604,7 @@ MainWindow::MainWindow(QWidget* parent)
         updateToolActions();
     });
     connect(canvas_, &PlanCanvas::assetDropped, this, [this](const QString& id, const QPointF& scene, bool free) {
-        const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+        const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
         if (!ppm.has_value()) {
             statusBar_->showMessage(tr("Set the scale first."));
             return;
@@ -2120,14 +2121,14 @@ QAction* MainWindow::addViewAction(const QString& text, const QString& tip, cons
     return action;
 }
 
-// Enables the View actions only while an image is loaded.
+// Enables the View actions only while a plan image or a blank sheet is shown.
 void MainWindow::updateViewActions()
 {
     const bool in3d = centreStack_ != nullptr && centreStack_->currentWidget() == preview_;
     for (QAction* action : viewActions_)
-        action->setEnabled(canvas_->hasImage() && !in3d);
+        action->setEnabled(canvas_->hasSheet() && !in3d);
     if (fitAction_ != nullptr)
-        fitAction_->setEnabled(in3d ? preview_->hasModel() : canvas_->hasImage());
+        fitAction_->setEnabled(in3d ? preview_->hasModel() : canvas_->hasSheet());
 }
 
 // Shows the 3D page or the plan page in the central area and keeps the tabs and the menu in step.
@@ -2425,7 +2426,7 @@ void MainWindow::onDocumentChanged(unsigned changes)
     } else if (changes & plynth::Change::FloorImage) {
         refreshFloorTabs();
     }
-    if (changes & (plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder))
+    if (changes & (plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder | plynth::Change::Scale))
         refreshImage();
     if (changes & (plynth::Change::Points | plynth::Change::Walls | plynth::Change::Rooms | plynth::Change::Openings | plynth::Change::Items | plynth::Change::Scale |
                    plynth::Change::Stairs | plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder))
@@ -2588,9 +2589,14 @@ void MainWindow::refreshImage()
     if (shown == nullptr || !shown->image.has_value()) {
         shownImageKey_.clear();
         imageFailed_ = false;
-        canvas_->clearImage();
-        canvas_->setEmptyText(tr("Right-click the floor tab to set a plan image"));
         statusBar_->clearImageInfo();
+        const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
+        if (shown != nullptr && ppm.has_value()) {
+            canvas_->setBlankSheet(blankSheetRect(doc_.plan(), *ppm), *ppm);
+        } else {
+            canvas_->clearImage();
+            canvas_->setEmptyText(tr("Right-click the floor tab to set a plan image"));
+        }
         updateViewActions();
         return;
     }
@@ -2831,7 +2837,7 @@ void MainWindow::updateToolActions()
 // Shows the cursor position in metres, or nothing when it is off the plan or no scale is set.
 void MainWindow::updateCursorText(const QPointF* scene)
 {
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (scene == nullptr || !ppm.has_value()) {
         statusBar_->setCursorMetres(std::nullopt);
         return;

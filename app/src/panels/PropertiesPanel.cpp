@@ -51,6 +51,7 @@
 #include "tools/ToolController.h"
 #include "widgets/EmptyState.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildProblem.h>
@@ -2646,7 +2647,10 @@ void PropertiesPanel::refreshNothing()
         scaleHint_->setText(QString());
     } else {
         scaleValue_->setText(tr("Not set"));
-        scaleHint_->setText(tr("Use the Scale tool (S)"));
+        scaleHint_->setText(plynth::viewPixelsPerMetre(plan).has_value()
+                                ? tr("No plan image. The plan is drawn at %1 px per m.")
+                                      .arg(plynth::kBlankSheetPixelsPerMetre, 0, 'f', 0)
+                                : tr("Use the Scale tool (S)"));
     }
     scaleHint_->setVisible(!scaleHint_->text().isEmpty());
     setSpin(gridSpin_, document_.project().settings.gridSize);
