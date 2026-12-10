@@ -81,6 +81,7 @@
 #include <plynth/core/commands/LightCommands.h>
 #include <plynth/core/commands/LightStripCommands.h>
 #include <plynth/core/commands/MaterialCommands.h>
+#include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/PointCommands.h>
 #include <plynth/core/commands/RoofCommands.h>
@@ -1576,6 +1577,22 @@ void PropertiesPanel::buildWallPage()
         if (selection_.kind() == SelectionKind::Wall)
             controller_.run(std::make_unique<plynth::SetWallBulgeCommand>(selection_.id().toStdString(), 0.0));
     });
+    wallLean_ = addKeyedSpinRow(grid, tr("Lean"), -plynth::kMaxWallLean, plynth::kMaxWallLean, 0.5,
+                                tr("Tips the wall sideways, in degrees. Positive tips the top toward the right side of the wall's direction, negative toward the left. 0 is upright."));
+    wallBatter_ = addKeyedSpinRow(grid, tr("Batter"), -plynth::kMaxWallBatter, plynth::kMaxWallBatter, 0.01,
+                                  tr("Pulls the top of both faces in by this many metres, so the wall is narrower at the top. Negative flares it. The top keeps at least 0.05 m."));
+    wallLean_->setKeyboardTracking(false);
+    wallBatter_->setKeyboardTracking(false);
+    const auto setSlope = [this]() {
+        if (refreshing_ || selection_.kind() != SelectionKind::Wall)
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetWallLeanCommand>(selection_.id().toStdString(),
+                                                                          wallLean_->value(), wallBatter_->value()))
+                 .ok())
+            refresh();
+    };
+    connect(wallLean_, &QDoubleSpinBox::valueChanged, this, setSlope);
+    connect(wallBatter_, &QDoubleSpinBox::valueChanged, this, setSlope);
     wallOwnHeight_ = new QCheckBox(tr("Own height"), grid->parentWidget());
     Theme::instance().setText(wallOwnHeight_, TextRole::Body);
     wallOwnHeight_->setStyle(Theme::instance().controlStyle());
@@ -2802,6 +2819,8 @@ void PropertiesPanel::refreshWall()
     wallLength_->setText(tr("%1 m").arg(plynth::wallLength(*floor, *wall), 0, 'f', 3));
     setSpin(wallThickness_, wall->thickness);
     setSpin(wallBend_, wall->bulge);
+    setSpin(wallLean_, wall->lean);
+    setSpin(wallBatter_, wall->batter);
     {
         const bool before = wallOwnHeight_->blockSignals(true);
         wallOwnHeight_->setChecked(wall->height.has_value());

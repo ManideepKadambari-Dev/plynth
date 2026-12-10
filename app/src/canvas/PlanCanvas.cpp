@@ -521,6 +521,16 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     painter->setBrush(blue);
     for (const OverlayWall& wall : overlay_.walls)
         painter->drawPath(wall.outline);
+    {
+        QPen topPen(t.planLine(), 1.0, Qt::DashLine);
+        topPen.setCosmetic(true);
+        painter->setPen(topPen);
+        painter->setBrush(Qt::NoBrush);
+        for (const OverlayWall& wall : overlay_.walls)
+            if (!wall.top.isEmpty())
+                painter->drawPath(wall.top);
+        painter->setPen(Qt::NoPen);
+    }
 
     if (selectionKind_ == SelectionKind::Room) {
         QColor amberFill = t.planSelection();

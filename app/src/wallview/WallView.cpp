@@ -251,7 +251,14 @@ void WallView::refresh()
                           selectedCladding, library != nullptr ? library->materialCatalog() : nullptr);
     claddingButton_->setEnabled(!document_.isReadOnly());
     face_->setData(view);
-    title_->setText(tr("Wall %1").arg(view.wallId));
+    QString titleText = tr("Wall %1").arg(view.wallId);
+    if (wall->lean != 0.0 && wall->batter != 0.0)
+        titleText += tr(" (leans %1 deg, batter %2 m)").arg(wall->lean, 0, 'f', 1).arg(wall->batter, 0, 'f', 2);
+    else if (wall->lean != 0.0)
+        titleText += tr(" (leans %1 deg)").arg(wall->lean, 0, 'f', 1);
+    else if (wall->batter != 0.0)
+        titleText += tr(" (batter %1 m)").arg(wall->batter, 0, 'f', 2);
+    title_->setText(titleText);
     length_->setText(tr("%1 m").arg(view.length, 0, 'f', 2));
     height_->setText(tr("%1 m").arg(view.height, 0, 'f', 2));
     sideLabel_->setText(side_ == plynth::WallSide::Right ? tr("seen from the right") : tr("seen from the left"));
