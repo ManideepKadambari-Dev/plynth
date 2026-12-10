@@ -145,7 +145,7 @@ TEST_CASE("export writes the outside only version and tells the faces apart only
     CHECK(report.at("exterior").at("triangles") == 90);
     CHECK(report.at("interior_split").at("split_objects") == 2);
     CHECK(report.at("interior_split").at("inside_openings") == nlohmann::json::array({"o2"}));
-    const fs::path exteriorFile = fs::path(report.at("exterior").at("file").get<std::string>());
+    const fs::path exteriorFile = plynth::pathFromUtf8(report.at("exterior").at("file").get<std::string>());
     CHECK(exteriorFile.filename().string().find("_Exterior.fbx") != std::string::npos);
     CHECK(fs::is_regular_file(exteriorFile));
 

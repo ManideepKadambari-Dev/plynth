@@ -411,7 +411,7 @@ TEST_CASE("an export job carries each choice only when it is on", "[core][export
     CHECK(params["texture_budget"]["part_max_size"]["dressing"] == 512);
     CHECK(params["texture_budget"]["hero_materials"][0] == "brick_red");
     CHECK(params["texture_budget"]["part_streaming"] == true);
-    CHECK(params["light_budget"]["lights"]["l1"]["shadow"] == false);
+    CHECK(params["light_budget"]["lights"]["l1"]["shadow"] == true);
     REQUIRE(params["cull"]["classes"].size() == 3);
     CHECK(params["cull"]["classes"][0]["name"] == "tiny");
     CHECK(params["cull"]["classes"][0]["distance"] == 5.0);

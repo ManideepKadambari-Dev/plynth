@@ -141,6 +141,7 @@ ExportAssembly fullAssembly()
     rect.name = "Light_l5";
     rect.light = AssemblyLightKind::Rect;
     rect.rectSize = {2.5, 0.02};
+    rect.coneAngles = {20.0, 40.0};
     rect.fixture.clear();
 
     AssemblyComponent spline;
@@ -287,7 +288,7 @@ TEST_CASE("the assembly reader names the first bad value", "[core][assembly]")
     CHECK(where([](Json& j) { j["components"][4]["light"] = "sun"; }) == "/components/4/light");
     CHECK(where([](Json& j) { j["components"][4]["color"] = Json::array({2, 0, 0}); }) == "/components/4/color");
     CHECK(where([](Json& j) { j["components"][5]["closed"] = "yes"; }) == "/components/5/closed");
-    CHECK(where([](Json& j) { j["components"][4]["cone_angles"] = Json::array({40, 20}); }) == "/components/4/cone_angles");
+    CHECK(where([](Json& j) { j["components"][4]["cone_angles"] = Json::array({40, 20}); }, false) == "/components/4/cone_angles");
     CHECK(where([](Json& j) { j["components"][7]["rect_size"] = Json::array({0, 1}); }) == "/components/7/rect_size");
     CHECK(where([](Json& j) { j["components"][6]["points"] = Json::array(); }) == "/components/6/points");
     CHECK(where([](Json& j) { j["components"][0]["kind"] = "decal"; }) == "/components/0/kind");

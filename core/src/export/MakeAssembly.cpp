@@ -874,6 +874,40 @@ std::vector<std::string> buildingTags(const Plan& plan, double footprintArea)
     return tags;
 }
 
+// Rounds every number to a micrometre like the file does, so the assembly made and the assembly read back are equal.
+void roundAssembly(ExportAssembly& assembly)
+{
+    const auto r = [](double v) { return std::round(v * 1e6) / 1e6; };
+    const auto vec = [&](Vec3& v) { v = {r(v.x), r(v.y), r(v.z)}; };
+    const auto list = [&](std::vector<double>& values) {
+        for (double& v : values) v = r(v);
+    };
+    const auto transform = [&](AssemblyTransform& t) {
+        vec(t.location);
+        t.rotationZDegrees = r(t.rotationZDegrees);
+        if (t.rotation) vec(*t.rotation);
+        vec(t.scale);
+    };
+    for (AssemblyComponent& c : assembly.components) {
+        transform(c.transform);
+        list(c.customData);
+        c.maxDistance = r(c.maxDistance);
+        c.minDistance = r(c.minDistance);
+        for (AssemblyInstance& i : c.instances) {
+            transform(i.transform);
+            list(i.customData);
+        }
+        vec(c.hinge);
+        c.openAngle = r(c.openAngle);
+        c.intensityLm = r(c.intensityLm);
+        for (double& v : c.color) v = r(v);
+        c.radius = r(c.radius);
+        for (double& v : c.rectSize) v = r(v);
+        for (double& v : c.coneAngles) v = r(v);
+        for (Vec3& p : c.points) vec(p);
+    }
+}
+
 }
 
 // Works out the assembly of an export.
@@ -907,6 +941,7 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     addLights(project.plan, geometry, names, assembly);
     addDoorRooms(project.plan, gameplayData(project.settings.name, project.plan, geometry.floors, {}), assembly);
     assembly.tags = buildingTags(project.plan, addSiteMarkers(project, geometry, names, assembly));
+    roundAssembly(assembly);
     return assembly;
 }
 
