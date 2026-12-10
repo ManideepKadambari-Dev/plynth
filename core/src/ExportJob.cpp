@@ -163,6 +163,7 @@ Json kitRingJson(const KitRing& ring)
     Json json = Json::object();
     json["points"] = xyList(ring.points);
     json["edges"] = std::move(edges);
+    if (!ring.slope.empty()) json["slope"] = xyList(ring.slope);
     return json;
 }
 
@@ -331,9 +332,15 @@ std::optional<ExportBounds> expectedWallBounds(const Project& project)
         for (const WallSolid& solid : wallSolids(project.plan.floors[i])) {
             const double low = levels[i];
             const double high = levels[i] + solid.height;
-            for (const Vec2& p : solid.outline.points) {
+            for (std::size_t i2 = 0; i2 < solid.outline.points.size(); ++i2) {
+                const Vec2 p = solid.outline.points[i2];
                 bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y), std::min(bounds.min.z, low)};
                 bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, high)};
+                if (i2 < solid.outline.slope.size()) {
+                    const Vec2 top{p.x + solid.outline.slope[i2].x * solid.height, p.y + solid.outline.slope[i2].y * solid.height};
+                    bounds.min = {std::min(bounds.min.x, top.x), std::min(bounds.min.y, top.y), bounds.min.z};
+                    bounds.max = {std::max(bounds.max.x, top.x), std::max(bounds.max.y, top.y), bounds.max.z};
+                }
                 any = true;
             }
         }

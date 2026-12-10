@@ -246,6 +246,9 @@ struct BuildSettings {
 //   overlaps_opening, off_wall, too_tall, size_changed),
 //   missing_material (warning, the surface gets its neutral look), material_broken (warning, the same),
 //   below_ground_no_walls (warning, a floor below the ground floor has no walls; object empty),
+//   wall_top_too_thin (warning, the wall's batter was reduced to keep its top 0.05 m thick; object the wall),
+//   opening_outside_sloped_wall (warning, an asset's depth reaches past the face of a battered wall; object the
+//   opening),
 //   opening_below_ground (warning, an opening whose wall has the earth against its outside face; object the
 //   opening), stair_down_no_floor (error, a stair marked down has no floor below it), light_well_not_below_ground
 //   (warning) and light_well_outline_invalid (error), both from the light well part maker (BelowGround.h).

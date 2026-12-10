@@ -2,11 +2,13 @@
 
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
+#include "plynth/core/BuildGeometry.h"
 #include "plynth/core/FloorVoids.h"
 #include "plynth/core/Rooms.h"
 #include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -183,6 +185,40 @@ double planAreaSize(const PlanArea& area)
     return total;
 }
 
+namespace {
+
+// Adds, for every wall solid of a floor with leaning or battered walls, the solid as it is at the floor's ceiling
+// height, so the slab and the roof above reach the top of an outward leaning wall. Nothing for a floor with no
+// sloped wall, so such a footprint is exactly what it was.
+void addSlopedTops(const Floor& floor, Clipper2Lib::PathsD& paths)
+{
+    if (!floorHasSlopedWalls(floor)) return;
+    for (const WallSolid& solid : wallSolids(floor)) {
+        const auto topOf = [&](const WallRing& ring) {
+            std::vector<Vec2> out;
+            for (std::size_t i = 0; i < ring.points.size(); ++i) {
+                const Vec2 p = ring.points[i];
+                const Vec2 s = i < ring.slope.size() ? ring.slope[i] : Vec2{};
+                out.push_back({p.x + s.x * solid.height, -(p.y + s.y * solid.height)});
+            }
+            return out;
+        };
+        bool sloped = !solid.outline.slope.empty();
+        for (const WallRing& hole : solid.holes) sloped = sloped || !hole.slope.empty();
+        if (!sloped || solid.outline.points.size() < 3) continue;
+        Clipper2Lib::PathsD islands;
+        for (const WallRing& hole : solid.holes) {
+            if (hole.points.size() >= 3) islands.push_back(toPath(turned(topOf(hole), true)));
+        }
+        const Clipper2Lib::PathsD outer{toPath(turned(topOf(solid.outline), true))};
+        const std::vector<PlanArea> own = islands.empty() ? run(Clipper2Lib::ClipType::Union, outer, {})
+                                                          : run(Clipper2Lib::ClipType::Difference, outer, islands);
+        for (const PlanArea& a : own) addPaths(a, paths);
+    }
+}
+
+}
+
 std::vector<PlanArea> floorFootprint(const Floor& floor)
 {
     Clipper2Lib::PathsD paths;
@@ -202,6 +238,7 @@ std::vector<PlanArea> floorFootprint(const Floor& floor)
                                                           : run(Clipper2Lib::ClipType::Difference, outer, islands);
         for (const PlanArea& a : own) addPaths(a, paths);
     }
+    addSlopedTops(floor, paths);
     if (paths.empty()) return {};
     return run(Clipper2Lib::ClipType::Union, paths, {});
 }

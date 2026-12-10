@@ -16,6 +16,7 @@
 #include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/TrimProfiles.h"
+#include "plynth/core/WallSlope.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
 #include "railings/RailingAssetUse.h"
@@ -155,6 +156,7 @@ Json ringJson(const WallRing& ring, const FloorMaterials* materials)
     Json json = Json::object();
     json["points"] = xyList(ring.points);
     json["edges"] = std::move(edges);
+    if (!ring.slope.empty()) json["slope"] = xyList(ring.slope);
     return json;
 }
 
@@ -213,6 +215,7 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     }
     if (o.ruined) json["ruined"] = true;
     if (o.uncut) json["uncut"] = true;
+    if (o.shear != 0.0) json["shear"] = o.shear;
     if (o.cornerStart || o.cornerEnd) {
         const auto cornerJson = [](const std::optional<OpeningCorner>& c) {
             if (!c) return Json(nullptr);
@@ -1745,6 +1748,7 @@ std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
         out.push_back(checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.object));
     }
     for (BuildProblem& problem : flatProblems(plan, floor)) out.push_back(std::move(problem));
+    for (BuildProblem& problem : slopedWallProblems(floor)) out.push_back(std::move(problem));
     return out;
 }
 
@@ -2144,6 +2148,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                                                      floor.id, room.id));
                 continue;
             }
+            if (floorHasSlopedWalls(floor)) followWallTops(*made, build.wallSolids, floor.ceilingHeight);
             build.rooms.push_back(std::move(*made));
         }
 

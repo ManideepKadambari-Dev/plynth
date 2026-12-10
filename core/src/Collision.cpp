@@ -2,6 +2,7 @@
 
 #include "plynth/core/Roofs.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include "BandOutline.h"
 #include "ClipperInclude.h"
@@ -182,6 +183,25 @@ void addPieces(std::vector<CollisionPiece>& out, const std::vector<Vec2>& ring, 
     for (std::vector<Vec2>& piece : convexPieces(polygon)) out.push_back({std::move(piece), bottom, top});
 }
 
+// Adds, for a piece of a sloped wall, one hull per convex piece of the ring: the ring at the bottom and at the top
+// of the range, each corner moved sideways by the slope of the wall's solids there (WallSlope.h).
+void addSlopedWallHulls(std::vector<std::vector<Vec3>>& out, const std::vector<Vec2>& ring, const FloorBuild& build,
+                        double low, double high)
+{
+    std::vector<CollisionPiece> pieces;
+    addPieces(pieces, ring, low, high);
+    for (const CollisionPiece& piece : pieces) {
+        std::vector<Vec3> hull;
+        for (const double z : {low, high}) {
+            for (const Vec2& p : piece.outline) {
+                const Vec2 slope = slopeAt(build.wallSolids, p);
+                hull.push_back({p.x + slope.x * z, p.y + slope.y * z, build.elevation + z});
+            }
+        }
+        if (hull.size() >= 6) out.push_back(std::move(hull));
+    }
+}
+
 // Adds a ramp's sloped solid as one hull: its outline at the bottom and at its top heights, a top point left out
 // where it meets the bottom. Nothing when the solid has no volume.
 void addSlopedHull(std::vector<std::vector<Vec3>>& out, const StairStepBuild& step)
@@ -225,7 +245,8 @@ std::vector<CutLine> vertexLines(const std::vector<Vec2>& line, const std::vecto
 
 // The pieces of one wall: its band cut across at every bend of its centre line and at the edges of every door
 // and plain opening, each part raised over the heights the openings leave solid.
-void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, std::vector<CollisionPiece>& out)
+void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, std::vector<CollisionPiece>& out,
+                std::vector<std::vector<Vec3>>& hulls)
 {
     const WallPath path = wallPath(floor, wall);
     const std::vector<std::vector<Vec2>> bands = wallOutline(floor, wall);
@@ -233,6 +254,7 @@ void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, s
     const std::vector<Vec2>& line = path.centreLine;
     const double half = wall.thickness / 2.0;
     const double height = wallHeight(floor, wall);
+    const bool sloped = wallSlope(wall).sloped();
 
     std::vector<double> cumulative(line.size(), 0.0);
     for (std::size_t i = 1; i < line.size(); ++i) cumulative[i] = cumulative[i - 1] + distance(line[i - 1], line[i]);
@@ -306,7 +328,11 @@ void wallPieces(const Floor& floor, const FloorBuild& build, const Wall& wall, s
             Clipper2Lib::FillRule::NonZero, kPrecision);
         for (const HeightRange& range : ranges[first]) {
             for (const Clipper2Lib::PathD& piece : hit) {
-                addPieces(out, toWorldRing(fromPath(piece)), build.elevation + range.low, build.elevation + range.high);
+                if (sloped) {
+                    addSlopedWallHulls(hulls, toWorldRing(fromPath(piece)), build, range.low, range.high);
+                } else {
+                    addPieces(out, toWorldRing(fromPath(piece)), build.elevation + range.low, build.elevation + range.high);
+                }
             }
         }
         first = last + 1;
@@ -748,9 +774,9 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
     walls.kind = CollisionTargetKind::Walls;
     walls.id = floor.id;
     for (const Wall& wall : floor.walls) {
-        if (isSolidWall(wall)) wallPieces(floor, build, wall, walls.pieces);
+        if (isSolidWall(wall)) wallPieces(floor, build, wall, walls.pieces, walls.hulls);
     }
-    if (!walls.pieces.empty()) shapes.push_back(std::move(walls));
+    if (!walls.pieces.empty() || !walls.hulls.empty()) shapes.push_back(std::move(walls));
 
     const double down = std::min(kCollisionSlabThickness, build.slabBelow.value_or(kCollisionSlabThickness));
     const double up = std::min(kCollisionSlabThickness, floor.slabThickness);
