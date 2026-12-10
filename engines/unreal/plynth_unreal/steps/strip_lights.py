@@ -5,7 +5,6 @@ import unreal
 
 from .. import placements_file, ue
 from ..errors import LinkError
-from ..registry import step
 from .level import attach, has_tag, transaction
 from .starter_level import make_movable
 
@@ -168,7 +167,6 @@ def level_place(light, base):
 # removes the lights of pieces that are gone. Needs the gameplay data file, so with the gameplay data switched
 # off the building has no strip lights. A light that is already there is set again in place, so a send never
 # makes a second one. The level is not saved.
-@step("strip_lights", 105, "level_failed")
 def run(ctx):
     name = gameplay_name(ctx)
     ctx.strip_lights = plan(ctx, read_strips(ctx.source(name))) if name is not None else []

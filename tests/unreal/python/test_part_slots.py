@@ -9,7 +9,6 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, UNREAL, engine  # noqa: E402
 from plynth_unreal import ue  # noqa: E402
-from plynth_unreal.checks import parts as parts_check  # noqa: E402
 from plynth_unreal.steps import cleanup, part_slots  # noqa: E402
 from test_placements import FakeActor, FakeActors, FakeComponent, FakeISM, FakeSubobjects, matrix_z  # noqa: E402
 
@@ -109,7 +108,6 @@ class PartSlotTests(unittest.TestCase):
         self.assertEqual(chairs.components[0].get_instance_count(), 3)
         self.assertIsNone(chairs.components[0].props["static_mesh"])
         self.assertNotIn(SLOT, self.named("House").tags)
-        self.assertEqual(parts_check.run(ctx)[0], "pass")
 
     def test_repeated_chairs_are_one_instanced_actor_and_a_single_door_is_one_slot_actor(self):
         part_slots.run(self.context("parts"))

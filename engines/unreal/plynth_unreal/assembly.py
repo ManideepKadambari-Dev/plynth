@@ -1,0 +1,234 @@
+import json
+import math
+import os
+import re
+
+from . import blueprint_plan as bp
+from . import placements_file
+from .errors import LinkError
+
+ASSEMBLY_FORMAT = "plynth-export-assembly"
+ASSEMBLY_VERSION = 1
+CM = 100.0
+KIT_PREFIX = "kit:"
+ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+FOLDER = re.compile(r"^[A-Za-z0-9_/-]*$")
+# The light reach of a light without its own radius, in metres.
+DEFAULT_RADIUS_M = 6.0
+
+
+# Returns the send groups a job carries: every group unless the job sends only some.
+def groups_of(job):
+    send = job.get("send", "all")
+    if isinstance(send, dict):
+        return set(name for name in bp.GROUPS if send.get(name, True))
+    if send == "shell":
+        return {"shell"}
+    if send == "parts":
+        return {"openings", "props"}
+    return set(bp.GROUPS)
+
+
+# Returns the route the job asks for, "blueprint" when it names none.
+def route_of(job):
+    found = job.get("blueprint")
+    if isinstance(found, dict) and isinstance(found.get("route"), str):
+        return found["route"]
+    return "blueprint"
+
+
+# Returns the user's class path for doors, windows or lights from the job, or None for Plynth's own.
+def user_class(job, kind):
+    found = job.get("blueprint")
+    classes = found.get("classes") if isinstance(found, dict) else None
+    value = classes.get(kind) if isinstance(classes, dict) else None
+    return value if isinstance(value, str) and value.startswith("/") else None
+
+
+# Reads the assembly file (schema/export-assembly.schema.json) and checks the parts this script uses. Raises
+# bad_job when it is not one.
+def read(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            doc = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise LinkError("bad_job", "The assembly file %s could not be read: %s" % (path, error))
+    validate(doc)
+    return doc
+
+
+# Raises the error a broken assembly file gets.
+def fail(where, what):
+    raise LinkError("bad_job", "The assembly file is not valid: %s %s." % (where, what))
+
+
+# Checks the assembly document.
+def validate(doc):
+    if not isinstance(doc, dict):
+        fail("the file", "is not an object")
+    if doc.get("format") != ASSEMBLY_FORMAT:
+        fail("format", "is not %s" % ASSEMBLY_FORMAT)
+    if isinstance(doc.get("version"), bool) or doc.get("version") != ASSEMBLY_VERSION:
+        fail("version", "is not %d" % ASSEMBLY_VERSION)
+    for key in ("meshes", "components"):
+        if not isinstance(doc.get(key), list):
+            fail(key, "is not a list")
+    ids = set()
+    for index, mesh in enumerate(doc["meshes"]):
+        where = "meshes[%d]" % index
+        if not isinstance(mesh, dict):
+            fail(where, "is not an object")
+        for key in ("id", "asset", "folder", "role"):
+            if not isinstance(mesh.get(key), str):
+                fail(where, "has no %s" % key)
+        if not ASSET_NAME.match(mesh["asset"]) or not FOLDER.match(mesh["folder"]) or ".." in mesh["folder"]:
+            fail(where, "names an asset or folder that is not allowed")
+        ids.add(mesh["id"])
+    for index, component in enumerate(doc["components"]):
+        where = "components[%d]" % index
+        if not isinstance(component, dict) or not isinstance(component.get("name"), str):
+            fail(where, "has no name")
+        if not isinstance(component.get("kind"), str):
+            fail(where, "has no kind")
+        mesh = component.get("mesh") or component.get("leaf_mesh")
+        if isinstance(mesh, str) and strip_kit(mesh) not in ids:
+            fail(where, "names the mesh %s that the meshes list does not have" % mesh)
+
+
+# Returns a mesh id without the kit prefix.
+def strip_kit(mesh_id):
+    return mesh_id[len(KIT_PREFIX):] if mesh_id.startswith(KIT_PREFIX) else mesh_id
+
+
+# Returns the package path of an assembly mesh: kit pieces under the shared kit folder, the rest under the
+# building's folder.
+def mesh_path(job, meshes, mesh_id):
+    mesh = meshes[strip_kit(mesh_id)]
+    kit = job.get("kit")
+    if mesh["role"] == "kit" and isinstance(kit, dict) and isinstance(kit.get("content_path"), str):
+        base = kit["content_path"]
+    else:
+        base = job["content_path"]
+    folder = mesh["folder"].strip("/")
+    if mesh["role"] == "kit" and folder.startswith("Kit/"):
+        folder = folder[len("Kit/"):]
+    return "/".join(part for part in (base, folder, mesh["asset"]) if part)
+
+
+# Returns the 4x4 matrix, row by row, of an assembly transform: location in metres, a turn about Z in degrees or
+# turns about X, Y and Z in degrees applied in that order, and a scale.
+def matrix_of(t):
+    t = t or {}
+    location = list(t.get("location") or [0.0, 0.0, 0.0])
+    scale = list(t.get("scale") or [1.0, 1.0, 1.0])
+    turns = t.get("rotation")
+    if not isinstance(turns, list) or len(turns) != 3:
+        turns = [0.0, 0.0, float(t.get("rotation_z_degrees") or 0.0)]
+    rx, ry, rz = [math.radians(float(value)) for value in turns]
+    cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
+    rows = [[cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+            [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+            [-sy, cy * sx, cy * cx]]
+    out = []
+    for r in range(3):
+        out += [rows[r][c] * float(scale[c]) for c in range(3)] + [float(location[r])]
+    return out + [0.0, 0.0, 0.0, 1.0]
+
+
+# Returns an assembly transform in Unreal's units, in the form blueprint_plan.transform gives.
+def unreal_transform(t):
+    location, rotation, scale = placements_file.to_unreal(matrix_of(t))
+    return bp.transform(location, rotation, scale)
+
+
+# Returns the planned components of an assembly document, and the moving pieces that need a Blueprint of their
+# own: (specs, pieces). Each piece is the door or window component with its leaf mesh path and Blueprint name.
+def from_assembly(job, doc, building):
+    meshes = dict((mesh["id"], mesh) for mesh in doc["meshes"])
+    specs = []
+    pieces = []
+    for component in doc["components"]:
+        kind = component["kind"]
+        group = component.get("group") or "shell"
+        tags = [str(tag) for tag in component.get("tags") or []]
+        where = unreal_transform(component.get("transform"))
+        materials = [str(key) for key in component.get("materials") or []]
+        if kind == "mesh":
+            specs.append(bp.spec(component["name"], "mesh", group, transform=where, tags=tags, materials=materials,
+                                 mesh=mesh_path(job, meshes, component["mesh"])))
+        elif kind == "instanced":
+            instances = [unreal_transform(item.get("transform")) for item in component.get("instances") or []]
+            specs.append(bp.spec(component["name"], "instanced", group, tags=tags, materials=materials,
+                                 mesh=mesh_path(job, meshes, component["mesh"]), instances=instances))
+        elif kind in ("door", "window"):
+            chosen = user_class(job, kind)
+            piece_bp = "BP_%s_%s" % (building, bp.component_name(component["name"]))
+            if chosen is None and component.get("leaf_mesh"):
+                pieces.append({"name": piece_bp, "label": component["name"], "kind": kind,
+                               "path": mesh_path(job, meshes, component["leaf_mesh"]),
+                               "open_angle": float(component.get("open_angle") or 90.0)})
+            hinge = component.get("hinge")
+            if isinstance(hinge, list) and len(hinge) == 3:
+                where = bp.transform(placements_file_vector(hinge), where["rotation"], where["scale"])
+            specs.append(bp.spec(component["name"], "child", group, transform=where, tags=tags,
+                                 actor_class=chosen or ("%s/Blueprints/%s" % (job["content_path"], piece_bp))))
+        elif kind == "light":
+            specs.append(light_spec(component, group, where, tags))
+        elif kind == "spline":
+            points = [placements_file_vector(point) for point in component.get("points") or []]
+            specs.append(bp.spec(component["name"], "spline", group, transform=where, tags=tags,
+                                 points=[bp.rounded(point) for point in points],
+                                 closed=bool(component.get("closed", True))))
+        elif kind == "marker":
+            specs.append(bp.spec(component["name"], "marker", group, transform=where, tags=tags))
+        else:
+            raise LinkError("bad_job", "The assembly file has a component %s of the kind %s, which this version "
+                            "does not know. Update the Plynth script in Unreal." % (component["name"], kind))
+    return specs, pieces
+
+
+# Returns a point of the building's frame (metres, Z up) in Unreal's centimetres with Y mirrored.
+def placements_file_vector(point):
+    return [float(point[0]) * CM, -float(point[1]) * CM, float(point[2]) * CM]
+
+
+# Returns the spec of a light component of the assembly. Lights shine along their own X axis in Unreal.
+def light_spec(component, group, where, tags):
+    light = component.get("light")
+    color = component.get("color") or [1.0, 1.0, 1.0]
+    radius = component.get("radius")
+    values = {"light": light, "transform": where, "tags": tags, "lumens": float(component.get("intensity_lm") or 0.0),
+              "color": bp.rounded(color),
+              "radius": round(float(radius if radius is not None else DEFAULT_RADIUS_M) * CM, 2),
+              "shadows": bool(component.get("cast_shadows", True))}
+    if light == "spot":
+        outer = float(component.get("outer_angle") or 40.0)
+        values["outer"] = outer
+        values["inner"] = float(component.get("inner_angle") or outer * 0.7)
+    if light == "rect":
+        size = component.get("size") or [0.5, 0.5]
+        values["width"] = round(float(size[0]) * CM, 2)
+        values["height"] = round(float(size[1]) * CM, 2)
+    return bp.spec(component["name"], "light", group, **values)
+
+
+# Returns the assembly file the job names, or None for a job of the older form without one.
+def assembly_path(ctx):
+    name = ctx.job.get("assembly_file")
+    if not isinstance(name, str) or not name:
+        return None
+    path = ctx.source(name)
+    if not os.path.isfile(path):
+        raise LinkError("bad_job", "The assembly file %s is missing." % path)
+    return path
+
+
+# Returns what the Blueprint should hold for this send, and the moving pieces each needing a Blueprint: (specs,
+# pieces). The assembly file is read when the job names one; an older job is turned into the same form from its
+# meshes, placements, openings and light files.
+def plan(ctx):
+    path = assembly_path(ctx)
+    if path is not None:
+        return from_assembly(ctx.job, read(path), ctx.building)
+    from . import older_job
+    return older_job.plan(ctx)

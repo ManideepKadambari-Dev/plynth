@@ -2,7 +2,6 @@ import unreal
 
 from .. import placements_file, ue
 from ..errors import LinkError
-from ..registry import step
 from .level import PLACEMENT_TAG, attach, has_tag, spawn_folder, transaction
 
 
@@ -10,7 +9,6 @@ from .level import PLACEMENT_TAG, attach, has_tag, spawn_folder, transaction
 # without SM_> with one instanced static mesh component holding every placement, attached to the group's actor.
 # An actor that is already there stays where the user left it; only its placements are written again. Where
 # this engine will not add the component from Python, each placement is an actor of its own instead.
-@step("placements", 105, "level_failed", applies=lambda ctx: ctx.job["level"]["place_actors"])
 def run(ctx):
     tag = ctx.job["level"]["tag"]
     planned = plan(ctx)

@@ -4,7 +4,6 @@ import unreal
 
 from .. import placements_file, ue
 from ..errors import LinkError
-from ..registry import step
 
 # The tag the actors of repeated meshes carry besides the building's, so this step leaves them to the placements step.
 PLACEMENT_TAG = "PlynthInstances"
@@ -14,7 +13,6 @@ PLACEMENT_TAG = "PlynthInstances"
 # time and kept where the user moved it after that, and removes this building's actors whose mesh is gone. A
 # group's first mesh sits on the group's actor and its other meshes on actors attached to it. The level is
 # not saved.
-@step("level", 100, "level_failed")
 def run(ctx):
     level = ctx.job["level"]
     tag = level["tag"]

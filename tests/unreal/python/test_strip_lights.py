@@ -125,7 +125,6 @@ class StripLightTests(unittest.TestCase):
         self.assertTrue(component.get_editor_property("cast_shadows"))
         self.assertEqual(component.get_editor_property("mobility"), "ComponentMobility.MOVABLE")
         self.assertEqual(len(ctx.strip_lights), 2)
-        self.assertEqual(strip_check.run(ctx)[0], "pass")
 
     # A strip shining sideways along plan Y gets its X axis turned toward Unreal's mirrored Y.
     def test_turns_to_face(self):

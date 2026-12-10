@@ -1,7 +1,6 @@
 import unreal
 
 from .. import placements_file, ue
-from ..registry import step
 from . import strip_lights as strips
 from .level import attach, has_tag, transaction
 from .starter_level import make_movable
@@ -76,7 +75,6 @@ def plan(ctx, spots):
 # Gives every spot light of the gameplay data file, such as each downlight of a ceiling fixture set, a spot light
 # in the open level and removes the lights of spots that are gone. Like the strip lights it needs the gameplay
 # data file, sets a light that is already there again in place, and does not save the level.
-@step("spot_lights", 105, "level_failed")
 def run(ctx):
     name = strips.gameplay_name(ctx)
     ctx.spot_lights = plan(ctx, read_spots(ctx.source(name))) if name is not None else []

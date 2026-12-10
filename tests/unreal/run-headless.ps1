@@ -747,10 +747,11 @@ try {
             if ($problem) { Add-Step "${label}: link unreal set --gameplay on" $false $problem }
             $night = Invoke-Send $label $first[$NightSample]
             if (-not (Get-AnswerProblem $night)) {
-                $stripLights = @(Get-Actors $night | Where-Object { $_.label -match '_Light_' })
+                # The strip lights are rect light components of the building's Blueprint, counted by their check.
                 $stripCheck = @(Get-List (Get-Value (Get-Value $night.Answer 'result') 'checks') | Where-Object { $_.id -eq 'strip_lights' })
                 $checkNote = if ($stripCheck.Count) { "check $($stripCheck[0].status): $($stripCheck[0].message)" } else { 'no strip_lights check' }
-                Add-Step "${label}: the light strips have rect lights" ($stripLights.Count -gt 0) "$($stripLights.Count) strip lights; $checkNote"
+                $lightsPassed = $stripCheck.Count -gt 0 -and $stripCheck[0].status -eq 'pass' -and $stripCheck[0].message -notmatch ' 0 strip'
+                Add-Step "${label}: the light strips have rect lights" $lightsPassed $checkNote
             }
             $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
@@ -788,13 +789,13 @@ try {
             $passed = (Get-Value $result 'pack_materials') -eq $false -and $made.Count -eq 0
             Add-Step "${label}: no texture or material asset" $passed "pack_materials $(Get-Value $result 'pack_materials'), $($made.Count) texture or material assets"
         } else {
+            # The building is one Blueprint whatever the grouping; its check says every mesh has its component.
             $meshes = @(Get-Assets $send @('static_mesh'))
             $actors = @(Get-Actors $send)
-            $used = @($actors | ForEach-Object { $_.asset } | Sort-Object -Unique)
-            $groupMeshes = @($actors | Where-Object { $_.asset -match '/SM_[^/]*_Grouped_[^/]*$' })
-            $groupUsed = @($groupMeshes | ForEach-Object { $_.asset } | Sort-Object -Unique)
-            $passed = (Get-Value $result 'grouped') -eq $true -and $meshes.Count -gt 1 -and $used.Count -eq $meshes.Count -and $groupMeshes.Count -gt 0 -and $groupUsed.Count -eq $groupMeshes.Count
-            Add-Step "${label}: one actor per group" $passed "grouped $(Get-Value $result 'grouped'), $($meshes.Count) meshes, $($actors.Count) actors"
+            $blueprintCheck = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'blueprint' })
+            $checkNote = if ($blueprintCheck.Count) { "check $($blueprintCheck[0].status): $($blueprintCheck[0].message)" } else { 'no blueprint check' }
+            $passed = $meshes.Count -gt 1 -and $actors.Count -eq 1 -and $blueprintCheck.Count -gt 0 -and $blueprintCheck[0].status -eq 'pass'
+            Add-Step "${label}: one Blueprint holds every mesh" $passed "$($meshes.Count) meshes, $($actors.Count) actors; $checkNote"
         }
     }
 

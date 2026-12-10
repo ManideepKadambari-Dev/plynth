@@ -448,16 +448,6 @@ class BrokenBlueprintTests(OpeningsFixture):
         self.assertEqual(ctx.result.asset_action(path), "created")
         self.assertNotIn(path + openings.MAKING_SUFFIX, self.world.assets)
 
-    def test_the_check_fails_on_a_broken_blueprint(self):
-        self.deliver()
-        path, _ = self.half_made()
-        ctx = self.deliver()
-        self.world.assets[path] = fake_engine_pieces.Blueprint("BP_Square_HingedPiece")
-        openings.place_pieces(ctx)
-        status, message = openings_check.run(ctx)
-        self.assertEqual(status, "fail")
-        self.assertIn("broken", message)
-
     def test_a_blueprint_that_fails_on_the_way_is_not_kept(self):
         self.world.blueprint_error = "no subobject subsystem"
         ctx = self.deliver()

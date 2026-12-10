@@ -70,6 +70,11 @@ class Context:
         self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
+        self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
+        self.piece_specs = []      # the moving pieces that each get a Blueprint of their own
+        self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
+        self.groups = set(("shell", "openings", "props"))  # the send groups this run writes
+        self.blueprint_plan = None  # what the blueprint step did to the components
 
     # Returns what the job sends: "all", "shell" or "parts". A job without the key sends everything.
     def send(self):

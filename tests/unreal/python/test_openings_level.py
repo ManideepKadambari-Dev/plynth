@@ -201,9 +201,6 @@ class BlueprintTests(Fixture):
         self.assertEqual([p for p in self.world.assets if "/Blueprints/" in p], [])
         openings.place_pieces(ctx)
         self.assertEqual(len(self.world.actors), 2)
-        status, message = openings_check.run(ctx)
-        self.assertEqual(status, "fail")
-        self.assertIn("no subobject subsystem", message)
 
 
 class ActorTests(Fixture):
@@ -225,8 +222,6 @@ class ActorTests(Fixture):
         twist = dict(window.components[1].calls)["set_angular_twist_limit"]
         self.assertEqual(twist[1], 70.0)
         self.assertEqual([a["action"] for a in ctx.result.actors], ["spawned", "spawned"])
-        status, message = openings_check.run(ctx)
-        self.assertEqual((status, message.split()[0]), ("pass", "2"))
 
     # A second delivery keeps the actors, even where the user moved them, and removes the ones of a piece that
     # is gone.
@@ -364,17 +359,18 @@ class StarterLevelTests(Fixture):
         self.assertEqual(self.world.actors, [])
         self.assertEqual(lighting.run(ctx)[0], "warning")
 
-    # The step is registered in the delivery order before the level step and the pieces after it.
+    # The pieces are imported before the slots, and their Blueprints are made after the plan and before the
+    # building's Blueprint, which comes after the starter level.
     def test_order(self):
         from plynth_unreal import steps
         from plynth_unreal.registry import STEPS, discover
         discover(steps)
         order = {entry.name: entry.order for entry in STEPS.ordered()}
         self.assertLess(order["openings"], order["slots"])
-        self.assertLess(order["openings_blueprint"], order["level"])
-        self.assertLess(order["starter_level"], order["level"])
-        self.assertGreater(order["openings_actors"], order["level"])
-        self.assertLess(order["openings_actors"], order["cleanup"])
+        self.assertLess(order["assembly"], order["piece_blueprints"])
+        self.assertLess(order["piece_blueprints"], order["blueprint"])
+        self.assertLess(order["starter_level"], order["blueprint"])
+        self.assertLess(order["blueprint"], order["cleanup"])
 
 
 if __name__ == "__main__":

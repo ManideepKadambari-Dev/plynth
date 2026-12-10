@@ -13,7 +13,6 @@ import fake_unreal  # noqa: E402
 fake_unreal.install()
 
 import fake_engine_pieces  # noqa: E402
-from plynth_unreal.checks import spot_lights as spot_check  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
@@ -145,7 +144,6 @@ class SpotLightTests(unittest.TestCase):
         self.assertTrue(component.get_editor_property("cast_shadows"))
         self.assertEqual(component.get_editor_property("mobility"), "ComponentMobility.MOVABLE")
         self.assertEqual(len(ctx.spot_lights), 2)
-        self.assertEqual(spot_check.run(ctx)[0], "pass")
 
     # A spot shining sideways along plan Y gets its X axis turned toward Unreal's mirrored Y, and a cone wider
     # than Unreal allows is held at its limit.
@@ -184,7 +182,6 @@ class SpotLightTests(unittest.TestCase):
         self.send()
         ctx = self.send(gameplay=False)
         self.assertEqual(self.spots(), {})
-        self.assertEqual(spot_check.run(ctx)[0], "pass")
         self.send(place_actors=False)
         self.assertEqual(self.spots(), {})
 
@@ -194,7 +191,6 @@ class SpotLightTests(unittest.TestCase):
         ctx = self.send()
         self.assertEqual(ctx.spot_lights, [])
         self.assertEqual(self.spots(), {})
-        self.assertEqual(spot_check.run(ctx)[0], "pass")
 
     # A spot with broken values is left out and an unreadable file stops the send.
     def test_bad_data(self):

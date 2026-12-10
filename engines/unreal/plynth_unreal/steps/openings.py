@@ -104,7 +104,6 @@ def blueprint_name(ctx):
 # 187). It is made under a temporary name and gets its real name only when complete, so a half made one is never
 # kept. When the engine cannot build it, a warning is logged, the pieces are placed as plain mesh actors and the
 # openings check fails.
-@step("openings_blueprint", 85, "import_failed", applies=lambda ctx: bool(ctx.pieces))
 def make_blueprint(ctx):
     path = ctx.blueprints_folder + "/" + blueprint_name(ctx)
     stamp = value_hash("blueprint", BLUEPRINT_VERSION)
@@ -340,7 +339,6 @@ def level_location(point, base):
 # A piece's actor that is already there stays where the user left it. One that is a plain mesh while the Blueprint
 # is there, as an older version left it when its Blueprint broke (issue 187), is made again from the Blueprint at
 # the same place. The level is not saved.
-@step("openings_actors", 105, "level_failed", applies=lambda ctx: ctx.send_parts())
 def place_pieces(ctx):
     from .level import has_tag, transaction
     tag = pieces_tag(ctx)
