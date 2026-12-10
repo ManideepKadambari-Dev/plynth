@@ -1,0 +1,210 @@
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import fake_engine  # noqa: E402
+from fake_engine import StaticMesh, Store, engine, temp_folder, write_json  # noqa: E402
+from plynth_unreal import importing, kit_shared, ue  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
+from plynth_unreal.steps import cleanup, kit  # noqa: E402
+
+KIT = "/Game/Plynth/Kit"
+WALL = {"id": "Wall_50x300x20_a1b2c3d4e5f6", "mesh": "SM_Kit_Wall_50x300x20_a1b2c3d4e5f6", "kind": "wall",
+        "hash": "a1b2c3d4e5f60718", "slots": ["S0", "S1", "S2"]}
+CORNER = {"id": "Corner_20x300x20_0f1e2d3c4b5a", "mesh": "SM_Kit_Corner_20x300x20_0f1e2d3c4b5a", "kind": "corner",
+          "hash": "0f1e2d3c4b5a6978", "slots": ["S0", "S1", "S2", "S3", "S4"]}
+OPENING = {"id": "Opening_100x300x20_99aa88bb77cc", "mesh": "SM_Kit_Opening_100x300x20_99aa88bb77cc",
+           "kind": "opening", "hash": "99aa88bb77cc6655", "slots": ["S0", "S1"]}
+
+
+# Returns a kit layout of version 2 with the given pieces.
+def layout(*pieces):
+    return {"format": "plynth-kit-layout", "version": 2, "project": "House", "kit_file": "House_Kit.fbx",
+            "coordinates": "blender_world_metres", "floors": [], "pieces": list(pieces), "placements": []}
+
+
+class SharedKitTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        self.engine = engine(self.store)
+        self.engine.__enter__()
+        self.folder_manager = temp_folder()
+        self.folder = self.folder_manager.__enter__()
+        self.imports = []
+        self.patches = [mock.patch.object(importing, "import_fbx", self.fake_import),
+                        mock.patch.object(ue, "rename", self.fake_rename)]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self):
+        for patch in self.patches:
+            patch.stop()
+        self.folder_manager.__exit__(None, None, None)
+        self.engine.__exit__(None, None, None)
+
+    # Pretends to import a kit file: one mesh per expected name in the folder.
+    def fake_import(self, filename, folder, name, expected_names, vertex_colours=False):
+        self.imports.append((filename, folder, list(expected_names)))
+        for item in expected_names:
+            self.store.add(StaticMesh(folder + "/" + item, ["S0"]))
+        return "engine default"
+
+    # Pretends to move an asset to another package path.
+    def fake_rename(self, old, new):
+        asset = self.store.assets.pop(old, None)
+        if asset is None:
+            return False
+        asset.path = new
+        self.store.assets[new] = asset
+        return True
+
+    # Returns a context for a building whose kit has the given pieces, with the layout file written beside it.
+    def building(self, name, *pieces):
+        write_json(self.folder, name + "_Kit_layout.json", layout(*pieces))
+        ctx = fake_engine.context(self.folder, building=name, content_path="/Game/Plynth/" + name,
+                                  kit={"content_path": KIT, "file": name + "_Kit.fbx",
+                                       "pieces": [piece["mesh"] for piece in pieces]},
+                                  data_files=[name + "_Kit_layout.json"])
+        with open(self.folder + "/" + name + "_Kit.fbx", "wb") as handle:
+            handle.write(b"fbx")
+        return ctx
+
+    # The package paths under the shared kit folder, staging included.
+    def shared(self):
+        return self.store.list_folder(KIT)
+
+    def test_a_first_send_makes_the_pieces_in_the_shared_folder_by_kind(self):
+        ctx = self.building("House", WALL, CORNER)
+        kit.run(ctx)
+        self.assertEqual(self.shared(), [KIT + "/Corner/" + CORNER["mesh"], KIT + "/Wall/" + WALL["mesh"]])
+        for piece in (WALL, CORNER):
+            path = kit_shared.piece_path(KIT, piece)
+            asset = self.store.assets[path]
+            self.assertEqual(asset.tags[ue.TAG_SOURCE], piece["hash"])
+            self.assertEqual(asset.tags[kit_shared.TAG_KIT], "1")
+            self.assertNotIn(ue.TAG_BUILDING, asset.tags)
+            self.assertEqual(ctx.result.asset_action(path), "created")
+            self.assertEqual(ctx.mesh_assets[piece["mesh"]], path)
+        self.assertEqual(len(self.imports), 1)
+
+    def test_a_second_building_with_the_same_pieces_imports_nothing(self):
+        kit.run(self.building("House", WALL, CORNER))
+        before = dict(self.store.assets)
+        self.imports.clear()
+        ctx = self.building("Cottage", CORNER, WALL)
+        kit.run(ctx)
+        self.assertEqual(self.imports, [])
+        self.assertEqual(self.store.assets.keys(), before.keys())
+        for path, asset in before.items():
+            self.assertIs(self.store.assets[path], asset)
+            self.assertEqual(ctx.result.asset_action(path), "unchanged")
+        self.assertEqual(before[kit_shared.piece_path(KIT, WALL)].tags[ue.TAG_JOB], "link-0123abcd")
+
+    def test_a_second_building_imports_only_the_pieces_that_are_new(self):
+        kit.run(self.building("House", WALL))
+        wall = self.store.assets[kit_shared.piece_path(KIT, WALL)]
+        self.imports.clear()
+        ctx = self.building("Cottage", WALL, OPENING)
+        kit.run(ctx)
+        self.assertEqual(len(self.imports), 1)
+        self.assertIs(self.store.assets[kit_shared.piece_path(KIT, WALL)], wall)
+        self.assertEqual(ctx.result.asset_action(kit_shared.piece_path(KIT, WALL)), "unchanged")
+        self.assertEqual(ctx.result.asset_action(kit_shared.piece_path(KIT, OPENING)), "created")
+        self.assertEqual(self.shared(), [KIT + "/Opening/" + OPENING["mesh"], KIT + "/Wall/" + WALL["mesh"]])
+
+    def test_a_piece_with_another_fingerprint_stops_the_send_and_is_not_overwritten(self):
+        kit.run(self.building("House", WALL))
+        path = kit_shared.piece_path(KIT, WALL)
+        wall = self.store.assets[path]
+        self.imports.clear()
+        other = dict(WALL, hash="ffffffffffffffff")
+        with self.assertRaises(LinkError) as caught:
+            kit.run(self.building("Cottage", other, OPENING))
+        self.assertEqual(caught.exception.code, "import_failed")
+        self.assertIn(WALL["mesh"], caught.exception.message)
+        self.assertIn("never overwritten", caught.exception.message)
+        self.assertEqual(self.imports, [])
+        self.assertIs(self.store.assets[path], wall)
+        self.assertEqual(wall.tags[ue.TAG_SOURCE], WALL["hash"])
+        self.assertNotIn(kit_shared.piece_path(KIT, OPENING), self.store.assets)
+
+    def test_an_asset_with_the_name_but_no_fingerprint_is_not_overwritten_either(self):
+        path = kit_shared.piece_path(KIT, WALL)
+        self.store.add(StaticMesh(path, ["S0"]))
+        with self.assertRaises(LinkError) as caught:
+            kit.run(self.building("House", WALL))
+        self.assertIn("no Plynth fingerprint", caught.exception.message)
+
+    def test_the_staging_folder_is_empty_afterwards_and_after_a_failed_move(self):
+        ctx = self.building("House", WALL, CORNER)
+        with mock.patch.object(ue, "rename", lambda old, new: False):
+            with self.assertRaises(LinkError):
+                kit.run(ctx)
+        self.assertEqual(self.shared(), [])
+
+    def test_a_stale_staging_folder_from_an_earlier_send_is_cleared(self):
+        self.store.add(StaticMesh(KIT + "/_Incoming/SM_Old", ["S0"]))
+        kit.run(self.building("House", WALL))
+        self.assertEqual(self.shared(), [KIT + "/Wall/" + WALL["mesh"]])
+
+    def test_cleanup_never_deletes_a_piece_another_building_uses(self):
+        kit.run(self.building("House", WALL))
+        kit.run(self.building("Cottage", OPENING))
+        old = self.store.add(StaticMesh("/Game/Plynth/Cottage/Kit/SM_Kit_Wall_50x300x20_3f9a07", ["S0"]))
+        old.tags[ue.TAG_BUILDING] = "Cottage"
+        ctx = self.building("Cottage", OPENING)
+        kit.run(ctx)
+        cleanup.run(ctx)
+        self.assertEqual(self.shared(), [KIT + "/Opening/" + OPENING["mesh"], KIT + "/Wall/" + WALL["mesh"]])
+        self.assertNotIn("/Game/Plynth/Cottage/Kit/SM_Kit_Wall_50x300x20_3f9a07", self.store.assets)
+
+    def test_the_kit_pieces_are_in_the_mesh_paths_unless_asked_to_leave_them_out(self):
+        ctx = self.building("House", WALL, CORNER)
+        both = [KIT + "/Wall/" + WALL["mesh"], KIT + "/Corner/" + CORNER["mesh"]]
+        self.assertEqual(ctx.kit_piece_paths(), both)
+        for path in both:
+            self.assertIn(path, ctx.all_mesh_paths())
+            self.assertNotIn(path, ctx.all_mesh_paths(with_kit=False))
+
+    def test_a_missing_or_old_layout_is_an_import_error(self):
+        ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "file": "House_Kit.fbx", "pieces": []},
+                                  data_files=[])
+        with self.assertRaises(LinkError):
+            ctx.read_kit_layout()
+        old = layout(WALL)
+        old["version"] = 1
+        write_json(self.folder, "House_Kit_layout.json", old)
+        ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "file": "House_Kit.fbx", "pieces": []},
+                                  data_files=["House_Kit_layout.json"])
+        with self.assertRaises(LinkError) as caught:
+            ctx.read_kit_layout()
+        self.assertIn("version", caught.exception.message)
+
+    def test_a_job_without_a_kit_has_no_kit_pieces(self):
+        ctx = fake_engine.context(self.folder)
+        self.assertEqual(ctx.kit_piece_paths(), [])
+        self.assertEqual(ctx.kit_folder, KIT)
+        self.assertEqual(ctx.old_kit_folder, "/Game/Plynth/House/Kit")
+
+
+class PlanTests(unittest.TestCase):
+    def test_every_action(self):
+        wanted = layout(WALL, CORNER, OPENING)
+        existing = {kit_shared.piece_path(KIT, WALL): WALL["hash"], kit_shared.piece_path(KIT, CORNER): "other"}
+        actions = [(piece["id"], action) for piece, _, action in kit_shared.plan_pieces(wanted, KIT, existing)]
+        self.assertEqual(actions, [(WALL["id"], "skip"), (CORNER["id"], "conflict"), (OPENING["id"], "import")])
+
+    def test_names(self):
+        self.assertEqual(kit_shared.kind_folder("wall"), "Wall")
+        self.assertEqual(kit_shared.piece_path(KIT + "/", WALL), KIT + "/Wall/" + WALL["mesh"])
+        self.assertEqual(kit_shared.layout_name(["a.json", "House_Kit_layout.json"]), "House_Kit_layout.json")
+        self.assertIsNone(kit_shared.layout_name(["a.json"]))
+        self.assertEqual(kit_shared.staging_folder(KIT), KIT + "/_Incoming")
+
+
+if __name__ == "__main__":
+    unittest.main()

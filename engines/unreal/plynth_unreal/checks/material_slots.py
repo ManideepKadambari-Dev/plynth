@@ -24,7 +24,7 @@ def run(ctx):
     problems = []
     slots = 0
     kept = 0
-    for path in ctx.all_mesh_paths():
+    for path in ctx.all_mesh_paths(with_kit=False):
         mesh = ue.load(path)
         if mesh is None:
             problems.append("%s is missing" % path.rsplit("/", 1)[-1])

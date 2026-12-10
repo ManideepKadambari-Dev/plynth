@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -87,9 +88,11 @@ using Json = nlohmann::ordered_json;
 //      material overrides, one component per piece and material set. The text holds the geometry in a fixed order,
 //      with lengths in whole millimetres (snapped to a tenth of a micrometre first, then rounded half up). Pieces
 //      that differ by no more than the tolerance share the shape and name of the one found first.
-//      Status: the fields and the layout form below are the contract; the cutting code still tells pieces apart by
-//      material and fills no slots until the shared kit work lands, so layouts written today have empty slot and
-//      material lists.
+//      Slots follow from the geometry: S0 is shared by every top, end face and kit cut (the build gives them its
+//      top look); every other side face of a wall gets a slot of its own, in the order of the text, then every
+//      opening's reveal, and for an opening whose fill this piece holds the door, handle, frame and glass. A stored
+//      piece therefore holds generic slot names and no materials, and every placement holds the build's slot names
+//      and catalog materials in the piece's slot order.
 //  10. Names. id is <Kind>_<L>x<H>x<T>_<hash>: L the size along the stored X, H the tallest solid's height, T
 //      the size along the stored Y, all in whole centimetres, rounded; hash the first kKitIdHashDigits (12) of the
 //      16 hex digits of the 64 bit FNV-1a hash of the stored frame's text, so a piece keeps its name across
@@ -141,11 +144,12 @@ inline constexpr std::array<KitPieceKind, 9> kAllKitPieceKinds{KitPieceKind::Wal
 std::string_view kitPieceKindName(KitPieceKind kind);
 std::optional<KitPieceKind> kitPieceKindFromName(std::string_view name);
 
-// One side face of a kit solid: the build's face it lies on, with its material and slot, or a kit cut.
+// One side face of a kit solid: the build's face it lies on, or a kit cut. In a stored piece the slot is generic
+// (S0, S1, ...) and the material empty; both are the build's while a piece is being cut.
 struct KitEdge {
     WallEdge edge;        // side and room empty for a kit cut and for an end face
-    std::string material; // catalog id; empty for the neutral look
-    std::string slot;     // a slot of the build (MaterialSlots.h)
+    std::string material; // catalog id; empty for the neutral look and in a stored piece
+    std::string slot;     // a slot of the build (MaterialSlots.h); generic in a stored piece
     bool cut = false;     // the face lies on a cut line between two pieces
 
     bool operator==(const KitEdge&) const = default;
@@ -195,7 +199,7 @@ struct KitPiece {
     std::vector<KitSolid> solids;
     std::vector<KitOpening> openings;
     std::vector<CollisionPiece> collision; // bottom and top are Z in the piece's frame
-    std::vector<std::string> slots;        // generic slot names S0, S1, ... of its faces (rule 9); empty until filled
+    std::vector<std::string> slots;        // generic slot names S0, S1, ... of its faces (rule 9)
     int count = 0;    // placements of this piece
 
     bool operator==(const KitPiece&) const = default;
@@ -237,6 +241,22 @@ struct ModularKit {
 // Works out the kit of a project from its build plan (makeBuildPlan of the same project): the floors' wall
 // solids and openings, and their materials and slots. Empty when no floor has walls.
 ModularKit modularKit(const Project& project, const BuildPlan& plan);
+
+// The placements of one piece that put the same slots and materials on it: the engine makes one component for each
+// set, named <piece id>_<index>, and gives it the materials as overrides.
+struct KitMaterialSet {
+    std::string piece;                   // KitPiece::id
+    int index = 0;                       // 0, 1, ... for the sets of one piece, in the order their first placement is found
+    std::vector<std::string> slots;      // the build slot name on each generic slot of the piece
+    std::vector<std::string> materials;  // the catalog material on each generic slot ("" for the neutral look)
+    std::vector<std::size_t> placements; // indexes into ModularKit::placements, in order
+
+    bool operator==(const KitMaterialSet&) const = default;
+};
+
+// Groups the placements of every piece by what goes on its slots. Pieces come in the order of ModularKit::pieces.
+// Two placements are in one set when both their slot names and their materials are equal.
+std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit);
 
 // The layout file's form, schema/kit-layout.schema.json: {"format", "version", "project", "kit_file",
 // "coordinates": "blender_world_metres", "floors": [{"id", "elevation", "grid_size"}],

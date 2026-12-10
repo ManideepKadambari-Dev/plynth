@@ -41,6 +41,7 @@ Each step needs the one before it.
 8. Finishing: `plynth light add`, `plynth trim set`, `plynth room set r3 --dressing on`. Any part Plynth adds can be built from a library asset instead: `plynth part roles <id>`, then `plynth part asset <id> --asset <asset>` (`--asset none` goes back to Plynth's part) and `plynth part look <id>`. Looks: `plynth surface uv set`, `plynth look set`, `plynth quality targets`, `plynth project set --quality-target` and `plynth check`.
 9. Build and check: `plynth build --check`, `plynth build`, then the check loop below.
 10. `plynth export` only when the user asks for it.
+11. Unreal Engine: `plynth link unreal send` only when the user asks. The walls go to a kit shared by every building of the user's Unreal project and matched by shape alone, so keep one grid (`plynth project set --grid`), the same wall heights and thicknesses and a few door and window sizes. In the answer, `export.kit.placements` divided by `export.kit.pieces` shows how much pieces are reused. When a send stops with `import_failed` on a kit piece, Unreal was not changed: tell the user what the message says.
 
 After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
 
