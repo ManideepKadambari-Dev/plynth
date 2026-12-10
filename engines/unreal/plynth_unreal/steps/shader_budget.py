@@ -8,7 +8,7 @@ from ..registry import step
 
 # Counts the different switch and override combinations of the material instances this send keeps, which is the
 # number of shader permutations of the master it uses (issue 254), and puts it in the result and the report's notes.
-@step("shader_budget", 78, "material_failed", applies=lambda ctx: ctx.pack)
+@step("shader_budget", 87, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     parent = ctx.parents.get("master")
     by_override = parent is None or ue.get_tag(parent, TAG_SHADING_MODE) != MODE_EXPRESSION

@@ -81,6 +81,32 @@
       "additionalProperties": false,
       "properties": { "folder": { "type": "boolean" } }
     },
+    "looks": {
+      "description": "Optional, written only when one of them is set. Issue 245: variation is the Blueprint's tint, wear, dirt and random amount, set as custom primitive data on every Plynth component; copies give placed copies in the open level, found by their label, their own. shape_wear: the meshes carry the baked Plynth_Shape vertex colours (bake_wear), which the master reads to place wear and dirt. Issue 253: far_glass shows window glass as an opaque twin from distance metres on. Issue 257: fake_interiors shows room pictures behind the windows from the export's interiors file.",
+      "type": "object",
+      "required": ["variation", "copies", "shape_wear", "far_glass", "fake_interiors"],
+      "additionalProperties": false,
+      "properties": {
+        "variation": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/variation" }] },
+        "copies": {
+          "type": "array",
+          "items": {
+            "allOf": [{ "$ref": "#/definitions/variation" }],
+            "type": "object",
+            "required": ["label"],
+            "properties": { "label": { "type": "string", "minLength": 1, "maxLength": 255 } }
+          }
+        },
+        "shape_wear": { "type": "boolean" },
+        "far_glass": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "object", "required": ["distance"], "additionalProperties": false, "properties": { "distance": { "type": "number", "exclusiveMinimum": 0 } } }
+          ]
+        },
+        "fake_interiors": { "type": "boolean" }
+      }
+    },
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "export_choices": {
       "description": "Optional (issues 249 and 124), only when the export made them. streaming_textures: files of Textures/ that a part texture cap applied to, to import with mipmaps and streaming on. far_proxy: the far version of the building, an FBX in the source folder with the picture's file name in Textures/, its triangles and the distance in metres from where the engine swaps to it.",
@@ -291,6 +317,18 @@
     "result_file": { "type": "string", "minLength": 1 }
   },
   "definitions": {
+    "variation": {
+      "type": "object",
+      "required": ["tint", "wear", "dirt", "random"],
+      "properties": {
+        "tint": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 4 } },
+        "wear": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dirt": { "type": "number", "minimum": 0, "maximum": 1 },
+        "random": { "type": "number", "minimum": 0, "maximum": 1 },
+        "label": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
     "contentPath": { "description": "An Unreal content path such as /Game/Folder/Name.", "type": "string", "pattern": "^/[A-Za-z0-9_./-]+$", "maxLength": 250 },
     "assetName": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128 },
     "xyz": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } }

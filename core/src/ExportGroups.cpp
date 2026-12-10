@@ -612,7 +612,8 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (!json.is_object()) return fail(ErrorCode::BadFile, "The options of a link must be an object.", where);
     if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "atlas", "trim_sheets", "bake_wear", "target",
                                   "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
-                                  "split_interior", "exterior_version", "building_type"},
+                                  "split_interior", "exterior_version", "building_type",
+                                  "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder"},
                     where);
         !s.ok()) {
         return s;
@@ -627,9 +628,6 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "gameplay", where, link.gameplay); !s.ok()) return s;
     if (Status s = readFlag(json, "starter_level", where, link.starterLevel); !s.ok()) return s;
     if (Status s = readFlag(json, "sync_after_build", where, link.syncAfterBuild); !s.ok()) return s;
-    if (Status s = readFlag(json, "atlas", where, link.atlas); !s.ok()) return s;
-    if (Status s = readFlag(json, "trim_sheets", where, link.trimSheets); !s.ok()) return s;
-    if (Status s = readFlag(json, "bake_wear", where, link.bakeWear); !s.ok()) return s;
     if (const auto send = json.find("send"); send != json.end()) {
         if (!send->is_array()) return fail(ErrorCode::BadFile, "\"send\" must be a list of names.", where + "/send");
         std::vector<std::string> names;
@@ -654,6 +652,34 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                         where + "/building_type");
         }
         link.buildingType = type->get<std::string>();
+    }
+    if (Status s = readFlag(json, "atlas", where, link.atlas); !s.ok()) return s;
+    if (Status s = readFlag(json, "trim_sheets", where, link.trimSheets); !s.ok()) return s;
+    if (Status s = readFlag(json, "bake_wear", where, link.bakeWear); !s.ok()) return s;
+    if (const auto variation = json.find("variation"); variation != json.end()) {
+        if (Status s = engineVariationFromJson(*variation, where + "/variation", link.variation); !s.ok()) return s;
+    }
+    if (const auto copies = json.find("copy_variations"); copies != json.end()) {
+        if (!copies->is_object()) return fail(ErrorCode::BadFile, "\"copy_variations\" must be an object of copy names.", where + "/copy_variations");
+        for (const auto& item : copies->items()) {
+            if (item.key().empty() || item.key().size() > 255) {
+                return fail(ErrorCode::BadFile, "A copy name must be 1 to 255 characters.", where + "/copy_variations");
+            }
+            EngineVariation found;
+            if (Status s = engineVariationFromJson(item.value(), where + "/copy_variations/" + item.key(), found); !s.ok()) return s;
+            link.copyVariations[item.key()] = found;
+        }
+    }
+    if (const auto farGlass = json.find("far_glass_distance"); farGlass != json.end()) {
+        if (!farGlass->is_number() || farGlass->get<double>() < 0.0) {
+            return fail(ErrorCode::BadFile, "\"far_glass_distance\" must be a distance in metres, 0 or more.", where + "/far_glass_distance");
+        }
+        link.farGlassDistance = farGlass->get<double>();
+    }
+    if (Status s = readFlag(json, "fake_interiors", where, link.fakeInteriors); !s.ok()) return s;
+    if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
+        if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
+        link.interiorsFolder = folder->get<std::string>();
     }
     if (const auto target = json.find("target"); target != json.end() && !target->is_null()) {
         const std::string at = where + "/target";
@@ -687,9 +713,6 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     json["gameplay"] = link.gameplay;
     json["starter_level"] = link.starterLevel;
     json["sync_after_build"] = link.syncAfterBuild;
-    if (link.atlas) json["atlas"] = true;
-    if (link.trimSheets) json["trim_sheets"] = true;
-    if (link.bakeWear) json["bake_wear"] = true;
     if (link.send != EngineSendSet{}) json["send"] = engineSendSetNames(link.send);
     if (!link.doorClass.empty()) json["door_class"] = link.doorClass;
     if (!link.windowClass.empty()) json["window_class"] = link.windowClass;
@@ -699,6 +722,18 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (link.splitInterior) json["split_interior"] = true;
     if (link.exteriorVersion) json["exterior_version"] = true;
     if (!link.buildingType.empty()) json["building_type"] = link.buildingType;
+    if (link.atlas) json["atlas"] = true;
+    if (link.trimSheets) json["trim_sheets"] = true;
+    if (link.bakeWear) json["bake_wear"] = true;
+    if (link.variation != EngineVariation{}) json["variation"] = engineVariationToJson(link.variation);
+    if (!link.copyVariations.empty()) {
+        Json copies = Json::object();
+        for (const auto& [label, variation] : link.copyVariations) copies[label] = engineVariationToJson(variation);
+        json["copy_variations"] = std::move(copies);
+    }
+    if (link.farGlassDistance > 0.0) json["far_glass_distance"] = link.farGlassDistance;
+    if (link.fakeInteriors) json["fake_interiors"] = true;
+    if (!link.interiorsFolder.empty()) json["interiors_folder"] = link.interiorsFolder;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;
@@ -725,6 +760,54 @@ ExportOptions storedOptions(const ExportOptions& options)
     return stored;
 }
 
+}
+
+// The variation in its file form.
+Json engineVariationToJson(const EngineVariation& variation)
+{
+    Json json = Json::object();
+    json["tint"] = Json::array({variation.tint[0], variation.tint[1], variation.tint[2]});
+    json["wear"] = variation.wear;
+    json["dirt"] = variation.dirt;
+    json["random"] = variation.random;
+    return json;
+}
+
+// Reads a variation: an object with tint (three numbers from 0 to kEngineTintLimit) and wear, dirt and random (each
+// from 0 to 1). A missing field keeps its default.
+Status engineVariationFromJson(const Json& json, const std::string& where, EngineVariation& out)
+{
+    if (!json.is_object()) return fail(ErrorCode::BadFile, "A variation must be an object.", where);
+    for (const auto& item : json.items()) {
+        if (item.key() != "tint" && item.key() != "wear" && item.key() != "dirt" && item.key() != "random") {
+            return fail(ErrorCode::BadFile, "A variation has no field \"" + item.key() + "\".", where + "/" + item.key());
+        }
+    }
+    EngineVariation found;
+    if (const auto tint = json.find("tint"); tint != json.end()) {
+        if (!tint->is_array() || tint->size() != 3) {
+            return fail(ErrorCode::BadFile, "\"tint\" must be three numbers.", where + "/tint");
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            const Json& part = (*tint)[i];
+            if (!part.is_number() || part.get<double>() < 0.0 || part.get<double>() > kEngineTintLimit) {
+                return fail(ErrorCode::BadFile, "Each part of \"tint\" must be a number from 0 to 4.", where + "/tint");
+            }
+            found.tint[i] = part.get<double>();
+        }
+    }
+    for (const auto& [key, field] : {std::pair<const char*, double*>{"wear", &found.wear},
+                                     std::pair<const char*, double*>{"dirt", &found.dirt},
+                                     std::pair<const char*, double*>{"random", &found.random}}) {
+        const auto it = json.find(key);
+        if (it == json.end()) continue;
+        if (!it->is_number() || it->get<double>() < 0.0 || it->get<double>() > 1.0) {
+            return fail(ErrorCode::BadFile, std::string("\"") + key + "\" must be a number from 0 to 1.", where + "/" + key);
+        }
+        *field = it->get<double>();
+    }
+    out = found;
+    return {};
 }
 
 // The names of the parts a send set has on.

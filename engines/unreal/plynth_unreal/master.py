@@ -2,12 +2,13 @@ import unreal
 
 from . import texture_settings, ue, virtual_textures
 from .errors import LinkError
-from .parameters import (EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION, SHADING_MODELS,
+from .parameters import (CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION, SHADING_MODELS,
                          VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
-# 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place.
-GRAPH_VERSION = "master-graph-3"
+# 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
+# variation, the baked shape layer and the interior windows (issues 245 and 257).
+GRAPH_VERSION = "master-graph-4"
 
 # The tag that lists the features the master could not build, so the check can name them later.
 TAG_MASTER_PROBLEMS = "PlynthMasterProblems"
@@ -45,9 +46,20 @@ def sampler_type(channel):
         return ue.enum_value("MaterialSamplerType", "SAMPLERTYPE_MASKS")
 
 
-# Returns the key of the master: it changes when the graph changes or the virtual texture setting does.
+# Returns the key of the master: it changes when the graph, a parameter's default or the virtual texture setting does.
 def master_key(value_hash, mode):
-    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode)
+    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode, parameter_defaults())
+
+
+# Returns every parameter of the master with its default value, so a changed default makes the master again.
+def parameter_defaults():
+    from .parameters import FEATURES, SETTINGS, VARIATION
+    found = {}
+    for feature in [SETTINGS, VARIATION] + list(FEATURES.values()):
+        for param in feature.params:
+            if param.kind != "texture":
+                found[param.name] = param.default
+    return found
 
 
 # Connects one expression's output to another's input, or fails the job.
@@ -345,7 +357,7 @@ def base_color(g, coordinates):
     connect(g.switch("MacroInWorld", macro_world_coordinates(g), on_surface), "", noise, "")
     factor = g.lerp(g.number(1.0), noise, g.scalar("MacroStrength"), second_output="R")
     varied = g.switch("UseMacroVariation", g.math(unreal.MaterialExpressionMultiply, color, factor), color)
-    return g.switch("UseWeathering", weathered(g, varied), varied)
+    return copy_variation(g, g.switch("UseWeathering", weathered(g, varied), varied))
 
 
 # Returns the color with the weathering vertex colours blended in: red mixes towards the dirt color, green
@@ -361,6 +373,158 @@ def weathered(g, color):
                                "Alpha": (streak, "")})
     streaked = g.math(mul, dirty, darker)
     return g.op(lerp_class, {"A": (streaked, ""), "B": (g.vector("WearColor"), "RGB"), "Alpha": (wear, "")})
+
+
+# Returns a scalar or vector parameter read from the component's custom primitive data at its index (issue 245). A
+# component without that data shows the parameter's default.
+def custom_primitive(g, name):
+    default = default_of(name)
+    index = CUSTOM_DATA_INDEX[name]
+    if isinstance(default, tuple):
+        red, green, blue, alpha = default
+        return g.parameter(name, lambda: g.node(unreal.MaterialExpressionVectorParameter, parameter_name=name,
+                                                default_value=unreal.LinearColor(red, green, blue, alpha),
+                                                use_custom_primitive_data=True, primitive_data_index=index))
+    return g.parameter(name, lambda: g.node(unreal.MaterialExpressionScalarParameter, parameter_name=name,
+                                            default_value=float(default), use_custom_primitive_data=True,
+                                            primitive_data_index=index))
+
+
+# Returns one float of the per instance custom data of an instanced component, or the fallback when the instance has
+# none, which is always so for a component that is not instanced.
+def per_instance(g, index, fallback, output=""):
+    made = g.node(unreal.MaterialExpressionPerInstanceCustomData, data_index=index)
+    connect(fallback, output, made, "DefaultValue")
+    return made
+
+
+# The variation of issue 245, as material code: tint, then dirt where the shape says corners are and wear where it
+# says edges are, each raised at random by the copy's own place in the world when PlynthRandom is above 0. With the
+# defaults the colour comes out as it went in.
+VARIATION_CODE = """
+float3 h = frac(sin(float3(dot(Seed, float3(12.9898, 78.233, 37.719)), dot(Seed, float3(39.346, 11.135, 83.155)),
+                           dot(Seed, float3(73.156, 52.235, 9.151)))) * 43758.5453);
+float3 tint = Var.rgb * (1.0 + Random * (0.5 * (h.x - 0.5) + 0.25 * (h - 0.5)));
+float wear = saturate(Var.a + Random * 0.5 * h.y * h.z);
+float dirt = saturate(Dirt + Random * 0.8 * h.y);
+float dirtMask = saturate((1.0 - Shape.r) * 1.6 + 0.2);
+float wearMask = saturate(saturate((Shape.g - 0.5) * 3.0) + (1.0 - Shape.b) * 0.3);
+float3 c = Color * tint;
+c = lerp(c, DirtColor, saturate(dirt * dirtMask) * 0.85);
+c = lerp(c, WearColor, saturate(wear * wearMask));
+return c;
+"""
+
+
+# Returns one named input of a material code expression.
+def custom_input(name):
+    made = unreal.CustomInput()
+    made.set_editor_property("input_name", unreal.Name(name))
+    return made
+
+
+# Returns an expression of material code with named inputs, each as (name, source, output), and a type for its one
+# output ("CMOT_FLOAT1" to "CMOT_FLOAT4").
+def code(g, text, inputs, output_type, description):
+    made = g.node(unreal.MaterialExpressionCustom, code=text, description=description,
+                  output_type=ue.enum_value("CustomMaterialOutputType", output_type))
+    made.set_editor_property("inputs", [custom_input(name) for name, _, _ in inputs])
+    for name, source, output in inputs:
+        connect(source, output, made, name)
+    return made
+
+
+# Returns three numbers from 0 to 1 that are the same everywhere on one placed copy and differ from copy to copy: the
+# fractions of the copy's place in the world, which the variation code turns into its random values.
+def copy_seed(g):
+    place = g.math(unreal.MaterialExpressionMultiply, g.node(unreal.MaterialExpressionActorPositionWS),
+                   g.number(0.00731))
+    return g.single(unreal.MaterialExpressionFrac, place)
+
+
+# Returns the colour with the copy's variation: tint, wear and dirt from the custom data, placed by the baked shape
+# layer when UseShapeWear is on and evenly otherwise.
+def copy_variation(g, color):
+    variation = custom_primitive(g, "PlynthVariation")
+    parts = [per_instance(g, index, variation, output) for index, output in enumerate(("R", "G", "B", "A"))]
+    append = unreal.MaterialExpressionAppendVector
+    tint_wear = g.math(append, g.math(append, g.math(append, parts[0], parts[1]), parts[2]), parts[3])
+    dirt = per_instance(g, CUSTOM_DATA_INDEX["PlynthDirt"], custom_primitive(g, "PlynthDirt"))
+    random = per_instance(g, CUSTOM_DATA_INDEX["PlynthRandom"], custom_primitive(g, "PlynthRandom"))
+    flat = g.node(unreal.MaterialExpressionConstant4Vector, constant=unreal.LinearColor(1.0, 0.5, 1.0, 1.0))
+    shape = g.switch("UseShapeWear", g.node(unreal.MaterialExpressionVertexColor), flat)
+    return code(g, VARIATION_CODE, [("Color", color, ""), ("Var", tint_wear, ""), ("Dirt", dirt, ""),
+                                    ("Random", random, ""), ("Seed", copy_seed(g), ""), ("Shape", shape, ""),
+                                    ("DirtColor", g.vector("DirtColor"), "RGB"),
+                                    ("WearColor", g.vector("WearColor"), "RGB")],
+                "CMOT_FLOAT3", "Plynth variation")
+
+
+# The interior mapping of issue 257 as material code. The window is cut into rooms of InteriorRoomSize along the wall
+# it faces; each room picks a picture of the atlas from its place and the copy's seed, and the view ray is followed
+# into a box room so the picture's walls, floor and ceiling move with the angle it is seen from. The pictures are one
+# point views of a room with the back wall taking Grid.w of the picture.
+INTERIOR_CODE = """
+float3 n = float3(Nrm.x, Nrm.y, 0.0);
+float len = length(n);
+if (len < 0.3) return float3(0.0, 0.0, 0.0);
+n /= len;
+float3 up = float3(0.0, 0.0, 1.0);
+float3 side = cross(n, up);
+float2 p = float2(dot(Pos, side) / Room.x, Pos.z / Room.y);
+float2 cell = floor(p);
+float2 f = frac(p);
+float3 v = -Cam;
+float3 d = float3(dot(v, side) / Room.x, dot(v, up) / Room.y, -dot(v, n) / Room.z);
+float farFrac = clamp(Grid.w, 0.05, 0.95);
+float depthScale = 1.0 / (1.0 - farFrac) - 1.0;
+d.z = max(d.z, 1e-4) * depthScale;
+float3 pos = float3(f * 2.0 - 1.0, -1.0);
+float3 id = 1.0 / d;
+float3 k = abs(id) - pos * id;
+float kMin = min(min(k.x, k.y), k.z);
+pos += kMin * d;
+float depth = pos.z * 0.5 + 0.5;
+float realZ = saturate(depth) / depthScale + 1.0;
+depth = (1.0 - 1.0 / realZ) * (depthScale + 1.0);
+float2 inside = pos.xy * lerp(1.0, farFrac, depth) * 0.5 + 0.5;
+float r = frac(sin(dot(cell + Seed.xy * 97.0, float2(12.9898, 78.233))) * 43758.5453);
+float index = min(floor(r * max(Grid.z, 1.0)), max(Grid.z, 1.0) - 1.0);
+float column = fmod(index, Grid.x);
+float row = floor(index / Grid.x);
+if (frac(r * 7.0) > 0.5) inside.x = 1.0 - inside.x;
+inside = clamp(inside, 0.002, 0.998);
+float2 atlas = (float2(column, row) + float2(inside.x, 1.0 - inside.y)) / Grid.xy;
+float2 slope = p / Grid.xy;
+return Texture2DSampleGrad(Atlas, AtlasSampler, atlas, ddx(slope), ddy(slope)).rgb;
+"""
+
+
+# Returns a world vector turned into the component's own space.
+def to_local(g, source):
+    return g.single(unreal.MaterialExpressionTransform, source,
+                    transform_source_type=ue.enum_value("MaterialVectorCoordTransformSource", "TRANSFORMSOURCE_WORLD"),
+                    transform_type=ue.enum_value("MaterialVectorCoordTransform", "TRANSFORM_LOCAL"))
+
+
+# Returns the room colour an interior window shows (issue 257), from the atlas, in the component's own space so it
+# stays put on a placed copy that is moved or turned.
+def interior_color(g):
+    atlas = g.parameter("InteriorAtlas", lambda: g.node(unreal.MaterialExpressionTextureObjectParameter,
+                                                        parameter_name="InteriorAtlas", texture=g.defaults["color"]))
+    kind = sampler_type("base_color")
+    if kind is not None:
+        ue.try_set(atlas, "sampler_type", kind)
+    position = g.single(unreal.MaterialExpressionTransformPosition, g.node(unreal.MaterialExpressionWorldPosition),
+                        transform_source_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_WORLD"),
+                        transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
+    normal = to_local(g, g.node(unreal.MaterialExpressionVertexNormalWS))
+    camera = to_local(g, g.node(unreal.MaterialExpressionCameraVectorWS))
+    grid = g.math(unreal.MaterialExpressionAppendVector, g.vector("InteriorGrid"), g.vector("InteriorGrid"), "RGB", "A")
+    return code(g, INTERIOR_CODE, [("Atlas", atlas, ""), ("Pos", position, ""), ("Nrm", normal, ""),
+                                   ("Cam", camera, ""), ("Room", g.vector("InteriorRoomSize"), "RGB"),
+                                   ("Grid", grid, ""), ("Seed", copy_seed(g), "")],
+                "CMOT_FLOAT3", "Plynth interior")
 
 
 # Returns the normal: the map or flat, the detail map when on, then the strength.
@@ -514,7 +678,10 @@ def build_graph(material, defaults, mode):
     packed = packed_sampler(g, coordinates)
     saturate = unreal.MaterialExpressionSaturate
     scaled = unreal.MaterialExpressionMultiply
-    to_output(base_color(g, coordinates), OUTPUTS["base_color"], material)
+    room = interior_color(g)
+    shown = g.math(unreal.MaterialExpressionAdd, g.vector("InteriorReflection"), g.math(
+        unreal.MaterialExpressionMultiply, room, g.number(0.08)), "RGB")
+    to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates)), OUTPUTS["base_color"], material)
     problems.extend(normal_output(g, coordinates, material))
     rough = with_packed(g, packed, "G", channel_source(g, "roughness", coordinates))
     cloth = g.lerp(rough, g.math(scaled, g.scalar("SheenRoughness"), read(g, "SheenRoughnessMap", coordinates), "", "R"),
@@ -527,7 +694,8 @@ def build_graph(material, defaults, mode):
     to_output(g.lerp(g.number(1.0), occlusion, g.scalar("OcclusionStrength")), OUTPUTS["occlusion"], material)
     opacity = channel_source(g, "opacity", coordinates)
     to_output(opacity, "MP_OPACITY_MASK", material)
-    to_output(emissive(g, coordinates), "MP_EMISSIVE_COLOR", material)
+    lit_room = g.math(unreal.MaterialExpressionMultiply, room, g.scalar("InteriorLight"))
+    to_output(g.switch("UseInteriorMapping", lit_room, emissive(g, coordinates)), "MP_EMISSIVE_COLOR", material)
     surface_outputs(g, material, coordinates, mode, opacity, problems)
     unreal.MaterialEditingLibrary.layout_material_expressions(material)
     unreal.MaterialEditingLibrary.recompile_material(material)

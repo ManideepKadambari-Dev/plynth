@@ -1,4 +1,6 @@
 
+import copy
+
 from . import library_manifest
 from .materials_file import description_of
 from .parameters import (DEFAULT_DETAIL_NORMAL, EXTRA_MAPS, MAP_PARAMETERS, PARENT_CHANNELS, UNMAPPED_CHANNELS,
@@ -65,7 +67,7 @@ def close_all(left, right):
 # the names of what the master cannot show ("not_exact"). weathering says the file has the
 # building's weathering, which every building material that is not furniture blends. Nothing here needs the
 # engine.
-def plan(entry, texture_assets, weathering=False):
+def plan(entry, texture_assets, weathering=False, shape_wear=False):
     description = description_of(entry)
     overrides = description["overrides"]
     blend = overrides["blend"]
@@ -94,6 +96,11 @@ def plan(entry, texture_assets, weathering=False):
     defaults = breakup_plan(entry["settings"].get("breakup"), switches, scalars)
     if weathering and entry.get("asset") is None and blend in WEATHERING_BLENDS:
         switches["UseWeathering"] = True
+    # Issue 245: the building's surfaces read the baked shape layer to place the copy's wear and dirt. The engine
+    # imports only the first vertex colour layer of a file, which is the painted weathering when the building has
+    # it, so then the weathering keeps the vertex colours and the variation spreads evenly.
+    if shape_wear and not weathering and entry.get("asset") is None and blend in WEATHERING_BLENDS:
+        switches["UseShapeWear"] = True
     model, not_exact = extras_plan(entry, description, blend, texture_assets, switches, scalars, vectors, textures)
     found = {"switches": switches, "scalars": scalars, "vectors": vectors, "textures": textures,
              "two_sided": bool(overrides["two_sided"]),
@@ -199,3 +206,78 @@ def settings_plan(settings, switches, scalars, vectors):
         switches["UseEmissive"] = True
         vectors["EmissiveColor"] = [float(part) for part in emissive["colour"]] + [1.0]
         scalars["EmissiveStrength"] = float(emissive["strength"]) * EMISSIVE_STRENGTH_SCALE
+
+
+# The look of window glass far away (issue 253): opaque, dark with a little of the glass colour, smooth and with a
+# strong reflection, so it reads as glass without the cost of a see-through material.
+FAR_GLASS_SHADE = (0.01, 0.012, 0.016)
+FAR_GLASS_SCALE = 0.05
+FAR_GLASS_ROUGHNESS = 0.05
+FAR_GLASS_SPECULAR = 1.0
+# What an opaque glass leaves out of the plan it is made from.
+SEE_THROUGH_SWITCHES = ("UseTransmission", "UseTransmissionMap", "UseOpacityMap", "UseBaseColorMap", "UseHeight",
+                        "UseDisplacement", "UseSpecularMap", "UseRoughnessMap", "UseMetallicMap", "UsePackedORM")
+SEE_THROUGH_TEXTURES = ("OpacityMap", "TransmissionMap", "BaseColorMap", "SpecularMap", "RoughnessMap",
+                        "MetallicMap", "ORMMap")
+SEE_THROUGH_SCALARS = ("Opacity", "Transmission", "RefractionIOR")
+
+
+# Returns the plan of the opaque version of a see-through material (issue 253): the same instance settings with the
+# see-through parts taken out, a dark glass colour, a smooth surface and a strong reflection.
+def opaque_glass_plan(entry, wanted):
+    found = copy.deepcopy(wanted)
+    for name in SEE_THROUGH_SWITCHES:
+        found["switches"].pop(name, None)
+    for name in SEE_THROUGH_TEXTURES:
+        found["textures"].pop(name, None)
+    for name in SEE_THROUGH_SCALARS:
+        found["scalars"].pop(name, None)
+    colour = [float(part) for part in entry["values"]["base_color"]]
+    found["vectors"]["BaseColor"] = [round(FAR_GLASS_SCALE * c + shade, 6) for c, shade in
+                                     zip(colour, FAR_GLASS_SHADE)] + [1.0]
+    found["scalars"]["Roughness"] = FAR_GLASS_ROUGHNESS
+    found["switches"]["UseSpecular"] = True
+    found["scalars"]["Specular"] = FAR_GLASS_SPECULAR
+    found["overrides"] = {"blend": "opaque", "model": "standard", "two_sided": found["two_sided"]}
+    found["not_exact"] = []
+    return found
+
+
+# Returns the plan of the interior window version of a see-through material (issue 257): the opaque glass with the
+# room pictures of the interiors atlas behind it. interiors holds the atlas asset name, its columns, rows and room
+# count, the back wall fraction and the room size in metres.
+def interior_plan(entry, wanted, interiors):
+    found = opaque_glass_plan(entry, wanted)
+    found["switches"]["UseInteriorMapping"] = True
+    found["textures"]["InteriorAtlas"] = interiors["asset"]
+    found["vectors"]["InteriorGrid"] = [float(interiors["columns"]), float(interiors["rows"]),
+                                        float(interiors["rooms"]), float(interiors["far_fraction"])]
+    width, height, depth = interiors["room_size"]
+    found["vectors"]["InteriorRoomSize"] = [round(width * 100.0, 3), round(height * 100.0, 3),
+                                            round(depth * 100.0, 3), 0.0]
+    return found
+
+
+# Returns the plan of a material as a shared kit piece shows it, or None when it is the same. Kit pieces are shared
+# by shape, so their UVs are in metres and carry no material's tile size; a material read from the UVs gets the tile
+# size into its tiling instead, so a kit wall shows the texture at the scale of the shell.
+def kit_plan(entry, wanted):
+    tiling = kit_tiling(entry)
+    if tiling is None:
+        return None
+    found = copy.deepcopy(wanted)
+    found["vectors"]["Tiling"] = tiling + [0.0, 0.0]
+    return found
+
+
+# Returns the tiling a material needs on a shared kit piece (its tiling divided by its tile size in metres), or None
+# when it needs none: a material read from the world, or one whose tile is one metre.
+def kit_tiling(entry):
+    settings = entry["settings"]
+    if settings["mapping"] != "uv":
+        return None
+    width, height = [float(part) for part in settings["world_tile_size"]]
+    if width <= 0.0 or height <= 0.0 or (close(width, 1.0) and close(height, 1.0)):
+        return None
+    tiling = [float(part) for part in settings["tiling"]]
+    return [round(tiling[0] / width, 6), round(tiling[1] / height, 6)]

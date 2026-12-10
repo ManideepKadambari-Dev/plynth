@@ -756,3 +756,42 @@ TEST_CASE("the export result's performance facts are read", "[core][exportjob][p
     REQUIRE(out.kit->meshes.size() == 1);
     CHECK(out.kit->meshes[0].name == "SM_Kit_Wall");
 }
+
+TEST_CASE("the fake interiors are asked for only when on, from the rooms or from a folder", "[core][export][looks]") {
+    TempDir tmp("exportjob-interiors");
+    Project project = squareProjectWithWalls();
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    const auto make = [&](const ExportSettings& settings) {
+        return makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                             tmp.path() / "r.json");
+    };
+    CHECK_FALSE(make(ExportSettings{})["params"]["shaping"].contains("fake_interiors"));
+
+    ExportSettings rooms;
+    rooms.shaping.fakeInteriors = true;
+    const Json job = make(rooms);
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    CHECK(job["params"]["shaping"]["fake_interiors"]["source"] == "rooms");
+    CHECK(job["params"]["shaping"]["fake_interiors"]["folder"].is_null());
+    CHECK(job["params"]["shaping"]["fake_interiors"]["cell"] == 1024);
+
+    ExportSettings folder = rooms;
+    folder.shaping.fakeInteriorsFolder = "D:/Pictures/Rooms";
+    folder.shaping.fakeInteriorsCell = 512;
+    const Json picked = make(folder);
+    REQUIRE(jobProblem(picked).empty());
+    CHECK(picked["params"]["shaping"]["fake_interiors"]["source"] == "folder");
+    CHECK(picked["params"]["shaping"]["fake_interiors"]["folder"] == "D:/Pictures/Rooms");
+    CHECK(picked["params"]["shaping"]["fake_interiors"]["cell"] == 512);
+
+    Json result = readData("result-valid.json");
+    result["output"]["interiors"] = Json{{"rooms", 3}, {"atlas", "Textures/T_Flat_Interiors.png"}, {"columns", 3},
+                                         {"rows", 1}, {"room_size", Json::array({4.0, 2.7, 3.5})},
+                                         {"file", "Flat_interiors.json"}};
+    INFO(resultProblem(result));
+    CHECK(resultProblem(result).empty());
+    CHECK(readExportResult(result, "export-00000001").header.status.ok());
+}

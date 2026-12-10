@@ -513,6 +513,12 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (shaping.bakeWear) params["shaping"]["bake_wear"] = true;
     if (shaping.splitInterior) params["shaping"]["split_interior"] = true;
     if (shaping.exteriorOnly) params["shaping"]["exterior_only"] = true;
+    if (shaping.fakeInteriors) {
+        const bool folder = !shaping.fakeInteriorsFolder.empty();
+        params["shaping"]["fake_interiors"] = Json{{"source", folder ? "folder" : "rooms"},
+                                                   {"folder", folder ? Json(shaping.fakeInteriorsFolder) : Json(nullptr)},
+                                                   {"cell", shaping.fakeInteriorsCell}};
+    }
     const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},

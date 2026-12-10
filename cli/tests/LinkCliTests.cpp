@@ -362,6 +362,98 @@ TEST_CASE("link unreal set switches the atlas, trim sheets and wear bake and kee
     CHECK(flat.link({"set", "--atlas", "maybe"}).exitCode != kExitOk);
 }
 
+TEST_CASE("link unreal set stores the variation of the Blueprint and of placed copies, far glass and fake interiors", "[cli][link][looks]") {
+    LinkSample flat("link-looks", 7184);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    const auto& defaults = before.answer.at("result").at("settings");
+    CHECK(defaults.at("variation") == nlohmann::json::parse(R"({"tint": [1.0, 1.0, 1.0], "wear": 0.0, "dirt": 0.0, "random": 0.0})"));
+    CHECK(defaults.at("copy_variations").empty());
+    CHECK(defaults.at("far_glass_distance") == 0.0);
+    CHECK(defaults.at("fake_interiors") == false);
+    CHECK(defaults.at("interiors_folder").is_null());
+
+    const auto varied = flat.link({"set", "--tint", "1,0.9,0.8", "--dirt", "0.4", "--random", "0.5"});
+    REQUIRE(varied.exitCode == kExitOk);
+    const auto& settings = varied.answer.at("result").at("settings");
+    CHECK(settings.at("variation").at("tint") == nlohmann::json::array({1.0, 0.9, 0.8}));
+    CHECK(settings.at("variation").at("dirt") == 0.4);
+    CHECK(settings.at("variation").at("wear") == 0.0);
+    CHECK(settings.at("variation").at("random") == 0.5);
+
+    const auto copy = flat.link({"set", "--copy", "Villa 2", "--wear", "0.7"});
+    REQUIRE(copy.exitCode == kExitOk);
+    const auto& copies = copy.answer.at("result").at("settings").at("copy_variations");
+    CHECK(copies.at("Villa 2").at("wear") == 0.7);
+    CHECK(copies.at("Villa 2").at("tint") == nlohmann::json::array({1.0, 1.0, 1.0}));
+    CHECK(copy.answer.at("result").at("settings").at("variation").at("dirt") == 0.4);
+
+    const auto farOn = flat.link({"set", "--farOn-glass", "on", "--fake-interiors", "on"});
+    REQUIRE(farOn.exitCode == kExitOk);
+    CHECK(farOn.answer.at("result").at("settings").at("far_glass_distance") == kDefaultFarGlassDistance);
+    CHECK(farOn.answer.at("result").at("settings").at("fake_interiors") == true);
+    REQUIRE(flat.link({"set", "--far-glass", "85.5"}).exitCode == kExitOk);
+    fs::create_directories(flat.sample.folder / "rooms");
+    const auto folder = flat.link({"set", "--interiors-folder", (flat.sample.folder / "rooms").string()});
+    REQUIRE(folder.exitCode == kExitOk);
+    CHECK_FALSE(folder.answer.at("result").at("settings").at("interiors_folder").is_null());
+
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    const auto& link = saved.at("links").at("unreal");
+    CHECK(link.at("variation").at("random") == 0.5);
+    CHECK(link.at("copy_variations").at("Villa 2").at("wear") == 0.7);
+    CHECK(link.at("far_glass_distance") == 85.5);
+    CHECK(link.at("fake_interiors") == true);
+    CHECK(link.contains("interiors_folder"));
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--tint", "1,1"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--tint", "1,1,9"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--wear", "1.5"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--dirt", "lots"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--far-glass", "-3"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--copy", "Villa 2"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--fake-interiors", "maybe"}).exitCode != kExitOk);
+    const auto nowhere = flat.link({"set", "--interiors-folder", (flat.sample.folder / "nowhere").string()});
+    CHECK(nowhere.exitCode != kExitOk);
+    CHECK(errorCode(nowhere) == "not_found");
+    const auto unknown = flat.link({"set", "--copy-clear", "Villa 9"});
+    CHECK(errorCode(unknown) == "not_found");
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+
+    REQUIRE(flat.link({"set", "--copy-clear", "Villa 2", "--far-glass", "off", "--fake-interiors", "off",
+                       "--interiors-folder", "rooms", "--tint", "1,1,1", "--dirt", "0", "--random", "0"}).exitCode == kExitOk);
+    const auto& back = flat.options().at("links").at("unreal");
+    for (const char* key : {"variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder"}) {
+        CHECK_FALSE(back.contains(key));
+    }
+}
+
+TEST_CASE("a send carries the looks in the job and asks the export for the room pictures", "[cli][link][looks]") {
+    LinkSample flat("link-looks-send", 7185);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json plain = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    CHECK_FALSE(plain.contains("looks"));
+
+    REQUIRE(flat.link({"set", "--tint", "0.9,0.9,1", "--random", "1", "--far-glass", "40", "--fake-interiors", "on",
+                       "--bake-wear", "on"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"set", "--copy", "Copy_2", "--dirt", "0.8"}).exitCode == kExitOk);
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    const auto& looks = job.at("looks");
+    CHECK(looks.at("variation").at("tint") == nlohmann::json::array({0.9, 0.9, 1.0}));
+    CHECK(looks.at("variation").at("random") == 1.0);
+    REQUIRE(looks.at("copies").size() == 1);
+    CHECK(looks.at("copies").at(0).at("label") == "Copy_2");
+    CHECK(looks.at("copies").at(0).at("dirt") == 0.8);
+    CHECK(looks.at("shape_wear") == true);
+    CHECK(looks.at("far_glass").at("distance") == 40.0);
+    CHECK(looks.at("fake_interiors") == true);
+}
+
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {
     LinkSample flat("link-set", 7041);
     const auto set = flat.link({"set", "--pack-materials", "off", "--kit", "on"});

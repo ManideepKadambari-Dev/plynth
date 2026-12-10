@@ -132,11 +132,11 @@ def write(ctx, template, item):
     kind = item["kind"]
     if kind == "mesh":
         write_mesh(ctx, template, item)
-        write_distances(template, values, False)
+        write_looks(template, values, False)
     elif kind == "instanced":
         write_mesh(ctx, template, item)
-        write_instances(template, values["instances"])
-        write_distances(template, values, True)
+        write_instances(template, values["instances"], values.get("instance_data"))
+        write_looks(template, values, True)
     elif kind == "child":
         write_child(template, item)
     elif kind == "light":
@@ -191,11 +191,83 @@ def keys_by_slot(mesh_slots, names, keys):
 
 # Writes the instances of an instanced mesh template. The template must not be editable in placed copies, or each
 # placed copy keeps the instances it had and never shows a later change (issue 237).
-def write_instances(template, instances):
+def write_instances(template, instances, instance_data=None):
     ue.try_set(template, "editable_when_inherited", False)
     template.clear_instances()
+    floats = max([len(data) for data in instance_data or []] or [0])
+    ue.try_set(template, "num_custom_data_floats", floats)
     if instances:
         template.add_instances([engine_transform(t) for t in instances], False)
+    for index, data in enumerate(instance_data or []):
+        for slot, value in enumerate(data):
+            template.set_custom_data_value(index, slot, float(value), False)
+
+
+# Writes the looks of a mesh or instanced template: its custom primitive data (issue 245, all zero length when the
+# Blueprint has no variation) and the distances it shows between in centimetres (issue 253), 0 for no limit. An
+# instanced template culls by instance, so its distances go on the instance cull range.
+def write_looks(template, values, instanced):
+    set_custom_data(template, values.get("custom_data") or [])
+    if "min_distance" not in values and "max_distance" not in values:
+        write_distances(template, values, instanced)
+        return
+    near = float(values.get("min_distance") or 0.0)
+    far = float(values.get("max_distance") or 0.0)
+    if instanced:
+        ue.try_set(template, "instance_start_cull_distance", int(round(near)))
+        ue.try_set(template, "instance_end_cull_distance", int(round(far)))
+    else:
+        ue.try_set(template, "min_draw_distance", near)
+        ue.try_set(template, "ld_max_draw_distance", far)
+
+
+# Sets the custom primitive data of a component or template to a list of numbers. Returns True when it was set.
+def set_custom_data(component, data):
+    numbers = [float(value) for value in data]
+    try:
+        found = ue.try_get(component, "custom_primitive_data")
+        if found is None:
+            found = unreal.CustomPrimitiveData()
+        found.set_editor_property("data", numbers)
+        component.set_editor_property("custom_primitive_data", found)
+        return True
+    except Exception as error:
+        first = error
+    try:
+        for index, value in enumerate(numbers):
+            component.set_custom_primitive_data_float(index, value)
+        return True
+    except Exception as error:
+        name = component.get_name() if hasattr(component, "get_name") else "a component"
+        ue.warn("could not set the custom primitive data of %s: %s; %s" % (name, first, error))
+        return False
+
+
+# Sets the custom primitive data of a component of a placed copy, kept in the level as that copy's own values. The
+# engine's setter of the default data marks the change on the copy; a whole struct set on a copy is put back from
+# the Blueprint when the copy is rebuilt. Returns True when every value reads back.
+def set_copy_custom_data(component, data):
+    numbers = [float(value) for value in data]
+    try:
+        component.modify()
+    except Exception:
+        pass
+    try:
+        for index, value in enumerate(numbers):
+            component.set_default_custom_primitive_data_float(index, value)
+    except Exception as error:
+        ue.warn("could not set the copy's custom primitive data: %s" % error)
+        return set_custom_data(component, numbers)
+    found = custom_data_of(component)
+    return len(found) >= len(numbers) and all(abs(a - b) < 1e-4 for a, b in zip(found, numbers))
+
+
+# Returns the custom primitive data of a component or template as a list of numbers, empty when it has none.
+def custom_data_of(component):
+    found = ue.try_get(component, "custom_primitive_data")
+    if found is None:
+        return []
+    return [float(value) for value in ue.try_get(found, "data", []) or []]
 
 
 # Sets the class a child actor template makes. Only the property reaches placed copies at once: the engine's

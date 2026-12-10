@@ -3,6 +3,7 @@ import unreal
 from .. import texture_settings, ue
 from ..parameters import EXTRA_MAPS, MAP_PARAMETERS
 from ..registry import check
+from ..steps import instances
 from .master import compiles
 
 # The channel each texture parameter of the master reads, so a bound texture can be checked against it.
@@ -42,7 +43,7 @@ def problems_of(ctx, name, instance, wanted, names):
     bound = bound_textures(instance)
     for parameter, asset_name in wanted["textures"].items():
         texture = bound.get(parameter)
-        expected = ctx.texture_folder + "/" + asset_name
+        expected = instances.texture_path(ctx, asset_name)
         if texture is None:
             found.append("%s %s is not bound, so the master's default shows" % (name, parameter))
             continue

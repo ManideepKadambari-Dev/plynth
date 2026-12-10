@@ -7,6 +7,7 @@ from . import blueprint_plan as bp
 from . import game_classes as gc
 from . import placements_file
 from .errors import LinkError
+from .parameters import CUSTOM_DATA_DEFAULT
 
 ASSEMBLY_FORMAT = "plynth-export-assembly"
 ASSEMBLY_VERSION = 1
@@ -176,12 +177,18 @@ def from_assembly(job, doc, building, places=None):
         where = unreal_transform(component.get("transform"))
         materials = [str(key) for key in component.get("materials") or []]
         if kind == "mesh":
-            specs.append(bp.spec(component["name"], "mesh", group, transform=where, tags=tags, materials=materials,
-                                 slots=slots_of(component), mesh=path_of(component)))
+            specs.append(with_custom_data(bp.spec(component["name"], "mesh", group, transform=where, tags=tags,
+                                                  materials=materials, slots=slots_of(component),
+                                                  mesh=path_of(component)), component))
         elif kind == "instanced":
-            instances = [unreal_transform(item.get("transform")) for item in component.get("instances") or []]
-            specs.append(bp.spec(component["name"], "instanced", group, tags=tags, materials=materials,
-                                 slots=slots_of(component), mesh=path_of(component), instances=instances))
+            listed = component.get("instances") or []
+            instances = [unreal_transform(item.get("transform")) for item in listed]
+            made = with_custom_data(bp.spec(component["name"], "instanced", group, tags=tags, materials=materials,
+                                            slots=slots_of(component), mesh=path_of(component), instances=instances),
+                                    component)
+            if any(item.get("custom_data") for item in listed):
+                made["values"]["instance_data"] = [instance_data(item.get("custom_data")) for item in listed]
+            specs.append(made)
         elif kind in ("door", "window"):
             chosen = user_class(job, kind)
             leaf = path_of(component, "leaf_mesh") if component.get("leaf_mesh") else None
@@ -211,6 +218,22 @@ def from_assembly(job, doc, building, places=None):
     if any(item["kind"] == "light" for item in specs):
         specs.append(gc.switch_spec())
     return specs, pieces
+
+
+# Returns a spec with the component's own custom data (issue 245) when the assembly gives it one. It wins over the
+# Blueprint's variation of the job.
+def with_custom_data(item, component):
+    data = component.get("custom_data")
+    if isinstance(data, list) and data:
+        item["values"]["custom_data"] = bp.rounded(data)
+    return item
+
+
+# Returns the per instance custom data of one instance (issue 245), filled up to the variation's six numbers with the
+# defaults, so every instance of a component has the same count.
+def instance_data(data):
+    found = list(data or [])[:len(CUSTOM_DATA_DEFAULT)]
+    return bp.rounded(found + list(CUSTOM_DATA_DEFAULT[len(found):]))
 
 
 # Returns a point of the building's frame (metres, Z up) in Unreal's centimetres with Y mirrored.

@@ -9,11 +9,15 @@
 #include <plynth/core/ExportJob.h>
 #include <plynth/core/Settings.h>
 
+#include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace plynth::cli {
@@ -54,6 +58,15 @@ struct LinkArgs {
     std::string spatiallyLoaded;
     std::optional<std::string> hlodLayer;
     std::optional<std::string> buildingType;
+    std::string tint;
+    std::string wear;
+    std::string dirt;
+    std::string random;
+    std::string copy;
+    std::string copyClear;
+    std::string farGlass;
+    std::string fakeInteriors;
+    std::string interiorsFolder;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -137,6 +150,13 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["spatially_loaded"] = options.spatiallyLoaded;
     json["hlod_layer"] = textOrNull(options.hlodLayer);
     json["building_type"] = textOrNull(options.buildingType);
+    json["variation"] = engineVariationToJson(options.variation);
+    Json copies = Json::object();
+    for (const auto& [label, variation] : options.copyVariations) copies[label] = engineVariationToJson(variation);
+    json["copy_variations"] = std::move(copies);
+    json["far_glass_distance"] = options.farGlassDistance;
+    json["fake_interiors"] = options.fakeInteriors;
+    json["interiors_folder"] = options.interiorsFolder.empty() ? Json(nullptr) : Json(options.interiorsFolder);
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -374,6 +394,49 @@ std::optional<bool> onOff(const std::string& value) {
 }
 
 // Changes the link's settings that were given and answers with all of them.
+// Reads a plain number from text such as "0.25". Nullopt when it is not one.
+std::optional<double> numberOf(const std::string& text) {
+    double value = 0.0;
+    const char* end = text.data() + text.size();
+    const auto [stop, error] = std::from_chars(text.data(), end, value);
+    if (text.empty() || error != std::errc() || stop != end) return std::nullopt;
+    return value;
+}
+
+// Applies the variation flags --tint, --wear, --dirt and --random to a variation. Returns the problem as a sentence,
+// empty when every given flag was good.
+std::string applyVariation(const LinkArgs& args, EngineVariation& variation) {
+    if (!args.tint.empty()) {
+        std::vector<double> parts;
+        std::size_t start = 0;
+        while (start <= args.tint.size()) {
+            const std::size_t comma = args.tint.find(',', start);
+            const std::string piece = args.tint.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            const auto value = numberOf(piece);
+            if (!value || *value < 0.0 || *value > kEngineTintLimit) parts.push_back(-1.0);
+            else parts.push_back(*value);
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+        if (parts.size() != 3 || std::any_of(parts.begin(), parts.end(), [](double v) { return v < 0.0; })) {
+            return "--tint is three numbers from 0 to 4 for red, green and blue, for example 1,0.95,0.9. 1,1,1 "
+                   "changes nothing.";
+        }
+        variation.tint = {parts[0], parts[1], parts[2]};
+    }
+    for (const auto& [flag, text, field] : {std::tuple<const char*, const std::string*, double*>{"--wear", &args.wear, &variation.wear},
+                                            std::tuple<const char*, const std::string*, double*>{"--dirt", &args.dirt, &variation.dirt},
+                                            std::tuple<const char*, const std::string*, double*>{"--random", &args.random, &variation.random}}) {
+        if (text->empty()) continue;
+        const auto value = numberOf(*text);
+        if (!value || *value < 0.0 || *value > 1.0) return std::string(flag) + " is a number from 0 (none) to 1 (full).";
+        *field = *value;
+    }
+    return {};
+}
+
+// Changes a link's settings for the project: the switches, the send set, the variation of the Blueprint or of one
+// placed copy, the far glass and the fake interiors.
 Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
@@ -381,11 +444,14 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
                               args.hlodLayer || args.buildingType;
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
         args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
-        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings) {
+        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
+        args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
+        args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
-                            "--light-class, --spatially-loaded, --hlod-layer or --building-type.");
+                            "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
+                            "--copy-clear, --far-glass, --fake-interiors or --interiors-folder.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -399,6 +465,34 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         return badArguments(command, "bad_arguments",
                             "--building-type takes up to 40 letters, digits, spaces, _ or -, starting with a letter or "
                             "digit, for example House or \"Corner shop\", or none.");
+    }
+    const bool varies = !args.tint.empty() || !args.wear.empty() || !args.dirt.empty() || !args.random.empty();
+    if (!args.copy.empty() && !varies) {
+        return badArguments(command, "bad_arguments",
+                            "--copy names the placed copy that --tint, --wear, --dirt or --random change. Give at least one of them.");
+    }
+    if (args.copy.size() > 255 || args.copyClear.size() > 255) {
+        return badArguments(command, "bad_arguments", "A placed copy's name is at most 255 characters.");
+    }
+    std::optional<double> farGlass;
+    if (args.farGlass == "off") farGlass = 0.0;
+    else if (args.farGlass == "on") farGlass = kDefaultFarGlassDistance;
+    else if (!args.farGlass.empty()) {
+        farGlass = numberOf(args.farGlass);
+        if (!farGlass || *farGlass <= 0.0 || *farGlass > 100000.0) {
+            return badArguments(command, "bad_arguments",
+                                "--far-glass is a distance in metres above 0, or on (60 m) or off.");
+        }
+    }
+    std::string interiorsFolder;
+    if (!args.interiorsFolder.empty() && args.interiorsFolder != "rooms") {
+        std::error_code missing;
+        const std::filesystem::path picked = (context.currentFolder / pathFromUtf8(args.interiorsFolder)).lexically_normal();
+        if (!std::filesystem::is_directory(picked, missing)) {
+            return failure(command, fail(ErrorCode::NotFound, "The room pictures folder " + args.interiorsFolder +
+                                                                  " does not exist. Give a folder of PNG or JPEG room pictures, or rooms."));
+        }
+        interiorsFolder = pathToUtf8(picked);
     }
     if (!args.sync.empty() && !args.autoSync.empty()) {
         return badArguments(command, "bad_arguments", "Give --auto-sync or the older --sync, not both.");
@@ -477,6 +571,26 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     chosen(args.buildingType, options.buildingType);
     if (const auto value = onOff(args.spatiallyLoaded)) {
         options.spatiallyLoaded = *value;
+    }
+    if (varies) {
+        EngineVariation& variation = args.copy.empty() ? options.variation : options.copyVariations[args.copy];
+        if (const std::string problem = applyVariation(args, variation); !problem.empty()) {
+            return badArguments(command, "bad_arguments", problem);
+        }
+    }
+    if (!args.copyClear.empty() && options.copyVariations.erase(args.copyClear) == 0) {
+        return failure(command, fail(ErrorCode::NotFound, "No placed copy named " + args.copyClear + " has its own variation."));
+    }
+    if (farGlass) {
+        options.farGlassDistance = *farGlass;
+    }
+    if (const auto value = onOff(args.fakeInteriors)) {
+        options.fakeInteriors = *value;
+    }
+    if (args.interiorsFolder == "rooms") {
+        options.interiorsFolder.clear();
+    } else if (!interiorsFolder.empty()) {
+        options.interiorsFolder = interiorsFolder;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -687,6 +801,35 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "picture is made smaller.")->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--bake-wear", args.bakeWear, "Write the vertex colour layer Plynth_Shape in every send.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--tint", args.tint,
+                   "The colour every placed copy is multiplied by, red,green,blue from 0 to 4; 1,1,1 changes nothing. "
+                   "With --copy, for that placed copy only.")
+        ->type_name("R,G,B");
+    sub.add_option("--wear", args.wear, "Worn edges, from 0 (none) to 1. With --copy, for that placed copy only.")
+        ->type_name("0..1");
+    sub.add_option("--dirt", args.dirt, "Dirt in corners, from 0 (none) to 1. With --copy, for that placed copy only.")
+        ->type_name("0..1");
+    sub.add_option("--random", args.random,
+                   "How much each placed copy varies by where it stands, from 0 (not at all) to 1, so copies placed "
+                   "by PCG differ. With --copy, for that placed copy only.")
+        ->type_name("0..1");
+    sub.add_option("--copy", args.copy,
+                   "The label of a placed copy in the open Unreal level that --tint, --wear, --dirt and --random change "
+                   "instead of the whole Blueprint.")
+        ->type_name("LABEL");
+    sub.add_option("--copy-clear", args.copyClear, "Forget the own variation of a placed copy; it shows the Blueprint's again.")
+        ->type_name("LABEL");
+    sub.add_option("--far-glass", args.farGlass,
+                   "From this many metres on, windows show a cheap opaque glass instead of see-through glass. on is "
+                   "60 m, off keeps see-through glass at every distance (the default).")
+        ->type_name("METRES|on|off");
+    sub.add_option("--fake-interiors", args.fakeInteriors,
+                   "on: the windows show pictures of rooms instead of glass, for a building nobody enters.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--interiors-folder", args.interiorsFolder,
+                   "A folder of PNG or JPEG room pictures for the fake interiors, or rooms for pictures of the "
+                   "building's own rooms (the default).")
+        ->type_name("FOLDER|rooms");
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
@@ -798,7 +941,9 @@ std::vector<CommandSpec> linkCommands() {
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
                                  "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
-                                 "the door, window and light classes, World Partition and the building type.",
+                                 "the door, window and light classes, World Partition, the building type, the "
+                                 "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
+                                 "--fake-interiors and --interiors-folder.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "

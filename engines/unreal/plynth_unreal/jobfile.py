@@ -37,10 +37,14 @@ KIT_PATH = "/Game/Plynth/Kit"
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
-OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove")
+OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "looks")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
+LOOKS_KEYS = ("variation", "copies", "shape_wear", "far_glass", "fake_interiors")
+VARIATION_KEYS = ("tint", "wear", "dirt", "random")
+MAX_TINT = 4.0
+COPY_LABEL_LIMIT = 255
 QUALITY_KEYS = ("target", "nanite", "lod_count", "collision", "extras")
 TARGET = re.compile(r"^[a-z][a-z0-9_]*$")
 MAX_LOD_COUNT = 7
@@ -197,6 +201,8 @@ def validate(job):
         validate_changed(job["changed"])
     if "remove" in optional:
         validate_remove(job["remove"])
+    if "looks" in optional:
+        validate_looks(job["looks"])
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
     if not removing and not os.path.isdir(job["source_folder"]):
@@ -240,6 +246,43 @@ def far_proxy(job):
 def validate_remove(remove):
     keys(remove, "remove", ("folder",))
     boolean(remove["folder"], "remove.folder")
+
+
+# Checks the looks (issues 245, 253 and 257): the Blueprint's variation or null, the placed copies with their own, whether
+# the shape layer was sent, the far glass distance in metres or null and the fake interiors switch.
+def validate_looks(looks):
+    keys(looks, "looks", LOOKS_KEYS)
+    if looks["variation"] is not None:
+        validate_variation(looks["variation"], "looks.variation", VARIATION_KEYS)
+    if not isinstance(looks["copies"], list):
+        fail("looks.copies", "is not a list")
+    labels = set()
+    for index, item in enumerate(looks["copies"]):
+        where = "looks.copies[%d]" % index
+        validate_variation(item, where, ("label",) + VARIATION_KEYS)
+        text(item["label"], where + ".label", min_length=1, max_length=COPY_LABEL_LIMIT)
+        if item["label"] in labels:
+            fail(where + ".label", "is listed twice")
+        labels.add(item["label"])
+    boolean(looks["shape_wear"], "looks.shape_wear")
+    far = looks["far_glass"]
+    if far is not None:
+        keys(far, "looks.far_glass", ("distance",))
+        distance = far["distance"]
+        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or distance <= 0:
+            fail("looks.far_glass.distance", "is not a distance above 0")
+    boolean(looks["fake_interiors"], "looks.fake_interiors")
+
+
+# Checks one variation: a tint of three numbers from 0 to MAX_TINT and wear, dirt and random from 0 to 1.
+def validate_variation(value, where, names):
+    keys(value, where, names)
+    tint = value["tint"]
+    if not isinstance(tint, list) or len(tint) != 3 or any(
+            isinstance(part, bool) or not isinstance(part, (int, float)) or not 0.0 <= part <= MAX_TINT for part in tint):
+        fail(where + ".tint", "is not three numbers from 0 to %g" % MAX_TINT)
+    for name in ("wear", "dirt", "random"):
+        unit_number(value[name], where + "." + name)
 
 
 # Checks the send object: the three parts of a send, each on or off.

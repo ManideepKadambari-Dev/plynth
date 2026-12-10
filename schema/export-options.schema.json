@@ -101,6 +101,16 @@
     }
   },
   "definitions": {
+    "variation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tint": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 4 } },
+        "wear": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dirt": { "type": "number", "minimum": 0, "maximum": 1 },
+        "random": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "engineLink": {
       "type": "object",
       "additionalProperties": false,
@@ -122,6 +132,11 @@
         "split_interior": { "description": "Issue 123: cut the building into the faces that look into rooms and the rest, and send them as meshes of their own (SM_<Stem>_<floor>_Inside), so the engine can hide the rooms while the player is outside. Written only when true.", "type": "boolean", "default": false },
         "exterior_version": { "description": "Issue 256: also send BP_<Building>_Exterior, the outside only version of the building with every opening closed by a back plane. Written only when true.", "type": "boolean", "default": false },
         "building_type": { "description": "The kind of building, for example House or Corner shop, sent as the actor tag Type.<type> so PCG rules and game code can pick buildings by it. Left out for no type tag.", "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$" }, { "type": "null" } ], "default": null },
+        "variation": { "description": "Issue 245. The Blueprint's variation, which every placed copy shows. Written only when it is not tint 1, 1, 1 with no wear, dirt or random.", "$ref": "#/definitions/variation" },
+        "copy_variations": { "description": "Issue 245. Placed copies in the open level, by label, with their own variation. Written only when not empty.", "type": "object", "propertyNames": { "minLength": 1, "maxLength": 255 }, "additionalProperties": { "$ref": "#/definitions/variation" } },
+        "far_glass_distance": { "description": "Issue 253. From this many metres on, window glass shows as an opaque twin. Written only when above 0; 0 is off.", "type": "number", "minimum": 0 },
+        "fake_interiors": { "description": "Issue 257. The windows show room pictures instead of glass, for buildings nobody enters. Written only when true.", "const": true },
+        "interiors_folder": { "description": "Issue 257. A folder of room pictures (PNG or JPEG) used in place of pictures of the building's own rooms. Written only when set.", "type": "string", "minLength": 1 },
         "sync_after_build": { "description": "Update the building in the target editor after every successful build while that editor is open.", "type": "boolean", "default": true },
         "target": {
           "description": "The editor project the building was last delivered into. null before the first delivery.",

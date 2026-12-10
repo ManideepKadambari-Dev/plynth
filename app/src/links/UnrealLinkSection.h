@@ -105,6 +105,7 @@ private:
     void addSwitches();
     void addGameSettings(
         const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox);
+    void addLooks();
     void addButtons();
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
@@ -159,6 +160,7 @@ private:
     QPointer<QPushButton> unlinkButton_;
     QPointer<QPushButton> removeButton_;
     QPointer<QComboBox> picker_;
+    std::string looksCopy_;              // the placed copy the variation rows change; empty is the whole Blueprint
 };
 
 }
