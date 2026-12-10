@@ -59,8 +59,8 @@ def make_shell(ctx, part, collection):
     panes = []
     try:
         for opening in recipe["openings"]:
-            panes += cut_opening(ctx, obj, recipe, opening)
-        finish(ctx, obj, recipe, kind, panes)
+            panes += cut_opening(ctx, obj, recipe, opening, temporary[FRAME])
+        finish(ctx, obj, recipe, kind, panes, temporary)
     finally:
         for material in temporary:
             if material.users == 0:
@@ -92,7 +92,7 @@ def cutter_outline(opening):
 
 # Cuts one opening: a prism through the shell with its sides in the frame slot, then returns the pane of a window as
 # (opening, middle) so finish can add it.
-def cut_opening(ctx, obj, recipe, opening):
+def cut_opening(ctx, obj, recipe, opening, frame_material):
     place = placer(recipe, opening)
     reach = max(_frame.radius_at(recipe, k * _frame.TAU / 72) for k in range(72)) * 2.0 + 2.0
     pane = None
@@ -103,6 +103,9 @@ def cut_opening(ctx, obj, recipe, opening):
         meshes.add_prism_uv(bm, cutter_outline(opening), [], 0.0, reach, place, FRAME)
         cutter_mesh = bpy.data.meshes.new("plynth_shell_cutter")
         bm.to_mesh(cutter_mesh)
+        cutter_mesh.materials.append(frame_material)
+        for polygon in cutter_mesh.polygons:
+            polygon.material_index = 0
     finally:
         bm.free()
     cutter = bpy.data.objects.new("plynth_shell_cutter", cutter_mesh)
@@ -113,7 +116,7 @@ def cut_opening(ctx, obj, recipe, opening):
         modifier.solver = "EXACT"
         modifier.object = cutter
         try:
-            modifier.material_mode = "INDEX"
+            modifier.material_mode = "TRANSFER"
         except (AttributeError, TypeError):
             pass
         meshes.apply_modifier(obj, modifier)
@@ -126,7 +129,7 @@ def cut_opening(ctx, obj, recipe, opening):
     return [(opening, pane)] if pane is not None else []
 
 
-# Returns the distance along the opening's direction of the middle of the shell's thickness at the middle of a window,
+# Returns the point in the middle of the shell's thickness at the middle of a window and the surface's normal there,
 # found by shooting a ray in from outside through both surfaces, or None when the ray misses.
 def pane_middle(obj, recipe, opening):
     place = placer(recipe, opening)
@@ -137,29 +140,26 @@ def pane_middle(obj, recipe, opening):
     bm.free()
     start = Vector(place(0.0, opening["height"] * 0.5, reach))
     heading = Vector(place(0.0, opening["height"] * 0.5, reach - 1.0)) - start
-    hit, _, _, _ = tree.ray_cast(start, heading)
+    hit, normal, _, _ = tree.ray_cast(start, heading)
     if hit is None:
         return None
     second, _, _, _ = tree.ray_cast(hit + heading * 1e-4, heading)
     if second is None:
         return None
-    centre = Vector((recipe["centre"][0], recipe["centre"][1], 0.0))
-    direction = Vector((opening["direction"][0], opening["direction"][1], 0.0))
-    near = (Vector((hit.x, hit.y, 0.0)) - centre).dot(direction)
-    far = (Vector((second.x, second.y, 0.0)) - centre).dot(direction)
-    return (near + far) * 0.5
+    return (hit + second) * 0.5, normal
 
 
 # Sets the final slots, the UVs, the panes and the smooth shading, and swaps the temporary materials for the recipe's.
-def finish(ctx, obj, recipe, kind, panes):
+def finish(ctx, obj, recipe, kind, panes, temporary):
     slots = recipe["slots"]
     names = [slots.get(role) or slots["edge"] for role in ROLES]
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     try:
-        for opening, middle in panes:
-            if middle is not None:
-                add_pane(bm, recipe, opening, middle)
+        classify(bm, recipe)
+        for opening, pane in panes:
+            if pane is not None:
+                add_pane(bm, recipe, opening, pane)
         bm.normal_update()
         layer = meshes.uv_layer(bm)
         mapper = polar_mapper(recipe, kind) if kind.uv == "polar" else None
@@ -180,12 +180,12 @@ def finish(ctx, obj, recipe, kind, panes):
             if name not in used:
                 used.append(name)
             face.material_index = used.index(name)
+        obj.data.materials.clear()
+        meshes.add_slots(obj, used)
         bm.to_mesh(obj.data)
     finally:
         bm.free()
-    obj.data.materials.clear()
     obj.data.update()
-    meshes.add_slots(obj, used)
 
 
 # Shades the two big surfaces smooth, keeping the edges where faces meet at more than SMOOTH_ANGLE sharp, so the rim, the
@@ -199,15 +199,88 @@ def soften(bm):
                        and linked[0].normal.angle(linked[1].normal, math.pi) < SMOOTH_ANGLE)
 
 
-# Adds the glass of a window: a thin slab the shape of the opening, a little smaller, in the middle of the shell.
-def add_pane(bm, recipe, opening, middle):
+# Gives every face its role by where it is, because the cut does not keep the material of a face: the flat bottom is the
+# rim, a face with every point on the outline of an opening is that opening's frame, and of the rest the faces that
+# look away from the hollow inside are the outer surface and the others the inner surface.
+def classify(bm, recipe):
+    bm.normal_update()
+    cx, cy = recipe["centre"]
+    base = recipe["base"]
+    inside = Vector((cx, cy, base + 0.05))
+    openings = [(opening, opening_frame(recipe, opening)) for opening in recipe["openings"]]
+    for face in bm.faces:
+        centre = face.calc_center_median()
+        if face.normal.z < -0.99 and all(abs(v.co.z - base) < 1e-4 for v in face.verts):
+            face.material_index = EDGE
+        elif any(all(on_outline(frame, v.co) for v in face.verts) for _, frame in openings):
+            face.material_index = FRAME
+        elif face.normal.dot(centre - inside) > 0.0:
+            face.material_index = OUTER
+        else:
+            face.material_index = INNER
+
+
+# Returns (origin, direction, lateral, outline) of an opening: what on_outline needs to put a point on its (u, v) frame.
+def opening_frame(recipe, opening):
+    place = placer(recipe, opening)
+    origin = Vector(place(0.0, 0.0, 0.0))
+    direction = Vector(place(0.0, 0.0, 1.0)) - origin
+    lateral = Vector(place(1.0, 0.0, 0.0)) - origin
+    return origin, direction, lateral, cutter_outline(opening)
+
+
+# Says whether a point lies on the outline of an opening seen along the opening's direction.
+def on_outline(frame, point):
+    origin, direction, lateral, ring = frame
+    offset = point - origin
+    if offset.dot(direction) < -1e-6:
+        return False
+    u, v = offset.dot(lateral), offset.z
+    for i, a in enumerate(ring):
+        b = ring[(i + 1) % len(ring)]
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        length = ex * ex + ey * ey
+        t = 0.0 if length < 1e-12 else max(0.0, min(1.0, ((u - a[0]) * ex + (v - a[1]) * ey) / length))
+        if math.hypot(u - (a[0] + t * ex), v - (a[1] + t * ey)) < 2e-4:
+            return True
+    return False
+
+
+# Adds the glass of a window: a thin slab the shape of the opening, a little smaller, lying in the surface at the middle
+# of the shell's thickness (the opening's outline carried along its direction onto that plane).
+def add_pane(bm, recipe, opening, pane):
+    middle, normal = pane
+    place = placer(recipe, opening)
+    origin = Vector(place(0.0, 0.0, 0.0))
+    direction = Vector(place(0.0, 0.0, 1.0)) - origin
+    normal = normal.normalized()
+    if normal.dot(direction) < 0.0:
+        normal = -normal
     ring = [tuple(p) for p in opening["outline"]]
     cu = sum(p[0] for p in ring) / len(ring)
     cv = sum(p[1] for p in ring) / len(ring)
     small = min(opening["width"], opening["height"])
     k = max(0.5, 1.0 - 2.0 * GAP / max(small, 1e-6))
     ring = [(cu + (u - cu) * k, cv + (v - cv) * k) for u, v in ring]
-    meshes.add_prism_uv(bm, ring, [], middle - PANE * 0.5, middle + PANE * 0.5, placer(recipe, opening), GLASS)
+    points = []
+    for u, v in ring:
+        start = Vector(place(u, v, 0.0))
+        along = (middle - start).dot(normal) / direction.dot(normal)
+        points.append(start + direction * along)
+    front = [bm.verts.new(p + normal * (PANE * 0.5)) for p in points]
+    back = [bm.verts.new(p - normal * (PANE * 0.5)) for p in points]
+    faces = []
+    for a, b, c in meshes.triangulate(ring, []):
+        faces.append(bm.faces.new((front[a], front[b], front[c])))
+        faces.append(bm.faces.new((back[a], back[c], back[b])))
+    for i in range(len(ring)):
+        j = (i + 1) % len(ring)
+        faces.append(bm.faces.new((back[i], back[j], front[j], front[i])))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    layer = meshes.uv_layer(bm)
+    for face in faces:
+        face.material_index = GLASS
+        meshes.project_face(face, layer)
 
 
 # Returns a function that sets the UVs of a face of the two big surfaces, in metres: u round the centre at the true

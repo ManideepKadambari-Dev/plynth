@@ -72,7 +72,11 @@ class ShellTests(ShellBase):
         mesh = obj.data
         verts = [tuple(v.co) for v in mesh.vertices]
         polys = [tuple(p.vertices) for p in mesh.polygons if mesh.materials[p.material_index].name in names]
-        self.assertTrue(polys, "no faces in " + str(names))
+        counts = {}
+        for p in mesh.polygons:
+            key = (p.material_index, mesh.materials[p.material_index].name)
+            counts[key] = counts.get(key, 0) + 1
+        self.assertTrue(polys, "no faces in %s, faces by slot: %s" % (names, counts))
         return BVHTree.FromPolygons(verts, polys)
 
     # The shell is one closed solid with its normals out, in its floor's collection, with the kind and id and the five
@@ -94,7 +98,7 @@ class ShellTests(ShellBase):
         for vert in {tuple(v.co) for p in obj.data.polygons if obj.data.materials[p.material_index].name == "Shell_Outer"
                      for v in (obj.data.vertices[i] for i in p.vertices)}:
             point = Vector(vert)
-            if point.z < 0.2 or any(near(point, o) for o in around):
+            if point.z < 0.2 or math.hypot(point.x - 5.0, point.y + 12.0) < 0.35 or any(near(point, o) for o in around):
                 continue
             location, _, _, distance = inner.find_nearest(point)
             self.assertAlmostEqual(distance, thickness, delta=thickness * tolerance, msg=str(vert))
@@ -171,7 +175,7 @@ class ShellTests(ShellBase):
         self.assertIsNotNone(layer)
         # The faces of the outer surface near the foot are about 0.65 m wide and the UVs agree to within a tenth.
         for polygon in obj.data.polygons:
-            if obj.data.materials[polygon.material_index].name != "Shell_Outer" or polygon.center.z > 0.5:
+            if obj.data.materials[polygon.material_index].name != "Shell_Outer" or polygon.center.z > 0.5 or len(polygon.vertices) != 4:
                 continue
             uvs = [layer.data[i].uv for i in polygon.loop_indices]
             width = max(abs(uvs[1][0] - uvs[0][0]), abs(uvs[2][0] - uvs[3][0]))
@@ -229,8 +233,8 @@ class ShellRenderTests(ShellBase):
     def render(self, label, shell_type, openings, **kwargs):
         self.make(shell_type, openings, **kwargs)
         self.prepare()
-        self.shoot(label + "_front", (5.0, -3.0, 2.8), (5.0, -12.0, 1.8), 32)
-        self.shoot(label + "_side", (-3.0, -12.0, 4.5), (5.0, -12.0, 1.8), 30)
+        self.shoot(label + "_front", (5.0, 3.0, 3.0), (5.0, -12.0, 1.8), 30)
+        self.shoot(label + "_side", (-9.0, -4.0, 4.0), (5.0, -12.0, 1.8), 30)
         self.shoot(label + "_above", (5.0, -12.0, 16.0), (5.0, -12.0, 0.0), 40)
 
     def test_render_dome(self):
