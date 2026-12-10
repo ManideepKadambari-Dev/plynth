@@ -1,3 +1,4 @@
+#include "../CatalogCommon.h"
 #include "../Common.h"
 
 #include <plynth/core/FinishSettings.h>
@@ -22,6 +23,7 @@ struct AddOptions {
 
 struct SetOptions {
     std::string project;
+    std::string library;
     std::string id;
     std::optional<double> x;
     std::optional<double> y;
@@ -105,6 +107,15 @@ Answer lightSet(const RunContext& context, const SetOptions& options) {
         return badArguments(command, "bad_arguments", "Give at least one of --x, --y, --z, --kind and --asset.");
     }
     Answer failed;
+    if (!options.asset.empty() && options.asset != "none") {
+        OpenedCatalog opened;
+        if (!openCatalog(command, context, options.library, opened, failed)) {
+            return failed;
+        }
+        if (!opened.catalog->asset(options.asset)) {
+            return failure(command, fail(ErrorCode::NotFound, "There is no asset " + options.asset + " in the library."));
+        }
+    }
     std::optional<LightKind> kind;
     if (!options.kind.empty()) {
         kind = parseKind(command, options.kind, failed);
@@ -200,6 +211,7 @@ std::vector<CommandSpec> lightCommands() {
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
         sub.add_option("id", options->id, "Id of the light.")->type_name("id")->required();
         sub.add_option("--x", options->x, "New position to the right, in metres.")->type_name("metres");
         sub.add_option("--y", options->y, "New position down, in metres.")->type_name("metres");

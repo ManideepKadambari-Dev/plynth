@@ -1,12 +1,19 @@
 #include "SampleProject.h"
 
 #include <plynth/cli/Cli.h>
+#include "SettingsGuard.h"
+
 #include <plynth/core/EditSession.h>
+#include <plynth/core/Library.h>
+#include <plynth/core/Settings.h>
+#include <plynth/core/catalog/AssetCatalog.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -234,21 +241,45 @@ TEST_CASE("help lists the light commands", "[cli][light]") {
     CHECK(plynth::cli::isCommandWord("light"));
 }
 
-TEST_CASE("light set --asset swaps a marker for a lamp asset and none puts the plain light back", "[cli][light]") {
+TEST_CASE("light set --asset swaps a marker for a lamp asset of the library and none puts the plain light back", "[cli][light]") {
+    plynth::cli::testing::GuardedSettingsReset reset;
     const plynth::cli::testing::Sample sample("light-asset");
+    const auto library = sample.temp.path() / "Library";
+    REQUIRE(runChecked({"library", "init", plynth::cli::testing::utf8(library), "--use"}).exitCode == kExitOk);
+    {
+        plynth::Status status;
+        auto catalog = plynth::AssetCatalog::open(plynth::libraryPaths(library), status);
+        REQUIRE(status.ok());
+        const auto folder = catalog->paths().assetItems / "desk_lamp";
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "asset.blend", std::ios::binary) << "x";
+        plynth::AssetInfo info;
+        info.id = "desk_lamp";
+        info.name = "Desk lamp";
+        info.source.kind = "local_file";
+        info.source.reference = "desk_lamp.obj";
+        info.source.importedAt = plynth::sessionNow();
+        info.size = {0.3, 0.3, 0.5};
+        info.triangles = 12;
+        info.blendBytes = 1;
+        info.blenderVersion = "5.2.0";
+        REQUIRE(plynth::writeAssetInfo(folder / "info.json", info).ok());
+        REQUIRE(catalog->indexAsset(info).ok());
+    }
     const auto added = sample.run({"light", "add", "--x", "1", "--y", "1"});
-    REQUIRE(added.exitCode == plynth::cli::kExitOk);
+    REQUIRE(added.exitCode == kExitOk);
     const std::string id = added.answer.at("result").at("id");
     CHECK(added.answer.at("result").at("asset").is_null());
 
     const auto swapped = sample.run({"light", "set", id, "--asset", "desk_lamp"});
-    REQUIRE(swapped.exitCode == plynth::cli::kExitOk);
+    REQUIRE(swapped.exitCode == kExitOk);
     CHECK(swapped.answer.at("result").at("asset") == "desk_lamp");
     CHECK(sample.run({"light", "list"}).answer.at("result").at("lights").at(0).at("asset") == "desk_lamp");
 
-    CHECK(plynth::cli::testing::errorCode(sample.run({"light", "set", id, "--asset", "bad name"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"light", "set", id, "--asset", "no_such_lamp"})) == "not_found");
+    CHECK(errorCode(sample.run({"light", "set", id, "--asset", "bad name"})) == "not_found");
 
     const auto plain = sample.run({"light", "set", id, "--asset", "none"});
-    REQUIRE(plain.exitCode == plynth::cli::kExitOk);
+    REQUIRE(plain.exitCode == kExitOk);
     CHECK(plain.answer.at("result").at("asset").is_null());
 }
