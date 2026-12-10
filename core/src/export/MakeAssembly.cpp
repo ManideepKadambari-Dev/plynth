@@ -625,14 +625,25 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             c.name = names.component("Light_" + plain(spot.id) + "_" + std::to_string(++counts[spot.id]));
             c.kind = AssemblyComponentKind::Light;
             c.group = "props";
-            c.light = AssemblyLightKind::Spot;
-            c.transform = aimedTransform(spot.position, spot.facing);
+            // The light of a lamp asset can be a point or a rect light; a downlight is a spot light.
+            c.light = spot.type == "point" ? AssemblyLightKind::Point
+                      : spot.type == "rect" ? AssemblyLightKind::Rect
+                                            : AssemblyLightKind::Spot;
+            if (c.light == AssemblyLightKind::Point) {
+                c.transform.location = spot.position;
+            } else {
+                c.transform = aimedTransform(spot.position, spot.facing);
+            }
             c.intensityLm = spot.power * kLumensPerWatt;
             c.color = {spot.colour.x, spot.colour.y, spot.colour.z};
             c.radius = kSpotRadius;
-            // The build gives the full cone; the engine wants half angles, the inner one half of the outer.
-            const double outer = std::clamp(spot.angle / 2.0, 1.0, 90.0);
-            c.coneAngles = {outer / 2.0, outer};
+            if (c.light == AssemblyLightKind::Spot) {
+                // The build gives the full cone; the engine wants half angles, the inner one half of the outer.
+                const double outer = std::clamp(spot.angle / 2.0, 1.0, 90.0);
+                c.coneAngles = {outer / 2.0, outer};
+            } else if (c.light == AssemblyLightKind::Rect) {
+                c.rectSize = {std::max(spot.width, 0.001), std::max(spot.height, 0.001)};
+            }
             c.castShadows = true;
             c.fixture = spot.id;
             c.tags = {"Plynth.Light"};
@@ -736,7 +747,8 @@ std::vector<std::string> buildingTags(const Plan& plan)
 }
 
 // Works out the assembly of an export.
-ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project)
+ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project,
+                                  const BuildAssetSource& assets)
 {
     ExportAssembly assembly;
     assembly.building = exportFileStem(project.settings.name);
@@ -761,7 +773,7 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     addPlacedMeshes(report, written, facts, names, assembly);
     addOpenings(report, facts, names, assembly);
 
-    const BuildPlan geometry = makeBuildPlan(project, BuildAssetSource{});
+    const BuildPlan geometry = makeBuildPlan(project, assets);
     addLights(project.plan, geometry, names, assembly);
     addSiteMarkers(project, geometry, names, assembly);
     return assembly;

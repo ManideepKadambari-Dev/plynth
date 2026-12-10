@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BuildGeometry.h"
+#include "BuildJob.h"
 #include "Export.h"
 #include "Kit.h"
 #include "Project.h"
@@ -191,7 +192,10 @@ struct ExportAssembly {
 // in degrees of R = Rz * Ry * Rx, so a light or marker looks along +X turned by it. Everything is "changed" until
 // the engine link applies the sent record (EngineSync.h applyChangesToAssembly). Ids and names come from the plan ids, mesh names and hashes, so two exports of an
 // unchanged building give the same assembly, and a hash changes only when a mesh's data does.
-ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project);
+// assets is what the library says about each asset, so the lights of lamp assets (point, spot or rect) become light
+// components too; without it only the plan's own lights do.
+ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project,
+                                  const BuildAssetSource& assets = BuildAssetSource{});
 
 // The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.
 Json exportAssemblyToJson(const ExportAssembly& assembly);

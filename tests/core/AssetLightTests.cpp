@@ -4,6 +4,7 @@
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
+#include <plynth/core/ExportAssembly.h>
 #include <plynth/core/GameplayData.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/ProjectJson.h>
@@ -320,4 +321,44 @@ TEST_CASE("the glowing face of a downlight is its own slot", "[core][build][ligh
     REQUIRE(part->prisms.size() == 2);
     CHECK(part->prisms[1].slot.rfind("Light_Bulb|", 0) == 0);
     CHECK(part->prisms[0].slot.rfind("Light_Bulb|", 0) != 0);
+}
+
+TEST_CASE("the assembly gives a lamp asset its own kind of light", "[core][assembly][light]")
+{
+    Project p = office();
+    p.plan.floors[0].items = {lampItem()};
+
+    AssetLight point = lampLight();
+    point.type = "point";
+    const ExportAssembly pointed = makeExportAssembly(ExportReport{}, nullptr, p, lampLibrary(point));
+    const AssemblyComponent* found = nullptr;
+    for (const AssemblyComponent& c : pointed.components) {
+        if (c.kind == AssemblyComponentKind::Light && c.fixture == "i1") found = &c;
+    }
+    REQUIRE(found != nullptr);
+    CHECK(found->light == AssemblyLightKind::Point);
+    CHECK(found->transform.location.z == Approx(0.4));
+
+    AssetLight rect = lampLight();
+    rect.type = "rect";
+    rect.width = 0.6;
+    rect.height = 0.3;
+    const ExportAssembly rectangular = makeExportAssembly(ExportReport{}, nullptr, p, lampLibrary(rect));
+    found = nullptr;
+    for (const AssemblyComponent& c : rectangular.components) {
+        if (c.kind == AssemblyComponentKind::Light && c.fixture == "i1") found = &c;
+    }
+    REQUIRE(found != nullptr);
+    CHECK(found->light == AssemblyLightKind::Rect);
+    CHECK(found->rectSize[0] == Approx(0.6));
+    CHECK(found->rectSize[1] == Approx(0.3));
+
+    const ExportAssembly spot = makeExportAssembly(ExportReport{}, nullptr, p, lampLibrary(lampLight()));
+    found = nullptr;
+    for (const AssemblyComponent& c : spot.components) {
+        if (c.kind == AssemblyComponentKind::Light && c.fixture == "i1") found = &c;
+    }
+    REQUIRE(found != nullptr);
+    CHECK(found->light == AssemblyLightKind::Spot);
+    CHECK(found->coneAngles[1] == Approx(25.0));
 }

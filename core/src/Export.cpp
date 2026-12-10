@@ -898,7 +898,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.texturesFolder = textures;
         Project built = request.project;
         built.plan = review.plan;
-        ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built);
+        std::unique_ptr<AssetCatalog> lampCatalog;
+        if (request.library) {
+            Status lampsOpened;
+            lampCatalog = AssetCatalog::open(*request.library, lampsOpened);
+        }
+        ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built,
+                                                     lampCatalog ? buildAssetSourceFor(*lampCatalog) : BuildAssetSource{});
         if (const Status written = writeExportAssembly(assemblyFile, assembly); !written.ok()) {
             report.status = written;
             finish(true);
