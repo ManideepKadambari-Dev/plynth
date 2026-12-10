@@ -388,7 +388,7 @@ TEST_CASE("SetCeilingHeightCommand", "[core][command][opening][height]") {
         SetCeilingHeightCommand c("f1", 2.8);
         roundTrip(c, p);
         REQUIRE(p.plan.floors[0].ceilingHeight == 2.8);
-        REQUIRE(c.changes() == Change::Floors);
+        REQUIRE(c.changes() == (Change::Floors | Change::Items));
         REQUIRE(c.floorId() == "f1");
     }
     SECTION("2.0 is refused naming the door") {

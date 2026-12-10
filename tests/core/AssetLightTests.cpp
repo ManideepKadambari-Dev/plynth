@@ -319,8 +319,8 @@ TEST_CASE("the glowing face of a downlight is its own slot", "[core][build][ligh
     }
     REQUIRE(part != nullptr);
     REQUIRE(part->prisms.size() == 2);
-    CHECK(part->prisms[1].slot.rfind("Light_Bulb|", 0) == 0);
-    CHECK(part->prisms[0].slot.rfind("Light_Bulb|", 0) != 0);
+    CHECK(part->prisms[1].slot == "Light_Bulb");
+    CHECK(part->prisms[0].slot != "Light_Bulb");
 }
 
 TEST_CASE("the assembly gives a lamp asset its own kind of light", "[core][assembly][light]")
