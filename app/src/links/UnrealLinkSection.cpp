@@ -18,6 +18,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
@@ -539,6 +540,73 @@ void UnrealLinkSection::addSwitches()
     if (options_.gameplay || options_.starterLevel || options_.send != plynth::EngineSendSet{})
         more->setFolded(false);
     column_->addWidget(more);
+    addGameSettings(addBox);
+}
+
+// Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
+// layer, and the building type tag. A text is saved when its field is left, and refused with a line saying why when
+// it is not a path or a type Unreal can take.
+void UnrealLinkSection::addGameSettings(
+    const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox)
+{
+    const Theme& t = Theme::instance();
+    auto* game = new InspectorSection(tr("Game settings"), this);
+    const auto field = [&](const QString& label, const std::string& now, const QString& hint, const QString& tip,
+                           bool isType, std::string plynth::EngineLinkOptions::*member) {
+        auto* edit = new QLineEdit(fromCore(now), game);
+        t.setText(edit, TextRole::Body);
+        edit->setPlaceholderText(hint);
+        edit->setToolTip(tip);
+        edit->setClearButtonEnabled(true);
+        connect(edit, &QLineEdit::editingFinished, this, [this, edit, isType, member, label]() {
+            const std::string text = edit->text().trimmed().toStdString();
+            if (text == options_.*member)
+                return;
+            const bool good = text.empty() || (isType ? plynth::isBuildingType(text) : plynth::isUnrealContentPath(text));
+            if (!good) {
+                error_ = isType ? tr("%1 takes up to 40 letters, digits, spaces, _ or -, for example House.").arg(label)
+                                : tr("%1 takes an Unreal path such as /Game/Gameplay/BP_MyDoor, or nothing for "
+                                     "Plynth's own.").arg(label);
+                emit changed();
+                return;
+            }
+            saveLink([text, member](plynth::EngineLinkOptions& link) { link.*member = text; });
+        }, Qt::QueuedConnection);
+        switches_.append(edit);
+        game->addRow(label, edit);
+    };
+    field(tr("Door class"), options_.doorClass, tr("Plynth's door"),
+          tr("Your own door Blueprint, placed in place of Plynth's at each door with the same mesh, place and values "
+             "(LeafMesh, OpenAngle, Opening, RoomFront, RoomBack). Empty: Plynth's door, which opens, closes and locks"),
+          false, &plynth::EngineLinkOptions::doorClass);
+    field(tr("Window class"), options_.windowClass, tr("Plynth's window"),
+          tr("Your own window Blueprint, placed in place of Plynth's at each window. Empty: Plynth's window"),
+          false, &plynth::EngineLinkOptions::windowClass);
+    field(tr("Light class"), options_.lightClass, tr("Plynth's lights"),
+          tr("Your own light Blueprint, placed in place of each light with its Intensity, LightColor, AttenuationRadius "
+             "and Room. Empty: Plynth's lights and the building's light switch, which turns rooms on, off and dims them"),
+          false, &plynth::EngineLinkOptions::lightClass);
+    field(tr("Building type"), options_.buildingType, tr("None"),
+          tr("The kind of building, for example House. It reaches Unreal as the actor tag Type.House, next to the "
+             "size, floor and style tags, so PCG rules and game code can pick buildings by it"),
+          true, &plynth::EngineLinkOptions::buildingType);
+    game->addWide(addBox(game, tr("Stream with World Partition"), options_.spatiallyLoaded,
+                         tr("On: placed copies load and unload with the World Partition grid. Off: always loaded. It "
+                            "only matters in a World Partition level"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.spatiallyLoaded = on; });
+                         }));
+    field(tr("HLOD layer"), options_.hlodLayer, tr("None"),
+          tr("The World Partition HLOD layer that merges far copies into one cheap mesh, for example "
+             "/Game/Plynth/HLOD_Plynth_Buildings. Plynth makes it when it is missing. Empty: no layer"),
+          false, &plynth::EngineLinkOptions::hlodLayer);
+    game->setAdvanced(true);
+    const plynth::EngineLinkOptions plain;
+    if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
+        options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
+        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer)
+        game->setFolded(false);
+    column_->addWidget(game);
 }
 
 // Makes a button with a style role. The caller puts it in its row.

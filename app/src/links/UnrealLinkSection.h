@@ -101,6 +101,8 @@ private:
     void addEditorStatus();
     void addTargetLine();
     void addSwitches();
+    void addGameSettings(
+        const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox);
     void addButtons();
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
