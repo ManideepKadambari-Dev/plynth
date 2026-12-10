@@ -3,9 +3,15 @@ from ..lod_rules import lightmap_index, lightmap_resolution
 from ..registry import step
 
 
+# The build setting that makes Unreal's distance field treat every face as seen from both sides.
+TWO_SIDED_FIELD = "generate_distance_field_as_if_two_sided"
+
+
 # Points each mesh at the lightmap UV map Plynth wrote after its own and turns off Unreal's own lightmap UV
 # generation, which would write over that map. A mesh with only one UV map keeps the generation on. The size of
-# the lightmap follows the size of the mesh.
+# the lightmap follows the size of the mesh. Each mesh's distance field is also built as if two sided: floors and
+# ceilings are single faces, and a one sided distance field counts the room under a ceiling as solid, so Lumen
+# brings no bounced light to the ceiling and it renders black (issue 212).
 @step("lightmaps", 36, "import_failed")
 def run(ctx):
     tools = ue.mesh_tools()
@@ -19,14 +25,21 @@ def run(ctx):
             ctx.touched(mesh, path)
 
 
-# Sets one mesh's lightmap index, generation switch and resolution. Returns True when something changed.
+# Sets one mesh's lightmap index, generation switch, resolution and two sided distance field, with one build of
+# each level that changes. Returns True when something changed.
 def apply(mesh, tools, index):
     changed = False
     generate = index is None
     for lod in range(tools.get_lod_count(mesh)):
         settings = tools.get_lod_build_settings(mesh, lod)
+        edited = False
         if bool(ue.try_get(settings, "generate_lightmap_u_vs", True)) != generate:
             settings.set_editor_property("generate_lightmap_u_vs", generate)
+            edited = True
+        if lod == 0 and not bool(ue.try_get(settings, TWO_SIDED_FIELD, True)):
+            settings.set_editor_property(TWO_SIDED_FIELD, True)
+            edited = True
+        if edited:
             tools.set_lod_build_settings(mesh, lod, settings)
             changed = True
     if index is not None:

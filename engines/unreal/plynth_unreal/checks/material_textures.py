@@ -3,6 +3,7 @@ import unreal
 from .. import texture_settings, ue
 from ..parameters import EXTRA_MAPS, MAP_PARAMETERS
 from ..registry import check
+from .master import compiles
 
 # The channel each texture parameter of the master reads, so a bound texture can be checked against it.
 PARAMETER_CHANNELS = dict((names[1], channel) for channel, names in MAP_PARAMETERS.items())
@@ -78,8 +79,9 @@ def problems_of(ctx, name, instance, wanted, names):
 
 
 # Checks every Plynth material instance this send keeps binds each texture its plan names, of the right channel,
-# and none of the master's default textures where a real texture belongs. A grey or checker surface in the level
-# comes from exactly such a missing binding.
+# and none of the master's default textures where a real texture belongs, and that it compiles with its own switches
+# and surface model. A grey or checker surface in the level comes from such a missing binding or from a material
+# that does not compile, which the engine draws with its grey checker material (issue 212).
 @check("material_textures", 52)
 def run(ctx):
     if not ctx.pack:
@@ -95,6 +97,10 @@ def run(ctx):
         if master is not None and ue.try_get(instance, "parent") is not master:
             problems.append("%s does not have the master as parent" % instance.get_name())
         problems += problems_of(ctx, instance.get_name(), instance, wanted, names)
+        if not compiles(instance):
+            problems.append("%s does not compile, so Unreal shows its grey checker material instead" %
+                            instance.get_name())
     if problems:
         return "fail", "%d texture binding problems: %s." % (len(problems), "; ".join(problems[:10]))
-    return "pass", "All %d material instances bind each of their textures, none shows a default by mistake." % checked
+    return "pass", ("All %d material instances compile and bind each of their textures, none shows a default by "
+                    "mistake." % checked)

@@ -189,6 +189,27 @@ class LightmapStepTests(unittest.TestCase):
         self.assertEqual(mesh.get_editor_property("light_map_coordinate_index"), 0)
 
 
+class DistanceFieldTests(unittest.TestCase):
+    # A mesh whose first level builds a one sided distance field gets a two sided one in the same build as its
+    # lightmap settings, and only on the first level (issue 212: one sided ceilings got no bounced light).
+    def test_two_sided_distance_field(self):
+        mesh = Mesh(levels=2, channels=2)
+        for settings in mesh.settings:
+            settings.properties[lightmaps.TWO_SIDED_FIELD] = False
+        tools = Tools(mesh)
+        self.assertTrue(lightmaps.apply(mesh, tools, 1))
+        self.assertEqual([s.properties[lightmaps.TWO_SIDED_FIELD] for s in mesh.settings], [True, False])
+        self.assertFalse(lightmaps.apply(mesh, tools, 1))
+
+    # A mesh whose lightmap is already right still gets the two sided distance field.
+    def test_only_the_distance_field_changes(self):
+        mesh = Mesh(channels=1)
+        mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD] = False
+        self.assertTrue(lightmaps.apply(mesh, Tools(mesh), None))
+        self.assertTrue(mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD])
+        self.assertTrue(mesh.settings[0].properties["generate_lightmap_u_vs"])
+
+
 class LodStepTests(unittest.TestCase):
     # Makes version files in a temporary export folder.
     def make_files(self, folder, asset, count):
