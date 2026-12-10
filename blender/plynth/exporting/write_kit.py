@@ -27,6 +27,7 @@ def run(ctx):
         raise WorkerError("export_failed", "%s could not be written: %s" % (kit["file"], error))
     pieces = [o for o in objects if o.name in ctx.state["kit_pieces"]]
     ctx.state["kit_path"] = target
+    ctx.state["kit_written"] = True
     ctx.state["kit_output"] = {"file": kit["file"], "pieces": len(pieces), "objects": len(objects),
                                "triangles": scene.triangle_count(pieces),
                                "covers": list(ctx.state.get("kit_covers") or ())}

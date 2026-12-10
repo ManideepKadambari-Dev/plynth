@@ -227,7 +227,6 @@ class ExportKitTests(ExportTest):
     def test_kit_is_written_when_no_group_file_is_left(self):
         params = self.with_kit()
         params["kit"]["covers"] = ["walls", "floor", "ceiling", "stair"]
-        kinds = sorted({o.get("plynth_kind") for o in bpy.data.objects if o.get("plynth_kind")})
         group = {"id": "structure", "file": "Square.fbx", "kinds": [], "ids": [], "members": [], "rest": True}
         params["groups"] = [group]
         result = self.export(params=params)
@@ -235,7 +234,9 @@ class ExportKitTests(ExportTest):
         output = result["output"]
         left = [f["file"] for f in output["files"]]
         if left:
-            self.skipTest("the fixture also has kinds the kit does not cover, so a file is left: %s" % left)
+            kinds = sorted({o.get("plynth_kind") for o in bpy.data.objects if o.get("plynth_kind")})
+            self.skipTest("the fixture also has kinds the kit does not cover (%s), so a file is left: %s" % (
+                ", ".join(kinds), left))
         self.assertFalse(output["written"])
         self.assertIsNotNone(output["kit"])
         self.assertTrue(os.path.isfile(self.path("export", ".staging", FILE)))
