@@ -161,7 +161,8 @@ public:
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
-        if (job["meshes"].empty()) {
+        const bool removing = delivery.action == EngineAction::Remove;
+        if (!removing && job["meshes"].empty()) {
             return fail(ErrorCode::InvalidValue, "The export wrote no building file to send to Unreal Engine.");
         }
         if (const Status written = fileio::writeAtomic(jobFile, job.dump(2) + "\n"); !written.ok()) return written;
@@ -174,7 +175,8 @@ public:
         node.user = delivery.editor.user;
         node.machine = delivery.editor.machine;
         const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLinkScript)) + "\" \"" + pathToUtf8(jobFile) + "\"";
-        progress("Importing the building into " + (node.projectName.empty() ? std::string("Unreal Engine") : node.projectName) + ".");
+        const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
+        progress(removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
         const UnrealCommandResult ran = runUnrealCommand(endpoint.endpoint, node, command, UnrealExecMode::ExecuteFile,
                                                          kUnrealDeliveryTimeout, stop);
         report.timing = timing;
@@ -213,6 +215,7 @@ public:
             else if (asset.action == "created" || asset.action == "updated") ++report.changedMeshes;
         }
         report.oldActorsElsewhere = result.oldActorsElsewhere;
+        report.usedElsewhere = result.usedElsewhere;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
@@ -220,7 +223,8 @@ public:
         report.shaderPermutations = result.shaderPermutations;
         report.screenshot = result.screenshot;
         if (!result.ok) {
-            return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? "The import in Unreal Engine failed." : result.errorMessage);
+            const char* what = removing ? "Removing the building in Unreal Engine failed." : "The import in Unreal Engine failed.";
+            return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
         }
         return {};
     }

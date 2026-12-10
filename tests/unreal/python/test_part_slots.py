@@ -1,32 +1,17 @@
 import os
 import sys
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
-from fake_engine import StaticMesh, Store, UNREAL, engine  # noqa: E402
-from plynth_unreal import ue  # noqa: E402
+from fake_engine import StaticMesh, Store, engine  # noqa: E402
 from plynth_unreal.steps import cleanup, part_slots  # noqa: E402
-from test_placements import FakeActor, FakeActors, FakeComponent, FakeISM, FakeSubobjects, matrix_z  # noqa: E402
+from test_placements import matrix_z  # noqa: E402
 
 LIBRARY = "/Game/Plynth/Library/Assets"
 TAG = "Plynth:House"
-SLOT = "PlynthSlot:House"
-
-
-class SlotActors(FakeActors):
-    # A level whose class spawns give a static mesh actor with an empty mesh component.
-    def spawn_actor_from_class(self, cls, location, rotation):
-        actor = FakeActor()
-        if cls is not FakeActor:
-            actor.component = FakeComponent()
-            actor.component.props["static_mesh"] = None
-        actor.location = (location.x, location.y, location.z)
-        self.all.append(actor)
-        return actor
 
 
 class PartSlotTests(unittest.TestCase):
@@ -35,32 +20,12 @@ class PartSlotTests(unittest.TestCase):
         self.store = Store()
         self.engine = engine(self.store)
         self.engine.__enter__()
-        self.level = SlotActors()
-        self.saved = {}
-        for name, value in {"InstancedStaticMeshComponent": FakeISM, "Actor": FakeActor,
-                            "get_engine_subsystem": lambda cls: FakeSubobjects()}.items():
-            self.saved[name] = UNREAL.__dict__.get(name)
-            setattr(UNREAL, name, value)
-        self.patch = mock.patch.object(ue, "actors", lambda: self.level)
-        self.patch.start()
+        self.addCleanup(self.engine.__exit__, None, None, None)
         for path in ("ChairOak/SM_ChairOak", "ChairOak/SM_ChairOak_ab12cd", "DoorOak/SM_DoorOak"):
             self.store.add(StaticMesh(LIBRARY + "/" + path, ["Wood"]))
         self.store.add(StaticMesh("/Game/Plynth/House/Meshes/SM_House_Parts", ["Wood"]))
         self.store.add(StaticMesh("/Game/Plynth/House/Meshes/SM_House", ["Wood"]))
-        house = FakeActor()
-        house.label = "House"
-        house.tags = [TAG]
-        self.level.all.append(house)
         self.folder = None
-
-    def tearDown(self):
-        self.patch.stop()
-        for name, value in self.saved.items():
-            if value is None:
-                UNREAL.__dict__.pop(name, None)
-            else:
-                setattr(UNREAL, name, value)
-        self.engine.__exit__(None, None, None)
 
     # Returns a context for a parts job. chairs is how many chair placements the file lists.
     def context(self, send, chairs=3, door=True, mirrored=False, variant=False):
@@ -92,75 +57,44 @@ class PartSlotTests(unittest.TestCase):
         return fake_engine.context(self.folder, None, meshes=entries, parts=parts, send=send,
                                    level={"place_actors": True, "tag": TAG})
 
-    def slots(self):
-        return [a for a in self.level.all if SLOT in a.tags]
+    # Returns the planned library meshes of a context by label.
+    def planned(self, ctx):
+        return dict((item["label"], item) for item in part_slots.plan(ctx, part_slots.read_doc(ctx)))
 
-    def named(self, label):
-        return next((a for a in self.level.all if a.label == label), None)
+    # Repeated chairs are one instanced entry with every slot, a single door one entry of its own, each with its
+    # library mesh.
+    def test_repeated_chairs_are_one_instanced_entry_and_a_single_door_is_one_slot(self):
+        planned = self.planned(self.context("parts"))
+        self.assertEqual(sorted(planned), ["House_ChairOak", "House_door_d1"])
+        chairs = planned["House_ChairOak"]
+        self.assertFalse(chairs["single"])
+        self.assertEqual(len(chairs["placements"]), 3)
+        self.assertEqual(chairs["path"], LIBRARY + "/ChairOak/SM_ChairOak")
+        self.assertTrue(planned["House_door_d1"]["single"])
+        self.assertEqual(planned["House_door_d1"]["path"], LIBRARY + "/DoorOak/SM_DoorOak")
 
-    def test_a_shell_send_makes_empty_slots(self):
-        ctx = self.context("shell")
-        part_slots.run(ctx)
-        door = self.named("House_door_d1")
-        self.assertIsNotNone(door)
-        self.assertIsNone(door.component.props["static_mesh"])
-        chairs = self.named("House_ChairOak")
-        self.assertEqual(chairs.components[0].get_instance_count(), 3)
-        self.assertIsNone(chairs.components[0].props["static_mesh"])
-        self.assertNotIn(SLOT, self.named("House").tags)
+    # A part gone from the plan is no longer planned.
+    def test_a_part_removed_from_the_plan_is_not_planned(self):
+        planned = self.planned(self.context("parts", chairs=2, door=False))
+        self.assertEqual(sorted(planned), ["House_ChairOak"])
+        self.assertEqual(len(planned["House_ChairOak"]["placements"]), 2)
 
-    def test_repeated_chairs_are_one_instanced_actor_and_a_single_door_is_one_slot_actor(self):
-        part_slots.run(self.context("parts"))
-        self.assertEqual(len([a for a in self.slots() if a.components]), 1)
-        chairs = self.named("House_ChairOak")
-        self.assertEqual(chairs.components[0].get_instance_count(), 3)
-        self.assertEqual(chairs.components[0].props["static_mesh"].path, LIBRARY + "/ChairOak/SM_ChairOak")
-        self.assertEqual(self.named("House_door_d1").component.props["static_mesh"].path,
-                         LIBRARY + "/DoorOak/SM_DoorOak")
-        self.assertIs(chairs.parent, self.named("House"))
-
-    def test_the_parts_send_fills_the_slots_the_shell_send_made(self):
-        part_slots.run(self.context("shell"))
-        door = self.named("House_door_d1")
-        part_slots.run(self.context("parts"))
-        self.assertIs(self.named("House_door_d1"), door)
-        self.assertEqual(door.component.props["static_mesh"].path, LIBRARY + "/DoorOak/SM_DoorOak")
-        self.assertEqual(self.level.destroyed, [])
-
-    def test_a_moved_slot_stays_and_a_swapped_mesh_stays(self):
-        ctx = self.context("parts")
-        part_slots.run(ctx)
-        door = self.named("House_door_d1")
-        door.location = (900.0, 0.0, 0.0)
-        swapped = StaticMesh("/Game/Mine/SM_Door", ["Wood"])
-        door.component.props["static_mesh"] = swapped
-        part_slots.run(self.context("parts"))
-        self.assertIs(self.named("House_door_d1"), door)
-        self.assertEqual(door.location, (900.0, 0.0, 0.0))
-        self.assertIs(door.component.props["static_mesh"], swapped)
-
-    def test_a_part_removed_from_the_plan_loses_its_slot(self):
-        part_slots.run(self.context("parts"))
-        part_slots.run(self.context("parts", chairs=2, door=False))
-        self.assertIsNone(self.named("House_door_d1"))
-        self.assertIn("House_door_d1", self.level.destroyed)
-        self.assertEqual(self.named("House_ChairOak").components[0].get_instance_count(), 2)
-
+    # A mirrored placement keeps the shared mesh and gets a negative scale.
     def test_a_mirrored_placement_gets_a_negative_scale_on_the_shared_mesh(self):
-        part_slots.run(self.context("parts", mirrored=True))
-        added = self.named("House_ChairOak").components[0].instances
-        self.assertEqual(len(added), 4)
-        self.assertEqual(added[3][0].scale.x, -1.0)
-        self.assertEqual(added[0][0].scale.x, 1.0)
+        placed = self.planned(self.context("parts", mirrored=True))["House_ChairOak"]["placements"]
+        self.assertEqual(len(placed), 4)
+        self.assertEqual(placed[3][1][2][0], -1.0)
+        self.assertEqual(placed[0][1][2][0], 1.0)
 
     def test_a_variant_has_its_own_library_mesh(self):
-        part_slots.run(self.context("parts", variant=True))
-        actor = self.named("House_item_v1")
-        self.assertEqual(actor.component.props["static_mesh"].path, LIBRARY + "/ChairOak/SM_ChairOak_ab12cd")
+        planned = self.planned(self.context("parts", variant=True))
+        self.assertEqual(planned["House_item_v1"]["path"], LIBRARY + "/ChairOak/SM_ChairOak_ab12cd")
 
-    def test_the_plynth_made_parts_mesh_gets_an_actor_and_a_shell_send_keeps_its_asset(self):
-        part_slots.run(self.context("parts"))
-        self.assertIsNotNone(self.named("House_Parts"))
+    # The Plynth-made parts mesh is planned with its label, and a shell send keeps its asset.
+    def test_the_plynth_made_parts_mesh_is_planned_and_a_shell_send_keeps_its_asset(self):
+        plain = part_slots.plain_parts(self.context("parts"))
+        self.assertEqual([(item["label"], item["path"]) for item in plain],
+                         [("House_Parts", "/Game/Plynth/House/Meshes/SM_House_Parts")])
         ctx = self.context("shell")
         from plynth_unreal.steps import parts as parts_step
         parts_step.run(ctx)

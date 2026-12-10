@@ -350,6 +350,11 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (!choices.empty()) job["export_choices"] = std::move(choices);
     if (!delivery.reuse) job["reuse"] = false;
     job["changed"] = changesToJson(delivery.changes);
+    // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
+    if (delivery.action == EngineAction::Remove) {
+        job.erase("meshes");
+        job["remove"] = Json{{"folder", delivery.removeFolder}};
+    }
 
     if (checks.enabled) {
         Json bounds = nullptr;
@@ -452,6 +457,16 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
                 if (!level.is_string()) throw std::string("/old_actors_elsewhere");
                 result.oldActorsElsewhere.push_back(level.get<std::string>());
             }
+        }
+        if (json.contains("used_elsewhere")) {
+            for (const Json& user : array(json, "used_elsewhere", "")) {
+                if (!user.is_string()) throw std::string("/used_elsewhere");
+                result.usedElsewhere.push_back(user.get<std::string>());
+            }
+        }
+        if (json.contains("removed")) {
+            if (!json["removed"].is_boolean()) throw std::string("/removed");
+            result.removed = json["removed"].get<bool>();
         }
         if (json.contains("perf") && !json["perf"].is_null()) {
             const Json& perf = json["perf"];

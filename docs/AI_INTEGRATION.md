@@ -87,6 +87,8 @@ A plan is built in this order, because each step needs the one before it. The co
 
 After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
 
+To take the building out of Unreal again, only when the user asks: `plynth link unreal remove` takes every copy out of the open level and unlinks the building; the level is left unsaved, so the user can undo it there. Add `--with-folder --yes` only when the user also wants the building's assets in `Content/Plynth/<Name>/` deleted, which cannot be undone; ask first. The shared library and anything another level or building still uses are kept, and `used_elsewhere` in the answer lists those users: tell the user. The first send of a building that an older Plynth sent replaces its loose actors in the open level with one copy of the Blueprint; `old_actors_elsewhere` lists other levels that still hold old actors, so tell the user to open each one and sync.
+
 ## The render and check loop
 
 The assistant cannot see the app, so it checks its work with pictures.

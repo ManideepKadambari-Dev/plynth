@@ -36,7 +36,7 @@ KIT_PATH = "/Game/Plynth/Kit"
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
-OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts")
+OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -177,7 +177,9 @@ def validate(job):
     if "parts" in optional:
         validate_parts(job["parts"])
     validate_kit(job["kit"])
-    validate_materials_file(job["materials_file"], job["pack_materials"])
+    removing = job["action"] == "remove"
+    if not removing:
+        validate_materials_file(job["materials_file"], job["pack_materials"])
     if not isinstance(job["data_files"], list):
         fail("data_files", "is not a list")
     for index, name in enumerate(job["data_files"]):
@@ -192,9 +194,11 @@ def validate(job):
         validate_export_choices(job["export_choices"])
     if "changed" in optional:
         validate_changed(job["changed"])
+    if "remove" in optional:
+        validate_remove(job["remove"])
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
-    if not os.path.isdir(job["source_folder"]):
+    if not removing and not os.path.isdir(job["source_folder"]):
         fail("source_folder", "is not a folder on this computer")
 
 
@@ -231,6 +235,10 @@ def validate_export_choices(choices):
 def far_proxy(job):
     choices = job.get("export_choices") if isinstance(job, dict) else None
     return choices.get("far_proxy") if isinstance(choices, dict) else None
+# Checks the remove object of a remove job (issue 242): whether the building's content folder goes too.
+def validate_remove(remove):
+    keys(remove, "remove", ("folder",))
+    boolean(remove["folder"], "remove.folder")
 
 
 # Checks the send object: the three parts of a send, each on or off.

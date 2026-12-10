@@ -45,7 +45,7 @@ std::vector<std::string> quotedParts(const std::string& command)
 // Plays the Plynth script inside the fake editor: reads the job, checks it against the schema and writes a
 // result as the real script would. It remembers the assets and actors of earlier runs, so a second send updates.
 struct FakeLinkScript {
-    std::string mode = "ok"; // "ok", "folder_taken" or "no_result"
+    std::string mode = "ok"; // "ok", "folder_taken", "no_result" or "used_elsewhere" (a remove keeps the Blueprint)
     std::mutex mutex;
     std::set<std::string> assets;
     std::set<std::string> actors;
@@ -69,7 +69,22 @@ struct FakeLinkScript {
                        {"error", nullptr}, {"engine_version", "5.8.0-test"}, {"project_name", "FakeProject"},
                        {"content_path", content}, {"assets", Json::array()}, {"actors", Json::array()},
                        {"checks", Json::array()}, {"screenshot", nullptr}, {"ms", 1200}};
-        if (mode == "folder_taken") {
+        if (job["action"] == "remove") {
+            // A remove takes every actor out, and with the folder every asset, unless another level uses them.
+            for (const std::string& label : actors) {
+                result["actors"].push_back(Json{{"label", label}, {"asset", content + "/BP_Square"}, {"action", "removed"}});
+            }
+            actors.clear();
+            if (job["remove"]["folder"].get<bool>()) {
+                for (const std::string& path : assets) {
+                    const bool keep = mode == "used_elsewhere";
+                    result["assets"].push_back(Json{{"path", path}, {"kind", "static_mesh"}, {"action", keep ? "unchanged" : "removed"}});
+                }
+                if (mode == "used_elsewhere") result["used_elsewhere"] = Json::array({"/Game/Maps/L_Town"});
+                else assets.clear();
+            }
+            result["removed"] = true;
+        } else if (mode == "folder_taken") {
             result["ok"] = false;
             result["error"] = Json{{"code", "folder_taken"},
                                    {"message", "Content/Plynth/Square belongs to the Plynth project D:/Other. Rename this project."}};
@@ -886,13 +901,16 @@ TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old
     report.reportFile = linkFolder(tmp.path(), kUnrealLinkId) / pathFromUtf8(kLinkReportFileName);
     const Json plain = engineLinkReportToJson(report);
     CHECK(plain["version"] == 2);
-    for (const char* key : {"blueprint", "changed_meshes", "unchanged_meshes", "removed", "old_actors_elsewhere"}) CHECK_FALSE(plain.contains(key));
+    for (const char* key : {"blueprint", "changed_meshes", "unchanged_meshes", "removed", "old_actors_elsewhere", "used_elsewhere"}) {
+        CHECK_FALSE(plain.contains(key));
+    }
 
     report.blueprint = "/Game/Plynth/Flat/BP_Flat";
     report.changedMeshes = 2;
     report.unchangedMeshes = 7;
     report.removed = true;
     report.oldActorsElsewhere = {"L_Town", "L_Village"};
+    report.usedElsewhere = {"/Game/Maps/L_Town"};
     const Json json = engineLinkReportToJson(report);
     INFO(schemaProblem("link-report.schema.json", nlohmann::json::parse(json.dump())));
     CHECK(schemaProblem("link-report.schema.json", nlohmann::json::parse(json.dump())).empty());
@@ -909,6 +927,7 @@ TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old
     CHECK(read.report.unchangedMeshes == 7);
     CHECK(read.report.removed);
     CHECK(read.report.oldActorsElsewhere == report.oldActorsElsewhere);
+    CHECK(read.report.usedElsewhere == report.usedElsewhere);
 
     // A report written before Unreal 2.0 reads with the new fields empty and fits the version 1 schema.
     Json old = plain;
@@ -951,20 +970,80 @@ TEST_CASE("the sent record reads back only for its own target", "[core][link][se
     CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
 }
 
-TEST_CASE("removing from the engine is declared and answers that it is not there yet", "[core][link][remove]")
+TEST_CASE("a remove takes the building out of the editor, forgets the target and the sent record", "[core][link][remove]")
 {
+    LinkFixture f("link-remove", 6941);
+    EngineLinkReport none;
+    EngineLinkRequest unknown = f.request;
+    unknown.link = "nothing";
+    CHECK(removeFromEngine(unknown, none).code == ErrorCode::NotFound);
+
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+    REQUIRE(f.storedOptions().target);
+    const fs::path sent = f.work() / pathFromUtf8(kLinkSentFileName);
+    REQUIRE(fs::exists(sent));
+
+    EngineLinkRequest request = f.request;
+    request.removeFolder = true;
     EngineLinkReport report;
-    EngineLinkRequest request;
-    request.link = "nothing";
+    requireOk(removeFromEngine(request, report));
+    CHECK(report.removed);
+    CHECK(report.contentPath == "/Game/Plynth/Square");
+    REQUIRE(report.actors.size() == 1);
+    CHECK(report.actors[0].action == "removed");
+    REQUIRE_FALSE(report.assets.empty());
+    for (const EngineAssetResult& asset : report.assets) CHECK(asset.action == "removed");
+    CHECK(report.usedElsewhere.empty());
+    CHECK(f.editor->commands() == 2);
+
+    // The job is a remove job of the schema: the folder switch and no meshes.
+    INFO(f.script.schemaProblem);
+    CHECK(f.script.schemaProblem.empty());
+    const Json job = Json::parse(readTextFile(f.jobFile()));
+    CHECK(job["action"] == "remove");
+    CHECK(job["remove"]["folder"] == true);
+    CHECK_FALSE(job.contains("meshes"));
+
+    CHECK_FALSE(f.storedOptions().target);
+    CHECK_FALSE(fs::exists(sent));
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.removed);
+
+    // runEngineLink with the remove action is the same run; without the folder only the actors go.
     request.action = EngineAction::Remove;
-    CHECK(removeFromEngine(request, report).code == ErrorCode::NotFound);
-    request.link = std::string(kUnrealLinkId);
-    EngineLinkReport again;
-    const Status status = removeFromEngine(request, again);
-    CHECK(status.code == ErrorCode::EngineFailed);
-    CHECK(again.status.code == ErrorCode::EngineFailed);
-    CHECK(again.link == "unreal");
-    // runEngineLink hands a remove request to the same function.
-    const EngineLinkReport run = runEngineLink(request);
-    CHECK(run.status.code == ErrorCode::EngineFailed);
+    request.removeFolder = false;
+    const EngineLinkReport again = runEngineLink(request);
+    requireOk(again.status);
+    CHECK(Json::parse(readTextFile(f.jobFile()))["remove"]["folder"] == false);
+}
+
+TEST_CASE("a remove needs no build, names what still uses the building, and is never a sync", "[core][link][remove]")
+{
+    LinkFixture f("link-remove-kept", 6943);
+    fs::remove(f.projectFolder / "build" / "building.blend");
+    EngineLinkReport report;
+    CHECK(removeFromEngine(f.request, report).code == ErrorCode::EngineNotFound);
+    CHECK_FALSE(report.removed);
+
+    f.openEditor("Cottage");
+    f.script.mode = "used_elsewhere";
+    f.script.assets.insert("/Game/Plynth/Square/BP_Square");
+    EngineLinkRequest request = f.request;
+    request.removeFolder = true;
+    requireOk(removeFromEngine(request, report));
+    CHECK(report.removed);
+    CHECK(report.usedElsewhere == std::vector<std::string>{"/Game/Maps/L_Town"});
+    CHECK_FALSE(f.storedOptions().target);
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(readEngineLinkReport(f.projectFolder, kUnrealLinkId).report.usedElsewhere == report.usedElsewhere);
+
+    request.action = EngineAction::Remove;
+    request.sync = true;
+    CHECK(runEngineLink(request).status.code == ErrorCode::InvalidValue);
 }

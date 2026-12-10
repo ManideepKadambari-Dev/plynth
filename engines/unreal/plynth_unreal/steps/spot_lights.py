@@ -1,9 +1,5 @@
-import unreal
-
 from .. import placements_file, ue
 from . import strip_lights as strips
-from .level import attach, has_tag, transaction
-from .starter_level import make_movable
 
 # The full cone may not open wider than this in Unreal Engine, which takes half of it as the outer cone angle.
 MAX_HALF_ANGLE = 80.0
@@ -11,12 +7,6 @@ MAX_HALF_ANGLE = 80.0
 SPOT_BLEND = 0.3
 # A downlight hangs near the ceiling, so its light must reach at least the floor below it.
 MIN_RADIUS_CM = 500.0
-
-
-# Returns the tag every spot light of the building carries. It differs from the strip lights' tag, so neither
-# step removes the other's lights.
-def spots_tag(ctx):
-    return ctx.job["level"]["tag"] + ":Spots"
 
 
 # The kinds of the gameplay data file that are lamps placed as spot-like lights, and the label word and engine class
@@ -87,100 +77,3 @@ def plan(ctx, spots):
             continue
         planned.append(light)
     return planned
-
-
-# Gives every spot light of the gameplay data file, such as each downlight of a ceiling fixture set, a spot light
-# in the open level and removes the lights of spots that are gone. Like the strip lights it needs the gameplay
-# data file, sets a light that is already there again in place, and does not save the level.
-def run(ctx):
-    name = strips.gameplay_name(ctx)
-    ctx.spot_lights = plan(ctx, read_spots(ctx.source(name))) if name is not None else []
-    tag = spots_tag(ctx)
-    wanted = dict((light["label"], light) for light in ctx.spot_lights)
-    with transaction("Plynth: update the spot lights of %s" % ctx.building):
-        kept = {}
-        for actor in [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]:
-            label = actor.get_actor_label()
-            if label in wanted and label not in kept:
-                kept[label] = actor
-                continue
-            ue.actors().destroy_actor(actor)
-            ctx.result.actor(label, "", "removed")
-        if not ctx.job["level"]["place_actors"]:
-            return
-        base = strips.building_actor(ctx)
-        for label, light in wanted.items():
-            location, rotation = strips.level_place(light, base)
-            actor = kept.get(label)
-            action = "kept"
-            if actor is None:
-                actor = strips.spawn_light(ctx, label, tag, location, rotation, light_class(light["kind"]))
-                action = "spawned"
-            else:
-                strips.place(actor, location, rotation)
-            attach(actor, base)
-            set_light(actor, light)
-            ctx.result.actor(label, "", action)
-
-
-# Returns the engine's actor class for a kind of lamp light: a spot light, a point light or a rect light.
-def light_class(kind):
-    return {"spot": unreal.SpotLight, "point": getattr(unreal, "PointLight", unreal.SpotLight),
-            "rect": unreal.RectLight}[kind]
-
-
-# Sets the light's brightness in lumens, reach, colour and shadows, and by its kind the spot's cone or the rect's size. It
-# moves, like the strip lights, so it needs no light build.
-def set_light(actor, light):
-    if light["kind"] == "rect":
-        strips.set_light(actor, light)
-        return
-    if light["kind"] == "point":
-        set_point_light(actor, light)
-        return
-    component = ue.try_get(actor, "spot_light_component")
-    if component is None:
-        found = actor.get_components_by_class(unreal.SpotLightComponent)
-        component = found[0] if found else None
-    if component is None:
-        ue.warn("the light %s has no spot light component to set" % light["label"])
-        return
-    make_movable(component)
-    units = ue.enum_value("LightUnits", "LUMENS")
-    if units is not None:
-        ue.try_set(component, "intensity_units", units)
-    else:
-        ue.warn("this engine has no lumens for lights, so %s keeps its own brightness units" % light["label"])
-    ue.try_set(component, "intensity", light["lumens"])
-    ue.try_set(component, "outer_cone_angle", light["outer"])
-    ue.try_set(component, "inner_cone_angle", light["inner"])
-    ue.try_set(component, "attenuation_radius", light["radius"])
-    ue.try_set(component, "cast_shadows", light.get("shadow", True))
-    red, green, blue = light["colour"]
-    try:
-        component.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
-    except Exception as error:
-        ue.warn("could not set the colour of %s: %s" % (light["label"], error))
-
-
-# Sets a point light's brightness in lumens, reach, colour and shadows.
-def set_point_light(actor, light):
-    component = ue.try_get(actor, "point_light_component")
-    if component is None:
-        found = actor.get_components_by_class(getattr(unreal, "PointLightComponent", object))
-        component = found[0] if found else None
-    if component is None:
-        ue.warn("the light %s has no point light component to set" % light["label"])
-        return
-    make_movable(component)
-    units = ue.enum_value("LightUnits", "LUMENS")
-    if units is not None:
-        ue.try_set(component, "intensity_units", units)
-    ue.try_set(component, "intensity", light["lumens"])
-    ue.try_set(component, "attenuation_radius", light["radius"])
-    ue.try_set(component, "cast_shadows", light.get("shadow", True))
-    red, green, blue = light["colour"]
-    try:
-        component.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
-    except Exception as error:
-        ue.warn("could not set the colour of %s: %s" % (light["label"], error))

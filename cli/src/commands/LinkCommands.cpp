@@ -35,6 +35,8 @@ struct LinkArgs {
     bool noReuse = false;
     bool selfCheck = false;
     bool quiet = false;
+    bool withFolder = false;
+    bool yes = false;
     std::string packMaterials;
     std::string grouped;
     std::string kit;
@@ -470,6 +472,55 @@ Answer linkUnlink(const EngineLink& link, const RunContext& context, const LinkA
     return answer;
 }
 
+// Takes the building out of the open editor: its placed copies, and with --with-folder its content folder and the
+// shared kit pieces nothing else uses. Then the building is no longer linked, so builds stop updating the editor.
+Answer linkRemove(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    const std::string id(link.id());
+    const std::string name(link.name());
+    const std::string command = "link " + id + " remove";
+    if (args.withFolder && !args.yes) {
+        return badArguments(command, "bad_arguments",
+                            "--with-folder deletes the building's Blueprint, meshes, materials and textures in " + name +
+                                " and cannot be undone. Add --yes to confirm.");
+    }
+    if (!args.screenshot.empty() && !args.selfCheck) {
+        return badArguments(command, "bad_arguments", "--screenshot needs --self-check.");
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    EngineLinkRequest request;
+    request.projectFolder = folder;
+    request.project = document.project();
+    request.link = id;
+    request.editor = args.editor;
+    request.action = EngineAction::Remove;
+    request.removeFolder = args.withFolder;
+    request.selfCheck = args.selfCheck;
+    if (!args.screenshot.empty()) {
+        request.screenshot = userPath(context, args.screenshot);
+    }
+    const SessionKeeper keeper(folder);
+    const EngineLinkReport report =
+        runEngineLink(request, linkProgress(args.quiet ? nullptr : context.progress, ""), stopToken(context));
+    if (!report.status.ok()) {
+        return failure(command, report.status);
+    }
+    Answer answer = success(command, engineLinkReportToJson(report));
+    if (!report.usedElsewhere.empty()) {
+        std::string users;
+        for (const std::string& user : report.usedElsewhere) {
+            users += (users.empty() ? "" : ", ") + user;
+        }
+        answer.warnings.push_back({"kept_in_use", "Some of the building's assets were kept in " + name +
+                                                      " because these still use them: " + users + "."});
+    }
+    return answer;
+}
+
 // Answers with the last report of the link, read from build/links/<id>/link_report.json.
 Answer linkReport(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
@@ -543,6 +594,23 @@ void addSyncOptions(CLI::App& sub, LinkArgs& args) {
         ->type_name("id");
     sub.add_flag("--force", args.force, "Sync even when a check of the link's export failed.");
     sub.add_flag("--no-reuse", args.noReuse, "Export and send everything again, even what did not change.");
+    sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
+}
+
+// Adds the options of remove.
+void addRemoveOptions(CLI::App& sub, LinkArgs& args) {
+    sub.add_option("--editor", args.editor,
+                   "The editor to remove the building from, by the id 'link status' lists. Default: the linked "
+                   "project's editor, or the only one open.")
+        ->type_name("id");
+    sub.add_flag("--with-folder", args.withFolder,
+                 "Also delete the building's content folder (its Blueprint, meshes, materials and textures) and the "
+                 "shared kit pieces no other building uses. Library assets and anything another level uses are kept. "
+                 "Needs --yes.");
+    sub.add_flag("--yes", args.yes, "Confirm --with-folder.");
+    sub.add_flag("--self-check", args.selfCheck, "With --screenshot, save a picture of the level afterwards. For tests.");
+    sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
+        ->type_name("file");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
@@ -656,6 +724,10 @@ std::vector<CommandSpec> linkCommands() {
                                  "Forget the " + name + " project this building is linked to, so builds no longer "
                                  "update it. What is already in the editor stays.",
                                  &linkUnlink));
+        specs.push_back(linkSpec(link, "remove",
+                                 "Take the building out of the level open in " + name + " and unlink it. With "
+                                 "--with-folder --yes also delete its content folder there.",
+                                 &linkRemove, &addRemoveOptions));
         specs.push_back(linkSpec(link, "report", "Show the last report of the " + name + " link.", &linkReport));
     }
     return specs;

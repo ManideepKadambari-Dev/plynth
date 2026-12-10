@@ -48,8 +48,8 @@ inline constexpr std::string_view kLinksFolderName = "links";         // inside 
 inline constexpr std::string_view kLinkOutputFolder = "out";          // inside build/links/<id>/
 inline constexpr std::string_view kLinkReportFileName = "link_report.json";
 inline constexpr std::string_view kLinkReportFormat = "plynth-link-report";
-// Version 2 (Unreal 2.0) adds blueprint, changed_meshes, unchanged_meshes, removed and old_actors_elsewhere, each
-// written only when set. A version 1 report still reads.
+// Version 2 (Unreal 2.0) adds blueprint, changed_meshes, unchanged_meshes, removed, old_actors_elsewhere and
+// used_elsewhere, each written only when set. A version 1 report still reads.
 inline constexpr int kLinkReportVersion = 2;
 // What the last good send delivered, per asset, so the next one imports only what changed (issue 241). Written by
 // the link after an ok result, in build/links/<id>/.
@@ -139,6 +139,7 @@ struct EngineDelivery {
     EngineSendPart part = EngineSendPart::All; // from the request (issue 169), the old form of send
     EngineSendSet send;                        // from the request, or the project's stored one: the parts to deliver (issue 241)
     EngineAction action = EngineAction::Send;  // from the request
+    bool removeFolder = false;                 // from the request: a remove also deletes the building's content folder
     EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
@@ -209,6 +210,9 @@ struct EngineLinkReport {
     int unchangedMeshes = 0;                   // meshes left as they were, "unchanged_meshes"
     bool removed = false;                      // the run was a remove and it removed the building, "removed"
     std::vector<std::string> oldActorsElsewhere; // levels, not open, still holding old loose actors, "old_actors_elsewhere"
+    // Issue 242: after a remove, the levels and assets that still use the building, so what they need was kept,
+    // "used_elsewhere".
+    std::vector<std::string> usedElsewhere;
     // Issues 168 and 169.
     std::vector<std::string> parts;   // what this run delivered: "shell", "parts"; link_report.json "parts"
     int libraryMade = 0;              // cached library exports made by this run; "library_made"
@@ -313,6 +317,9 @@ struct EngineLinkRequest {
     // sync after a build always leaves it unset. Assigning a set sends exactly that for this run only.
     std::optional<EngineSendSet> send;
     EngineAction action = EngineAction::Send;  // issue 242
+    // Issue 242, with action Remove: also delete the building's content folder in the editor (its Blueprint, meshes,
+    // materials and textures) and the shared kit pieces nothing else uses. Off: only the actors leave the open level.
+    bool removeFolder = false;
     bool reuse = true;                         // issue 170; false exports everything again
 };
 
@@ -331,10 +338,14 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base,
                                               const std::function<void(const EngineLinkProgress&)>& onProgress = {},
                                               std::stop_token stop = {});
 
-// Issue 242. Takes the building out of the editor: the request's action is Remove. The link's remove step destroys the
-// building's actors, deletes its content folder and the kit pieces nothing else uses; core then forgets the target and
-// deletes sent.json. In this contract step it only checks the request: the Unreal side lands with the remove
-// stream, and until then it answers EngineFailed "Removing a building from the editor is not available yet.".
+// Issue 242. Takes the building out of the editor: runEngineLink with the action set to Remove. The editor is found as for
+// a send (the stored target's, the one named, or the only one open), but nothing is built or exported, so a project
+// that was never built can be removed too. The link destroys every placed copy of the building and the loose actors of
+// an older send in the open level (the level is left unsaved), and with removeFolder also deletes the building's
+// content folder and each shared kit piece nothing else uses. Library assets are never deleted, and an asset another
+// level or asset still uses is kept with what it needs; the report lists those users in usedElsewhere. After an ok
+// remove, removed is set, the target is forgotten (as unlinkEngine) and sent.json is deleted, so the next send places
+// the building again from scratch. Fills report and returns its status.
 Status removeFromEngine(const EngineLinkRequest& request, EngineLinkReport& report);
 
 // Reads build/links/<linkId>/sent.json, {"format": "plynth-link-sent", "version": 1, "target": "<project root>",

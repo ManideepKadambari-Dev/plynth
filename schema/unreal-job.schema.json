@@ -73,6 +73,13 @@
         "textures": { "type": "object", "additionalProperties": { "type": "boolean" } }
       }
     },
+    "remove": {
+      "description": "Only with action remove (issue 242): folder true also deletes the building's own assets in its content folder and the shared kit pieces nothing else uses; false takes only its actors out of the open level. A remove job has no meshes section and its source folder need not exist.",
+      "type": "object",
+      "required": ["folder"],
+      "additionalProperties": false,
+      "properties": { "folder": { "type": "boolean" } }
+    },
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "export_choices": {
       "description": "Optional (issues 249 and 124), only when the export made them. streaming_textures: files of Textures/ that a part texture cap applied to, to import with mipmaps and streaming on. far_proxy: the far version of the building, an FBX in the source folder with the picture's file name in Textures/, its triangles and the distance in metres from where the engine swaps to it.",

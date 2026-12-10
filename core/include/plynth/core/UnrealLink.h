@@ -59,11 +59,13 @@ using Json = nlohmann::ordered_json;
 // (EngineLink.h readSentRecord), and the editor also imports any asset that is missing. Updates import over the same
 // asset paths so references stay.
 // Upgrade and remove (job "blueprint.upgrade_old" and "action"): upgrade replaces the loose actors of an older send
-// (tags "Plynth:<Building>" and "Plynth:<Building>:Openings") by one BP_<Building> at the same place and deletes
-// the old per building meshes, kit and HingedPiece assets nothing references; actors in levels that are not open
-// are listed in the result as old_actors_elsewhere. Remove destroys the actors of BP_<Building> in the open level,
-// deletes Content/Plynth/<Building>/ and then each kit piece it used that nothing references any more; library assets
-// are never deleted.
+// (tags "Plynth:<Building>", "Plynth:<Building>:Openings", ":Lights", ":Spots" and "PlynthSlot:<Building>") by one
+// BP_<Building> placed where the old building's group actor stood, in one undo step, and the cleanup deletes the old
+// per building meshes, kit and HingedPiece assets; an old asset that a level which is not open still uses is kept and
+// that level is listed in the result as old_actors_elsewhere. Remove destroys every copy of BP_<Building> and any
+// older loose actors in the open level; with "remove.folder" it also deletes the building's own assets in
+// Content/Plynth/<Building>/ and then each shared kit piece it placed that nothing uses any more. Library assets are
+// never deleted, and an asset another level or asset uses is kept with what it needs (result "used_elsewhere").
 // Until the assembly writer lands, the job also lists the version 3 building sections ("meshes", "instances",
 // "parts" and the kit's "file" and "pieces"), so the editor side keeps working while it moves to the assembly.
 
@@ -149,7 +151,9 @@ struct UnrealJobChecks {
 //    "level": {"place_actors": true, "tag": "Plynth:My_Flat", "starter_level": true},
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
+//    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
+// A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist.
 // materials_file is the export's materials file (ExportMaterials.h, schema/export-materials.schema.json) inside
 // source_folder; null when pack_materials is false. The Plynth module in the editor makes everything of the
 // materials from it: textures, parent materials, class instances, one instance per material and the slots. Core
@@ -195,7 +199,10 @@ struct UnrealCheck {
 //    reads as 0),
 //    "blueprint": "/Game/Plynth/My_Flat/BP_My_Flat" (optional, version 2),
 //    "components_added": 4, "components_changed": 1, "components_removed": 0 (optional, version 2, missing reads as 0),
-//    "old_actors_elsewhere": ["L_Town"] (optional, version 2),
+//    "old_actors_elsewhere": ["/Game/Maps/L_Town"] (optional, version 2),
+//    "used_elsewhere": ["/Game/Maps/L_Town"] (optional, version 2, after a remove: what still uses the building, so it
+//                      and what it needs were kept),
+//    "removed": true (optional, version 2, after a remove job),
 //    "perf": {"frame_ms": 6.2, "memory_mb": 840} (optional, version 2, only after a perf check),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
@@ -219,6 +226,8 @@ struct UnrealResult {
     int componentsChanged = 0;
     int componentsRemoved = 0;
     std::vector<std::string> oldActorsElsewhere;   // levels that are not open and still hold actors of an older send
+    std::vector<std::string> usedElsewhere;        // after a remove: levels and assets that still use the building
+    bool removed = false;                          // a remove job took the building out
     // The frame time and memory a perf check measured (issue 243, test only).
     struct Perf {
         double frameMs = 0;

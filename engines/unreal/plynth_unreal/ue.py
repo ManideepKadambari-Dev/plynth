@@ -231,6 +231,25 @@ def try_get(obj, name, fallback=None):
         return fallback
 
 
+# Calls a method of an object and returns what it gives, or None when this engine has no such method or it fails.
+def try_call(obj, name, *args):
+    method = getattr(obj, name, None)
+    if method is None:
+        return None
+    try:
+        return method(*args)
+    except Exception:
+        return None
+
+
+# Returns True when an actor carries the tag.
+def has_tag(actor, tag):
+    try:
+        return any(str(item) == tag for item in actor.tags)
+    except Exception:
+        return False
+
+
 # Returns an enum value by name, or None when this engine does not have it. When the exact name is missing it
 # looks for the same name ignoring case and underscores, and with a plural ending dropped, because engine
 # versions spell some of these differently.

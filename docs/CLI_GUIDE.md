@@ -5941,7 +5941,7 @@ plynth link list --project D:\Plans\MyApartment
 {"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"target":null}}]}}
 ```
 
-The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink` and `report`. Below they are shown for `unreal`.
+The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink`, `remove` and `report`. Below they are shown for `unreal`.
 
 The Unreal Engine link talks to the Unreal editor you have open, through Unreal's own Python remote execution. Your Unreal project needs the Python Editor Script Plugin with "Enable Remote Execution" switched on. Nothing else is installed into Unreal, and only this computer is reached. See "Unreal Engine link" in the [User guide](USER_GUIDE.md).
 
@@ -6004,7 +6004,7 @@ The example is written by hand from the code and the tests. It was not run.
 **The first send of 0.5.0.** The library export cache moved to version 2, so every library asset is exported again once, in one Blender session, and that send takes longer. Later sends reuse the saved exports. A door and window Blueprint left half made by 0.4.4 is found broken and made again.
 
 - `export` is the report of the link's export, in the shape of `export` with `profile` `unreal`. Its `kit` and `gameplay` say what happened to the kit and the gameplay data, as described under `export`. A kit that was left out, for example with no library ("No library is set, so the kit was left out.") or with a broken one, does not stop the send, and `kit.skipped` says why. Switching the kit off removes the old kit files from `build\links\unreal\out\` at the next send.
-- `blueprint`, `changed_meshes`, `unchanged_meshes`, `removed` and `old_actors_elsewhere` (link report version 2) are there only when set. `blueprint` is the building's Blueprint in the editor, for example `/Game/Plynth/MyApartment/BP_MyApartment`. `changed_meshes` and `unchanged_meshes` count the meshes the run imported and the ones it left as they were. `removed` is `true` when the run took the building out of the editor. `old_actors_elsewhere` lists the levels that are not open and still hold actors of an older send. A report of version 1 still reads, with these left out. The older version 1 shape is in `schema/link-report.v1.schema.json`.
+- `blueprint`, `changed_meshes`, `unchanged_meshes`, `removed`, `old_actors_elsewhere` and `used_elsewhere` (link report version 2) are there only when set. `blueprint` is the building's Blueprint in the editor, for example `/Game/Plynth/MyApartment/BP_MyApartment`. `changed_meshes` and `unchanged_meshes` count the meshes the run imported and the ones it left as they were. `removed` is `true` when the run took the building out of the editor (`link unreal remove`). `old_actors_elsewhere` lists the levels that are not open and still hold actors of an older send: the first send of 0.5.3 replaces the loose actors of a 0.5.2 send in the open level with one copy of the Blueprint where the old building stood, and keeps the old meshes these other levels still use. Open each one in Unreal and sync to replace its actors too. `used_elsewhere` lists, after a remove, the levels and assets that still use the building, so it and what it needs were kept. A report of version 1 still reads, with these left out. The older version 1 shape is in `schema/link-report.v1.schema.json`.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance`, `blueprint` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the copies of the building's Blueprint in the open level with `spawned` (the first send) or `kept`. `notes` says how many components of `BP_<Name>` the send added, changed, removed and kept.
 - `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning`, `fail` or `error` (the check could not run; it never blocks and adds no `check_failed` warning). Each failed one also adds a `check_failed` warning. They do not make the command fail.
 - `export.materials_file` names the materials file (`export\<Name>_materials.json`) the editor made its materials from: the classes, every material with its textures, blend and settings, and every slot with its material. The job file names it in `materials_file`, which is `null` with `--pack-materials off`.
@@ -6087,6 +6087,31 @@ plynth link unreal unlink
 ```
 
 `unlinked` is false, and `target` is `null`, when the building was not linked.
+
+### link unreal remove
+
+Takes the building out of the level open in Unreal: every copy of `BP_<Name>` and any loose actors an older Plynth left there, in one undo step. The level is not saved, so it can still be undone in Unreal until it is saved. Then the building is unlinked, as with `unlink`, and `build\links\unreal\sent.json` is deleted, so the next send places the building again and sends everything. Nothing is built or exported, so it needs neither a build nor Blender.
+
+With `--with-folder` it also deletes the building's own assets in `Content/Plynth/<Name>/` (its Blueprint, meshes, materials, textures, door and window Blueprints and starter level) and then each kit piece in `Content/Plynth/Kit/` that no other building uses. That cannot be undone, so `--with-folder` needs `--yes`. The shared library is never deleted, and neither is the open level, an asset in the folder that Plynth did not make, or anything another level or asset still uses: that is kept with everything it needs, and `used_elsewhere` lists the users with a `kept_in_use` warning.
+
+```
+plynth link unreal remove
+plynth link unreal remove --with-folder --yes
+plynth link unreal remove --editor 2f6d0b14-a1b2 --quiet
+```
+
+```json
+{"ok":true,"command":"link unreal remove","result":{"format":"plynth-link-report","version":2,"link":"unreal","job_id":"link-0c1d2e3f","status":{"code":"ok","message":""},"started_at":"2026-12-10T10:42:07Z","elapsed_ms":2100,"skipped":false,"skipped_reason":"","target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"content_path":"/Game/Plynth/MyApartment","pack_materials":true,"grouped":false,"removed":true,"export":null,"assets":[],"actors":[{"label":"MyApartment","asset":"/Game/Plynth/MyApartment/BP_MyApartment","action":"removed"}],"user_slots":[],"screenshot":null,"report_file":"D:/Plans/MyApartment/build/links/unreal/link_report.json","log_file":"D:/Plans/MyApartment/build/links/unreal/editor.log"}}
+```
+
+The example is written by hand from the code and the tests. It was not run. With `--with-folder` each deleted asset is in `assets` with the action `removed`, and a kept one with `unchanged`.
+
+| Code | When |
+|---|---|
+| `engine_not_found` | No Unreal editor with a project open answered, the editor named by `--editor` is not open, or another project is open than the linked one. Nothing is changed. |
+| `engine_failed` | The editor could not remove the building. The message gives its reason. |
+| `in_use` | A build or an export of the project is running. |
+| `bad_arguments` | `--with-folder` without `--yes`, or `--screenshot` without `--self-check`. Exit 2. |
 
 ### link unreal report
 
@@ -7956,6 +7981,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Export, Check export, Export anyway, Cancel | `export`, `export --check`, `export --force`, `export cancel` |
 | Export window: groups, modular kit, gameplay data | `export groups ...`, `export kit on\|off`, `export gameplay on\|off` |
 | Unreal Engine section: status, Send to Unreal, Sync, Auto sync, Shell, Doors and windows, Furniture and props, Unlink, Pack with materials, last report | `link unreal status`, `link unreal send`, `link unreal sync`, `link unreal set --send --auto-sync`, `link unreal unlink`, `link unreal set ...`, `link unreal report` |
+| Unreal Engine section: Remove from Unreal..., with its box to also delete the building's folder | `link unreal remove`, `link unreal remove --with-folder --yes` |
 | Assets and materials catalogs, imports, inboxes, rescans, thumbnails | `assets ...`, `materials ...` |
 | Add to materials catalog | `materials from-asset` |
 | Add the sample items | `samples add` |

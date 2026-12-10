@@ -70,7 +70,6 @@ class Context:
         self.instance_meshes = {}  # instance mesh name to its kind, from the placements file
         self.ownership_checked = False
         self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
-        self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
         self.kit_layout = None     # the kit layout file, read the first time it is asked for
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
@@ -79,6 +78,8 @@ class Context:
         self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
         self.groups = set(("shell", "openings", "props"))  # the send groups this run writes
         self.blueprint_plan = None  # what the blueprint step did to the components
+        self.old_actors = []       # the loose actors an older send left in the open level, replaced by the Blueprint
+        self.old_place = None      # where the building of that older send stood, or None
 
     # Returns what the job sends as the older steps know it: "all", "shell" or "parts". The job's send object (shell,
     # openings, props) maps to shell and parts (openings or props). A job without the key sends everything.

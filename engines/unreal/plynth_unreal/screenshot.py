@@ -7,8 +7,6 @@ import time
 import unreal
 
 from . import ue
-from .steps.level import has_tag
-from .steps.part_slots import slot_tag
 from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
@@ -50,8 +48,7 @@ STRIP_ENOUGH = 16
 # bounds it also saves a street picture beside it, named with -street. The capture actors are removed.
 def take(ctx, path):
     tag = ctx.job["level"]["tag"]
-    slots = slot_tag(ctx)
-    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag) or has_tag(actor, slots)]
+    ours = [actor for actor in ue.actors().get_all_level_actors() if ue.has_tag(actor, tag)]
     if not ours:
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None

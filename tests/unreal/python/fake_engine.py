@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
 
 UNREAL = fake_unreal.install()
 
-from plynth_unreal import ue  # noqa: E402
+from plynth_unreal import ue, usage  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 
@@ -163,6 +163,7 @@ class Store:
         self.assets = {}
         self.warnings = []
         self.created = []
+        self.users = {}  # package path to the packages that use it, as the asset registry would say
 
     # Adds an asset and returns it.
     def add(self, asset):
@@ -235,6 +236,8 @@ def engine(store):
         mock.patch.object(ue, "kind_of", kind_of),
         mock.patch.object(ue, "warn", lambda message: store.warnings.append(message)),
         mock.patch.object(ue, "log", lambda message: None),
+        mock.patch.object(usage, "referencers", lambda path: list(store.users.get(path, []))),
+        mock.patch.object(usage, "open_level", lambda: "/Game/Untitled"),
     ]
     for patch in patches:
         patch.start()
