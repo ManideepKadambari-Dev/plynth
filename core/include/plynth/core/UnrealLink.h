@@ -141,7 +141,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 // Nanite on, and no mesh has more than kUnrealMaxMeshSlots slots), "placements" (each instance mesh has as many
 // instances in the level as the placements file lists), "user_slots" (only with a swap probe: the probe slot kept
 // the user's material), "parents" (every parent material compiled with each of its static switches on, one at
-// a time), "openings" (every door leaf and window sash has its mesh with collision and one actor, and the
+// a time), "shader_budget" (issue 254: every static switch of the master and every master material the send keeps
+// is on the agreed list of engines/unreal/plynth_unreal/shader_budget.py), "openings" (every door leaf and window sash has its mesh with collision and one actor, and the
 // Blueprint that makes them swing exists) and "lighting" (the starter level exists, when the job asked for it).
 struct UnrealCheck {
     std::string id;
@@ -157,6 +158,8 @@ struct UnrealCheck {
 //    "assets": [{"path", "kind", "action"}], "actors": [{"label", "asset", "action"}],
 //    "user_slots": [{"mesh", "slot", "material", "state": "kept" or "gone"}] (optional, missing reads as none),
 //    "instances": 96 (optional, the instances placed; missing reads as 0),
+//    "shader_permutations": 4 (optional, issue 254: the shader permutations of the master the send uses; missing
+//    reads as 0),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -172,6 +175,7 @@ struct UnrealResult {
     std::vector<EngineActorResult> actors;
     std::vector<EngineSlotResult> userSlots;
     int instances = 0; // instances placed
+    int shaderPermutations = 0; // switch and override combinations of the master the instances use
     std::vector<UnrealCheck> checks;
     std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;

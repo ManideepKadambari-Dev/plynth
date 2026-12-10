@@ -186,6 +186,9 @@ struct EngineLinkReport {
     std::vector<std::string> parts;   // what this run delivered: "shell", "parts"; link_report.json "parts"
     int libraryMade = 0;              // cached library exports made by this run; "library_made"
     int libraryReused = 0;            // "library_reused"
+    // Issue 254: the shader permutations of the master this send uses; "shader_permutations", written only when
+    // above 0.
+    int shaderPermutations = 0;
     // Issue 167: the features a material's one surface model could not show, by instance name; "material_not_exact",
     // written only when not empty.
     std::vector<EngineNotExact> materialNotExact;

@@ -400,6 +400,17 @@ TEST_CASE("the Unreal result reads the instances placed and the new check ids", 
     CHECK(read.instances == 96);
     CHECK(read.checks.size() == 3);
     CHECK(readUnrealResult(Json::parse(goodResult().dump()), "link-3f9a07c1").instances == 0);
+    CHECK(read.shaderPermutations == 0);
+
+    // Issue 254: the shader permutations of the master the send uses, optional, never below 0.
+    nlohmann::json counted = good;
+    counted["shader_permutations"] = 4;
+    counted["checks"].push_back({{"id", "shader_budget"}, {"status", "pass"}, {"message", "All listed."}});
+    REQUIRE(schemaProblem("unreal-result.schema.json", counted).empty());
+    CHECK(readUnrealResult(Json::parse(counted.dump()), "link-3f9a07c1").shaderPermutations == 4);
+    counted["shader_permutations"] = -2;
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", counted).empty());
+    CHECK(readUnrealResult(Json::parse(counted.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
     good["instances"] = -1;
     CHECK_FALSE(schemaProblem("unreal-result.schema.json", good).empty());
     CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);

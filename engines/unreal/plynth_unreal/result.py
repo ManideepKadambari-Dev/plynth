@@ -21,6 +21,7 @@ class Result:
         self.notes = []
         self.screenshot = None
         self.instances = 0
+        self.shader_permutations = None
         self.ms = 0
 
     # Records what happened to one asset. A later record of the same path replaces the earlier one.
@@ -99,6 +100,8 @@ class Result:
             data["material_not_exact"] = self.material_not_exact
         if self.notes:
             data["notes"] = self.notes
+        if self.shader_permutations is not None:
+            data["shader_permutations"] = int(self.shader_permutations)
         return data
 
     # Writes the result file through a temporary file, so a reader never sees half of it.

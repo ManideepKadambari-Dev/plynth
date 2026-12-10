@@ -2477,6 +2477,8 @@ Unreal gets one master material, `M_Plynth_Master`, in `Content/Plynth/Library/M
 - Plynth sets on a material instance its textures, its plain values, its size in the world and the glow of light strips.
 - A material instance you changed is yours. Plynth leaves it as it is, warns that it did, and does not delete it, even when the material is no longer in the building. Change a Plynth value in Plynth and the instance you did not touch is updated.
 - The first send after the update moves a building to the master and removes its old parents and class instances.
+- Glass and the other see-through materials keep their own shaders: Unreal compiles a material instance whose blend is see-through apart from the opaque ones, so they look as before while sharing the one master.
+- Plynth keeps the master to one material and a short, fixed list of switches, each with a written reason, because every switch can double the shaders Unreal compiles. The link report says how many shader permutations a send uses (for example "This send uses 4 shader permutations of M_Plynth_Master over 12 material instances."), and the self check `shader_budget` fails if the master ever has a switch or a second master that is not on the list.
 
 ### Settings
 

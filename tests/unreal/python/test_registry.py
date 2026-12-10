@@ -17,7 +17,7 @@ class RegistryTests(unittest.TestCase):
         names = [entry.name for entry in STEPS.ordered()]
         planned = ["ownership", "materials_file", "folders", "swap_probe", "meshes", "parts", "lods", "lightmaps", "kit",
                    "openings", "library_textures", "textures", "library_meshes", "master", "instances", "library_instances",
-                   "old_parents", "slots", "openings_blueprint",
+                   "old_parents", "shader_budget", "slots", "openings_blueprint",
                    "data_files", "starter_level", "level", "openings_actors", "placements",
                    "spot_lights", "strip_lights", "part_slots", "cleanup", "save"]
         self.assertEqual(names, planned)
@@ -25,6 +25,7 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("library", ids)
         self.assertIn("user_slots", ids)
         self.assertLess(ids.index("master"), ids.index("material_slots"))
+        self.assertLess(ids.index("master"), ids.index("shader_budget"))
         self.assertIn("nanite", ids)
         self.assertIn("placements", ids)
         self.assertIn("strip_lights", ids)
