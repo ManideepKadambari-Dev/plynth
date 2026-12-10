@@ -168,14 +168,14 @@
    },
    "pieces": [
     {
-     "id": "Corner_12x300x12_071345",
-     "mesh": "SM_Kit_Corner_12x300x12_071345",
+     "id": "Corner_12x300x12_6331188c7abe",
+     "mesh": "SM_Kit_Corner_12x300x12_6331188c7abe",
      "kind": "corner",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -200,31 +200,31 @@
           "wall": "w06d43cxd",
           "side": "left",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -260,14 +260,14 @@
      ]
     },
     {
-     "id": "Corner_30x300x30_392340",
-     "mesh": "SM_Kit_Corner_30x300x30_392340",
+     "id": "Corner_30x300x30_7548220148c2",
+     "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
      "kind": "corner",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -300,45 +300,45 @@
           "wall": "w1s247gfy",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w3an9t6nt",
           "side": "right",
           "room": "r325167re",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w1s247gfy",
           "side": "right",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S3"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -374,14 +374,14 @@
      ]
     },
     {
-     "id": "Corner_30x300x30_ff5d5f",
-     "mesh": "SM_Kit_Corner_30x300x30_ff5d5f",
+     "id": "Corner_30x300x30_54e8949ff3c7",
+     "mesh": "SM_Kit_Corner_30x300x30_54e8949ff3c7",
      "kind": "corner",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -406,31 +406,31 @@
           "wall": "w1s247gfy",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w2bp2enfd",
           "side": "right",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S2"
          }
         ]
        },
@@ -465,14 +465,14 @@
      ]
     },
     {
-     "id": "Opening_150x300x12_03e6bd",
-     "mesh": "SM_Kit_Opening_150x300x12_03e6bd",
+     "id": "Opening_150x300x12_13964eacae2f",
+     "mesh": "SM_Kit_Opening_150x300x12_13964eacae2f",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -497,30 +497,30 @@
           "wall": "w740z2mcf",
           "side": "left",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w740z2mcf",
           "side": "right",
           "room": "r2yw61tdf",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -638,20 +638,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
-        "threshold": "oak_planks",
-        "door": "painted_wood",
-        "frame": "white_paint",
+        "reveal": null,
+        "threshold": null,
+        "door": null,
+        "frame": null,
         "glass": null,
-        "handle": "brushed_steel"
+        "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
-        "threshold": "Room_Floor",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "threshold": "Threshold",
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -728,14 +728,14 @@
      ]
     },
     {
-     "id": "Opening_150x300x12_e2c8ab",
-     "mesh": "SM_Kit_Opening_150x300x12_e2c8ab",
+     "id": "Opening_150x300x12_385bba179b4a",
+     "mesh": "SM_Kit_Opening_150x300x12_385bba179b4a",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -760,30 +760,30 @@
           "wall": "w1s4ydbke",
           "side": "right",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w1s4ydbke",
           "side": "left",
           "room": "r5xzw5wm7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -901,20 +901,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
-        "threshold": "oak_planks",
-        "door": "painted_wood",
-        "frame": "white_paint",
+        "reveal": null,
+        "threshold": null,
+        "door": null,
+        "frame": null,
         "glass": null,
-        "handle": "brushed_steel"
+        "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
-        "threshold": "Room_Floor",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "threshold": "Threshold",
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -991,14 +991,14 @@
      ]
     },
     {
-     "id": "Opening_150x300x30_c451ed",
-     "mesh": "SM_Kit_Opening_150x300x30_c451ed",
+     "id": "Opening_150x300x30_7e083d6a3d89",
+     "mesh": "SM_Kit_Opening_150x300x30_7e083d6a3d89",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -1023,30 +1023,30 @@
           "wall": "w2bp2enfd",
           "side": "right",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w2bp2enfd",
           "side": "left",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -1164,20 +1164,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
-        "threshold": "oak_planks",
-        "door": "painted_wood",
-        "frame": "white_paint",
+        "reveal": null,
+        "threshold": null,
+        "door": null,
+        "frame": null,
         "glass": null,
-        "handle": "brushed_steel"
+        "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
-        "threshold": "Room_Floor",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "threshold": "Threshold",
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -1254,14 +1254,14 @@
      ]
     },
     {
-     "id": "Opening_200x300x30_40676b",
-     "mesh": "SM_Kit_Opening_200x300x30_40676b",
+     "id": "Opening_200x300x30_bb556c3166a5",
+     "mesh": "SM_Kit_Opening_200x300x30_bb556c3166a5",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -1286,30 +1286,30 @@
           "wall": "w3an9t6nt",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w3an9t6nt",
           "side": "right",
           "room": "r325167re",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -1427,20 +1427,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
+        "reveal": null,
         "threshold": null,
         "door": null,
-        "frame": "white_paint",
-        "glass": "clear_glass",
+        "frame": null,
+        "glass": null,
         "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
         "threshold": "Threshold",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -1473,14 +1473,14 @@
      ]
     },
     {
-     "id": "Opening_250x300x30_39202f",
-     "mesh": "SM_Kit_Opening_250x300x30_39202f",
+     "id": "Opening_250x300x30_954ffe1a2b04",
+     "mesh": "SM_Kit_Opening_250x300x30_954ffe1a2b04",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -1505,30 +1505,30 @@
           "wall": "w459ccepa",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w459ccepa",
           "side": "right",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -1646,20 +1646,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
+        "reveal": null,
         "threshold": null,
         "door": null,
-        "frame": "white_paint",
-        "glass": "clear_glass",
+        "frame": null,
+        "glass": null,
         "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
         "threshold": "Threshold",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -1692,14 +1692,14 @@
      ]
     },
     {
-     "id": "Opening_250x300x30_3ddcc7",
-     "mesh": "SM_Kit_Opening_250x300x30_3ddcc7",
+     "id": "Opening_250x300x30_30e70255912d",
+     "mesh": "SM_Kit_Opening_250x300x30_30e70255912d",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -1724,30 +1724,30 @@
           "wall": "w45cj7v3z",
           "side": "right",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w45cj7v3z",
           "side": "left",
           "room": "r2yw61tdf",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -1865,20 +1865,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
+        "reveal": null,
         "threshold": null,
         "door": null,
-        "frame": "white_paint",
-        "glass": "clear_glass",
+        "frame": null,
+        "glass": null,
         "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
         "threshold": "Threshold",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -1911,14 +1911,14 @@
      ]
     },
     {
-     "id": "Opening_300x300x12_e5e6ce",
-     "mesh": "SM_Kit_Opening_300x300x12_e5e6ce",
+     "id": "Opening_300x300x12_f4b5bbeb0347",
+     "mesh": "SM_Kit_Opening_300x300x12_f4b5bbeb0347",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -1943,30 +1943,30 @@
           "wall": "w29c293n3",
           "side": "right",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w29c293n3",
           "side": "left",
           "room": "r325167re",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2084,20 +2084,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
-        "threshold": "oak_planks",
+        "reveal": null,
+        "threshold": null,
         "door": null,
         "frame": null,
         "glass": null,
         "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
-        "threshold": "Room_Floor",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "threshold": "Threshold",
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -2174,14 +2174,14 @@
      ]
     },
     {
-     "id": "Opening_300x300x30_0ffded",
-     "mesh": "SM_Kit_Opening_300x300x30_0ffded",
+     "id": "Opening_300x300x30_dd50cd3e2ded",
+     "mesh": "SM_Kit_Opening_300x300x30_dd50cd3e2ded",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -2206,30 +2206,30 @@
           "wall": "w4zpnnr2h",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w4zpnnr2h",
           "side": "right",
           "room": "r325167re",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2347,20 +2347,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
+        "reveal": null,
         "threshold": null,
         "door": null,
-        "frame": "white_paint",
-        "glass": "clear_glass",
+        "frame": null,
+        "glass": null,
         "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
         "threshold": "Threshold",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -2393,14 +2393,14 @@
      ]
     },
     {
-     "id": "Opening_88x300x12_0ec89c",
-     "mesh": "SM_Kit_Opening_88x300x12_0ec89c",
+     "id": "Opening_88x300x12_4bb082495fe8",
+     "mesh": "SM_Kit_Opening_88x300x12_4bb082495fe8",
      "kind": "opening",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -2425,30 +2425,30 @@
           "wall": "w06d43cxd",
           "side": "left",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w06d43cxd",
           "side": "right",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2566,20 +2566,20 @@
        },
        "threshold": [],
        "materials": {
-        "reveal": "white_paint",
-        "threshold": "oak_planks",
-        "door": "painted_wood",
-        "frame": "white_paint",
+        "reveal": null,
+        "threshold": null,
+        "door": null,
+        "frame": null,
         "glass": null,
-        "handle": "brushed_steel"
+        "handle": null
        },
        "slots": {
-        "reveal": "Room_Wall",
-        "threshold": "Room_Floor",
-        "door": "Door",
-        "frame": "Frame",
-        "glass": "Glass",
-        "handle": "Handle"
+        "threshold": "Threshold",
+        "door": "S4",
+        "frame": "S6",
+        "glass": "S7",
+        "handle": "S5",
+        "reveal": "S3"
        }
       }
      ],
@@ -2612,14 +2612,14 @@
      ]
     },
     {
-     "id": "Wall_14x300x30_3ed888",
-     "mesh": "SM_Kit_Wall_14x300x30_3ed888",
+     "id": "Wall_14x300x30_3c4dc71a9f60",
+     "mesh": "SM_Kit_Wall_14x300x30_3c4dc71a9f60",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -2644,30 +2644,30 @@
           "wall": "w2bp2enfd",
           "side": "right",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w2bp2enfd",
           "side": "left",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2703,14 +2703,14 @@
      ]
     },
     {
-     "id": "Wall_20x300x12_871426",
-     "mesh": "SM_Kit_Wall_20x300x12_871426",
+     "id": "Wall_20x300x12_30e3a5b12cb5",
+     "mesh": "SM_Kit_Wall_20x300x12_30e3a5b12cb5",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -2735,30 +2735,30 @@
           "wall": "w29c293n3",
           "side": "right",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w29c293n3",
           "side": "left",
           "room": "r325167re",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2794,14 +2794,14 @@
      ]
     },
     {
-     "id": "Wall_20x300x30_9a1d70",
-     "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+     "id": "Wall_20x300x30_bd4d07b22d27",
+     "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -2826,30 +2826,30 @@
           "wall": "w4zpnnr2h",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w4zpnnr2h",
           "side": "right",
           "room": "r325167re",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2885,14 +2885,14 @@
      ]
     },
     {
-     "id": "Wall_26x300x30_cfeefe",
-     "mesh": "SM_Kit_Wall_26x300x30_cfeefe",
+     "id": "Wall_26x300x30_c6e07884700c",
+     "mesh": "SM_Kit_Wall_26x300x30_c6e07884700c",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -2917,30 +2917,30 @@
           "wall": "w459ccepa",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w459ccepa",
           "side": "right",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -2976,14 +2976,14 @@
      ]
     },
     {
-     "id": "Wall_29x300x12_aff3a1",
-     "mesh": "SM_Kit_Wall_29x300x12_aff3a1",
+     "id": "Wall_29x300x12_50854ac4ff14",
+     "mesh": "SM_Kit_Wall_29x300x12_50854ac4ff14",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3008,30 +3008,30 @@
           "wall": "w740z2mcf",
           "side": "right",
           "room": "r2yw61tdf",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w740z2mcf",
           "side": "left",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3067,14 +3067,14 @@
      ]
     },
     {
-     "id": "Wall_29x300x30_bf32ed",
-     "mesh": "SM_Kit_Wall_29x300x30_bf32ed",
+     "id": "Wall_29x300x30_c278ae0f1e52",
+     "mesh": "SM_Kit_Wall_29x300x30_c278ae0f1e52",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3099,30 +3099,30 @@
           "wall": "w8mpew9cm",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w8mpew9cm",
           "side": "right",
           "room": "r5xzw5wm7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3158,14 +3158,14 @@
      ]
     },
     {
-     "id": "Wall_35x300x12_f01ca6",
-     "mesh": "SM_Kit_Wall_35x300x12_f01ca6",
+     "id": "Wall_35x300x12_e9dc439324c7",
+     "mesh": "SM_Kit_Wall_35x300x12_e9dc439324c7",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3190,30 +3190,30 @@
           "wall": "w9cgxr6r5",
           "side": "right",
           "room": "r2yw61tdf",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w9cgxr6r5",
           "side": "left",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3249,14 +3249,14 @@
      ]
     },
     {
-     "id": "Wall_35x300x30_8e584e",
-     "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+     "id": "Wall_35x300x30_1be3a98d90f8",
+     "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3281,30 +3281,30 @@
           "wall": "w459ccepa",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w459ccepa",
           "side": "right",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3340,14 +3340,14 @@
      ]
     },
     {
-     "id": "Wall_38x300x12_55c31d",
-     "mesh": "SM_Kit_Wall_38x300x12_55c31d",
+     "id": "Wall_38x300x12_e6ceed91413e",
+     "mesh": "SM_Kit_Wall_38x300x12_e6ceed91413e",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3372,30 +3372,30 @@
           "wall": "w1s4ydbke",
           "side": "right",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w1s4ydbke",
           "side": "left",
           "room": "r5xzw5wm7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3431,14 +3431,14 @@
      ]
     },
     {
-     "id": "Wall_44x300x12_816548",
-     "mesh": "SM_Kit_Wall_44x300x12_816548",
+     "id": "Wall_44x300x12_34b5eb469635",
+     "mesh": "SM_Kit_Wall_44x300x12_34b5eb469635",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3463,30 +3463,30 @@
           "wall": "w1s4ydbke",
           "side": "right",
           "room": "r0x73wks7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w1s4ydbke",
           "side": "left",
           "room": "r5xzw5wm7",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3522,14 +3522,14 @@
      ]
     },
     {
-     "id": "Wall_50x300x12_c4ebaa",
-     "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+     "id": "Wall_50x300x12_523dc813fc52",
+     "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3554,30 +3554,30 @@
           "wall": "w9cgxr6r5",
           "side": "right",
           "room": "r2yw61tdf",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w9cgxr6r5",
           "side": "left",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]
@@ -3613,14 +3613,14 @@
      ]
     },
     {
-     "id": "Wall_50x300x30_7b89bb",
-     "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+     "id": "Wall_50x300x30_8eb4b58f8bc3",
+     "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
      "kind": "wall",
      "wall_solids": [
       {
        "height": 3.0,
-       "top_material": "white_paint",
-       "top_slot": "Wall_Top",
+       "top_material": null,
+       "top_slot": "S0",
        "outline": {
         "points": [
          [
@@ -3645,30 +3645,30 @@
           "wall": "w459ccepa",
           "side": "left",
           "room": null,
-          "material": "red_brick",
-          "slot": "Exterior_Wall"
+          "material": null,
+          "slot": "S1"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          },
          {
           "wall": "w459ccepa",
           "side": "right",
           "room": "r9szr2f81",
-          "material": "white_paint",
-          "slot": "Room_Wall"
+          "material": null,
+          "slot": "S2"
          },
          {
           "wall": null,
           "side": null,
           "room": null,
-          "material": "white_paint",
-          "slot": "Wall_Top",
+          "material": null,
+          "slot": "S0",
           "kit_cut": true
          }
         ]

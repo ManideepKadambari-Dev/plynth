@@ -238,9 +238,18 @@ struct ModularKit {
     bool operator==(const ModularKit&) const = default;
 };
 
+// Which kinds of piece the kit holds. The walls (wall, corner, opening, curved) are always cut. surfaces adds the
+// floor and ceiling tiles of the rooms (issue 244): each is a thin flat piece on the project grid, a whole cell
+// inside a room and the covered part of the cell at a wall or a hole, in the frame of its cell with its origin at the
+// cell's lower corner. The floor tile hangs kKitTileThickness below the floor's level and the ceiling tile rises from
+// the ceiling's. Roofs, stairs and railings are not made yet.
+struct KitKinds {
+    bool surfaces = false;
+};
+
 // Works out the kit of a project from its build plan (makeBuildPlan of the same project): the floors' wall
 // solids and openings, and their materials and slots. Empty when no floor has walls.
-ModularKit modularKit(const Project& project, const BuildPlan& plan);
+ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKinds& kinds = {});
 
 // The placements of one piece that put the same slots and materials on it: the engine makes one component for each
 // set, named <piece id>_<index>, and gives it the materials as overrides.
