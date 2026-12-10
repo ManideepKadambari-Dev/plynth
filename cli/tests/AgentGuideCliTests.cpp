@@ -267,7 +267,7 @@ TEST_CASE("a project without a plan image can be drawn and rendered in metres", 
     const auto floor = run({"floor", "list"});
     REQUIRE(floor.exitCode == kExitOk);
     const auto& first = floor.answer.at("result").at("floors").at(0);
-    CHECK_FALSE(first.contains("image"));
+    CHECK(first.at("image").is_null());
 }
 
 TEST_CASE("the AI files tell an assistant how to work without a plan image", "[cli][agent][noimage]") {
