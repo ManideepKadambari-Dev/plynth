@@ -894,7 +894,8 @@ TEST_CASE("a second send tells the editor that nothing changed, and a changed me
     f.request.settings.force = true;
     const EngineLinkReport third = runEngineLink(f.request);
     requireOk(third.status);
-    for (const auto& [name, changed] : nlohmann::json::parse(readTextFile(f.jobFile()))["changed"]["meshes"].items()) CHECK(changed.get<bool>());
+    const nlohmann::json thirdJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    for (const auto& [name, changed] : thirdJob["changed"]["meshes"].items()) CHECK(changed.get<bool>());
 
     // Sending everything again ignores the record.
     f.request.reuse = false;
