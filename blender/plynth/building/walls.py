@@ -91,10 +91,12 @@ def build_mesh(ctx, floor, join):
         distances = ring_distances(rings)
         top_name = slot_name(ctx, solid["top_slot"])
         own = []
+        slopes = ring_slopes(rings)
         for face, kind, edge_index in meshes.add_prism(bm, points, elevation + solid.get("bottom", 0.0),
-                                                       elevation + solid["height"]):
+                                                       elevation + solid["height"], slopes):
             if kind == "side":
-                own.append(face)
+                if is_upright(face):
+                    own.append(face)
                 edge = edges[edge_index]
                 face[wall_layer] = index_of(walls, edge["wall"])
                 face[room_layer] = index_of(rooms, edge["room"])
@@ -115,6 +117,21 @@ def build_mesh(ctx, floor, join):
         sides.append(own)
     joined = join and join_touching(bm, sides, uv)
     return bm, walls, rooms, slots, joined
+
+
+# Returns the sideways move per metre of height of every ring of a solid, or None when none of its walls is sloped.
+def ring_slopes(rings):
+    if not any(ring.get("slope") for ring in rings):
+        return None
+    return [ring.get("slope") or [(0.0, 0.0)] * len(ring["points"]) for ring in rings]
+
+
+# Returns true when a side face made by add_prism stands straight up. Only these faces can be joined to the faces of
+# touching solids; a leaning face is left as it is.
+def is_upright(face):
+    a, b, c, d = (loop.vert.co for loop in face.loops)
+    return abs(d.x - a.x) < JOIN_TOLERANCE and abs(d.y - a.y) < JOIN_TOLERANCE \
+        and abs(c.x - b.x) < JOIN_TOLERANCE and abs(c.y - b.y) < JOIN_TOLERANCE
 
 
 # Returns the frame of a side face made by add_prism: its start, the unit direction along it, its length and its

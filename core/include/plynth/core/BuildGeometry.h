@@ -74,6 +74,10 @@ struct WallEdge {
 struct WallRing {
     std::vector<Vec2> points; // world X and Y
     std::vector<WallEdge> edges;
+    // Sloped walls (WallSlope.h): for every point, how far the ring's corner there moves sideways for each metre
+    // of height, in world X and Y. The corner at height z above the solid's foot is points[i] + slope[i] * z. Empty
+    // when no wall of the ring leans or has a batter, which is every plan before plan format 15 uses them.
+    std::vector<Vec2> slope;
 
     bool operator==(const WallRing&) const = default;
 };
@@ -192,6 +196,11 @@ struct OpeningBuild {
     // Plan 0.4.1 (issue 112): the opening stands in a curtain wall's grid, so nothing is cut from a wall solid and
     // it gets no casing or sill trim; its fill or asset and its threshold are built as usual.
     bool uncut = false;
+    // Plan format 15 (issue 136): the wall leans. A point of the opening's box at height z above the floor's level
+    // sits shear * z metres further toward the wall's right side, so the cut, the frame and the fill follow the
+    // lean. 0 for an upright wall. thickness is then the wall's thickness half way up the opening (a battered
+    // wall is thinner higher up), and the cutter is as wide as the wall is thickest on its height.
+    double shear = 0.0;
 
     bool operator==(const OpeningBuild&) const = default;
 };

@@ -337,7 +337,7 @@ TEST_CASE("ids follow the schema pattern, repeat between runs and sort", "[kit]"
     const ModularKit b = kitOf(p);
     REQUIRE(a == b);
 
-    const std::regex pattern("^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{12}$");
+    const std::regex pattern("^(Wall|Corner|Opening|Curved|Sloped)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{12}$");
     std::set<std::string> ids;
     for (const KitPiece& piece : a.pieces) {
         REQUIRE(std::regex_match(piece.id, pattern));

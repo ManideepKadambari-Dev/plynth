@@ -324,6 +324,8 @@ private:
     QLabel* wallLength_ = nullptr;
     QDoubleSpinBox* wallThickness_ = nullptr;
     QDoubleSpinBox* wallBend_ = nullptr;
+    QDoubleSpinBox* wallLean_ = nullptr;
+    QDoubleSpinBox* wallBatter_ = nullptr;
     QLabel* wallOpenings_ = nullptr;
     QCheckBox* wallOwnHeight_ = nullptr;
     QDoubleSpinBox* wallHeight_ = nullptr;

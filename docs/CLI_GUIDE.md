@@ -1080,6 +1080,8 @@ plynth wall lean w2 --batter 0.05
 plynth wall lean w2 --off
 ```
 
+The build makes both faces of a sloped wall flat planes that lean or close in with height, and the corners where they meet an upright wall or another sloped wall close without gaps. Openings are cut through the wall along the lean and their frames and fills lean with it; the opening's `thickness` in the build is the wall's thickness half way up the opening. The ceiling of a room follows the top of the wall, and the slab and roof above reach the top of a wall that leans outward. In the kit a sloped wall is one unique piece of kind `sloped` (`Sloped_<L>x<H>x<T>_<hash>`), like a curved wall. The batter is cut back to keep 0.05 metres at the top when the wall was made thinner afterwards, and the build reports `wall_top_too_thin` (warning, object the wall). `opening_outside_sloped_wall` (warning, object the opening) says an asset's `depth` reaches past the face of a battered wall at the top of the opening.
+
 The answer is the wall entry, as for `wall list`, with `lean` and `batter`. `wall list` shows them for a wall that has them. Refusals: `invalid_value` for a value out of range or a batter that leaves no top, `not_found` for an unknown wall, `bad_arguments` when none of the options is given or `--off` is given with another.
 
 ### opening jali
@@ -1359,6 +1361,8 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_to_floor_not_above` | warning | The stair's `--to-floor` is not above the stair's floor. Handled like `stair_to_floor_unknown`. |
 | `stair_down_no_floor` | error | A stair marked `--down` is on the lowest floor, so there is no floor below it. It is not built. |
 | `opening_below_ground` | warning | An opening on a floor below ground has the earth against its outside face. The `object` is the opening. Move it to an inner wall or dig a light well (`lightwell add`) in front of it. |
+| `wall_top_too_thin` | warning | A wall's batter would leave its top thinner than 0.05 m (the wall was made thinner after the batter was set), so the build uses the largest batter that keeps it. The `object` is the wall. Use a smaller batter or a thicker wall. |
+| `opening_outside_sloped_wall` | warning | An opening's asset depth reaches past the face of a battered wall at the top of the opening. The `object` is the opening. Move it back toward the middle of the wall. |
 | `stair_not_lined_up` | warning | A flight on a floor in between has another number of risers or another outline than the flight on the stair's floor, because the floors differ in height. The message names the floor. |
 | `stair_overlaps_stair` | warning | A flight of a stair that reaches over several floors lies over another stair of an in between floor. |
 | `ramp_too_steep` | error | A ramp climbs more than 15 cm for each metre of its length. It is left out of the build. |

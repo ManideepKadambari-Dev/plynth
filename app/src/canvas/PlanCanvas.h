@@ -28,6 +28,7 @@ struct OverlayWall {
     QString id;
     QPainterPath band;
     QPainterPath outline;
+    QPainterPath top; // where the top of a leaning or battered wall lies, drawn dashed; empty for an upright wall
 };
 
 // One opening of the overlay, in scene units. The footprint is the cut through the wall band. A door has

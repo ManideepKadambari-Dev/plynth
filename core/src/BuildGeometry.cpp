@@ -11,6 +11,7 @@
 #include "plynth/core/SplitLevels.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include "ClipperInclude.h"
 
@@ -627,6 +628,7 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
         const Vec2 q = b.outline.points.front();
         return p.x != q.x ? p.x < q.x : p.y < q.y;
     });
+    applyWallSlopes(floor, solids);
     return solids;
 }
 
@@ -725,7 +727,8 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.plynthFrame = plynthFrameOn(opening);
     out.cornerStart = openingCorner(floor, opening, HingeEnd::Start);
     out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
-    out.thickness = wall->thickness;
+    out.thickness = thicknessAt(floor, *wall, opening.sill + opening.height / 2.0);
+    out.shear = leanShiftAt(*wall, 1.0);
     out.curved = curve.curved;
     if (curve.curved) out.curve = OpeningCurve{planToWorld(curve.centre), curve.radius};
 
@@ -771,8 +774,14 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
         if (touchesFloor && uv.y <= 1e-9) z -= kBuildCutMargin;
         if (touchesTop && uv.y >= opening.height - 1e-9) z += kBuildCutMargin;
         if (base != 0.0) z = std::min(z, elevation + wallTop + kBuildCutMargin);
-        const Vec2 r = planToWorld(detail::plus(centre, normal, reach));
-        const Vec2 l = planToWorld(detail::plus(centre, normal, -reach));
+        double reachHere = reach;
+        if (out.shear != 0.0 || wall->batter != 0.0) {
+            const double up = z - elevation;
+            centre = detail::plus(centre, normal, leanShiftAt(*wall, up));
+            reachHere = std::max(reach, thicknessAt(floor, *wall, up) / 2.0 + kBuildCutMargin);
+        }
+        const Vec2 r = planToWorld(detail::plus(centre, normal, reachHere));
+        const Vec2 l = planToWorld(detail::plus(centre, normal, -reachHere));
         out.cutter.right.push_back({r.x, r.y, z});
         out.cutter.left.push_back({l.x, l.y, z});
     }

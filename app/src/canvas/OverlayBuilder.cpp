@@ -23,6 +23,7 @@
 #include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
+#include <plynth/core/WallSlope.h>
 #include <plynth/core/catalog/ItemAssets.h>
 
 #include <QObject>
@@ -747,6 +748,9 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});
 
+    std::vector<plynth::WallSolid> slopedSolids;
+    if (plynth::floorHasSlopedWalls(floor))
+        slopedSolids = plynth::wallSolids(floor);
     for (const plynth::Wall& wall : floor.walls) {
         OverlayWall entry;
         entry.id = fromCore(wall.id);
@@ -759,6 +763,18 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         for (const std::vector<plynth::Vec2>& ring : plynth::wallOutline(floor, wall)) {
             entry.outline.addPolygon(toPolygon(ring, ppm));
             entry.outline.closeSubpath();
+        }
+        if (!slopedSolids.empty() && plynth::wallSlope(wall).sloped()) {
+            const double height = plynth::wallHeight(floor, wall);
+            for (const std::vector<plynth::Vec2>& ring : plynth::wallOutline(floor, wall)) {
+                std::vector<plynth::Vec2> top;
+                for (const plynth::Vec2& p : ring) {
+                    const plynth::Vec2 s = plynth::slopeAt(slopedSolids, plynth::planToWorld(p));
+                    top.push_back({p.x + s.x * height, p.y - s.y * height});
+                }
+                entry.top.addPolygon(toPolygon(top, ppm));
+                entry.top.closeSubpath();
+            }
         }
         if (!entry.band.isEmpty())
             overlay.walls.append(entry);

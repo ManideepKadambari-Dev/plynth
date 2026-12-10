@@ -34,19 +34,32 @@ def add_flat(bm, outline, holes, z, up=True):
 
 # Adds a solid to the mesh: a bottom cap at z0, a top cap at z1 and one side face per ring edge. rings is the
 # outline followed by the holes. Returns a list of (face, kind, edge) where kind is side, top or bottom and
-# edge is the index of the ring edge (counted over the outline, then each hole) for side faces.
-def add_prism(bm, rings, z0, z1):
+# edge is the index of the ring edge (counted over the outline, then each hole) for side faces. slopes, when given,
+# holds for each ring the sideways move per metre of height of each point (the corner at the top is that times the
+# height further), so the side faces lean.
+def add_prism(bm, rings, z0, z1, slopes=None):
     bottom = []
     top = []
-    for ring in rings:
+    tops = []
+    rise = z1 - z0
+    for k, ring in enumerate(rings):
+        slope = slopes[k] if slopes and k < len(slopes) else None
         bottom.append([bm.verts.new((p[0], p[1], z0)) for p in ring])
-        top.append([bm.verts.new((p[0], p[1], z1)) for p in ring])
+        moved = [(p[0] + slope[i][0] * rise, p[1] + slope[i][1] * rise) for i, p in enumerate(ring)] if slope else ring
+        tops.append(moved)
+        top.append([bm.verts.new((p[0], p[1], z1)) for p in moved])
     made = []
     flat_bottom = [v for ring in bottom for v in ring]
     flat_top = [v for ring in top for v in ring]
-    for a, b, c in triangulate(rings[0], rings[1:]):
-        made.append((bm.faces.new([flat_top[a], flat_top[b], flat_top[c]]), "top", None))
-        made.append((bm.faces.new([flat_bottom[a], flat_bottom[c], flat_bottom[b]]), "bottom", None))
+    top_triangles = triangulate(tops[0], tops[1:])
+    bottom_triangles = top_triangles if slopes is None else triangulate(rings[0], rings[1:])
+    for k in range(max(len(top_triangles), len(bottom_triangles))):
+        if k < len(top_triangles):
+            a, b, c = top_triangles[k]
+            made.append((bm.faces.new([flat_top[a], flat_top[b], flat_top[c]]), "top", None))
+        if k < len(bottom_triangles):
+            a, b, c = bottom_triangles[k]
+            made.append((bm.faces.new([flat_bottom[a], flat_bottom[c], flat_bottom[b]]), "bottom", None))
     edge_index = 0
     for ring_bottom, ring_top in zip(bottom, top):
         total = len(ring_bottom)

@@ -1077,9 +1077,9 @@
       "required": ["id", "mesh", "kind", "wall_solids", "openings", "fills", "collision"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved|Floor|Ceiling|Roof|Stair|Railing)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6,12}$" },
+        "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved|Floor|Ceiling|Roof|Stair|Railing|Sloped)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6,12}$" },
         "mesh": { "description": "SM_Kit_ and the id.", "type": "string", "pattern": "^SM_Kit_[A-Za-z0-9_]+$" },
-        "kind": { "enum": ["wall", "corner", "opening", "curved", "floor", "ceiling", "roof", "stair", "railing"] },
+        "kind": { "enum": ["wall", "corner", "opening", "curved", "floor", "ceiling", "roof", "stair", "railing", "sloped"] },
         "wall_solids": {
           "description": "The piece's solids, raised from z 0, in the form of a build floor's wall_solids.",
           "type": "array",
@@ -1152,6 +1152,7 @@
       "additionalProperties": false,
       "properties": {
         "points": { "$ref": "#/definitions/points" },
+        "slope": { "description": "Sloped walls: for each point, how far the corner moves sideways (world X and Y) for each metre of height. Left out when no wall of the ring leans or has a batter.", "$ref": "#/definitions/points" },
         "edges": {
           "type": "array",
           "minItems": 3,
@@ -1893,6 +1894,7 @@
           }
         },
         "ruined": { "description": "No fill and no catalog asset is built in this opening. Left out when false.", "const": true },
+        "shear": { "description": "The wall leans: a point of the opening at height z above the floor's level sits shear * z metres further toward the wall's right side. Left out when 0.", "type": "number" },
         "uncut": { "description": "The opening stands in a curtain wall's grid: nothing is cut from a wall solid, while its fill or asset and its threshold are built as usual. Left out when false.", "const": true },
         "corner": {
           "description": "Corner glass at the Start and End jambs (Facade.h). Only for an opening of a corner glass pair.",

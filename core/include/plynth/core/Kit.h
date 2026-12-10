@@ -48,6 +48,9 @@ using Json = nlohmann::ordered_json;
 //      is made.
 //   3. Wall pieces: between two stations outside the junction parts, the floor's wall solids cut by the two
 //      lines across the wall at those stations. Kind Wall, or Opening when an opening's cut reaches into it.
+//   4a. A leaning or battered wall (Wall::lean, Wall::batter, WallSlope.h) is one piece of kind Sloped from the end
+//      of its first junction part to the start of its last, with its openings, like a curved wall: its faces are
+//      not square to the grid, so cutting it at stations would give no piece that repeats.
 //   4. A curved wall is one piece from the end of its first junction part to the start of its last (kind
 //      Curved, DESIGN.md section 7.2 "Curved walls are unique pieces"), with its openings.
 //   5. Corner pieces: what is left of the wall solids once every wall and curved piece is taken out, split into
@@ -136,11 +139,13 @@ enum class KitPieceKind {
     Roof,    // "roof": a panel on the grid, per roof plane
     Stair,   // "stair": one flight piece per distinct flight
     Railing, // "railing": post and panel pieces
+    Sloped,  // "sloped": a leaning or battered straight wall (plan format 15), one unique piece like a curved wall
 };
 
-inline constexpr std::array<KitPieceKind, 9> kAllKitPieceKinds{KitPieceKind::Wall,  KitPieceKind::Corner, KitPieceKind::Opening,
+inline constexpr std::array<KitPieceKind, 10> kAllKitPieceKinds{KitPieceKind::Wall,  KitPieceKind::Corner, KitPieceKind::Opening,
                                                                KitPieceKind::Curved, KitPieceKind::Floor,  KitPieceKind::Ceiling,
-                                                               KitPieceKind::Roof,   KitPieceKind::Stair,  KitPieceKind::Railing};
+                                                               KitPieceKind::Roof,   KitPieceKind::Stair,  KitPieceKind::Railing,
+                                                                KitPieceKind::Sloped};
 
 std::string_view kitPieceKindName(KitPieceKind kind);
 std::optional<KitPieceKind> kitPieceKindFromName(std::string_view name);
@@ -160,6 +165,7 @@ struct KitEdge {
 struct KitRing {
     std::vector<Vec2> points;
     std::vector<KitEdge> edges;
+    std::vector<Vec2> slope; // as WallRing::slope, turned into the piece's frame; empty for an upright wall
 
     bool operator==(const KitRing&) const = default;
 };

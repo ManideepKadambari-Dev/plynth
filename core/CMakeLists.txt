@@ -50,6 +50,7 @@ add_library(plynth_core STATIC
     src/RoomTypes.cpp
     src/Rooms.cpp
     src/WallGeometry.cpp
+    src/WallSlope.cpp
     src/Openings.cpp
     src/BuildGeometry.cpp
     src/BuildJob.cpp

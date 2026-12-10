@@ -260,7 +260,7 @@ Press V for the Select tool. It is the tool you start with.
 | Selected | What you see and can change |
 |---|---|
 | A point | Its id, X and Y in metres (change a number and press Enter), the walls that end there, and its corner radius |
-| A wall | Its id, the two points, its length along the wall, its thickness, its bend with a Straighten button, its own height, and the number of openings on it |
+| A wall | Its id, the two points, its length along the wall, its thickness, its bend with a Straighten button, its lean and batter, its own height, and the number of openings on it |
 | An opening | Its id and wall, its type, shape, hinge and swing, its offset and sill, its width and height, and a Delete button |
 | A room | Its id, its type, its area, and the number of walls |
 | A piece of furniture | Its thumbnail, name and size, its position, turn and heights, the room or wall it is on, and buttons to swap or mount it. See "Editing furniture". |
@@ -1217,6 +1217,17 @@ A decal is a stain, crack, leak or patch of dirt laid flat on a wall, a floor or
 Select a wall and open **Decals**. Choose a decal and press **Add on the right face** or **Add on the left face** to lay it at the middle of the wall. Select a room to lay one on its floor or ceiling instead. Choose a laid decal under **Edit** to move it along the wall, change its height, width, length and turn, or remove it. Decals show on the plan as small strips on the wall face and in the wall view as dashed boxes.
 
 **Place by rule on this floor** lays decals where they belong with the decal chosen above: under each outside window (`under_sills`), along the foot of the outside walls (`near_ground`) or here and there on the outside walls (`random_stains`). It is one undo step, and the same plan gives the same result. A decal is built as a flat picture 3 mm off its surface and travels through the FBX, the glTF and the Unreal materials with its opacity. A decal whose wall is gone is left out with a warning, and so is one whose picture is not in the library. A decal can be swapped for a 3D asset like any part. In `plynth`, the commands are `decal catalog`, `decal rules`, `decal place` and `decal add`.
+
+## Leaning and battered walls
+
+A wall can lean or narrow toward the top, for a tower that tips, a slanted facade or a retaining wall.
+
+1. Select the wall and type a number in **Lean** in the panel. It is the angle in degrees from upright, from -45 to 45. Positive tips the top toward the right side of the wall's direction, negative toward the left. 0 is upright.
+2. Type a number in **Batter** to pull the top of both faces in by that many metres, from -2 to 2. A negative batter flares the wall out toward the top. The top always keeps at least 0.05 m, so a wall that is too thin for its batter is built with the largest batter that fits and the build reports `wall_top_too_thin`.
+
+Both faces stay flat. Where the wall meets an upright wall or another sloped wall the corners close without gaps. Doors and windows are cut through the wall along its slope, and their frames and fills lean with it. The ceiling of a room follows the top of its walls, and the slab and roof above reach the top of a wall that leans outward. On the plan the top of the wall is drawn as a dashed outline, and the wall view names the lean and batter. In the modular kit a sloped wall is one unique piece of its own. The same values are set from the CLI with `wall lean`.
+
+A slab or a wall of the floor above stands on the outline of the walls at their foot, so a tower that leans on every floor needs each floor moved over by its own lean.
 
 ## Curved walls
 
