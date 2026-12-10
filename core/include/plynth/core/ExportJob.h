@@ -175,8 +175,8 @@ using Json = nlohmann::ordered_json;
 //                   building mesh inside (1) or outside (0) in the integer face attribute plynth_inside. Wall faces
 //                   by the room they look into (a wall that looks into a room on both sides is an inside wall and is
 //                   inside whole; on any other wall the faces that look into a room are inside, and its cut faces,
-//                   tops and ends that look into no room are outside), floors, ceilings, items and set dressing are
-//                   inside, slabs, roofs and stairs by what a ray from a face can reach (outside when any ray from
+//                   tops and ends that look into no room are outside), items and set dressing are
+//                   inside, floors, ceilings, slabs, roofs and stairs by what a ray from a face can reach (outside when any ray from
 //                   any of its sample points gets out of the building), doors and windows by the wall they stand in,
 //                   every other part is outside. With split_interior each mesh with faces of both kinds is cut in two:
 //                   the outside faces stay in the object under its name, the inside faces go into <name>_Inside, and

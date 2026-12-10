@@ -13,9 +13,10 @@ RIGHT = 1
 END = 2
 CUT = 4
 SIDE_FACES = (LEFT, RIGHT, END)
-# Kinds whose every face looks into a room, and kinds a face by face test of what sees the sky decides.
-INSIDE_KINDS = ("floor", "ceiling", "item", "dressing")
-RAY_KINDS = ("slab", "roof", "stair")
+# Kinds that are inside whole, and kinds a face by face test of what a ray from the face reaches decides (the top of
+# a ceiling under the open sky is outside, the top of a floor under another floor is inside).
+INSIDE_KINDS = ("item", "dressing")
+RAY_KINDS = ("floor", "ceiling", "slab", "roof", "stair")
 BACK_SLOT = "Window_Back"
 
 

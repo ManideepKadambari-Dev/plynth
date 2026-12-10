@@ -260,7 +260,7 @@ def wanted(params):
 
 # Tells every face of the building inside or outside, in the integer face attribute plynth_inside (1 inside) of every
 # mesh, and every whole object by its custom property plynth_zone. Walls are told by the rooms their faces look into,
-# floors and ceilings and furniture are inside, slabs, roofs and stairs by what a ray from the face can reach, doors
+# furniture is inside, floors, ceilings, slabs, roofs and stairs by what a ray from the face can reach, doors
 # and windows by the wall their opening is in, and the other parts are outside. With shaping.split_interior each mesh
 # that has both kinds of faces is cut in two: the outside faces stay in the object under its name, the inside faces go
 # into <name>_Inside. Nothing changes when the job asks for none of the split, the outside only version and a far version. Fills

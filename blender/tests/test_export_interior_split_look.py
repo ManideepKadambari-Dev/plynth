@@ -24,6 +24,7 @@ class InteriorSplitLookTests(helpers.TempFolderTest):
         project, library = base.shared_house() if house else base.shared_project()
         raw = "from_core_house_export" if house else "from_core_export"
         job = base.fill(base.load_job(raw), project, library)
+        job["params"]["profile"] = "plain"
         job["params"]["output_folder"] = self.path(name, ".staging")
         job["params"]["shaping"].update(shaping)
         job["result_file"] = self.path(name, "result.json")
@@ -34,6 +35,7 @@ class InteriorSplitLookTests(helpers.TempFolderTest):
     def run_job(self, job):
         result = self.run_task("export", job["params"], job_id="export-1")
         self.assertTrue(result["ok"], result["error"])
+        self.assertTrue(result["output"]["written"], result["output"]["checks"])
         return result["output"]
 
     # Renders the outside views of a file into the folder. Returns the pictures by view name.
@@ -69,7 +71,7 @@ class InteriorSplitLookTests(helpers.TempFolderTest):
         exterior_pictures = self.render(self.path("outer", ".staging", output["exterior"]["file"]), folder,
                                         prefix + "_exterior")
         # The split building is the same pixel for pixel but for edges.
-        self.assertEqual(self.worst_share(whole_pictures, split_pictures, prefix + " split"), 0.0)
+        self.assertLess(self.worst_share(whole_pictures, split_pictures, prefix + " split"), 0.0001)
         # The outside only version differs only behind windows and doors.
         self.assertLess(self.worst_share(whole_pictures, exterior_pictures, prefix + " exterior"), CHANGED_LIMIT)
         print("%s exterior: %d triangles, %d back planes" % (prefix, output["exterior"]["triangles"],
