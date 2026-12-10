@@ -1078,14 +1078,14 @@ void MainWindow::buildMenus()
                                   {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)});
     connect(saveAsAction_, &QAction::triggered, this, [this]() { saveDocumentAs(); });
     file->addSeparator();
-    QAction* packAction = addMenuAction(file, tr("&Pack project..."),
+    packAction_ = addMenuAction(file, tr("&Pack project..."),
                                         tr("Copy the library items the project uses into its pack folder, to move it to another machine"),
                                         {});
-    connect(packAction, &QAction::triggered, this, &MainWindow::packProjectDialog);
-    QAction* unpackAction = addMenuAction(file, tr("&Unpack into library..."),
+    connect(packAction_, &QAction::triggered, this, &MainWindow::packProjectDialog);
+    unpackAction_ = addMenuAction(file, tr("&Unpack into library..."),
                                           tr("Copy the items of the project's pack into this machine's library"),
                                           {});
-    connect(unpackAction, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
+    connect(unpackAction_, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
     QAction* cleanCacheAction = addMenuAction(file, tr("Clean library &cache..."),
                                               tr("Remove the cached exports of library items that are gone or changed"), {});
     connect(cleanCacheAction, &QAction::triggered, this, &MainWindow::cleanLibraryCacheDialog);
@@ -1298,10 +1298,10 @@ void MainWindow::buildMenus()
     flipWallViewAction_->setEnabled(false);
     connect(flipWallViewAction_, &QAction::triggered, wallView_, &WallView::flip);
     titleBar_->viewMenu()->addSeparator();
-    QAction* terminalAction = addMenuAction(titleBar_->viewMenu(), tr("&Terminal"),
+    terminalAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Terminal"),
                                             tr("Show or hide the terminal in the bottom panel (Ctrl+`)"),
                                             {QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)});
-    connect(terminalAction, &QAction::triggered, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(terminalAction_, &QAction::triggered, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
 
     QMenu* build = titleBar_->buildMenu();
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
@@ -2342,9 +2342,54 @@ void MainWindow::updateActions()
     const bool editable = !doc_.isReadOnly();
     undoAction_->setEnabled(editable && doc_.canUndo());
     redoAction_->setEnabled(editable && doc_.canRedo());
-    saveAction_->setEnabled(editable);
-    saveAsAction_->setEnabled(editable);
+    // On the home screen with no project behind it, the project actions of the File menu have nothing to act on.
+    const bool project = pages_ == nullptr || pages_->currentWidget() != home_ || hasOpenProject();
+    saveAction_->setEnabled(editable && project);
+    saveAsAction_->setEnabled(editable && project);
     setImageAction_->setEnabled(editable);
+    for (QAction* action : {closeAction_, packAction_, unpackAction_})
+        if (action != nullptr)
+            action->setEnabled(project);
+}
+
+// Says whether a project is open, saved or not: a folder, unsaved changes or a plan image.
+bool MainWindow::hasOpenProject() const
+{
+    return doc_.hasFolder() || canvas_->hasImage() || doc_.isModified();
+}
+
+// On the home screen hides the Edit, View and Build menus, whose actions all work on an open project, and turns
+// their shortcuts off with them. The terminal stays. Back at work they come back as they were.
+void MainWindow::applyHomeMenus(bool home)
+{
+    if (!home) {
+        for (const QPointer<QAction>& action : std::as_const(homeHidden_))
+            if (action)
+                action->setVisible(true);
+        homeHidden_.clear();
+        return;
+    }
+    if (!homeHidden_.isEmpty())
+        return;
+    const std::function<void(QMenu*)> hide = [&](QMenu* menu) {
+        for (QAction* action : menu->actions()) {
+            if (action->menu() != nullptr)
+                hide(action->menu());
+            if (action == terminalAction_ || !action->isVisible())
+                continue;
+            action->setVisible(false);
+            homeHidden_.append(action);
+        }
+    };
+    for (QMenu* menu : {titleBar_->editMenu(), titleBar_->viewMenu(), titleBar_->buildMenu()}) {
+        if (menu == nullptr)
+            continue;
+        hide(menu);
+        if (menu->menuAction()->isVisible()) {
+            menu->menuAction()->setVisible(false);
+            homeHidden_.append(menu->menuAction());
+        }
+    }
 }
 
 // Shows the project name in the title bar with its save state, and in the window title with a star while there are
@@ -3537,11 +3582,13 @@ void MainWindow::unlockNow()
 void MainWindow::showHome()
 {
     terminal_->close();
-    const bool open = doc_.hasFolder() || canvas_->hasImage() || doc_.isModified();
+    const bool open = hasOpenProject();
     home_->setOpenProject(open ? projectName() : QString());
     home_->refresh();
     pages_->setCurrentWidget(home_);
     statusBar_->setHint(QString());
+    applyHomeMenus(true);
+    updateActions();
 }
 
 // Shows the plan, tools and panels.
@@ -3549,6 +3596,8 @@ void MainWindow::showWork()
 {
     pages_->setCurrentWidget(work_);
     statusBar_->setHint(tools_->hint());
+    applyHomeMenus(false);
+    updateActions();
 }
 
 // Asks about unsaved changes, starts an empty project and shows the home screen.

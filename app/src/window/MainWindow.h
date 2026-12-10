@@ -543,6 +543,8 @@ private:
     void updateToolActions();
     void updateCursorText(const QPointF* scene);
     void syncWatcher();
+    bool hasOpenProject() const;
+    void applyHomeMenus(bool home);
     void showProjectBuildLog();
     void handleCheck();
     bool reloadFromDisk();
@@ -646,6 +648,11 @@ private:
     GuideHost* guide_ = nullptr;
     QAction* homeAction_ = nullptr;
     QAction* closeAction_ = nullptr;
+    QAction* packAction_ = nullptr;
+    QAction* unpackAction_ = nullptr;
+    QAction* terminalAction_ = nullptr;
+    // The actions and menus the home screen hid, to show again at work.
+    QList<QPointer<QAction>> homeHidden_;
     QAction* importAction_ = nullptr;
     QAction* rescanAction_ = nullptr;
     QAction* rescanMaterialsAction_ = nullptr;
