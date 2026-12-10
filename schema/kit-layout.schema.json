@@ -34,9 +34,9 @@
         "required": ["id", "mesh", "kind", "length", "height", "thickness", "count"],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$" },
+          "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved|Sloped)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$" },
           "mesh": { "description": "The mesh name in the kit FBX.", "type": "string", "pattern": "^SM_Kit_[A-Za-z0-9_]+$" },
-          "kind": { "enum": ["wall", "corner", "opening", "curved"] },
+          "kind": { "enum": ["wall", "corner", "opening", "curved", "sloped"] },
           "length": { "description": "Metres along the piece's X.", "type": "number", "minimum": 0 },
           "height": { "type": "number", "minimum": 0 },
           "thickness": { "description": "Metres along the piece's Y.", "type": "number", "minimum": 0 },

@@ -6,6 +6,7 @@
 #include "Fnv.h"
 
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -307,6 +308,16 @@ KitSolid makeKitSolid(const Poly& poly, const WallSolid& source, const std::vect
     cut.cut = true;
     solid.outline = makeKitRing(poly.outline, edges, cut);
     for (const std::vector<Vec2>& hole : poly.holes) solid.holes.push_back(makeKitRing(hole, edges, cut));
+    const bool sloped = !source.outline.slope.empty() ||
+                        std::any_of(source.holes.begin(), source.holes.end(), [](const WallRing& h) { return !h.slope.empty(); });
+    if (sloped) {
+        const std::vector<WallSolid> only{source};
+        const auto follow = [&only](KitRing& ring) {
+            for (const Vec2& p : ring.points) ring.slope.push_back(slopeAt(only, p));
+        };
+        follow(solid.outline);
+        for (KitRing& hole : solid.holes) follow(hole);
+    }
     return solid;
 }
 
@@ -382,6 +393,7 @@ struct WallInfo {
     double half = 0.0;
     PathsD bands;           // world, anticlockwise
     bool straight = true;   // two points: no bend, no rounded end
+    bool sloped = false;    // the wall leans or has a batter: one piece, like a curved wall
     bool reversed = false;  // drawn from its higher end: grid stations count from the other end
     std::vector<std::pair<double, double>> junctions;
 };
@@ -597,7 +609,7 @@ std::vector<Region> regionsOf(const FloorCtx& ctx, const WallInfo& w)
         r.polygon = regionBetween(w, r.from, r.to);
         out.push_back(std::move(r));
     };
-    if (w.straight) {
+    if (w.straight && !w.sloped) {
         const std::vector<double> stations = stationsOf(ctx, w);
         for (std::size_t i = 0; i + 1 < stations.size(); ++i) {
             const double a = stations[i];
@@ -612,7 +624,7 @@ std::vector<Region> regionsOf(const FloorCtx& ctx, const WallInfo& w)
     double b = w.length;
     if (!w.junctions.empty() && w.junctions.front().first < 1e-9) a = w.junctions.front().second;
     if (!w.junctions.empty() && w.junctions.back().second > w.length - 1e-9) b = w.junctions.back().first;
-    if (b - a > 1e-6) add(a, b, KitPieceKind::Curved);
+    if (b - a > 1e-6) add(a, b, w.sloped ? KitPieceKind::Sloped : KitPieceKind::Curved);
     return out;
 }
 
@@ -879,6 +891,9 @@ void rotateToLowest(KitRing& r)
     }
     std::rotate(r.points.begin(), r.points.begin() + static_cast<std::ptrdiff_t>(best), r.points.end());
     std::rotate(r.edges.begin(), r.edges.begin() + static_cast<std::ptrdiff_t>(best), r.edges.end());
+    if (r.slope.size() == r.points.size()) {
+        std::rotate(r.slope.begin(), r.slope.begin() + static_cast<std::ptrdiff_t>(best), r.slope.end());
+    }
 }
 
 // Puts the parts of a piece in a fixed order, so equal pieces list equal data.
@@ -930,6 +945,7 @@ KitRing ringInFrame(const KitRing& ring, const Frame& f)
     KitRing out;
     out.edges = ring.edges;
     for (const Vec2& p : ring.points) out.points.push_back(toLocal(p, f));
+    for (const Vec2& v : ring.slope) out.slope.push_back(dirToLocal(v, f));
     return out;
 }
 
@@ -1021,6 +1037,7 @@ std::string serialize(const KitPiece& p)
             const KitEdge& e = r.edges[i];
             o << q(r.points[i].x) << ',' << q(r.points[i].y) << ',' << e.slot << ',' << e.material << ',' << e.cut << ','
               << e.edge.side.has_value() << ';';
+            if (i < r.slope.size()) o << 'k' << q(r.slope[i].x) << ',' << q(r.slope[i].y) << ';';
         }
     };
     for (const KitSolid& s : p.solids) {
@@ -1072,6 +1089,10 @@ bool sameRing(const KitRing& a, const KitRing& b)
     if (a.points.size() != b.points.size()) return false;
     for (std::size_t i = 0; i < a.points.size(); ++i) {
         if (!nearV(a.points[i], b.points[i]) || !sameLook(a.edges[i], b.edges[i])) return false;
+    }
+    if (a.slope.size() != b.slope.size()) return false;
+    for (std::size_t i = 0; i < a.slope.size(); ++i) {
+        if (!nearV(a.slope[i], b.slope[i])) return false;
     }
     return true;
 }
@@ -1258,6 +1279,7 @@ const char* kindWord(KitPieceKind kind)
     case KitPieceKind::Corner: return "Corner";
     case KitPieceKind::Opening: return "Opening";
     case KitPieceKind::Curved: return "Curved";
+    case KitPieceKind::Sloped: return "Sloped";
     }
     return "Wall";
 }
@@ -1371,7 +1393,7 @@ void cutFloor(const FloorCtx& ctx, Builder& builder)
             for (const std::size_t i : reachedOpenings(ctx, c.solids)) c.openings.push_back({i, false});
             const Vec2 start = pointAt(w, region.a);
             Vec2 direction = tangentAt(w, region.a);
-            if (region.kind == KitPieceKind::Curved) {
+            if (region.kind == KitPieceKind::Curved || region.kind == KitPieceKind::Sloped) {
                 const Vec2 end = pointAt(w, region.b);
                 if (distance(start, end) > 1e-9) direction = {end.x - start.x, end.y - start.y};
             }
@@ -1445,6 +1467,7 @@ FloorCtx makeContext(const Project& project, const BuildPlan& plan, std::size_t 
         }
         if (w.bands.empty() || w.length < 1e-9) continue;
         w.straight = w.line.size() == 2;
+        w.sloped = wallSlope(wall).sloped();
         w.reversed = drawnFromHigherEnd(w.line.front(), w.line.back());
         ctx.walls.push_back(std::move(w));
     }
@@ -1468,6 +1491,7 @@ std::string_view kitPieceKindName(KitPieceKind kind)
     case KitPieceKind::Corner: return "corner";
     case KitPieceKind::Opening: return "opening";
     case KitPieceKind::Curved: return "curved";
+    case KitPieceKind::Sloped: return "sloped";
     }
     return "wall";
 }
@@ -1475,7 +1499,8 @@ std::string_view kitPieceKindName(KitPieceKind kind)
 // The kind with a name, if there is one.
 std::optional<KitPieceKind> kitPieceKindFromName(std::string_view name)
 {
-    for (const KitPieceKind kind : {KitPieceKind::Wall, KitPieceKind::Corner, KitPieceKind::Opening, KitPieceKind::Curved}) {
+    for (const KitPieceKind kind : {KitPieceKind::Wall, KitPieceKind::Corner, KitPieceKind::Opening, KitPieceKind::Curved,
+                                    KitPieceKind::Sloped}) {
         if (kitPieceKindName(kind) == name) return kind;
     }
     return std::nullopt;
