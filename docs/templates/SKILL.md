@@ -32,6 +32,8 @@ Each step needs the one before it. Begin with `plynth session begin --tool <your
 9. `plynth export` only when the user asks for it. `--format fbx|glb` picks the file and `--embed-textures` puts the textures inside an FBX (a GLB always has them). `plynth export format` shows the saved choice. A check with the status `error` could not run: report it, it does not block.
 10. Unreal Engine: only when the user asks, `plynth link unreal send`. The walls go in as a shared kit that every building of the user's Unreal project uses, matched by shape alone, so keep one grid, the same wall heights and thicknesses and a few door and window sizes across the user's projects. Read `export.kit` in the answer: `placements` divided by `pieces` is how much a piece is reused. A send that stops with `import_failed` on a kit piece changed nothing in Unreal: tell the user what it says.
 
+Sending the building to Unreal Engine is only for when the user asks and has Unreal open with Python remote execution on. The first time run `plynth link unreal send` (read `report`, never guess the options). After an edit and a build run `plynth link unreal sync`: it sends only what changed, so it takes seconds. `plynth link unreal set --send shell,openings,props` picks what is delivered (shell, doors and windows, furniture and props) and `--auto-sync on` syncs after every build. Read `sync` and `timing` in the answer to see what changed and where the time went. `engine_not_found` means Unreal is not open: tell the user.
+
 All lengths are in metres. Get ids such as `f1`, `w3`, `r2`, `o4` from the `list` commands. Do not invent ids.
 
 ## Safety rules

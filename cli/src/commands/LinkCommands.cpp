@@ -27,7 +27,10 @@ struct LinkArgs {
     std::string editor;
     std::string screenshot;
     std::string swapProbe;
-    std::string part = "all";
+    std::string part;
+    std::string what;
+    std::string sendSet;
+    std::string autoSync;
     bool force = false;
     bool noReuse = false;
     bool selfCheck = false;
@@ -107,6 +110,8 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["gameplay"] = options.gameplay;
     json["starter_level"] = options.starterLevel;
     json["sync_after_build"] = options.syncAfterBuild;
+    json["auto_sync"] = options.syncAfterBuild;
+    json["send"] = engineSendSetNames(options.send);
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -209,19 +214,39 @@ Answer linkStatus(const EngineLink& link, const RunContext& context, const LinkA
     return success(command, std::move(result));
 }
 
-// Sends the last build to the open editor through the link: the link's export, then the import in the editor.
-Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+// The send set a list such as "shell,props" names. Nothing for an unknown name or an empty list.
+std::optional<EngineSendSet> parseSendNames(const std::string& list) {
+    return engineSendSetFromNames(splitSendNames(list));
+}
+
+// Sends the last build to the open editor through the link: the link's export, then the import in the editor. For a
+// sync it is the same run with the stored target and the stored parts, and it needs a send first.
+Answer sendOrSync(const EngineLink& link, const RunContext& context, const LinkArgs& args, bool sync) {
     const std::string id(link.id());
-    const std::string command = "link " + id + " send";
+    const std::string command = "link " + id + (sync ? " sync" : " send");
     if (!args.screenshot.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--screenshot needs --self-check.");
     }
     if (!args.swapProbe.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--swap-probe needs --self-check.");
     }
-    const std::optional<EngineSendPart> part = engineSendPartFromName(args.part);
-    if (!part) {
-        return badArguments(command, "bad_arguments", "--part must be shell, parts or all.");
+    if (!args.what.empty() && !args.part.empty()) {
+        return badArguments(command, "bad_arguments", "Give --what or the older --part, not both.");
+    }
+    std::optional<EngineSendPart> part;
+    if (!args.part.empty()) {
+        part = engineSendPartFromName(args.part);
+        if (!part) {
+            return badArguments(command, "bad_arguments", "--part must be shell, parts or all.");
+        }
+    }
+    std::optional<EngineSendSet> what;
+    if (!args.what.empty()) {
+        what = parseSendNames(args.what);
+        if (!what) {
+            return badArguments(command, "bad_arguments",
+                                "--what is a list of shell, openings and props, for example shell,openings.");
+        }
     }
     Answer failed;
     if (refuseEmptyBlender(command, args.blender, failed)) {
@@ -231,6 +256,16 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     Document document;
     if (!openProject(command, folder, document, failed, true)) {
         return failed;
+    }
+    if (sync) {
+        ExportOptions stored;
+        if (!readOptions(command, folder, stored, failed)) {
+            return failed;
+        }
+        if (!engineLinkOptions(stored, id).target) {
+            return failure(command, fail(ErrorCode::NotFound, "This building is not linked to " + std::string(link.name()) +
+                                                                  " yet. Run \"plynth link " + id + " send\" once first."));
+        }
     }
     const SettingsLoad loaded = loadSettings();
     if (!loaded.status.ok()) {
@@ -254,7 +289,10 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
     request.swapProbe = args.swapProbe;
-    request.part = *part;
+    if (part) {
+        request.part = *part;
+    }
+    request.send = what;
     if (!args.screenshot.empty()) {
         request.screenshot = userPath(context, args.screenshot);
     }
@@ -266,6 +304,11 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
         return failure(command, report.status);
     }
     Answer answer = success(command, engineLinkReportToJson(report));
+    if (part) {
+        answer.warnings.push_back({"flag_renamed", "--part is the older form of --what and stays for one more release. "
+                                                   "--part shell is --what shell, --part parts is --what openings,props, "
+                                                   "--part all is --what shell,openings,props."});
+    }
     for (const EngineCheckResult& check : report.checks) {
         if (check.status == "fail") {
             answer.warnings.push_back({"check_failed", "The check '" + check.id + "' failed in " +
@@ -287,6 +330,16 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     return answer;
 }
 
+// Sends the building: the first send links it to the open editor's project.
+Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    return sendOrSync(link, context, args, false);
+}
+
+// Sends only what changed to the linked project, with the send set stored for the project.
+Answer linkSync(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    return sendOrSync(link, context, args, true);
+}
+
 // Reads an on or off value. Empty when the option was not given.
 std::optional<bool> onOff(const std::string& value) {
     if (value.empty()) {
@@ -300,9 +353,26 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
-        args.starterLevel.empty() && args.sync.empty()) {
+        args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --pack-materials, --grouped, --kit, --gameplay, --starter-level or --sync.");
+                            "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync or --send.");
+    }
+    if (!args.sync.empty() && !args.autoSync.empty()) {
+        return badArguments(command, "bad_arguments", "Give --auto-sync or the older --sync, not both.");
+    }
+    if (!args.grouped.empty() && id == kUnrealLinkId) {
+        return failure(command, fail(ErrorCode::InvalidValue,
+                                     "Unreal Engine keeps the building's groups as parts of one Blueprint, so there is no "
+                                     "grouped switch for it. Choose what to send with --send shell,openings,props."));
+    }
+    std::optional<EngineSendSet> sendSet;
+    if (!args.sendSet.empty()) {
+        sendSet = parseSendNames(args.sendSet);
+        if (!sendSet) {
+            return badArguments(command, "bad_arguments",
+                                "--send is a list of shell, openings and props, for example shell,openings. Leave out "
+                                "nothing you want to send.");
+        }
     }
     const std::filesystem::path folder = resolveProjectFolder(context, args.project);
     Document document;
@@ -333,6 +403,12 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     if (const auto value = onOff(args.sync)) {
         options.syncAfterBuild = *value;
     }
+    if (const auto value = onOff(args.autoSync)) {
+        options.syncAfterBuild = *value;
+    }
+    if (sendSet) {
+        options.send = *sendSet;
+    }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
         return failure(command, written);
@@ -341,6 +417,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     result["link"] = id;
     result["settings"] = settingsJson(options, document.project());
     Answer answer = success(command, std::move(result));
+    if (!args.sync.empty()) {
+        answer.warnings.push_back({"flag_renamed", "--sync is the older form of --auto-sync and stays for one more release."});
+    }
     addNewBackups(answer, folder, kept);
     return answer;
 }
@@ -427,10 +506,26 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
                    "With --self-check: put the engine's own material on this slot first and check that the import "
                    "keeps it. For tests.")
         ->type_name("slot");
+    sub.add_option("--what", args.what,
+                   "What to send this time: a list of shell (walls, floors, slabs, ceilings and roofs), openings "
+                   "(doors and windows) and props (furniture and everything else). Default: the list stored with "
+                   "'set --send', else all three.")
+        ->type_name("shell,openings,props");
     sub.add_option("--part", args.part,
-                   "What to send: shell (walls, floors, slabs, ceilings and roofs), parts (everything else: items, "
-                   "dressing, doors, windows, stairs, railings and the rest) or all. Default: all.")
+                   "The older form of --what, kept for one more release: shell, parts (openings and props) or all.")
         ->type_name("shell|parts|all");
+    sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
+}
+
+// Adds the options of sync.
+void addSyncOptions(CLI::App& sub, LinkArgs& args) {
+    addBlenderOption(sub, args.blender);
+    addLibraryOption(sub, args.library);
+    sub.add_option("--editor", args.editor,
+                   "The editor to sync to, by the id 'link status' lists. Default: the linked project's editor.")
+        ->type_name("id");
+    sub.add_flag("--force", args.force, "Sync even when a check of the link's export failed.");
+    sub.add_flag("--no-reuse", args.noReuse, "Export and send everything again, even what did not change.");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
@@ -440,8 +535,7 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: the materials and textures go over as ready material assets. off: meshes only.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--grouped", args.grouped,
-                   "on: each export group is its own asset in the level. off: one building asset. auto: follow the "
-                   "project's export mode.")
+                   "Not used by Unreal Engine, whose Blueprint holds the groups as parts. Kept for links that group.")
         ->check(CLI::IsMember({"on", "off", "auto"}));
     sub.add_option("--kit", args.kit,
                    "on: send the building as a modular kit too. off: the building only. On unless the project turned "
@@ -452,8 +546,14 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: also make a starter level with sky, sun, fog and exposure, once. A level that is already there "
                    "is never changed.")
         ->check(CLI::IsMember({"on", "off"}));
-    sub.add_option("--sync", args.sync, "Update the linked editor after every good build.")
+    sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--send", args.sendSet,
+                   "What a send, a sync and the sync after a build deliver: a list of shell, openings (doors and "
+                   "windows) and props (furniture and everything else). Default: all three.")
+        ->type_name("shell,openings,props");
 }
 
 }
@@ -521,9 +621,13 @@ std::vector<CommandSpec> linkCommands() {
                                  "Send the last build to the project open in " + name +
                                      ". The first send links the building to that project.",
                                  &linkSend, &addSendOptions));
+        specs.push_back(linkSpec(link, "sync",
+                                 "Update the project linked to " + name + ": exports, then imports only what changed. "
+                                 "It sends the parts stored with 'set --send'. Needs a send first.",
+                                 &linkSync, &addSyncOptions));
         specs.push_back(linkSpec(link, "set",
-                                 "Change the " + name + " link's settings: --pack-materials, --grouped, --kit, "
-                                 "--gameplay, --starter-level and --sync.",
+                                 "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
+                                 "--starter-level, --auto-sync and --send.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "
