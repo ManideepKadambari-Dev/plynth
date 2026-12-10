@@ -432,7 +432,8 @@
               "translucent": { "type": "boolean" },
               "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
               "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
-              "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] }
+              "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] },
+              "zone": { "description": "Issue 123: inside or outside, only on a mesh of a building whose inside was set apart. Missing means not told.", "enum": ["inside", "outside"] }
             }
           }
         },
@@ -493,7 +494,8 @@
         "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" },
         "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
-        "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] }
+        "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] },
+        "zone": { "description": "Issue 123: inside or outside, only on a mesh of a building whose inside was set apart. Missing means not told.", "enum": ["inside", "outside"] }
       }
     },
     "qualityCheck": {
@@ -770,6 +772,33 @@
               }
             }
           ]
+        },
+        "interior_split": {
+          "description": "Issue 123: how the faces of the building were told inside from outside. Written only when the job asked for the split or the outside only version.",
+          "type": "object",
+          "required": ["inside_faces", "outside_faces", "inside_triangles", "outside_triangles", "split_objects", "inside_openings"],
+          "additionalProperties": false,
+          "properties": {
+            "inside_faces": { "type": "integer", "minimum": 0 },
+            "outside_faces": { "type": "integer", "minimum": 0 },
+            "inside_triangles": { "type": "integer", "minimum": 0 },
+            "outside_triangles": { "type": "integer", "minimum": 0 },
+            "split_objects": { "description": "Meshes cut into an outside and an inside mesh. 0 unless the job asked for the split.", "type": "integer", "minimum": 0 },
+            "inside_openings": { "description": "Plan ids of the doors and windows that stand in inside walls.", "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "exterior": {
+          "description": "Issue 256: the outside only version, written only when the job asked for it and the files were written.",
+          "type": "object",
+          "required": ["file", "data", "meshes", "triangles", "back_planes"],
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Exterior\\.[a-z]+$" },
+            "data": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_exterior\\.json$" },
+            "meshes": { "type": "integer", "minimum": 1 },
+            "triangles": { "type": "integer", "minimum": 0 },
+            "back_planes": { "description": "Openings closed with a back plane.", "type": "integer", "minimum": 0 }
+          }
         },
         "checks": { "type": "array", "items": { "$ref": "#/definitions/qualityCheck" } },
         "steps": {
