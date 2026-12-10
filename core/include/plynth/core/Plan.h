@@ -402,6 +402,9 @@ struct Opening {
     bool corner = false;                       // "corner"
     std::optional<double> cornerPost;          // "corner_post"
     std::optional<PartAsset> cornerPostAsset;  // "corner_post_asset"
+    // Plan format 15 (issue 134), optional, written only when set. A catalog asset that replaces the steps Plynth builds
+    // at this opening when it joins two room levels (SplitLevels.h), role "level_step", fit Box over the steps.
+    std::optional<PartAsset> stepsAsset;       // "steps_asset"
     // Plan format 15, optional, written only when set. The pattern of a jali screen (JaliFill). It is used when fill
     // is "jali" and kept as it is when the fill is something else.
     std::optional<JaliFill> jali;              // "jali"

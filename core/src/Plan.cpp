@@ -328,6 +328,7 @@ Status checkOpenings(const Floor& floor, const std::string& floorPath, IdSet& se
             return fail(ErrorCode::InvalidValue, "The corner post must be from 0.02 to 0.5 metres wide.", base + "/corner_post");
         }
         if (auto s = checkAssetField(o.cornerPostAsset, base + "/corner_post_asset"); !s.ok()) return s;
+        if (auto s = checkAssetField(o.stepsAsset, base + "/steps_asset"); !s.ok()) return s;
         if (o.depth && (!std::isfinite(*o.depth) || std::abs(*o.depth) > kMaxOpeningDepth + 1e-9)) {
             return fail(ErrorCode::InvalidValue, "The opening depth must be from -1 to 1 metre.", base + "/depth");
         }

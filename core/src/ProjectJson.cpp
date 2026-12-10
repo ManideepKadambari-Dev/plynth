@@ -367,7 +367,7 @@ Opening readOpening(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "wall", "offset", "type", "shape", "width", "height", "sill", "hinge", "swing", "frame",
                             "auto_frame", "fill", "fit", "trim", "depth", "surround", "corner", "corner_post",
-                            "corner_post_asset", "jali"});
+                            "corner_post_asset", "jali", "steps_asset"});
     Opening o;
     o.id = getString(j, "id", where);
     o.wall = getString(j, "wall", where);
@@ -403,6 +403,7 @@ Opening readOpening(const Json& j, const std::string& where)
     o.corner = getBoolOr(j, "corner", where, false);
     o.cornerPost = getOptionalNumber(j, "corner_post", where);
     o.cornerPostAsset = readOptionalPartAsset(j, "corner_post_asset", where);
+    o.stepsAsset = readOptionalPartAsset(j, "steps_asset", where);
     if (auto jit = j.find("jali"); jit != j.end() && !jit->is_null()) o.jali = readJali(*jit, child(where, "jali"));
     return o;
 }
@@ -2113,6 +2114,7 @@ Json planToJson(const Plan& plan)
             if (o.corner) jo["corner"] = true;
             if (o.cornerPost) jo["corner_post"] = *o.cornerPost;
             if (o.cornerPostAsset) jo["corner_post_asset"] = partAssetToJson(*o.cornerPostAsset);
+            if (o.stepsAsset) jo["steps_asset"] = partAssetToJson(*o.stepsAsset);
             if (o.jali) jo["jali"] = jaliToJson(*o.jali);
             openings.push_back(std::move(jo));
         }
