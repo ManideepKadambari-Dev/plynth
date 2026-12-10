@@ -54,6 +54,7 @@
         }
       }
     },
+    "shader_permutations": { "description": "Issue 254: the different switch and override combinations of the master the material instances of this send use, which is the number of shader permutations. Missing when Pack with materials is off.", "type": "integer", "minimum": 0 },
     "instances": { "description": "How many instances were placed. May be missing, which reads as 0.", "type": "integer", "minimum": 0 },
     "user_slots": {
       "description": "Slots that hold the user's own material, kept or gone. May be missing, which reads as none.",
@@ -78,7 +79,7 @@
         "required": ["id", "status", "message"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting"] },
+          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget"] },
           "status": { "enum": ["pass", "warning", "fail"] },
           "message": { "type": "string" }
         }
