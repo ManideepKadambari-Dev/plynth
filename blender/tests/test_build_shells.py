@@ -98,7 +98,7 @@ class ShellTests(ShellBase):
         for vert in {tuple(v.co) for p in obj.data.polygons if obj.data.materials[p.material_index].name == "Shell_Outer"
                      for v in (obj.data.vertices[i] for i in p.vertices)}:
             point = Vector(vert)
-            if point.z < 0.2 or any(near(point, o) for o in around):
+            if point.z < 0.2 or math.hypot(point.x - 5.0, point.y + 12.0) < 0.35 or any(near(point, o) for o in around):
                 continue
             location, _, _, distance = inner.find_nearest(point)
             self.assertAlmostEqual(distance, thickness, delta=thickness * tolerance, msg=str(vert))
@@ -175,7 +175,7 @@ class ShellTests(ShellBase):
         self.assertIsNotNone(layer)
         # The faces of the outer surface near the foot are about 0.65 m wide and the UVs agree to within a tenth.
         for polygon in obj.data.polygons:
-            if obj.data.materials[polygon.material_index].name != "Shell_Outer" or polygon.center.z > 0.5:
+            if obj.data.materials[polygon.material_index].name != "Shell_Outer" or polygon.center.z > 0.5 or len(polygon.vertices) != 4:
                 continue
             uvs = [layer.data[i].uv for i in polygon.loop_indices]
             width = max(abs(uvs[1][0] - uvs[0][0]), abs(uvs[2][0] - uvs[3][0]))

@@ -129,7 +129,7 @@ def cut_opening(ctx, obj, recipe, opening, frame_material):
     return [(opening, pane)] if pane is not None else []
 
 
-# Returns the distance along the opening's direction of the middle of the shell's thickness at the middle of a window,
+# Returns the point in the middle of the shell's thickness at the middle of a window and the surface's normal there,
 # found by shooting a ray in from outside through both surfaces, or None when the ray misses.
 def pane_middle(obj, recipe, opening):
     place = placer(recipe, opening)
@@ -140,17 +140,13 @@ def pane_middle(obj, recipe, opening):
     bm.free()
     start = Vector(place(0.0, opening["height"] * 0.5, reach))
     heading = Vector(place(0.0, opening["height"] * 0.5, reach - 1.0)) - start
-    hit, _, _, _ = tree.ray_cast(start, heading)
+    hit, normal, _, _ = tree.ray_cast(start, heading)
     if hit is None:
         return None
     second, _, _, _ = tree.ray_cast(hit + heading * 1e-4, heading)
     if second is None:
         return None
-    centre = Vector((recipe["centre"][0], recipe["centre"][1], 0.0))
-    direction = Vector((opening["direction"][0], opening["direction"][1], 0.0))
-    near = (Vector((hit.x, hit.y, 0.0)) - centre).dot(direction)
-    far = (Vector((second.x, second.y, 0.0)) - centre).dot(direction)
-    return (near + far) * 0.5
+    return (hit + second) * 0.5, normal
 
 
 # Sets the final slots, the UVs, the panes and the smooth shading, and swaps the temporary materials for the recipe's.
@@ -161,9 +157,9 @@ def finish(ctx, obj, recipe, kind, panes, temporary):
     bm.from_mesh(obj.data)
     try:
         classify(bm, recipe)
-        for opening, middle in panes:
-            if middle is not None:
-                add_pane(bm, recipe, opening, middle)
+        for opening, pane in panes:
+            if pane is not None:
+                add_pane(bm, recipe, opening, pane)
         bm.normal_update()
         layer = meshes.uv_layer(bm)
         mapper = polar_mapper(recipe, kind) if kind.uv == "polar" else None
@@ -250,15 +246,41 @@ def on_outline(frame, point):
     return False
 
 
-# Adds the glass of a window: a thin slab the shape of the opening, a little smaller, in the middle of the shell.
-def add_pane(bm, recipe, opening, middle):
+# Adds the glass of a window: a thin slab the shape of the opening, a little smaller, lying in the surface at the middle
+# of the shell's thickness (the opening's outline carried along its direction onto that plane).
+def add_pane(bm, recipe, opening, pane):
+    middle, normal = pane
+    place = placer(recipe, opening)
+    origin = Vector(place(0.0, 0.0, 0.0))
+    direction = Vector(place(0.0, 0.0, 1.0)) - origin
+    normal = normal.normalized()
+    if normal.dot(direction) < 0.0:
+        normal = -normal
     ring = [tuple(p) for p in opening["outline"]]
     cu = sum(p[0] for p in ring) / len(ring)
     cv = sum(p[1] for p in ring) / len(ring)
     small = min(opening["width"], opening["height"])
     k = max(0.5, 1.0 - 2.0 * GAP / max(small, 1e-6))
     ring = [(cu + (u - cu) * k, cv + (v - cv) * k) for u, v in ring]
-    meshes.add_prism_uv(bm, ring, [], middle - PANE * 0.5, middle + PANE * 0.5, placer(recipe, opening), GLASS)
+    points = []
+    for u, v in ring:
+        start = Vector(place(u, v, 0.0))
+        along = (middle - start).dot(normal) / direction.dot(normal)
+        points.append(start + direction * along)
+    front = [bm.verts.new(p + normal * (PANE * 0.5)) for p in points]
+    back = [bm.verts.new(p - normal * (PANE * 0.5)) for p in points]
+    faces = []
+    for a, b, c in meshes.triangulate(ring, []):
+        faces.append(bm.faces.new((front[a], front[b], front[c])))
+        faces.append(bm.faces.new((back[a], back[c], back[b])))
+    for i in range(len(ring)):
+        j = (i + 1) % len(ring)
+        faces.append(bm.faces.new((back[i], back[j], front[j], front[i])))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    layer = meshes.uv_layer(bm)
+    for face in faces:
+        face.material_index = GLASS
+        meshes.project_face(face, layer)
 
 
 # Returns a function that sets the UVs of a face of the two big surfaces, in metres: u round the centre at the true
