@@ -5578,7 +5578,7 @@ The example is shortened and written by hand from the code and the tests. It was
 
 ### budget choices
 
-Four choices keep an engine export light. Every one is off by default and changes nothing then: no texture is made smaller, lights keep their shadows and range, nothing is culled and no far version is made. They are part of the game budget, saved in `project.json` under `budget` only when set, one undo step in the app, and refused with `locked` while the app has the project open without a session. `export budget` shows them when set, `export budget set --reset` clears them with the numbers, and picking a quality target keeps them. The commands below show the current values when given no option, and each changing command answers with the section now, `previous`, `defaults` and `is_default`.
+Four choices keep an engine export light. Every one is off by default and changes nothing then: no texture is made smaller, lights keep their shadows and range, nothing is culled and plain exports make no far version (a send to Unreal Engine does, see `budget far`). They are part of the game budget, saved in `project.json` under `budget` only when set, one undo step in the app, and refused with `locked` while the app has the project open without a session. `export budget` shows them when set, `export budget set --reset` clears them with the numbers, and picking a quality target keeps them. The commands below show the current values when given no option, and each changing command answers with the section now, `previous`, `defaults` and `is_default`.
 
 #### budget show
 
@@ -5666,7 +5666,9 @@ plynth budget cull --reset
 
 #### budget far
 
-The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Only the outside is in it: the inside walls, floors and ceilings are left out. In Unreal, the door and window leaves hide beyond the swap distance, and with an HLOD layer the HLOD mesh is the far version alone. There is no option for this. Off by default.
+The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Only the outside is in it: the inside walls, floors and ceilings are left out. In Unreal, the door and window leaves hide beyond the swap distance, and with an HLOD layer the HLOD mesh is the far version alone. There is no option for this.
+
+Without a saved choice, a send to Unreal Engine makes the far version (swapping at 200 m, with the numbers below) and a plain FBX or GLB export does not, so a plain export keeps giving the full building only. `--enabled on` makes it for every export; `--enabled off` turns it off for the Unreal sends too and is kept in the project; `--reset` clears the choice, so Unreal sends make it again. A send takes longer with it, because the build bakes the far mesh and its picture. Nothing changes up close. In a test of 500 visible buildings in the Unreal 5.8 editor it took the fixed camera from 36 to 53 frames a second, draw calls from 23,000 to 12,800 and GPU time from 8.7 to 6.75 ms.
 
 ```
 plynth budget far
@@ -5677,11 +5679,13 @@ plynth budget far --reset
 
 | Option | Meaning |
 |---|---|
-| `--enabled on\|off` | Make the far version on every export. |
+| `--enabled on\|off` | `on` makes the far version on every export, plain exports too. `off` makes it on none, Unreal sends included. Without either, Unreal sends make it and plain exports do not. |
 | `--texture-size <pixels>` | Side of the baked picture, a power of two from 128 to 8192. Default 1024. |
 | `--triangles <n>` | The most triangles of the far mesh, 100 to 200000. Default 3000. |
 | `--distance <metres>` | Metres from where the engine swaps to it, 10 to 100000. Default 200. |
-| `--reset` | Put every choice back to its default first. |
+| `--reset` | Put every choice back to its default first, which also clears an `on` or `off`. |
+
+The answer has `enabled` (what a plain export does), `unreal_sends` (what a send to Unreal Engine does) and `chosen` (whether `on` or `off` is saved), beside the three numbers.
 
 ```json
 {"ok":true,"command":"budget cull","result":{"cull":{"enabled":true,"classes":[{"name":"tiny","max_side":0.15,"distance":5.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":0.0}]},"previous":{"enabled":true,"classes":[{"name":"tiny","max_side":0.15,"distance":10.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":60.0}]},"is_default":false,"defaults":{"enabled":false,"classes":[{"name":"tiny","max_side":0.15,"distance":10.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":60.0}]}}}
@@ -6219,7 +6223,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--random <0..1>` | How much each placed copy varies by where it stands in the level, from 0 (not at all, the default) to 1, so copies placed by hand or by PCG differ without any setting of their own. With `--copy`, for that placed copy only. |
 | `--copy <label>` | The label of a placed copy in the open Unreal level that `--tint`, `--wear`, `--dirt` and `--random` change instead of the whole Blueprint. It starts from the defaults the first time. Saved under `links.unreal.copy_variations`; the next send or sync sets it on that copy while its level is open. Needs one of the four. |
 | `--copy-clear <label>` | Forgets the variation of that placed copy; `not_found` when it has none. The copy keeps the values the last send gave it until you change them in Unreal. |
-| `--far-glass <metres>\|on\|off` | From this distance on, window glass shows as a cheap opaque glass, and up close it stays see-through. `on` is 60 m, `off` (the default) keeps see-through glass at every distance. Saved as `links.unreal.far_glass_distance`. |
+| `--far-glass <metres>\|on\|off` | From this distance on, window glass shows as a cheap opaque glass, and up close it stays see-through. `on` is 60 m and is the default, `off` keeps see-through glass at every distance. Saved as `links.unreal.far_glass_distance`, only when it is not 60, so a saved `0` is an off that stays off and a project without it gets 60 m. `link unreal status` shows `far_glass_distance` and `far_version`, the far version a send makes (change it with `budget far --enabled`). |
 | `--fake-interiors on\|off` | The windows show pictures of rooms that move with the view instead of glass, for a building nobody enters. Off by default. The export renders the pictures; the real rooms are still sent. Saved as `links.unreal.fake_interiors`. |
 | `--interiors-folder <folder>\|rooms` | Where the room pictures of `--fake-interiors` come from: a folder of PNG or JPEG pictures of your library, or `rooms` (the default) for renders of the building's own largest rooms. A folder that does not exist is `not_found`. |
 
@@ -6243,10 +6247,10 @@ plynth link unreal set --building-type "Corner shop"
 
 #### Variation, far glass and fake interiors
 
-These shape how the building looks in Unreal without a mesh or material of its own, and all are off until you set them, so a send looks exactly as before.
+These shape how the building looks in Unreal without a mesh or material of its own, and all are off until you set them, except far glass, which is on at 60 m.
 
 - Variation: every placed copy of `BP_<Building>` shows the Blueprint's tint, wear and dirt, read by the one master material from each component's custom primitive data (six numbers: tint red, green, blue, wear, dirt, random). `--random` lets each copy differ by where it stands, which is how 500 copies placed by PCG stop looking the same. A copy you name with `--copy` gets its own values, kept in the level as that copy's settings; you can also change them by hand on any copy in Unreal, under Custom Primitive Data of its components.
-- Far glass: each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance. Up close nothing changes.
+- Far glass: on by default at 60 m. Each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance. Up close nothing changes. `--far-glass off` turns it off and keeps see-through glass at every distance. Together with the far version of the building (also on for Unreal sends) it took a test of 500 visible buildings from 36 to 53 frames a second.
 - Fake interiors: the export renders a picture of each of the building's largest rooms (at most eight, seen from outside their long wall) into one atlas, `Textures/T_<Building>_Interiors.png`, with `<Building>_interiors.json` beside it. The windows show those rooms with depth that follows the view, each window cell picking a room of its own. With fake interiors on, far glass has nothing left to do for that building.
 
 ```

@@ -16,7 +16,7 @@ using Json = nlohmann::ordered_json;
 
 // The choices a user makes to keep an engine export light (issues 249, 252, 258 and 124). Every one is off by
 // default and changes nothing then: textures keep their full size, lights keep today's values, nothing is culled
-// and no far version is made. They are part of the game budget (ExportBudget.h) and are saved in project.json
+// and no far version is made for a plain export (a send to Unreal Engine makes one, see FarProxyBudget). They are part of the game budget (ExportBudget.h) and are saved in project.json
 // "budget" only when they are not at their defaults. Nothing here is engine specific.
 
 // Issue 249: a largest texture size for the textures that only one kind of part uses. The kinds are the ones the
@@ -109,12 +109,17 @@ inline constexpr int kMaxFarTriangles = 200000;
 inline constexpr double kMinFarDistance = 10.0;
 inline constexpr double kMaxFarDistance = 100000.0;
 
+// enabled only counts once the user has chosen (chosen is true): a choice left alone is off for plain exports and on
+// for Unreal link sends, so a project that never touched it gets the far version in Unreal and its plain exports stay
+// as they were. A saved off stays off everywhere. enabledFor gives the answer for one kind of export.
 struct FarProxyBudget {
     bool enabled = false;
+    bool chosen = false;
     int textureSize = kDefaultFarTextureSize;  // the baked texture's side in pixels, a power of two
     int triangles = kDefaultFarTriangles;      // the most triangles the far mesh holds
     double distance = kDefaultFarDistance;     // metres from where the engine swaps to it
 
+    bool enabledFor(bool unrealSend) const { return chosen ? enabled : unrealSend; }
     bool isDefault() const { return *this == FarProxyBudget{}; }
     bool operator==(const FarProxyBudget&) const = default;
 };

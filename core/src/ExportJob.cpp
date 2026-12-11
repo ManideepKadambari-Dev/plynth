@@ -538,7 +538,7 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         for (const CullClass& c : classes) list.push_back(Json{{"name", c.name}, {"max_side", c.maxSide}, {"distance", c.distance}});
         params["cull"] = Json{{"classes", std::move(list)}};
     }
-    if (settings.budget.farProxy.enabled) {
+    if (settings.budget.farProxy.enabledFor(settings.profile == ExportProfile::Unreal)) {
         const std::string stem = exportFileStem(project.settings.name);
         params["far_proxy"] = Json{{"file", stem + std::string(kFarFileSuffix)},
                                    {"texture", stem + std::string(kFarTextureSuffix)},

@@ -754,7 +754,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
         for (const auto& [label, variation] : link.copyVariations) copies[label] = engineVariationToJson(variation);
         json["copy_variations"] = std::move(copies);
     }
-    if (link.farGlassDistance > 0.0) json["far_glass_distance"] = link.farGlassDistance;
+    if (link.farGlassDistance != kDefaultFarGlassDistance) json["far_glass_distance"] = link.farGlassDistance;
     if (link.fakeInteriors) json["fake_interiors"] = true;
     if (!link.interiorsFolder.empty()) json["interiors_folder"] = link.interiorsFolder;
     if (!link.nanite) json["nanite"] = false;

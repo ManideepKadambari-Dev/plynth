@@ -21,8 +21,8 @@ param(
     [ValidateSet('on', 'off')][string]$Lods = 'on',
     [ValidateSet('near', 'always')][string]$Openings = 'near',
     [ValidateSet('template', 'test')][string]$ProjectSettings = 'template',
-    [ValidateSet('on', 'off')][string]$Far = 'off',
-    [string]$FarGlass = 'off',
+    [ValidateSet('on', 'off')][string]$Far = 'on',
+    [string]$FarGlass = 'on',
     [ValidateSet('on', 'off')][string]$LightsOff = 'on',
     [ValidateSet('pcg', 'python')][string]$Placement = 'pcg',
     [string]$PerfProject = '',
@@ -40,9 +40,9 @@ param(
 # the level so it streams with its normal loading range, measuring a street camera and the same roof cameras. The
 # sends use the link's Nanite and distance version switches given by -Nanite and -Lods, and its doors and windows
 # setting given by -Openings (near: real door and window actors only near the player, counted in both sessions; the
-# streaming session makes the copy nearest each camera the one they watch). -Far on makes each sample's far version
-# (plynth budget far) and -FarGlass gives the link's far glass distance (on, off or metres); both are off by default,
-# as in a new project. The CSV profiles hold the GPU time of every render pass, the fixed camera over the full city
+# streaming session makes the copy nearest each camera the one they watch). -Far (plynth budget far) and -FarGlass (the
+# link's far glass distance: on, off or metres) are both on by default, as in a new project, so the Unreal sends make
+# the far version at its default swap distance and the far glass at 60 m; -Far off and -FarGlass off measure without. The CSV profiles hold the GPU time of every render pass, the fixed camera over the full city
 # writes one ProfileGPU tree to the editor log, and with -LightsOff on (the default) the city is measured once more
 # with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. -Placement pcg (the default)
 # scatters the copies with a PCG graph on the same grid spots, with Python placement as the fallback; python places
@@ -194,11 +194,9 @@ function Copy-Sample([string]$sample) {
     $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--nanite', $Nanite, '--lods', $Lods, '--openings', $Openings, '--far-glass', $FarGlass, '--project', $target) 5
     $problem = Get-AnswerProblem $set
     if ($problem) { Add-Step "${sample}: link unreal set --starter-level off --nanite $Nanite --lods $Lods --openings $Openings --far-glass $FarGlass" $false $problem }
-    if ($Far -eq 'on') {
-        $farAnswer = Invoke-Plynth "$sample-far-on" @('budget', 'far', '--enabled', 'on', '--project', $target) 5
-        $problem = Get-AnswerProblem $farAnswer
-        if ($problem) { Add-Step "${sample}: budget far --enabled on" $false $problem }
-    }
+    $farAnswer = Invoke-Plynth "$sample-far-$Far" @('budget', 'far', '--enabled', $Far, '--project', $target) 5
+    $problem = Get-AnswerProblem $farAnswer
+    if ($problem) { Add-Step "${sample}: budget far --enabled $Far" $false $problem }
     return (Resolve-Path $target).Path
 }
 
@@ -448,6 +446,8 @@ function Start-Editor([string]$logName = 'editor') {
     $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
         'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
     $ini = '-ini:Engine:' + ((@($settings | ForEach-Object { $section + ':' + $_ })) -join ',')
+    # The engine's frame rate smoothing would cap the editor at 62 frames a second whatever t.MaxFPS says.
+    $ini += ',[/Script/Engine.Engine]:bSmoothFrameRate=False'
     # An editor without a window never has focus, and with this setting on it stops drawing its viewports.
     $throttle = '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False'
     $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), '-RenderOffscreen', '-unattended', '-nosplash',

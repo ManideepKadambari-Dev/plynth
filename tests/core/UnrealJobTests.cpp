@@ -792,11 +792,20 @@ TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts 
     CHECK(readUnrealResult(Json::parse(badVersion.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
 }
 
-TEST_CASE("the Unreal job carries the looks only when one of them is set", "[core][link][unreal][looks]")
+TEST_CASE("the Unreal job carries the looks when one of them is set, and far glass by default", "[core][link][unreal][looks]")
 {
     JobFixture f;
-    CHECK_FALSE(f.job().contains("looks"));
-    CHECK(unrealLooksJson(EngineLinkOptions{}).is_null());
+    const nlohmann::json standard = f.job();
+    REQUIRE(standard.contains("looks"));
+    CHECK(standard["looks"]["far_glass"]["distance"] == kDefaultFarGlassDistance);
+    CHECK(standard["looks"]["variation"].is_null());
+    CHECK(standard["looks"]["fake_interiors"] == false);
+    CHECK(schemaProblem("unreal-job.schema.json", standard).empty());
+
+    JobFixture off;
+    off.delivery.options.farGlassDistance = 0.0;
+    CHECK_FALSE(off.job().contains("looks"));
+    CHECK(unrealLooksJson(off.delivery.options).is_null());
 
     f.delivery.options.variation.tint = {0.9, 0.85, 0.8};
     f.delivery.options.variation.random = 0.5;

@@ -380,7 +380,8 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     const auto& defaults = before.answer.at("result").at("settings");
     CHECK(defaults.at("variation") == nlohmann::json::parse(R"({"tint": [1.0, 1.0, 1.0], "wear": 0.0, "dirt": 0.0, "random": 0.0})"));
     CHECK(defaults.at("copy_variations").empty());
-    CHECK(defaults.at("far_glass_distance") == 0.0);
+    CHECK(defaults.at("far_glass_distance") == kDefaultFarGlassDistance);
+    CHECK(defaults.at("far_version") == true);
     CHECK(defaults.at("fake_interiors") == false);
     CHECK(defaults.at("interiors_folder").is_null());
 
@@ -438,9 +439,15 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     const nlohmann::json after = flat.options();
     const nlohmann::json back = after.contains("links") && after.at("links").contains("unreal")
         ? after.at("links").at("unreal") : nlohmann::json::object();
-    for (const char* key : {"variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder"}) {
+    for (const char* key : {"variation", "copy_variations", "fake_interiors", "interiors_folder"}) {
         CHECK_FALSE(back.contains(key));
     }
+    CHECK(back.at("far_glass_distance") == 0.0);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("far_glass_distance") == 0.0);
+    REQUIRE(flat.link({"set", "--far-glass", "on"}).exitCode == kExitOk);
+    const nlohmann::json on = flat.options();
+    CHECK_FALSE(on.contains("links") && on.at("links").contains("unreal") && on.at("links").at("unreal").contains("far_glass_distance"));
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("far_glass_distance") == kDefaultFarGlassDistance);
 }
 
 TEST_CASE("a send carries the looks in the job and asks the export for the room pictures", "[cli][link][looks]") {
@@ -448,7 +455,10 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     flat.openEditor("Game");
     REQUIRE(flat.send().exitCode == kExitOk);
     nlohmann::json plain = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
-    CHECK_FALSE(plain.contains("looks"));
+    REQUIRE(plain.contains("looks"));
+    CHECK(plain.at("looks").at("far_glass").at("distance") == kDefaultFarGlassDistance);
+    CHECK(plain.at("looks").at("variation").is_null());
+    CHECK(plain.at("looks").at("fake_interiors") == false);
 
     REQUIRE(flat.link({"set", "--tint", "0.9,0.9,1", "--random", "1", "--far-glass", "40", "--fake-interiors", "on",
                        "--bake-wear", "on"}).exitCode == kExitOk);

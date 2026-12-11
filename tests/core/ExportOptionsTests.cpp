@@ -780,14 +780,14 @@ TEST_CASE("the link's atlas, trim sheet and wear switches round trip and are wri
 
 TEST_CASE("the variation, copy variations, far glass and fake interiors round trip and are left out at their defaults", "[core][exportoptions][looks]") {
     CHECK(EngineLinkOptions{}.variation == EngineVariation{});
-    CHECK(EngineLinkOptions{}.farGlassDistance == 0.0);
+    CHECK(EngineLinkOptions{}.farGlassDistance == kDefaultFarGlassDistance);
     CHECK_FALSE(EngineLinkOptions{}.fakeInteriors);
 
     ExportOptions options;
     EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
     link.variation = EngineVariation{{0.9, 1.0, 1.1}, 0.25, 0.5, 1.0};
     link.copyVariations["Villa 2"] = EngineVariation{{1.0, 1.0, 1.0}, 0.0, 0.75, 0.0};
-    link.farGlassDistance = 60.0;
+    link.farGlassDistance = 80.0;
     link.fakeInteriors = true;
     link.interiorsFolder = "D:/Pictures/Rooms";
     const Json json = exportOptionsToJson(options);
@@ -795,7 +795,7 @@ TEST_CASE("the variation, copy variations, far glass and fake interiors round tr
     CHECK(stored["variation"]["tint"] == Json::array({0.9, 1.0, 1.1}));
     CHECK(stored["variation"]["random"] == 1.0);
     CHECK(stored["copy_variations"]["Villa 2"]["dirt"] == 0.75);
-    CHECK(stored["far_glass_distance"] == 60.0);
+    CHECK(stored["far_glass_distance"] == 80.0);
     CHECK(stored["fake_interiors"] == true);
     CHECK(stored["interiors_folder"] == "D:/Pictures/Rooms");
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
@@ -809,6 +809,23 @@ TEST_CASE("the variation, copy variations, far glass and fake interiors round tr
     for (const char* key : {"variation", "copy_variations", "far_glass_distance", "interiors_folder"}) {
         CHECK_FALSE(small["links"]["unreal"].contains(key));
     }
+    // Far glass is on without a key, a saved 0 is an explicit off that stays off, and the default distance is not written.
+    const ExportOptionsRead none = exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"kit": true}}})"));
+    REQUIRE(none.status.ok());
+    CHECK(engineLinkOptions(none.options, kUnrealLinkId).farGlassDistance == kDefaultFarGlassDistance);
+    ExportOptions off;
+    off.links[std::string(kUnrealLinkId)].farGlassDistance = 0.0;
+    const Json offJson = exportOptionsToJson(off);
+    CHECK(offJson["links"]["unreal"]["far_glass_distance"] == 0.0);
+    CHECK(schemaProblem("export-options.schema.json", plain(offJson)).empty());
+    const ExportOptionsRead offBack = exportOptionsFromJson(offJson);
+    REQUIRE(offBack.status.ok());
+    CHECK(engineLinkOptions(offBack.options, kUnrealLinkId).farGlassDistance == 0.0);
+    ExportOptions standard;
+    standard.links[std::string(kUnrealLinkId)].farGlassDistance = kDefaultFarGlassDistance;
+    standard.links[std::string(kUnrealLinkId)].fakeInteriors = true;
+    CHECK_FALSE(exportOptionsToJson(standard)["links"]["unreal"].contains("far_glass_distance"));
     // A variation that names only some fields keeps the defaults for the others.
     EngineVariation partial;
     plynth::test::requireOk(engineVariationFromJson(Json::parse(R"({"dirt": 0.3})"), "/v", partial));

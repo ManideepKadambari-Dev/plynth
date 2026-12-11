@@ -811,7 +811,7 @@ void UnrealLinkSection::addLooks()
     t.setText(farBox, TextRole::Body);
     farBox->setChecked(options_.farGlassDistance > 0.0);
     farBox->setToolTip(tr("From the distance below on, windows show an opaque glass that costs far less to draw. Up "
-                          "close they keep their see-through glass. Off keeps see-through glass at every distance"));
+                          "close they keep their see-through glass. On by default. Off keeps see-through glass at every distance"));
     connect(farBox, &QCheckBox::clicked, this, [this](bool on) {
         saveLink([on](plynth::EngineLinkOptions& link) { link.farGlassDistance = on ? plynth::kDefaultFarGlassDistance : 0.0; });
     }, Qt::QueuedConnection);
@@ -830,6 +830,17 @@ void UnrealLinkSection::addLooks()
         saveLink([value](plynth::EngineLinkOptions& link) { link.farGlassDistance = value; });
     });
     looks->addRow(tr("From"), distance);
+    if (context_) {
+        const bool farVersion = context_().project.settings.budget.farProxy.enabledFor(true);
+        auto* farNote = new QLabel(farVersion ? tr("Far version of the building: on. Turn it off under Export budget.")
+                                              : tr("Far version of the building: off. Turn it on under Export budget."),
+                                   looks);
+        farNote->setWordWrap(true);
+        t.setText(farNote, TextRole::Small);
+        farNote->setToolTip(tr("A merged mesh with one baked texture that shows from far away. It makes a send take "
+                               "longer because the build bakes it. Nothing changes up close"));
+        looks->addWide(farNote);
+    }
 
     auto* interiors = new QCheckBox(tr("Fake interiors"), looks);
     t.setText(interiors, TextRole::Body);
@@ -868,7 +879,7 @@ void UnrealLinkSection::addLooks()
 
     looks->setAdvanced(true);
     if (options_.variation != plynth::EngineVariation{} || !options_.copyVariations.empty() ||
-        options_.farGlassDistance > 0.0 || options_.fakeInteriors)
+        options_.farGlassDistance != plynth::kDefaultFarGlassDistance || options_.fakeInteriors)
         looks->setFolded(false);
     column_->addWidget(looks);
 }

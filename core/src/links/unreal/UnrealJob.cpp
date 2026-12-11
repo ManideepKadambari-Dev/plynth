@@ -263,7 +263,8 @@ Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<s
 
 // Makes the job file the script in the editor reads.
 // The job's "looks" (issues 245, 253 and 257) from the link's options, or null when every one of them is at its
-// default, so a job without them stays as it was.
+// default. Far glass is on by default, so a normal send carries looks with only the far glass distance; a link that
+// turned far glass off and set nothing else sends none.
 Json unrealLooksJson(const EngineLinkOptions& options)
 {
     const bool varied = options.variation != EngineVariation{};

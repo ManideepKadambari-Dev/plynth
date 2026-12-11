@@ -321,13 +321,14 @@ struct EngineLinkOptions {
     // Issues 245, 253 and 257, user choices that are off by default and change nothing until set. variation: the
     // Blueprint's own, for every placed copy ("variation", written only when not the default). copyVariations: placed
     // copies in the open level, by their label, that have their own ("copy_variations", written only when not empty).
-    // farGlassDistance: from this many metres on, window glass shows as a cheap opaque twin; 0 is off
-    // ("far_glass_distance", written only when above 0). fakeInteriors: the windows show room pictures instead of
+    // farGlassDistance: from this many metres on, window glass shows as a cheap opaque twin; 0 is off. On at
+    // kDefaultFarGlassDistance unless the project turned it off or set another ("far_glass_distance", written only when
+    // not the default, so a saved 0 is off and a file without the key reads as on). fakeInteriors: the windows show room pictures instead of
     // glass, for buildings nobody enters ("fake_interiors", written only when on). interiorsFolder: a folder of room
     // pictures used in place of renders of the building's own rooms; empty uses the rooms ("interiors_folder").
     EngineVariation variation;
     std::map<std::string, EngineVariation> copyVariations;
-    double farGlassDistance = 0.0;
+    double farGlassDistance = kDefaultFarGlassDistance;
     bool fakeInteriors = false;
     std::string interiorsFolder;
     // The cost of many copies in one level (the 500 building test), on by default and written only when changed.

@@ -160,6 +160,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     for (const auto& [label, variation] : options.copyVariations) copies[label] = engineVariationToJson(variation);
     json["copy_variations"] = std::move(copies);
     json["far_glass_distance"] = options.farGlassDistance;
+    json["far_version"] = project.settings.budget.farProxy.enabledFor(true);
     json["fake_interiors"] = options.fakeInteriors;
     json["interiors_folder"] = options.interiorsFolder.empty() ? Json(nullptr) : Json(options.interiorsFolder);
     json["nanite"] = options.nanite;
@@ -866,7 +867,7 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
         ->type_name("LABEL");
     sub.add_option("--far-glass", args.farGlass,
                    "From this many metres on, windows show a cheap opaque glass instead of see-through glass. on is "
-                   "60 m, off keeps see-through glass at every distance (the default).")
+                   "60 m (the default), off keeps see-through glass at every distance.")
         ->type_name("METRES|on|off");
     sub.add_option("--fake-interiors", args.fakeInteriors,
                    "on: the windows show pictures of rooms instead of glass, for a building nobody enters.")

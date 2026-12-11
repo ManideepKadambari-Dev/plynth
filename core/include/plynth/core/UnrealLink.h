@@ -35,7 +35,7 @@ using Json = nlohmann::ordered_json;
 //   Meshes/Shell/              SM_<Building>_Shell_<floor>[_Glass], one per floor (what the kit does not cover)
 //   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
-//   Meshes/Far/                far proxy and far glass meshes, only when chosen
+//   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
 //   Materials/  Textures/      what the Plynth module makes from the materials file, only with Pack with materials
 // and, shared by every building of the project:
 //   Kit/<Kind>/SM_Kit_<Kind>_<L>x<H>x<T>_<hash12>   (kUnrealKitContentPath, matched by geometry only)
