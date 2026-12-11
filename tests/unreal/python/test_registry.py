@@ -29,6 +29,7 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("placements", ids)
         self.assertIn("strip_lights", ids)
         self.assertIn("spot_lights", ids)
+        self.assertIn("light_budget", ids)
         self.assertIn("exterior", ids)
 
 
