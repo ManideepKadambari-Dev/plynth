@@ -415,6 +415,9 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (!delivery.options.nanite) job["nanite"] = false;
     if (!delivery.options.lods) job["lods"] = false;
     if (delivery.options.lightDistance != kDefaultLightDistance) job["light_distance"] = delivery.options.lightDistance;
+    // How doors and windows reach the game, each written only when it is not the default: near the player, 30 m.
+    if (!delivery.options.openingsNear) job["openings"] = "always";
+    if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {

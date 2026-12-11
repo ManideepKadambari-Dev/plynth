@@ -159,6 +159,8 @@ struct UnrealJobChecks {
 //             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
 //    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
+//    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
+//              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
 //                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
 //                       project's cull budget on),

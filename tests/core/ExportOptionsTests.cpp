@@ -669,6 +669,47 @@ TEST_CASE("the Nanite, distance version and light distance settings stay in vers
     CHECK(where(R"({"light_distance": "far"})") == "/links/unreal/light_distance");
 }
 
+TEST_CASE("the openings settings stay in version 6 and are written only when changed", "[core][exportoptions][openings]") {
+    CHECK(EngineLinkOptions{}.openingsNear);
+    CHECK(EngineLinkOptions{}.openingsRadius == kDefaultOpeningsRadius);
+    CHECK(kDefaultOpeningsRadius == 30.0);
+
+    ExportOptions options;
+    EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
+    link.openingsNear = false;
+    link.openingsRadius = 12.5;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["openings"] == "always");
+    CHECK(json["links"]["unreal"]["openings_radius"] == 12.5);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    ExportOptions near;
+    near.links[std::string(kUnrealLinkId)].nanite = false;
+    const Json nearJson = exportOptionsToJson(near);
+    CHECK_FALSE(nearJson["links"]["unreal"].contains("openings"));
+    CHECK_FALSE(nearJson["links"]["unreal"].contains("openings_radius"));
+    const ExportOptionsRead named = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"openings": "near"}}})"));
+    REQUIRE(named.status.ok());
+    CHECK(named.options.links.at(std::string(kUnrealLinkId)).openingsNear);
+
+    const auto where = [](const char* inner) {
+        const std::string text = std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": )") + inner + "}}";
+        const ExportOptionsRead read = exportOptionsFromJson(Json::parse(text));
+        CHECK(read.status.code == ErrorCode::BadFile);
+        return read.status.where;
+    };
+    CHECK(where(R"({"openings": "sometimes"})") == "/links/unreal/openings");
+    CHECK(where(R"({"openings": true})") == "/links/unreal/openings");
+    CHECK(where(R"({"openings_radius": 0})") == "/links/unreal/openings_radius");
+    CHECK(where(R"({"openings_radius": 20000})") == "/links/unreal/openings_radius");
+    CHECK(where(R"({"openings_radius": "far"})") == "/links/unreal/openings_radius");
+}
+
 TEST_CASE("a version 5 options file reads with send all on and no classes and is written as version 6", "[core][exportoptions][send]") {
     const ExportOptionsRead old = exportOptionsFromJson(Json::parse(
         R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {"pack_materials": false, "kit": false}}})"));

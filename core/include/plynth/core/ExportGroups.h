@@ -268,6 +268,10 @@ inline constexpr int kInteriorPictureSize = 1024;
 // The distance in metres at which a building's lights fade out unless the link sets another, and the farthest one.
 inline constexpr double kDefaultLightDistance = 40.0;
 inline constexpr double kMaxLightDistance = 10000.0;
+// The distance in metres from the player within which a building's doors and windows are real actors in Unreal Engine
+// unless the link sets another, and the farthest one.
+inline constexpr double kDefaultOpeningsRadius = 30.0;
+inline constexpr double kMaxOpeningsRadius = 10000.0;
 
 // The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
 // bad field in the status.
@@ -334,6 +338,12 @@ struct EngineLinkOptions {
     bool nanite = true;
     bool lods = true;
     double lightDistance = kDefaultLightDistance;
+    // Doors and windows in Unreal Engine (0.5.4). openingsNear: they are still meshes of the building and become real
+    // door and window actors only near the player ("openings": "always" written only when off, which makes every one an
+    // actor everywhere). openingsRadius: that distance in metres ("openings_radius", written only when not
+    // kDefaultOpeningsRadius).
+    bool openingsNear = true;
+    double openingsRadius = kDefaultOpeningsRadius;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -360,7 +370,7 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // "hlod_layer" and "building_type" (Unreal 2.0) and "split_interior" and "exterior_version" (issues 123 and 256). A version 5
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
 // and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
-// missing: "nanite", "lods" and "light_distance" (0.5.4).
+// missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".

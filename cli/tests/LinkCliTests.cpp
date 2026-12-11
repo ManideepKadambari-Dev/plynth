@@ -24,6 +24,7 @@ namespace fs = std::filesystem;
 
 using plynth::kDefaultFarGlassDistance;
 using plynth::kDefaultLightDistance;
+using plynth::kDefaultOpeningsRadius;
 using plynth::cli::kExitBadArguments;
 using plynth::cli::kExitFailed;
 using plynth::cli::kExitOk;
@@ -514,6 +515,48 @@ TEST_CASE("link unreal set stores the Nanite, distance version and light distanc
     REQUIRE(flat.link({"set", "--nanite", "on", "--lods", "on", "--light-distance", "40"}).exitCode == kExitOk);
     const nlohmann::json back = flat.options().at("links").at("unreal");
     for (const char* key : {"nanite", "lods", "light_distance"}) CHECK_FALSE(back.contains(key));
+}
+
+TEST_CASE("link unreal set stores how doors and windows reach the game and a send carries it", "[cli][link][openings]") {
+    LinkSample flat("link-openings", 7187);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    const auto& defaults = before.answer.at("result").at("settings");
+    CHECK(defaults.at("openings") == "near");
+    CHECK(defaults.at("openings_radius") == kDefaultOpeningsRadius);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json plain = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    CHECK_FALSE(plain.contains("openings"));
+    CHECK_FALSE(plain.contains("openings_radius"));
+
+    const auto always = flat.link({"set", "--openings", "always", "--openings-radius", "12"});
+    REQUIRE(always.exitCode == kExitOk);
+    const auto& settings = always.answer.at("result").at("settings");
+    CHECK(settings.at("openings") == "always");
+    CHECK(settings.at("openings_radius") == 12.0);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("openings") == "always");
+    CHECK(saved.at("links").at("unreal").at("openings_radius") == 12.0);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("openings") == "always");
+    CHECK(job.at("openings_radius") == 12.0);
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--openings", "sometimes"}).exitCode != kExitOk);
+    CHECK(flat.link({"set", "--openings-radius", "0"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--openings-radius", "20000"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--openings-radius", "far"}).exitCode == kExitBadArguments);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+
+    REQUIRE(flat.link({"set", "--openings", "near", "--openings-radius", "30"}).exitCode == kExitOk);
+    const nlohmann::json back = flat.options().at("links").at("unreal");
+    for (const char* key : {"openings", "openings_radius"}) CHECK_FALSE(back.contains(key));
 }
 
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {

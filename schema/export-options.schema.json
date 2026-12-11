@@ -141,6 +141,8 @@
         "nanite": { "description": "Every opaque or masked mesh uses Nanite with all its triangles and a full detail fallback. Written only when false: no mesh gets Nanite.", "type": "boolean", "default": true },
         "lods": { "description": "Meshes without Nanite get distance versions Unreal Engine makes (half and a quarter of the triangles); the mesh itself is never changed. Written only when false.", "type": "boolean", "default": true },
         "light_distance": { "description": "Metres at which each of the building's lights fades out, twice that for lights outside the rooms; 0 for never. Written only when not 40.", "type": "number", "minimum": 0, "maximum": 10000, "default": 40 },
+        "openings": { "description": "How doors and windows reach Unreal Engine. near: they are still meshes of the building and become real door and window actors only near the player. always: every one is a real actor everywhere. Written only when always.", "enum": ["near", "always"], "default": "near" },
+        "openings_radius": { "description": "The distance in metres from the player within which doors and windows are real actors. Written only when not 30.", "type": "number", "exclusiveMinimum": 0, "maximum": 10000, "default": 30 },
         "sync_after_build": { "description": "Update the building in the target editor after every successful build while that editor is open.", "type": "boolean", "default": true },
         "target": {
           "description": "The editor project the building was last delivered into. null before the first delivery.",

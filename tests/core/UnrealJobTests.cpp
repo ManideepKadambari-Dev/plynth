@@ -161,6 +161,20 @@ TEST_CASE("the Unreal job carries the Nanite, distance version and light distanc
     CHECK(f.job()["light_distance"] == 25.0);
 }
 
+TEST_CASE("the Unreal job carries the openings settings only when changed", "[core][link][unreal][openings]")
+{
+    JobFixture f;
+    const nlohmann::json plain = f.job();
+    CHECK_FALSE(plain.contains("openings"));
+    CHECK_FALSE(plain.contains("openings_radius"));
+    f.delivery.options.openingsNear = false;
+    f.delivery.options.openingsRadius = 12.0;
+    const nlohmann::json job = f.job();
+    CHECK(job["openings"] == "always");
+    CHECK(job["openings_radius"] == 12.0);
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+}
+
 TEST_CASE("the Unreal job carries the cull classes of the project's budget only when the budget is on", "[core][link][unreal][draw]")
 {
     JobFixture f;

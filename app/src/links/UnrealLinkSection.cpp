@@ -577,8 +577,9 @@ void UnrealLinkSection::addSwitches()
 }
 
 // Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
-// layer, the building type tag, and the draw cost switches (Nanite, distance versions, the light fade distance). A text is saved when its field is left, and refused with a line saying why when
-// it is not a path or a type Unreal can take.
+// layer, the building type tag, the draw cost switches (Nanite, distance versions, the light fade distance) and how
+// doors and windows reach the game (real actors only near the player, and that distance). A text is saved when its
+// field is left, and refused with a line saying why when it is not a path or a type Unreal can take.
 void UnrealLinkSection::addGameSettings(
     const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox)
 {
@@ -661,12 +662,35 @@ void UnrealLinkSection::addGameSettings(
     });
     switches_.append(lightDistance);
     game->addRow(tr("Lights fade at"), lightDistance);
+    game->addWide(addBox(game, tr("Doors and windows open only near the player"), options_.openingsNear,
+                         tr("On: doors and windows are still meshes of the building and become real door and window "
+                            "actors that open and close only near the player, so a city of buildings holds few actors. "
+                            "They look the same at every distance. Off: every door and window is a real actor everywhere"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.openingsNear = on; }); }));
+    auto* openingsRadius = new QDoubleSpinBox(game);
+    openingsRadius->setDecimals(0);
+    openingsRadius->setRange(1.0, plynth::kMaxOpeningsRadius);
+    openingsRadius->setSingleStep(5.0);
+    openingsRadius->setValue(options_.openingsRadius);
+    openingsRadius->setSuffix(tr(" m"));
+    openingsRadius->setFont(t.font(TextRole::Mono));
+    openingsRadius->setStyle(t.controlStyle());
+    openingsRadius->setToolTip(tr("How near the player a door or window must be to become a real actor that opens"));
+    connect(openingsRadius, &QDoubleSpinBox::editingFinished, this, [this, openingsRadius] {
+        const double value = openingsRadius->value();
+        if (value == options_.openingsRadius)
+            return;
+        saveLink([value](plynth::EngineLinkOptions& link) { link.openingsRadius = value; });
+    });
+    switches_.append(openingsRadius);
+    game->addRow(tr("Doors open within"), openingsRadius);
     game->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
     if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
         options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
         options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
-        options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance)
+        options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance ||
+        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius)
         game->setFolded(false);
     column_->addWidget(game);
 }

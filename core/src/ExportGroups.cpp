@@ -615,7 +615,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                                   "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
                                   "split_interior", "exterior_version", "building_type",
                                   "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
-                                  "nanite", "lods", "light_distance"},
+                                  "nanite", "lods", "light_distance", "openings", "openings_radius"},
                     where);
         !s.ok()) {
         return s;
@@ -687,6 +687,19 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
         }
         link.lightDistance = lightDistance->get<double>();
     }
+    if (const auto openings = json.find("openings"); openings != json.end()) {
+        if (!openings->is_string() || (*openings != "near" && *openings != "always")) {
+            return fail(ErrorCode::BadFile, "\"openings\" must be near or always.", where + "/openings");
+        }
+        link.openingsNear = *openings == "near";
+    }
+    if (const auto radius = json.find("openings_radius"); radius != json.end()) {
+        if (!radius->is_number() || radius->get<double>() <= 0.0 || radius->get<double>() > kMaxOpeningsRadius) {
+            return fail(ErrorCode::BadFile, "\"openings_radius\" must be a distance in metres above 0 and up to 10000.",
+                        where + "/openings_radius");
+        }
+        link.openingsRadius = radius->get<double>();
+    }
     if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
         if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
         link.interiorsFolder = folder->get<std::string>();
@@ -747,6 +760,8 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.nanite) json["nanite"] = false;
     if (!link.lods) json["lods"] = false;
     if (link.lightDistance != kDefaultLightDistance) json["light_distance"] = link.lightDistance;
+    if (!link.openingsNear) json["openings"] = "always";
+    if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;
