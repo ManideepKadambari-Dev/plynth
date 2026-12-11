@@ -11,7 +11,7 @@ from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..registry import EXPORT_STEPS
 
-ORDER = 24
+ORDER = far_rules.step_order(28)
 WELD_DISTANCE = 0.001
 BAKE_MARGIN = 4
 CAGE_EXTRUSION = 0.1
@@ -35,10 +35,29 @@ def run(ctx):
         ctx.state["far_warning"] = "The far version could not be made: %s." % error
 
 
-# Returns the objects that make the far mesh.
+# Returns the objects that make the far mesh. The inside pieces of a split are left out.
 def source_objects(ctx):
     return [o for o in ctx.state["meshes"] if far_rules.is_source_kind(o.get("plynth_kind")) and o.type == "MESH"
-            and len(o.data.polygons) > 0]
+            and len(o.data.polygons) > 0 and not far_rules.is_inside_object(o.get("plynth_zone"))]
+
+
+# Removes the faces the inside step tagged as inside from a mesh. The tags are there whether or not the send splits
+# the inside off.
+def drop_inside(mesh):
+    attribute = mesh.attributes.get(far_rules.INSIDE_ATTRIBUTE)
+    if attribute is None or attribute.domain != "FACE" or attribute.data_type != "INT":
+        return
+    editor = bmesh.new()
+    editor.from_mesh(mesh)
+    layer = editor.faces.layers.int.get(far_rules.INSIDE_ATTRIBUTE)
+    if layer is not None:
+        flags = [f[layer] for f in editor.faces]
+        gone = set(far_rules.inside_faces(flags))
+        if gone:
+            bmesh.ops.delete(editor, geom=[f for f in editor.faces if f.index in gone], context="FACES")
+            editor.to_mesh(mesh)
+    editor.free()
+    mesh.update()
 
 
 # Makes one joined copy of the source objects in world space. Returns the new object.
@@ -46,10 +65,16 @@ def joined_copy(sources):
     copies = []
     for source in sources:
         mesh = source.data.copy()
+        drop_inside(mesh)
+        if not len(mesh.polygons):
+            bpy.data.meshes.remove(mesh)
+            continue
         mesh.transform(source.matrix_world)
         copy = bpy.data.objects.new("far_source_%d" % len(copies), mesh)
         bpy.context.scene.collection.objects.link(copy)
         copies.append(copy)
+    if not copies:
+        raise ValueError("the building has no outside faces to make it from")
     lead = copies[0]
     if len(copies) > 1:
         with bpy.context.temp_override(active_object=lead, selected_editable_objects=copies, selected_objects=copies):

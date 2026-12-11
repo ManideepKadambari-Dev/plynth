@@ -133,12 +133,14 @@ def write(ctx, template, item):
     if kind == "mesh":
         write_mesh(ctx, template, item)
         write_looks(template, values, False)
+        write_hlod(template, values)
     elif kind == "instanced":
         write_mesh(ctx, template, item)
         write_instances(template, values["instances"], values.get("instance_data"))
         write_looks(template, values, True)
+        write_hlod(template, values)
     elif kind == "child":
-        write_child(template, item)
+        write_child(ctx, template, item)
     elif kind == "light":
         write_light(template, values)
     elif kind == "spline":
@@ -272,7 +274,7 @@ def custom_data_of(component):
 
 # Sets the class a child actor template makes. Only the property reaches placed copies at once: the engine's
 # set_child_actor_class call leaves placed copies on the old class (issue 237).
-def write_child(template, item):
+def write_child(ctx, template, item):
     path = item["values"]["actor_class"]
     actor_class = None
     try:
@@ -285,6 +287,68 @@ def write_child(template, item):
         raise LinkError("level_failed", "The class %s for %s could not be loaded." % (path, item["name"]))
     template.set_editor_property("child_actor_class", actor_class)
     write_child_data(template, item["values"].get("data") or {})
+    write_leaf_distance(ctx, template, item)
+    write_hlod(ue.try_get(template, "child_actor_template"), item["values"])
+
+
+# The property names the engine versions use for taking a component or actor into HLOD generation, newest first.
+HLOD_PROPERTIES = ("enable_auto_lod_generation", "include_in_hlod", "is_hlod_relevant")
+# The tag a user's own door or window class puts on the component that is its leaf.
+LEAF_TAG = "PlynthLeaf"
+
+
+# Sets the first of the names that the object has to the value. Returns True when one was set.
+def set_first(obj, names, value):
+    if obj is None:
+        return False
+    for name in names:
+        try:
+            obj.get_editor_property(name)
+        except Exception:
+            continue
+        return ue.try_set(obj, name, value)
+    return False
+
+
+# Says whether the template goes into the HLOD mesh: the far version does, every other component does not, so the
+# merged mesh is the far version alone. A spec without the value is left as it is.
+def write_hlod(template, values):
+    if "hlod" not in values or template is None:
+        return
+    if not set_first(template, HLOD_PROPERTIES, bool(values["hlod"])):
+        ue.warn("could not set whether %s goes into the HLOD mesh: this engine has none of %s"
+                % (template.get_name(), ", ".join(HLOD_PROPERTIES)))
+
+
+# Returns the leaf component of a door or window copy: the one tagged PlynthLeaf, or for Plynth's own class the one
+# named Leaf.
+def leaf_of(actor, own_class):
+    found = ue.try_call(actor, "get_components_by_class", unreal.StaticMeshComponent) or []
+    for component in found:
+        if any(str(tag) == LEAF_TAG for tag in ue.try_get(component, "component_tags", [])):
+            return component
+    if own_class:
+        for component in found:
+            if str(component.get_name()) == gc.LEAF:
+                return component
+    return None
+
+
+# Gives the leaf of a door or window the far version's swap distance, on the copy its child actor component makes and
+# never on the class the other copies share. A user's class without a tagged leaf gets a note instead.
+def write_leaf_distance(ctx, template, item):
+    values = item["values"]
+    if "leaf_max_draw_cm" not in values:
+        return
+    actor = ue.try_get(template, "child_actor_template")
+    own = values["actor_class"] in (gc.class_path("door"), gc.class_path("window"))
+    leaf = leaf_of(actor, own) if actor is not None else None
+    if leaf is None:
+        ctx.result.note("The leaf of %s has no %s component, so it keeps showing beyond the far swap distance. Tag the "
+                        "leaf component of your class %s to hide it there."
+                        % (item["name"], LEAF_TAG, values["actor_class"].rsplit("/", 1)[-1]))
+        return
+    ue.try_set(leaf, "ld_max_draw_distance", float(values["leaf_max_draw_cm"]))
 
 
 # Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the

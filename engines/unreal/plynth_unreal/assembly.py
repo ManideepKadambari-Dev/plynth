@@ -299,14 +299,34 @@ def cull_distances(ctx):
     return found
 
 
+# Returns True when the job has both a far version and an HLOD layer, so the far version is the one thing merged into
+# the HLOD mesh.
+def far_is_hlod(ctx):
+    world = (getattr(ctx, "job", None) or {}).get("world")
+    layer = world.get("hlod_layer") if isinstance(world, dict) else None
+    return bool(layer) and getattr(ctx, "far_proxy", None) is not None
+
+
+# Returns True for the child actor of a door or window leaf: a moving piece in the openings group.
+def is_leaf_child(item):
+    return item["kind"] == "child" and item["group"] == "openings" and "OpenAngle" in (item["values"].get("data") or {})
+
+
 # Gives the mesh components a farthest draw distance, in centimetres: the cull distance of their mesh (issue 258) and,
 # when the send made a far version of the building, that version's swap distance, whichever is nearer. The far version
-# itself is added as one more component that draws only beyond that distance (issue 124).
+# itself is added as one more component that draws only beyond that distance (issue 124). A door or window leaf, which
+# is a child actor with its own class, gets the same far distance on the leaf of its own copy. With an HLOD layer the
+# far version is marked as the only part that goes into the HLOD mesh.
 def add_draw_distances(ctx, specs):
     culls = cull_distances(ctx)
     far = getattr(ctx, "far_proxy", None)
     far_cm = float(far["distance_cm"]) if far else None
+    hlod = far_is_hlod(ctx)
     for item in specs:
+        if is_leaf_child(item) and far_cm:
+            item["values"]["leaf_max_draw_cm"] = round(far_cm, 2)
+        if hlod and item["kind"] in ("mesh", "instanced", "child"):
+            item["values"]["hlod"] = False
         if item["kind"] not in ("mesh", "instanced"):
             continue
         mesh = item["values"].get("mesh") or ""
@@ -317,8 +337,9 @@ def add_draw_distances(ctx, specs):
         if limit:
             item["values"]["max_draw_cm"] = round(limit, 2)
     if far:
+        extra = {"hlod": True} if hlod else {}
         specs.append(bp.spec(FAR_NAME, "mesh", "shell", tags=["Plynth.Far"], materials=[], slots=[], mesh=far["mesh"],
-                             min_draw_cm=round(far_cm, 2), far=True))
+                             min_draw_cm=round(far_cm, 2), far=True, **extra))
 
 
 # Returns the assembly file the job names, or None for a job of the older form without one.

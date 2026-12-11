@@ -11,9 +11,33 @@ UNDERSIDE_HEIGHT = 0.05
 UNDERSIDE_NORMAL = -0.9
 
 
+# The zone word interior_split.py gives an object cut off as the inside, and the face attribute it tags faces with
+# (1 inside). Both match exporting/zone_rules.py.
+INSIDE_ZONE = "inside"
+INSIDE_ATTRIBUTE = "plynth_inside"
+
+
 # Says whether an object of this kind is part of the far mesh.
 def is_source_kind(kind):
     return kind in SOURCE_KINDS
+
+
+# Says whether a whole object stays out of the far mesh: the inside piece of a split, by its zone word.
+def is_inside_object(zone):
+    return zone == INSIDE_ZONE
+
+
+# Returns the numbers of the faces the far mesh drops, from the face tags (1 inside): every tagged face, none when
+# the mesh has no tags.
+def inside_faces(flags):
+    if flags is None:
+        return []
+    return [i for i, flag in enumerate(flags) if flag == 1]
+
+
+# Returns the registry order of the far step: just after the step that tells inside from outside, so the tags exist.
+def step_order(zone_order):
+    return zone_order + 0.5
 
 
 # Returns the decimate ratio that brings a mesh of source triangles down to wanted triangles: 1 when it is already
