@@ -36,7 +36,8 @@ function Test-VisualStudio {
         return $null
     }
     $all = @(Get-VisualStudioList $vswhere)
-    $withCpp = @(Get-VisualStudioList $vswhere @('-requires', 'Microsoft.VisualStudio.Workload.NativeDesktop'))
+    # The C++ compiler itself, which both the full Visual Studio workload and the Build Tools carry.
+    $withCpp = @(Get-VisualStudioList $vswhere @('-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'))
 
     # Visual Studio 2026 is version 18.
     $vs2026 = $withCpp | Where-Object { ([version]$_.installationVersion).Major -eq 18 } | Select-Object -First 1
