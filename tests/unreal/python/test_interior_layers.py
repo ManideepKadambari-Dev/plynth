@@ -302,6 +302,18 @@ class InteriorTests(unittest.TestCase):
         self.assertEqual([a["action"] for a in ctx.result.actors if a["asset"] == INTERIOR], ["moved"])
         self.assertEqual(interior_check.run(ctx)[0], "pass")
 
+    # An interior copy that someone moved away is brought back to its building copy by the next send, and a send with
+    # nothing changed leaves both copies alone (the headless run once parked the interior copy by its tag).
+    def test_interior_copy_moved_away_comes_back(self):
+        self.send(self.job())
+        inside = self.insides()[0]
+        inside.location = Spot(0.0, 0.0, -100000.0)
+        ctx = self.send(self.job())
+        self.assertEqual(inside.location.z, 0.0)
+        self.assertEqual([a["action"] for a in ctx.result.actors if a["asset"] == INTERIOR], ["moved"])
+        quiet = self.send(self.job())
+        self.assertEqual([a["action"] for a in quiet.result.actors], ["kept", "kept"])
+
     # A building copy the user renamed keeps its interior copy, which is found by its place and takes the new label.
     def test_renamed_building(self):
         self.send(self.job())

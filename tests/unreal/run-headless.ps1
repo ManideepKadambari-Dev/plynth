@@ -576,7 +576,8 @@ import unreal
 for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
     tags = [str(tag) for tag in actor.tags]
     if any(tag.startswith("Plynth:") for tag in tags):
-        height = 0.0 if "KEEP_TAG" in tags else -100000.0
+        # The interior copy of the kept building stays with it.
+        height = 0.0 if ("KEEP_TAG" in tags or "KEEP_TAG:Interior" in tags) else -100000.0
         actor.set_actor_location(unreal.Vector(0.0, 0.0, height), False, False)
 '@
 
