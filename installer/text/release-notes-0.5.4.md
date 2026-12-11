@@ -22,6 +22,7 @@ This is the fifteenth early preview. Style presets now set weathering and decals
 
 - Buildings sent to Unreal Engine with 0.5.3 rendered almost black: the per copy variation of the master material read an unset tint as zero. An unset tint now leaves the colours as they are. The master builds again once on the first send after updating, and every building sent before looks right after that send.
 - Applying the Modern style after another style now takes away the decals the earlier style laid.
+- Plynth's master material and each far version's material are now saved marked for static meshes, Nanite meshes, instanced components and baked lighting, so a packaged game never shows the engine's grey default material on Nanite or joined parts. The first send after updating rebuilds them once.
 
 ## What moved where
 
