@@ -15,6 +15,11 @@ This is the fifteenth early preview. Style presets now set weathering and decals
 - **Update check in the installer.** The installer has a tick box, **Check for a newer Plynth when it starts**. Clear it and Plynth never asks GitHub for the newest version. It can still be changed later in Help or with `plynth settings set --update-check false`.
 - **Code signing and privacy pages.** The code signing policy and a privacy page say who signs the Windows programs, how, and what Plynth sends. `plynth.exe` and `plynth.com` now carry version fields.
 
+## Fixes
+
+- Buildings sent to Unreal Engine with 0.5.3 rendered almost black: the per copy variation of the master material read an unset tint as zero. An unset tint now leaves the colours as they are. The master builds again once on the first send after updating, and every building sent before looks right after that send.
+- Applying the Modern style after another style now takes away the decals the earlier style laid.
+
 ## What moved where
 
 Nothing was removed.
