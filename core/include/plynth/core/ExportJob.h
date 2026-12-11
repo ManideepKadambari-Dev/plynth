@@ -382,11 +382,30 @@ struct ExportBounds {
 // height). Empty when the plan has no walls.
 std::optional<ExportBounds> expectedWallBounds(const Project& project);
 
+// Issue 241, incremental export. Job "reuse": {"folder": absolute path of the last export's output folder,
+// "files": {"<file>": "<hash>"}, "textures": {"<file inside Textures/>": "<source_hash>"}}. The worker still opens
+// building.blend and runs every step that decides a mesh; before writing a file whose hash equals files[file] it
+// copies folder/file into the staging folder, and before making a picture whose source hash equals textures[file]
+// it copies folder/Textures/file. A missing or unreadable old file is written as usual. The output is byte for byte
+// what a full export writes, so a reused file never differs from a written one.
+struct ExportReuse {
+    std::filesystem::path folder;
+    std::map<std::string, std::string> files;
+    std::map<std::string, std::string> textures;
+
+    bool operator==(const ExportReuse&) const = default;
+};
+
 // The export profiles above. Names in files: "plain", "unreal".
 enum class ExportProfile { Plain, Unreal };
 
 std::string_view exportProfileName(ExportProfile profile);
 std::optional<ExportProfile> exportProfileFromName(std::string_view name);
+
+// The reuse record of the last good export in an output folder: its report (export_report.json) when it was
+// exported, has the same profile and file format, and lists hashes. Empty otherwise. runExport calls it when the
+// request's reuse is true.
+std::optional<ExportReuse> exportReuseFrom(const std::filesystem::path& outputFolder, ExportProfile profile, std::string_view format);
 
 struct ExportSettings {
     bool force = false; // write even when checks fail (DESIGN.md section 7.17: "unless the user overrides them")
@@ -402,6 +421,10 @@ struct ExportSettings {
     // Issue 252. The light budget worked out from the gameplay data (LightBudgetPlan.h); core fills it before the job
     // is made. Empty (not enabled) writes nothing.
     LightBudgetPlan lights;
+    // Issue 241. What the last good export in the same output folder wrote, so the worker copies a file whose hash is
+    // unchanged instead of writing it again. Empty: everything is written (no last export, another profile or
+    // format, or the request's reuse is false). Job key "reuse", written only when set.
+    std::optional<ExportReuse> reuse;
 
     bool operator==(const ExportSettings&) const = default;
 };
@@ -432,6 +455,11 @@ struct ExportFileOutput {
     std::string role; // "parts" for a group's file of Plynth-made parts (issue 169); empty for the shell's file
     int slotCount = 0;                    // material slots over the file's meshes; 0 when the result has none
     std::vector<ExportMeshOutput> meshes; // each mesh of the file in file order; empty when the result has none
+    // Issue 241, incremental export. hash: SHA-1 of what decides the file's bytes (the sorted hashes of its meshes and
+    // collision meshes, their names and slot names, the format, embed_textures and the worker's maker version), 40 hex
+    // digits, empty when not worked out ("hash"). reused: the worker copied the last export's file ("reused", only when true).
+    std::string hash;
+    bool reused = false;
 
     bool operator==(const ExportFileOutput&) const = default;
 };

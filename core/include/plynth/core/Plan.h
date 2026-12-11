@@ -947,6 +947,9 @@ struct Decal {
     double height = 0.5;
     double rotation = 0.0;
     std::optional<PartAsset> asset;   // "asset"
+    // "style", plan format 16 (issue 126): the id of the style that laid this decal, so applying another style can take
+    // it away again. Empty for a decal the user placed; written only when set.
+    std::optional<std::string> style;
 
     bool operator==(const Decal&) const = default;
 };

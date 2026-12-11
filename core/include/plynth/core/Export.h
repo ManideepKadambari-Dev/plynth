@@ -206,6 +206,10 @@ struct ExportReport {
     long long partsPlacements = 0;         // library asset placements in partsData
     std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
     bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true
+    // Issue 241: the files and pictures the worker copied from the last export because their hash was unchanged
+    // ("reused_files", "reused_textures", only when above 0). Each file's own flag is in fileOutputs.
+    int reusedFiles = 0;
+    int reusedTextures = 0;
     // Issues 183 and 184: the file format by its ExportFormat id ("file_format", only when not "fbx", because
     // "format" names the report's own form), whether the
     // textures are inside the files ("embedded", only when true) and the format's reader notes ("format_notes",

@@ -69,6 +69,16 @@
         { "type": "object", "required": ["frame_ms", "memory_mb"], "additionalProperties": false, "properties": { "frame_ms": { "type": "number", "minimum": 0 }, "memory_mb": { "type": "number", "minimum": 0 } } }
       ]
     },
+    "interior": {
+      "description": "Issue 123: the building's inside in its own Blueprint, only when the send split it off. data_layer is null when the open level has no World Partition. Missing reads as none.",
+      "type": "object",
+      "required": ["blueprint", "data_layer"],
+      "additionalProperties": false,
+      "properties": {
+        "blueprint": { "type": "string", "pattern": "^/Game/" },
+        "data_layer": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^/Game/" }] }
+      }
+    },
     "instances": { "description": "How many instances were placed. May be missing, which reads as 0.", "type": "integer", "minimum": 0 },
     "user_slots": {
       "description": "Slots that hold the user's own material, kept or gone. May be missing, which reads as none.",

@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:style:1",
-  "title": "Plynth style preset, version 1",
-  "description": "A style preset that changes the look of a whole house together: default materials, trim, roof type, railing style and window frames. A file is <id>.style.json. The presets that ship with Plynth are in samples/styles/, the ones a user saves are in the styles folder of the library. Whatever a style leaves out stays as it is in the project.",
+  "$id": "urn:plynth:schema:style:2",
+  "title": "Plynth style preset, version 2",
+  "description": "A style preset that changes the look of a whole house together: default materials, trim, roof type, railing style, window frames and, from version 2, weathering, decals and the engine variation (issue 126). A file is <id>.style.json. The presets that ship with Plynth are in samples/styles/, the ones a user saves are in the styles folder of the library. Whatever a style leaves out stays as it is in the project. Version 1 files (style.v1.schema.json) are still read; files are written as version 2.",
   "type": "object",
   "required": ["format", "version", "id", "name"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-style" },
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "id": {
       "description": "The style's id. The file name is <id>.style.json.",
       "type": "string",
@@ -86,6 +86,48 @@
         "casing": { "type": "boolean" },
         "sill": { "type": "boolean" },
         "casing_profile": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 }
+      }
+    },
+    "weathering": {
+      "description": "The project's weathering (project.json look.weathering, same keys and ranges). null turns weathering off; left out keeps the project's.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "amount": { "type": "number", "minimum": 0.05, "maximum": 1 },
+            "dirt_height": { "description": "Metres.", "type": "number", "minimum": 0, "maximum": 3 },
+            "streaks": { "type": "boolean" },
+            "edge_wear": { "type": "boolean" },
+            "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+          }
+        }
+      ]
+    },
+    "decals": {
+      "description": "Decal rules the style lays on every floor. Applying a style first removes the decals an earlier style laid (plan decals with a \"style\" key) and keeps every decal the user placed. An empty list only removes; left out leaves decals as they are.",
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["rule"],
+        "additionalProperties": false,
+        "properties": {
+          "rule": { "description": "A decal rule id (plynth decal rules).", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+          "decal": { "description": "A decal id of the decal library or the user's library; left out uses the rule's own.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+          "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647, "default": 1 }
+        }
+      }
+    },
+    "variation": {
+      "description": "Wear, dirt and per copy randomness the engine link gives the building's placed copies (export-options.json links.unreal.variation, without the tint). Applied to the link options, not to the plan.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wear": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dirt": { "type": "number", "minimum": 0, "maximum": 1 },
+        "random": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     }
   },
