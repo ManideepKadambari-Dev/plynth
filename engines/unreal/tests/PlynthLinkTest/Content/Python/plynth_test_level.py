@@ -142,6 +142,11 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
                 far = component
             else:
                 meshes.append(component)
+                name = component.get_name().lower()
+                if "door" in name or "window" in name:
+                    # Doors and windows of a library asset are mesh components of the building, not child actors.
+                    report["leaves"].append({"component": component.get_name(), "leaf": "mesh",
+                                             "max_draw_cm": component.get_editor_property("ld_max_draw_distance")})
     if far is not None:
         report["far"] = {"component": far.get_name(), "mesh": far.get_editor_property("static_mesh").get_path_name(),
                          "min_draw_cm": far.get_editor_property("min_draw_distance")}

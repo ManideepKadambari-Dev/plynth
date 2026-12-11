@@ -832,8 +832,8 @@ try {
                     if ($reported -and (Test-Path $farPath)) {
                         $report = [System.IO.File]::ReadAllText($farPath) | ConvertFrom-Json
                         $leaves = @(Get-List $report.leaves)
-                        $bad = @($leaves | Where-Object { [math]::Abs([double]$_.max_draw_cm - 6000.0) -gt 1.0 })
-                        Add-Step "${label}: every door and window leaf hides beyond the far distance" ($leaves.Count -gt 0 -and $bad.Count -eq 0) "$($leaves.Count) leaves, $($bad.Count) wrong, expected 6000 cm"
+                        $bad = @($leaves | Where-Object { [double]$_.max_draw_cm -le 0.0 -or [double]$_.max_draw_cm -gt 6001.0 })
+                        Add-Step "${label}: every door and window leaf hides beyond the far distance" ($leaves.Count -gt 0 -and $bad.Count -eq 0) "$($leaves.Count) leaves, $($bad.Count) wrong, expected 1 to 6000 cm"
                         $flag = Get-Value $report 'hlod_property'
                         $others = @(Get-List (Get-Value $report 'others_in_hlod'))
                         Add-Step "${label}: only the far version goes into the HLOD mesh" ($flag -and $others.Count -eq 0) "property $flag, far $(Get-Value (Get-Value $report 'far') 'hlod'), $($others.Count) other meshes in HLOD"

@@ -153,6 +153,24 @@ def master_graph_modes():
     from plynth_unreal import master
     return (master.MODE_OVERRIDE, master.MODE_EXPRESSION)
 
+    # The far version's material, named after its building, counts as the agreed master M_Far.
+    def test_the_far_material_is_the_agreed_master(self):
+        ctx = self.send()
+        ctx.far_proxy = {"material": "/Game/Plynth/House_Far/Materials/M_House_Far_Far"}
+        ctx.result.asset(ctx.far_proxy["material"], "material", "created")
+        lists = {"switch": set(shader_budget.STATIC_SWITCHES)}
+        original = budget_check.found_parameters
+        try:
+            budget_check.found_parameters = lambda material: lists
+            status, message = budget_check.run(ctx)
+            self.assertEqual(status, "pass", message)
+            ctx.far_proxy = None
+            status, message = budget_check.run(ctx)
+            self.assertEqual(status, "fail")
+            self.assertIn("M_House_Far_Far", message)
+        finally:
+            budget_check.found_parameters = original
+
 
 if __name__ == "__main__":
     unittest.main()

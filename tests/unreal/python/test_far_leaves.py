@@ -180,5 +180,21 @@ class WriteHlodTests(unittest.TestCase):
         components.write_hlod(Leaf("Walls"), {"hlod": False})
 
 
+class LooksCheckTests(unittest.TestCase):
+    # The looks check expects the far swap distance a send gave a mesh, not zero, and still catches a wrong one.
+    def test_far_distance_is_expected(self):
+        from plynth_unreal.checks import looks as looks_check
+        item = bp.spec("Lib_door_0", "mesh", "shell", mesh="/Game/D", max_draw_cm=6000.0)
+        item["values"]["transform"] = bp.transform()
+        ctx = fake_engine.context("x")
+        ctx.components = [item]
+        ctx.groups = {"shell"}
+        template = Leaf("Lib_door_0")
+        template.props.update({"min_draw_distance": 0.0, "ld_max_draw_distance": 6000.0, "custom_primitive_data": None})
+        self.assertEqual(looks_check.template_problems(ctx, {"Lib_door_0": template}), [])
+        template.props["ld_max_draw_distance"] = 0.0
+        self.assertEqual(len(looks_check.template_problems(ctx, {"Lib_door_0": template})), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
