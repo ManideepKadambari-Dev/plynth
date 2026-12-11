@@ -26,7 +26,6 @@ IS_VALID = "/Script/Engine.KismetSystemLibrary.IsValid"
 SET_TIMER = "/Script/Engine.KismetSystemLibrary.K2_SetTimer"
 PLAYER_PAWN = "/Script/Engine.GameplayStatics.GetPlayerPawn"
 DISTANCE_TO = "/Script/Engine.Actor.GetDistanceTo"
-GET_CHILD_ACTOR = "/Script/Engine.ChildActorComponent.GetChildActor"
 SET_CHILD_CLASS = "/Script/Engine.ChildActorComponent.SetChildActorClass"
 INSTANCE_TRANSFORM = "/Script/Engine.InstancedStaticMeshComponent.GetInstanceTransform"
 UPDATE_INSTANCE = "/Script/Engine.InstancedStaticMeshComponent.UpdateInstanceTransform"
@@ -35,6 +34,8 @@ WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_GetComponentToWorld"
 MAKE_TRANSFORM = "/Script/Engine.KismetMathLibrary.MakeTransform"
 ARRAY_GET = "Utilities|Array|Get(acopy)"
 CHILD_ACTOR_COMPONENT = "/Script/Engine.ChildActorComponent"
+# The child actor a child actor component made. Unreal 5.8 has no Blueprint call for it, only this readable property.
+CHILD_ACTOR = "ChildActor"
 INSTANCED_COMPONENT = "/Script/Engine.InstancedStaticMeshComponent"
 MESH_COMPONENT = "/Script/Engine.StaticMeshComponent"
 
@@ -372,9 +373,11 @@ def valid(graph, pin, what):
 
 # Returns the output pin of the actor a child actor component pin makes.
 def child_actor(graph, component, what):
-    node = call(graph, GET_CHILD_ACTOR)
+    node = graph.add_get_member_variable_node(CHILD_ACTOR, CHILD_ACTOR_COMPONENT)
+    if node is None:
+        raise RuntimeError("the %s of a child actor component could not be read" % CHILD_ACTOR)
     link(component, node.find_self_pin(), what)
-    return node.find_output_pin("ReturnValue")
+    return node.find_output_pin(CHILD_ACTOR)
 
 
 # Adds a branch on a condition pin and joins each flow pin given to it. Returns the branch.

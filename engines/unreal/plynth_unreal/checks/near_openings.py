@@ -68,9 +68,12 @@ def run(ctx):
     if mode != "near":
         return "pass", "Every door and window is a real actor everywhere (openings always)."
     entries = getattr(ctx, "near_openings", None) or []
-    if not entries:
-        return "pass", "The building has no doors or windows to show as still meshes."
     made = ue.load(gc.class_path("openings"))
+    if not entries:
+        if made is None and getattr(ctx, "components", None) and any(near.is_swappable(item) for item in ctx.components):
+            return "warning", ("The class %s could not be made, so every door and window is a real actor everywhere, "
+                               "as with openings always." % gc.OPENINGS)
+        return "pass", "The building has no doors or windows to show as still meshes."
     if made is None:
         return "fail", "The class %s is missing." % gc.OPENINGS
     missing = classes.missing_calls(made, gc.NEAR_CALLS)

@@ -48,7 +48,25 @@ def make_classes(ctx):
             tagged = kind in ("door", "window") and tag_leaf(found)
             ctx.claim_shared(found, path, "updated" if tagged else "unchanged", TAG)
             continue
+        if kind == "openings":
+            made = make_or_note(ctx, kind)
+            if made is not None:
+                ctx.claim_shared(made, path, "created", TAG)
+            continue
         ctx.claim_shared(make(ctx, kind), path, "created", TAG)
+
+
+# Makes a class whose failure the send can live without, the near openings component: when it cannot be made, the
+# doors and windows stay real actors everywhere for this send, as with openings always, and the result says why.
+# Returns the class's Blueprint or None.
+def make_or_note(ctx, kind):
+    try:
+        return make(ctx, kind)
+    except LinkError as error:
+        ue.warn(error.message)
+        ctx.result.note("%s Doors and windows stay real actors everywhere for this send, as with openings always."
+                        % error.message)
+        return None
 
 
 # Gives the leaf of a door or window class the PlynthLeaf tag when it lacks it, keeping its other tags, and compiles

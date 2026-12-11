@@ -12,10 +12,13 @@ from .. import openings_near as near
 # for that (the default): each leaf shows as an instance of the Blueprint's own instanced components and the real door
 # and window actors move into BP_<Name>_Openings, which the Openings component makes around the player and takes away
 # again. A user's class whose leaf is not tagged PlynthLeaf stays a real actor, with a note. With openings always, a
-# send without the openings, or nothing to swap, the components come back as they were.
+# send without the openings, no near openings class (the class step notes why it could not be made), or nothing to
+# swap, the components come back as they were.
 def convert(ctx, specs, blueprint_name):
     mode, radius = near.settings(ctx.job)
     if mode != "near" or not specs or "openings" not in (getattr(ctx, "groups", None) or ()):
+        return specs
+    if ue.load(gc.class_path("openings")) is None:
         return specs
     name = near.holder_name(blueprint_name)
     path = ctx.content_path + "/" + name

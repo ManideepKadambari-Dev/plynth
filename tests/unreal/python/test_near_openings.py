@@ -17,7 +17,8 @@ import fake_engine  # noqa: E402
 import test_blueprint as base  # noqa: E402
 import test_draw_cost as draw  # noqa: E402
 import test_interior_layers as layers  # noqa: E402
-from plynth_unreal import assembly, looks  # noqa: E402
+from plynth_unreal import assembly, class_graphs, looks  # noqa: E402
+from plynth_unreal.result import Result  # noqa: E402
 from plynth_unreal import components, jobfile, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
@@ -264,25 +265,37 @@ def open_near(test):
         test.addCleanup(patch.stop)
 
 
-class NearStepTests(base.StepTests):
-    # Opens the fake editor of the Blueprint tests with Plynth's classes, the leaf meshes and the engine component
-    # classes the near openings use.
-    def setUp(self):
-        super().setUp()
-        self.editor.assets[gc.class_path("door")] = base.Blueprint("BP_PlynthDoor")
-        self.editor.assets[gc.class_path("window")] = base.Blueprint("BP_PlynthWindow")
-        self.editor.assets[gc.class_path("openings")] = base.Blueprint("BPC_PlynthOpenings")
-        for name in ("Meshes/SM_Square_Shell_f1", "Openings/SM_Square_Leaf_Door", "Openings/SM_Square_Sash"):
-            self.editor.assets[CONTENT + "/" + name] = "mesh " + name
-        open_near(self)
+# Writes the near assembly into a test's source folder and returns a job of it with the changes given.
+def near_job(test, doc=None, **changes):
+    with open(test.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
+        json.dump(doc or near_assembly(), handle)
+    job = copy.deepcopy(base.older(test.source))
+    job["assembly_file"] = "Square_assembly.json"
+    job.update(changes)
+    return job
 
+
+# Opens the fake editor of the Blueprint tests for a test, with Plynth's classes, the leaf meshes and the engine
+# component classes the near openings use.
+def open_square(test):
+    base.StepTests.setUp(test)
+    test.editor.assets[gc.class_path("door")] = base.Blueprint("BP_PlynthDoor")
+    test.editor.assets[gc.class_path("window")] = base.Blueprint("BP_PlynthWindow")
+    test.editor.assets[gc.class_path("openings")] = base.Blueprint("BPC_PlynthOpenings")
+    for name in ("Meshes/SM_Square_Shell_f1", "Openings/SM_Square_Leaf_Door", "Openings/SM_Square_Sash"):
+        test.editor.assets[CONTENT + "/" + name] = "mesh " + name
+    open_near(test)
+
+
+class NearStepTests(unittest.TestCase):
+    setUp = open_square
+    context = base.StepTests.context
+    send = base.StepTests.send
+    blueprint = base.StepTests.blueprint
+
+    # Writes the assembly and returns a job of it with the changes given.
     def job(self, doc=None, **changes):
-        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
-            json.dump(doc or near_assembly(), handle)
-        job = copy.deepcopy(base.older(self.source))
-        job["assembly_file"] = "Square_assembly.json"
-        job.update(changes)
-        return job
+        return near_job(self, doc, **changes)
 
     def parts(self, path=CONTENT + "/BP_Square"):
         return dict((h.name, h.template) for h in self.editor.assets[path].handles)
@@ -460,6 +473,125 @@ class DrawExtrasTests(draw.Case):
         self.assertFalse(named["Pane"]["values"]["hlod"])
         self.assertNotIn("hlod", named["Pane_Far"]["values"])
         self.assertEqual(named["Pane"]["values"]["max_distance"], 6000.0)
+
+
+class Pin:
+    # A pin of the recording graph: every link and value is taken.
+    def __init__(self, node):
+        self.node = node
+
+    def is_valid(self):
+        return True
+
+    def try_create_connection(self, other):
+        return True
+
+    def set_pin_value(self, value):
+        return True
+
+    def get_owning_node(self):
+        return self.node
+
+
+class Node:
+    # A node of the recording graph: it has every pin asked for.
+    def __getattr__(self, name):
+        if name.startswith("find_"):
+            return lambda *args: Pin(self)
+        raise AttributeError(name)
+
+    def list_all_pins(self):
+        return []
+
+
+class Graph:
+    # A graph editor that records the calls, the variables read with their class and the macros it is given.
+    def __init__(self, record):
+        self.record = record
+
+    def add_call_function_node(self, path):
+        self.record["calls"].add(path)
+        return Node()
+
+    def add_get_member_variable_node(self, name, class_path=""):
+        self.record["reads"].add((name, class_path))
+        return Node()
+
+    def add_macro_node(self, path):
+        self.record["macros"].add(path)
+        return Node()
+
+    def create_node_from_name(self, menu, where, pins):
+        self.record["menus"].add(menu)
+        return Node()
+
+    def find_graph_entry_pin(self):
+        return Pin(Node())
+
+    def __getattr__(self, name):
+        if name.startswith("add_"):
+            return lambda *args: Node()
+        raise AttributeError(name)
+
+
+# The engine calls the near openings class uses, each checked against the Unreal 5.8 headers: a function with a
+# UFUNCTION of that name on that class.
+CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.GetComponentsByTag",
+               "/Script/Engine.Actor.GetDistanceTo", "/Script/Engine.KismetSystemLibrary.IsValid",
+               "/Script/Engine.KismetSystemLibrary.K2_SetTimer", "/Script/Engine.GameplayStatics.GetPlayerPawn",
+               "/Script/Engine.ChildActorComponent.SetChildActorClass",
+               "/Script/Engine.InstancedStaticMeshComponent.GetInstanceTransform",
+               "/Script/Engine.InstancedStaticMeshComponent.UpdateInstanceTransform",
+               "/Script/Engine.SceneComponent.K2_SetWorldTransform",
+               "/Script/Engine.SceneComponent.K2_GetComponentToWorld",
+               "/Script/Engine.KismetMathLibrary.MakeTransform"}
+
+
+class NearGraphTests(unittest.TestCase):
+    # The near openings class calls only functions Unreal 5.8 has, and reads the child actor of a child actor
+    # component as its property, since 5.8 has no GetChildActor call for Blueprints.
+    def test_calls_exist_in_58(self):
+        record = {"calls": set(), "reads": set(), "macros": set(), "menus": set()}
+        library = mock.Mock()
+        library.list_member_variable_names.return_value = []
+        library.add_event_override.return_value = Node()
+        editor = mock.Mock()
+        editor.get_graph_editor.side_effect = lambda graph: Graph(record)
+        editor.create_and_edit_function_graph.side_effect = lambda blueprint, name: Graph(record)
+        with mock.patch.object(unreal, "BlueprintEditorLibrary", library, create=True), \
+                mock.patch.object(unreal, "BlueprintGraphEditor", editor, create=True):
+            class_graphs.build_near(object())
+        self.assertEqual(record["calls"] - CALLS_IN_58, set())
+        self.assertNotIn("/Script/Engine.ChildActorComponent.GetChildActor", record["calls"])
+        self.assertIn(("ChildActor", "/Script/Engine.ChildActorComponent"), record["reads"])
+        self.assertEqual(record["macros"], {class_graphs.FOR_EACH})
+        self.assertEqual(record["menus"], {class_graphs.ARRAY_GET, class_graphs.GREATER})
+
+
+class FallbackTests(unittest.TestCase):
+    setUp = open_square
+    context = base.StepTests.context
+    send = base.StepTests.send
+    blueprint = base.StepTests.blueprint
+    job = NearStepTests.job
+
+    # When the near openings class cannot be made, the class step notes it and goes on, the send keeps every door a
+    # real actor as with openings always, and the check warns instead of failing.
+    def test_class_failure_falls_back(self):
+        del self.editor.assets[gc.class_path("openings")]
+        ctx = base.Context(self.job(), Result("link-0a0b0c0d"))
+        with mock.patch.object(classes, "make", side_effect=LinkError("level_failed", "The class BPC_PlynthOpenings "
+                                                                       "could not be made: a call is missing")), \
+                mock.patch.object(classes.ue, "make_folder", lambda path: None):
+            ctx.components = [leaf("Door_o1")]
+            self.assertIsNone(classes.make_or_note(ctx, "openings"))
+        self.assertTrue(any("stay real actors everywhere" in note for note in ctx.result.notes))
+        ctx = self.send(self.context(job=self.job()))
+        parts = dict((h.name, h.template) for h in self.blueprint().handles)
+        self.assertEqual(parts["Door_o1"].class_name, "ChildActorComponent")
+        self.assertNotIn("Openings", parts)
+        self.assertNotIn(HOLDER, self.editor.assets)
+        self.assertEqual(near_check.run(ctx)[0], "warning")
 
 
 class LeafTagTests(unittest.TestCase):
