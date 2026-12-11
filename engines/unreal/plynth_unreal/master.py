@@ -7,8 +7,9 @@ from .parameters import (CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAME
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
-# variation, the baked shape layer and the interior windows (issues 245 and 257).
-GRAPH_VERSION = "master-graph-4"
+# variation, the baked shape layer and the interior windows (issues 245 and 257). 5: a tint of zero, which is what a
+# component without custom data reads, counts as no tint instead of black.
+GRAPH_VERSION = "master-graph-5"
 
 # The tag that lists the features the master could not build, so the check can name them later.
 TAG_MASTER_PROBLEMS = "PlynthMasterProblems"
@@ -376,7 +377,7 @@ def weathered(g, color):
 
 
 # Returns a scalar or vector parameter read from the component's custom primitive data at its index (issue 245). A
-# component without that data shows the parameter's default.
+# component without that data reads 0, not the parameter's default, so the variation code treats a zero tint as none.
 def custom_primitive(g, name):
     default = default_of(name)
     index = CUSTOM_DATA_INDEX[name]
@@ -404,7 +405,8 @@ def per_instance(g, index, fallback, output=""):
 VARIATION_CODE = """
 float3 h = frac(sin(float3(dot(Seed, float3(12.9898, 78.233, 37.719)), dot(Seed, float3(39.346, 11.135, 83.155)),
                            dot(Seed, float3(73.156, 52.235, 9.151)))) * 43758.5453);
-float3 tint = Var.rgb * (1.0 + Random * (0.5 * (h.x - 0.5) + 0.25 * (h - 0.5)));
+float3 baseTint = (Var.r + Var.g + Var.b) > 0.0 ? Var.rgb : float3(1.0, 1.0, 1.0);
+float3 tint = baseTint * (1.0 + Random * (0.5 * (h.x - 0.5) + 0.25 * (h - 0.5)));
 float wear = saturate(Var.a + Random * 0.5 * h.y * h.z);
 float dirt = saturate(Dirt + Random * 0.8 * h.y);
 float dirtMask = saturate((1.0 - Shape.r) * 1.6 + 0.2);

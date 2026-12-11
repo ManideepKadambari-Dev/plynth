@@ -273,7 +273,14 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-4")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-5")
+
+    # A component without custom data reads a tint of 0, which must leave the colour as it is, never black.
+    def test_zero_tint_is_no_tint(self):
+        code = master_graph.VARIATION_CODE
+        self.assertIn("(Var.r + Var.g + Var.b) > 0.0 ? Var.rgb : float3(1.0, 1.0, 1.0)", code)
+        self.assertIn("float3 tint = baseTint *", code)
+        self.assertNotIn("float3 tint = Var.rgb", code)
 
 
 class JobTests(unittest.TestCase):
