@@ -179,7 +179,7 @@ TEST_CASE("the Unreal job carries the cull classes of the project's budget only 
 {
     JobFixture f;
     const nlohmann::json plain = f.job();
-    CHECK_FALSE(plain.contains("export_choices") && plain["export_choices"].contains("cull_classes"));
+    CHECK_FALSE((plain.contains("export_choices") && plain["export_choices"].contains("cull_classes")));
     f.exported.budget.budget.cull.enabled = true;
     f.exported.budget.budget.cull.distances["tiny"] = 0.0;
     const nlohmann::json job = f.job();
