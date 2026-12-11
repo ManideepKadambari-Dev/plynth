@@ -78,7 +78,7 @@ SETTINGS_CLASS = "/Script/UnrealEd.EditorPerformanceSettings"
 SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
 # Half size of a building, in centimetres, used when the engine cannot give its bounds.
 FALLBACK_EXTENT_CM = 2000.0
-CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 0", "r.VSync 0")
+CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0")
 
 clock = time.monotonic
 STATE = {"handle": None}
