@@ -77,4 +77,16 @@ Use plain, direct words and short sentences, in code, comments, docs and message
 
 ## License
 
-Plynth is free software under the GNU General Public License, version 3 or later. By contributing you agree your code is released under it. Files in `samples/` are CC0 1.0.
+Plynth is free software under the GNU General Public License, version 3 or later. Files in `samples/` are CC0 1.0.
+
+## Contributor License Agreement
+
+Before your first pull request can be merged, you agree once to the [Plynth Contributor License Agreement](CLA.md). It lets the project use your contribution under any licence, including a commercial one later. You keep your copyright and are not paid.
+
+A check named CLA runs on every pull request. When it asks, comment exactly:
+
+```
+I have read the Plynth CLA and I agree to it.
+```
+
+The check records your GitHub account name and the date in the `cla-signatures` branch, and passes from then on. Every commit must use an email linked to your GitHub account, so the check can tell who wrote it.

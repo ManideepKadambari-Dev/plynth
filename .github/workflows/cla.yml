@@ -1,0 +1,104 @@
+name: cla
+
+# Asks every outside contributor to agree to CLA.md once and records the agreement in the cla-signatures branch.
+# It never checks out or runs code from the pull request.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  statuses: write
+
+concurrency:
+  group: cla-signatures
+  cancel-in-progress: false
+
+jobs:
+  cla:
+    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const phrase = 'I have read the Plynth CLA and I agree to it.';
+            const branch = 'cla-signatures';
+            const file = 'signatures/cla.json';
+            const marker = '<!-- plynth-cla -->';
+            const { owner, repo } = context.repo;
+            const isComment = context.eventName === 'issue_comment';
+            const body = isComment ? context.payload.comment.body.trim() : '';
+            if (isComment && body !== phrase && body !== 'recheck') return;
+
+            const number = isComment ? context.payload.issue.number : context.payload.pull_request.number;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+
+            // Everyone who must agree: the pull request author and every commit author.
+            const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: number });
+            const people = new Map();
+            const unlinked = new Set();
+            const add = (user) => { if (user && user.type !== 'Bot' && !user.login.endsWith('[bot]') && user.login !== owner) people.set(user.id, user.login); };
+            add(pr.user);
+            for (const c of commits) {
+              if (c.author) add(c.author);
+              else unlinked.add(c.commit.author.name);
+            }
+
+            // Read the signatures, or start an empty list when the branch does not exist yet.
+            let signatures = [];
+            let sha;
+            try {
+              const { data } = await github.rest.repos.getContent({ owner, repo, path: file, ref: branch });
+              signatures = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+              sha = data.sha;
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+            const signed = new Set(signatures.map((s) => s.id));
+
+            // Record a new agreement from the person who commented, when they are one of the people above.
+            const commenter = isComment ? context.payload.comment.user : null;
+            if (isComment && body === phrase && people.has(commenter.id) && !signed.has(commenter.id)) {
+              signatures.push({ login: commenter.login, id: commenter.id, pull_request: number,
+                                comment_id: context.payload.comment.id, date: new Date().toISOString() });
+              const content = Buffer.from(JSON.stringify(signatures, null, 2) + '\n').toString('base64');
+              const message = `Record the CLA agreement of ${commenter.login} from #${number} [skip ci]`;
+              if (sha) {
+                await github.rest.repos.createOrUpdateFileContents({ owner, repo, path: file, branch, message, content, sha });
+              } else {
+                // A branch of its own with only the signatures file, so it never carries code.
+                const { data: blob } = await github.rest.git.createBlob({ owner, repo, content, encoding: 'base64' });
+                const { data: tree } = await github.rest.git.createTree({ owner, repo,
+                  tree: [{ path: file, mode: '100644', type: 'blob', sha: blob.sha }] });
+                const { data: commit } = await github.rest.git.createCommit({ owner, repo, message, tree: tree.sha, parents: [] });
+                await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${branch}`, sha: commit.sha });
+              }
+              signed.add(commenter.id);
+            }
+
+            const missing = [...people].filter(([id]) => !signed.has(id)).map(([, login]) => login);
+            const ok = missing.length === 0 && unlinked.size === 0;
+            await github.rest.repos.createCommitStatus({ owner, repo, sha: pr.head.sha, context: 'CLA',
+              state: ok ? 'success' : 'pending',
+              description: ok ? 'Every contributor has agreed to the CLA' : 'Waiting for the CLA agreement',
+              target_url: `https://github.com/${owner}/${repo}/blob/main/CLA.md` });
+
+            // Keep one comment from the check up to date instead of adding a new one each time.
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number });
+            const mine = comments.find((c) => c.user.type === 'Bot' && c.body.includes(marker));
+            let text;
+            if (ok) {
+              if (!mine) return;
+              text = `${marker}\nThank you. Every contributor to this pull request has agreed to the [CLA](https://github.com/${owner}/${repo}/blob/main/CLA.md).`;
+            } else {
+              text = `${marker}\nThank you for your pull request. Before it can be merged, each contributor needs to agree to the [Plynth Contributor License Agreement](https://github.com/${owner}/${repo}/blob/main/CLA.md) once. It lets the project use your contribution under any licence. You keep your copyright and nobody is paid.\n\nTo agree, comment exactly:\n\n\`\`\`\n${phrase}\n\`\`\`\n`;
+              if (missing.length) text += `\nStill to agree: ${missing.map((l) => '@' + l).join(', ')}.\n`;
+              if (unlinked.size) text += `\nSome commits have an email that is not linked to a GitHub account (${[...unlinked].join(', ')}). Add that email to your GitHub account, then comment \`recheck\`.\n`;
+            }
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body: text });
+            else await github.rest.issues.createComment({ owner, repo, issue_number: number, body: text });
