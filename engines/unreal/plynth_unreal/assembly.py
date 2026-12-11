@@ -340,6 +340,7 @@ def plan(ctx):
     if path is not None:
         doc = read(path)
         ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]
+        ctx.budgets = doc.get("budgets")
         specs, pieces = from_assembly(ctx.job, doc, ctx.building, import_places(ctx))
         ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
         ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]

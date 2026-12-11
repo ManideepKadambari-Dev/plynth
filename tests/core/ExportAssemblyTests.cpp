@@ -219,6 +219,35 @@ TEST_CASE("an assembly with every component kind round trips and fits its schema
     CHECK(exportAssemblyToJson(read.assembly) == json);
 }
 
+TEST_CASE("the assembly takes its light budgets from the project budget", "[core][assembly]")
+{
+    Project project = squareProjectWithWalls();
+    project.settings.name = "My Flat";
+
+    CHECK_FALSE(makeExportAssembly(ExportReport{}, nullptr, project).budgets);
+
+    project.settings.budget.lights = 24;
+    ExportAssembly made = makeExportAssembly(ExportReport{}, nullptr, project);
+    REQUIRE(made.budgets);
+    CHECK(made.budgets->lights == 24);
+    CHECK_FALSE(made.budgets->shadowedLights);
+    CHECK(exportAssemblyToJson(made)["budgets"] == Json{{"lights", 24}, {"shadowed_lights", nullptr}});
+
+    project.settings.budget.lights.reset();
+    project.settings.budget.shadowLights = 6;
+    made = makeExportAssembly(ExportReport{}, nullptr, project);
+    REQUIRE(made.budgets);
+    CHECK_FALSE(made.budgets->lights);
+    CHECK(made.budgets->shadowedLights == 6);
+
+    project.settings.budget.lights = 20;
+    made = makeExportAssembly(ExportReport{}, nullptr, project);
+    CHECK(*made.budgets == AssemblyBudgets{20, 6});
+    const ExportAssemblyRead read = exportAssemblyFromJson(exportAssemblyToJson(made));
+    requireOk(read.status);
+    CHECK(read.assembly == made);
+}
+
 TEST_CASE("an export with nothing written has no meshes and still round trips", "[core][assembly]")
 {
     Project project = squareProjectWithWalls();
