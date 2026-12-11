@@ -2339,7 +2339,7 @@ The picture files you gave Plynth are never changed. Only the copies in `Texture
 **What the Unreal Engine link adds.** The plain FBX stays as it is. When you send to Unreal, the link also:
 
 - Writes each repeated item, such as ten identical chairs or the windows of one kind, once, in `<Name>_Instances.fbx`. Their places are in `<Name>_instances.json`. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window uses a mirrored copy of the mesh. An item with its own look, or an asset used only once, stays a real copy in its group.
-- Turns Nanite on for the building meshes, except those with see-through faces. Glass cannot use Nanite, so it goes into its own mesh.
+- Turns Nanite on for every mesh it sends, the small parts, kit pieces and door leaves included, except those with see-through faces. Glass cannot use Nanite, so it goes into its own mesh. Nanite keeps every triangle, and the fallback mesh is built at full detail.
 - Splits a building into one mesh for each floor, and glass apart, with no more than 64 material slots on any one mesh, so every mesh can use Nanite.
 - Sets collision to simple shapes used as complex, so the engine keeps the collision made from the building and does not read the render mesh.
 - Packs occlusion, roughness and metallic of a material into one picture (an `_ORM` texture), so a material needs fewer pictures.
@@ -2481,7 +2481,15 @@ A small PCG graph that scatters Plynth buildings without overlap:
 
 Your graph or game code can read the actor tags of the spawned copies (Actor Has Tag) to treat small houses, shops or styles differently.
 
-**World Partition.** In **Game settings**, **Stream with World Partition** (on by default) lets placed copies load and unload with the grid, and **HLOD layer** names the layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes that layer when it is missing, as a mesh approximation layer. Both settings are on the Blueprint, so every copy follows them. They only do something in a World Partition level (File > New Level > Open World, or a level with World Partition turned on); the HLODs are made by Build > Build HLODs. Interiors are put on their own data layer by **Rooms as meshes of their own** (see "Choosing what to send").
+**World Partition.** In **Game settings**, **Stream with World Partition** (on by default) lets placed copies load and unload with the grid, and **HLOD layer** names the layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes that layer when it is missing, as a mesh approximation layer. Both settings are on the Blueprint, so every copy follows them. They only do something in a World Partition level (File > New Level > Open World, or a level with World Partition turned on); the HLODs are made by Build > Build HLODs. Interiors are put on their own data layer by **Rooms as meshes of their own** (see "Choosing what to send"). A building with a far version (see the game budget) whose copies stream and that has no **HLOD layer** goes into Plynth's own layer, `/Game/Plynth/Classes/HLOD_Plynth_Far`, which shows each far version as it is beyond the loading range.
+
+**Many copies in one level.** A test city of 500 copies of three buildings cost about 145 draw calls for each copy, most of them the visibility test Unreal runs for every ordinary mesh. A send now keeps that low and the building looks the same up close. Three settings in **Game settings** control it:
+
+- **Nanite** (on by default): every opaque mesh of the building uses Nanite with all its triangles and a full detail fallback. Glass never does. Off: no mesh uses Nanite. The command line is `plynth link unreal set --nanite on|off`.
+- **Distance versions without Nanite** (on by default): meshes that do not use Nanite, such as glass, get two distance versions Unreal Engine makes at half and a quarter of their triangles. The mesh itself is never changed, and meshes under 1000 triangles, meshes with distance versions of their own and meshes the export sent versions for are left alone. `plynth link unreal set --lods on|off`.
+- **Lights fade at** (40 m by default): each light fades out at this distance, lights outside the rooms at twice it, so a street of buildings does not light every room. **Never** keeps every light on at any distance. `plynth link unreal set --light-distance 40` or `off`.
+
+Without any setting, a send also joins components that show the same mesh with the same materials into one instanced component, makes the parts that never move static when the project has no baked lighting (as in Unreal 5.8's own templates) so their shadows stay cached, leaves the shadow off small props in the rooms (up to 0.5 m), and gives props without a cull distance the one of their size class (the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m). Doors, windows and lights stay movable. The send's Nanite check says how many meshes use Nanite.
 
 ### Updates after a build
 

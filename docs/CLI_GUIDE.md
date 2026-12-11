@@ -6061,7 +6061,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; they stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6255,6 +6255,36 @@ plynth link unreal set --copy My_Flat_3 --tint 0.85,0.9,1 --dirt 0.8
 plynth link unreal set --far-glass 60
 plynth link unreal set --fake-interiors on --interiors-folder D:/Library/Rooms
 ```
+
+#### Many copies in one level: Nanite, distance versions and light distance
+
+A city of 500 copies of three buildings showed that each copy cost about 145 draw calls, most of them the visibility test the engine runs for every ordinary mesh. A send now keeps that cost low without changing how a building looks up close:
+
+- Every opaque or masked mesh uses Nanite, kit pieces, parts, door leaves and library items too, with all its triangles and a fallback built at full detail. Glass and other see-through meshes stay ordinary meshes.
+- Meshes that do not use Nanite (glass, or every mesh with `--nanite off`) get two distance versions Unreal Engine makes at half and a quarter of their triangles, shown from a quarter and half of the screen down. The mesh itself is never changed. A mesh under 1000 triangles, a mesh that has distance versions of its own and a mesh the export sent versions for are left as they are.
+- Components that show the same mesh with the same materials join into one instanced component.
+- In a project without baked lighting (Unreal 5.8's own templates), the parts that never move are static, so Unreal keeps their shadows cached. Door and window leaves and lights stay movable. A project that allows baked lighting keeps everything movable, so nothing needs a lighting build.
+- Small props in the rooms, up to 0.5 m on their longest side, cast no shadow. Walls, roofs, furniture and anything outside still do.
+- Props without a cull distance of their own get the one of their size class: the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m. Bigger props are never culled.
+- Every light fades out at the light distance, lights outside the rooms at twice that.
+- A building with a far version whose copies stream with World Partition and no HLOD layer goes into Plynth's own layer, `/Game/Plynth/Classes/HLOD_Plynth_Far`, which places each far version as it is, so copies beyond the loading range show their far version.
+
+| Option | Meaning |
+|---|---|
+| `--nanite on\|off` | On (the default): every opaque or masked mesh uses Nanite as above. Off: no mesh uses Nanite. A quality target without Nanite (`mobile`) turns it off too. Saved as `links.unreal.nanite`, written only when off. |
+| `--lods on\|off` | On (the default): meshes without Nanite get the distance versions above. Off: Plynth makes none and takes away the ones it made. Saved as `links.unreal.lods`, written only when off. |
+| `--light-distance <metres>\|off` | The distance at which each light fades out, from above 0 to 10000 metres; 40 by default. `off` (saved as 0): lights never fade out. Saved as `links.unreal.light_distance`, written only when not 40. |
+
+```
+plynth link unreal set --nanite off
+plynth link unreal set --lods on --light-distance 60
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"nanite":false,"lods":true,"light_distance":40.0,"target":null}}}
+```
+
+The answers of `link unreal status` and `link unreal set` carry `nanite`, `lods` and `light_distance` among the settings. The send's check `nanite` says how many meshes use Nanite, for example "Nanite is on for 182 of 190 meshes; the other 8 have a see-through slot."
 
 ### link unreal unlink
 
