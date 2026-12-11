@@ -8,8 +8,9 @@ over the grid, a CSV profile of each and one memory report.
 
 stream() runs in a second editor session, after the runner built the level's HLODs: it opens the saved level,
 simulates it so World Partition streams the copies around the camera with its normal loading range and shows the
-HLODs beyond it, and measures a camera at street level and the same cameras above the roofs as run(). Its result
-goes to stream.json.
+HLODs beyond it, and measures a camera at street level and the same cameras above the roofs as run(). Before each
+measure it makes the copy nearest the camera the one every building's doors and windows watch, as a player standing
+there would be, and counts the actors and the real doors and windows. Its result goes to stream.json.
 
 The work runs from a tick callback, so the editor keeps drawing while it is measured. Progress goes to
 progress.json in the output folder named in the settings file.
@@ -44,6 +45,11 @@ STREET_PATH_CM = 20000.0
 # How long the simulation may take to start before the streaming measure gives up.
 SIMULATE_WAIT_SECONDS = 120.0
 STREAM_FORMAT = "plynth-perf-stream"
+# The near openings of Plynth's buildings: the component class, the tag of the child actor component that makes the real
+# doors and windows, and the tag of the instanced components that show them still.
+OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthOpenings"
+HOLDER_TAG = "Plynth.OpeningsHolder"
+STATIC_LEAF_TAG = "Plynth.StaticLeaf"
 # The CSV columns written to the result, by the name used there and the column names the engine may give them.
 CSV_COLUMNS = {
     "frame_ms": ("FrameTime",),
@@ -439,19 +445,51 @@ def add_meshes(cost, actor, prefix, assets):
         if count is not None:
             cost[prefix + "instanced"] += 1
             cost[prefix + "instances"] += int(count())
+            if STATIC_LEAF_TAG in tags_of(component):
+                cost[prefix + "still_openings"] += int(count())
+
+
+# Returns the component tags of a component as text, empty when it has none.
+def tags_of(component):
+    try:
+        return [str(tag) for tag in component.get_editor_property("component_tags") or []]
+    except Exception:
+        return []
+
+
+# Returns the child actor components of an actor that hold real doors or windows, without the holder of the near
+# openings, which makes them only near the player.
+def door_holders(actor):
+    return [part for part in actor.get_components_by_class(unreal.ChildActorComponent) if HOLDER_TAG not in tags_of(part)]
+
+
+# Returns the real doors and windows a building copy has now: the child actors of its own door components and those its
+# near openings holder made, and whether that holder has made them.
+def real_openings(actor):
+    count = sum(1 for part in door_holders(actor) if part.get_editor_property("child_actor") is not None)
+    near = False
+    for holder in actor.get_components_by_class(unreal.ChildActorComponent):
+        if HOLDER_TAG not in tags_of(holder):
+            continue
+        made = holder.get_editor_property("child_actor")
+        if made is not None:
+            near = True
+            count += sum(1 for part in door_holders(made) if part.get_editor_property("child_actor") is not None)
+    return count, near
 
 
 # Counts what one copy of a building draws: its mesh components, how many use Nanite, are static or cast no shadow,
-# its instances, the meshes of its door and window child actors, the mesh assets that use Nanite, and its lights with
-# how many cast shadows and fade out at a distance.
+# its instances and the doors and windows among them that are still meshes away from the player, the meshes of its door
+# and window child actors, the mesh assets that use Nanite, and its lights with how many cast shadows and fade out at a
+# distance.
 def building_cost(actor):
     cost = dict((name, 0) for name in ("meshes", "nanite", "static", "no_shadow", "instanced", "instances",
-                                       "child_actors", "child_meshes", "child_nanite", "child_static", "child_no_shadow",
-                                       "child_instanced", "child_instances", "lights", "shadowed_lights",
-                                       "faded_lights"))
+                                       "still_openings", "child_actors", "child_meshes", "child_nanite",
+                                       "child_static", "child_no_shadow", "child_instanced", "child_instances",
+                                       "child_still_openings", "lights", "shadowed_lights", "faded_lights"))
     assets = {}
     add_meshes(cost, actor, "", assets)
-    for holder in actor.get_components_by_class(unreal.ChildActorComponent):
+    for holder in door_holders(actor):
         cost["child_actors"] += 1
         child = holder.get_editor_property("child_actor")
         if child is not None:
@@ -523,7 +561,8 @@ def save_city(level):
     return bool(mapped) and bool(copies)
 
 
-# Counts the building copies and the HLOD actors the simulated world has loaded, or None when it cannot tell.
+# Counts the building copies and the HLOD actors the simulated world has loaded, every actor in it, and the copies
+# whose doors and windows are real now with how many real doors and windows there are, or None when it cannot tell.
 def loaded_counts():
     def count():
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -531,8 +570,50 @@ def loaded_counts():
             return None
         copies = unreal.GameplayStatics.get_all_actors_with_tag(world, COPY_TAG)
         hlods = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.WorldPartitionHLOD)
-        return {"copies": len(copies), "hlod_actors": len(hlods)}
+        found = {"copies": len(copies), "hlod_actors": len(hlods),
+                 "actors": len(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor)),
+                 "near_copies": 0, "real_openings": 0}
+        for actor in copies:
+            real, near = real_openings(actor)
+            found["real_openings"] += real
+            found["near_copies"] += 1 if near else 0
+        return found
     return optional("counting the loaded copies", count)
+
+
+# Counts the actors of the open level and the real doors and windows of the placed copies, as the editor holds them.
+def level_counts():
+    def count():
+        actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+        copies = [actor for actor in actors if COPY_TAG in [str(tag) for tag in actor.get_editor_property("tags")]]
+        return {"actors": len(actors), "real_openings": sum(real_openings(actor)[0] for actor in copies)}
+    return optional("counting the actors of the level", count)
+
+
+# Makes the copy nearest a point the actor every loaded copy's doors and windows measure their distance from, as the
+# player would be there, since a simulated world has no player. Gives the copy's label and how many copies watch it.
+def watch_from(point):
+    def watch():
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+        if world is None:
+            return None
+        copies = unreal.GameplayStatics.get_all_actors_with_tag(world, COPY_TAG)
+        if not copies:
+            return None
+
+        # Returns how far a copy stands from the point, along the ground.
+        def away(actor):
+            spot = actor.get_actor_location()
+            return math.hypot(spot.x - point[0], spot.y - point[1])
+        nearest = min(copies, key=away)
+        switch = unreal.EditorAssetLibrary.load_blueprint_class(OPENINGS_CLASS)
+        watching = 0
+        for actor in copies if switch is not None else []:
+            for component in actor.get_components_by_class(switch):
+                component.set_editor_property("Watcher", nearest)
+                watching += 1
+        return {"watcher": nearest.get_actor_label(), "copies": watching}
+    return optional("setting the actor the doors and windows watch", watch)
 
 
 # Saves a picture of the city from a camera, using the link's own picture code, and gives its path or None.
@@ -620,6 +701,7 @@ class Run:
             self.result["place_seconds"] = round(now - self.started_placing, 1)
             self.result["placed"] = self.placed
             self.result["wait_for_rendering_seconds"] = wait_for_rendering()
+            self.result["level_counts"] = level_counts()
         elif kind == "warmup":
             self.until = clock() + float(self.settings["warmup_seconds"])
         elif kind == "picture" and self.settings["picture"]:
@@ -646,6 +728,7 @@ class StreamRun(Run):
         super().__init__(settings)
         self.result["format"] = STREAM_FORMAT
         self.result["counts"] = {}
+        self.result["watch"] = {}
         self.result_name = "stream.json"
 
     # Opens the saved level, reads the grid of the first session from city.json and plans the stages.
@@ -663,9 +746,9 @@ class StreamRun(Run):
         spots = grid_spots(int(city["count"]), max(1, len(city["blueprints"])), spacing, int(city["seed"]))
         self.street = street_x(spots, spacing)
         self.result["street_x_m"] = round(self.street / 100.0, 2)
-        self.stages = [("simulate", None), ("view", "street"), ("warmup", None), ("count", "street"),
-                       ("measure", "street"), ("view", "above"), ("warmup", None), ("count", "above"),
-                       ("measure", "above"), ("end", None)]
+        self.stages = [("simulate", None), ("view", "street"), ("watch", "street"), ("warmup", None),
+                       ("count", "street"), ("measure", "street"), ("view", "above"), ("watch", "above"),
+                       ("warmup", None), ("count", "above"), ("measure", "above"), ("end", None)]
         self.progress("started")
 
     # Moves the run on by one editor frame.
@@ -693,6 +776,10 @@ class StreamRun(Run):
             set_camera(*views["fixed"](0.0))
         elif kind == "warmup":
             self.until = clock() + float(self.settings["warmup_seconds"])
+        elif kind == "watch":
+            views = street_views(self.street) if label == "street" else roof_views(self.half)
+            point = views["fixed"](0.0)[0] if label == "street" else (0.0, 0.0, 0.0)
+            self.result["watch"][label] = watch_from(point)
         elif kind == "count":
             self.result["counts"][label] = loaded_counts()
         elif kind == "measure":

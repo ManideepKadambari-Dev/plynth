@@ -63,6 +63,28 @@ def mesh(path, nanite):
     return Part(path, nanite_settings=Part(enabled=nanite))
 
 
+class Doors:
+    # The holder a building makes near the player: two real doors.
+    def get_components_by_class(self, cls):
+        if cls.__name__ == "ChildActorComponent":
+            return [Part(child_actor=object()), Part(child_actor=object())]
+        return []
+
+
+class Switch(Part):
+    # The near openings component of a copy: watching the copy itself fills its holder, watching another empties it.
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+        self.owner.parts["ChildActorComponent"][1].props["child_actor"] = Doors() if value is self.owner else None
+
+
+OPENINGS = type("BPC_PlynthOpenings", (), {})
+
+
 class Leaf:
     # The child actor of a window: one glass leaf without Nanite.
     def get_components_by_class(self, cls):
@@ -73,7 +95,8 @@ class Leaf:
 
 class Actor:
     # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
-    # piece, a small prop with no shadow, a window child actor and two lights, one of them casting shadows.
+    # piece, a small prop with no shadow, six still door leaves, a window child actor, the holder of the real doors and
+    # windows near the player with the component that fills it, and two lights, one of them casting shadows.
     def __init__(self, cls, location, rotation):
         self.cls = cls
         self.location = location
@@ -86,19 +109,29 @@ class Actor:
                 Part(static_mesh=mesh("/Game/P/SM_Shell", True), mobility="ComponentMobility.STATIC", cast_shadow=True),
                 Instanced(static_mesh=mesh("/Game/P/SM_Kit_Wall", True), mobility="ComponentMobility.STATIC",
                           cast_shadow=True, count=40),
-                Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False)],
-            "ChildActorComponent": [Part(child_actor=Leaf())],
+                Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False),
+                Instanced(static_mesh=mesh("/Game/P/SM_Leaf", True), mobility="ComponentMobility.MOVABLE",
+                          cast_shadow=True, count=6, component_tags=[city_500.STATIC_LEAF_TAG])],
+            "ChildActorComponent": [Part(child_actor=Leaf()),
+                                    Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
+            "BPC_PlynthOpenings": [Switch(self)],
             "LightComponent": [Part(cast_shadows=True, max_draw_distance=4000.0),
                                Part(cast_shadows=False, max_draw_distance=0.0)]}
 
     def get_components_by_class(self, cls):
         return list(self.parts.get(cls.__name__, []))
 
+    def get_actor_location(self):
+        return self.location
+
     def get_actor_bounds(self, only_colliding):
         return Vector(), Vector(*self.cls.extent)
 
     def set_actor_label(self, label):
         self.label = label
+
+    def get_actor_label(self):
+        return self.label
 
     def set_folder_path(self, path):
         self.folder = path
@@ -137,12 +170,16 @@ class Editor:
         self.frame_seconds = FRAME_SECONDS
         self.classes = {path: BlueprintClass(path.rsplit("_", 1)[-1], (600.0 + 300.0 * number, 500.0, 400.0))
                         for number, path in enumerate(BLUEPRINTS)}
+        self.classes[city_500.OPENINGS_CLASS] = OPENINGS
 
     # Places an actor.
     def spawn_actor_from_class(self, cls, location, rotation):
         actor = Actor(cls, location, rotation)
         self.actors.append(actor)
         return actor
+
+    def get_all_level_actors(self):
+        return list(self.actors)
 
     def destroy_actor(self, actor):
         self.actors.remove(actor)

@@ -19,6 +19,7 @@ param(
     [string]$Python = 'python',
     [ValidateSet('on', 'off')][string]$Nanite = 'on',
     [ValidateSet('on', 'off')][string]$Lods = 'on',
+    [ValidateSet('near', 'always')][string]$Openings = 'near',
     [ValidateSet('template', 'test')][string]$ProjectSettings = 'template',
     [int]$HlodMinutes = 60,
     [switch]$NoStreaming,
@@ -31,7 +32,9 @@ param(
 # what one copy of each building draws (meshes, Nanite, instances, lights). Then, unless -NoStreaming, the editor
 # quits, the HLOD builder of World Partition builds the saved level's HLODs, and a second editor session simulates
 # the level so it streams with its normal loading range, measuring a street camera and the same roof cameras. The
-# sends use the link's Nanite and distance version switches given by -Nanite and -Lods. With -ProjectSettings
+# sends use the link's Nanite and distance version switches given by -Nanite and -Lods, and its doors and windows
+# setting given by -Openings (near: real door and window actors only near the player, counted in both sessions; the
+# streaming session makes the copy nearest each camera the one they watch). With -ProjectSettings
 # template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, virtual
 # shadow maps); test keeps the test project's. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
@@ -171,9 +174,9 @@ function Copy-Sample([string]$sample) {
     if (-not (Test-Path $source)) { throw "There is no sample project $sample." }
     $target = Join-Path $script:samplesFolder $sample
     Copy-Item -Recurse $source $target
-    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--nanite', $Nanite, '--lods', $Lods, '--project', $target) 5
+    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--nanite', $Nanite, '--lods', $Lods, '--openings', $Openings, '--project', $target) 5
     $problem = Get-AnswerProblem $set
-    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off --nanite $Nanite --lods $Lods" $false $problem }
+    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off --nanite $Nanite --lods $Lods --openings $Openings" $false $problem }
     return (Resolve-Path $target).Path
 }
 
@@ -501,7 +504,9 @@ function Write-PerfReport($city, [string]$out) {
     $lines += "Placing the copies took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
-    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods. Project renderer settings: $ProjectSettings."
+    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings. Project renderer settings: $ProjectSettings."
+    $levelCounts = Get-Value $city 'level_counts'
+    $lines += "The level holds $(Get-Value $levelCounts 'actors') actors in the editor, with $(Get-Value $levelCounts 'real_openings') real door and window actors in the copies."
     $costs = Get-Value $city 'per_blueprint_cost'
     if ($costs) {
         $lines += ''
@@ -509,7 +514,7 @@ function Write-PerfReport($city, [string]$out) {
         foreach ($path in @(Get-List (Get-Value $city 'blueprints'))) {
             $cost = Get-Value $costs $path
             if (-not $cost) { $lines += "- $(($path -split '/')[-1]): not counted"; continue }
-            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
+            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances, $(Get-Value $cost 'still_openings') of them still doors and windows), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
         }
     }
     foreach ($note in @(Get-List (Get-Value $city 'notes'))) { $lines += "Skipped engine call: $note" }
@@ -532,6 +537,10 @@ function Write-PerfReport($city, [string]$out) {
     $drawCity = Get-Value (Get-Value (Get-Value (Get-Value (Get-Value $measures 'city') 'fixed') 'csv') 'draw_calls') 'avg'
     $drew = $null -ne $drawEmpty -and $null -ne $drawCity -and $drawCity -gt $drawEmpty
     Add-Step 'the viewport drew the buildings' $drew "draw calls empty $(Format-Number $drawEmpty 0), with buildings $(Format-Number $drawCity 0)"
+    if ($Openings -eq 'near') {
+        $real = Get-Value $levelCounts 'real_openings'
+        Add-Step 'the editor holds no door or window actors of the copies' ($real -eq 0) "$real real door and window actors, $(Get-Value $levelCounts 'actors') actors in the level"
+    }
     return $lines
 }
 
@@ -560,7 +569,7 @@ function Write-StreamReport($stream, [string]$out) {
         $measure = Get-Value $measures $label
         $count = Get-Value $counts $label
         $title = if ($label -eq 'street') { 'street' } else { 'above the roofs' }
-        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded"
+        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded, $(Get-Value $count 'actors') actors in all; $(Get-Value $count 'near_copies') copies near the watched copy $(Get-Value (Get-Value (Get-Value $stream 'watch') $label) 'watcher') with $(Get-Value $count 'real_openings') real door and window actors"
         $lines += '  - ' + (Get-PhaseLine 'standing' (Get-Value $measure 'fixed'))
         $lines += '  - ' + (Get-PhaseLine 'moving' (Get-Value $measure 'fly'))
     }
@@ -573,6 +582,12 @@ function Write-StreamReport($stream, [string]$out) {
         $measure = Get-Value $measures $label
         $measured = $measure -and (Get-Value (Get-Value $measure 'fixed') 'csv') -and (Get-Value (Get-Value $measure 'fly') 'csv')
         Add-Step "streaming ${label}: frame times and profile are measured" ([bool]$measured) "profile $([bool]$measured)"
+        if ($Openings -eq 'near') {
+            $count = Get-Value $counts $label
+            $nearCopies = Get-Value $count 'near_copies'
+            $realDoors = Get-Value $count 'real_openings'
+            Add-Step "streaming ${label}: only the copies near the watched one have real doors and windows" ($nearCopies -ge 1 -and $nearCopies -lt (Get-Value $count 'copies') -and $realDoors -gt 0) "$nearCopies of $(Get-Value $count 'copies') copies near, $realDoors real door and window actors"
+        }
     }
     return $lines
 }

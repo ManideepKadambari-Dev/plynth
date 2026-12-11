@@ -119,11 +119,13 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.saved, ["/Game/PlynthPerf/L_Sends", "/Game/PlynthPerf/L_City500", "dirty"])
             self.assertIs(result["saved_level"], True)
             cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
-            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (3, 3, 3, 1))
-            self.assertEqual((cost["instanced"], cost["instances"]), (1, 40))
+            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (4, 4, 3, 1))
+            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (2, 46, 6))
+            # The holder of the real doors near the player is not a door of its own.
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
-            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (4, 3))
+            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (5, 4))
+            self.assertEqual(result["level_counts"], {"actors": 500, "real_openings": 500})
             self.assertTrue(result["world_partition"])
             self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
             self.assertEqual(editor.properties["monitor_editor_performance"], False)
@@ -176,7 +178,10 @@ class DryRunTests(unittest.TestCase):
                 for phase in ("fixed", "fly"):
                     self.assertGreater(measure[phase]["frames"], 0)
                     self.assertTrue(measure[phase]["csv"])
-                self.assertEqual(result["counts"][label], {"copies": 30, "hlod_actors": 16})
+                # One copy stands for the player, so its doors and windows are real and every other copy's are still.
+                self.assertEqual(result["counts"][label], {"copies": 30, "hlod_actors": 16, "actors": 16,
+                                                           "near_copies": 1, "real_openings": 32})
+                self.assertEqual(result["watch"][label]["copies"], 30)
             # The street camera stands at eye height in a street, never inside a building column.
             street = [camera for camera in editor.cameras if round(camera[2]) == round(city_500.STREET_HEIGHT_CM)]
             self.assertTrue(street)
