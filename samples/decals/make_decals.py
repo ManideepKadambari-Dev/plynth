@@ -122,10 +122,33 @@ def damp_patch(rng, h, w):
 
 
 def water_stain(rng, h, w):
-    mask, d = blob(rng, h, w, 0.45, 0.45, 0.4, 0.3)
-    rings = 0.5 + 0.5 * np.cos(d * 22.0 + fbm(rng, h, w, 4) * 5.0)
-    alpha = mask * (0.18 + 0.32 * rings) + np.exp(-((d - 0.9) / 0.05) ** 2) * 0.35 * (d < 1.2)
-    return tint(rng, h, w, (0.46, 0.33, 0.16)), np.clip(alpha, 0, 1)
+    x, y = grid(h, w)
+    wx = x + (fbm(rng, h, w, 3, 4) - 0.5) * 0.28 + (fbm(rng, h, w, 14, 3) - 0.5) * 0.06
+    wy = y + (fbm(rng, h, w, 3, 4) - 0.5) * 0.28 + (fbm(rng, h, w, 14, 3) - 0.5) * 0.06
+    cx, cy, rx, ry = 0.5, 0.36, 0.4, 0.27
+    d = np.hypot((wx - cx) / rx, (wy - cy) / ry) * (1.0 + (fbm(rng, h, w, 5, 4) - 0.5) * 0.45)
+    inside = smoothstep(1.0, 0.93, d)
+    mottle = 0.10 + 0.22 * fbm(rng, h, w, 8, 5) * (0.6 + 0.8 * fbm(rng, h, w, 3, 3))
+    tide = np.exp(-(((d - 0.97) / 0.035) ** 2)) * 0.55 * (0.4 + 0.9 * fbm(rng, h, w, 9, 4))
+    inner = d + (fbm(rng, h, w, 4, 4) - 0.5) * 0.5
+    tide2 = np.exp(-(((inner - 0.6) / 0.03) ** 2)) * 0.4 * smoothstep(0.45, 0.6, fbm(rng, h, w, 6, 3))
+    drips = np.zeros((h, w))
+    for k in range(int(rng.integers(3, 6))):
+        xk = cx + (rng.random() - 0.5) * 0.55
+        y0 = cy + ry * np.sqrt(max(0.0, 1.0 - ((xk - cx) / rx) ** 2)) * 0.85
+        length = 0.14 + 0.32 * rng.random()
+        width = 0.006 + 0.01 * rng.random()
+        wobble = (fbm(rng, h, w, 4, 3) - 0.5) * 0.03
+        across = np.abs(x - xk - wobble)
+        along = smoothstep(y0 - 0.03, y0 + 0.02, y) * (1.0 - smoothstep(y0 + length - 0.04, y0 + length, y))
+        body = np.exp(-((across / width) ** 2)) * 0.3
+        rim = np.exp(-(((across - width) / 0.003) ** 2)) * 0.35
+        tip = np.exp(-((np.hypot(x - xk - wobble, y - (y0 + length)) / (width * 1.6)) ** 2)) * 0.5
+        drips = np.maximum(drips, (body + rim) * along + tip)
+    alpha = np.clip(inside * mottle + tide + tide2 + drips, 0.0, 1.0)
+    dark = np.clip(tide + tide2 + drips, 0.0, 1.0)
+    colour = tint(rng, h, w, (0.50, 0.37, 0.19), 0.3) * (1.0 - 0.4 * dark)[:, :, None]
+    return np.clip(colour, 0.0, 1.0), alpha
 
 
 def rust_streak(rng, h, w):
@@ -177,9 +200,20 @@ def fracture(rng, start, direction, length, radius, wander=0.8):
 
 
 # Returns a fracture with a few short side branches, as a list of point lists.
-def fracture_with_branches(rng, start, direction, length, radius, branches):
+def fracture_with_branches(rng, start, direction, length, radius, branches, hairs=0):
     main = fracture(rng, start, direction, length, radius)
     lines = [main]
+    for _ in range(hairs):
+        k = int(rng.integers(1, max(2, len(main) - 1)))
+        x, y, r = main[k]
+        back = np.arctan2(main[k][1] - main[k - 1][1], main[k][0] - main[k - 1][0])
+        side = back + rng.choice([-1.0, 1.0]) * rng.uniform(0.3, 1.3)
+        hair = fracture(rng, (x, y), side, length * rng.uniform(0.05, 0.28), 0.65, 0.9)
+        lines.append(hair)
+        if rng.random() < 0.5 and len(hair) > 3:
+            m = int(rng.integers(1, len(hair) - 1))
+            lines.append(fracture(rng, hair[m][:2], side + rng.choice([-1.0, 1.0]) * rng.uniform(0.4, 1.2),
+                                  length * rng.uniform(0.02, 0.08), 0.7, 0.9))
     for _ in range(branches):
         k = int(rng.integers(2, max(3, len(main) - 2)))
         x, y, r = main[k]
@@ -233,28 +267,35 @@ def crack_picture(rng, h, w, lines, dirt=0.3, lip_tint=(0.86, 0.84, 0.80)):
     chip = fbm(rng, h, w, 50, 4)
     pits = fbm(rng, h, w, 160, 2)
     wide = np.clip(radius / (4.0 * SCALE), 0.35, 1.0)
-    edge = near + (chip - 0.5) * 1.1 * wide + (pits - 0.5) * 0.25
+    wobble = ((fbm(rng, h, w, 14, 3) - 0.5) * 7.0 + (chip - 0.5) * 5.0 + (pits - 0.5) * 2.5) * SCALE
+    edge = near + wobble / np.maximum(radius, 0.8 * SCALE) * 0.45 + (chip - 0.5) * 0.9 * wide
     depth = np.clip(1.0 - edge, 0.0, 1.0)
     core = smoothstep(1.0, 0.82, edge)
-    lip = smoothstep(1.9, 1.15, edge) * (1.0 - core) * 0.6
+    patches = smoothstep(0.42, 0.68, fbm(rng, h, w, 26, 4))
+    lip = smoothstep(1.9, 1.15, edge) * (1.0 - core) * 0.6 * (0.25 + 0.75 * patches)
+    flakes = (fbm(rng, h, w, 95, 3) > 0.66) * np.exp(-plain / (9.0 * SCALE)) * wide * (1.0 - core)
+    pitsmask = (fbm(rng, h, w, 120, 3) > 0.7) * np.exp(-plain / (7.0 * SCALE)) * wide * (1.0 - core)
     halo = np.exp(-plain / (15.0 * SCALE)) * dirt * (0.4 + 0.9 * fbm(rng, h, w, 7, 4)) * np.clip(radius / (3.0 * SCALE), 0.3, 1.0)
     halo = np.clip(halo, 0.0, 0.6) * (1.0 - core)
-    inside = np.array([0.05, 0.045, 0.04])[None, None, :] + 0.05 * (1.0 - depth)[:, :, None] * fbm(rng, h, w, 30, 3)[:, :, None]
+    shade = fbm(rng, h, w, 9, 4)
+    inside = np.array([0.03, 0.027, 0.025])[None, None, :] + (0.02 + 0.2 * smoothstep(0.35, 0.75, shade) * (1.0 - depth)
+                                                               + 0.05 * fbm(rng, h, w, 30, 3))[:, :, None]
     layers = [(halo, tint(rng, h, w, (0.16, 0.14, 0.11), 0.25)), (lip, np.array(lip_tint)[None, None, :] * np.ones((h, w, 3))),
-              (core, inside)]
+              (flakes * 0.75, np.array(lip_tint)[None, None, :] * np.ones((h, w, 3)) * 0.95),
+              (pitsmask * 0.8, np.full((h, w, 3), 0.06)), (core, inside)]
     alpha = np.zeros((h, w))
     colour = np.zeros((h, w, 3))
     for layer_alpha, layer_colour in layers:
         out = layer_alpha + alpha * (1.0 - layer_alpha)
         colour = (layer_colour * layer_alpha[:, :, None] + colour * (alpha * (1.0 - layer_alpha))[:, :, None]) / np.maximum(out, 1e-4)[:, :, None]
         alpha = out
-    height = -(depth ** 0.9) * radius + 0.25 * radius * smoothstep(1.9, 1.15, edge) * (1.0 - core)
+    height = -(depth ** 0.9) * radius + 0.25 * radius * smoothstep(1.9, 1.15, edge) * (1.0 - core) * patches - 0.5 * radius * (pitsmask + 0.3 * flakes)
     rough = np.full((h, w), 0.92) - 0.1 * lip
     return np.clip(colour, 0, 1), np.clip(alpha, 0, 1), {"normal": normal_from_height(height, 1.3), "roughness": np.round(rough * 255.0)}
 
 
 def wall_crack(rng, h, w):
-    lines = fracture_with_branches(rng, (w * (0.35 + 0.3 * rng.random()), 2 * SCALE), np.pi / 2 + rng.normal(0, 0.12), h * 1.25, 2.6, 4)
+    lines = fracture_with_branches(rng, (w * (0.35 + 0.3 * rng.random()), 2 * SCALE), np.pi / 2 + rng.normal(0, 0.12), h * 1.25, 2.6, 4, 16)
     return crack_picture(rng, h, w, lines)
 
 
@@ -262,12 +303,12 @@ def hairline_cracks(rng, h, w):
     lines = []
     for k in range(3):
         start = (w * (0.1 + 0.8 * rng.random()), h * (0.05 + 0.25 * rng.random()))
-        lines += fracture_with_branches(rng, start, 0.35 * np.pi + 0.3 * np.pi * rng.random() + k * 0.4, h * 1.1, 1.4, 2)
+        lines += fracture_with_branches(rng, start, 0.35 * np.pi + 0.3 * np.pi * rng.random() + k * 0.4, h * 1.1, 1.4, 2, 8)
     return crack_picture(rng, h, w, lines, dirt=0.2)
 
 
 def floor_crack(rng, h, w):
-    lines = fracture_with_branches(rng, (2 * SCALE, h * (0.35 + 0.3 * rng.random())), rng.normal(0, 0.1), w * 1.25, 2.8, 4)
+    lines = fracture_with_branches(rng, (2 * SCALE, h * (0.35 + 0.3 * rng.random())), rng.normal(0, 0.1), w * 1.25, 2.8, 4, 16)
     return crack_picture(rng, h, w, lines, lip_tint=(0.7, 0.69, 0.67))
 
 
@@ -323,9 +364,13 @@ def moss_patch(rng, h, w):
 
 # Wraps a draw function of a stain so its edge is uneven and speckled instead of a smooth blob, its middle is darker and
 # its roughness is the given value (low for wet or oily). bump makes a small normal map from the opacity.
-def stain(function, rough, bump=0.0):
+def stain(function, rough, bump=0.0, edges=True):
     def draw_stain(rng, h, w):
         colour, alpha = function(rng, h, w)
+        if not edges:
+            fine = fbm(rng, h, w, 90, 3)
+            grained = np.clip(alpha * (0.85 + 0.3 * fine), 0.0, 1.0)
+            return colour, grained, {"roughness": np.round(np.full((h, w), rough) * 255.0)}
         erode = fbm(rng, h, w, 20, 5)
         fine = fbm(rng, h, w, 90, 3)
         ragged = np.clip(alpha * (0.65 + 0.7 * erode), 0.0, 1.0)
@@ -343,7 +388,7 @@ def stain(function, rough, bump=0.0):
 # id, name, category, width, height, draw function, seed
 DECALS = [
     ("decal_damp_patch", "Damp patch", "stain", 1.0, 0.8, stain(damp_patch, 0.35)),
-    ("decal_water_stain", "Water stain", "stain", 0.9, 0.9, stain(water_stain, 0.5)),
+    ("decal_water_stain", "Water stain", "stain", 0.9, 0.9, stain(water_stain, 0.5, edges=False)),
     ("decal_rust_streak", "Rust streak", "stain", 0.3, 1.2, stain(rust_streak, 0.85, 1.5)),
     ("decal_oil_stain", "Oil stain", "stain", 0.8, 0.6, stain(oil_stain, 0.12)),
     ("decal_wall_crack", "Wall crack", "crack", 0.5, 1.2, wall_crack),
