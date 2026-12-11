@@ -35,8 +35,8 @@ param(
 # sends use the link's Nanite and distance version switches given by -Nanite and -Lods, and its doors and windows
 # setting given by -Openings (near: real door and window actors only near the player, counted in both sessions; the
 # streaming session makes the copy nearest each camera the one they watch). With -ProjectSettings
-# template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, virtual
-# shadow maps); test keeps the test project's. The editor runs at below normal priority, and the whole run stops after
+# template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
+# model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
 # numbers. With -DryRun the level script runs against the stand-in editor of the Python tests instead, and nothing
 # else is started. Works in Windows PowerShell 5.1.
@@ -329,13 +329,17 @@ function Set-TreeLimit([int]$id) {
 }
 
 # Gives the project copy the renderer settings of Unreal 5.8's own templates: no baked lighting, so building parts that
-# never move are static, and virtual shadow maps. The test project itself is left as it is.
+# never move are static, virtual shadow maps, and shader model 6 for D3D12, without which the editor draws the fallback
+# of every Nanite mesh. The test project itself is left as it is.
 function Set-TemplateRendering([string]$project) {
     $ini = Join-Path $project 'Config\DefaultEngine.ini'
     $text = [System.IO.File]::ReadAllText($ini)
     $section = '[/Script/Engine.RendererSettings]'
     $lines = "$section`r`nr.AllowStaticLighting=False`r`nr.Shadow.Virtual.Enable=1"
     $text = if ($text.Contains($section)) { $text.Replace($section, $lines) } else { $text + "`r`n$lines`r`n" }
+    $windows = '[/Script/WindowsTargetPlatform.WindowsTargetSettings]'
+    $shaders = "$windows`r`nDefaultGraphicsRHI=DefaultGraphicsRHI_DX12`r`n-D3D12TargetedShaderFormats=PCD3D_SM5`r`n+D3D12TargetedShaderFormats=PCD3D_SM6"
+    $text = if ($text.Contains($windows)) { $text.Replace($windows, $shaders) } else { $text + "`r`n$shaders`r`n" }
     [System.IO.File]::WriteAllText($ini, $text, $utf8)
 }
 
@@ -504,7 +508,8 @@ function Write-PerfReport($city, [string]$out) {
     $lines += "Placing the copies took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
-    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings. Project renderer settings: $ProjectSettings."
+    $project = Get-Value $city 'project'
+    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings. Project renderer settings: $ProjectSettings (baked lighting allowed $(Get-Value $project 'static_lighting'), shader model 6 $(Get-Value $project 'shader_model_6'))."
     $levelCounts = Get-Value $city 'level_counts'
     $lines += "The level holds $(Get-Value $levelCounts 'actors') actors in the editor, with $(Get-Value $levelCounts 'real_openings') real door and window actors in the copies."
     $costs = Get-Value $city 'per_blueprint_cost'

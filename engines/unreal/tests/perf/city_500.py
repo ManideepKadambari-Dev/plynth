@@ -552,6 +552,16 @@ def wait_for_rendering():
     return round(clock() - started, 1)
 
 
+# Returns how the project draws, as the link reads it: whether it allows baked lighting and whether its shaders
+# include shader model 6, without which Unreal draws the fallback of every Nanite mesh.
+def project_drawing():
+    def read():
+        from plynth_unreal import project_settings
+        return {"static_lighting": project_settings.static_lighting_allowed(),
+                "shader_model_6": project_settings.draws_nanite()}
+    return optional("reading the project's drawing settings", read)
+
+
 # Saves the city level and the copies in it, so the streaming session can open it and the runner can build its
 # HLODs. Gives True when both were saved.
 def save_city(level):
@@ -657,6 +667,7 @@ class Run:
     def start(self):
         self.result["world_partition"] = open_level(self.settings)
         self.result["editor_settings"] = prepare_editor()
+        self.result["project"] = project_drawing()
         classes, extents, costs = blueprint_classes(self.settings["blueprints"])
         self.result["per_blueprint_cost"] = costs
         self.classes = classes
@@ -860,15 +871,20 @@ class Measure:
 
 
 # Called by the editor after every frame: moves the run on and ends it on any error.
+# Saving a level or waiting for shaders lets the editor draw frames, which calls this again before the stage that
+# started it is done; such a call is skipped, or the run would finish before the stage wrote its result.
 def on_tick(delta):
     run = STATE.get("run")
-    if run is None:
+    if run is None or STATE.get("busy"):
         return
+    STATE["busy"] = True
     try:
         run.tick(clock())
     except Exception as error:
         unreal.log_warning(traceback.format_exc())
         run.finish("%s: %s" % (type(error).__name__, error))
+    finally:
+        STATE["busy"] = False
 
 
 # Removes the tick callback.

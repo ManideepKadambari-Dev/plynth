@@ -6284,7 +6284,7 @@ plynth link unreal set --lods on --light-distance 60
 {"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"nanite":false,"lods":true,"light_distance":40.0,"target":null}}}
 ```
 
-The answers of `link unreal status` and `link unreal set` carry `nanite`, `lods` and `light_distance` among the settings. The send's check `nanite` says how many meshes use Nanite, for example "Nanite is on for 182 of 190 meshes; the other 8 have a see-through slot."
+The answers of `link unreal status` and `link unreal set` carry `nanite`, `lods` and `light_distance` among the settings. The send's check `nanite` says how many meshes use Nanite, for example "Nanite is on for 182 of 190 meshes; the other 8 have a see-through slot." Nanite needs shader model 6: a project whose Windows shaders are SM5 only (Project Settings, Platforms, Windows, D3D12 Targeted Shader Formats) draws the full detail fallback of every Nanite mesh instead, and the send says so in its notes. Unreal 5.8's own templates have SM6.
 
 #### Doors and windows near the player
 

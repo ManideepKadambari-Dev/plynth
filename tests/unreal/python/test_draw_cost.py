@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
-from plynth_unreal import assembly, components, jobfile, mesh_settings  # noqa: E402
+from plynth_unreal import assembly, components, jobfile, mesh_settings, project_settings  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal.checks import nanite as nanite_check  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
@@ -429,6 +429,60 @@ class LodTests(Case):
         self.assertEqual(ours.tags[lod_reduction.TAG], "")
         self.assertFalse(lod_reduction.lods_on(self.context(lods=False)))
         self.assertTrue(lod_reduction.lods_on(self.context()))
+
+
+TEMPLATE_INI = """[/Script/Engine.RendererSettings]
+r.AllowStaticLighting=False
+r.Shadow.Virtual.Enable=1
+
+[/Script/WindowsTargetPlatform.WindowsTargetSettings]
+DefaultGraphicsRHI=DefaultGraphicsRHI_DX12
+-D3D12TargetedShaderFormats=PCD3D_SM5
++D3D12TargetedShaderFormats=PCD3D_SM6
+"""
+OLD_INI = """[/Script/Engine.RendererSettings]
+; Lumen
+r.DynamicGlobalIlluminationMethod=1
+"""
+
+
+class ProjectSettingsTests(unittest.TestCase):
+    # A project made from Unreal 5.8's templates has no baked lighting and shader model 6.
+    def test_template_project(self):
+        self.assertIs(project_settings.static_lighting_in(TEMPLATE_INI), False)
+        self.assertIs(project_settings.shader_model_6_in(TEMPLATE_INI), True)
+
+    # A project that never set them allows baked lighting by the engine's default and has shader model 5 only, so
+    # Unreal draws the fallback of every Nanite mesh (the 500 building test project).
+    def test_project_without_the_settings(self):
+        self.assertIsNone(project_settings.static_lighting_in(OLD_INI))
+        self.assertIs(project_settings.shader_model_6_in(OLD_INI), False)
+        self.assertIs(project_settings.shader_model_6_in(TEMPLATE_INI.replace("+D3D12", "-D3D12")), False)
+        self.assertIs(project_settings.static_lighting_in(OLD_INI + "r.AllowStaticLighting=True\n"), True)
+
+    # The ini wins over the editor's settings object, and an unknown project allows baked lighting.
+    def test_static_lighting_allowed(self):
+        with mock.patch.object(project_settings, "engine_ini", lambda: TEMPLATE_INI):
+            self.assertFalse(project_settings.static_lighting_allowed())
+            self.assertTrue(assembly.static_lighting_off())
+        with mock.patch.object(project_settings, "engine_ini", lambda: None):
+            self.assertTrue(project_settings.static_lighting_allowed())
+            self.assertIsNone(project_settings.draws_nanite())
+
+    # A send notes how parts move and warns when the project's shaders cannot draw Nanite.
+    def test_the_send_notes_how_the_project_draws(self):
+        for text, warned in ((OLD_INI, True), (TEMPLATE_INI, False)):
+            ctx = fake_engine.context("x")
+            ctx.static_mobility = text == TEMPLATE_INI
+            with mock.patch.object(project_settings, "engine_ini", lambda: text):
+                assembly.note_drawing(ctx)
+            notes = " ".join(ctx.result.notes)
+            self.assertIn("static" if ctx.static_mobility else "movable", notes)
+            self.assertEqual("shader model 5" in notes, warned)
+        ctx = fake_engine.context("x", nanite=False)
+        with mock.patch.object(project_settings, "engine_ini", lambda: OLD_INI):
+            assembly.note_drawing(ctx)
+        self.assertNotIn("shader model 5", " ".join(ctx.result.notes))
 
 
 if __name__ == "__main__":

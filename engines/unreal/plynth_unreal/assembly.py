@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import jobfile, mesh_settings, placements_file, ue, user_slots
+from . import jobfile, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -498,15 +498,11 @@ def joined(members):
     return bp.spec(first["name"], "instanced", first["group"], **values)
 
 
-# Returns True when the project draws without baked lighting, so building parts that never move can be static and
-# the engine keeps their shadows cached. Projects that allow baked lighting keep everything movable, so nothing needs
-# a lighting build. None when this engine does not say, which counts as allowed.
+# Returns True when the project draws without baked lighting, so building parts that never move can be static.
+# Projects that allow baked lighting keep everything movable, so nothing ever needs a lighting build; Unreal 5.8 caches
+# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold).
 def static_lighting_off():
-    try:
-        settings = unreal.get_default_object(unreal.RendererSettings)
-        return not bool(settings.get_editor_property("allow_static_lighting"))
-    except Exception:
-        return False
+    return not project_settings.static_lighting_allowed()
 
 
 # Gives the planned components how they draw (issue 243, the 500 building test): mesh components that never move are
@@ -592,12 +588,27 @@ def assembly_path(ctx):
     return path
 
 
+# Notes in the result how the project draws the building: static or movable parts, and when the project's shaders
+# lack shader model 6, that Unreal shows the full detail fallback of every Nanite mesh instead of Nanite.
+def note_drawing(ctx):
+    if getattr(ctx, "result", None) is None:
+        return
+    ctx.result.note("Building parts that never move are %s." % (
+        "static, as the project draws without baked lighting" if ctx.static_mobility else
+        "movable, as the project allows baked lighting, so no lighting build is needed"))
+    if mesh_settings.quality(ctx)["nanite"] and project_settings.draws_nanite() is False:
+        ctx.result.note("The project's Windows shaders are shader model 5 only, so Unreal draws the fallback mesh of "
+                        "every Nanite mesh, at full detail but without Nanite's speed. Add SM6 under Project Settings, "
+                        "Platforms, Windows, D3D12 Targeted Shader Formats, as Unreal 5.8's own templates do.")
+
+
 # Returns what the Blueprint should hold for this send, and the moving pieces each needing a Blueprint: (specs,
 # pieces). The assembly file is read when the job names one; an older job is turned into the same form from its
 # meshes, placements, openings and light files.
 def plan(ctx):
     path = assembly_path(ctx)
     ctx.static_mobility = static_lighting_off()
+    note_drawing(ctx)
     if path is not None:
         doc = read(path)
         ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]

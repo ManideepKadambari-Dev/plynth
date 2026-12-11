@@ -161,6 +161,7 @@ class Editor:
         self.levels = []
         self.saved = []
         self.loaded = []
+        self.reentered = 0
         self.simulating = False
         self.simulate_calls = 0
         self.ended = 0
@@ -220,6 +221,14 @@ class Editor:
     def editor_request_end_play(self):
         self.ended += 1
         self.simulating = False
+
+    # Saves a level. Like the engine's progress window, it draws a frame while it saves, which calls the tick callback.
+    def save_map(self, world, path):
+        self.saved.append(path)
+        if self.callbacks:
+            self.reentered += 1
+            self.callbacks[1](self.frame_seconds)
+        return True
 
     def save_dirty_packages(self, maps, content):
         self.saved.append("dirty")
@@ -293,7 +302,7 @@ def stand_in(folder):
         "SystemLibrary": type("SystemLibrary", (), {"execute_console_command": staticmethod(editor.execute_console_command)}),
         "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get)}),
         "AutomationLibrary": type("AutomationLibrary", (), {"finish_loading_before_screenshot": staticmethod(lambda: None)}),
-        "EditorLoadingAndSavingUtils": type("Saving", (), {"save_map": staticmethod(lambda world, path: editor.saved.append(path) or True),
+        "EditorLoadingAndSavingUtils": type("Saving", (), {"save_map": staticmethod(editor.save_map),
                                                            "save_dirty_packages": staticmethod(editor.save_dirty_packages),
                                                            "load_map": staticmethod(editor.load_map)}),
         "GameplayStatics": type("GameplayStatics", (), {

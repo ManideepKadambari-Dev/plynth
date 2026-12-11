@@ -117,6 +117,8 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.levels, [("/Game/PlynthPerf/L_City500", city_500.TEMPLATE)])
             # The sends level is saved before the city level is made, and the city level with its copies at the end.
             self.assertEqual(editor.saved, ["/Game/PlynthPerf/L_Sends", "/Game/PlynthPerf/L_City500", "dirty"])
+            # Saving draws a frame that calls the tick again; that call is skipped, so the result still has the save.
+            self.assertGreater(editor.reentered, 0)
             self.assertIs(result["saved_level"], True)
             cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
             self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (4, 4, 3, 1))
