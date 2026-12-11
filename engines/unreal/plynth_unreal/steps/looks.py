@@ -5,6 +5,7 @@ import os
 import unreal
 
 from .. import components, importing, instance_plan, looks, texture_settings, ue, user_slots
+from .. import openings_near as near
 from .. import blueprint_plan as bp
 from ..context import file_hash
 from ..errors import LinkError
@@ -169,6 +170,7 @@ def import_interiors(ctx):
 
 # Gives each placed copy the job names its own variation (issue 245): the custom primitive data of every Plynth
 # component of that copy, kept in the level as the copy's own values. A name no copy in the open level has is noted.
+# Still door leaves keep none, like the real doors that take their place near the player.
 @step("copy_looks", 101, "level_failed", applies=lambda ctx: bool(looks.read(ctx.job)["copies"]))
 def copies(ctx):
     placed = dict((actor.get_actor_label(), actor) for actor in blueprint_step.placed_copies(ctx))
@@ -183,7 +185,7 @@ def copies(ctx):
             actor.modify()
             for component in actor.get_components_by_class(unreal.PrimitiveComponent):
                 tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
-                if bp.MADE_TAG not in tags:
+                if bp.MADE_TAG not in tags or near.STATIC_TAG in tags:
                     continue
                 if components.set_copy_custom_data(component, item["custom_data"]):
                     count += 1

@@ -661,14 +661,16 @@ class StepTests(unittest.TestCase):
         self.assertEqual(lights_check.count_check(ctx, "spot", 1, "spot lights")[0], "pass")
         self.assertEqual(lights_check.count_check(ctx, "spot", 2, "spot lights")[0], "warning")
 
-    # A moving piece is a child actor of Plynth's door class at its hinge, its class set through the property
-    # (issue 237), with the leaf mesh and the open angle set on the copy it makes; no piece Blueprint is made.
+    # With openings always, a moving piece is a child actor of Plynth's door class at its hinge, its class set through
+    # the property (issue 237), with the leaf mesh and the open angle set on the copy it makes; no piece Blueprint is
+    # made.
     def test_moving_piece(self):
         leaf = CONTENT + "/Openings/SM_f1_o1_Leaf"
         self.editor.assets[leaf] = "leaf mesh"
         door_class = Blueprint("BP_PlynthDoor")
         self.editor.assets[gc.class_path("door")] = door_class
         ctx = self.context()
+        ctx.job["openings"] = "always"
         ctx.pieces = [{"mesh": "SM_f1_o1_Leaf", "opening": "o1", "kind": "door", "part": "leaf", "hinge": [1.0, 2.0, 0.0],
                        "axis": [0, 0, 1], "open_angle": -90.0, "path": leaf}]
         self.send(ctx)

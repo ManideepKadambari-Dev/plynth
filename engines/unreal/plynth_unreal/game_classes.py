@@ -5,7 +5,10 @@ CLASSES_PATH = "/Game/Plynth/Classes"
 DOOR = "BP_PlynthDoor"
 WINDOW = "BP_PlynthWindow"
 SWITCH = "BPC_PlynthLightSwitch"
+OPENINGS = "BPC_PlynthOpenings"
 LEAF = "Leaf"
+# The tag of the component that is the leaf of a door or window class, Plynth's or the user's.
+LEAF_TAG = "PlynthLeaf"
 SWITCH_COMPONENT = "LightSwitch"
 
 # The variables of the door and window classes: name, type and whether each placed copy can set it.
@@ -17,16 +20,26 @@ SWITCH_VARIABLES = (("Lights", "object:LightComponent[]", False), ("Brightness",
 # The calls each class answers, checked after it is made.
 OPENABLE_CALLS = ("Open", "Close", "Lock", "Unlock", "IsOpen")
 SWITCH_CALLS = ("TurnOn", "TurnOff", "SetLevel")
+# The variables of the near openings component: the distances in centimetres at which the building's doors and
+# windows become real actors and go again, how often it looks, a switch and an actor game code may set, the holder
+# class, and for each door or window its holder component, its instanced component, its instance and its opening.
+# Holder is the building's child actor component that makes the holder; Seen and Limit are working values.
+NEAR_VARIABLES = (("NearDistance", "real", True), ("FarDistance", "real", True), ("Interval", "real", True),
+                  ("KeepNear", "bool", True), ("Watcher", "object:Actor", True), ("HolderClass", "class:Actor", True),
+                  ("Holders", "name[]", True), ("Leaves", "name[]", True), ("Indexes", "int[]", True),
+                  ("Openings", "name[]", True), ("Holder", "object:ChildActorComponent", False),
+                  ("Seen", "object:Actor", False), ("Limit", "real", False))
+NEAR_CALLS = ("Check", "OpeningActor")
 # The variables a user's light class gets when it has them, with the light's values.
 LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "Room")
 
 
-# Returns the asset name of Plynth's class for doors, windows or the light switch.
+# Returns the asset name of Plynth's class for doors, windows, the light switch or the near openings component.
 def class_name(kind):
-    return {"door": DOOR, "window": WINDOW, "switch": SWITCH}[kind]
+    return {"door": DOOR, "window": WINDOW, "switch": SWITCH, "openings": OPENINGS}[kind]
 
 
-# Returns the package path of Plynth's class for doors, windows or the light switch.
+# Returns the package path of Plynth's class for doors, windows, the light switch or the near openings component.
 def class_path(kind):
     return CLASSES_PATH + "/" + class_name(kind)
 
@@ -71,13 +84,13 @@ def switch_spec():
     return bp.spec(SWITCH_COMPONENT, "switch", "props", component_class=class_path("switch"))
 
 
-# True when the planned components use one of Plynth's classes: a door or window child of Plynth's class, or a
-# light the switch drives.
+# True when the planned components use one of Plynth's classes: a door or window child of Plynth's class, a light
+# the switch drives, or the near openings component.
 def uses_classes(specs):
     plynth = (class_path("door"), class_path("window"))
     for item in specs:
         if item["kind"] == "child" and item["values"].get("actor_class") in plynth:
             return True
-        if item["kind"] == "switch":
+        if item["kind"] in ("switch", "openings"):
             return True
     return False

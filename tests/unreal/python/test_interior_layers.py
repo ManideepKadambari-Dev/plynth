@@ -197,6 +197,7 @@ class InteriorTests(unittest.TestCase):
         job = copy.deepcopy(base.older(self.source))
         job["assembly_file"] = "Square_assembly.json"
         job["level"]["place_actors"] = place
+        job["openings"] = "always"
         for name in ("SM_Square_f1", "SM_Square_f1_Inside", "SM_Square_Exterior", "SM_Square_Column", "SM_Square_Chair",
                      "SM_Square_Leaf_in"):
             self.editor.assets.setdefault(CONTENT + "/Meshes/" + name, "mesh " + name)

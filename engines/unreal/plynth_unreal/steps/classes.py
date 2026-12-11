@@ -1,7 +1,8 @@
 import unreal
 
-from .. import class_graphs, ue
+from .. import class_graphs, components, ue
 from .. import game_classes as gc
+from .. import openings_near as near
 from ..errors import LinkError
 from ..registry import step
 
@@ -11,13 +12,18 @@ TAG = "Plynth.Classes"
 # What each class is made from: its parent class, the function that fills it and the calls it must answer.
 MAKERS = {"door": ("Actor", class_graphs.build_openable, gc.OPENABLE_CALLS),
           "window": ("Actor", class_graphs.build_openable, gc.OPENABLE_CALLS),
-          "switch": ("ActorComponent", class_graphs.build_switch, gc.SWITCH_CALLS)}
+          "switch": ("ActorComponent", class_graphs.build_switch, gc.SWITCH_CALLS),
+          "openings": ("ActorComponent", class_graphs.build_near, gc.NEAR_CALLS)}
 
 
-# Returns the kinds of Plynth class the planned components use.
+# Returns the kinds of Plynth class the planned components use, and the near openings component when the job makes
+# doors and windows near the player and the building has one that can be a still mesh.
 def wanted(ctx):
     kinds = set()
-    for item in getattr(ctx, "components", None) or []:
+    planned = getattr(ctx, "components", None) or []
+    if near.settings(getattr(ctx, "job", None) or {})[0] == "near" and any(near.is_swappable(item) for item in planned):
+        kinds.add("openings")
+    for item in planned:
         if item["kind"] == "child" and item["values"].get("actor_class") == gc.class_path("door"):
             kinds.add("door")
         elif item["kind"] == "child" and item["values"].get("actor_class") == gc.class_path("window"):
@@ -28,8 +34,10 @@ def wanted(ctx):
 
 
 # Makes Plynth's game classes in Content/Plynth/Classes the first time a building needs them: the door and window
-# classes that open, close and lock, and the light switch that turns a building's lights on, off and dims them. A
-# class that is there is never changed, so the user's own changes to it stay.
+# classes that open, close and lock, the light switch that turns a building's lights on, off and dims them, and the
+# component that makes a building's doors and windows real near the player. A class that is there is never changed,
+# so the user's own changes to it stay; the one exception is the PlynthLeaf tag a door or window class made before
+# 0.5.4 gets on its leaf, which the near openings component finds the leaf by.
 @step("classes", 86, "level_failed", applies=lambda ctx: bool(wanted(ctx)))
 def make_classes(ctx):
     ue.make_folder(gc.CLASSES_PATH)
@@ -37,9 +45,31 @@ def make_classes(ctx):
         path = gc.class_path(kind)
         found = ue.load(path)
         if found is not None:
-            ctx.claim_shared(found, path, "unchanged", TAG)
+            tagged = kind in ("door", "window") and tag_leaf(found)
+            ctx.claim_shared(found, path, "updated" if tagged else "unchanged", TAG)
             continue
         ctx.claim_shared(make(ctx, kind), path, "created", TAG)
+
+
+# Gives the leaf of a door or window class the PlynthLeaf tag when it lacks it, keeping its other tags, and compiles
+# the class. Returns True when it changed.
+def tag_leaf(blueprint):
+    try:
+        _, found = components.read(blueprint)
+    except Exception as error:
+        ue.warn("could not read the parts of %s: %s" % (blueprint.get_name(), error))
+        return False
+    leaf = found.get(gc.LEAF, (None, None))[1]
+    if leaf is None:
+        ue.warn("%s has no %s component to tag %s" % (blueprint.get_name(), gc.LEAF, gc.LEAF_TAG))
+        return False
+    tags = [str(tag) for tag in ue.try_get(leaf, "component_tags", []) or []]
+    if gc.LEAF_TAG in tags:
+        return False
+    if not ue.try_set(leaf, "component_tags", [unreal.Name(tag) for tag in tags + [gc.LEAF_TAG]]):
+        return False
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return True
 
 
 # Makes one class under a temporary name, fills and checks it, then gives it its real name, so a half made class is

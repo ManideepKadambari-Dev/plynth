@@ -1,0 +1,427 @@
+import copy
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
+
+import fake_unreal  # noqa: E402
+
+unreal = fake_unreal.install()
+
+import fake_engine  # noqa: E402
+import test_blueprint as base  # noqa: E402
+import test_draw_cost as draw  # noqa: E402
+from plynth_unreal import assembly, looks  # noqa: E402
+from plynth_unreal import components, jobfile, ue  # noqa: E402
+from plynth_unreal import blueprint_plan as bp  # noqa: E402
+from plynth_unreal import game_classes as gc  # noqa: E402
+from plynth_unreal import openings_near as near  # noqa: E402
+from plynth_unreal.checks import near_openings as near_check  # noqa: E402
+from plynth_unreal.checks import openings as openings_check  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
+from plynth_unreal.steps import classes  # noqa: E402
+
+CONTENT = base.CONTENT
+HOLDER = CONTENT + "/BP_Square_Openings"
+
+
+class Kind(type):
+    # An engine component class: a template is one of it when its class name says so.
+    def __instancecheck__(cls, obj):
+        return getattr(obj, "class_name", None) == cls.__name__
+
+
+ChildActorComponent = Kind("ChildActorComponent", (), {})
+InstancedStaticMeshComponent = Kind("InstancedStaticMeshComponent", (), {})
+StaticMeshComponent = Kind("StaticMeshComponent", (), {})
+
+
+# Returns a door or window leaf as the assembly plans it.
+def leaf(name, mesh="/Game/M/SM_Leaf", x=100.0, actor_class=None, tags=None, angle=90.0):
+    return bp.spec(name, "child", "openings", transform=bp.transform((x, -200.0, 0.0), (0.0, 90.0, 0.0)),
+                   tags=list(tags or ["Plynth.Door"]), actor_class=actor_class or gc.class_path("door"),
+                   data=gc.opening_data(mesh, angle, name.split("_")[1], tags or []))
+
+
+# Returns an assembly of a shell, two doors with one leaf mesh and a window with another.
+def near_assembly():
+    return {"format": "plynth-export-assembly", "version": 1, "building": "Square",
+            "meshes": [{"id": "shell_f1", "role": "shell", "asset": "SM_Square_Shell_f1", "folder": "Meshes/Shell"},
+                       {"id": "leaf_door", "role": "opening", "asset": "SM_Square_Leaf_Door", "folder": "Openings"},
+                       {"id": "leaf_win", "role": "opening", "asset": "SM_Square_Sash", "folder": "Openings"}],
+            "components": [
+                {"name": "Shell_f1", "kind": "mesh", "mesh": "shell_f1", "group": "shell"},
+                {"name": "Door_o1", "kind": "door", "opening": "o1", "leaf_mesh": "leaf_door", "hinge": [1, 0, 0],
+                 "open_angle": 90, "group": "openings", "tags": ["Plynth.Door", "Room:r1"]},
+                {"name": "Door_o2", "kind": "door", "opening": "o2", "leaf_mesh": "leaf_door", "hinge": [3, 0, 0],
+                 "open_angle": 90, "group": "openings", "tags": ["Plynth.Door", "Room:r2"]},
+                {"name": "Window_o3", "kind": "window", "opening": "o3", "leaf_mesh": "leaf_win", "hinge": [0, 4, 1],
+                 "open_angle": 45, "group": "openings", "tags": ["Plynth.Window"]}]}
+
+
+class SettingsTests(unittest.TestCase):
+    # A job without the keys makes doors and windows near the player within 30 m; the keys change that.
+    def test_settings(self):
+        self.assertEqual(near.settings({}), ("near", 30.0))
+        self.assertEqual(near.settings({"openings": "always", "openings_radius": 12}), ("always", 12.0))
+        self.assertEqual(near.holder_name("BP_House"), "BP_House_Openings")
+
+    # The job file takes near or always and a radius above 0 up to 10000 metres, and refuses anything else.
+    def test_job_keys(self):
+        self.assertIsNone(job_problem(openings="near"))
+        self.assertIsNone(job_problem(openings="always", openings_radius=5))
+        for key, value in (("openings", "sometimes"), ("openings", True), ("openings_radius", 0),
+                           ("openings_radius", -3), ("openings_radius", 20000), ("openings_radius", "far"),
+                           ("openings_radius", False)):
+            self.assertIn(key, job_problem(**{key: value}))
+
+
+# Returns the message of the bad_job error a job with the changes raises, or None when it is valid.
+def job_problem(**changes):
+    with fake_engine.temp_folder() as folder:
+        try:
+            jobfile.validate(fake_engine.job(folder, **changes))
+        except LinkError as error:
+            return error.message
+    return None
+
+
+class SplitTests(unittest.TestCase):
+    # Leaves of one mesh share an instanced component in their order, each other mesh gets its own; the real ones
+    # move to the holder unchanged but for a tag of their name; the building gets the holder and the Openings
+    # component whose lists name each door's holder, instanced component, instance and opening.
+    def test_split(self):
+        shell = bp.spec("Shell", "mesh", "shell", mesh="/Game/M/SM_Shell", materials=[])
+        one = leaf("Door_o1", x=300.0)
+        two = leaf("Door_o2", x=-400.0)
+        three = leaf("Window_o3", mesh="/Game/M/SM_Sash", x=0.0, tags=["Plynth.Window"])
+        three["values"]["leaf_max_draw_cm"] = 25000.0
+        three["values"]["hlod"] = False
+        out, holders = near.split([shell, one, two, three], 30.0, "/Game/P/BP_X_Openings")
+        named = dict((item["name"], item) for item in out)
+        self.assertEqual(sorted(named), ["Openings", "OpeningsHolder", "Shell", "Static_Door_o1", "Static_Window_o3"])
+        doors = named["Static_Door_o1"]
+        self.assertEqual(doors["kind"], "instanced")
+        self.assertEqual(doors["group"], "openings")
+        self.assertEqual(doors["values"]["mesh"], "/Game/M/SM_Leaf")
+        self.assertEqual(doors["values"]["materials"], [])
+        self.assertEqual(doors["values"]["mobility"], "movable")
+        self.assertEqual(doors["values"]["tags"], [near.STATIC_TAG, "Static_Door_o1"])
+        self.assertEqual(doors["values"]["instances"], [one["values"]["transform"], two["values"]["transform"]])
+        self.assertNotIn("max_draw_cm", doors["values"])
+        sash = named["Static_Window_o3"]["values"]
+        self.assertEqual((sash["max_draw_cm"], sash["hlod"]), (25000.0, False))
+        self.assertEqual([item["name"] for item in holders], ["Door_o1", "Door_o2", "Window_o3"])
+        self.assertEqual(holders[0]["values"]["tags"], ["Plynth.Door", "Door_o1"])
+        self.assertEqual(holders[0]["values"]["data"], one["values"]["data"])
+        self.assertEqual(holders[0]["values"]["transform"], one["values"]["transform"])
+        self.assertEqual(named["OpeningsHolder"]["kind"], "holder")
+        self.assertEqual(named["OpeningsHolder"]["values"]["tags"], [near.HOLDER_TAG])
+        data = named["Openings"]["values"]["data"]
+        self.assertEqual(named["Openings"]["kind"], "openings")
+        self.assertEqual(data["NearDistance"], 3447.21)
+        self.assertEqual(data["FarDistance"], 3947.21)
+        self.assertEqual(data["Interval"], near.INTERVAL_S)
+        self.assertEqual(data["HolderClass"], "/Game/P/BP_X_Openings")
+        self.assertEqual(data["Holders"], ["Door_o1", "Door_o2", "Window_o3"])
+        self.assertEqual(data["Leaves"], ["Static_Door_o1", "Static_Door_o1", "Static_Window_o3"])
+        self.assertEqual(data["Indexes"], [0, 1, 0])
+        self.assertEqual(data["Openings"], ["o1", "o2", "o3"])
+        self.assertIs(near.component_of(out), named["Openings"])
+
+    # The reach is the farthest leaf from the building's origin, so the radius counts from every door.
+    def test_reach(self):
+        self.assertEqual(near.reach_cm([leaf("Door_o1", x=300.0), leaf("Door_o2", x=-400.0)]), 447.21)
+
+    # A leaf can_swap refuses, a leaf without its own mesh and anything that is not a leaf stay as they are; with
+    # nothing to swap the list comes back whole.
+    def test_what_stays(self):
+        mine = leaf("Door_o1", actor_class="/Game/Mine/BP_Door")
+        bare = leaf("Door_o2")
+        del bare["values"]["data"]["LeafMesh"]
+        light = gc.user_light_spec(bp.spec("Lamp", "light", "props", light="point", lumens=10.0, color=[1, 1, 1],
+                                           radius=100.0, shadows=False), "/Game/Mine/BP_Lamp")
+        specs = [mine, bare, light]
+        out, holders = near.split(specs, 30.0, "/Game/P/H", lambda item: False)
+        self.assertEqual((out, holders), (specs, []))
+        out, holders = near.split(specs, 30.0, "/Game/P/H")
+        self.assertEqual([item["name"] for item in holders], ["Door_o1"])
+        self.assertIn(bare, out)
+        self.assertIn(light, out)
+
+    # Inside leaves keep the inside tag on their own instanced component.
+    def test_inside_leaves(self):
+        inside = leaf("Door_o1", tags=["Plynth.Door", bp.INSIDE_TAG])
+        outside = leaf("Door_o2")
+        out, _ = near.split([inside, outside], 30.0, "/Game/P/H")
+        statics = [item for item in out if item["kind"] == "instanced"]
+        self.assertEqual([item["name"] for item in statics], ["Static_Door_o1", "Static_Door_o2"])
+        self.assertIn(bp.INSIDE_TAG, statics[0]["values"]["tags"])
+        self.assertNotIn(bp.INSIDE_TAG, statics[1]["values"]["tags"])
+
+    # The class step makes the near openings component only in near mode and only for a building with a leaf to swap.
+    def test_class_wanted(self):
+        class Ctx:
+            pass
+        ctx = Ctx()
+        ctx.components = [leaf("Door_o1")]
+        ctx.job = {}
+        self.assertEqual(classes.wanted(ctx), {"door", "openings"})
+        ctx.job = {"openings": "always"}
+        self.assertEqual(classes.wanted(ctx), {"door"})
+        ctx.job = {}
+        del ctx.components[0]["values"]["data"]["LeafMesh"]
+        self.assertEqual(classes.wanted(ctx), {"door"})
+        self.assertTrue(gc.uses_classes([bp.spec("Openings", "openings", "openings", data={})]))
+        self.assertEqual(gc.class_path("openings"), "/Game/Plynth/Classes/BPC_PlynthOpenings")
+
+
+class WriteTests(unittest.TestCase):
+    # The Openings component takes its numbers, names, instance numbers and the holder class, and fails plainly when
+    # the holder class cannot be loaded.
+    def test_write_openings(self):
+        template = base.Template("BPC_PlynthOpenings")
+        loader = mock.Mock()
+        loader.load_blueprint_class.side_effect = lambda path: "class " + path if path == "/Game/H" else None
+        with mock.patch.object(unreal, "EditorAssetLibrary", loader, create=True):
+            components.write_openings(template, {"NearDistance": 3400, "Holders": ["Door_o1"], "Indexes": [0.0],
+                                                 "HolderClass": "/Game/H"})
+            self.assertEqual(template.props["NearDistance"], 3400.0)
+            self.assertEqual(template.props["Holders"], ["Door_o1"])
+            self.assertEqual(template.props["Indexes"], [0])
+            self.assertEqual(template.props["HolderClass"], "class /Game/H")
+            with self.assertRaises(LinkError):
+                components.write_openings(template, {"HolderClass": "/Game/Gone"})
+
+    # Every mesh component keeps its shadow cached until it moves, and a small glowing piece is an emissive light
+    # source when the plan says so.
+    def test_write_draw(self):
+        template = base.Template("StaticMeshComponent")
+        with mock.patch.object(unreal, "ShadowCacheInvalidationBehavior",
+                               fake_unreal.EnumStandIn("ShadowCacheInvalidationBehavior"), create=True), \
+                mock.patch.object(unreal, "ComponentMobility", fake_unreal.EnumStandIn("ComponentMobility"),
+                                  create=True):
+            components.write_draw(template, {"emissive_light_source": True})
+            self.assertEqual(template.props["shadow_cache_invalidation_behavior"],
+                             "ShadowCacheInvalidationBehavior.RIGID")
+            self.assertTrue(template.props["emissive_light_source"])
+            plain = base.Template("StaticMeshComponent")
+            components.write_draw(plain, {})
+            self.assertNotIn("emissive_light_source", plain.props)
+
+
+class NearStepTests(base.StepTests):
+    # Opens the fake editor of the Blueprint tests with Plynth's classes, the leaf meshes and the engine component
+    # classes the near openings use.
+    def setUp(self):
+        super().setUp()
+        self.editor.assets[gc.class_path("door")] = base.Blueprint("BP_PlynthDoor")
+        self.editor.assets[gc.class_path("window")] = base.Blueprint("BP_PlynthWindow")
+        self.editor.assets[gc.class_path("openings")] = base.Blueprint("BPC_PlynthOpenings")
+        for name in ("Meshes/SM_Square_Shell_f1", "Openings/SM_Square_Leaf_Door", "Openings/SM_Square_Sash"):
+            self.editor.assets[CONTENT + "/" + name] = "mesh " + name
+        editor = self.editor
+
+        # Adds a component of an engine class or of a Blueprint class.
+        def add(params):
+            values = params.values
+            made = values["new_class"]
+            name = getattr(made, "__name__", None) or made.blueprint.name
+            handle = base.Handle("New", base.Template(name), values["parent_handle"])
+            values["blueprint_context"].handles.append(handle)
+            return handle, ""
+        unreal.get_engine_subsystem(None).add_new_subobject.side_effect = add
+        info = mock.Mock()
+        info.get_editor_property.side_effect = lambda name: "Check"
+        other = mock.Mock()
+        other.get_editor_property.side_effect = lambda name: "OpeningActor"
+        unreal.BlueprintEditorLibrary.list_functions.return_value = [other]
+        unreal.BlueprintEditorLibrary.list_events.return_value = [info]
+        patches = [mock.patch.object(unreal, "ChildActorComponent", ChildActorComponent, create=True),
+                   mock.patch.object(unreal, "InstancedStaticMeshComponent", InstancedStaticMeshComponent,
+                                     create=True),
+                   mock.patch.object(unreal, "StaticMeshComponent", StaticMeshComponent, create=True),
+                   mock.patch.object(ue, "warn", lambda message: None)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        del editor
+
+    def job(self, doc=None, **changes):
+        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
+            json.dump(doc or near_assembly(), handle)
+        job = copy.deepcopy(base.older(self.source))
+        job["assembly_file"] = "Square_assembly.json"
+        job.update(changes)
+        return job
+
+    def parts(self, path=CONTENT + "/BP_Square"):
+        return dict((h.name, h.template) for h in self.editor.assets[path].handles)
+
+    # A first send shows the leaves as instances of one component per leaf mesh, holds the real doors in
+    # BP_Square_Openings and gives the building the holder and the Openings component; the checks pass and a second
+    # send changes nothing.
+    def test_first_send(self):
+        ctx = self.send(self.context(job=self.job()))
+        parts = self.parts()
+        self.assertNotIn("Door_o1", parts)
+        self.assertEqual(parts["Static_Door_o1"].class_name, "InstancedStaticMeshComponent")
+        self.assertEqual(parts["Static_Door_o1"].get_instance_count(), 2)
+        self.assertEqual(parts["Static_Door_o1"].props["static_mesh"], "mesh Openings/SM_Square_Leaf_Door")
+        self.assertEqual(parts["Static_Door_o1"].props["override_materials"], [])
+        self.assertEqual(parts["Static_Window_o3"].get_instance_count(), 1)
+        self.assertEqual(parts["OpeningsHolder"].class_name, "ChildActorComponent")
+        self.assertNotIn("child_actor_class", parts["OpeningsHolder"].props)
+        switch = parts["Openings"]
+        self.assertEqual(switch.class_name, "BPC_PlynthOpenings")
+        self.assertEqual(switch.props["Holders"], ["Door_o1", "Door_o2", "Window_o3"])
+        self.assertEqual(switch.props["Indexes"], [0, 1, 0])
+        self.assertIs(switch.props["HolderClass"].blueprint, self.editor.assets[HOLDER])
+        held = self.parts(HOLDER)
+        self.assertEqual(held["Door_o1"].class_name, "ChildActorComponent")
+        self.assertIs(held["Door_o1"].props["child_actor_class"].blueprint, self.editor.assets[gc.class_path("door")])
+        self.assertEqual(str(held["Door_o1"].props["child_actor_template"].props["Opening"]), "o1")
+        self.assertIn("Door_o1", held["Door_o1"].props["component_tags"])
+        self.assertEqual(ctx.result.asset_action(HOLDER), "created")
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+        self.assertEqual(base.blueprint_check.run(ctx)[0], "pass", base.blueprint_check.run(ctx))
+        self.assertIn("3 doors and windows", near_check.run(ctx)[1])
+        self.assertTrue(any("become real actors within 30 m" in note for note in ctx.result.notes))
+        count = len(self.compiled)
+        again = self.send(self.context(job=self.job()))
+        self.assertEqual(len(self.compiled), count)
+        self.assertEqual(again.result.asset_action(HOLDER), "unchanged")
+
+    # The check fails when a door's instance or the holder Blueprint is gone.
+    def test_check_finds_breaks(self):
+        ctx = self.send(self.context(job=self.job()))
+        self.parts()["Static_Door_o1"].instances.pop()
+        result = near_check.run(ctx)
+        self.assertEqual(result[0], "fail")
+        self.assertIn("Static_Door_o1 has no instance 1", result[1])
+        ctx = self.send(self.context(job=self.job()))
+        del self.editor.assets[HOLDER]
+        self.assertIn("BP_Square_Openings is missing", near_check.run(ctx)[1])
+
+    # The radius of the job moves the distances; openings always puts the real doors back in the building and takes the
+    # still ones, the holder and the Openings component away.
+    def test_radius_and_always(self):
+        self.send(self.context(job=self.job(openings_radius=12)))
+        self.assertEqual(self.parts()["Openings"].props["NearDistance"], round(1200 + 412.31, 2))
+        ctx = self.send(self.context(job=self.job(openings="always")))
+        parts = self.parts()
+        for name in ("Static_Door_o1", "Static_Window_o3", "OpeningsHolder", "Openings"):
+            self.assertNotIn(name, parts)
+        self.assertEqual(parts["Door_o1"].class_name, "ChildActorComponent")
+        self.assertEqual(near_check.run(ctx)[0], "pass")
+        self.assertIn("always", near_check.run(ctx)[1])
+        self.assertEqual(openings_check.run(ctx)[0], "pass")
+
+    # A user's door class whose leaf is tagged PlynthLeaf is swapped like Plynth's; one without the tag stays a real
+    # actor in the building, with a note.
+    def test_user_classes(self):
+        tagged = base.Blueprint("BP_MyDoor")
+        mesh = base.Template("StaticMeshComponent")
+        mesh.props["component_tags"] = [gc.LEAF_TAG]
+        tagged.handles.append(base.Handle("Panel", mesh, tagged.handles[0]))
+        self.editor.assets["/Game/Mine/BP_MyDoor"] = tagged
+        job = self.job()
+        job["blueprint"] = {"name": "BP_Square", "route": "blueprint",
+                            "classes": {"door": "/Game/Mine/BP_MyDoor", "window": None, "light": None}}
+        self.send(self.context(job=job))
+        self.assertIs(self.parts(HOLDER)["Door_o1"].props["child_actor_class"].blueprint, tagged)
+        mesh.props["component_tags"] = []
+        ctx = self.send(self.context(job=job))
+        parts = self.parts()
+        self.assertEqual(parts["Door_o1"].class_name, "ChildActorComponent")
+        self.assertEqual(parts["Openings"].props["Holders"], ["Window_o3"])
+        self.assertTrue(any("Door_o1 stays a real actor" in note for note in ctx.result.notes))
+
+    # A send without the openings leaves the doors as they are and makes no holder.
+    def test_shell_send(self):
+        self.send(self.context(job=self.job(send="shell")))
+        self.assertNotIn(HOLDER, self.editor.assets)
+
+
+class DrawExtrasTests(draw.Case):
+    # Returns a context whose materials file has a paint, a glass and a glowing bulb.
+    def context(self, **changes):
+        doc = fake_engine.document([fake_engine.material("Paint"), fake_engine.material("Glass", blend="translucent"),
+                                    fake_engine.material("Bulb", settings={"emissive": {"colour": [1, 1, 1],
+                                                                                        "strength": 5.0}})],
+                                   [("Wall", "Paint"), ("Glass", "Glass"), ("Bulb", "Bulb")])
+        ctx = fake_engine.context("x", doc, **changes)
+        ctx.static_mobility = False
+        return ctx
+
+    # A small glowing piece such as a bulb lights its room as an emissive light source in Lumen; a big glowing sign
+    # and a piece that does not glow do not.
+    def test_emissive_light_source(self):
+        self.mesh("/Game/M/SM_Bulb", slots=("Bulb",), size=(10.0, 10.0, 15.0))
+        self.mesh("/Game/M/SM_Sign", slots=("Bulb",), size=(300.0, 10.0, 80.0))
+        self.mesh("/Game/M/SM_Knob", slots=("Wall",), size=(5.0, 5.0, 5.0))
+        bulb = bp.spec("Bulb", "mesh", "props", mesh="/Game/M/SM_Bulb", materials=[])
+        named = bp.spec("Lamp", "mesh", "props", mesh="/Game/M/SM_Knob", materials=["Bulb"])
+        sign = bp.spec("Sign", "mesh", "shell", mesh="/Game/M/SM_Sign", materials=[])
+        knob = bp.spec("Knob", "mesh", "props", mesh="/Game/M/SM_Knob", materials=[])
+        assembly.add_draw_settings(self.context(), [bulb, named, sign, knob])
+        self.assertTrue(bulb["values"]["emissive_light_source"])
+        self.assertTrue(named["values"]["emissive_light_source"])
+        self.assertNotIn("emissive_light_source", sign["values"])
+        self.assertNotIn("emissive_light_source", knob["values"])
+
+    # With an HLOD layer but no far version, the inside of the building and the props stay out of the HLOD mesh and
+    # the outside shell goes in; with a far version only it goes in, as before.
+    def test_hlod_without_far_version(self):
+        self.mesh("/Game/M/SM_Wall", size=(500.0, 20.0, 300.0))
+        wall = bp.spec("Shell", "mesh", "shell", mesh="/Game/M/SM_Wall", materials=[])
+        inner = bp.spec("Shell_Inside", "mesh", "shell_inside", mesh="/Game/M/SM_Wall", materials=[])
+        chair = bp.spec("Chair", "mesh", "props", mesh="/Game/M/SM_Wall", materials=[],
+                        tags=[bp.PART_TAG, "Part.Kind:item"])
+        ctx = self.context(world={"spatially_loaded": True, "hlod_layer": "/Game/H"})
+        assembly.add_draw_distances(ctx, [wall, inner, chair])
+        self.assertNotIn("hlod", wall["values"])
+        self.assertFalse(inner["values"]["hlod"])
+        self.assertFalse(chair["values"]["hlod"])
+        plain = bp.spec("Shell", "mesh", "shell", mesh="/Game/M/SM_Wall", materials=[])
+        inside = bp.spec("Shell_Inside", "mesh", "shell_inside", mesh="/Game/M/SM_Wall", materials=[])
+        assembly.add_draw_distances(self.context(), [plain, inside])
+        self.assertNotIn("hlod", inside["values"])
+
+    # Glass with a far opaque twin stays out of the HLOD mesh, which takes the twin.
+    def test_glass_out_of_hlod(self):
+        pane = bp.spec("Pane", "mesh", "shell", mesh="/Game/M/SM_Pane", materials=["Glass"])
+        found = {"custom_data": None, "far_glass": 60.0, "fake_interiors": False, "copies": []}
+        out, _ = looks.apply([pane], found, lambda item: [], lambda key: key == "Glass", lambda key: False)
+        named = dict((item["name"], item) for item in out)
+        self.assertFalse(named["Pane"]["values"]["hlod"])
+        self.assertNotIn("hlod", named["Pane_Far"]["values"])
+        self.assertEqual(named["Pane"]["values"]["max_distance"], 6000.0)
+
+
+class LeafTagTests(unittest.TestCase):
+    # A door class made before 0.5.4 gets the PlynthLeaf tag on its leaf once, keeping its other tags.
+    def test_tag_leaf(self):
+        door = base.Blueprint("BP_PlynthDoor")
+        leaf_template = base.Template("StaticMeshComponent")
+        leaf_template.props["component_tags"] = ["Mine"]
+        door.handles.append(base.Handle(gc.LEAF, leaf_template, door.handles[0]))
+        subsystem = mock.Mock()
+        subsystem.k2_gather_subobject_data_for_blueprint.side_effect = lambda made: list(made.handles)
+        compiler = mock.Mock()
+        with mock.patch.object(unreal, "get_engine_subsystem", lambda cls: subsystem, create=True), \
+                mock.patch.object(unreal, "SubobjectDataBlueprintFunctionLibrary", base.Library, create=True), \
+                mock.patch.object(unreal, "BlueprintEditorLibrary", compiler, create=True):
+            self.assertTrue(classes.tag_leaf(door))
+            self.assertEqual(leaf_template.props["component_tags"], ["Mine", gc.LEAF_TAG])
+            self.assertFalse(classes.tag_leaf(door))
+        self.assertEqual(compiler.compile_blueprint.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

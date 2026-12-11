@@ -9,7 +9,8 @@ from .errors import LinkError
 CLASS_NAMES = {"mesh": "StaticMeshComponent", "instanced": "InstancedStaticMeshComponent",
                "child": "ChildActorComponent", "light_point": "PointLightComponent",
                "light_spot": "SpotLightComponent", "light_rect": "RectLightComponent",
-               "spline": "SplineComponent", "marker": "ArrowComponent", "root": "SceneComponent"}
+               "spline": "SplineComponent", "marker": "ArrowComponent", "root": "SceneComponent",
+               "holder": "ChildActorComponent"}
 
 LIB = None
 
@@ -27,12 +28,14 @@ def subsystem():
     return unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
 
 
-# Returns the engine class of a class key. The light switch is Plynth's own component class.
+# Returns the engine class of a class key. The light switch and the near openings component are Plynth's own
+# component classes.
 def engine_class(key):
-    if key == "switch":
-        found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path("switch"))
+    if key in ("switch", "openings"):
+        found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path(key))
         if found is None:
-            raise LinkError("level_failed", "The light switch class %s is missing." % gc.class_path("switch"))
+            what = "light switch" if key == "switch" else "near openings"
+            raise LinkError("level_failed", "The %s class %s is missing." % (what, gc.class_path(key)))
         return found
     return getattr(unreal, CLASS_NAMES[key])
 
@@ -158,6 +161,8 @@ def write(ctx, template, item):
         write_light(template, values)
     elif kind == "spline":
         write_spline(template, values)
+    elif kind == "openings":
+        write_openings(template, values.get("data") or {})
 
 
 # Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
@@ -173,10 +178,17 @@ def write_mesh(ctx, template, item):
 
 
 # Sets how a mesh template draws: static when the plan says the part never moves, and no shadow for a small prop. A
-# template the plan says nothing about is movable and casts shadows, as the engine makes it.
+# template the plan says nothing about is movable and casts shadows, as the engine makes it. Its shadow stays cached
+# until it moves (Rigid): no Plynth material moves its points, so nothing else can change it. A small glowing piece
+# such as a bulb lights its room in Lumen when the plan says so.
 def write_draw(template, values):
     set_mobility(template, values.get("mobility") or "movable")
     ue.try_set(template, "cast_shadow", bool(values.get("cast_shadow", True)))
+    rigid = ue.enum_value("ShadowCacheInvalidationBehavior", SHADOW_CACHE)
+    if rigid is not None:
+        ue.try_set(template, "shadow_cache_invalidation_behavior", rigid)
+    if "emissive_light_source" in values:
+        ue.try_set(template, "emissive_light_source", bool(values["emissive_light_source"]))
 
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
@@ -314,7 +326,9 @@ def write_child(ctx, template, item):
 # The property names the engine versions use for taking a component or actor into HLOD generation, newest first.
 HLOD_PROPERTIES = ("enable_auto_lod_generation", "include_in_hlod", "is_hlod_relevant")
 # The tag a user's own door or window class puts on the component that is its leaf.
-LEAF_TAG = "PlynthLeaf"
+LEAF_TAG = gc.LEAF_TAG
+# How the shadow of every mesh component Plynth makes is kept: cached until the component moves.
+SHADOW_CACHE = "RIGID"
 
 
 # Sets the first of the names that the object has to the value. Returns True when one was set.
@@ -369,6 +383,28 @@ def write_leaf_distance(ctx, template, item):
                         % (item["name"], LEAF_TAG, values["actor_class"].rsplit("/", 1)[-1]))
         return
     ue.try_set(leaf, "ld_max_draw_distance", float(values["leaf_max_draw_cm"]))
+
+
+# Sets the values of the near openings component: its distances, how often it looks, the holder class and, for each
+# door and window, its holder component, its instanced component, its instance and its opening.
+def write_openings(template, data):
+    for name, value in sorted(data.items()):
+        if name == "HolderClass":
+            found = unreal.EditorAssetLibrary.load_blueprint_class(value)
+            if found is None:
+                raise LinkError("level_failed", "The Blueprint %s of the doors and windows near the player could not "
+                                "be loaded." % value)
+            value = found
+        elif name in ("Holders", "Leaves", "Openings"):
+            value = [unreal.Name(text) for text in value]
+        elif name == "Indexes":
+            value = [int(number) for number in value]
+        else:
+            value = float(value)
+        try:
+            template.set_editor_property(name, value)
+        except Exception as error:
+            raise LinkError("level_failed", "The near openings component could not take %s: %s" % (name, error))
 
 
 # Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the

@@ -38,7 +38,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "looks",
-                 "nanite", "lods", "light_distance")
+                 "nanite", "lods", "light_distance", "openings", "openings_radius")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -52,6 +52,9 @@ MAX_LOD_COUNT = 7
 # The farthest light distance a job may give, in metres (core ExportGroups.h, kMaxLightDistance).
 MAX_LIGHT_DISTANCE = 10000.0
 CULL_CLASS = re.compile(r"^[a-z][a-z0-9_]*$")
+# How doors and windows reach the game and the largest radius around the player, in metres (core ExportGroups.h).
+OPENINGS_MODES = ("near", "always")
+MAX_OPENINGS_RADIUS = 10000.0
 
 
 # Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not. A job of
@@ -208,6 +211,12 @@ def validate(job):
         if isinstance(distance, bool) or not isinstance(distance, (int, float)) or \
                 not 0.0 <= distance <= MAX_LIGHT_DISTANCE:
             fail("light_distance", "is not a number of metres from 0 to %d" % MAX_LIGHT_DISTANCE)
+    if "openings" in optional and job["openings"] not in OPENINGS_MODES:
+        fail("openings", "is not near or always")
+    if "openings_radius" in optional:
+        radius = job["openings_radius"]
+        if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not 0.0 < radius <= MAX_OPENINGS_RADIUS:
+            fail("openings_radius", "is not a number of metres above 0 and up to %d" % MAX_OPENINGS_RADIUS)
     if "export_choices" in optional:
         validate_export_choices(job["export_choices"])
     if "changed" in optional:

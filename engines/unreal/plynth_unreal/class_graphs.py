@@ -1,6 +1,7 @@
 import unreal
 
 from . import game_classes as gc
+from . import openings_near as near
 
 EASE_SECONDS = "0.6"
 MOVE = "/Script/Engine.KismetSystemLibrary.MoveComponentTo"
@@ -20,6 +21,22 @@ SET_VISIBILITY = "/Script/Engine.SceneComponent.SetVisibility"
 FOR_EACH = "/Engine/EditorBlueprintResources/StandardMacros.StandardMacros:ForEachLoop"
 LIGHT_BASE = "/Script/Engine.LightComponentBase"
 LIGHT_COMPONENT = "/Script/Engine.LightComponent"
+COMPONENTS_BY_TAG = "/Script/Engine.Actor.GetComponentsByTag"
+IS_VALID = "/Script/Engine.KismetSystemLibrary.IsValid"
+SET_TIMER = "/Script/Engine.KismetSystemLibrary.K2_SetTimer"
+PLAYER_PAWN = "/Script/Engine.GameplayStatics.GetPlayerPawn"
+DISTANCE_TO = "/Script/Engine.Actor.GetDistanceTo"
+GET_CHILD_ACTOR = "/Script/Engine.ChildActorComponent.GetChildActor"
+SET_CHILD_CLASS = "/Script/Engine.ChildActorComponent.SetChildActorClass"
+INSTANCE_TRANSFORM = "/Script/Engine.InstancedStaticMeshComponent.GetInstanceTransform"
+UPDATE_INSTANCE = "/Script/Engine.InstancedStaticMeshComponent.UpdateInstanceTransform"
+SET_WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_SetWorldTransform"
+WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_GetComponentToWorld"
+MAKE_TRANSFORM = "/Script/Engine.KismetMathLibrary.MakeTransform"
+ARRAY_GET = "Utilities|Array|Get(acopy)"
+CHILD_ACTOR_COMPONENT = "/Script/Engine.ChildActorComponent"
+INSTANCED_COMPONENT = "/Script/Engine.InstancedStaticMeshComponent"
+MESH_COMPONENT = "/Script/Engine.StaticMeshComponent"
 
 
 # Returns the engine's Blueprint editing library.
@@ -32,13 +49,15 @@ def editor_of(graph):
     return unreal.BlueprintGraphEditor.get_graph_editor(graph)
 
 
-# Returns a pin type by its plain name (bool, real, name), "object:<Class>" for an object of an engine class, and
-# either with "[]" after it for a list.
+# Returns a pin type by its plain name (bool, int, real, name), "object:<Class>" for an object of an engine class,
+# "class:<Class>" for that class or one made from it, and any of these with "[]" after it for a list.
 def pin_type(kind):
     if kind.endswith("[]"):
         return library().get_array_type(pin_type(kind[:-2]))
     if kind.startswith("object:"):
         return library().get_object_reference_type(getattr(unreal, kind[len("object:"):]))
+    if kind.startswith("class:"):
+        return library().get_class_reference_type(getattr(unreal, kind[len("class:"):]))
     return library().get_basic_type_by_name(kind)
 
 
@@ -123,6 +142,7 @@ def add_component(blueprint, component_class, name):
 def build_openable(blueprint):
     leaf = add_component(blueprint, unreal.StaticMeshComponent, gc.LEAF)
     leaf.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    leaf.set_editor_property("component_tags", [unreal.Name(gc.LEAF_TAG)])
     add_variables(blueprint, gc.OPENABLE_VARIABLES)
     library().compile_blueprint(blueprint)
     construction = editor_of(library().find_graph(blueprint, "UserConstructionScript"))
@@ -273,6 +293,242 @@ def add_level_function(blueprint, name, fixed):
         link(above.find_output_pin("ReturnValue"), show.find_input_pin("bNewVisibility"), name + " visible")
     else:
         literal(show, "bNewVisibility", "true" if float(fixed) > 0.0 else "false")
+
+
+# Makes the near openings component every building with still doors and windows holds. At the start of play it finds
+# the building's holder (a child actor component) and looks every Interval seconds, by its Check event, how far the
+# player's pawn or the Watcher actor is. Within NearDistance (or with KeepNear on) the holder makes the building's real
+# doors and windows: each takes the place of its instance, which shrinks to nothing. Beyond FarDistance each instance
+# takes its door's place again, open as it was left, and the real ones go. OpeningActor gives game code the real door
+# or window of a component name while they are there.
+def build_near(blueprint):
+    add_variables(blueprint, gc.NEAR_VARIABLES)
+    library().compile_blueprint(blueprint)
+    events = editor_of(library().find_event_graph(blueprint))
+    add_find_holder(blueprint, events)
+    near_pin, far_pin = add_check(events)
+    add_go_near(events, near_pin)
+    add_go_far(events, far_pin)
+    add_opening_actor(blueprint)
+
+
+# Adds a call node or fails naming the function.
+def call(graph, path):
+    node = graph.add_call_function_node(path)
+    if node is None:
+        raise RuntimeError("the call %s could not be added" % path)
+    return node
+
+
+# Returns the output pin of a node that reads a member variable.
+def read(graph, name):
+    return graph.add_get_member_variable_node(name).find_output_pin(name)
+
+
+# Joins a node into the flow after an exec pin and returns the pin the flow goes on from. A pure node has no flow pins,
+# so the flow goes on from the same pin.
+def then(graph, previous, node, what):
+    pin = node.find_execute_pin()
+    if pin is None or not pin.is_valid():
+        return previous
+    link(previous, pin, what)
+    return node.find_then_pin()
+
+
+# Returns the output pin of the first item of a list pin, or of the item at an index pin.
+def item(graph, array, index=None, what="the list"):
+    node = graph.create_node_from_name(ARRAY_GET, unreal.Vector2D(0.0, 0.0), [])
+    if node is None:
+        raise RuntimeError("the node %s could not be made" % ARRAY_GET)
+    link(array, pin_of(node, ("TargetArray", "Array")), what)
+    if index is not None:
+        link(index, pin_of(node, ("Index", "Dimension 1")), what + " index")
+    return pin_of(node, ("Item", "Output", "ReturnValue"), True)
+
+
+# Returns the output pin of the first component of an actor of a class with a tag, the tag a text or a pin.
+def tagged(graph, actor, component_class, tag, what):
+    node = call(graph, COMPONENTS_BY_TAG)
+    link(actor, node.find_self_pin(), what + " actor")
+    literal(node, "ComponentClass", component_class)
+    if isinstance(tag, str):
+        literal(node, "Tag", tag)
+    else:
+        link(tag, node.find_input_pin("Tag"), what + " tag")
+    return item(graph, node.find_output_pin("ReturnValue"), None, what)
+
+
+# Returns the output pin of the actor that owns the component.
+def owner(graph):
+    return call(graph, GET_OWNER).find_output_pin("ReturnValue")
+
+
+# Returns the output pin that says whether an object pin holds an object.
+def valid(graph, pin, what):
+    node = call(graph, IS_VALID)
+    link(pin, node.find_input_pin("Object"), what)
+    return node.find_output_pin("ReturnValue")
+
+
+# Returns the output pin of the actor a child actor component pin makes.
+def child_actor(graph, component, what):
+    node = call(graph, GET_CHILD_ACTOR)
+    link(component, node.find_self_pin(), what)
+    return node.find_output_pin("ReturnValue")
+
+
+# Adds a branch on a condition pin and joins each flow pin given to it. Returns the branch.
+def branch(graph, condition, sources, what):
+    node = graph.add_branch_node()
+    for source in sources:
+        link(source, node.find_execute_pin(), what)
+    link(condition, node.find_condition_pin(), what + " condition")
+    return node
+
+
+# Adds a node that sets a member variable from a pin after each flow pin given. Returns the node.
+def store(graph, name, value, sources, what):
+    node = graph.add_set_member_variable_node(name)
+    for source in sources:
+        link(source, node.find_execute_pin(), what)
+    link(value, node.find_input_pin(name), what + " value")
+    return node
+
+
+# Adds the start of play: Holder is the building's child actor component tagged Plynth.OpeningsHolder, and the Check
+# event runs every Interval seconds from then on.
+def add_find_holder(blueprint, events):
+    start = library().add_event_override(blueprint, "ReceiveBeginPlay", unreal.IntPoint(0, 0))
+    if start is None:
+        raise RuntimeError("the start of play event could not be added")
+    holder = tagged(events, owner(events), CHILD_ACTOR_COMPONENT, near.HOLDER_TAG, "the holder")
+    keep = store(events, "Holder", holder, [start.find_then_pin()], "the holder")
+    timer = call(events, SET_TIMER)
+    link(keep.find_then_pin(), timer.find_execute_pin(), "the timer")
+    literal(timer, "FunctionName", "Check")
+    link(read(events, "Interval"), timer.find_input_pin("Time"), "the timer time")
+    literal(timer, "bLooping", "true")
+
+
+# Adds the Check event: Seen is the Watcher when set, else the player's pawn; Limit is FarDistance while the real doors
+# are there and NearDistance while they are not. Returns the flow pins that go on when the building is near and when it
+# is far; with no one to measure from, nothing changes.
+def add_check(events):
+    event = events.add_custom_event_node("Check")
+    watched = branch(events, valid(events, read(events, "Watcher"), "the watcher"), [event.find_then_pin()],
+                     "the watcher")
+    pawn = call(events, PLAYER_PAWN)
+    by_watcher = store(events, "Seen", read(events, "Watcher"), [watched.find_then_pin()], "the seen watcher")
+    by_pawn = store(events, "Seen", pawn.find_output_pin("ReturnValue"), [watched.find_else_pin()], "the seen pawn")
+    present = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
+                     [by_watcher.find_then_pin(), by_pawn.find_then_pin()], "the real doors")
+    far_limit = store(events, "Limit", read(events, "FarDistance"), [present.find_then_pin()], "the far limit")
+    near_limit = store(events, "Limit", read(events, "NearDistance"), [present.find_else_pin()], "the near limit")
+    kept = branch(events, read(events, "KeepNear"), [far_limit.find_then_pin(), near_limit.find_then_pin()],
+                  "keep near")
+    someone = branch(events, valid(events, read(events, "Seen"), "the seen actor"), [kept.find_else_pin()],
+                     "someone to measure from")
+    distance = call(events, DISTANCE_TO)
+    link(owner(events), distance.find_self_pin(), "the building")
+    link(read(events, "Seen"), distance.find_input_pin("OtherActor"), "the seen actor")
+    within = operator(events, GREATER)
+    link(read(events, "Limit"), within.find_input_pin("A"), "the limit")
+    link(distance.find_output_pin("ReturnValue"), within.find_input_pin("B"), "the distance")
+    close = branch(events, within.find_output_pin("ReturnValue"), [someone.find_then_pin()], "within the limit")
+    return [kept.find_then_pin(), close.find_then_pin()], [close.find_else_pin()]
+
+
+# Returns the pins of one door or window in a loop over Holders: its instanced component, its instance number and the
+# leaf of its real door, the component of the door tagged PlynthLeaf.
+def loop_pins(events, loop):
+    index = loop.find_output_pin("Array Index")
+    instanced = tagged(events, owner(events), INSTANCED_COMPONENT, item(events, read(events, "Leaves"), index,
+                                                                       "the leaf component name"), "the leaves")
+    number = item(events, read(events, "Indexes"), index, "the instance number")
+    holder = child_actor(events, read(events, "Holder"), "the holder")
+    door_component = tagged(events, holder, CHILD_ACTOR_COMPONENT, loop.find_output_pin("Array Element"), "the door")
+    leaf = tagged(events, child_actor(events, door_component, "the door"), MESH_COMPONENT, gc.LEAF_TAG, "the leaf")
+    return instanced, number, leaf
+
+
+# Adds a loop over Holders after the flow pins given. Returns the loop node.
+def holders_loop(events, sources):
+    loop = events.add_macro_node(FOR_EACH)
+    for source in sources:
+        link(source, loop.find_input_pin("Exec"), "the door loop")
+    link(read(events, "Holders"), loop.find_input_pin("Array"), "the doors of the loop")
+    return loop
+
+
+# Adds what makes the real doors when the building is near and they are not there yet: the holder gets its class, then
+# each door's leaf goes where its instance is, open or shut, and the instance shrinks to nothing.
+def add_go_near(events, sources):
+    there = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
+                   sources, "the doors are there")
+    make = call(events, SET_CHILD_CLASS)
+    link(there.find_else_pin(), make.find_execute_pin(), "make the doors")
+    link(read(events, "Holder"), make.find_self_pin(), "the holder to fill")
+    link(read(events, "HolderClass"), pin_of(make, ("InClass", "Class", "NewClass")), "the holder class")
+    loop = holders_loop(events, [make.find_then_pin()])
+    instanced, number, leaf = loop_pins(events, loop)
+    look = call(events, INSTANCE_TRANSFORM)
+    link(instanced, look.find_self_pin(), "the instance to read")
+    link(number, look.find_input_pin("InstanceIndex"), "the instance number to read")
+    literal(look, "bWorldSpace", "true")
+    flow = then(events, loop.find_output_pin("LoopBody"), look, "read the instance")
+    put = call(events, SET_WORLD_TRANSFORM)
+    flow = then(events, flow, put, "place the leaf")
+    link(leaf, put.find_self_pin(), "the leaf to place")
+    link(pin_of(look, ("OutInstanceTransform",), True), put.find_input_pin("NewTransform"), "the leaf place")
+    literal(put, "bTeleport", "true")
+    nothing = call(events, MAKE_TRANSFORM)
+    literal(nothing, "Scale", "0,0,0")
+    hide = call(events, UPDATE_INSTANCE)
+    then(events, flow, hide, "hide the instance")
+    link(instanced, hide.find_self_pin(), "the instance to hide")
+    link(number, hide.find_input_pin("InstanceIndex"), "the instance number to hide")
+    link(nothing.find_output_pin("ReturnValue"), hide.find_input_pin("NewInstanceTransform"), "the hidden place")
+    literal(hide, "bMarkRenderStateDirty", "true")
+    literal(hide, "bTeleport", "true")
+
+
+# Adds what takes the real doors away when the building is far and they are there: each instance goes where its door's
+# leaf is, open or shut, then the holder's class is cleared, which removes the doors.
+def add_go_far(events, sources):
+    there = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
+                   sources, "the doors are there to take away")
+    loop = holders_loop(events, [there.find_then_pin()])
+    instanced, number, leaf = loop_pins(events, loop)
+    place = call(events, WORLD_TRANSFORM)
+    link(leaf, place.find_self_pin(), "the leaf to read")
+    back = call(events, UPDATE_INSTANCE)
+    then(events, loop.find_output_pin("LoopBody"), back, "show the instance")
+    link(instanced, back.find_self_pin(), "the instance to show")
+    link(number, back.find_input_pin("InstanceIndex"), "the instance number to show")
+    link(place.find_output_pin("ReturnValue"), back.find_input_pin("NewInstanceTransform"), "the leaf's place")
+    literal(back, "bWorldSpace", "true")
+    literal(back, "bMarkRenderStateDirty", "true")
+    literal(back, "bTeleport", "true")
+    drop = call(events, SET_CHILD_CLASS)
+    link(loop.find_output_pin("Completed"), drop.find_execute_pin(), "take the doors away")
+    link(read(events, "Holder"), drop.find_self_pin(), "the holder to empty")
+
+
+# Adds OpeningActor: the real door or window of a component name (the name it had in the building's Blueprint, such as
+# Door_o3) while the doors are there, else nothing.
+def add_opening_actor(blueprint):
+    function = unreal.BlueprintGraphEditor.create_and_edit_function_graph(blueprint, "OpeningActor")
+    function.add_graph_input_parameter("Name", pin_type("name"))
+    entry = function.find_graph_entry_pin().get_owning_node()
+    result = function.add_graph_output_parameter("Actor", pin_type("object:Actor"))
+    holder = child_actor(function, read(function, "Holder"), "the holder")
+    there = branch(function, valid(function, holder, "the real doors"), [function.find_graph_entry_pin()],
+                   "OpeningActor")
+    found = tagged(function, holder, CHILD_ACTOR_COMPONENT, entry.find_output_pin("Name"), "the named door")
+    link(there.find_then_pin(), result.find_execute_pin(), "OpeningActor found")
+    link(child_actor(function, found, "the named door"), result.find_input_pin("Actor"), "OpeningActor value")
+    empty = function.add_return_node()
+    link(there.find_else_pin(), empty.find_execute_pin(), "OpeningActor none")
 
 
 # Returns the problems the engine's compiler reports for the graphs of a Blueprint, empty when there are none.

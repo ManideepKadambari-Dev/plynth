@@ -4,7 +4,7 @@ import unreal
 
 from .. import blueprint_plan as bp
 from ..registry import step
-from . import blueprint
+from . import blueprint, opening_holders
 
 EXTERIOR_TAG = "Plynth.Exterior"
 
@@ -25,7 +25,8 @@ def run(ctx):
     started = time.monotonic()
     path = exterior_path(ctx)
     name = bp.exterior_blueprint_name(ctx.building)
-    planned = ctx.exterior_components
+    planned = opening_holders.convert(ctx, ctx.exterior_components, name)
+    ctx.exterior_components = planned
     blueprint_asset, action, plan = blueprint.load_or_make(ctx, ctx.content_path, name,
                                                            lambda made: blueprint.update(ctx, made, planned))
     if action != "created":

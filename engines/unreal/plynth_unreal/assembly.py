@@ -7,8 +7,9 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import jobfile, mesh_settings, placements_file, ue
+from . import jobfile, mesh_settings, placements_file, ue, user_slots
 from .errors import LinkError
+from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
 
 ASSEMBLY_FORMAT = "plynth-export-assembly"
@@ -31,6 +32,9 @@ DEFAULT_CULL_CLASSES = ({"name": "tiny", "max_side": 0.15, "distance": 10.0},
                         {"name": "medium", "max_side": 1.5, "distance": 60.0})
 # The kinds of part and library asset that are props (blender cull_rules.PROP_KINDS).
 PROP_KINDS = ("item", "dressing")
+# Glowing pieces up to this largest side, in metres, such as bulbs and lamp shades, light their room in Lumen as an
+# emissive light source.
+SMALL_EMISSIVE_SIDE_M = 0.5
 # Props inside the rooms up to this largest side, in metres, cast no shadow: the light they block is too small to see
 # beside the room's own shadows, and each one costs a shadow draw for every light that reaches it.
 SMALL_SHADOW_SIDE_M = 0.5
@@ -349,16 +353,19 @@ def is_leaf_child(item):
 # version's swap distance, whichever is nearer. The far version itself is added as one more component that draws only
 # beyond that distance (issue 124). A door or window leaf, which is a child actor with its own class, gets the same far
 # distance on the leaf of its own copy. With an HLOD layer the far version is marked as the only part that goes into
-# the HLOD mesh.
+# the HLOD mesh; with an HLOD layer but no far version, the inside of the building and the props stay out of it.
 def add_draw_distances(ctx, specs):
     culls = cull_distances(ctx)
     far = getattr(ctx, "far_proxy", None)
     far_cm = float(far["distance_cm"]) if far else None
     hlod = far_is_hlod(ctx)
+    layer = bool(hlod_layer(ctx)) and not hlod
     for item in specs:
         if is_leaf_child(item) and far_cm:
             item["values"]["leaf_max_draw_cm"] = round(far_cm, 2)
         if hlod and item["kind"] in ("mesh", "instanced", "child"):
+            item["values"]["hlod"] = False
+        elif layer and item["kind"] in ("mesh", "instanced") and (bp.is_inside(item) or is_prop(ctx, item)):
             item["values"]["hlod"] = False
         if item["kind"] not in ("mesh", "instanced"):
             continue
@@ -503,9 +510,9 @@ def static_lighting_off():
 
 
 # Gives the planned components how they draw (issue 243, the 500 building test): mesh components that never move are
-# static when the project has no baked lighting; small props inside the rooms cast no shadow; every Plynth light fades
-# out at the job's light distance, twice that for lights outside the rooms, 0 for no limit. Door and window leaves
-# keep their own classes, which move.
+# static when the project has no baked lighting; small props inside the rooms cast no shadow; small glowing pieces
+# light their room in Lumen; every Plynth light fades out at the job's light distance, twice that for lights outside
+# the rooms, 0 for no limit. Door and window leaves keep their own classes, which move.
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
     for item in specs:
@@ -518,11 +525,43 @@ def add_draw_settings(ctx, specs):
                 side = largest_side(item)
                 if side is not None and side <= SMALL_SHADOW_SIDE_M:
                     values["cast_shadow"] = False
+            if is_emissive(ctx, item):
+                side = largest_side(item)
+                if side is not None and side <= SMALL_EMISSIVE_SIDE_M:
+                    values["emissive_light_source"] = True
         elif item["kind"] == "light" and distance:
             outside = "Room:Outside" in (values.get("tags") or [])
             reach = float(distance) * (OUTSIDE_LIGHT_FACTOR if outside else 1.0) * CM
             values["max_draw_cm"] = round(reach, 2)
             values["fade_cm"] = round(reach * LIGHT_FADE_SHARE, 2)
+
+
+# Returns the materials file entries a mesh component shows: those of the keys it names, else those of its mesh's slots.
+# Empty when the send carries no materials file.
+def material_entries(ctx, item):
+    doc = getattr(ctx, "doc", None)
+    if not doc:
+        return []
+    keys = [str(key) for key in item["values"].get("materials") or [] if key]
+    path = item["values"].get("mesh")
+    mesh = ue.load(path) if path and not keys else None
+    for slot in (ue.try_get(mesh, "static_materials", []) or []) if mesh is not None else []:
+        for name in user_slots.slot_names(slot):
+            key = ctx.slot_key(name)
+            if key:
+                keys.append(key)
+                break
+    return [entry for entry in doc["materials"] if entry["key"] in keys]
+
+
+# True when a mesh component shows a material that glows.
+def is_emissive(ctx, item):
+    for entry in material_entries(ctx, item):
+        glow = (entry.get("settings") or {}).get("emissive")
+        if (isinstance(glow, dict) and float(glow.get("strength") or 0.0) > 0.0) or \
+                "emission" in description_of(entry)["features"]:
+            return True
+    return False
 
 
 # Returns the materials file keys the components of the assembly put on each mesh, by the mesh's asset name, for the
