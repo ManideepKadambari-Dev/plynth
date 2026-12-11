@@ -115,7 +115,15 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(result["ok"], result["error"])
             self.assertEqual(editor.callbacks, {})
             self.assertEqual(editor.levels, [("/Game/PlynthPerf/L_City500", city_500.TEMPLATE)])
-            self.assertEqual(editor.saved, ["/Game/PlynthPerf/L_Sends"])
+            # The sends level is saved before the city level is made, and the city level with its copies at the end.
+            self.assertEqual(editor.saved, ["/Game/PlynthPerf/L_Sends", "/Game/PlynthPerf/L_City500", "dirty"])
+            self.assertIs(result["saved_level"], True)
+            cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
+            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (3, 3, 3, 1))
+            self.assertEqual((cost["instanced"], cost["instances"]), (1, 40))
+            self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
+            self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
+            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (4, 3))
             self.assertTrue(result["world_partition"])
             self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
             self.assertEqual(editor.properties["monitor_editor_performance"], False)
@@ -151,6 +159,41 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(heights, {round(city_500.FIXED_HEIGHT_CM), round(city_500.FLY_HEIGHT_CM)})
             self.assertGreater(len(set(camera[0] for camera in editor.cameras)), 100)
             self.assertTrue(os.path.isfile(result["picture"]))
+
+    def test_the_streaming_session_opens_the_saved_level_and_measures_the_street_and_the_roofs(self):
+        with tempfile.TemporaryDirectory() as out:
+            editor = fake_city_500.drive(out, stream=True, count=30, warmup_seconds=1.0, measure_seconds=1.0)
+            city = fake_city_500.read_result(out)
+            result = fake_city_500.read_result(out, "stream.json")
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["format"], city_500.STREAM_FORMAT)
+            self.assertEqual(editor.loaded, ["/Game/PlynthPerf/L_City500"])
+            self.assertEqual(editor.simulate_calls, 1)
+            self.assertEqual(editor.ended, 1)
+            self.assertIn("wp.Runtime.EnableSimulationStreamingSource 1", editor.commands)
+            for label in ("street", "above"):
+                measure = result["measures"][label]
+                for phase in ("fixed", "fly"):
+                    self.assertGreater(measure[phase]["frames"], 0)
+                    self.assertTrue(measure[phase]["csv"])
+                self.assertEqual(result["counts"][label], {"copies": 30, "hlod_actors": 16})
+            # The street camera stands at eye height in a street, never inside a building column.
+            street = [camera for camera in editor.cameras if round(camera[2]) == round(city_500.STREET_HEIGHT_CM)]
+            self.assertTrue(street)
+            spacing = city["spacing_m"] * 100.0
+            columns = set(x for _, x, _, _ in city_500.grid_spots(30, 3, spacing, city["seed"]))
+            self.assertAlmostEqual(min(abs(street[0][0] - x) for x in columns), spacing / 2.0, places=3)
+            self.assertGreater(len(set(camera[1] for camera in street)), 10)
+            self.assertIn(round(city_500.FIXED_HEIGHT_CM), set(round(camera[2]) for camera in editor.cameras))
+
+    def test_the_street_camera_walks_along_the_street(self):
+        self.assertEqual(city_500.street_camera(100.0, 0.0), ((100.0, -city_500.STREET_PATH_CM / 2.0,
+                                                               city_500.STREET_HEIGHT_CM), (0.0, 90.0)))
+        self.assertEqual(city_500.street_camera(100.0, 2.0)[0][1], city_500.STREET_PATH_CM / 2.0)
+        spots = city_500.grid_spots(9, 3, 1000.0, 1)
+        self.assertEqual(city_500.street_x(spots, 1000.0), 500.0)
+        spots = city_500.grid_spots(4, 2, 1000.0, 1)
+        self.assertEqual(abs(city_500.street_x(spots, 1000.0)), 0.0)
 
     def test_engine_calls_the_run_can_do_without_are_noted_and_skipped(self):
         def missing(*args):

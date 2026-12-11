@@ -1,12 +1,18 @@
 """Builds a test level of many building copies inside the Unreal Editor and measures it.
 
 The buildings are Blueprints Plynth sent before. run() opens a new World Partition level from the open world
-template, measures the empty level, places the copies on a grid with mixed buildings and random turns, waits for
-shaders and textures, measures again and writes what it found to a JSON file. Each measure records the frame times
-of a fixed camera and of a fly path over the grid, a CSV profile of each and one memory report.
+template, counts what one copy of each building draws, measures the empty level, places the copies on a grid with
+mixed buildings and random turns, waits for shaders and textures, measures again with every copy loaded, saves the
+level and writes what it found to city.json. Each measure records the frame times of a fixed camera and of a fly path
+over the grid, a CSV profile of each and one memory report.
+
+stream() runs in a second editor session, after the runner built the level's HLODs: it opens the saved level,
+simulates it so World Partition streams the copies around the camera with its normal loading range and shows the
+HLODs beyond it, and measures a camera at street level and the same cameras above the roofs as run(). Its result
+goes to stream.json.
 
 The work runs from a tick callback, so the editor keeps drawing while it is measured. Progress goes to
-progress.json and the end result to city.json in the output folder named in the settings file.
+progress.json in the output folder named in the settings file.
 """
 
 import glob
@@ -32,6 +38,12 @@ FIXED_HEIGHT_CM = 6000.0
 FLY_HEIGHT_CM = 3000.0
 FLY_PITCH = -20.0
 PICTURE_FIELD_OF_VIEW = 70.0
+# The street camera of the streaming measure: eye height, and how far it travels along the street in one measure.
+STREET_HEIGHT_CM = 170.0
+STREET_PATH_CM = 20000.0
+# How long the simulation may take to start before the streaming measure gives up.
+SIMULATE_WAIT_SECONDS = 120.0
+STREAM_FORMAT = "plynth-perf-stream"
 # The CSV columns written to the result, by the name used there and the column names the engine may give them.
 CSV_COLUMNS = {
     "frame_ms": ("FrameTime",),
@@ -43,6 +55,12 @@ CSV_COLUMNS = {
     "primitives": ("RHI/PrimitivesDrawn",),
     "physical_used_mb": ("PhysicalUsedMB",),
     "virtual_used_mb": ("VirtualUsedMB",),
+    "occlusion_draw_calls": ("DrawCall/BeginOcclusionTests",),
+    "base_pass_draw_calls": ("DrawCall/Basepass",),
+    "shadow_draw_calls": ("DrawCall/ShadowDepths",),
+    "translucency_draw_calls": ("DrawCall/Translucency",),
+    "lights": ("LightCount/All",),
+    "shadow_map_updates": ("LightCount/UpdatedShadowMaps",),
 }
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
 # both would spoil the numbers of an editor without a window. The settings class is not in the Python module
@@ -79,7 +97,8 @@ def read_settings(path):
     with open(path, "r", encoding="utf-8") as handle:
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
-                "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True}
+                "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
+                "save_level": True}
     for key, value in defaults.items():
         settings.setdefault(key, value)
     if not settings.get("blueprints"):
@@ -137,6 +156,31 @@ def fly_camera(half, share):
     share = min(1.0, max(0.0, share))
     position = -half + 2.0 * half * share
     return (position, position, FLY_HEIGHT_CM), (FLY_PITCH, 45.0)
+
+
+# Returns the street camera at a share of the way: at eye height in the street beside the grid's middle column,
+# looking along it, travelling STREET_PATH_CM. street_x is the street's x in centimetres.
+def street_camera(street_x, share):
+    share = min(1.0, max(0.0, share))
+    return (street_x, -STREET_PATH_CM / 2.0 + STREET_PATH_CM * share, STREET_HEIGHT_CM), (0.0, 90.0)
+
+
+# Returns the x of the street next to the grid column nearest the middle, in centimetres.
+def street_x(spots, spacing):
+    columns = sorted(set(round(x, 3) for _, x, _, _ in spots)) or [0.0]
+    middle = min(columns, key=abs)
+    return middle + spacing / 2.0
+
+
+# Returns the cameras of the all loaded measures and of the streaming measure above the roofs: the fixed camera over a
+# corner and the fly path across the roofs.
+def roof_views(half):
+    return {"fixed": lambda share: fixed_camera(half), "fly": lambda share: fly_camera(half, share)}
+
+
+# Returns the cameras of the streaming measure in the street: standing still, then travelling along the street.
+def street_views(x):
+    return {"fixed": lambda share: street_camera(x, 0.0), "fly": lambda share: street_camera(x, share)}
 
 
 # Returns the average, middle, 95th and 99th percentile and largest value of a list of numbers, or None.
@@ -368,10 +412,66 @@ def has_world_partition():
     return optional("checking for World Partition", lambda: library.get_data_layer_manager(editor_world()) is not None)
 
 
-# Returns the class of each building Blueprint and its half size in centimetres from one probe copy.
+# Returns the mesh a mesh component shows and whether it uses Nanite, (None, None) when not known.
+def mesh_nanite(component):
+    mesh = component.get_editor_property("static_mesh")
+    if mesh is None:
+        return None, None
+    settings = mesh.get_editor_property("nanite_settings")
+    return mesh, bool(settings.get_editor_property("enabled"))
+
+
+# Adds the mesh components of an actor to a cost: how many there are, use Nanite, are static, cast no shadow, are
+# instanced and hold how many instances, and the mesh assets they show with how many of those use Nanite.
+def add_meshes(cost, actor, prefix, assets):
+    for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+        cost[prefix + "meshes"] += 1
+        mesh, nanite = mesh_nanite(component)
+        if nanite:
+            cost[prefix + "nanite"] += 1
+        if mesh is not None:
+            assets[mesh.get_path_name()] = nanite
+        if "STATIC" in str(component.get_editor_property("mobility")).upper():
+            cost[prefix + "static"] += 1
+        if not component.get_editor_property("cast_shadow"):
+            cost[prefix + "no_shadow"] += 1
+        count = getattr(component, "get_instance_count", None)
+        if count is not None:
+            cost[prefix + "instanced"] += 1
+            cost[prefix + "instances"] += int(count())
+
+
+# Counts what one copy of a building draws: its mesh components, how many use Nanite, are static or cast no shadow,
+# its instances, the meshes of its door and window child actors, the mesh assets that use Nanite, and its lights with
+# how many cast shadows and fade out at a distance.
+def building_cost(actor):
+    cost = dict((name, 0) for name in ("meshes", "nanite", "static", "no_shadow", "instanced", "instances",
+                                       "child_actors", "child_meshes", "child_nanite", "child_static", "child_no_shadow",
+                                       "child_instanced", "child_instances", "lights", "shadowed_lights",
+                                       "faded_lights"))
+    assets = {}
+    add_meshes(cost, actor, "", assets)
+    for holder in actor.get_components_by_class(unreal.ChildActorComponent):
+        cost["child_actors"] += 1
+        child = holder.get_editor_property("child_actor")
+        if child is not None:
+            add_meshes(cost, child, "child_", assets)
+    for light in actor.get_components_by_class(unreal.LightComponent):
+        cost["lights"] += 1
+        if light.get_editor_property("cast_shadows"):
+            cost["shadowed_lights"] += 1
+        if float(light.get_editor_property("max_draw_distance") or 0.0) > 0.0:
+            cost["faded_lights"] += 1
+    cost["mesh_assets"] = len(assets)
+    cost["nanite_mesh_assets"] = sum(1 for nanite in assets.values() if nanite)
+    return cost
+
+
+# Returns the class of each building Blueprint, its half size in centimetres and what one copy draws, from one probe
+# copy of each.
 def blueprint_classes(paths):
     tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    classes, extents = [], []
+    classes, extents, costs = [], [], {}
     for path in paths:
         cls = unreal.EditorAssetLibrary.load_blueprint_class(path)
         if cls is None:
@@ -380,13 +480,14 @@ def blueprint_classes(paths):
         if probe is None:
             raise RuntimeError("a copy of %s could not be placed" % path)
         extent = optional("the size of %s" % path, lambda: probe.get_actor_bounds(False)[1])
+        costs[path] = optional("counting what %s draws" % path, lambda: building_cost(probe))
         optional("removing the probe copy of %s" % path, lambda: tools.destroy_actor(probe))
         classes.append(cls)
         if extent is None:
             extents.append((FALLBACK_EXTENT_CM, FALLBACK_EXTENT_CM))
         else:
             extents.append((float(extent.x), float(extent.y)))
-    return classes, extents
+    return classes, extents, costs
 
 
 # Places one copy of a building at a grid spot, labelled and tagged so the run can find it.
@@ -413,6 +514,27 @@ def wait_for_rendering():
     return round(clock() - started, 1)
 
 
+# Saves the city level and the copies in it, so the streaming session can open it and the runner can build its
+# HLODs. Gives True when both were saved.
+def save_city(level):
+    saving = unreal.EditorLoadingAndSavingUtils
+    mapped = optional("saving the city level", lambda: saving.save_map(editor_world(), level))
+    copies = optional("saving the copies of the city level", lambda: saving.save_dirty_packages(True, True))
+    return bool(mapped) and bool(copies)
+
+
+# Counts the building copies and the HLOD actors the simulated world has loaded, or None when it cannot tell.
+def loaded_counts():
+    def count():
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+        if world is None:
+            return None
+        copies = unreal.GameplayStatics.get_all_actors_with_tag(world, COPY_TAG)
+        hlods = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.WorldPartitionHLOD)
+        return {"copies": len(copies), "hlod_actors": len(hlods)}
+    return optional("counting the loaded copies", count)
+
+
 # Saves a picture of the city from a camera, using the link's own picture code, and gives its path or None.
 def take_picture(path, location, target):
     def capture():
@@ -433,6 +555,7 @@ class Run:
         self.stage = None
         self.until = 0.0
         self.measure = None
+        self.result_name = "city.json"
 
     # Writes the stage the run is in, so the runner outside can follow it.
     def progress(self, stage):
@@ -445,7 +568,7 @@ class Run:
             self.result["error"] = error
         self.result["ok"] = error is None
         self.result["notes"] = list(NOTES)
-        write_json(os.path.join(self.out, "city.json"), self.result)
+        write_json(os.path.join(self.out, self.result_name), self.result)
         self.progress("done" if error is None else "failed")
         stop()
 
@@ -453,7 +576,8 @@ class Run:
     def start(self):
         self.result["world_partition"] = open_level(self.settings)
         self.result["editor_settings"] = prepare_editor()
-        classes, extents = blueprint_classes(self.settings["blueprints"])
+        classes, extents, costs = blueprint_classes(self.settings["blueprints"])
+        self.result["per_blueprint_cost"] = costs
         self.classes = classes
         spacing = spacing_for(extents, self.settings["street_m"])
         self.spots = grid_spots(self.settings["count"], len(classes), spacing, self.settings["seed"])
@@ -462,7 +586,7 @@ class Run:
         self.result["grid_m"] = round(2.0 * self.half / 100.0, 1)
         self.result["per_blueprint"] = [sum(1 for spot in self.spots if spot[0] == number) for number in range(len(classes))]
         self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None),
-                       ("measure", "city"), ("picture", None)]
+                       ("measure", "city"), ("picture", None), ("save", None)]
         self.placed = 0
         self.progress("started")
 
@@ -483,8 +607,12 @@ class Run:
             return
         kind, label = self.stages.pop(0)
         self.progress(kind if label is None else "%s-%s" % (kind, label))
+        self.do(kind, label, now)
+
+    # Does one stage of the all loaded session.
+    def do(self, kind, label, now):
         if kind == "measure":
-            self.measure = Measure(label, self.half, self.settings["measure_seconds"])
+            self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"])
         elif kind == "place":
             self.started_placing = now
             self.place_some()
@@ -497,6 +625,8 @@ class Run:
         elif kind == "picture" and self.settings["picture"]:
             location, _ = fixed_camera(self.half)
             self.result["picture"] = take_picture(os.path.join(self.out, "city.png"), location, (0.0, 0.0, 0.0))
+        elif kind == "save" and self.settings["save_level"]:
+            self.result["saved_level"] = save_city(self.settings["level"])
 
     # Places the next few copies.
     def place_some(self):
@@ -509,11 +639,76 @@ class Run:
             self.placed += 1
 
 
+class StreamRun(Run):
+    # Measures the saved city level while the editor simulates it, so World Partition streams the copies around the
+    # camera and shows the HLODs beyond the loading range.
+    def __init__(self, settings):
+        super().__init__(settings)
+        self.result["format"] = STREAM_FORMAT
+        self.result["counts"] = {}
+        self.result_name = "stream.json"
+
+    # Opens the saved level, reads the grid of the first session from city.json and plans the stages.
+    def start(self):
+        with open(os.path.join(self.out, "city.json"), "r", encoding="utf-8") as handle:
+            city = json.load(handle)
+        world = unreal.EditorLoadingAndSavingUtils.load_map(self.settings["level"])
+        if world is None:
+            raise RuntimeError("the saved level %s could not be opened" % self.settings["level"])
+        self.result["world_partition"] = has_world_partition()
+        self.result["editor_settings"] = prepare_editor()
+        console("wp.Runtime.EnableSimulationStreamingSource 1")
+        spacing = float(city["spacing_m"]) * 100.0
+        self.half = float(city["grid_m"]) * 50.0
+        spots = grid_spots(int(city["count"]), max(1, len(city["blueprints"])), spacing, int(city["seed"]))
+        self.street = street_x(spots, spacing)
+        self.result["street_x_m"] = round(self.street / 100.0, 2)
+        self.stages = [("simulate", None), ("view", "street"), ("warmup", None), ("count", "street"),
+                       ("measure", "street"), ("view", "above"), ("warmup", None), ("count", "above"),
+                       ("measure", "above"), ("end", None)]
+        self.progress("started")
+
+    # Moves the run on by one editor frame.
+    def tick(self, now):
+        if self.stage == "simulate" and not self.simulating(now):
+            return
+        super().tick(now)
+
+    # Gives True once the simulation runs; fails the run when it does not start in time.
+    def simulating(self, now):
+        editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        if optional("asking whether the simulation runs", lambda: editor.is_in_play_in_editor(), True):
+            return True
+        if now - self.simulate_started >= SIMULATE_WAIT_SECONDS:
+            raise RuntimeError("the simulation did not start within %d s" % SIMULATE_WAIT_SECONDS)
+        return False
+
+    # Does one stage of the streaming session.
+    def do(self, kind, label, now):
+        if kind == "simulate":
+            self.simulate_started = now
+            unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_play_simulate()
+        elif kind == "view":
+            views = street_views(self.street) if label == "street" else roof_views(self.half)
+            set_camera(*views["fixed"](0.0))
+        elif kind == "warmup":
+            self.until = clock() + float(self.settings["warmup_seconds"])
+        elif kind == "count":
+            self.result["counts"][label] = loaded_counts()
+        elif kind == "measure":
+            views = street_views(self.street) if label == "street" else roof_views(self.half)
+            self.measure = Measure(label, views, self.settings["measure_seconds"])
+        elif kind == "end":
+            editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+            optional("ending the simulation", lambda: editor.editor_request_end_play())
+
+
 class Measure:
-    # Measures one state of the level: the fixed camera, then the fly path, then one memory report.
-    def __init__(self, label, half, seconds):
+    # Measures one state of the level: the fixed camera, then the fly path, then one memory report. views gives the
+    # camera of each phase at a share of its time.
+    def __init__(self, label, views, seconds):
         self.label = label
-        self.half = half
+        self.views = views
         self.seconds = float(seconds)
         self.found = {}
         self.phases = ["fixed", "fly"]
@@ -534,10 +729,7 @@ class Measure:
 
     # Puts the camera where the phase wants it at a share of its time.
     def camera(self, share):
-        if self.phase == "fixed":
-            set_camera(*fixed_camera(self.half))
-        else:
-            set_camera(*fly_camera(self.half, share))
+        set_camera(*self.views[self.phase](share))
 
     # Moves the measure on by one frame and gives True when it is done.
     def tick(self, now):
@@ -603,11 +795,22 @@ def stop():
 # Starts the whole run from a settings file. Returns at once; the run goes on in the tick callback and writes
 # city.json when it ends. Errors before the first tick are written there too.
 def run(settings_path):
+    begin(Run, settings_path)
+
+
+# Starts the streaming session from the same settings file, after run() saved the level and the runner built its
+# HLODs. Returns at once and writes stream.json when it ends.
+def stream(settings_path):
+    begin(StreamRun, settings_path)
+
+
+# Starts a run of the class given from a settings file.
+def begin(kind, settings_path):
     stop()
     del NOTES[:]
     settings = read_settings(settings_path)
     os.makedirs(settings["out"], exist_ok=True)
-    current = Run(settings)
+    current = kind(settings)
     try:
         current.start()
     except Exception as error:

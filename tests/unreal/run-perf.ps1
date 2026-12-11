@@ -17,15 +17,26 @@ param(
     [int]$TimeoutMinutes = 90,
     [string]$RunFolder = '',
     [string]$Python = 'python',
+    [ValidateSet('on', 'off')][string]$Nanite = 'on',
+    [ValidateSet('on', 'off')][string]$Lods = 'on',
+    [ValidateSet('template', 'test')][string]$ProjectSettings = 'template',
+    [int]$HlodMinutes = 60,
+    [switch]$NoStreaming,
     [switch]$DryRun
 )
 
 # Measures a level of many Plynth buildings in a real Unreal Editor with no window: a copy of the test project, the
 # sample projects sent once each, then engines/unreal/tests/perf/city_500.py builds a World Partition level with
-# the copies on a grid and measures frame time, draw calls and memory, empty and full. The editor runs at below
-# normal priority, and the whole run stops after TimeoutMinutes. Every answer, profile and report lands in one
-# run folder, with perf.json and perf.md holding the numbers. With -DryRun the level script runs against the
-# stand-in editor of the Python tests instead, and nothing else is started. Works in Windows PowerShell 5.1.
+# the copies on a grid and measures frame time, draw calls and memory, empty and full with every copy loaded, and
+# what one copy of each building draws (meshes, Nanite, instances, lights). Then, unless -NoStreaming, the editor
+# quits, the HLOD builder of World Partition builds the saved level's HLODs, and a second editor session simulates
+# the level so it streams with its normal loading range, measuring a street camera and the same roof cameras. The
+# sends use the link's Nanite and distance version switches given by -Nanite and -Lods. With -ProjectSettings
+# template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, virtual
+# shadow maps); test keeps the test project's. The editor runs at below normal priority, and the whole run stops after
+# TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
+# numbers. With -DryRun the level script runs against the stand-in editor of the Python tests instead, and nothing
+# else is started. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -160,9 +171,9 @@ function Copy-Sample([string]$sample) {
     if (-not (Test-Path $source)) { throw "There is no sample project $sample." }
     $target = Join-Path $script:samplesFolder $sample
     Copy-Item -Recurse $source $target
-    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--project', $target) 5
+    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--nanite', $Nanite, '--lods', $Lods, '--project', $target) 5
     $problem = Get-AnswerProblem $set
-    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off" $false $problem }
+    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off --nanite $Nanite --lods $Lods" $false $problem }
     return (Resolve-Path $target).Path
 }
 
@@ -314,8 +325,42 @@ function Set-TreeLimit([int]$id) {
     }
 }
 
+# Gives the project copy the renderer settings of Unreal 5.8's own templates: no baked lighting, so building parts that
+# never move are static, and virtual shadow maps. The test project itself is left as it is.
+function Set-TemplateRendering([string]$project) {
+    $ini = Join-Path $project 'Config\DefaultEngine.ini'
+    $text = [System.IO.File]::ReadAllText($ini)
+    $section = '[/Script/Engine.RendererSettings]'
+    $lines = "$section`r`nr.AllowStaticLighting=False`r`nr.Shadow.Virtual.Enable=1"
+    $text = if ($text.Contains($section)) { $text.Replace($section, $lines) } else { $text + "`r`n$lines`r`n" }
+    [System.IO.File]::WriteAllText($ini, $text, $utf8)
+}
+
+# Builds the HLODs of the saved city level with World Partition's builder, with the editor closed, at below normal
+# priority. Gives an empty text when it worked, else why not.
+function Invoke-HlodBuild([string]$level) {
+    $commandlet = Join-Path (Split-Path $Editor) 'UnrealEditor-Cmd.exe'
+    if (-not (Test-Path $commandlet)) { return "UnrealEditor-Cmd.exe was not found beside $Editor" }
+    $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), $level, '-run=WorldPartitionBuilderCommandlet',
+        '-Builder=WorldPartitionHLODsBuilder', '-AllowCommandletRendering', '-unattended', '-nosplash', '-nopause',
+        ('-abslog=' + (Join-Path $script:logs 'hlod.log')))
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $commandlet
+    $info.Arguments = (@($arguments | ForEach-Object { ConvertTo-Argument $_ })) -join ' '
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WorkingDirectory = $script:run
+    [System.IO.File]::WriteAllText((Join-Path $script:logs 'hlod-command.txt'), "$commandlet $($info.Arguments)", $utf8)
+    $proc = [System.Diagnostics.Process]::Start($info)
+    $until = (Get-Date).AddMinutes((Get-MinutesLeft $HlodMinutes))
+    while (-not $proc.HasExited -and (Get-Date) -lt $until) { Set-TreeLimit $proc.Id; Start-Sleep -Seconds 3 }
+    if (-not $proc.HasExited) { Stop-Tree $proc.Id; return "no end after $HlodMinutes minutes" }
+    if ($proc.ExitCode -ne 0) { return "exit code $($proc.ExitCode), see logs\hlod.log" }
+    return ''
+}
+
 # Starts the editor offscreen on the run's copy of the test project, with Unreal's normal user folders.
-function Start-Editor {
+function Start-Editor([string]$logName = 'editor') {
     $section = '[/Script/PythonScriptPlugin.PythonScriptPluginSettings]'
     $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
         'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
@@ -323,7 +368,7 @@ function Start-Editor {
     # An editor without a window never has focus, and with this setting on it stops drawing its viewports.
     $throttle = '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False'
     $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), '-RenderOffscreen', '-unattended', '-nosplash',
-        '-nopause', '-nosound', $ini, $throttle, ('-abslog=' + (Join-Path $script:logs 'editor.log')))
+        '-nopause', '-nosound', $ini, $throttle, ('-abslog=' + (Join-Path $script:logs "$logName.log")))
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $Editor
     $info.Arguments = (@($arguments | ForEach-Object { ConvertTo-Argument $_ })) -join ' '
@@ -337,7 +382,7 @@ function Start-Editor {
     foreach ($key in @($info.EnvironmentVariables.Keys)) {
         if ($key -like 'PLYNTH_*' -or $key -like 'BLENDER_*') { $info.EnvironmentVariables.Remove($key) }
     }
-    [System.IO.File]::WriteAllText((Join-Path $script:logs 'editor-command.txt'), "$Editor $($info.Arguments)", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $script:logs "$logName-command.txt"), "$Editor $($info.Arguments)", $utf8)
     $proc = [System.Diagnostics.Process]::Start($info)
     for ($i = 0; $i -lt 10; $i++) { Set-TreeLimit $proc.Id; Start-Sleep -Milliseconds 300 }
     return $proc
@@ -349,12 +394,13 @@ function Read-Json([string]$path) {
     try { return ([System.IO.File]::ReadAllText($path) | ConvertFrom-Json) } catch { return $null }
 }
 
-# Waits for the level script to write city.json, noting the editor's memory every few seconds for each stage
-# the script reports. Gives the result, or null when the editor ended or the time ran out.
-function Wait-City([string]$out) {
+# Waits for the level script to write its result file, city.json unless another is named, noting the editor's memory
+# every few seconds for each stage the script reports. Gives the result, or null when the editor ended or the time ran
+# out.
+function Wait-City([string]$out, [string]$name = 'city.json') {
     $last = ''
     while ((Get-Date) -lt $script:deadline) {
-        $result = Read-Json (Join-Path $out 'city.json')
+        $result = Read-Json (Join-Path $out $name)
         if ($result) { return $result }
         if ($script:editorProcess.HasExited) { return $null }
         $progress = Read-Json (Join-Path $out 'progress.json')
@@ -400,7 +446,7 @@ function Get-PhaseLine([string]$name, $phase) {
     $csv = Get-Value $phase 'csv'
     $parts = @("${name}: $(Get-Value $phase 'frames') frames, frame $(Format-Number (Get-Value $frames 'avg') 2) ms avg, $(Format-Number (Get-Value $frames 'p95') 2) ms p95, $(Format-Number (Get-Value $phase 'fps') 1) fps")
     if ($csv) {
-        foreach ($pair in @(@('gpu_ms', 'GPU', 'ms'), @('game_thread_ms', 'game thread', 'ms'), @('render_thread_ms', 'render thread', 'ms'), @('draw_calls', 'draw calls', ''), @('primitives', 'triangles', ''))) {
+        foreach ($pair in @(@('gpu_ms', 'GPU', 'ms'), @('game_thread_ms', 'game thread', 'ms'), @('render_thread_ms', 'render thread', 'ms'), @('draw_calls', 'draw calls', ''), @('occlusion_draw_calls', 'of them occlusion tests', ''), @('shadow_draw_calls', 'shadow draws', ''), @('translucency_draw_calls', 'translucent draws', ''), @('lights', 'lights', ''), @('primitives', 'triangles', ''))) {
             $value = Get-Value $csv $pair[0]
             if ($value) {
                 $decimals = if ($pair[2]) { 2 } else { 0 }
@@ -455,6 +501,17 @@ function Write-PerfReport($city, [string]$out) {
     $lines += "Placing the copies took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
+    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods. Project renderer settings: $ProjectSettings."
+    $costs = Get-Value $city 'per_blueprint_cost'
+    if ($costs) {
+        $lines += ''
+        $lines += '## What one copy draws'
+        foreach ($path in @(Get-List (Get-Value $city 'blueprints'))) {
+            $cost = Get-Value $costs $path
+            if (-not $cost) { $lines += "- $(($path -split '/')[-1]): not counted"; continue }
+            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
+        }
+    }
     foreach ($note in @(Get-List (Get-Value $city 'notes'))) { $lines += "Skipped engine call: $note" }
     [System.IO.File]::WriteAllText((Join-Path $script:run 'perf.md'), (($lines -join "`r`n") + "`r`n"), $utf8)
 
@@ -475,6 +532,48 @@ function Write-PerfReport($city, [string]$out) {
     $drawCity = Get-Value (Get-Value (Get-Value (Get-Value (Get-Value $measures 'city') 'fixed') 'csv') 'draw_calls') 'avg'
     $drew = $null -ne $drawEmpty -and $null -ne $drawCity -and $drawCity -gt $drawEmpty
     Add-Step 'the viewport drew the buildings' $drew "draw calls empty $(Format-Number $drawEmpty 0), with buildings $(Format-Number $drawCity 0)"
+    return $lines
+}
+
+# Adds the streaming session to perf.json and perf.md: the street and roof cameras with World Partition streaming and
+# HLODs, and how many copies and HLOD actors were loaded at each. Records the steps and gives the new lines.
+function Write-StreamReport($stream, [string]$out) {
+    $files = New-Folder (Join-Path $out 'files')
+    $measures = Get-Value $stream 'measures'
+    foreach ($label in 'street', 'above') {
+        $measure = Get-Value $measures $label
+        foreach ($phase in 'fixed', 'fly') {
+            $file = Get-Value (Get-Value $measure $phase) 'csv_file'
+            if ($file -and (Test-Path $file)) { Copy-Item $file (Join-Path $files "stream-$label-$phase$([System.IO.Path]::GetExtension($file))") }
+        }
+    }
+    $wholePath = Join-Path $script:run 'perf.json'
+    $whole = Read-Json $wholePath
+    if ($whole) {
+        $whole | Add-Member -NotePropertyName 'stream' -NotePropertyValue $stream -Force
+        [System.IO.File]::WriteAllText($wholePath, ($whole | ConvertTo-Json -Depth 14), $utf8)
+    }
+    $lines = @('', '## Streaming with HLODs',
+        "The saved level simulated in the editor, so World Partition loads the copies within its normal loading range of the camera and shows the HLODs beyond. Street camera at 1.7 m in the street at x $(Format-Number (Get-Value $stream 'street_x_m') 1) m, standing then travelling 200 m; above the roofs the same cameras as the all loaded measure.")
+    $counts = Get-Value $stream 'counts'
+    foreach ($label in 'street', 'above') {
+        $measure = Get-Value $measures $label
+        $count = Get-Value $counts $label
+        $title = if ($label -eq 'street') { 'street' } else { 'above the roofs' }
+        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded"
+        $lines += '  - ' + (Get-PhaseLine 'standing' (Get-Value $measure 'fixed'))
+        $lines += '  - ' + (Get-PhaseLine 'moving' (Get-Value $measure 'fly'))
+    }
+    foreach ($note in @(Get-List (Get-Value $stream 'notes'))) { $lines += "Skipped engine call: $note" }
+    [System.IO.File]::AppendAllText((Join-Path $script:run 'perf.md'), (($lines -join "`r`n") + "`r`n"), $utf8)
+    $ok = (Get-Value $stream 'ok') -eq $true
+    $scriptError = Get-Value $stream 'error'
+    Add-Step 'the streaming session ends without an error' $ok "$(if ($scriptError) { $scriptError } else { 'ok' })"
+    foreach ($label in 'street', 'above') {
+        $measure = Get-Value $measures $label
+        $measured = $measure -and (Get-Value (Get-Value $measure 'fixed') 'csv') -and (Get-Value (Get-Value $measure 'fly') 'csv')
+        Add-Step "streaming ${label}: frame times and profile are measured" ([bool]$measured) "profile $([bool]$measured)"
+    }
     return $lines
 }
 
@@ -535,6 +634,8 @@ try {
         $city = Read-Json (Join-Path $out 'city.json')
         if (-not $city) { throw 'stop' }
         Write-PerfReport $city $out | ForEach-Object { Write-Host $_ }
+        $stream = Read-Json (Join-Path $out 'stream.json')
+        if ($stream -and -not $NoStreaming) { Write-StreamReport $stream $out | ForEach-Object { Write-Host $_ } }
         throw 'stop'
     }
 
@@ -548,6 +649,7 @@ try {
 
     Copy-Item -Recurse $sourceProject $script:run
     $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+    if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
     # The editor runs a copy of the shipped scripts and the level script, so compiled Python files never land in the source tree.
     Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
     Copy-Item -Recurse (Join-Path $repo 'engines\unreal\plynth_unreal') $scripts
@@ -642,6 +744,35 @@ try {
         throw 'stop'
     }
     Write-PerfReport $city $out | ForEach-Object { Write-Host $_ }
+
+    if (-not $NoStreaming) {
+        if ((Get-Value $city 'saved_level') -ne $true) {
+            Add-Step 'the city level is saved for the streaming session' $false 'the level script could not save it'
+            throw 'stop'
+        }
+        $quit = Stop-EditorCleanly 5
+        if (-not $quit) { Stop-Tree $script:editorProcess.Id }
+        Add-Step 'the first editor session quits before the HLOD build' $quit "exit code $(if ($script:editorProcess.HasExited) { $script:editorProcess.ExitCode } else { 'none' })"
+        $hlod = Invoke-HlodBuild (Get-Value $city 'level')
+        Add-Step 'World Partition builds the HLODs of the city level' (-not $hlod) $(if ($hlod) { $hlod } else { 'ok' })
+        if ($hlod) { throw 'stop' }
+        $script:editorProcess = Start-Editor 'editor-stream'
+        $script:nodeId = Wait-Pong (Get-MinutesLeft $FirstStartMinutes)
+        if (-not $script:nodeId) {
+            Add-Step 'the second editor session answers' $false 'no pong'
+            throw 'stop'
+        }
+        Add-Step 'the second editor session answers' $true "node $($script:nodeId)"
+        $code = "import sys`nsys.dont_write_bytecode = True`nif '$folder' not in sys.path: sys.path.insert(0, '$folder')`nimport city_500`ncity_500.stream('$($settingsFile -replace '\\', '/')')`n"
+        $started = Invoke-EditorPython $code
+        if (-not $started) { Write-Host '      the streaming script gave no answer within a minute; waiting for its files' }
+        $stream = Wait-City $out 'stream.json'
+        if (-not $stream) {
+            Add-Step 'the streaming session ends without an error' $false 'no stream.json'
+            throw 'stop'
+        }
+        Write-StreamReport $stream $out | ForEach-Object { Write-Host $_ }
+    }
 } catch {
     if ($_.Exception.Message -ne 'stop') { Add-Step 'the run' $false "stopped: $($_.Exception.Message)" }
 } finally {

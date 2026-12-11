@@ -39,8 +39,41 @@ class Vector:
         self.x, self.y, self.z = x, y, z
 
 
+class Part:
+    # A component or asset with editor properties.
+    def __init__(self, path="", **props):
+        self.path = path
+        self.props = props
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def get_path_name(self):
+        return self.path
+
+
+class Instanced(Part):
+    # An instanced mesh component with a number of instances.
+    def get_instance_count(self):
+        return self.props["count"]
+
+
+# Returns a mesh asset that uses Nanite or not.
+def mesh(path, nanite):
+    return Part(path, nanite_settings=Part(enabled=nanite))
+
+
+class Leaf:
+    # The child actor of a window: one glass leaf without Nanite.
+    def get_components_by_class(self, cls):
+        if cls.__name__ == "StaticMeshComponent":
+            return [Part(static_mesh=mesh("/Game/P/SM_Sash", False), mobility="ComponentMobility.MOVABLE", cast_shadow=True)]
+        return []
+
+
 class Actor:
-    # A placed copy of a building with a label, a folder, tags and a size.
+    # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
+    # piece, a small prop with no shadow, a window child actor and two lights, one of them casting shadows.
     def __init__(self, cls, location, rotation):
         self.cls = cls
         self.location = location
@@ -48,6 +81,18 @@ class Actor:
         self.label = ""
         self.folder = ""
         self.props = {"tags": ["Plynth", "Plynth:" + cls.name]}
+        self.parts = {
+            "StaticMeshComponent": [
+                Part(static_mesh=mesh("/Game/P/SM_Shell", True), mobility="ComponentMobility.STATIC", cast_shadow=True),
+                Instanced(static_mesh=mesh("/Game/P/SM_Kit_Wall", True), mobility="ComponentMobility.STATIC",
+                          cast_shadow=True, count=40),
+                Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False)],
+            "ChildActorComponent": [Part(child_actor=Leaf())],
+            "LightComponent": [Part(cast_shadows=True, max_draw_distance=4000.0),
+                               Part(cast_shadows=False, max_draw_distance=0.0)]}
+
+    def get_components_by_class(self, cls):
+        return list(self.parts.get(cls.__name__, []))
 
     def get_actor_bounds(self, only_colliding):
         return Vector(), Vector(*self.cls.extent)
@@ -82,6 +127,10 @@ class Editor:
         self.commands = []
         self.levels = []
         self.saved = []
+        self.loaded = []
+        self.simulating = False
+        self.simulate_calls = 0
+        self.ended = 0
         self.properties = {}
         self.csv = None
         self.ticks = 0
@@ -116,6 +165,31 @@ class Editor:
         self.cameras.append((location.x, location.y, location.z, rotation.pitch, rotation.yaw))
 
     def get_editor_world(self):
+        return self
+
+    def get_game_world(self):
+        return self if self.simulating else None
+
+    def editor_play_simulate(self):
+        self.simulate_calls += 1
+
+    # The simulation starts a few frames after it is asked for, as in the engine.
+    def is_in_play_in_editor(self):
+        if self.simulate_calls and not self.simulating:
+            self.simulating = self.ticks > 0
+            return False
+        return self.simulating
+
+    def editor_request_end_play(self):
+        self.ended += 1
+        self.simulating = False
+
+    def save_dirty_packages(self, maps, content):
+        self.saved.append("dirty")
+        return True
+
+    def load_map(self, path):
+        self.loaded.append(path)
         return self
 
     def get_world_partition(self):
@@ -182,7 +256,12 @@ def stand_in(folder):
         "SystemLibrary": type("SystemLibrary", (), {"execute_console_command": staticmethod(editor.execute_console_command)}),
         "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get)}),
         "AutomationLibrary": type("AutomationLibrary", (), {"finish_loading_before_screenshot": staticmethod(lambda: None)}),
-        "EditorLoadingAndSavingUtils": type("Saving", (), {"save_map": staticmethod(lambda world, path: editor.saved.append(path))}),
+        "EditorLoadingAndSavingUtils": type("Saving", (), {"save_map": staticmethod(lambda world, path: editor.saved.append(path) or True),
+                                                           "save_dirty_packages": staticmethod(editor.save_dirty_packages),
+                                                           "load_map": staticmethod(editor.load_map)}),
+        "GameplayStatics": type("GameplayStatics", (), {
+            "get_all_actors_with_tag": staticmethod(lambda world, tag: [actor for actor in editor.actors[:120]]),
+            "get_all_actors_of_class": staticmethod(lambda world, cls: [object()] * 16)}),
     })
     saved = dict((name, UNREAL.__dict__.get(name)) for name in values)
     for name, value in values.items():
@@ -224,21 +303,25 @@ def write_settings(out, **changes):
     return path
 
 
-# Runs the script against the stand-in until it ends or a frame limit is reached, and gives the editor.
-def drive(out, max_frames=200000, **changes):
+# Runs the script against the stand-in until it ends or a frame limit is reached, and gives the editor. With stream on,
+# the streaming session follows in the same stand-in, as the runner starts it after the HLOD build.
+def drive(out, max_frames=200000, stream=False, **changes):
     os.makedirs(out, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder, stand_in(folder) as editor:
-        city_500.run(write_settings(out, **changes))
-        while editor.callbacks and editor.ticks < max_frames:
-            editor.clock["now"] += editor.frame_seconds
-            editor.ticks += 1
-            editor.callbacks[1](editor.frame_seconds)
+        settings = write_settings(out, **changes)
+        entries = [city_500.run] + ([city_500.stream] if stream else [])
+        for entry in entries:
+            entry(settings)
+            while editor.callbacks and editor.ticks < max_frames:
+                editor.clock["now"] += editor.frame_seconds
+                editor.ticks += 1
+                editor.callbacks[1](editor.frame_seconds)
         return editor
 
 
-# Reads the result file of a run.
-def read_result(out):
-    with open(os.path.join(out, "city.json"), "r", encoding="utf-8") as handle:
+# Reads the result file of a run, city.json or stream.json.
+def read_result(out, name="city.json"):
+    with open(os.path.join(out, name), "r", encoding="utf-8") as handle:
         return json.load(handle)
 
 
@@ -247,8 +330,10 @@ if __name__ == "__main__":
         print("Usage: python -I fake_city_500.py <output folder>")
         sys.exit(2)
     target = os.path.abspath(sys.argv[1])
-    ran = drive(target)
+    ran = drive(target, stream=True)
     result = read_result(target)
-    print("%s after %d frames: %d copies placed" % ("ok" if result["ok"] else "failed: %s" % result["error"],
-                                                    ran.ticks, result.get("placed", 0)))
-    sys.exit(0 if result["ok"] else 1)
+    streamed = read_result(target, "stream.json")
+    print("%s after %d frames: %d copies placed; streaming %s" % (
+        "ok" if result["ok"] else "failed: %s" % result["error"], ran.ticks, result.get("placed", 0),
+        "ok" if streamed["ok"] else "failed: %s" % streamed["error"]))
+    sys.exit(0 if result["ok"] and streamed["ok"] else 1)
