@@ -1,0 +1,647 @@
+param(
+    [string]$Build = '',
+    [string]$Editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe',
+    [string]$Config = 'Debug',
+    [string]$Plynth = '',
+    [string]$Tools = '',
+    [string]$Blender = '',
+    [string]$Endpoint = '239.0.0.1:6866',
+    [int]$Affinity = 0,
+    [string[]]$Samples = @('house', 'apartment', 'modern-villa'),
+    [int]$Count = 500,
+    [int]$Seed = 243,
+    [int]$WarmupSeconds = 30,
+    [int]$MeasureSeconds = 10,
+    [int]$FirstStartMinutes = 60,
+    [int]$StepMinutes = 40,
+    [int]$TimeoutMinutes = 90,
+    [string]$RunFolder = '',
+    [string]$Python = 'python',
+    [switch]$DryRun
+)
+
+# Measures a level of many Plynth buildings in a real Unreal Editor with no window: a copy of the test project, the
+# sample projects sent once each, then engines/unreal/tests/perf/city_500.py builds a World Partition level with
+# the copies on a grid and measures frame time, draw calls and memory, empty and full. The editor runs at below
+# normal priority, and the whole run stops after TimeoutMinutes. Every answer, profile and report lands in one
+# run folder, with perf.json and perf.md holding the numbers. With -DryRun the level script runs against the
+# stand-in editor of the Python tests instead, and nothing else is started. Works in Windows PowerShell 5.1.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
+
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$sourceProject = Join-Path $repo 'engines\unreal\tests\PlynthLinkTest'
+$perfScripts = Join-Path $repo 'engines\unreal\tests\perf'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$script:steps = New-Object System.Collections.ArrayList
+$script:answerCount = 0
+$script:deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+$Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+# Records one step of the run with its result and a short note, and prints it.
+function Add-Step([string]$name, [bool]$passed, [string]$note) {
+    $result = if ($passed) { 'pass' } else { 'fail' }
+    [void]$script:steps.Add([pscustomobject]@{ Step = $name; Result = $result; Note = $note })
+    Write-Host ("{0,-4}  {1}  {2}" -f $result.ToUpper(), $name, $note)
+}
+
+# Gives the whole minutes left before the run's time limit, at least one.
+function Get-MinutesLeft([int]$most) {
+    $left = [int][Math]::Floor(($script:deadline - (Get-Date)).TotalMinutes)
+    if ($left -lt 1) { throw "the run went past its limit of $TimeoutMinutes minutes" }
+    return [Math]::Min($most, $left)
+}
+
+# Finds the notes tools folder: beside the checkout, or beside the main checkout when this is a worktree.
+function Find-ToolsFolder {
+    $here = Join-Path $repo 'notes\tools'
+    if (Test-Path $here) { return $here }
+    $common = ''
+    try { $common = git -C $repo rev-parse --path-format=absolute --git-common-dir } catch { $common = '' }
+    if ($LASTEXITCODE -eq 0 -and $common) {
+        $main = Join-Path (Split-Path ($common.Trim() -replace '/', '\')) 'notes\tools'
+        if (Test-Path $main) { return $main }
+    }
+    throw 'The notes tools folder was not found. Give it with -Tools or -RunFolder.'
+}
+
+# Finds plynth.com in the build folder.
+function Find-Plynth {
+    $places = @((Join-Path $Build "app\$Config\plynth.com"), (Join-Path $Build 'app\plynth.com'), (Join-Path $Build 'plynth.com'))
+    foreach ($place in $places) {
+        if (Test-Path $place) { return (Resolve-Path $place).Path }
+    }
+    throw "plynth.com was not found in $Build. Build Plynth first or give it with -Plynth."
+}
+
+# Makes a folder when it is missing and gives its full path.
+function New-Folder([string]$path) {
+    New-Item -ItemType Directory -Force $path | Out-Null
+    return (Resolve-Path $path).Path
+}
+
+# Quotes one command line argument the way Windows programs read it.
+function ConvertTo-Argument([string]$text) {
+    if ($text -ne '' -and $text -notmatch '[\s"]') { return $text }
+    $escaped = $text -replace '(\\*)"', '$1$1\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
+
+# Gives a list without empty entries, also for a missing value.
+function Get-List($value) {
+    return @($value | Where-Object { $null -ne $_ })
+}
+
+# Reads a value of an object, or gives null when it has no such value.
+function Get-Value($object, [string]$name) {
+    if ($null -eq $object) { return $null }
+    $property = $object.PSObject.Properties[$name]
+    if ($property) { return $property.Value }
+    return $null
+}
+
+# Stops a program and every program it started.
+function Stop-Tree([int]$id) {
+    $ErrorActionPreference = 'Continue'
+    & taskkill.exe /T /F /PID $id *> $null
+    $global:LASTEXITCODE = 0
+}
+
+# Runs one plynth command with the scratch folders, saves its answer in the run folder and gives it back.
+function Invoke-Plynth([string]$name, [string[]]$arguments, [int]$minutes = $StepMinutes) {
+    $minutes = Get-MinutesLeft $minutes
+    $script:answerCount++
+    $stem = '{0:D2}-{1}' -f $script:answerCount, $name
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $script:plynthExe
+    $info.Arguments = (@($arguments | ForEach-Object { ConvertTo-Argument $_ })) -join ' '
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.CreateNoWindow = $true
+    $info.StandardOutputEncoding = $utf8
+    $info.StandardErrorEncoding = $utf8
+    $info.WorkingDirectory = $script:run
+    foreach ($key in $script:plynthEnv.Keys) { $info.EnvironmentVariables[$key] = $script:plynthEnv[$key] }
+    Write-Host "      plynth $($info.Arguments)"
+    $process = [System.Diagnostics.Process]::Start($info)
+    $out = $process.StandardOutput.ReadToEndAsync()
+    $err = $process.StandardError.ReadToEndAsync()
+    $timedOut = -not $process.WaitForExit($minutes * 60000)
+    if ($timedOut) { Stop-Tree $process.Id }
+    $process.WaitForExit()
+    $text = $out.Result
+    $file = Join-Path $script:answers "$stem.json"
+    [System.IO.File]::WriteAllText($file, $text, $utf8)
+    if ($err.Result) { [System.IO.File]::WriteAllText((Join-Path $script:answers "$stem.stderr.txt"), $err.Result, $utf8) }
+    $answer = $null
+    $line = @($text -split "`r?`n" | Where-Object { $_.Trim().StartsWith('{') }) | Select-Object -Last 1
+    if ($line) {
+        try { $answer = $line | ConvertFrom-Json } catch { $answer = $null }
+    }
+    $code = if ($timedOut) { -1 } else { $process.ExitCode }
+    return [pscustomobject]@{ Name = $stem; Exit = $code; TimedOut = $timedOut; Answer = $answer; File = $file; Minutes = $minutes }
+}
+
+# Says in a few words why a plynth answer is not ok.
+function Get-AnswerProblem($call) {
+    if ($call.TimedOut) { return "no answer after $($call.Minutes) minutes" }
+    if ($null -eq $call.Answer) { return "no JSON answer, exit code $($call.Exit)" }
+    if ((Get-Value $call.Answer 'ok') -eq $true) { return '' }
+    $problem = Get-Value $call.Answer 'error'
+    if ($problem) { return "$(Get-Value $problem 'code'): $(Get-Value $problem 'message')" }
+    return "not ok, exit code $($call.Exit)"
+}
+
+# Copies a sample project into the run folder with the starter level off, so every send stays in one level.
+function Copy-Sample([string]$sample) {
+    $source = Join-Path $repo "samples\projects\$sample"
+    if (-not (Test-Path $source)) { throw "There is no sample project $sample." }
+    $target = Join-Path $script:samplesFolder $sample
+    Copy-Item -Recurse $source $target
+    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--project', $target) 5
+    $problem = Get-AnswerProblem $set
+    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off" $false $problem }
+    return (Resolve-Path $target).Path
+}
+
+# Builds one remote execution message of Unreal's Python plugin.
+function New-RemoteMessage([string]$type, [string]$dest, $data) {
+    $message = [ordered]@{ version = 1; magic = 'ue_py'; type = $type; source = $script:clientId }
+    if ($dest) { $message.dest = $dest }
+    if ($null -ne $data) { $message.data = $data }
+    return $utf8.GetBytes(($message | ConvertTo-Json -Compress -Depth 5))
+}
+
+# Opens the multicast socket of the test group, on this PC only.
+function Open-RemoteSocket {
+    $ip = [System.Net.Sockets.SocketOptionLevel]::IP
+    $socket = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork,
+        [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)
+    $socket.SetSocketOption([System.Net.Sockets.SocketOptionLevel]::Socket, [System.Net.Sockets.SocketOptionName]::ReuseAddress, $true)
+    $socket.Bind((New-Object System.Net.IPEndPoint($script:bindAddress, $script:groupPort)))
+    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::AddMembership,
+        (New-Object System.Net.Sockets.MulticastOption($script:groupAddress, $script:bindAddress)))
+    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastInterface, $script:bindAddress.GetAddressBytes())
+    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastTimeToLive, 0)
+    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastLoopback, $true)
+    $socket.ReceiveTimeout = 1000
+    return $socket
+}
+
+# Sends one message to the test group.
+function Send-Remote($socket, [string]$type, [string]$dest, $data) {
+    $bytes = New-RemoteMessage $type $dest $data
+    [void]$socket.SendTo($bytes, (New-Object System.Net.IPEndPoint($script:groupAddress, $script:groupPort)))
+}
+
+# Says whether a pong comes from the editor this run started, by its project folder.
+function Test-OurEditor($data) {
+    $root = Get-Value $data 'project_root'
+    if ($root) {
+        $seen = ($root -replace '\\', '/').TrimEnd('/')
+        $expected = ($script:project -replace '\\', '/').TrimEnd('/')
+        return $seen -ieq $expected
+    }
+    return (Get-Value $data 'project_name') -eq 'PlynthLinkTest'
+}
+
+# Pings the test group until the editor this run started answers, and gives its node id, or empty on timeout.
+function Wait-Pong([int]$minutes) {
+    $until = (Get-Date).AddMinutes($minutes)
+    $started = Get-Date
+    $lastNote = $started
+    $buffer = New-Object byte[] 65536
+    $socket = Open-RemoteSocket
+    try {
+        while ((Get-Date) -lt $until) {
+            if ($script:editorProcess.HasExited) { return '' }
+            Set-TreeLimit $script:editorProcess.Id
+            Send-Remote $socket 'ping' '' $null
+            $wait = (Get-Date).AddSeconds(5)
+            while ((Get-Date) -lt $wait) {
+                $count = 0
+                try { $count = $socket.Receive($buffer) } catch [System.Net.Sockets.SocketException] { $count = 0 }
+                if ($count -le 0) { continue }
+                $message = $null
+                try { $message = $utf8.GetString($buffer, 0, $count) | ConvertFrom-Json } catch { continue }
+                if ((Get-Value $message 'magic') -ne 'ue_py' -or (Get-Value $message 'type') -ne 'pong') { continue }
+                if ((Get-Value $message 'dest') -ne $script:clientId) { continue }
+                if (Test-OurEditor (Get-Value $message 'data')) { return [string](Get-Value $message 'source') }
+            }
+            if (((Get-Date) - $lastNote).TotalMinutes -ge 1) {
+                $lastNote = Get-Date
+                Write-Host ("      waiting for the editor, {0:N0} minutes so far" -f ((Get-Date) - $started).TotalMinutes)
+            }
+        }
+        return ''
+    } finally {
+        $socket.Close()
+    }
+}
+
+# Runs Python in the test editor through a remote execution command and gives True when it answered that it
+# worked. A command that runs longer than a minute gives False here but goes on in the editor. With $quitting
+# the editor may close the connection instead of answering, which counts as worked.
+function Invoke-EditorPython([string]$code, [bool]$quitting = $false) {
+    if (-not $script:nodeId -or $script:editorProcess.HasExited) { return $false }
+    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $socket = Open-RemoteSocket
+    $client = $null
+    $worked = $false
+    try {
+        $port = $listener.LocalEndpoint.Port
+        Send-Remote $socket 'open_connection' $script:nodeId @{ command_ip = '127.0.0.1'; command_port = $port }
+        $accept = $listener.AcceptTcpClientAsync()
+        if ($accept.Wait(30000)) {
+            $client = $accept.Result
+            $stream = $client.GetStream()
+            $stream.ReadTimeout = 60000
+            $mode = if ($quitting) { 'ExecuteStatement' } else { 'ExecuteFile' }
+            $command = @{ command = $code; unattended = $true; exec_mode = $mode }
+            $bytes = New-RemoteMessage 'command' $script:nodeId $command
+            $stream.Write($bytes, 0, $bytes.Length)
+            $buffer = New-Object byte[] 65536
+            $text = ''
+            try {
+                while ($true) {
+                    $count = $stream.Read($buffer, 0, $buffer.Length)
+                    if ($count -le 0) { break }
+                    $text += $utf8.GetString($buffer, 0, $count)
+                    $reply = $null
+                    try { $reply = $text | ConvertFrom-Json } catch { continue }
+                    $worked = (Get-Value (Get-Value $reply 'data') 'success') -eq $true
+                    break
+                }
+            } catch {
+                $worked = $false
+            }
+            if ($quitting) { $worked = $true }
+        }
+        Send-Remote $socket 'close_connection' $script:nodeId $null
+    } finally {
+        if ($client) { $client.Close() }
+        $socket.Close()
+        $listener.Stop()
+    }
+    return $worked
+}
+
+# Asks the editor to quit through a remote execution command, then waits for it to end.
+function Stop-EditorCleanly([int]$minutes) {
+    if ($script:editorProcess.HasExited) { return $true }
+    if (-not $script:nodeId) { return $false }
+    [void](Invoke-EditorPython 'import unreal; unreal.SystemLibrary.quit_editor()' $true)
+    return $script:editorProcess.WaitForExit($minutes * 60000)
+}
+
+# Puts a process and every process below it at below normal priority, and on the run's cores when -Affinity is
+# given. The editor starts helper processes of its own, so this is repeated while the run waits for it.
+function Set-TreeLimit([int]$id) {
+    $ids = @($id)
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId -ErrorAction SilentlyContinue)
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        foreach ($child in @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] })) { $ids += [int]$child.ProcessId }
+    }
+    foreach ($one in $ids) {
+        try {
+            $p = [System.Diagnostics.Process]::GetProcessById($one)
+            if ($Affinity -ne 0) { $p.ProcessorAffinity = [IntPtr]$Affinity }
+            $p.PriorityClass = 'BelowNormal'
+        } catch { }
+    }
+}
+
+# Starts the editor offscreen on the run's copy of the test project, with Unreal's normal user folders.
+function Start-Editor {
+    $section = '[/Script/PythonScriptPlugin.PythonScriptPluginSettings]'
+    $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
+        'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
+    $ini = '-ini:Engine:' + ((@($settings | ForEach-Object { $section + ':' + $_ })) -join ',')
+    $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), '-RenderOffscreen', '-unattended', '-nosplash',
+        '-nopause', '-nosound', $ini, ('-abslog=' + (Join-Path $script:logs 'editor.log')))
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $Editor
+    $info.Arguments = (@($arguments | ForEach-Object { ConvertTo-Argument $_ })) -join ' '
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WorkingDirectory = $script:run
+    # Unreal keeps its shader cache in its normal user folders, so the editor never gets the scratch folders.
+    $info.EnvironmentVariables['APPDATA'] = [Environment]::GetFolderPath('ApplicationData')
+    $info.EnvironmentVariables['LOCALAPPDATA'] = [Environment]::GetFolderPath('LocalApplicationData')
+    $info.EnvironmentVariables['USERPROFILE'] = [Environment]::GetFolderPath('UserProfile')
+    foreach ($key in @($info.EnvironmentVariables.Keys)) {
+        if ($key -like 'PLYNTH_*' -or $key -like 'BLENDER_*') { $info.EnvironmentVariables.Remove($key) }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $script:logs 'editor-command.txt'), "$Editor $($info.Arguments)", $utf8)
+    $proc = [System.Diagnostics.Process]::Start($info)
+    for ($i = 0; $i -lt 10; $i++) { Set-TreeLimit $proc.Id; Start-Sleep -Milliseconds 300 }
+    return $proc
+}
+
+# Reads a JSON file, or gives null when it is missing or half written.
+function Read-Json([string]$path) {
+    if (-not (Test-Path $path)) { return $null }
+    try { return ([System.IO.File]::ReadAllText($path) | ConvertFrom-Json) } catch { return $null }
+}
+
+# Waits for the level script to write city.json, noting the editor's memory every few seconds for each stage
+# the script reports. Gives the result, or null when the editor ended or the time ran out.
+function Wait-City([string]$out) {
+    $last = ''
+    while ((Get-Date) -lt $script:deadline) {
+        $result = Read-Json (Join-Path $out 'city.json')
+        if ($result) { return $result }
+        if ($script:editorProcess.HasExited) { return $null }
+        $progress = Read-Json (Join-Path $out 'progress.json')
+        $stage = if ($progress) { [string](Get-Value $progress 'stage') } else { 'starting' }
+        if ($stage -ne $last) { Write-Host "      level script: $stage"; $last = $stage }
+        Add-MemorySample $stage
+        Set-TreeLimit $script:editorProcess.Id
+        Start-Sleep -Seconds 3
+    }
+    return $null
+}
+
+# Notes the editor's private and working set memory in megabytes, keeping the largest seen in each stage.
+function Add-MemorySample([string]$stage) {
+    try {
+        $script:editorProcess.Refresh()
+        $private = [Math]::Round($script:editorProcess.PrivateMemorySize64 / 1MB, 1)
+        $working = [Math]::Round($script:editorProcess.WorkingSet64 / 1MB, 1)
+    } catch { return }
+    if (-not $script:memory.Contains($stage)) { $script:memory[$stage] = [ordered]@{ private_mb = 0.0; working_set_mb = 0.0; samples = 0 } }
+    $entry = $script:memory[$stage]
+    $entry['private_mb'] = [Math]::Max($entry['private_mb'], $private)
+    $entry['working_set_mb'] = [Math]::Max($entry['working_set_mb'], $working)
+    $entry['samples'] = $entry['samples'] + 1
+}
+
+# Formats a number for the report with the given decimals, or a dash when there is none.
+function Format-Number($value, [int]$decimals = 1) {
+    if ($null -eq $value) { return '-' }
+    return ([double]$value).ToString("F$decimals", [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+# Gives one line about one camera phase of one measure: frame time from the editor's own frames and the profile.
+function Get-PhaseLine([string]$name, $phase) {
+    if (-not $phase) { return "${name}: not measured" }
+    $frames = Get-Value $phase 'frame_ms'
+    $csv = Get-Value $phase 'csv'
+    $parts = @("${name}: $(Get-Value $phase 'frames') frames, frame $(Format-Number (Get-Value $frames 'avg') 2) ms avg, $(Format-Number (Get-Value $frames 'p95') 2) ms p95, $(Format-Number (Get-Value $phase 'fps') 1) fps")
+    if ($csv) {
+        foreach ($pair in @(@('gpu_ms', 'GPU', 'ms'), @('game_thread_ms', 'game thread', 'ms'), @('render_thread_ms', 'render thread', 'ms'), @('draw_calls', 'draw calls', ''), @('primitives', 'triangles', ''))) {
+            $value = Get-Value $csv $pair[0]
+            if ($value) {
+                $decimals = if ($pair[2]) { 2 } else { 0 }
+                $parts += "$($pair[1]) $(Format-Number (Get-Value $value 'avg') $decimals)$(if ($pair[2]) { ' ms' })"
+            }
+        }
+    } else {
+        $parts += 'no CSV profile'
+    }
+    return ($parts -join ', ')
+}
+
+# Writes perf.json and perf.md in the run folder from the level script's result, the sends and the memory notes,
+# copies the profiles and memory reports beside them, records the steps and gives the lines of perf.md.
+function Write-PerfReport($city, [string]$out) {
+    $files = New-Folder (Join-Path $out 'files')
+    $measures = Get-Value $city 'measures'
+    foreach ($label in 'empty', 'city') {
+        $measure = Get-Value $measures $label
+        foreach ($phase in 'fixed', 'fly') {
+            $file = Get-Value (Get-Value $measure $phase) 'csv_file'
+            if ($file -and (Test-Path $file)) { Copy-Item $file (Join-Path $files "$label-$phase$([System.IO.Path]::GetExtension($file))") }
+        }
+        $report = Get-Value (Get-Value $measure 'memory') 'file'
+        if ($report -and (Test-Path $report)) { Copy-Item $report (Join-Path $files "$label.memreport") }
+    }
+    $whole = [ordered]@{ engine_version = $script:engineVersion; samples = $Samples; sends = $script:sends; city = $city; editor_memory = $script:memory; dry_run = [bool]$DryRun }
+    [System.IO.File]::WriteAllText((Join-Path $script:run 'perf.json'), ($whole | ConvertTo-Json -Depth 12), $utf8)
+
+    $shares = @(Get-List (Get-Value $city 'per_blueprint'))
+    $names = @(Get-List (Get-Value $city 'blueprints') | ForEach-Object { ($_ -split '/')[-1] })
+    $mix = @(for ($i = 0; $i -lt $names.Count; $i++) { "$($names[$i]) x$(if ($i -lt $shares.Count) { $shares[$i] } else { '?' })" }) -join ', '
+    $lines = @("# $(Get-Value $city 'placed') Plynth buildings in one World Partition level", '',
+        "Unreal $($script:engineVersion), editor viewport without a window, every copy loaded (no streaming, no HLOD). $(Get-Value $city 'count') Blueprint copies of $mix on a grid $(Format-Number (Get-Value $city 'grid_m') 0) m across, $(Format-Number (Get-Value $city 'spacing_m') 1) m apart, random turns (seed $(Get-Value $city 'seed')).",
+        "Each state measured for $MeasureSeconds s from a fixed camera over a corner and $MeasureSeconds s on a fly path across the roofs; memory from memreport -full and the editor process.", '')
+    foreach ($label in 'empty', 'city') {
+        $measure = Get-Value $measures $label
+        $title = if ($label -eq 'empty') { 'Empty level' } else { "$(Get-Value $city 'placed') buildings" }
+        $lines += "## $title"
+        $lines += '- ' + (Get-PhaseLine 'fixed camera' (Get-Value $measure 'fixed'))
+        $lines += '- ' + (Get-PhaseLine 'fly path' (Get-Value $measure 'fly'))
+        $memory = Get-Value $measure 'memory'
+        $process = if ($script:memory.Contains("measure-$label")) { $script:memory["measure-$label"] } else { $null }
+        $lines += "- memory: process $(Format-Number (Get-Value $memory 'process_physical_mb') 0) MB (peak $(Format-Number (Get-Value $memory 'process_physical_peak_mb') 0) MB), textures $(Format-Number (Get-Value $memory 'textures_mb') 0) MB, editor private bytes $(Format-Number $(if ($process) { $process.private_mb }) 0) MB"
+        $lines += ''
+    }
+    $empty = Get-Value (Get-Value $measures 'empty') 'memory'
+    $full = Get-Value (Get-Value $measures 'city') 'memory'
+    $before = Get-Value $empty 'process_physical_mb'
+    $after = Get-Value $full 'process_physical_mb'
+    if ($null -ne $before -and $null -ne $after) { $lines += "The buildings add $(Format-Number ($after - $before) 0) MB to the process." }
+    $lines += "Placing the copies took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
+    [System.IO.File]::WriteAllText((Join-Path $script:run 'perf.md'), (($lines -join "`r`n") + "`r`n"), $utf8)
+
+    $ok = (Get-Value $city 'ok') -eq $true
+    $scriptError = Get-Value $city 'error'
+    Add-Step 'the level script ends without an error' $ok "$(if ($scriptError) { $scriptError } else { 'ok' })"
+    $placed = Get-Value $city 'placed'
+    Add-Step "the level holds $Count copies" ($placed -eq $Count) "$placed placed, World Partition $(Get-Value $city 'world_partition')"
+    foreach ($label in 'empty', 'city') {
+        $measure = Get-Value $measures $label
+        $measured = $measure -and (Get-Value $measure 'fixed') -and (Get-Value $measure 'fly')
+        $hasMemory = $measured -and $null -ne (Get-Value (Get-Value $measure 'memory') 'process_physical_mb')
+        $hasProfile = $measured -and (Get-Value (Get-Value $measure 'fixed') 'csv') -and (Get-Value (Get-Value $measure 'fly') 'csv')
+        Add-Step "${label}: frame times, profile and memory are measured" ($measured -and $hasMemory -and $hasProfile) "frames $([bool]$measured), profile $([bool]$hasProfile), memory $([bool]$hasMemory)"
+    }
+    # The editor draws nothing in some window states; more draw calls with the buildings than without shows it drew them.
+    $drawEmpty = Get-Value (Get-Value (Get-Value (Get-Value (Get-Value $measures 'empty') 'fixed') 'csv') 'draw_calls') 'avg'
+    $drawCity = Get-Value (Get-Value (Get-Value (Get-Value (Get-Value $measures 'city') 'fixed') 'csv') 'draw_calls') 'avg'
+    $drew = $null -ne $drawEmpty -and $null -ne $drawCity -and $drawCity -gt $drawEmpty
+    Add-Step 'the viewport drew the buildings' $drew "draw calls empty $(Format-Number $drawEmpty 0), with buildings $(Format-Number $drawCity 0)"
+    return $lines
+}
+
+# Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
+function Write-Summary {
+    $lines = @('', 'Unreal perf run', "Run folder: $script:run", '')
+    foreach ($step in $script:steps) { $lines += ("{0,-4}  {1}  {2}" -f $step.Result.ToUpper(), $step.Step, $step.Note) }
+    $failed = @($script:steps | Where-Object { $_.Result -ne 'pass' }).Count
+    $lines += ''
+    $lines += "$($script:steps.Count - $failed) of $($script:steps.Count) steps passed."
+    $lines | ForEach-Object { Write-Host $_ }
+    [System.IO.File]::WriteAllText((Join-Path $script:run 'summary.txt'), (($lines -join "`r`n") + "`r`n"), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $script:run 'summary.json'), (ConvertTo-Json -Depth 4 @($script:steps)), $utf8)
+    return $failed
+}
+
+$parts = $Endpoint -split ':'
+if ($parts.Count -ne 2) { throw "The endpoint $Endpoint is not group:port." }
+$script:groupAddress = [System.Net.IPAddress]::Parse($parts[0])
+$script:groupPort = [int]$parts[1]
+if ($script:groupPort -eq 6766) { throw 'Port 6766 is the Unreal default that everyday editors use. The test editor needs its own port.' }
+$script:bindAddress = [System.Net.IPAddress]::Loopback
+$script:clientId = [guid]::NewGuid().ToString()
+$script:nodeId = ''
+$script:editorProcess = $null
+$script:memory = [ordered]@{}
+$script:sends = [ordered]@{}
+$script:engineVersion = ''
+
+if (-not $DryRun) {
+    if (-not $Build -and -not $Plynth) { throw 'Give the build folder with -Build, or plynth.com with -Plynth.' }
+    if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
+    if (-not (Test-Path (Join-Path $sourceProject 'PlynthLinkTest.uproject'))) { throw "The test project is missing in $sourceProject." }
+    $script:plynthExe = if ($Plynth) { (Resolve-Path $Plynth).Path } else { Find-Plynth }
+}
+if (-not $RunFolder) {
+    if (-not $Tools) { $Tools = Find-ToolsFolder }
+    $RunFolder = Join-Path (Resolve-Path $Tools).Path "runs\perf\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+}
+$script:run = New-Folder $RunFolder
+$script:answers = New-Folder (Join-Path $script:run 'answers')
+$script:logs = New-Folder (Join-Path $script:run 'logs')
+$out = New-Folder (Join-Path $script:run 'perf')
+Write-Host "Run folder: $script:run"
+
+$failedSteps = 0
+try {
+    if ($DryRun) {
+        # The level script against the stand-in editor, then the same report as a real run.
+        $script:engineVersion = 'stand-in'
+        $fake = Join-Path $repo 'tests\unreal\python\fake_city_500.py'
+        $ErrorActionPreference = 'Continue'
+        $text = & $Python -I $fake $out 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        [System.IO.File]::WriteAllText((Join-Path $script:logs 'dry-run.txt'), $text, $utf8)
+        Add-Step 'the level script runs against the stand-in editor' ($code -eq 0) $text.Trim()
+        $city = Read-Json (Join-Path $out 'city.json')
+        if (-not $city) { throw 'stop' }
+        Write-PerfReport $city $out | ForEach-Object { Write-Host $_ }
+        throw 'stop'
+    }
+
+    $script:samplesFolder = New-Folder (Join-Path $script:run 'samples')
+    $scripts = New-Folder (Join-Path $script:run 'scripts')
+    $scratch = @{}
+    foreach ($name in 'config', 'appdata', 'local', 'profile', 'temp') { $scratch[$name] = New-Folder (Join-Path $script:run $name) }
+    $toolsFolder = if ($Tools) { (Resolve-Path $Tools).Path } else { Find-ToolsFolder }
+    $private = New-Folder (Join-Path $toolsFolder 'blender-private')
+    foreach ($name in 'config', 'scripts', 'extensions', 'datafiles', 'xdg') { New-Folder (Join-Path $private $name) | Out-Null }
+
+    Copy-Item -Recurse $sourceProject $script:run
+    $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+    # The editor runs a copy of the shipped scripts and the level script, so compiled Python files never land in the source tree.
+    Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
+    Copy-Item -Recurse (Join-Path $repo 'engines\unreal\plynth_unreal') $scripts
+    Copy-Item (Join-Path $perfScripts 'city_500.py') $scripts
+    Get-ChildItem -Recurse -Directory $scripts -Filter '__pycache__' | Remove-Item -Recurse -Force
+
+    $script:plynthEnv = [ordered]@{
+        PLYNTH_CONFIG_DIR = $scratch['config']
+        APPDATA = $scratch['appdata']
+        LOCALAPPDATA = $scratch['local']
+        USERPROFILE = $scratch['profile']
+        HOME = $scratch['profile']
+        TEMP = $scratch['temp']
+        TMP = $scratch['temp']
+        BLENDER_USER_RESOURCES = $private
+        BLENDER_USER_CONFIG = Join-Path $private 'config'
+        BLENDER_USER_SCRIPTS = Join-Path $private 'scripts'
+        BLENDER_USER_EXTENSIONS = Join-Path $private 'extensions'
+        BLENDER_USER_DATAFILES = Join-Path $private 'datafiles'
+        XDG_DATA_HOME = Join-Path $private 'xdg'
+        PLYNTH_BLENDER_PRIVATE = $private
+        PLYNTH_UNREAL_MULTICAST = $Endpoint
+        PLYNTH_UNREAL_SCRIPTS = $scripts
+    }
+    if ($Blender) { $script:plynthEnv['PLYNTH_BLENDER'] = (Resolve-Path $Blender).Path }
+    Write-Host "Plynth: $script:plynthExe"
+    Write-Host "Editor: $Editor on $Endpoint"
+
+    # The sample projects use the sample furniture and materials, so the run gets its own library with them.
+    $init = Invoke-Plynth 'library-init' @('library', 'init', (Join-Path $script:run 'library'), '--use') 5
+    $problem = Get-AnswerProblem $init
+    Add-Step 'a scratch library is made and used' (-not $problem) $problem
+    if ($problem) { throw 'stop' }
+    $added = Invoke-Plynth 'samples-add' @('samples', 'add')
+    $problem = Get-AnswerProblem $added
+    Add-Step 'the samples are added to it' (-not $problem) $problem
+    if ($problem) { throw 'stop' }
+
+    $script:editorProcess = Start-Editor
+    Add-Step 'start the editor' $true "process $($script:editorProcess.Id)"
+    $waitStart = Get-Date
+    $script:nodeId = Wait-Pong (Get-MinutesLeft $FirstStartMinutes)
+    $waited = '{0:N1} minutes' -f ((Get-Date) - $waitStart).TotalMinutes
+    if (-not $script:nodeId) {
+        $why = if ($script:editorProcess.HasExited) { "the editor ended with code $($script:editorProcess.ExitCode)" } else { "no pong in $waited" }
+        Add-Step 'the editor answers on the test group' $false $why
+        throw 'stop'
+    }
+    Add-Step 'the editor answers on the test group' $true "node $($script:nodeId) after $waited"
+    Add-MemorySample 'after-start'
+
+    $blueprints = @()
+    foreach ($sample in $Samples) {
+        $copy = Copy-Sample $sample
+        $built = Invoke-Plynth "$sample-build" @('build', '--project', $copy)
+        $problem = Get-AnswerProblem $built
+        Add-Step "${sample}: build" (-not $problem) $problem
+        if ($problem) { continue }
+        Set-TreeLimit $script:editorProcess.Id
+        $send = Invoke-Plynth "$sample-send" @('link', 'unreal', 'send', '--project', $copy, '--editor', $script:nodeId)
+        $problem = Get-AnswerProblem $send
+        $result = Get-Value $send.Answer 'result'
+        $blueprint = Get-Value $result 'blueprint'
+        if (-not $problem -and -not $blueprint) { $problem = 'the result names no Blueprint' }
+        Add-Step "${sample}: send" (-not $problem) $(if ($problem) { $problem } else { "$blueprint in $(Get-Value $result 'ms') ms" })
+        if ($problem) { continue }
+        if (-not $script:engineVersion) { $script:engineVersion = [string](Get-Value $result 'engine_version') }
+        $script:sends[$sample] = [ordered]@{ blueprint = $blueprint; ms = Get-Value $result 'ms'; components = @(Get-List (Get-Value $result 'actors')).Count }
+        $blueprints += $blueprint
+    }
+    Add-MemorySample 'after-sends'
+    if ($blueprints.Count -eq 0) {
+        Add-Step 'at least one building reached the editor' $false 'no send gave a Blueprint'
+        throw 'stop'
+    }
+
+    $settings = [ordered]@{ blueprints = $blueprints; out = ($out -replace '\\', '/'); count = $Count; seed = $Seed
+        warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds }
+    $settingsFile = Join-Path $script:run 'perf-settings.json'
+    [System.IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8)
+    $folder = $scripts -replace '\\', '/'
+    $code = "import sys`nsys.dont_write_bytecode = True`nif '$folder' not in sys.path: sys.path.insert(0, '$folder')`nimport city_500`ncity_500.run('$($settingsFile -replace '\\', '/')')`n"
+    $started = Invoke-EditorPython $code
+    if (-not $started) { Write-Host '      the level script gave no answer within a minute; waiting for its files' }
+    $city = Wait-City $out
+    if (-not $city) {
+        $why = if ($script:editorProcess.HasExited) { "the editor ended with code $($script:editorProcess.ExitCode)" } else { "no city.json before the $TimeoutMinutes minute limit" }
+        Add-Step 'the level script ends without an error' $false $why
+        throw 'stop'
+    }
+    Write-PerfReport $city $out | ForEach-Object { Write-Host $_ }
+} catch {
+    if ($_.Exception.Message -ne 'stop') { Add-Step 'the run' $false "stopped: $($_.Exception.Message)" }
+} finally {
+    if ($script:editorProcess) {
+        $quit = $false
+        try { $quit = Stop-EditorCleanly 5 } catch { $quit = $false }
+        if ($quit) {
+            Add-Step 'the editor quits cleanly' $true "exit code $($script:editorProcess.ExitCode)"
+        } else {
+            if (-not $script:editorProcess.HasExited) { Stop-Tree $script:editorProcess.Id }
+            Add-Step 'the editor quits cleanly' $false 'it had to be stopped'
+        }
+    }
+    $failedSteps = Write-Summary
+}
+
+if ($failedSteps -gt 0) { exit 1 }
