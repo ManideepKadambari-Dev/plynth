@@ -550,6 +550,7 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     params["write"] = settings.write;
     if (settings.format != kFbxFormatId) params["format"] = settings.format;
     if (settings.embedTextures) params["embed_textures"] = true;
+    if (settings.lodGroups) params["lod_groups"] = true;
     if (settings.reuse) {
         params["reuse"] = Json{{"folder", pathToUtf8(settings.reuse->folder)},
                                {"files", settings.reuse->files},
@@ -616,6 +617,15 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
         if (output.contains("lods") && output["lods"].is_object()) {
             out.lodMeshes = count(output["lods"], "meshes", "/output/lods");
             out.lodFiles = list(output["lods"], "files", "/output/lods").size();
+            if (output["lods"].contains("level_triangles")) {
+                const Json& levels = list(output["lods"], "level_triangles", "/output/lods");
+                for (std::size_t i = 0; i < levels.size(); ++i) {
+                    if (!levels[i].is_number_integer() || levels[i].get<long long>() < 0) {
+                        throw Problem{"/output/lods/level_triangles/" + std::to_string(i), "Must be a whole number, 0 or more."};
+                    }
+                    out.lodTriangles.push_back(levels[i].get<long long>());
+                }
+            }
         }
         if (output.contains("kit") && !output["kit"].is_null()) {
             const Json& kit = output["kit"];

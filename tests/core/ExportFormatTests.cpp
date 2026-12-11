@@ -154,4 +154,49 @@ TEST_CASE("an engine link export stays FBX with the textures beside it", "[core]
     CHECK(report.format == "fbx");
     CHECK_FALSE(report.embedded);
     CHECK_FALSE(f.lastJobParams().contains("format"));
+    CHECK_FALSE(f.lastJobParams().contains("lod_groups"));
+}
+
+TEST_CASE("the plain export asks for LOD groups unless the saved choice or the request says no", "[core][exportformat][export][lods]")
+{
+    FormatFixture f("format-lods");
+    const ExportReport first = runExport(f.request);
+    requireOk(first.status);
+    CHECK(f.lastJobParams()["lod_groups"] == true);
+    CHECK(first.lodMeshes == 2);
+    CHECK(first.lodTriangles == std::vector<long long>{144, 72, 24});
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(f.exportDir() / "export_report.json"));
+    CHECK(written["lod_triangles"] == nlohmann::json::array({144, 72, 24}));
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    requireOk(read.status);
+    CHECK(read.report.lodTriangles == first.lodTriangles);
+
+    // The saved choice turns them off, the request turns them on again.
+    ExportOptions options;
+    options.plain.lods = false;
+    requireOk(writeExportOptions(f.projectFolder, options));
+    const ExportReport off = runExport(f.request);
+    requireOk(off.status);
+    CHECK_FALSE(f.lastJobParams().contains("lod_groups"));
+    CHECK(off.lodTriangles.empty());
+    const nlohmann::json offWritten = nlohmann::json::parse(readTextFile(f.exportDir() / "export_report.json"));
+    CHECK_FALSE(offWritten.contains("lod_triangles"));
+    f.request.lods = true;
+    requireOk(runExport(f.request).status);
+    CHECK(f.lastJobParams()["lod_groups"] == true);
+
+    // And the other way round: on in the file, off in the request.
+    requireOk(writeExportOptions(f.projectFolder, ExportOptions{}));
+    f.request.lods = false;
+    requireOk(runExport(f.request).status);
+    CHECK_FALSE(f.lastJobParams().contains("lod_groups"));
+}
+
+TEST_CASE("a GLB export asks for LOD groups too", "[core][exportformat][export][lods]")
+{
+    FormatFixture f("format-lods-glb");
+    f.request.format = std::string(kGlbFormatId);
+    requireOk(runExport(f.request).status);
+    CHECK(f.lastJobParams()["lod_groups"] == true);
 }

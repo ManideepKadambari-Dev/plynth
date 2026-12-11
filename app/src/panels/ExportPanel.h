@@ -110,7 +110,7 @@ public:
     void setSplitInterior(bool on);
     void setExteriorOnly(bool on);
     // Saves the plain export's file format and textures switch in the project's export options, as the format row
-    // does. The same keys as "plynth export --format" and "--embed-textures" read when they are not given.
+    // does. The same keys as "plynth export --format" and "--embed-textures" and "--lods" read when they are not given.
     void setPlainOptions(const plynth::PlainExportOptions& plain);
     // The details of the last export for the inspector, in their own scroll area.
     QWidget* details() const;

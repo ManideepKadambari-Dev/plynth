@@ -60,6 +60,8 @@ struct ExportArgs {
     bool exteriorOnly = false;
     std::string embedTextures;
     CLI::Option* embedOption = nullptr;
+    std::string lods;
+    CLI::Option* lodsOption = nullptr;
     std::string materials;
     std::string textureSize;
     std::string smallTextureSize;
@@ -193,6 +195,23 @@ bool parseEmbed(const std::string& command, const ExportArgs& args, std::optiona
         return true;
     }
     failed = badArguments(command, "bad_arguments", "--embed-textures takes on or off, not '" + args.embedTextures + "'.");
+    return false;
+}
+
+// Reads --lods: given alone or as "on" it is true, "off" false. False with the refusal in failed for any other word.
+bool parseLods(const std::string& command, const ExportArgs& args, std::optional<bool>& lods, Answer& failed) {
+    if (args.lodsOption == nullptr || args.lodsOption->count() == 0) {
+        return true;
+    }
+    if (args.lods.empty() || args.lods == "on") {
+        lods = true;
+        return true;
+    }
+    if (args.lods == "off") {
+        lods = false;
+        return true;
+    }
+    failed = badArguments(command, "bad_arguments", "--lods takes on or off, not '" + args.lods + "'.");
     return false;
 }
 
@@ -612,6 +631,9 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!parseEmbed(command, options, request.embedTextures, failed)) {
         return failed;
     }
+    if (!parseLods(command, options, request.lods, failed)) {
+        return failed;
+    }
     request.settings.force = options.force;
     request.reuse = !options.noReuse;
     request.settings.write = !options.check;
@@ -946,6 +968,7 @@ Json formatResult(const PlainExportOptions& plain) {
     Json result = Json::object();
     result["format"] = plain.format;
     result["embed_textures"] = plain.embedTextures;
+    result["lods"] = plain.lods;
     result["embedded"] = embedded;
     Json notes = Json::array();
     if (chosen != nullptr) {
@@ -961,12 +984,13 @@ Json formatResult(const PlainExportOptions& plain) {
 // Shows the file format the plain export writes, or saves a new one with 'export format <id>' and the textures
 // inside the file with --embed-textures on or off. Saved in export-options.json; an engine link always writes FBX.
 Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args, const RunContext& context) {
-    const bool change = what.size() == 2 || (args.embedOption != nullptr && args.embedOption->count() > 0);
+    const bool lodsGiven = args.lodsOption != nullptr && args.lodsOption->count() > 0;
+    const bool change = what.size() == 2 || lodsGiven || (args.embedOption != nullptr && args.embedOption->count() > 0);
     const std::string command = what.size() == 2 ? "export format " + what[1] : std::string("export format");
     if (args.check || args.force || hasEditOptions(args) || !args.format.empty()) {
         return badArguments(command, "bad_arguments",
                             "'export format' takes the format as its word, for example 'export format glb', and "
-                            "--embed-textures on or off.");
+                            "--embed-textures and --lods on or off.");
     }
     Answer failed;
     std::optional<bool> embed;
@@ -975,6 +999,13 @@ Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args
     }
     if (args.embedOption != nullptr && args.embedOption->count() > 0 && args.embedTextures.empty()) {
         return badArguments(command, "bad_arguments", "With 'export format', --embed-textures takes on or off.");
+    }
+    std::optional<bool> lods;
+    if (!parseLods(command, args, lods, failed)) {
+        return failed;
+    }
+    if (lodsGiven && args.lods.empty()) {
+        return badArguments(command, "bad_arguments", "With 'export format', --lods takes on or off.");
     }
     const ExportFormat* format = nullptr;
     if (what.size() == 2) {
@@ -999,6 +1030,9 @@ Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args
         }
         if (embed) {
             read.options.plain.embedTextures = *embed;
+        }
+        if (lods) {
+            read.options.plain.lods = *lods;
         }
         const ExportFormat* chosen = findExportFormat(read.options.plain.format);
         if (chosen != nullptr && read.options.plain.embedTextures && !chosen->canEmbed()) {
@@ -1075,10 +1109,11 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (!what.empty() && what[0] == "format" && what.size() <= 2) {
         return exportFormat(what, args, context);
     }
-    if ((!args.format.empty() || (args.embedOption != nullptr && args.embedOption->count() > 0)) && !what.empty()) {
+    if ((!args.format.empty() || (args.embedOption != nullptr && args.embedOption->count() > 0) ||
+         (args.lodsOption != nullptr && args.lodsOption->count() > 0)) && !what.empty()) {
         return badArguments("export", "bad_arguments",
-                            "--format and --embed-textures belong to 'export' itself, 'export format' and, for --format, "
-                            "'export sheets'.");
+                            "--format, --embed-textures and --lods belong to 'export' itself, 'export format' and, for "
+                            "--format, 'export sheets'.");
     }
     if (what.empty()) {
         return exportProject(context, args);
@@ -1182,6 +1217,13 @@ std::vector<CommandSpec> exportCommands() {
                                               "for later exports.")
                                    ->expected(0, 1)
                                    ->type_name("on|off");
+        options->lodsOption = sub.add_option("--lods", options->lods,
+                                             "With 'export' (plain FBX or GLB): write simpler distance versions of the "
+                                             "meshes that are worth it into each file as an LOD group, for engines that do "
+                                             "not draw with Nanite. On by default; off leaves them out. With 'export "
+                                             "format': on or off, saved for later exports.")
+                                  ->expected(0, 1)
+                                  ->type_name("on|off");
         sub.add_option("--paper", options->paper, "With 'export sheets': a3 (the default) or a4. The sheet turns to fit the plan.")
             ->type_name("a3|a4");
         sub.add_option("--out", options->out, "With 'export sheets': a folder, or a file name for one floor. Default: export/sheets in the project.")

@@ -236,7 +236,7 @@ def file_summary(names, translucent, covered=None):
     found = []
     for name in names:
         obj = bpy.data.objects.get(name)
-        if obj is None or obj.type != "MESH" or obj.get("plynth_kind") == COLLISION_KIND:
+        if obj is None or obj.type != "MESH" or obj.get("plynth_kind") in (COLLISION_KIND, "lod"):
             continue
         found.append(performance_summary(obj, translucent, covered))
     return sum(entry["slots"] for entry in found), found

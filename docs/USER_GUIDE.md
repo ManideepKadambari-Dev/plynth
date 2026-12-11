@@ -2155,6 +2155,8 @@ An FBX has no standard place for roughness or metallic. With textures inside, th
 
 Both formats get the same shaping, names and quality checks. The file's name takes the format's ending, for example `My_Flat_2.glb`.
 
+**Distance versions (LODs).** The **Distance versions** box on the same page is ticked by default. With it, each mesh that is worth it also carries a version with about half and one with about a quarter of its triangles, in the same file as an LOD group. Engines that do not draw with Nanite read the group and switch between the versions by distance. The full mesh is never changed, so the export without the box holds exactly the same full meshes. Small meshes (under 200 triangles), decals and glass panes get none, and the rim of every door and window opening, the seams and the sharp edges are held in place as far as Blender's decimate allows. In an FBX each group is an empty of the mesh's name of the type `LodGroup` with `<name>_LOD0`, `_LOD1` and `_LOD2` under it. Blender cannot write the switching distances, so the engine uses its own. A GLB holds the same objects as plain named nodes (Blender's glTF writer has no LOD extension). The export report shows how many meshes got versions and their triangles at each level. The command line reads the same choice (`plynth export --lods off`). A game engine link, such as the Unreal Engine link, does not use it.
+
 ### The weight of an export
 
 After an export, the **Weight** section shows what the export costs a game engine. Each number is shown as "before to after", where before is what the export would have been without the cuts below and after is what was written:

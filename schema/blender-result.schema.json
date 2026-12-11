@@ -828,7 +828,8 @@
                 }
               }
             },
-            "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "level_triangles": { "description": "Only for a plain export with lod_groups: the triangles of the meshes that have each level of an LOD group, level 0 (the full meshes) first. A mesh with fewer levels adds only to the levels it has, and a mesh placed twice counts twice. Missing means no LOD group was made. For these exports files stays empty: the levels are in the group files, and entries name the full mesh object without _LOD0.", "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } }
           }
         },
         "kit": {

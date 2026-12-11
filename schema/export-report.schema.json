@@ -133,8 +133,9 @@
       }
     },
     "lightmap_meshes": { "description": "How many exported meshes got a lightmap UV map for baked light. May be missing in older reports.", "type": "integer", "minimum": 0 },
-    "lod_meshes": { "description": "How many exported meshes got simpler distance versions (unreal profile: furniture and see-through meshes). May be missing in older reports.", "type": "integer", "minimum": 0 },
+    "lod_meshes": { "description": "How many exported meshes got simpler distance versions (unreal profile: furniture and see-through meshes; plain export: the meshes that got an LOD group). May be missing in older reports.", "type": "integer", "minimum": 0 },
     "lod_files": { "description": "How many distance version files were written into export/Textures/Lods. May be missing in older reports.", "type": "integer", "minimum": 0 },
+    "lod_triangles": { "description": "Plain export with LOD groups: the triangles of the meshes that have each level, level 0 (the full meshes, unchanged) first. Written only when some mesh got levels. May be missing in older reports.", "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } },
     "part_slots": {
       "description": "The material slots per part the export made (PartSlots.h): the slot, the shared slot whose material it shows and the exported object. May be missing in older reports.",
       "type": "array",

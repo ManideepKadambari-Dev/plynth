@@ -87,6 +87,10 @@ struct ExportRequest {
     // ExportFormat id and its textures inside the file. Empty: the project's saved plain options (ExportGroups.h).
     std::optional<std::string> format;
     std::optional<bool> embedTextures;
+    // 0.5.4, "plynth export --lods": the plain export writes the simpler distance versions of the meshes that are worth
+    // it into each file as an LOD group (true) or not (false). Empty: the project's saved plain options. An engine
+    // link never uses it.
+    std::optional<bool> lods;
 };
 
 // What happened to the modular kit in one export.
@@ -189,6 +193,9 @@ struct ExportReport {
     long long lightmapMeshes = 0;          // meshes with a lightmap UV map for baked light
     long long lodMeshes = 0;               // meshes with simpler distance versions (unreal profile)
     long long lodFiles = 0;                // distance version files, in export/Textures/Lods
+    // Plain export with LOD groups: the triangles of the meshes that have each level, level 0 (the full meshes, never
+    // changed) first. Empty when no mesh got levels. Report key "lod_triangles", written only when not empty.
+    std::vector<long long> lodTriangles;
     std::filesystem::path materialsFile;   // export/<Stem>_materials.json, absolute; empty unless written
     ExportBudgetReport budget;             // measureExportBudget of this export
     std::filesystem::path instancesFile;   // export/<Stem>_Instances.fbx, absolute; empty unless written

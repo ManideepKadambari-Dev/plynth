@@ -547,12 +547,12 @@ Status readSwitch(const Json& json, const char* key, bool& out)
     return readFlag(*it, "enabled", where, out);
 }
 
-// Reads the plain export's file settings, {"format", "embed_textures"}.
+// Reads the plain export's file settings, {"format", "embed_textures", "lods"}.
 Status readPlainOptions(const Json& json, PlainExportOptions& out)
 {
     const std::string where = "/plain";
     if (!json.is_object()) return fail(ErrorCode::BadFile, "\"plain\" must be an object.", where);
-    if (Status s = checkFields(json, {"format", "embed_textures"}, where); !s.ok()) return s;
+    if (Status s = checkFields(json, {"format", "embed_textures", "lods"}, where); !s.ok()) return s;
     PlainExportOptions plain;
     if (json.contains("format")) {
         if (!readText(json, "format", plain.format) || !isWellFormedRuleId(plain.format)) {
@@ -560,6 +560,7 @@ Status readPlainOptions(const Json& json, PlainExportOptions& out)
         }
     }
     if (Status s = readFlag(json, "embed_textures", where, plain.embedTextures); !s.ok()) return s;
+    if (Status s = readFlag(json, "lods", where, plain.lods); !s.ok()) return s;
     out = std::move(plain);
     return {};
 }
@@ -917,6 +918,7 @@ Json exportOptionsToJson(const ExportOptions& options)
         Json plain = Json::object();
         if (options.plain.format != defaults.format) plain["format"] = options.plain.format;
         if (options.plain.embedTextures) plain["embed_textures"] = true;
+        if (!options.plain.lods) plain["lods"] = false;
         json["plain"] = std::move(plain);
     }
     return json;

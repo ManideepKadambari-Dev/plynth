@@ -775,6 +775,16 @@ Json exportOutput(const Json& params, const std::string& mode)
     if (!zoneOutput.is_null()) out["interior_split"] = zoneOutput;
     out["checks"] = checks;
     out["steps"] = steps;
+    // A job with lod_groups (the plain export, 0.5.4) reports the LOD groups it made.
+    if (params.value("lod_groups", false) && write) {
+        out["lods"] = Json{{"meshes", 2},
+                           {"objects", 3},
+                           {"files", Json::array()},
+                           {"entries", Json::array({Json{{"mesh", "Fake_Wall"}, {"kind", "solid"}, {"triangles", Json::array({96, 48, 24})}},
+                                                    Json{{"mesh", "Fake_Sofa"}, {"kind", "furniture"}, {"triangles", Json::array({48, 24})}}})},
+                           {"mixed", Json::array()},
+                           {"level_triangles", Json::array({144, 72, 24})}};
+    }
     // Mode weight: the weight of issue 182 and the names and values the materials file takes from the cuts.
     if (mode == "weight" && write) {
         const Json before = Json{{"meshes", 14}, {"objects", 12}, {"stored_triangles", 200}, {"slots", 30}, {"textures", 6},

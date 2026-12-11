@@ -41,6 +41,8 @@ def check_params(params):
     for key in ("force", "write"):
         if not isinstance(params.get(key), bool):
             raise WorkerError("bad_job", "The job has no %s switch." % key)
+    if not isinstance(params.get("lod_groups", False), bool):
+        raise WorkerError("bad_job", "The job has an lod_groups switch that is not true or false.")
     found = reuse_rules.problem(params.get("reuse"))
     if found:
         raise WorkerError("bad_job", found)

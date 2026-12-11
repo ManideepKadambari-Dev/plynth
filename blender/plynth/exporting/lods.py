@@ -36,8 +36,9 @@ def triangle_count(mesh):
 
 
 # Makes a simpler copy of an object's mesh that keeps ratio of its triangles, its material slots and its UVs.
-# Returns the new mesh.
-def simplified_mesh(obj, ratio):
+# free, when given, lists the points the decimation may merge; every other point stays (the decimate modifier only
+# works on the points of its vertex group). Returns the new mesh.
+def simplified_mesh(obj, ratio, free=None):
     twin = obj.copy()
     twin.data = obj.data.copy()
     bpy.context.scene.collection.objects.link(twin)
@@ -45,6 +46,11 @@ def simplified_mesh(obj, ratio):
         modifier = twin.modifiers.new("plynth_lod", "DECIMATE")
         modifier.decimate_type = "COLLAPSE"
         modifier.ratio = ratio
+        if free is not None:
+            group = twin.vertex_groups.new(name="plynth_free")
+            group.add([int(i) for i in free], 1.0, "REPLACE")
+            modifier.vertex_group = group.name
+            modifier.vertex_group_factor = 1.0
         graph = bpy.context.evaluated_depsgraph_get()
         mesh = bpy.data.meshes.new_from_object(twin.evaluated_get(graph), preserve_all_data_layers=True,
                                                depsgraph=graph)

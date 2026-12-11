@@ -1591,9 +1591,9 @@ void ExportPanel::setPlainOptions(const plynth::PlainExportOptions& plain)
     afterWrite();
 }
 
-// Adds the File format row from the export format registry and the box that puts the textures inside the file,
-// which only a format that can embed offers. A format that always embeds shows the box ticked and fixed. A change
-// that was not saved says why under the row.
+// Adds the File format row from the export format registry, the box that puts the textures inside the file, which
+// only a format that can embed offers, and the box for the distance versions (LOD groups) in the files. A format that
+// always embeds shows the first box ticked and fixed. A change that was not saved says why under the row.
 void ExportPanel::addFormatRow(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
@@ -1624,17 +1624,35 @@ void ExportPanel::addFormatRow(QVBoxLayout* layout, QWidget* parent, const Expor
                              : tr("This format cannot hold its textures inside the file"));
     layout->addWidget(fieldRow(parent, QString(), embed, embed->toolTip()));
 
-    connect(formats, &QComboBox::activated, this, [this, formats, embed](int index) {
+    auto* lods = new QCheckBox(tr("Distance versions"), parent);
+    t.setText(lods, TextRole::Body);
+    lods->setChecked(state.plain.lods);
+    lods->setEnabled(formats->isEnabled());
+    lods->setToolTip(tr("Write a half and a quarter version of each mesh that is worth it into the file as an LOD "
+                        "group, for engines that do not draw with Nanite. The full mesh is never changed. The same as "
+                        "\"plynth export --lods\""));
+    layout->addWidget(fieldRow(parent, QString(), lods, lods->toolTip()));
+
+    connect(formats, &QComboBox::activated, this, [this, formats, embed, lods](int index) {
         plynth::PlainExportOptions plain;
         plain.format = formats->itemData(index).toString().toStdString();
         const plynth::ExportFormat* format = plynth::findExportFormat(plain.format);
         plain.embedTextures = format != nullptr && format->canEmbed() && !format->alwaysEmbeds() && embed->isChecked();
+        plain.lods = lods->isChecked();
         setPlainOptions(plain);
     });
-    connect(embed, &QCheckBox::clicked, this, [this, formats](bool on) {
+    connect(embed, &QCheckBox::clicked, this, [this, formats, lods](bool on) {
         plynth::PlainExportOptions plain;
         plain.format = formats->currentData().toString().toStdString();
         plain.embedTextures = on;
+        plain.lods = lods->isChecked();
+        setPlainOptions(plain);
+    });
+    connect(lods, &QCheckBox::clicked, this, [this, formats, embed](bool on) {
+        plynth::PlainExportOptions plain;
+        plain.format = formats->currentData().toString().toStdString();
+        plain.embedTextures = embed->isChecked() && embed->isEnabled();
+        plain.lods = on;
         setPlainOptions(plain);
     });
     if (!plainError_.isEmpty()) {

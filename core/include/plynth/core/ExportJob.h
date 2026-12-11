@@ -418,6 +418,9 @@ struct ExportSettings {
     // "embed_textures": true, written only when true and ignored for a format that always embeds.
     std::string format = "fbx";
     bool embedTextures = false;
+    // 0.5.4, plain profile only. Job "lod_groups": true, written only when true: the worker writes the simpler distance
+    // versions of the meshes that are worth it into the same file as an LOD group (FBX LodGroup, or named nodes in a GLB).
+    bool lodGroups = false;
     // Issue 252. The light budget worked out from the gameplay data (LightBudgetPlan.h); core fills it before the job
     // is made. Empty (not enabled) writes nothing.
     LightBudgetPlan lights;
@@ -581,6 +584,7 @@ struct ExportWorkerOutput {
     long long lightmapMeshes = 0;          // meshes that got a lightmap UV map; 0 when the result has none
     long long lodMeshes = 0;               // meshes that got simpler distance versions
     long long lodFiles = 0;                // the distance version files written into Textures/Lods
+    std::vector<long long> lodTriangles;   // result "lods"."level_triangles": triangles of the meshes that have each level
     std::optional<ExportKitOutput> kit;    // empty unless the kit was written
     std::vector<ExportTextureOutput> textureFiles; // the pictures written, with sizes; empty when none
     std::vector<ExportItemOutput> items;           // every asset and generator item, one placement's triangles

@@ -366,12 +366,15 @@ inline constexpr int kExportOptionsVersion = 6;
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
 inline constexpr std::string_view kUnrealLinkId = "unreal";
 
-// The plain export's file settings (issues 183 and 184): the format by its ExportFormat id (ExportFormat.h) and
-// whether the textures go inside the file. File key "plain": {"format", "embed_textures"}, each left out when it is
-// the default, and "plain" left out when both are.
+// The plain export's file settings (issues 183 and 184): the format by its ExportFormat id (ExportFormat.h),
+// whether the textures go inside the file, and (0.5.4) whether the meshes that are worth it also carry simpler
+// distance versions as an LOD group, for engines that do not draw with Nanite. File key "plain": {"format",
+// "embed_textures", "lods"}, each left out when it is the default (lods: left out when true), and "plain" left out
+// when all are. "lods" stays in file version 6: a file that never had it reads with it on.
 struct PlainExportOptions {
     std::string format = "fbx";
     bool embedTextures = false;
+    bool lods = true;
 
     bool operator==(const PlainExportOptions&) const = default;
 };

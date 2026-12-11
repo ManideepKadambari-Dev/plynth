@@ -362,9 +362,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // request or the project's saved options. An engine link always writes FBX with the textures beside it.
     std::string formatId(kFbxFormatId);
     bool embedTextures = false;
+    bool lodGroups = false;
     if (!unreal) {
         formatId = request.format ? *request.format : review.options.plain.format;
         embedTextures = request.embedTextures ? *request.embedTextures : review.options.plain.embedTextures;
+        lodGroups = request.lods ? *request.lods : review.options.plain.lods;
     }
     const ExportFormat* format = findExportFormat(formatId);
     if (!format) {
@@ -442,6 +444,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.lightmapMeshes = previous.report.lightmapMeshes;
                 report.lodMeshes = previous.report.lodMeshes;
                 report.lodFiles = previous.report.lodFiles;
+                report.lodTriangles = previous.report.lodTriangles;
                 report.materialsFile = previous.report.materialsFile;
                 report.instancesFile = previous.report.instancesFile;
                 report.instancesData = previous.report.instancesData;
@@ -559,6 +562,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     ExportSettings settings = request.settings;
     settings.format = report.format;
     settings.embedTextures = embedTextures;
+    settings.lodGroups = lodGroups;
     settings.budget = request.project.settings.budget;
     // Issue 241: what the last good export in this folder wrote, so the worker copies what did not change.
     if (request.reuse && request.settings.write) settings.reuse = exportReuseFrom(exportDir, request.settings.profile, report.format);
@@ -646,6 +650,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.lightmapMeshes = out.lightmapMeshes;
     report.lodMeshes = out.lodMeshes;
     report.lodFiles = out.lodFiles;
+    report.lodTriangles = out.lodTriangles;
     addPartSlotLabels(report.partSlots, parts);
 
     // The materials of this export, and what it holds measured against the project's budget. The budget check only
@@ -1097,6 +1102,7 @@ Json exportReportToJson(const ExportReport& report)
     json["lightmap_meshes"] = report.lightmapMeshes;
     json["lod_meshes"] = report.lodMeshes;
     json["lod_files"] = report.lodFiles;
+    if (!report.lodTriangles.empty()) json["lod_triangles"] = report.lodTriangles;
     json["materials_file"] = pathOrNull(report.materialsFile);
     json["budget"] = exportBudgetToJson(report.budget);
     json["instances_file"] = pathOrNull(report.instancesFile);
@@ -1374,6 +1380,15 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("lightmap_meshes")) report.lightmapMeshes = whole(json, "lightmap_meshes", "");
         if (json.contains("lod_meshes")) report.lodMeshes = whole(json, "lod_meshes", "");
         if (json.contains("lod_files")) report.lodFiles = whole(json, "lod_files", "");
+        if (json.contains("lod_triangles")) {
+            const Json& levels = array(json, "lod_triangles", "");
+            for (std::size_t i = 0; i < levels.size(); ++i) {
+                if (!levels[i].is_number_integer() || levels[i].get<long long>() < 0) {
+                    throw std::string("/lod_triangles/" + std::to_string(i));
+                }
+                report.lodTriangles.push_back(levels[i].get<long long>());
+            }
+        }
         if (json.contains("materials_file")) {
             const std::string materialsFile = optionalText(json, "materials_file", "");
             if (!materialsFile.empty()) report.materialsFile = pathFromUtf8(materialsFile);

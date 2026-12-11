@@ -5390,6 +5390,7 @@ plynth export --force
 plynth export --project D:\Plans\MyApartment --quiet
 plynth export --format glb
 plynth export --embed-textures
+plynth export --lods off
 plynth export format
 plynth export format glb
 plynth export report
@@ -5417,8 +5418,9 @@ plynth export performance
 | `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
+| `--lods [on\|off]` | Write simpler distance versions of the meshes that are worth it into each file as an LOD group, for engines that do not draw with Nanite. Given alone it means `on`. On by default. See "export --lods". Default: the project's saved choice. |
 
-`--format` and `--embed-textures` belong to `export` itself, `export format` (`--embed-textures` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `fbx` or `glb` is `bad_arguments` and the answer names the choices. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
+`--format`, `--embed-textures` and `--lods` belong to `export` itself, `export format` (`--embed-textures` and `--lods` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `fbx` or `glb` is `bad_arguments` and the answer names the choices. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
 
 The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles`, `--draw-calls`, `--texture-memory-mb`, `--lights`, `--shadow-lights` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
@@ -5444,6 +5446,7 @@ The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangle
 - `budget_line` is one sentence that sums the measure up, for example "12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes". The part about instanced meshes is left out when there are none. It is `null` for a report written before the budget. `export report` and `link unreal send` have it too. It is in the answer only, not in `export_report.json`.
 - A blocked export replaces nothing. The files of the last good export stay, and the report says `exported` is false.
 - `reused_files` and `reused_textures` say how many files and pictures were copied from the last export instead of written. They are 0 for a first export, an export after a change that touches everything, and `--no-reuse`. The worker still opens the building and rebuilds every mesh, and a copied file is byte for byte what a full export writes. In `export_report.json` each file in `outputs.files` has `hash` and `reused`, each picture in `budget.textures` has `source_hash` and `reused`, and `reused_files` and `reused_textures` are at the top, each only when set. The kit file, the distance version files, the instances, openings and exterior files, the far version and the parts data are written every time. The FBX files are the same bytes for the same building every time, so the copying works for them too. The link (`link unreal send`, `link sync`) uses the same copying inside its own out folder.
+- `lod_meshes` is how many meshes got an LOD group and `lod_triangles` the triangles of the meshes that have each level, level 0 (the full meshes, never changed) first, for example `[144200, 72100, 36050]`. `lod_triangles` is written only when some mesh got levels. See "export --lods".
 - `outputs.files` has one entry for each FBX file, with the `group` id, the group's `name` as people see it, the `file`, and its `objects` and `triangles`. A single project has one entry, with the group `building`. The kit file is not in this list. It is under `kit`.
 - `groups` has two lists. `empty` holds the ids of groups that got no object, so no file was written for them. `notes` holds the group edits that no longer fit the plan and were skipped, the same sentences `export groups` shows.
 - `assembly_file` is the path of `<Name>_assembly.json`, the engine neutral description of the whole building (`schema/export-assembly.schema.json`). Only the Unreal Engine link's export writes it, so it is in the answer of `link unreal send` under `export`, and a plain export has none. Each entry of `outputs.files[].meshes` has the mesh's `hash` (40 hex digits, the same while its data does not change), its `slot_names` in slot order and its `collision` (`ucx`, `box`, `convex` or `none`).
@@ -5720,20 +5723,40 @@ The findings `material_albedo`, `material_metallic` and `material_roughness` are
 
 ### export format
 
-Shows or saves the file format of the plain export. With no word it shows the saved choice and every format. With `fbx` or `glb` it saves the format in `export-options.json` under `plain`. `--embed-textures on` or `off` saves whether an FBX holds its textures inside the file. The app's File format menu and Textures inside the file box are the same setting. A game engine link always writes FBX, whatever is saved here. The command does not need a build and does not run Blender.
+Shows or saves the file format of the plain export. With no word it shows the saved choice and every format. With `fbx` or `glb` it saves the format in `export-options.json` under `plain`. `--embed-textures on` or `off` saves whether an FBX holds its textures inside the file. `--lods on` or `off` saves whether the files carry LOD groups (see "export --lods"). The app's File format menu, Textures inside the file box and Distance versions box are the same settings. A game engine link always writes FBX, whatever is saved here. The command does not need a build and does not run Blender.
 
 ```
 plynth export format
 plynth export format glb
 plynth export format fbx --embed-textures on
 plynth export format --embed-textures off
+plynth export format --lods off
 ```
 
 ```json
-{"ok":true,"command":"export format","result":{"format":"glb","embed_textures":false,"embedded":true,"format_notes":["..."],"formats":[{"id":"fbx","name":"FBX","extension":".fbx","description":"...","always_embeds":false,"can_embed":true},{"id":"glb","name":"GLB (binary glTF)","extension":".glb","description":"...","always_embeds":true,"can_embed":false}]}}
+{"ok":true,"command":"export format","result":{"format":"glb","embed_textures":false,"lods":true,"embedded":true,"format_notes":["..."],"formats":[{"id":"fbx","name":"FBX","extension":".fbx","description":"...","always_embeds":false,"can_embed":true},{"id":"glb","name":"GLB (binary glTF)","extension":".glb","description":"...","always_embeds":true,"can_embed":false}]}}
 ```
 
 `embedded` is what the next export does: true for a GLB, and for an FBX with `embed_textures` on. The command refuses `--embed-textures on` for a format that cannot hold its textures (`invalid_value`), and an unknown format (`bad_arguments`). The edit is refused while an edit session of another tool is open, like other project changes.
+
+### export --lods
+
+`plynth export --lods off` leaves the LOD groups out of one export. They are on by default. For each mesh of the plain export that is worth it, the file also holds a half and a quarter version of its triangles, so an engine that does not draw with Nanite can switch to them by distance. The full mesh is never changed and the export without LODs holds exactly the same full meshes.
+
+```
+plynth export --lods off
+plynth export --lods
+plynth export format --lods off
+```
+
+- In an FBX each such mesh is an empty of the mesh's own name with the node type `LodGroup`, and under it the objects `<name>_LOD0` (the full mesh), `<name>_LOD1` (about 50 percent of the triangles) and `<name>_LOD2` (about 25 percent). Blender's FBX writer sets the node type, but it does not write the switching distances, so the engine uses its own defaults.
+- A GLB holds the same empty and objects as plain named nodes. Blender's glTF writer cannot write the `MSFT_lod` extension, so a viewer that does not know these names shows all levels.
+- The simpler levels are made with Blender's decimate and keep the UV maps and material slots. Points on the border of a face group (the rim of a door or window opening), on a seam, on a sharp edge and on the edge of a UV island are held in place, so openings and silhouettes keep their shape as far as the tool allows. A level is kept only when it has 85 percent of the triangles of the level before or fewer.
+- Meshes under 200 triangles, decals, glass panes, meshes that hold glass and solid faces together, collision and lights get none. Repeats that share a mesh share its levels.
+- `lod_meshes` and `lod_triangles` of the export report say what was made. A mesh with a very small triangle count or too many held points can end up with only one level or none.
+- The Unreal Engine link does not use this: a send keeps every mesh whole for Nanite.
+
+The switch is saved with `export format --lods on|off` in `export-options.json` under `plain`, and the app's export panel has the same box. A saved `off` is overridden by `--lods` and the other way round, for that export only.
 
 ### export --pack-orm
 
@@ -6026,7 +6049,7 @@ The file in the project folder that holds the group edits, the license report sw
 {
   "format": "plynth-export-options",
   "version": 6,
-  "plain": {"format": "glb", "embed_textures": false},
+  "plain": {"format": "glb", "embed_textures": false, "lods": false},
   "groups": {
     "added": [{"id": "group_1", "name": "Hero"}],
     "renames": [{"group": "furniture_r1", "name": "Lounge props"}],

@@ -178,6 +178,8 @@ def file_hash(ctx, objects, target):
     try:
         embed = file_format.embeds(ctx.params)
         digest = Digest("file", file_format.format_of(ctx.params), embed, bpy.app.version_string, len(objects))
+        if ctx.params.get("lod_groups"):
+            digest.text("lod_groups", sum(1 for o in objects if o.get("plynth_kind") == "lod"))
         scene = bpy.context.scene
         add_json(digest, "scene", [rna_values(scene.unit_settings), scene.render.fps, scene.render.fps_base,
                                    scene.frame_start, scene.frame_end])
