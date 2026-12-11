@@ -14,6 +14,7 @@ using plynth::cli::kExitOk;
 using plynth::cli::testing::readFile;
 using plynth::cli::testing::runChecked;
 using plynth::cli::testing::Sample;
+using SettingsReset = plynth::cli::testing::GuardedSettingsReset;
 
 namespace {
 
