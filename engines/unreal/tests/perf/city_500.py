@@ -5,7 +5,9 @@ template, takes out its landscape and lays a flat ground under the grid, counts 
 draws, measures the empty level, places the copies on a grid with
 mixed buildings and random turns, waits for shaders and textures, measures again with every copy loaded, saves the
 level and writes what it found to city.json. Each measure records the frame times of a fixed camera and of a fly path
-over the grid, a CSV profile of each and one memory report.
+over the grid, a CSV profile of each with the GPU time of every render pass, and one memory report. With every copy
+loaded it also writes one ProfileGPU tree of the fixed camera to the editor log, and measures the city once more with
+the copies' own lights hidden, so the cost of Plynth's lights shows on its own.
 
 stream() runs in a second editor session, after the runner built the level's HLODs: it opens the saved level,
 simulates it so World Partition streams the copies around the camera with its normal loading range and shows the
@@ -87,7 +89,15 @@ SETTINGS_CLASS = "/Script/UnrealEd.EditorPerformanceSettings"
 SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
 # Half size of a building, in centimetres, used when the engine cannot give its bounds.
 FALLBACK_EXTENT_CM = 2000.0
-CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0")
+# The GPU stats go into the CSV profile as one GPU/<pass> column for each render pass, and ProfileGPU writes its tree to
+# the log only, without opening a window.
+CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0", "r.GPUCsvStatsEnabled 1",
+                 "r.ProfileGPU.ShowUI 0")
+GPU_PREFIX = "GPU/"
+PROFILE_GPU = "ProfileGPU"
+LIGHTS_OFF_LABEL = "city_lights_off"
+# How long the camera stays still after ProfileGPU, so the frame it profiles is one of the fixed camera.
+PROFILE_GPU_HOLD_SECONDS = 1.0
 
 clock = time.monotonic
 STATE = {"handle": None}
@@ -113,7 +123,7 @@ def read_settings(path):
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
                 "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
-                "save_level": True}
+                "save_level": True, "lights_off": True, "settle_seconds": 5.0}
     for key, value in defaults.items():
         settings.setdefault(key, value)
     if not settings.get("blueprints"):
@@ -219,7 +229,8 @@ def frame_summary(deltas):
             "fps": round(len(milliseconds) / total, 2) if total > 0.0 else None}
 
 
-# Reads a CSV profile and returns the stats of the columns in CSV_COLUMNS that it has, with the frame count.
+# Reads a CSV profile and returns the stats of the columns in CSV_COLUMNS that it has, with the frame count, and the
+# average and 95th percentile milliseconds of each GPU pass column under gpu_passes, by pass name.
 # The engine ends the file with a row of capture details and may repeat the header; both are left out.
 def parse_csv(text):
     rows = [line.split(",") for line in text.splitlines() if line.strip()]
@@ -244,6 +255,13 @@ def parse_csv(text):
             if columns.get(name):
                 found[key] = stats(columns[name])
                 break
+    passes = {}
+    for name, values in columns.items():
+        if name.startswith(GPU_PREFIX) and values:
+            found_stats = stats(values)
+            passes[name[len(GPU_PREFIX):]] = {"avg": found_stats["avg"], "p95": found_stats["p95"]}
+    if passes:
+        found["gpu_passes"] = passes
     return found
 
 
@@ -657,6 +675,31 @@ def level_counts():
     return optional("counting the actors of the level", count)
 
 
+# Returns the light components of a building copy: its own and those of the actors its child actor components made,
+# such as a user's light class.
+def copy_lights(actor):
+    found = list(actor.get_components_by_class(unreal.LightComponent))
+    for holder in actor.get_components_by_class(unreal.ChildActorComponent):
+        child = holder.get_editor_property("child_actor")
+        if child is not None:
+            found += list(child.get_components_by_class(unreal.LightComponent))
+    return found
+
+
+# Shows or hides every light of the placed copies; a hidden light leaves the scene, with its shadows. Gives how many
+# lights it changed.
+def show_copy_lights(visible):
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    changed = 0
+    for actor in tools.get_all_level_actors():
+        if COPY_TAG not in [str(tag) for tag in actor.get_editor_property("tags")]:
+            continue
+        for light in copy_lights(actor):
+            light.set_visibility(visible, False)
+            changed += 1
+    return changed
+
+
 # Makes the copy nearest a point the actor every loaded copy's doors and windows measure their distance from, as the
 # player would be there, since a simulated world has no player. Gives the copy's label and how many copies watch it.
 def watch_from(point):
@@ -736,8 +779,10 @@ class Run:
         self.result["grid_m"] = round(2.0 * self.half / 100.0, 1)
         self.result["ground_m"] = optional("laying the flat ground", lambda: make_ground(self.half))
         self.result["per_blueprint"] = [sum(1 for spot in self.spots if spot[0] == number) for number in range(len(classes))]
-        self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None),
-                       ("measure", "city"), ("picture", None), ("save", None)]
+        self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None), ("measure", "city")]
+        if self.settings["lights_off"]:
+            self.stages += [("lights", "off"), ("settle", None), ("measure", LIGHTS_OFF_LABEL), ("lights", "on")]
+        self.stages += [("picture", None), ("save", None)]
         self.placed = 0
         self.progress("started")
 
@@ -751,7 +796,7 @@ class Run:
         if self.stage == "place" and self.placed < len(self.spots):
             self.place_some()
             return
-        if self.stage == "warmup" and now < self.until:
+        if self.stage in ("warmup", "settle") and now < self.until:
             return
         if not self.stages:
             self.finish()
@@ -760,10 +805,18 @@ class Run:
         self.progress(kind if label is None else "%s-%s" % (kind, label))
         self.do(kind, label, now)
 
-    # Does one stage of the all loaded session.
+    # Does one stage of the all loaded session. The city with every copy loaded gets the ProfileGPU tree; the measure with
+    # the lights hidden skips the memory report, which the lights do not change.
     def do(self, kind, label, now):
         if kind == "measure":
-            self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"])
+            self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"],
+                                   memory=label != LIGHTS_OFF_LABEL, profile_gpu=label == "city")
+        elif kind == "lights":
+            key = "lights_hidden" if label == "off" else "lights_shown"
+            self.result[key] = optional("showing or hiding the lights of the copies",
+                                        lambda: show_copy_lights(label == "on"))
+        elif kind == "settle":
+            self.until = clock() + float(self.settings["settle_seconds"])
         elif kind == "place":
             self.started_placing = now
             self.place_some()
@@ -861,12 +914,16 @@ class StreamRun(Run):
 
 
 class Measure:
-    # Measures one state of the level: the fixed camera, then the fly path, then one memory report. views gives the
-    # camera of each phase at a share of its time.
-    def __init__(self, label, views, seconds):
+    # Measures one state of the level: the fixed camera, then the fly path, then one memory report unless memory is off.
+    # views gives the camera of each phase at a share of its time. With profile_gpu on, ProfileGPU writes the tree of
+    # one frame of the fixed camera to the editor log once its profile is read, before the fly path starts.
+    def __init__(self, label, views, seconds, memory=True, profile_gpu=False):
         self.label = label
         self.views = views
         self.seconds = float(seconds)
+        self.memory = memory
+        self.profile_gpu = profile_gpu
+        self.hold_until = 0.0
         self.found = {}
         self.phases = ["fixed", "fly"]
         self.phase = None
@@ -893,7 +950,11 @@ class Measure:
         if self.waiting is not None:
             return self.wait_for_file(now)
         if self.phase is None:
+            if now < self.hold_until:
+                return False
             if not self.phases:
+                if not self.memory:
+                    return True
                 self.waiting = ("memreport", FileWait(os.path.join(profiling_folder(), "MemReports"),
                                                       ("*.memreport",), now))
                 console("memreport -full")
@@ -923,6 +984,10 @@ class Measure:
             entry = self.found[self.phase]
             entry["csv_file"] = path
             entry["csv"] = parse_csv(read_text(path)) if path else None
+            if self.profile_gpu and self.phase == "fixed":
+                console(PROFILE_GPU)
+                entry["profile_gpu"] = "editor log"
+                self.hold_until = now + PROFILE_GPU_HOLD_SECONDS
             self.phase = None
             return False
         self.found["memory"] = dict(parse_memreport(read_text(path)), file=path) if path else None

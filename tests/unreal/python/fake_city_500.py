@@ -22,7 +22,8 @@ UNREAL = fake_engine.UNREAL
 FRAME_SECONDS = 1.0 / 60.0
 BLUEPRINTS = ["/Game/Plynth/House/BP_House", "/Game/Plynth/Apartment/BP_Apartment",
               "/Game/Plynth/Modern_Villa/BP_Modern_Villa"]
-CSV_HEADER = "FrameTime,GameThreadTime,RenderThreadTime,RHIThreadTime,GPUTime,RHI/DrawCalls,RHI/PrimitivesDrawn,PhysicalUsedMB,VirtualUsedMB,EVENTS"
+CSV_HEADER = ("FrameTime,GameThreadTime,RenderThreadTime,RHIThreadTime,GPUTime,RHI/DrawCalls,RHI/PrimitivesDrawn,"
+              "PhysicalUsedMB,VirtualUsedMB,GPU/Basepass,GPU/Lights,EVENTS")
 MEMREPORT = """MemReport: Begin command "memreport -full"
 Platform Memory Stats for Windows
 Process Physical Memory: %.2f MB used, %.2f MB peak
@@ -50,6 +51,12 @@ class Part:
 
     def get_path_name(self):
         return self.path
+
+
+class Light(Part):
+    # A light component that can be hidden.
+    def set_visibility(self, visible, propagate):
+        self.props["visible"] = visible
 
 
 class Instanced(Part):
@@ -115,8 +122,8 @@ class Actor:
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
             "BPC_PlynthOpenings": [Switch(self)],
-            "LightComponent": [Part(cast_shadows=True, max_draw_distance=4000.0),
-                               Part(cast_shadows=False, max_draw_distance=0.0)]}
+            "LightComponent": [Light(cast_shadows=True, max_draw_distance=4000.0, visible=True),
+                               Light(cast_shadows=False, max_draw_distance=0.0, visible=True)]}
 
     def get_components_by_class(self, cls):
         return list(self.parts.get(cls.__name__, []))
@@ -217,6 +224,8 @@ class Editor:
         self.ended = 0
         self.properties = {}
         self.csv = None
+        self.camera_at_command = []
+        self.command_times = []
         self.ticks = 0
         self.frame_seconds = FRAME_SECONDS
         self.classes = {path: BlueprintClass(path.rsplit("_", 1)[-1], (600.0 + 300.0 * number, 500.0, 400.0))
@@ -309,9 +318,17 @@ class Editor:
     def get_world_partition(self):
         return object()
 
-    # Runs a console command, writing the files the engine writes for a profile and a memory report.
+    # Gives how many lights of the placed copies are shown now.
+    def shown_lights(self):
+        return sum(1 for actor in self.actors if isinstance(actor, Actor)
+                   for light in actor.parts["LightComponent"] if light.props["visible"])
+
+    # Runs a console command, writing the files the engine writes for a profile and a memory report. The lights pass of
+    # the profile costs a little for each light shown.
     def execute_console_command(self, world, command):
         self.commands.append(command)
+        self.camera_at_command.append(self.cameras[-1] if self.cameras else None)
+        self.command_times.append(self.clock["now"])
         if command == "csvprofile start":
             folder = os.path.join(self.folder, "CSV")
             os.makedirs(folder, exist_ok=True)
@@ -320,10 +337,12 @@ class Editor:
                 handle.write(CSV_HEADER + "\n")
         elif command == "csvprofile stop":
             draws = 900 + 40 * len(self.actors)
+            lights = 0.01 * self.shown_lights()
             with open(self.csv, "a", encoding="utf-8") as handle:
                 for number in range(600):
-                    handle.write("%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%.1f,%.1f,\n" % (
-                        16.0 + number % 5, 9.0, 8.0, 3.0, 12.0 + number % 3, draws, draws * 300, 6100.0, 9000.0))
+                    handle.write("%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%.1f,%.1f,%.2f,%.2f,\n" % (
+                        16.0 + number % 5, 9.0, 8.0, 3.0, 12.0 + number % 3, draws, draws * 300, 6100.0, 9000.0,
+                        2.0 + number % 2, lights))
                 handle.write("[HasHeaderRowAtEnd],1,[platform],Windows\n" + CSV_HEADER + "\n")
         elif command == "memreport -full":
             folder = os.path.join(self.folder, "MemReports", "Run-%d" % len(self.commands))

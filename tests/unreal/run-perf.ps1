@@ -21,6 +21,9 @@ param(
     [ValidateSet('on', 'off')][string]$Lods = 'on',
     [ValidateSet('near', 'always')][string]$Openings = 'near',
     [ValidateSet('template', 'test')][string]$ProjectSettings = 'template',
+    [ValidateSet('on', 'off')][string]$Far = 'off',
+    [string]$FarGlass = 'off',
+    [ValidateSet('on', 'off')][string]$LightsOff = 'on',
     [int]$HlodMinutes = 60,
     [switch]$NoStreaming,
     [switch]$DryRun
@@ -34,7 +37,11 @@ param(
 # the level so it streams with its normal loading range, measuring a street camera and the same roof cameras. The
 # sends use the link's Nanite and distance version switches given by -Nanite and -Lods, and its doors and windows
 # setting given by -Openings (near: real door and window actors only near the player, counted in both sessions; the
-# streaming session makes the copy nearest each camera the one they watch). With -ProjectSettings
+# streaming session makes the copy nearest each camera the one they watch). -Far on makes each sample's far version
+# (plynth budget far) and -FarGlass gives the link's far glass distance (on, off or metres); both are off by default,
+# as in a new project. The CSV profiles hold the GPU time of every render pass, the fixed camera over the full city
+# writes one ProfileGPU tree to the editor log, and with -LightsOff on (the default) the city is measured once more
+# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. With -ProjectSettings
 # template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
 # model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
@@ -175,9 +182,14 @@ function Copy-Sample([string]$sample) {
     if (-not (Test-Path $source)) { throw "There is no sample project $sample." }
     $target = Join-Path $script:samplesFolder $sample
     Copy-Item -Recurse $source $target
-    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--nanite', $Nanite, '--lods', $Lods, '--openings', $Openings, '--project', $target) 5
+    $set = Invoke-Plynth "$sample-starter-off" @('link', 'unreal', 'set', '--starter-level', 'off', '--nanite', $Nanite, '--lods', $Lods, '--openings', $Openings, '--far-glass', $FarGlass, '--project', $target) 5
     $problem = Get-AnswerProblem $set
-    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off --nanite $Nanite --lods $Lods --openings $Openings" $false $problem }
+    if ($problem) { Add-Step "${sample}: link unreal set --starter-level off --nanite $Nanite --lods $Lods --openings $Openings --far-glass $FarGlass" $false $problem }
+    if ($Far -eq 'on') {
+        $farAnswer = Invoke-Plynth "$sample-far-on" @('budget', 'far', '--enabled', 'on', '--project', $target) 5
+        $problem = Get-AnswerProblem $farAnswer
+        if ($problem) { Add-Step "${sample}: budget far --enabled on" $false $problem }
+    }
     return (Resolve-Path $target).Path
 }
 
@@ -452,12 +464,23 @@ function Get-PhaseLine([string]$name, $phase) {
     return ($parts -join ', ')
 }
 
+# Gives one line with the GPU time of the costliest render passes of one camera phase, from its CSV profile, or null
+# when the profile has no GPU pass columns. The whole frame's total is left out.
+function Get-GpuPassLine([string]$name, $phase, [int]$top = 12) {
+    $passes = Get-Value (Get-Value $phase 'csv') 'gpu_passes'
+    if (-not $passes) { return $null }
+    $sorted = @($passes.PSObject.Properties | Where-Object { $_.Name -ne 'Total' } |
+        Sort-Object -Property @{ Expression = { [double](Get-Value $_.Value 'avg') } } -Descending | Select-Object -First $top)
+    $parts = @($sorted | ForEach-Object { "$($_.Name) $(Format-Number (Get-Value $_.Value 'avg') 2) ms" })
+    return "${name} GPU by pass: $($parts -join ', ')"
+}
+
 # Writes perf.json and perf.md in the run folder from the level script's result, the sends and the memory notes,
 # copies the profiles and memory reports beside them, records the steps and gives the lines of perf.md.
 function Write-PerfReport($city, [string]$out) {
     $files = New-Folder (Join-Path $out 'files')
     $measures = Get-Value $city 'measures'
-    foreach ($label in 'empty', 'city') {
+    foreach ($label in 'empty', 'city', 'city_lights_off') {
         $measure = Get-Value $measures $label
         foreach ($phase in 'fixed', 'fly') {
             $file = Get-Value (Get-Value $measure $phase) 'csv_file'
@@ -476,15 +499,23 @@ function Write-PerfReport($city, [string]$out) {
         "Unreal $($script:engineVersion), editor viewport without a window, every copy loaded (no streaming, no HLOD). $(Get-Value $city 'count') Blueprint copies of $mix on a grid $(Format-Number (Get-Value $city 'grid_m') 0) m across, $(Format-Number (Get-Value $city 'spacing_m') 1) m apart, random turns (seed $(Get-Value $city 'seed')).",
         "The open world template's landscape is taken out ($(Get-Value $city 'landscape_removed') landscape actors), so no copy stands inside its hills, and a flat ground $(Format-Number (Get-Value $city 'ground_m') 0) m across lies under the grid.",
         "Each state measured for $MeasureSeconds s from a fixed camera over a corner and $MeasureSeconds s on a fly path across the roofs; memory from memreport -full and the editor process.", '')
-    foreach ($label in 'empty', 'city') {
+    foreach ($label in 'empty', 'city', 'city_lights_off') {
         $measure = Get-Value $measures $label
-        $title = if ($label -eq 'empty') { 'Empty level' } else { "$(Get-Value $city 'placed') buildings" }
+        if ($label -eq 'city_lights_off' -and -not $measure) { continue }
+        $title = switch ($label) { 'empty' { 'Empty level' } 'city' { "$(Get-Value $city 'placed') buildings" } default { "$(Get-Value $city 'placed') buildings with their $(Get-Value $city 'lights_hidden') lights hidden" } }
         $lines += "## $title"
-        $lines += '- ' + (Get-PhaseLine 'fixed camera' (Get-Value $measure 'fixed'))
-        $lines += '- ' + (Get-PhaseLine 'fly path' (Get-Value $measure 'fly'))
-        $memory = Get-Value $measure 'memory'
-        $process = if ($script:memory.Contains("measure-$label")) { $script:memory["measure-$label"] } else { $null }
-        $lines += "- memory: process $(Format-Number (Get-Value $memory 'process_physical_mb') 0) MB (peak $(Format-Number (Get-Value $memory 'process_physical_peak_mb') 0) MB), textures $(Format-Number (Get-Value $memory 'textures_mb') 0) MB, editor private bytes $(Format-Number $(if ($process) { $process.private_mb }) 0) MB"
+        foreach ($pair in @(@('fixed', 'fixed camera'), @('fly', 'fly path'))) {
+            $phase = Get-Value $measure $pair[0]
+            $lines += '- ' + (Get-PhaseLine $pair[1] $phase)
+            $gpu = Get-GpuPassLine $pair[1] $phase
+            if ($gpu) { $lines += "  - $gpu" }
+        }
+        if (Get-Value (Get-Value $measure 'fixed') 'profile_gpu') { $lines += '- a ProfileGPU tree of one frame of the fixed camera is in logs/editor.log' }
+        if ($label -ne 'city_lights_off') {
+            $memory = Get-Value $measure 'memory'
+            $process = if ($script:memory.Contains("measure-$label")) { $script:memory["measure-$label"] } else { $null }
+            $lines += "- memory: process $(Format-Number (Get-Value $memory 'process_physical_mb') 0) MB (peak $(Format-Number (Get-Value $memory 'process_physical_peak_mb') 0) MB), textures $(Format-Number (Get-Value $memory 'textures_mb') 0) MB, editor private bytes $(Format-Number $(if ($process) { $process.private_mb }) 0) MB"
+        }
         $lines += ''
     }
     $empty = Get-Value (Get-Value $measures 'empty') 'memory'
@@ -496,7 +527,7 @@ function Write-PerfReport($city, [string]$out) {
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
     $project = Get-Value $city 'project'
-    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings. Project renderer settings: $ProjectSettings (baked lighting allowed $(Get-Value $project 'static_lighting'), shader model 6 $(Get-Value $project 'shader_model_6'))."
+    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings, far version $Far, far glass $FarGlass. Project renderer settings: $ProjectSettings (baked lighting allowed $(Get-Value $project 'static_lighting'), shader model 6 $(Get-Value $project 'shader_model_6'))."
     $levelCounts = Get-Value $city 'level_counts'
     $lines += "The level holds $(Get-Value $levelCounts 'actors') actors in the editor, with $(Get-Value $levelCounts 'real_openings') real door and window actors in the copies."
     $costs = Get-Value $city 'per_blueprint_cost'
@@ -523,6 +554,18 @@ function Write-PerfReport($city, [string]$out) {
         $hasMemory = $measured -and $null -ne (Get-Value (Get-Value $measure 'memory') 'process_physical_mb')
         $hasProfile = $measured -and (Get-Value (Get-Value $measure 'fixed') 'csv') -and (Get-Value (Get-Value $measure 'fly') 'csv')
         Add-Step "${label}: frame times, profile and memory are measured" ($measured -and $hasMemory -and $hasProfile) "frames $([bool]$measured), profile $([bool]$hasProfile), memory $([bool]$hasMemory)"
+    }
+    $cityFixed = Get-Value (Get-Value $measures 'city') 'fixed'
+    $cityPasses = Get-Value (Get-Value $cityFixed 'csv') 'gpu_passes'
+    $passCount = if ($cityPasses) { @($cityPasses.PSObject.Properties).Count } else { 0 }
+    Add-Step 'city: the profile gives the GPU time of each render pass' ($passCount -gt 0) "$passCount GPU pass columns"
+    if ($LightsOff -eq 'on') {
+        $dark = Get-Value $measures 'city_lights_off'
+        $measured = $dark -and (Get-Value (Get-Value $dark 'fixed') 'csv') -and (Get-Value (Get-Value $dark 'fly') 'csv')
+        $hidden = Get-Value $city 'lights_hidden'
+        $gpuLit = Get-Value (Get-Value (Get-Value $cityFixed 'csv') 'gpu_ms') 'avg'
+        $gpuDark = Get-Value (Get-Value (Get-Value (Get-Value $dark 'fixed') 'csv') 'gpu_ms') 'avg'
+        Add-Step "city with the copies' lights hidden: frame times and profile are measured" ([bool]$measured -and $hidden -gt 0) "$hidden lights hidden and $(Get-Value $city 'lights_shown') shown again, fixed camera GPU $(Format-Number $gpuLit 2) ms with them, $(Format-Number $gpuDark 2) ms without"
     }
     # The editor draws nothing in some window states; more draw calls with the buildings than without shows it drew them.
     $drawEmpty = Get-Value (Get-Value (Get-Value (Get-Value (Get-Value $measures 'empty') 'fixed') 'csv') 'draw_calls') 'avg'
@@ -737,7 +780,7 @@ try {
     }
 
     $settings = [ordered]@{ blueprints = $blueprints; out = ($out -replace '\\', '/'); count = $Count; seed = $Seed
-        warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds }
+        warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds; lights_off = ($LightsOff -eq 'on') }
     $settingsFile = Join-Path $script:run 'perf-settings.json'
     [System.IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8)
     $folder = $scripts -replace '\\', '/'

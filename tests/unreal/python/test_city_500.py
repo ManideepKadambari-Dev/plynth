@@ -76,6 +76,16 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn("render_thread_ms", found)
         self.assertEqual(city_500.parse_csv(""), {"frames": 0})
 
+    def test_csv_gives_the_time_of_every_gpu_pass(self):
+        text = ("FrameTime,GPUTime,GPU/Total,GPU/ShadowDepths,GPU/Translucency,EVENTS\n"
+                "10,8,8,3,1,\n20,9,9,5,2,\n"
+                "[HasHeaderRowAtEnd],1,[platform],Windows\n")
+        found = city_500.parse_csv(text)
+        self.assertEqual(found["gpu_ms"]["avg"], 8.5)
+        self.assertEqual(found["gpu_passes"], {"Total": {"avg": 8.5, "p95": 9.0}, "ShadowDepths": {"avg": 4.0, "p95": 5.0},
+                                               "Translucency": {"avg": 1.5, "p95": 2.0}})
+        self.assertNotIn("gpu_passes", city_500.parse_csv("FrameTime,GPUTime\n10,8\n"))
+
     def test_memreport_gives_process_and_texture_memory(self):
         found = city_500.parse_memreport(fake_city_500.MEMREPORT % (5123.5, 5400.25))
         self.assertEqual(found["process_physical_mb"], 5123.5)
@@ -164,15 +174,37 @@ class DryRunTests(unittest.TestCase):
             self.assertNotIn(city_500.COPY_TAG, ground.props["tags"])
             widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
             self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
-            self.assertEqual(editor.commands.count("csvprofile start"), 4)
-            self.assertEqual(editor.commands.count("csvprofile stop"), 4)
+            # Empty, every copy loaded, and every copy loaded with the copies' lights hidden; the last needs no memory
+            # report. The GPU stats go to the profile, and one ProfileGPU tree of the full city's fixed camera to the log.
+            self.assertEqual(editor.commands.count("csvprofile start"), 6)
+            self.assertEqual(editor.commands.count("csvprofile stop"), 6)
             self.assertEqual(editor.commands.count("memreport -full"), 2)
-            for label in ("empty", "city"):
+            self.assertIn("r.GPUCsvStatsEnabled 1", editor.commands)
+            self.assertEqual(editor.commands.count(city_500.PROFILE_GPU), 1)
+            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL):
                 measure = result["measures"][label]
                 for phase in ("fixed", "fly"):
                     self.assertGreaterEqual(measure[phase]["frames"], 590)
                     self.assertEqual(measure[phase]["csv"]["frames"], 600)
-                self.assertIn("process_physical_mb", measure["memory"])
+                    self.assertEqual(set(measure[phase]["csv"]["gpu_passes"]), {"Basepass", "Lights"})
+                if label != city_500.LIGHTS_OFF_LABEL:
+                    self.assertIn("process_physical_mb", measure["memory"])
+                else:
+                    self.assertNotIn("memory", measure)
+            self.assertEqual(result["measures"]["city"]["fixed"]["profile_gpu"], "editor log")
+            self.assertNotIn("profile_gpu", result["measures"]["city"]["fly"])
+            # The camera holds still after ProfileGPU, so its frame is one of the fixed camera.
+            at = editor.commands.index(city_500.PROFILE_GPU)
+            self.assertEqual(editor.commands[at + 1], "csvprofile start")
+            self.assertEqual(editor.camera_at_command[at], editor.camera_at_command[at - 1])
+            self.assertGreaterEqual(editor.command_times[at + 1] - editor.command_times[at],
+                                    city_500.PROFILE_GPU_HOLD_SECONDS)
+            # Every light of the copies is hidden for the third measure and shown again before the picture and the save.
+            self.assertEqual((result["lights_hidden"], result["lights_shown"]), (1000, 1000))
+            self.assertEqual(editor.shown_lights(), 1000)
+            lit = result["measures"]["city"]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
+            dark = result["measures"][city_500.LIGHTS_OFF_LABEL]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
+            self.assertEqual((lit, dark), (10.0, 0.0))
             empty, city = result["measures"]["empty"], result["measures"]["city"]
             self.assertGreater(city["fixed"]["csv"]["draw_calls"]["avg"], empty["fixed"]["csv"]["draw_calls"]["avg"])
             self.assertGreater(city["memory"]["process_physical_mb"], empty["memory"]["process_physical_mb"])
