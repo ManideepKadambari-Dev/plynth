@@ -56,6 +56,16 @@ def fbm(rng, height, width, cells, octaves=5):
     return total / norm
 
 
+# Returns a wavering sideways offset for each row of a picture (shape h x 1), a few slow waves and a little drift, in
+# fractions of the picture width, so a drip runs a little crooked.
+def waver(rng, h, amount):
+    t = np.arange(h) / h
+    offset = np.zeros(h)
+    for _ in range(3):
+        offset += rng.uniform(0.3, 1.0) * np.sin(t * rng.uniform(4.0, 16.0) + rng.random() * 6.28)
+    return (offset / 3.0 * amount)[:, None]
+
+
 # Returns the picture size in pixels for a decal of width x height metres, the longer side LONGEST.
 def pixel_size(width, height):
     if width >= height:
@@ -129,22 +139,22 @@ def water_stain(rng, h, w):
     d = np.hypot((wx - cx) / rx, (wy - cy) / ry) * (1.0 + (fbm(rng, h, w, 5, 4) - 0.5) * 0.45)
     inside = smoothstep(1.0, 0.93, d)
     mottle = 0.10 + 0.22 * fbm(rng, h, w, 8, 5) * (0.6 + 0.8 * fbm(rng, h, w, 3, 3))
-    tide = np.exp(-(((d - 0.97) / 0.035) ** 2)) * 0.55 * (0.4 + 0.9 * fbm(rng, h, w, 9, 4))
+    tide = np.exp(-(((d - 0.97) / 0.035) ** 2)) * 0.4 * (0.4 + 0.9 * fbm(rng, h, w, 9, 4))
     inner = d + (fbm(rng, h, w, 4, 4) - 0.5) * 0.5
     tide2 = np.exp(-(((inner - 0.6) / 0.03) ** 2)) * 0.4 * smoothstep(0.45, 0.6, fbm(rng, h, w, 6, 3))
     drips = np.zeros((h, w))
     for k in range(int(rng.integers(3, 6))):
         xk = cx + (rng.random() - 0.5) * 0.55
         y0 = cy + ry * np.sqrt(max(0.0, 1.0 - ((xk - cx) / rx) ** 2)) * 0.85
-        length = 0.14 + 0.32 * rng.random()
-        width = 0.006 + 0.01 * rng.random()
-        wobble = (fbm(rng, h, w, 4, 3) - 0.5) * 0.03
-        across = np.abs(x - xk - wobble)
-        along = smoothstep(y0 - 0.03, y0 + 0.02, y) * (1.0 - smoothstep(y0 + length - 0.04, y0 + length, y))
-        body = np.exp(-((across / width) ** 2)) * 0.3
-        rim = np.exp(-(((across - width) / 0.003) ** 2)) * 0.35
-        tip = np.exp(-((np.hypot(x - xk - wobble, y - (y0 + length)) / (width * 1.6)) ** 2)) * 0.5
-        drips = np.maximum(drips, (body + rim) * along + tip)
+        length = 0.08 + 0.4 * rng.random() ** 1.5
+        width = 0.0025 + 0.0035 * rng.random()
+        run = np.clip((y - y0) / length, 0.0, 1.0)
+        thin = width * (1.0 - 0.7 * run)
+        across = np.abs(x - xk - waver(rng, h, 0.012))
+        along = smoothstep(y0 - 0.03, y0 + 0.01, y) * (1.0 - smoothstep(0.9, 1.0, (y - y0) / length))
+        body = np.exp(-((across / thin) ** 2)) * 0.5
+        rim = np.exp(-(((across - thin) / 0.0015) ** 2)) * 0.25
+        drips = np.maximum(drips, (body + rim) * along)
     alpha = np.clip(inside * mottle + tide + tide2 + drips, 0.0, 1.0)
     dark = np.clip(tide + tide2 + drips, 0.0, 1.0)
     colour = tint(rng, h, w, (0.50, 0.37, 0.19), 0.3) * (1.0 - 0.4 * dark)[:, :, None]
@@ -203,23 +213,26 @@ def fracture(rng, start, direction, length, radius, wander=0.8):
 def fracture_with_branches(rng, start, direction, length, radius, branches, hairs=0):
     main = fracture(rng, start, direction, length, radius)
     lines = [main]
-    for _ in range(hairs):
-        k = int(rng.integers(1, max(2, len(main) - 1)))
-        x, y, r = main[k]
+    count = min(branches + hairs, len(main) - 3)
+    spots = rng.choice(np.arange(2, len(main) - 1), size=max(count, 0), replace=False)
+    kinds = ["branch"] * min(branches, count) + ["hair"] * max(0, count - branches)
+    rng.shuffle(kinds)
+    for k, kind in zip(spots, kinds):
+        u = rng.random()
+        x = main[k - 1][0] + (main[k][0] - main[k - 1][0]) * u
+        y = main[k - 1][1] + (main[k][1] - main[k - 1][1]) * u
         back = np.arctan2(main[k][1] - main[k - 1][1], main[k][0] - main[k - 1][0])
-        side = back + rng.choice([-1.0, 1.0]) * rng.uniform(0.3, 1.3)
-        hair = fracture(rng, (x, y), side, length * rng.uniform(0.05, 0.28), 0.65, 0.9)
+        if kind == "branch":
+            side = back + rng.choice([-1.0, 1.0]) * rng.uniform(0.35, 0.9)
+            lines.append(fracture(rng, (x, y), side, length * rng.uniform(0.05, 0.2), max(1.0, main[k][2] / SCALE * 0.45), 0.6))
+            continue
+        side = back + rng.choice([-1.0, 1.0]) * rng.uniform(0.25, 1.4)
+        hair = fracture(rng, (x, y), side, length * (0.03 + 0.25 * rng.random() ** 2), 0.65, 0.9)
         lines.append(hair)
-        if rng.random() < 0.5 and len(hair) > 3:
+        if rng.random() < 0.4 and len(hair) > 3:
             m = int(rng.integers(1, len(hair) - 1))
             lines.append(fracture(rng, hair[m][:2], side + rng.choice([-1.0, 1.0]) * rng.uniform(0.4, 1.2),
-                                  length * rng.uniform(0.02, 0.08), 0.7, 0.9))
-    for _ in range(branches):
-        k = int(rng.integers(2, max(3, len(main) - 2)))
-        x, y, r = main[k]
-        back = np.arctan2(main[k][1] - main[k - 1][1], main[k][0] - main[k - 1][0])
-        side = back + rng.choice([-1.0, 1.0]) * rng.uniform(0.35, 0.8)
-        lines.append(fracture(rng, (x, y), side, length * rng.uniform(0.06, 0.18), max(1.0, r / SCALE * 0.45), 0.6))
+                                  length * rng.uniform(0.02, 0.08), 0.6, 0.9))
     return lines
 
 
@@ -315,17 +328,18 @@ def floor_crack(rng, h, w):
 def leak_streaks(rng, h, w):
     x, y = grid(h, w)
     alpha = np.zeros((h, w))
-    for k in range(5):
-        centre = 0.12 + 0.76 * (k + rng.random() * 0.6) / 5.0
-        width = 0.018 + 0.03 * rng.random()
-        length = 0.55 + 0.4 * rng.random()
-        wobble = (fbm(rng, h, w, 3, 3) - 0.5) * 0.04
-        across = np.exp(-(((x - centre - wobble) / width) ** 2))
-        along = smoothstep(0.0, 0.06, y) * (1.0 - smoothstep(length - 0.08, length, y))
-        alpha = np.maximum(alpha, across * along * (0.35 + 0.5 * rng.random()))
-        stamp_y = int(length * h)
-        stamp(alpha, centre * w, stamp_y, width * w * 1.3, 0.8)
-    alpha += 0.2 * np.exp(-((y / 0.1) ** 2)) * fbm(rng, h, w, 8, 3)
+    for k in range(6):
+        centre = 0.1 + 0.8 * (k + rng.random() * 0.7) / 6.0
+        width = 0.004 + 0.008 * rng.random()
+        length = 0.3 + 0.65 * rng.random() ** 0.8
+        run = np.clip(y / length, 0.0, 1.0)
+        thin = width * (1.0 - 0.6 * run)
+        across = np.abs(x - centre - waver(rng, h, 0.015))
+        along = smoothstep(0.0, 0.05, y) * (1.0 - smoothstep(0.9, 1.0, y / length))
+        body = np.exp(-((across / thin) ** 2)) * (0.3 + 0.35 * rng.random())
+        rim = np.exp(-(((across - thin) / 0.0016) ** 2)) * 0.2
+        alpha = np.maximum(alpha, (body + rim) * along)
+    alpha += 0.15 * np.exp(-((y / 0.1) ** 2)) * fbm(rng, h, w, 8, 3)
     return tint(rng, h, w, (0.22, 0.19, 0.14), 0.3), np.clip(alpha, 0, 1)
 
 
@@ -388,17 +402,17 @@ def stain(function, rough, bump=0.0, edges=True):
 # id, name, category, width, height, draw function, seed
 DECALS = [
     ("decal_damp_patch", "Damp patch", "stain", 1.0, 0.8, stain(damp_patch, 0.35)),
-    ("decal_water_stain", "Water stain", "stain", 0.9, 0.9, stain(water_stain, 0.5, edges=False)),
-    ("decal_rust_streak", "Rust streak", "stain", 0.3, 1.2, stain(rust_streak, 0.85, 1.5)),
+    ("decal_water_stain", "Water stain", "stain", 0.9, 0.9, stain(water_stain, 0.8, edges=False)),
+    ("decal_rust_streak", "Rust streak", "stain", 0.3, 1.2, stain(rust_streak, 0.85, 0.6)),
     ("decal_oil_stain", "Oil stain", "stain", 0.8, 0.6, stain(oil_stain, 0.12)),
     ("decal_wall_crack", "Wall crack", "crack", 0.5, 1.2, wall_crack),
     ("decal_hairline_cracks", "Hairline cracks", "crack", 0.9, 0.9, hairline_cracks),
     ("decal_floor_crack", "Floor crack", "crack", 1.2, 0.5, floor_crack),
     ("decal_leak_streaks", "Leak streaks", "leak", 0.8, 1.0, stain(leak_streaks, 0.45)),
     ("decal_ceiling_leak", "Ceiling leak", "leak", 1.0, 1.0, stain(ceiling_leak, 0.5)),
-    ("decal_ground_dirt", "Ground dirt", "dirt", 1.6, 0.5, stain(ground_dirt, 0.95, 1.0)),
+    ("decal_ground_dirt", "Ground dirt", "dirt", 1.6, 0.5, stain(ground_dirt, 0.95)),
     ("decal_soot", "Soot", "dirt", 0.9, 1.2, stain(soot, 0.97)),
-    ("decal_moss_patch", "Moss patch", "dirt", 0.8, 0.6, stain(moss_patch, 0.9, 4.0)),
+    ("decal_moss_patch", "Moss patch", "dirt", 0.8, 0.6, stain(moss_patch, 0.9, 1.5)),
 ]
 
 
