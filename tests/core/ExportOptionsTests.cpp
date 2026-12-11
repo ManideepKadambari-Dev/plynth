@@ -687,9 +687,9 @@ TEST_CASE("the openings settings stay in version 6 and are written only when cha
     REQUIRE(back.status.ok());
     CHECK(back.options == options);
 
-    ExportOptions near;
-    near.links[std::string(kUnrealLinkId)].nanite = false;
-    const Json nearJson = exportOptionsToJson(near);
+    ExportOptions plainNear;
+    plainNear.links[std::string(kUnrealLinkId)].nanite = false;
+    const Json nearJson = exportOptionsToJson(plainNear);
     CHECK_FALSE(nearJson["links"]["unreal"].contains("openings"));
     CHECK_FALSE(nearJson["links"]["unreal"].contains("openings_radius"));
     const ExportOptionsRead named = exportOptionsFromJson(
