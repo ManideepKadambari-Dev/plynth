@@ -20,10 +20,19 @@ class MaterialLibrary:
     # A stand in for the material editing calls the far material uses; it records what is connected.
     made = []
     links = []
+    uses = {}
 
     @classmethod
     def reset(cls):
-        cls.made, cls.links = [], []
+        cls.made, cls.links, cls.uses = [], [], {}
+
+    @classmethod
+    def set_base_material_usage(cls, material, usage, value=True):
+        cls.uses.setdefault(material.path, set()).add(usage)
+
+    @classmethod
+    def has_material_usage(cls, material, usage):
+        return usage in cls.uses.get(material.path, set())
 
     @staticmethod
     def delete_all_material_expressions(material):
@@ -54,13 +63,16 @@ def far_engine(store):
         mock.patch.object(UNREAL, "MaterialExpressionConstant", type("Constant", (), {}), create=True),
         mock.patch.object(UNREAL, "MaterialProperty", types.SimpleNamespace(MP_BASE_COLOR="base", MP_ROUGHNESS="rough"),
                           create=True),
+        mock.patch.object(UNREAL, "MaterialUsage", types.SimpleNamespace(
+            MATUSAGE_STATIC_MESH="static_mesh", MATUSAGE_NANITE="nanite", MATUSAGE_INSTANCED_STATIC_MESHES="instanced",
+            MATUSAGE_STATIC_LIGHTING="lighting"), create=True),
     ]
     return patches
 
 
 class FarProxyStepTests(unittest.TestCase):
     # Runs the step in a stand in project and returns the store, the context and the calls to the importer.
-    def run_step(self, folder, store=None, job_changes=None, write_files=True):
+    def run_step(self, folder, store=None, job_changes=None, write_files=True, keep_uses=False):
         store = store or Store()
         calls = {"fbx": [], "texture": []}
         if write_files:
@@ -87,7 +99,10 @@ class FarProxyStepTests(unittest.TestCase):
             mock.patch.object(far_proxy.texture_settings, "apply", lambda *args: None),
             mock.patch.object(UNREAL, "MaterialEditingLibrary", MaterialLibrary),
         ]
+        uses = dict(MaterialLibrary.uses)
         MaterialLibrary.reset()
+        if keep_uses:
+            MaterialLibrary.uses = uses
         with fake_engine.engine(store):
             for patch in patches:
                 patch.start()
@@ -113,6 +128,8 @@ class FarProxyStepTests(unittest.TestCase):
                 self.assertEqual(ctx.result.asset_action(path), "created")
             material = store.assets[base + "/Materials/M_House_Far"]
             self.assertTrue(material.props["compiled"])
+            # Saved with every use a Plynth master has, so a packaged game never shows the default material on it.
+            self.assertEqual(MaterialLibrary.uses[material.path], {"static_mesh", "nanite", "instanced", "lighting"})
             self.assertEqual(len(MaterialLibrary.links), 2)
             self.assertEqual(MaterialLibrary.links[0][2], "base")
             self.assertEqual(MaterialLibrary.links[0][1], "RGB")
@@ -127,10 +144,21 @@ class FarProxyStepTests(unittest.TestCase):
     def test_unchanged_files_are_not_imported_again(self):
         with fake_engine.temp_folder() as folder:
             store, _, _ = self.run_step(folder)
-            _, ctx, calls = self.run_step(folder, store=store, write_files=False)
+            _, ctx, calls = self.run_step(folder, store=store, write_files=False, keep_uses=True)
             self.assertEqual(calls, {"fbx": [], "texture": []})
             for entry in ctx.result.assets:
                 self.assertEqual(entry["action"], "unchanged", entry["path"])
+
+    # A far material made before the uses were set is made again once, with them, and the mesh gets it again.
+    def test_a_far_material_without_the_uses_is_made_again(self):
+        with fake_engine.temp_folder() as folder:
+            store, _, _ = self.run_step(folder)
+            _, ctx, calls = self.run_step(folder, store=store, write_files=False)
+            self.assertEqual(calls, {"fbx": [], "texture": []})
+            path = "/Game/Plynth/House/Materials/M_House_Far"
+            self.assertEqual(ctx.result.asset_action(path), "updated")
+            self.assertEqual(len(MaterialLibrary.uses[path]), 4)
+            self.assertIn("/Game/Plynth/House/Meshes/Far/SM_House_Far", ctx.expected)
 
     # A changed picture is imported again and the mesh gets the new material.
     def test_a_changed_picture_updates_the_assets(self):

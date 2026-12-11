@@ -2,7 +2,7 @@ import os
 
 import unreal
 
-from .. import importing, jobfile, mesh_settings, texture_settings, ue
+from .. import importing, jobfile, master, mesh_settings, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -35,7 +35,7 @@ def run(ctx):
     mesh, mesh_changed = bring_in_mesh(ctx, mesh_file, folder, mesh_name)
     material_path = ctx.materials_folder + "/" + material_name
     material = ue.load(material_path)
-    if material is None or texture_changed:
+    if material is None or texture_changed or master.missing_usages(material):
         material = make_material(ctx, material_name, texture)
         mesh_changed = True
     else:
@@ -87,7 +87,8 @@ def bring_in_mesh(ctx, filename, folder, name):
     return asset, True
 
 
-# Makes or fills the far material: the picture on the base colour, rough, not metallic. Returns the material.
+# Makes or fills the far material: the picture on the base colour, rough, not metallic, saved with the uses every
+# Plynth master has. A far material made before those uses is made again. Returns the material.
 def make_material(ctx, name, texture):
     ue.make_folder(ctx.materials_folder)
     path = ctx.materials_folder + "/" + name
@@ -101,6 +102,7 @@ def make_material(ctx, name, texture):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % name)
     library = unreal.MaterialEditingLibrary
     library.delete_all_material_expressions(material)
+    master.set_usages(material)
     sample = library.create_material_expression(material, unreal.MaterialExpressionTextureSample, -400, 0)
     sample.set_editor_property("texture", texture)
     rough = library.create_material_expression(material, unreal.MaterialExpressionConstant, -400, 300)

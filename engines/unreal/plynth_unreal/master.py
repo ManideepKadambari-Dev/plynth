@@ -8,8 +8,15 @@ from .parameters import (CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAME
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
 # variation, the baked shape layer and the interior windows (issues 245 and 257). 5: a tint of zero, which is what a
-# component without custom data reads, counts as no tint instead of black.
-GRAPH_VERSION = "master-graph-5"
+# component without custom data reads, counts as no tint instead of black. 6: the master is saved with the uses the sends
+# need (USAGES).
+GRAPH_VERSION = "master-graph-6"
+
+# The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
+# instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
+# with baked lighting. The editor adds a missing use by itself, but a packaged game cannot and shows the engine's
+# default material instead. A use this engine version does not have is left out.
+USAGES = ("MATUSAGE_StaticMesh", "MATUSAGE_Nanite", "MATUSAGE_InstancedStaticMeshes", "MATUSAGE_StaticLighting")
 
 # The tag that lists the features the master could not build, so the check can name them later.
 TAG_MASTER_PROBLEMS = "PlynthMasterProblems"
@@ -34,6 +41,44 @@ KEPT_DEFAULTS = {"BaseColor": (0.8, 0.8, 0.8, 1.0), "Roughness": 0.5, "Metallic"
 
 # The lowest opacity glass gets from transmission, so the glass tint and reflections stay visible.
 GLASS_MIN_OPACITY = 0.04
+
+
+# Turns on every use of USAGES on a master material, saved with it. Gives the names of the uses it could not set.
+def set_usages(material):
+    library = unreal.MaterialEditingLibrary
+    failed = []
+    for name in USAGES:
+        usage = ue.enum_value("MaterialUsage", name)
+        if usage is None:
+            continue
+        try:
+            setter = getattr(library, "set_base_material_usage", None)
+            if setter is not None:
+                setter(material, usage, True)
+            else:
+                library.set_material_usage(material, usage)
+        except Exception as error:
+            ue.warn("the material %s could not be marked for %s: %s" % (material.get_name(), name, error))
+            failed.append(name)
+    return failed
+
+
+# Gives the names of the uses of USAGES a master material lacks, empty when the engine cannot tell.
+def missing_usages(material):
+    checker = getattr(unreal.MaterialEditingLibrary, "has_material_usage", None)
+    if checker is None:
+        return []
+    missing = []
+    for name in USAGES:
+        usage = ue.enum_value("MaterialUsage", name)
+        if usage is None:
+            continue
+        try:
+            if not checker(material, usage):
+                missing.append(name)
+        except Exception:
+            continue
+    return missing
 
 
 # Returns the sampler type for a texture parameter: the engine's own for the six base channels, the table's for the
