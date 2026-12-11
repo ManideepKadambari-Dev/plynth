@@ -25,6 +25,8 @@ param(
     [string]$FarGlass = 'off',
     [ValidateSet('on', 'off')][string]$LightsOff = 'on',
     [ValidateSet('pcg', 'python')][string]$Placement = 'pcg',
+    [string]$PerfProject = '',
+    [switch]$Resend,
     [int]$HlodMinutes = 60,
     [switch]$NoStreaming,
     [switch]$DryRun
@@ -44,7 +46,11 @@ param(
 # writes one ProfileGPU tree to the editor log, and with -LightsOff on (the default) the city is measured once more
 # with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. -Placement pcg (the default)
 # scatters the copies with a PCG graph on the same grid spots, with Python placement as the fallback; python places
-# them from Python only. The project copy gets the PCG plugin. With -ProjectSettings
+# them from Python only. The project copy gets the PCG plugin. With -PerfProject <folder> the run keeps one project
+# there instead of a fresh copy in the run folder, so its derived data and compiled shaders stay between runs: it is
+# made on the first run, each run removes only the last run's level, and the buildings sent before are used again
+# unless plynth.com, the samples, the Unreal scripts or the send switches changed (perf_project.py) or -Resend is
+# given. With -ProjectSettings
 # template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
 # model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
@@ -194,6 +200,64 @@ function Copy-Sample([string]$sample) {
         if ($problem) { Add-Step "${sample}: budget far --enabled on" $false $problem }
     }
     return (Resolve-Path $target).Path
+}
+
+# Runs one command of perf_project.py and gives its answer, or throws with its error.
+function Invoke-PerfProject([string[]]$arguments) {
+    $ErrorActionPreference = 'Continue'
+    $text = & $Python -I (Join-Path $PSScriptRoot 'perf_project.py') @arguments 2>&1 | Out-String
+    $ErrorActionPreference = 'Stop'
+    $line = @($text -split "`r?`n" | Where-Object { $_.Trim().StartsWith('{') }) | Select-Object -Last 1
+    $answer = if ($line) { $line | ConvertFrom-Json } else { $null }
+    if (-not $answer -or (Get-Value $answer 'ok') -ne $true) {
+        $why = if ($answer) { Get-Value $answer 'error' } else { $text.Trim() }
+        throw "perf_project.py $($arguments[0]): $why"
+    }
+    return $answer
+}
+
+# Gives the key of this run's sends: plynth.com, the sample projects, the Unreal scripts and the send switches.
+function Get-SendKey {
+    $pairs = New-Object System.Collections.ArrayList
+    foreach ($sample in $Samples) { [void]$pairs.Add(@($sample, (Join-Path $repo "samples\projects\$sample"))) }
+    $inputs = [ordered]@{ plynth = $script:plynthExe
+        samples = $pairs
+        scripts = @((Join-Path $repo 'engines\unreal\plynth_link.py'), (Join-Path $repo 'engines\unreal\plynth_unreal'))
+        switches = [ordered]@{ nanite = $Nanite; lods = $Lods; openings = $Openings; far = $Far; far_glass = $FarGlass } }
+    $file = Join-Path $script:run 'send-key-inputs.json'
+    [System.IO.File]::WriteAllText($file, (ConvertTo-Json -Depth 5 $inputs), $utf8)
+    return [string](Get-Value (Invoke-PerfProject @('key', $file)) 'key')
+}
+
+# Gives the project the run uses: a fresh copy of the test project in the run folder, or with -PerfProject the kept
+# project, made there on the first run and cleared of the last run's level on the others.
+function Initialize-Project {
+    if (-not $PerfProject) {
+        Copy-Item -Recurse $sourceProject $script:run
+        $project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+        if ($ProjectSettings -eq 'template') { Set-TemplateRendering $project }
+        Enable-ProjectPlugin $project 'PCG'
+        return $project
+    }
+    $project = New-Folder $PerfProject
+    if (-not (Test-Path (Join-Path $project 'PlynthLinkTest.uproject'))) {
+        Copy-Item -Recurse (Join-Path $sourceProject '*') $project
+        if ($ProjectSettings -eq 'template') { Set-TemplateRendering $project }
+        Add-Step 'the kept perf project is made' $true $project
+    }
+    Enable-ProjectPlugin $project 'PCG'
+    Invoke-PerfProject @('init', $project, $ProjectSettings) | Out-Null
+    $removed = @(Get-List (Get-Value (Invoke-PerfProject @('clear-level', $project)) 'removed'))
+    Write-Host "      kept project $project, the last run's level folders removed: $($removed.Count)"
+    return $project
+}
+
+# Gives the engine version from the editor's Build.version file, for a run that sends nothing.
+function Get-EditorVersion {
+    $file = Join-Path (Split-Path (Split-Path (Split-Path $Editor))) 'Build\Build.version'
+    $version = Read-Json $file
+    if (-not $version) { return '' }
+    return "$(Get-Value $version 'MajorVersion').$(Get-Value $version 'MinorVersion').$(Get-Value $version 'PatchVersion')"
 }
 
 # Turns a plugin on in a project file, unless it is on already.
@@ -543,6 +607,8 @@ function Write-PerfReport($city, [string]$out) {
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
     $project = Get-Value $city 'project'
+    $kept = if ($PerfProject) { "Kept project $PerfProject$(if (@($script:sends.Values | Where-Object { $_.Contains('reused') }).Count -gt 0) { ', buildings of an earlier send used again' } else { ', buildings sent in this run' })." } else { 'Fresh project copy in the run folder.' }
+    $lines += $kept
     $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings, far version $Far, far glass $FarGlass. Project renderer settings: $ProjectSettings (baked lighting allowed $(Get-Value $project 'static_lighting'), shader model 6 $(Get-Value $project 'shader_model_6'))."
     $levelCounts = Get-Value $city 'level_counts'
     $lines += "The level holds $(Get-Value $levelCounts 'actors') actors in the editor, with $(Get-Value $levelCounts 'real_openings') real door and window actors in the copies."
@@ -713,10 +779,7 @@ try {
     $private = New-Folder (Join-Path $toolsFolder 'blender-private')
     foreach ($name in 'config', 'scripts', 'extensions', 'datafiles', 'xdg') { New-Folder (Join-Path $private $name) | Out-Null }
 
-    Copy-Item -Recurse $sourceProject $script:run
-    $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
-    if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
-    Enable-ProjectPlugin $script:project 'PCG'
+    $script:project = Initialize-Project
     # The editor runs a copy of the shipped scripts and the level script, so compiled Python files never land in the source tree.
     Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
     Copy-Item -Recurse (Join-Path $repo 'engines\unreal\plynth_unreal') $scripts
@@ -745,15 +808,27 @@ try {
     Write-Host "Plynth: $script:plynthExe"
     Write-Host "Editor: $Editor on $Endpoint"
 
-    # The sample projects use the sample furniture and materials, so the run gets its own library with them.
-    $init = Invoke-Plynth 'library-init' @('library', 'init', (Join-Path $script:run 'library'), '--use') 5
-    $problem = Get-AnswerProblem $init
-    Add-Step 'a scratch library is made and used' (-not $problem) $problem
-    if ($problem) { throw 'stop' }
-    $added = Invoke-Plynth 'samples-add' @('samples', 'add')
-    $problem = Get-AnswerProblem $added
-    Add-Step 'the samples are added to it' (-not $problem) $problem
-    if ($problem) { throw 'stop' }
+    $sendKey = ''
+    $reuse = $null
+    if ($PerfProject) {
+        $sendKey = Get-SendKey
+        $resendArgs = @('check', $script:project, $sendKey) + $(if ($Resend) { @('--resend') } else { @() })
+        $reuse = Invoke-PerfProject $resendArgs
+    }
+    $reusing = $reuse -and (Get-Value $reuse 'reuse') -eq $true
+    if ($PerfProject) { Add-Step "the kept project's buildings are $(if ($reusing) { 'used again' } else { 'sent again' })" $true (Get-Value $reuse 'why') }
+
+    if (-not $reusing) {
+        # The sample projects use the sample furniture and materials, so the run gets its own library with them.
+        $init = Invoke-Plynth 'library-init' @('library', 'init', (Join-Path $script:run 'library'), '--use') 5
+        $problem = Get-AnswerProblem $init
+        Add-Step 'a scratch library is made and used' (-not $problem) $problem
+        if ($problem) { throw 'stop' }
+        $added = Invoke-Plynth 'samples-add' @('samples', 'add')
+        $problem = Get-AnswerProblem $added
+        Add-Step 'the samples are added to it' (-not $problem) $problem
+        if ($problem) { throw 'stop' }
+    }
 
     $script:editorProcess = Start-Editor
     Add-Step 'start the editor' $true "process $($script:editorProcess.Id)"
@@ -769,7 +844,12 @@ try {
     Add-MemorySample 'after-start'
 
     $blueprints = @()
-    foreach ($sample in $Samples) {
+    if ($reusing) {
+        $blueprints = @(Get-List (Get-Value $reuse 'blueprints'))
+        $script:engineVersion = Get-EditorVersion
+        foreach ($blueprint in $blueprints) { $script:sends[($blueprint -split '/')[-1]] = [ordered]@{ blueprint = $blueprint; reused = $true } }
+    }
+    foreach ($sample in $(if ($reusing) { @() } else { $Samples })) {
         $copy = Copy-Sample $sample
         $built = Invoke-Plynth "$sample-build" @('build', '--project', $copy)
         $problem = Get-AnswerProblem $built
@@ -794,6 +874,10 @@ try {
     if ($blueprints.Count -eq 0) {
         Add-Step 'at least one building reached the editor' $false 'no send gave a Blueprint'
         throw 'stop'
+    }
+    # Only a run whose every sample reached the editor is kept for the next run.
+    if ($PerfProject -and -not $reusing -and $blueprints.Count -eq $Samples.Count) {
+        Invoke-PerfProject (@('record', $script:project, $sendKey) + $blueprints) | Out-Null
     }
 
     $settings = [ordered]@{ blueprints = $blueprints; out = ($out -replace '\\', '/'); count = $Count; seed = $Seed
