@@ -67,7 +67,7 @@ TEST_CASE("a plan with a stair core and a flat is written as the current version
     const PlanRead read = planFromJson(Json::parse(json.dump(2)));
     test::requireOk(read.status);
     CHECK(read.plan == plan);
-    CHECK(read.fileVersion == 15);
+    CHECK(read.fileVersion == 16);
     CHECK_FALSE(read.migrated);
 }
 

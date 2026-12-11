@@ -588,7 +588,8 @@ TEST_CASE("the sample styles carry weathering, decals and variation that apply t
     REQUIRE(industrial.decals.has_value());
     CHECK(industrial.decals->size() > cottage.decals->size());
     CHECK(industrial.weathering->weathering.amount > cottage.weathering->weathering.amount);
-    CHECK_FALSE(modern.decals.has_value());
+    REQUIRE(modern.decals.has_value());
+    CHECK(modern.decals->empty());
     CHECK(modern.variation.has_value());
 
     Project p = decalHouse();

@@ -93,14 +93,15 @@ TEST_CASE("style apply answers weathering, decals and variation and the next sty
     const auto& second = modern.answer.at("result");
     CHECK(second.at("weathering") == "set");
     CHECK(second.at("decals_added") == 0);
-    CHECK(second.at("decals_removed") == 0);
+    CHECK(second.at("decals_removed") == added);
     CHECK(second.at("variation_applied") == true);
-    CHECK(styleMarked(savedDecals(sample), "cottage") == added);
+    CHECK(styleMarked(savedDecals(sample), "cottage") == 0);
+    CHECK(savedDecals(sample).size() == 1);
 
     const auto industrial = sample.run({"style", "apply", "industrial"});
     REQUIRE(industrial.exitCode == kExitOk);
     const auto& third = industrial.answer.at("result");
-    CHECK(third.at("decals_removed") == added);
+    CHECK(third.at("decals_removed") == 0);
     CHECK(third.at("decals_added").get<int>() > 0);
     const auto decals = savedDecals(sample);
     CHECK(styleMarked(decals, "cottage") == 0);

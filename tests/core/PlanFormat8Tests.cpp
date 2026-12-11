@@ -165,7 +165,7 @@ TEST_CASE("a plan with every format 8 field is valid, matches the schema and rou
     const PlanRead read = planFromJson(Json::parse(j.dump(2)));
     test::requireOk(read.status);
     CHECK(read.plan == plan);
-    CHECK(read.fileVersion == 15);
+    CHECK(read.fileVersion == 16);
     CHECK_FALSE(read.migrated);
 }
 

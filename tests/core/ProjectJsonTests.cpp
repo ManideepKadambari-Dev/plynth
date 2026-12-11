@@ -46,7 +46,7 @@ TEST_CASE("plan JSON round trip", "[core][json]") {
     const PlanRead r = planFromJson(planToJson(plan));
     plynth::test::requireOk(r.status);
     REQUIRE(r.plan == plan);
-    REQUIRE(r.fileVersion == 15);
+    REQUIRE(r.fileVersion == 16);
     REQUIRE_FALSE(r.migrated);
 }
 

@@ -64,6 +64,7 @@
     "edge_wear": false,
     "seed": 1
   },
+  "decals": [],
   "variation": {
     "wear": 0.05,
     "dirt": 0.05,
