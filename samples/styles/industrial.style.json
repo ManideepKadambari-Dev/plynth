@@ -1,6 +1,6 @@
 {
   "format": "plynth-style",
-  "version": 1,
+  "version": 2,
   "id": "industrial",
   "name": "Industrial",
   "description": "Brick outside, bare concrete inside, steel frames and railings, a sawtooth roof, plain square trim with no cornice or casing and flat bar railings.",
@@ -58,5 +58,22 @@
     "casing": false,
     "sill": true,
     "casing_profile": "square"
+  },
+  "weathering": {
+    "amount": 0.9,
+    "dirt_height": 1.2,
+    "streaks": true,
+    "edge_wear": true,
+    "seed": 5
+  },
+  "decals": [
+    { "rule": "near_ground", "decal": "decal_ground_dirt", "seed": 21 },
+    { "rule": "under_sills", "decal": "decal_soot", "seed": 22 },
+    { "rule": "random_stains", "decal": "decal_rust_streak", "seed": 23 }
+  ],
+  "variation": {
+    "wear": 0.6,
+    "dirt": 0.6,
+    "random": 0.3
   }
 }

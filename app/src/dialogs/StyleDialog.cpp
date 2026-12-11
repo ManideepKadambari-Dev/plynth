@@ -6,6 +6,8 @@
 #include "theme/Theme.h"
 
 #include <plynth/core/Document.h>
+#include <plynth/core/EditSession.h>
+#include <plynth/core/ExportGroups.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/commands/StyleCommands.h>
 
@@ -81,6 +83,26 @@ QString describeSets(const plynth::Style& style)
         lines << QObject::tr("Railings: %1").arg(fromCore(*style.railingStyle));
     if (style.windows.has_value())
         lines << QObject::tr("Window frames, casings and sills");
+    if (style.weathering.has_value()) {
+        if (style.weathering->off)
+            lines << QObject::tr("Weathering: off");
+        else
+            lines << QObject::tr("Weathering: amount %1, dirt up to %2 m")
+                         .arg(style.weathering->weathering.amount, 0, 'f', 2)
+                         .arg(style.weathering->weathering.dirtHeight, 0, 'f', 1);
+    }
+    if (style.decals.has_value()) {
+        if (style.decals->empty()) {
+            lines << QObject::tr("Decals: takes away the decals an earlier style laid");
+        } else {
+            QStringList parts;
+            for (const plynth::StyleDecalRule& rule : *style.decals)
+                parts << fromCore(rule.rule);
+            lines << QObject::tr("Decals: %1").arg(parts.join(QStringLiteral(", ")));
+        }
+    }
+    if (style.variation.has_value())
+        lines << QObject::tr("Engine variation: wear, dirt and random per copy");
     return lines.join(QLatin1Char('\n'));
 }
 
@@ -89,8 +111,8 @@ QString describeSets(const plynth::Style& style)
 // Builds the list, the description, the keep overrides box and the buttons, then reads the styles.
 StyleDialog::StyleDialog(LibraryHost& host, plynth::Document& document, Runner runner, QWidget* parent)
     : DialogFrame(tr("Style"),
-                  tr("A style changes the look of the whole house together: materials, trim, roof, railings and "
-                     "window frames. What a style leaves out stays as it is."),
+                  tr("A style changes the look of the whole house together: materials, trim, roof, railings, "
+                     "window frames, weathering and decals. What a style leaves out stays as it is."),
                   parent),
       host_(host), document_(document), runner_(std::move(runner))
 {
@@ -249,7 +271,27 @@ void StyleDialog::apply()
     options.clearOverrides = !keepOverrides_->isChecked();
     const QString name = fromCore(style->name);
     const plynth::Status status = runner_(std::make_unique<plynth::ApplyStyleCommand>(*style, options));
-    say(status.ok() ? tr("Applied %1. Undo (Ctrl+Z) takes it back.").arg(name) : fromCore(status.message), !status.ok());
+    if (!status.ok()) {
+        say(fromCore(status.message), true);
+        return;
+    }
+    QString text = tr("Applied %1. Undo (Ctrl+Z) takes it back.").arg(name);
+    if (style->variation.has_value() && document_.hasFolder()) {
+        const std::filesystem::path folder = document_.folder();
+        plynth::ExportOptionsRead read = plynth::readExportOptions(folder);
+        if (plynth::readSession(folder, plynth::sessionNow()).state == plynth::SessionState::Active) {
+            text += QLatin1Char(' ') + tr("The engine variation was not changed: a command line session has the project.");
+        } else if (read.status.ok()) {
+            plynth::EngineLinkOptions link = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
+            if (plynth::applyStyleVariation(*style, link.variation)) {
+                read.options.links[std::string(plynth::kUnrealLinkId)] = link;
+                const plynth::Status written = plynth::writeExportOptions(folder, read.options);
+                if (!written.ok())
+                    text += QLatin1Char(' ') + tr("The engine variation was not saved: %1").arg(fromCore(written.message));
+            }
+        }
+    }
+    say(text);
 }
 
 // Asks for a name and a description, then saves the project's current look as a style in the library.
@@ -286,8 +328,13 @@ void StyleDialog::saveCurrent()
             return;
         overwrite = true;
     }
-    const plynth::Style made =
+    plynth::Style made =
         plynth::styleFromProject(document_.project(), id, name.toStdString(), description.toStdString());
+    if (document_.hasFolder()) {
+        const plynth::ExportOptionsRead options = plynth::readExportOptions(document_.folder());
+        if (options.status.ok())
+            made.variation = plynth::styleVariationFrom(plynth::engineLinkOptions(options.options, plynth::kUnrealLinkId).variation);
+    }
     const plynth::Status status = plynth::saveUserStyle(user, samples, made, overwrite);
     if (!status.ok()) {
         say(fromCore(status.message), true);

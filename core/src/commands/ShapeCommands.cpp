@@ -425,6 +425,7 @@ Status SetDecalCommand::apply(Project& project)
     floorId_ = floor->id;
     previous_ = *decal;
     *decal = values_;
+    decal->style.reset(); // an edited decal is the user's, so the next style keeps it
     return {};
 }
 

@@ -1,6 +1,6 @@
 {
   "format": "plynth-style",
-  "version": 1,
+  "version": 2,
   "id": "cottage",
   "name": "Cottage",
   "description": "Red brick outside, painted wood and oak inside, a steep gable roof with tiles and a deep overhang, classic skirting and cornices, turned spindle railings and framed windows with casings.",
@@ -64,5 +64,21 @@
     "casing": true,
     "sill": true,
     "casing_profile": "bevel"
+  },
+  "weathering": {
+    "amount": 0.55,
+    "dirt_height": 0.6,
+    "streaks": true,
+    "edge_wear": true,
+    "seed": 3
+  },
+  "decals": [
+    { "rule": "near_ground", "decal": "decal_ground_dirt", "seed": 11 },
+    { "rule": "under_sills", "decal": "decal_leak_streaks", "seed": 12 }
+  ],
+  "variation": {
+    "wear": 0.3,
+    "dirt": 0.3,
+    "random": 0.2
   }
 }
