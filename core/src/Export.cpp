@@ -560,6 +560,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     settings.format = report.format;
     settings.embedTextures = embedTextures;
     settings.budget = request.project.settings.budget;
+    // Issue 241: what the last good export in this folder wrote, so the worker copies what did not change.
+    if (request.reuse && request.settings.write) settings.reuse = exportReuseFrom(exportDir, request.settings.profile, report.format);
     if (settings.budget.lightBudget.enabled) settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget);
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
@@ -583,7 +585,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     printExtra["folder"] = pathToUtf8(exportDir);
     printExtra["built_plan"] = fileContentPrint(build / pathFromUtf8(kBuiltPlanFileName));
     printExtra["used_items"] = fileContentPrint(build / pathFromUtf8(kUsedItemsFileName));
-    const std::string jobPrint = exportJobPrint(job, printExtra);
+    // The reuse record changes with every export, so it is not part of what the print compares.
+    Json printJob = job;
+    printJob["params"].erase("reuse");
+    const std::string jobPrint = exportJobPrint(printJob, printExtra);
     if (request.reuse && request.settings.write) {
         const ExportReportRead last = readExportReportFrom(exportDir);
         if (last.status.ok() && last.report.status.ok() && last.report.exported && !last.report.checkedOnly &&
@@ -597,6 +602,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             keptReport.reportFile = report.reportFile;
             keptReport.steps = report.steps;
             keptReport.kept = true;
+            keptReport.reusedFiles = 0;
+            keptReport.reusedTextures = 0;
+            for (ExportFileOutput& file : keptReport.fileOutputs) file.reused = false;
+            for (ExportTextureOutput& texture : keptReport.budget.textures) texture.reused = false;
             report = std::move(keptReport);
             finish(true);
             if (report.status.ok()) progress(ExportStage::Done);
@@ -650,6 +659,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
+    for (const ExportFileOutput& file : out.files) report.reusedFiles += file.reused ? 1 : 0;
+    for (const ExportTextureOutput& texture : out.textureFiles) report.reusedTextures += texture.reused ? 1 : 0;
     report.budget.lightBudget = lightBudgetOutcome(settings.lights);
     std::vector<PerformanceKitPlacement> kitPlaced;
     if (kitInJob && out.kit) {
@@ -998,6 +1009,8 @@ Json exportReportToJson(const ExportReport& report)
         entry["triangles"] = f.triangles;
         if (f.slotCount > 0) entry["slots"] = f.slotCount;
         if (!f.role.empty()) entry["role"] = f.role;
+        if (!f.hash.empty()) entry["hash"] = f.hash;
+        if (f.reused) entry["reused"] = true;
         if (!f.meshes.empty()) {
             Json meshes = Json::array();
             for (const ExportMeshOutput& mesh : f.meshes) {
@@ -1109,6 +1122,8 @@ Json exportReportToJson(const ExportReport& report)
         json["parts"] = Json{{"file", pathToUtf8(report.partsData)}, {"placements", report.partsPlacements}, {"assets", std::move(assets)}};
     }
     if (report.kept) json["kept"] = true;
+    if (report.reusedFiles > 0) json["reused_files"] = report.reusedFiles;
+    if (report.reusedTextures > 0) json["reused_textures"] = report.reusedTextures;
     if (report.format != kFbxFormatId) json["file_format"] = report.format;
     if (report.embedded) json["embedded"] = true;
     if (!report.formatNotes.empty()) json["format_notes"] = report.formatNotes;
@@ -1231,6 +1246,8 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             f.triangles = whole(files[i], "triangles", where);
             if (files[i].contains("slots")) f.slotCount = static_cast<int>(whole(files[i], "slots", where));
             if (files[i].contains("role")) f.role = text(files[i], "role", where);
+            if (files[i].contains("hash")) f.hash = text(files[i], "hash", where);
+            if (files[i].contains("reused")) f.reused = flag(files[i], "reused", where);
             if (files[i].contains("meshes")) {
                 const Json& meshes = array(files[i], "meshes", where);
                 for (std::size_t k = 0; k < meshes.size(); ++k) {
@@ -1421,6 +1438,8 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             }
         }
         if (json.contains("kept")) report.kept = flag(json, "kept", "");
+        if (json.contains("reused_files")) report.reusedFiles = static_cast<int>(whole(json, "reused_files", ""));
+        if (json.contains("reused_textures")) report.reusedTextures = static_cast<int>(whole(json, "reused_textures", ""));
         if (json.contains("file_format")) report.format = text(json, "file_format", "");
         if (json.contains("embedded")) report.embedded = flag(json, "embedded", "");
         if (json.contains("format_notes")) {
@@ -1445,6 +1464,30 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
     return result;
 }
 
+}
+
+std::optional<ExportReuse> exportReuseFrom(const fs::path& outputFolder, ExportProfile profile, std::string_view format)
+{
+    const ExportReportRead last = readExportReportFrom(outputFolder);
+    if (!last.status.ok() || !last.report.status.ok() || !last.report.exported || last.report.checkedOnly) return std::nullopt;
+    if (last.report.profile != profile || last.report.format != format) return std::nullopt;
+    const auto isHash = [](const std::string& text) {
+        return text.size() == 40 && std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    };
+    std::error_code ec;
+    ExportReuse reuse;
+    reuse.folder = outputFolder;
+    for (const ExportFileOutput& file : last.report.fileOutputs) {
+        if (!isHash(file.hash) || !fs::is_regular_file(outputFolder / pathFromUtf8(file.file), ec)) continue;
+        reuse.files[file.file] = file.hash;
+    }
+    const fs::path textures = outputFolder / pathFromUtf8(kExportTexturesFolder);
+    for (const ExportTextureOutput& texture : last.report.budget.textures) {
+        if (!isHash(texture.sourceHash) || !fs::is_regular_file(textures / pathFromUtf8(texture.file), ec)) continue;
+        reuse.textures[texture.file] = texture.sourceHash;
+    }
+    if (reuse.files.empty() && reuse.textures.empty()) return std::nullopt;
+    return reuse;
 }
 
 }

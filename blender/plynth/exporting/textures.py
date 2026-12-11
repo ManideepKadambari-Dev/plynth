@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import bpy
 
 from . import CHANNEL_WORDS, Step, file_format, pascal, sanitize, unique_name
-from . import texture_budget, texture_kinds
+from . import reuse_rules, texture_budget, texture_kinds
 from .. import cache, pathfit
 from ..exporters import ORM_OCCLUSION
 from ..jobs import WorkerError
@@ -251,6 +251,27 @@ def cache_parts(entry, size, source, target):
     return None
 
 
+# Returns the hash of everything a written picture is made from (issue 241), or None when it cannot be worked out: its
+# file name, the size it is written at and the size it came from, how it is made (packed, converted or in a lighter form),
+# the bytes of the files it is made from, the constants of a packed picture, the versions of the picture code and of
+# Blender, and the code of the package. A plain copy of a picture and a resized one both hash their source's bytes.
+def source_hash(entry, size, source, target):
+    try:
+        digest = reuse_rules.Digest("texture", os.path.basename(target), list(size), list(source), CACHE_VERSION,
+                                    KINDS_VERSION, bpy.app.version_string, bool(entry.get("orm")),
+                                    bool(entry["convert"]), entry.get("lighter"))
+        if entry.get("orm"):
+            for channel in texture_budget.ORM_CHANNELS:
+                path = entry["sources"].get(channel)
+                digest.text(channel, texture_budget.content_hash(path) if path else "none")
+            digest.text("constants", sorted(entry["constants"].items()))
+        else:
+            digest.text("source", texture_budget.content_hash(entry["source"]))
+        return digest.hex()
+    except (OSError, KeyError, TypeError):
+        return None
+
+
 # Reads a picture's pixels as Blender decodes them, as data with the channels kept apart and no colour change: an
 # array of (height, width, 4) values from 0 to 1, the top row first, and whether Blender keeps it as more than 8 bits.
 def read_rgba(path):
@@ -391,9 +412,16 @@ def start_entry(entry, folder, size, source, ctx=None, lighter=None, decoded=Non
     target = os.path.join(folder, entry["name"])
     packed = texture_budget.ORM_CHANNELS if entry.get("orm") else ()
     key = cache_parts(entry, size, source, target) if ctx is not None else None
-    kept = key is not None and cache.lookup_file(ctx, key[0], key[1], target)
+    # Issue 241: the last export's picture, copied when everything it is made from is unchanged.
+    entry["source_hash"] = source_hash(entry, size, source, target)
+    entry["reused"] = False
+    reuse_record = ctx.params.get("reuse") if ctx is not None else None
+    if reuse_record is not None and entry["source_hash"]:
+        entry["reused"] = reuse_rules.copy_old(reuse_record, ctx.params["textures_folder"], "textures", entry["name"],
+                                               entry["source_hash"], target)
+    kept = not entry["reused"] and key is not None and cache.lookup_file(ctx, key[0], key[1], target)
     work = None
-    if kept:
+    if entry["reused"] or kept:
         pass
     elif entry.get("orm"):
         samples = texture_budget.orm_pixels({c: entry["sources"].get(c) for c in texture_budget.ORM_CHANNELS},
@@ -437,9 +465,14 @@ def finish_entry(job):
         if entry.get("orm"):
             image[ORM_OCCLUSION] = "occlusion" in entry["sources"]
     constant = (entry.get("lighter") or [None])[0] == "constant"
-    return texture_budget.file_entry(entry["name"], size[0], size[1], source[0], source[1],
-                                     os.path.getsize(target), job["packed"], entry.get("source_pixels", 0), constant,
-                                     entry.get("part_kind", ""))
+    found = texture_budget.file_entry(entry["name"], size[0], size[1], source[0], source[1],
+                                      os.path.getsize(target), job["packed"], entry.get("source_pixels", 0), constant,
+                                      entry.get("part_kind", ""))
+    if entry.get("source_hash"):
+        found["source_hash"] = entry["source_hash"]
+    if entry.get("reused"):
+        found["reused"] = True
+    return found
 
 
 # Writes one plan entry into the textures folder at once (start_entry, then its encoding, then finish_entry).

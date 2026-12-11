@@ -172,6 +172,9 @@ namespace {
 Json reportResult(const ExportReport& report) {
     Json json = exportReportToJson(report);
     json["part_slot_count"] = report.partSlots.size();
+    // Issue 241: always present, so a script can tell a full export (0) from one that copied what did not change.
+    json["reused_files"] = report.reusedFiles;
+    json["reused_textures"] = report.reusedTextures;
     return json;
 }
 

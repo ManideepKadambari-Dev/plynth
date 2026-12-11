@@ -496,3 +496,35 @@ TEST_CASE("export and export report give the part slot count, export slots lists
     const auto bad = flat.sample.run({"export", "slots", "--force"});
     CHECK(bad.exitCode == kExitFailed);
 }
+
+TEST_CASE("export answers how many files and pictures it copied from the last export", "[cli][export][reuse]") {
+    ExportSample flat("export-reuse");
+    flat.setMode("reuse");
+
+    const auto first = flat.exportWith();
+    REQUIRE(first.exitCode == kExitOk);
+    requireReport(first.answer.at("result"));
+    CHECK(first.answer.at("result").at("reused_files") == 0);
+    CHECK(first.answer.at("result").at("reused_textures") == 0);
+
+    // A changed building.blend cannot be kept as a whole, but its hashes are the same, so every file and picture is copied.
+    std::ofstream(flat.sample.folder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-CHANGED";
+    const auto second = flat.exportWith();
+    REQUIRE(second.exitCode == kExitOk);
+    const auto& result = second.answer.at("result");
+    requireReport(result);
+    CHECK(result.at("reused_files") == 1);
+    CHECK(result.at("reused_textures") == 1);
+    CHECK(result.at("outputs").at("files").at(0).at("reused") == true);
+    CHECK(result.at("outputs").at("files").at(0).at("hash").get<std::string>().size() == 40);
+
+    std::ofstream(flat.sample.folder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-CHANGED-AGAIN";
+    const auto full = flat.exportWith({"--no-reuse"});
+    REQUIRE(full.exitCode == kExitOk);
+    CHECK(full.answer.at("result").at("reused_files") == 0);
+    CHECK(full.answer.at("result").at("reused_textures") == 0);
+
+    const auto report = flat.sample.run({"export", "report"});
+    REQUIRE(report.exitCode == kExitOk);
+    CHECK(report.answer.at("result").at("reused_files") == 0);
+}

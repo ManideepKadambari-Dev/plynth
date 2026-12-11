@@ -795,3 +795,64 @@ TEST_CASE("the fake interiors are asked for only when on, from the rooms or from
     CHECK(resultProblem(result).empty());
     CHECK(readExportResult(result, "export-00000001").header.status.ok());
 }
+
+TEST_CASE("a job carries the reuse record only when core has one, and the result's hashes are read", "[core][export][schema][reuse]") {
+    TempDir tmp("exportjob-reuse");
+    Project project = squareProjectWithWalls();
+    project.settings.name = "Flat";
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    const std::string fileHash(40, 'a');
+    const std::string pictureHash(40, 'b');
+    const auto make = [&](const ExportSettings& settings) {
+        return makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                             tmp.path() / "r.json");
+    };
+
+    const Json plain = make(ExportSettings{});
+    REQUIRE_FALSE(plain["params"].contains("reuse"));
+
+    ExportSettings settings;
+    ExportReuse reuse;
+    reuse.folder = tmp.path() / "export";
+    reuse.files["Flat.fbx"] = fileHash;
+    reuse.textures["T_Wall_BaseColor.png"] = pictureHash;
+    settings.reuse = reuse;
+    const Json job = make(settings);
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    CHECK(job["params"]["reuse"]["folder"] == pathToUtf8(tmp.path() / "export"));
+    CHECK(job["params"]["reuse"]["files"]["Flat.fbx"] == fileHash);
+    CHECK(job["params"]["reuse"]["textures"]["T_Wall_BaseColor.png"] == pictureHash);
+
+    Json result = readData("result-valid.json");
+    result["output"]["files"][0]["hash"] = fileHash;
+    result["output"]["files"][0]["reused"] = true;
+    result["output"]["texture_files"] = Json::array({Json{{"file", "T_Wall_BaseColor.png"},
+                                                          {"width", 4},
+                                                          {"height", 4},
+                                                          {"source_width", 4},
+                                                          {"source_height", 4},
+                                                          {"bytes", 80},
+                                                          {"packed", Json::array()},
+                                                          {"source_hash", pictureHash},
+                                                          {"reused", true}}});
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    CHECK(out.files[0].hash == fileHash);
+    CHECK(out.files[0].reused);
+    REQUIRE(out.textureFiles.size() == 1);
+    CHECK(out.textureFiles[0].sourceHash == pictureHash);
+    CHECK(out.textureFiles[0].reused);
+
+    const ExportWorkerOutput old = readExportResult(readData("result-valid.json"), "export-00000001");
+    CHECK(old.files[0].hash.empty());
+    CHECK_FALSE(old.files[0].reused);
+
+    Json bad = result;
+    bad["output"]["files"][0]["hash"] = "not a hash";
+    REQUIRE_FALSE(resultProblem(bad).empty());
+}

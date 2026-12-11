@@ -1,7 +1,7 @@
 import os
 import shutil
 
-from . import Step, file_format, will_write
+from . import Step, file_format, reuse, will_write
 from .. import scene
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
@@ -14,7 +14,8 @@ ORDER = 60
 # check failed (or the job is forced). A group with no object is listed in empty_groups. Otherwise writes
 # nothing and takes back the textures it copied. The objects of each group are the ones the profile's finish
 # step gathered, when it did, else the ones the group rules give. Each file is written in the job's format (FBX
-# unless the job names another), with its textures inside when the job asks.
+# unless the job names another), with its textures inside when the job asks. A file whose hash the job's reuse
+# record lists is copied from the last export instead (reuse.py).
 def run(ctx):
     params = ctx.params
     ctx.state["written"] = False
@@ -39,13 +40,15 @@ def run(ctx):
         target = os.path.join(params["output_folder"], group["file"])
         try:
             os.makedirs(params["output_folder"], exist_ok=True)
-            file_format.write(params, objects, target)
+            wanted, reused = reuse.write_or_copy(ctx, group["file"], objects, target,
+                                                 lambda: file_format.write(params, objects, target))
         except Exception as error:
             raise WorkerError("export_failed", "%s could not be written: %s" % (group["file"], error))
         visible = [o for o in objects if o.get("plynth_kind") != "collision" and o.type == "MESH"]
-        ctx.state["written_files"].append({"group": group["id"], "file": group["file"], "path": target,
-                                           "objects": [o.name for o in objects],
-                                           "triangles": scene.triangle_count(visible)})
+        entry = {"group": group["id"], "file": group["file"], "path": target,
+                 "objects": [o.name for o in objects], "triangles": scene.triangle_count(visible)}
+        reuse.mark(entry, wanted, reused)
+        ctx.state["written_files"].append(entry)
     ctx.state["written"] = bool(ctx.state["written_files"])
     if not ctx.state["written"]:
         shutil.rmtree(os.path.join(params["output_folder"], params["textures_folder"]), ignore_errors=True)

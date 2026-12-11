@@ -9,7 +9,8 @@
 // quality_error (the naming check broke while it ran: status error, which never blocks),
 // empty_group (the last group of an export job gets no object, so it has no file),
 // light_strip (a build job lists a Light_Strip material with its emission in materials.json),
-// unreadable (a probe job fails with preferences_unreadable).
+// unreadable (a probe job fails with preferences_unreadable),
+// reuse (an export job gives each file and its picture a hash and marks the ones its "reuse" record lists with the same hash as reused).
 // Several modes can be joined with "+", for example write_user+crash. write_user writes marker files into the
 // folders BLENDER_USER_CONFIG and BLENDER_USER_EXTENSIONS name, else into config and extensions under
 // FAKE_BLENDER_USER_ROOT, and into no folder when neither is set. It never uses a real default folder.
@@ -579,6 +580,14 @@ std::string fakeMeshHash(const std::string& meshName)
     return out.substr(0, 40);
 }
 
+// Says whether the job's reuse record lists this name with this hash (issue 241); "section" is files or textures.
+bool reuseHolds(const Json& params, const char* section, const std::string& name, const std::string& hash)
+{
+    if (!params.contains("reuse") || !params["reuse"].is_object() || !params["reuse"].contains(section)) return false;
+    const Json& listed = params["reuse"][section];
+    return listed.is_object() && listed.contains(name) && listed[name] == hash;
+}
+
 // What the fake export task writes and reports: every group's file and Textures/T_Fake_BaseColor.png when the job
 // writes and no scene check fails (or it is forced).
 Json exportOutput(const Json& params, const std::string& mode)
@@ -614,12 +623,19 @@ Json exportOutput(const Json& params, const std::string& mode)
             if (shaping.value("split_by_floor", false)) meshName += "_f1";
             Json meshEntry = Json{{"name", meshName}, {"slots", 2}, {"triangles", 144}, {"translucent", false}, {"hash", fakeMeshHash(meshName)}};
             if (shaping.value("split_interior", false)) meshEntry["zone"] = "outside";
-            files.push_back(Json{{"group", group["id"]},
-                                 {"file", group["file"]},
-                                 {"objects", 12},
-                                 {"triangles", 144},
-                                 {"slots", 2},
-                                 {"meshes", Json::array({meshEntry})}});
+            Json fileEntry = Json{{"group", group["id"]},
+                                  {"file", group["file"]},
+                                  {"objects", 12},
+                                  {"triangles", 144},
+                                  {"slots", 2},
+                                  {"meshes", Json::array({meshEntry})}};
+            // Mode reuse: the file has a hash, and one the job's reuse record lists with the same hash is "copied".
+            if (mode == "reuse") {
+                const std::string hash = fakeMeshHash("file|" + group["file"].get<std::string>());
+                fileEntry["hash"] = hash;
+                if (reuseHolds(params, "files", group["file"].get<std::string>(), hash)) fileEntry["reused"] = true;
+            }
+            files.push_back(std::move(fileEntry));
         }
         if (shaping.value("split_interior", false) || shaping.value("exterior_only", false)) {
             zoneOutput = Json{{"inside_faces", 40}, {"outside_faces", 104}, {"inside_triangles", 50}, {"outside_triangles", 94},
@@ -649,13 +665,19 @@ Json exportOutput(const Json& params, const std::string& mode)
             writeFile(folder / pathFrom(params["textures_folder"].get<std::string>()) / "T_Fake_BaseColor.png", tinyPng());
         }
         textures.push_back("T_Fake_BaseColor.png");
-        textureFiles.push_back(Json{{"file", "T_Fake_BaseColor.png"},
-                                    {"width", 2048},
-                                    {"height", 2048},
-                                    {"source_width", 2048},
-                                    {"source_height", 2048},
-                                    {"bytes", static_cast<long long>(tinyPng().size())},
-                                    {"packed", Json::array()}});
+        Json textureEntry = Json{{"file", "T_Fake_BaseColor.png"},
+                                 {"width", 2048},
+                                 {"height", 2048},
+                                 {"source_width", 2048},
+                                 {"source_height", 2048},
+                                 {"bytes", static_cast<long long>(tinyPng().size())},
+                                 {"packed", Json::array()}};
+        if (mode == "reuse") {
+            const std::string sourceHash = fakeMeshHash("texture|T_Fake_BaseColor.png");
+            textureEntry["source_hash"] = sourceHash;
+            if (reuseHolds(params, "textures", "T_Fake_BaseColor.png", sourceHash)) textureEntry["reused"] = true;
+        }
+        textureFiles.push_back(std::move(textureEntry));
         if (shaping.value("instances", false) && shaping.contains("instances_file") && shaping["instances_file"].is_string()) {
             const std::string instancesFile = shaping["instances_file"].get<std::string>();
             writeFile(folder / pathFrom(instancesFile), "FAKEINSTANCES");

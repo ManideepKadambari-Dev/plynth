@@ -2,7 +2,7 @@ import time
 
 from .. import exporting as exporting_package
 from .. import registry
-from ..exporting import part_slots, profiles as profiles_package, sheets, split_meshes
+from ..exporting import part_slots, profiles as profiles_package, reuse_rules, sheets, split_meshes
 from ..exporting.groups import is_standalone
 from ..jobs import WorkerError, progress
 from ..registry import EXPORT_PROFILES, TASKS
@@ -41,6 +41,9 @@ def check_params(params):
     for key in ("force", "write"):
         if not isinstance(params.get(key), bool):
             raise WorkerError("bad_job", "The job has no %s switch." % key)
+    found = reuse_rules.problem(params.get("reuse"))
+    if found:
+        raise WorkerError("bad_job", found)
 
 
 # Exports the last build with the job's profile: runs every registered export step in order and reports what
@@ -131,6 +134,10 @@ def file_output(entry, translucent, covered=None):
              "triangles": entry["triangles"], "slots": slots, "meshes": meshes}
     if entry.get("role"):
         found["role"] = entry["role"]
+    if entry.get("hash"):
+        found["hash"] = entry["hash"]
+    if entry.get("reused"):
+        found["reused"] = True
     return found
 
 
