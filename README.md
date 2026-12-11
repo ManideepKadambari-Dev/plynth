@@ -201,6 +201,8 @@ The same pages open inside the app with F1.
 | [Writing generators](docs/GENERATORS.md) | Add generators, opening shapes, importers and material importers. |
 | [Coding assistants](docs/AI_INTEGRATION.md) | Drive Plynth from an assistant you run yourself. |
 | [Compatibility](docs/COMPATIBILITY.md) | What each release promises about older projects. |
+| [Code signing policy](docs/CODE_SIGNING.md) | Who signs the Windows programs and how. |
+| [Privacy](docs/PRIVACY.md) | What Plynth sends and how to turn the update check off. |
 
 ## Contributing
 

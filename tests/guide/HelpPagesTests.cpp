@@ -58,22 +58,24 @@ struct Docs {
 TEST_CASE("The Help rows come in the agreed order", "[help]")
 {
     const auto pages = helpPages();
-    REQUIRE(pages.size() == 10);
+    REQUIRE(pages.size() == 12);
     const char* ids[] = {"getting-started", "user-guide", "shortcuts", "cli-guide", "ai-guide",
-                         "generators", "compatibility", "about", "setup-check", "setup"};
+                         "generators", "compatibility", "code-signing", "privacy", "about", "setup-check", "setup"};
     const char* titles[] = {"Getting started", "User guide", "Keyboard shortcuts", "CLI developer guide",
-                            "AI integration guide", "Writing generators", "Opening old projects", "About and licenses", "Setup check", "Setup"};
+                            "AI integration guide", "Writing generators", "Opening old projects", "Code signing policy", "Privacy", "About and licenses", "Setup check", "Setup"};
     for (std::size_t i = 0; i < pages.size(); ++i) {
         CHECK(pages[i].id == ids[i]);
         CHECK(pages[i].title == titles[i]);
-        CHECK(pages[i].listed == (i != 9));
+        CHECK(pages[i].listed == (i != 11));
     }
     CHECK(pages[0].file == "GETTING_STARTED.md");
     CHECK(pages[4].file == "AI_INTEGRATION.md");
     CHECK(pages[6].file == "COMPATIBILITY.md");
-    CHECK(pages[7].kind == HelpPageKind::About);
-    CHECK(pages[8].kind == HelpPageKind::SetupCheck);
-    CHECK(pages[9].file == "SETUP.md");
+    CHECK(pages[7].file == "CODE_SIGNING.md");
+    CHECK(pages[8].file == "PRIVACY.md");
+    CHECK(pages[9].kind == HelpPageKind::About);
+    CHECK(pages[10].kind == HelpPageKind::SetupCheck);
+    CHECK(pages[11].file == "SETUP.md");
     CHECK(helpPage("user-guide") == &pages[1]);
     CHECK(helpPage("nope") == nullptr);
 }

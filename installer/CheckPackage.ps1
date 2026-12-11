@@ -23,6 +23,22 @@ if ($package.format -ne 'plynth-package' -or $package.version -ne 1) { Add-Probl
 if ($Release -and $package.trial) { Add-Problem 'a trial stage cannot be a release' }
 if ($package.app_version -ne (Get-ProjectVersion $root)) { Add-Problem "package.json says $($package.app_version), the project says $(Get-ProjectVersion $root)" }
 
+# The programs carry the product name and the project version in their file properties.
+foreach ($program in 'plynth.exe', 'plynth.com', 'cli/plynth.com') {
+    $file = Join-Path $Stage $program
+    if (-not (Test-Path $file)) { continue }
+    $info = (Get-Item $file).VersionInfo
+    $name = "$($info.ProductName)" -replace '^[\s\x00]+|[\s\x00]+$', ''
+    $product = "$($info.ProductVersion)" -replace '^[\s\x00]+|[\s\x00]+$', ''
+    $fileVersion = "$($info.FileVersion)" -replace '^[\s\x00]+|[\s\x00]+$', ''
+    $company = "$($info.CompanyName)" -replace '^[\s\x00]+|[\s\x00]+$', ''
+    $want = Get-ProjectVersion $root
+    if ($name -ne 'Plynth') { Add-Problem "$program has the product name '$name', not Plynth" }
+    if ($product -ne $want) { Add-Problem "$program has the product version '$product', the project is $want" }
+    if ($fileVersion -ne "$want.0") { Add-Problem "$program has the file version '$fileVersion', the project is $want.0" }
+    if (-not $company) { Add-Problem "$program has no company name in its file properties" }
+}
+
 foreach ($required in $script:RequiredFiles) {
     if (Test-Path (Join-Path $Stage $required)) { continue }
     if ($package.trial -and $script:LaterFiles -contains $required) { continue }
