@@ -146,6 +146,7 @@ public:
                                                 {"state", slot.starts_with("Gone") ? "gone" : "kept"}});
             }
         }
+        if (interior_.is_object()) result["interior"] = interior_;
         std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
         return {{"Info", "plynth_link: ok"}};
     }
@@ -162,11 +163,18 @@ public:
         return job_;
     }
 
+    // Makes every later send answer with an "interior" entry, as a send that split the inside off does.
+    void splitInterior(const nlohmann::json& dataLayer) {
+        std::lock_guard lock(mutex_);
+        interior_ = nlohmann::json{{"blueprint", "/Game/Plynth/Game/BP_Game_Interior"}, {"data_layer", dataLayer}};
+    }
+
 private:
     std::mutex mutex_;
     std::set<std::string> assets_;
     std::set<std::string> actors_;
     nlohmann::json job_;
+    nlohmann::json interior_;
     int runs_ = 0;
 };
 
@@ -674,6 +682,35 @@ TEST_CASE("link unreal send --what picks the parts, --part still works with a no
     CHECK(flat.send({"--what", "shell", "--part", "all"}).exitCode == kExitBadArguments);
     CHECK(flat.send({"--part", "everything"}).exitCode == kExitBadArguments);
     CHECK(flat.script.runs() == runs);
+}
+
+TEST_CASE("the send, sync and report answers carry the interior entry only when the send split the inside off", "[cli][link][interior]") {
+    LinkSample flat("link-interior", 7066);
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").contains("interior"));
+
+    flat.script.splitInterior("/Game/Plynth/DataLayers/DL_Plynth_Interiors");
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    requireSchema("link-report.schema.json", sent.answer.at("result"));
+    CHECK(sent.answer.at("result").at("interior") ==
+          nlohmann::json{{"blueprint", "/Game/Plynth/Game/BP_Game_Interior"}, {"data_layer", "/Game/Plynth/DataLayers/DL_Plynth_Interiors"}});
+
+    const auto synced = flat.link({"sync", "--blender", utf8(flat.fake)});
+    REQUIRE(synced.exitCode == kExitOk);
+    requireSchema("link-report.schema.json", synced.answer.at("result"));
+    CHECK(synced.answer.at("result").at("interior").at("data_layer") == "/Game/Plynth/DataLayers/DL_Plynth_Interiors");
+
+    flat.script.splitInterior(nullptr);
+    const auto flatLevel = flat.send();
+    REQUIRE(flatLevel.exitCode == kExitOk);
+    requireSchema("link-report.schema.json", flatLevel.answer.at("result"));
+    CHECK(flatLevel.answer.at("result").at("interior").at("data_layer").is_null());
+    const auto again = flat.link({"report"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("interior") == flatLevel.answer.at("result").at("interior"));
 }
 
 TEST_CASE("link unreal sync needs a send first, then sends the stored parts and only what changed", "[cli][link][sync]") {

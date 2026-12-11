@@ -136,6 +136,9 @@ class Partition:
 def inside_assembly():
     doc = copy.deepcopy(base.make_split_assembly())
     doc["meshes"].append({"id": "leaf_in", "role": "opening", "asset": "SM_Square_Leaf_in", "folder": "Meshes/Openings"})
+    doc["meshes"].append({"id": "part_chair", "role": "part", "asset": "SM_Square_Chair", "folder": "Meshes/Parts"})
+    doc["components"].append({"name": "Part_chair_0", "kind": "mesh", "mesh": "part_chair", "group": "props",
+                              "tags": ["Plynth.Part", "Part.Kind:item"]})
     doc["components"].append({"name": "Door_in", "kind": "door", "opening": "o2", "leaf_mesh": "leaf_in", "hinge": [1, 2, 0],
                               "open_angle": 90, "group": "openings", "tags": ["Plynth.Door", "Plynth.Inside"],
                               "transform": {"location": [1, 2, 0]}})
@@ -230,7 +233,9 @@ class InteriorTests(unittest.TestCase):
         self.assertNotIn("Shell_f1_Inside", main)
         self.assertNotIn("Door_in", main)
         self.assertIn("Shell_f1", main)
-        self.assertEqual(inner[2:], ["Shell_f1_Inside", "Door_in"])
+        self.assertEqual(inner[2:], ["Shell_f1_Inside", "Part_chair_0", "Door_in"])
+        self.assertNotIn("Part_chair_0", main)
+        self.assertIn("Part_aaaaaa_0", main)
         self.assertEqual(self.editor.assets[INTERIOR].default_tags, ["Plynth", "Plynth:Square:Interior", "Plynth.Interior"])
         self.assertEqual(ctx.result.asset_action(INTERIOR), "created")
         self.assertEqual(ctx.result.interior["blueprint"], INTERIOR)
@@ -422,6 +427,28 @@ class SplitPlanTests(unittest.TestCase):
         main, inside = bp.split_interior([out, inner, door, front])
         self.assertEqual([i["name"] for i in main], ["Shell_f1", "Door_out"])
         self.assertEqual([i["name"] for i in inside], ["Shell_f1_Inside", "Door_in"])
+
+    # Furniture and set dressing (a part or library asset the export did not tag Plynth.Outside) go inside; facade parts,
+    # lights and a part with no kind tag stay with the building.
+    def test_furniture_goes_inside(self):
+        shell = bp.spec("Shell_f1_Inside", "mesh", "shell_inside", mesh="/Game/B", materials=[])
+        chair = bp.spec("Part_c_0", "mesh", "props", mesh="/Game/C", materials=[], tags=["Plynth.Part", "Part.Kind:item"])
+        lamp_asset = bp.spec("Lib_Lamp_0", "instanced", "props", mesh="/Game/L", materials=[], instances=[],
+                             tags=["Plynth.Library", "Library.Asset:Lamp"])
+        column = bp.spec("Part_col_0", "mesh", "props", mesh="/Game/K", materials=[],
+                         tags=["Plynth.Part", "Part.Kind:column", "Plynth.Outside"])
+        plain = bp.spec("Part_x_0", "mesh", "props", mesh="/Game/X", materials=[])
+        light = bp.spec("Light_l1", "light", "props", light="point", lumens=1.0, color=[1, 1, 1], radius=1.0, shadows=True,
+                        tags=["Plynth.Light"])
+        main, inside = bp.split_interior([shell, chair, lamp_asset, column, plain, light])
+        self.assertEqual([i["name"] for i in inside], ["Shell_f1_Inside", "Part_c_0", "Lib_Lamp_0"])
+        self.assertEqual([i["name"] for i in main], ["Part_col_0", "Part_x_0", "Light_l1"])
+
+    # Without an inside shell the furniture stays where it is.
+    def test_furniture_stays_without_inside_shell(self):
+        chair = bp.spec("Part_c_0", "mesh", "props", mesh="/Game/C", materials=[], tags=["Plynth.Part", "Part.Kind:item"])
+        main, inside = bp.split_interior([chair])
+        self.assertEqual((len(main), inside), (1, []))
 
     # A tag alone does not split a building whose inside was not set apart.
     def test_no_split_without_inside_shell(self):

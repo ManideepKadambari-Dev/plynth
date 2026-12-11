@@ -23,6 +23,8 @@ INTERIOR_BLUEPRINT = "Interior"
 INTERIOR_TAG = "Plynth.Interior"
 OUTSIDE_TAG = "Plynth.Outside"
 INSIDE_TAG = "Plynth.Inside"
+PART_TAG = "Plynth.Part"
+LIBRARY_TAG = "Plynth.Library"
 
 # The name of the scene component every Plynth component hangs from.
 ROOT = "Root"
@@ -73,10 +75,16 @@ def exterior_specs(specs):
     return found if any(item["group"] == "exterior" for item in found) else []
 
 
-# True for a component that belongs to the inside of the building: the inside half of the shell and anything tagged
-# Plynth.Inside, such as a door or window in an inside wall.
+# True for a component that belongs to the inside of the building: the inside half of the shell, anything tagged
+# Plynth.Inside (a door or window in an inside wall), and the furniture and set dressing. The export tags a part or a
+# library asset Plynth.Part or Plynth.Library and adds Plynth.Outside to every one made for the outside, so one of
+# them without that tag is furniture or dressing, which stands in the rooms.
 def is_inside(item):
-    return item["group"] == "shell_inside" or INSIDE_TAG in item["values"].get("tags", [])
+    tags = item["values"].get("tags", [])
+    if item["group"] == "shell_inside" or INSIDE_TAG in tags:
+        return True
+    return (item["group"] == "props" and item["kind"] in ("mesh", "instanced") and OUTSIDE_TAG not in tags
+            and (PART_TAG in tags or LIBRARY_TAG in tags))
 
 
 # Splits the planned components of the full building into (outside, inside). Only a building whose inside was set apart

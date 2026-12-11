@@ -206,6 +206,15 @@ struct EngineLinkReport {
     std::filesystem::path logFile;    // the editor's output of this run, build/links/<id>/editor.log
     // Unreal 2.0 (link report version 2); each is written only when set.
     std::string blueprint;                     // the Blueprint's path, "blueprint"
+    // Issue 123: the inside in its own Blueprint, "interior", written only when the send split the inside off. dataLayer is
+    // empty when the open level has no World Partition and then reads and writes as null.
+    struct Interior {
+        std::string blueprint;
+        std::string dataLayer;
+
+        bool operator==(const Interior&) const = default;
+    };
+    std::optional<Interior> interior;
     int changedMeshes = 0;                     // meshes imported because they changed, "changed_meshes"
     int unchangedMeshes = 0;                   // meshes left as they were, "unchanged_meshes"
     bool removed = false;                      // the run was a remove and it removed the building, "removed"
