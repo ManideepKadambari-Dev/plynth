@@ -85,6 +85,28 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(city_500.parse_memreport("nothing here"), {})
 
 
+class SettingTests(unittest.TestCase):
+    def test_a_setting_is_set_by_its_engine_name_when_the_python_name_is_unknown(self):
+        class Settings:
+            values = {"bThrottleCPUWhenNotForeground": True}
+
+            def set_editor_property(self, name, value):
+                if name not in self.values:
+                    raise Exception("Failed to find property '%s'" % name)
+                self.values[name] = value
+
+            def get_editor_property(self, name):
+                return self.values[name]
+
+        settings = Settings()
+        names = ("throttle_cpu_when_not_foreground", "bThrottleCPUWhenNotForeground")
+        self.assertIs(city_500.set_setting(settings, names, False), False)
+        self.assertEqual(settings.values["bThrottleCPUWhenNotForeground"], False)
+        self.assertEqual(city_500.set_setting(settings, ("a", "b"), False), "not set")
+        self.assertTrue(any(note.startswith("setting a:") for note in city_500.NOTES))
+        del city_500.NOTES[:]
+
+
 class DryRunTests(unittest.TestCase):
     def test_a_whole_run_places_the_copies_and_measures_both_states(self):
         with tempfile.TemporaryDirectory() as out:
@@ -98,6 +120,8 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
             self.assertEqual(editor.properties["monitor_editor_performance"], False)
             self.assertTrue(editor.properties["realtime"])
+            self.assertEqual(result["editor_settings"]["throttle_cpu_when_not_foreground"], False)
+            self.assertEqual(result["notes"], [])
             # The three probe copies that measured the buildings are gone; the 500 copies stay.
             self.assertEqual(editor.destroyed, 3)
             self.assertEqual(len(editor.actors), 500)
@@ -127,6 +151,35 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(heights, {round(city_500.FIXED_HEIGHT_CM), round(city_500.FLY_HEIGHT_CM)})
             self.assertGreater(len(set(camera[0] for camera in editor.cameras)), 100)
             self.assertTrue(os.path.isfile(result["picture"]))
+
+    def test_engine_calls_the_run_can_do_without_are_noted_and_skipped(self):
+        def missing(*args):
+            raise AttributeError("module 'unreal' has no attribute 'Missing'")
+
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                unreal = fake_city_500.UNREAL
+                unreal.find_object = missing
+                unreal.load_class = missing
+                unreal.WorldPartitionBlueprintLibrary.get_data_layer_manager = staticmethod(missing)
+                unreal.AutomationLibrary.finish_loading_before_screenshot = staticmethod(missing)
+                editor.set_level_viewport_camera_info = missing
+                city_500.run(fake_city_500.write_settings(out, count=6, warmup_seconds=1.0, measure_seconds=1.0))
+                while editor.callbacks and editor.ticks < 100000:
+                    editor.clock["now"] += editor.frame_seconds
+                    editor.ticks += 1
+                    editor.callbacks[1](editor.frame_seconds)
+                unreal.__dict__.pop("load_class", None)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["placed"], 6)
+            self.assertIsNone(result["world_partition"])
+            self.assertIn("not set", result["editor_settings"]["throttle_cpu_when_not_foreground"])
+            notes = " | ".join(result["notes"])
+            for what in ("finding the editor performance settings", "checking for World Partition",
+                         "waiting for shaders and textures", "moving the viewport camera"):
+                self.assertIn(what, notes)
+            self.assertEqual(len(result["notes"]), len(set(result["notes"])))
 
     def test_a_missing_blueprint_ends_the_run_with_an_error(self):
         with tempfile.TemporaryDirectory() as out:

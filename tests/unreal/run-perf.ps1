@@ -320,8 +320,10 @@ function Start-Editor {
     $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
         'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
     $ini = '-ini:Engine:' + ((@($settings | ForEach-Object { $section + ':' + $_ })) -join ',')
+    # An editor without a window never has focus, and with this setting on it stops drawing its viewports.
+    $throttle = '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False'
     $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), '-RenderOffscreen', '-unattended', '-nosplash',
-        '-nopause', '-nosound', $ini, ('-abslog=' + (Join-Path $script:logs 'editor.log')))
+        '-nopause', '-nosound', $ini, $throttle, ('-abslog=' + (Join-Path $script:logs 'editor.log')))
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $Editor
     $info.Arguments = (@($arguments | ForEach-Object { ConvertTo-Argument $_ })) -join ' '
@@ -385,6 +387,12 @@ function Format-Number($value, [int]$decimals = 1) {
     return ([double]$value).ToString("F$decimals", [System.Globalization.CultureInfo]::InvariantCulture)
 }
 
+# Formats milliseconds as seconds for the report, or a dash when there are none.
+function Format-Seconds($milliseconds) {
+    if ($null -eq $milliseconds) { return '-' }
+    return Format-Number ([double]$milliseconds / 1000.0) 1
+}
+
 # Gives one line about one camera phase of one measure: frame time from the editor's own frames and the profile.
 function Get-PhaseLine([string]$name, $phase) {
     if (-not $phase) { return "${name}: not measured" }
@@ -445,6 +453,9 @@ function Write-PerfReport($city, [string]$out) {
     $after = Get-Value $full 'process_physical_mb'
     if ($null -ne $before -and $null -ne $after) { $lines += "The buildings add $(Format-Number ($after - $before) 0) MB to the process." }
     $lines += "Placing the copies took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
+    $settingsUsed = Get-Value $city 'editor_settings'
+    $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
+    foreach ($note in @(Get-List (Get-Value $city 'notes'))) { $lines += "Skipped engine call: $note" }
     [System.IO.File]::WriteAllText((Join-Path $script:run 'perf.md'), (($lines -join "`r`n") + "`r`n"), $utf8)
 
     $ok = (Get-Value $city 'ok') -eq $true
@@ -601,10 +612,13 @@ try {
         $result = Get-Value $send.Answer 'result'
         $blueprint = Get-Value $result 'blueprint'
         if (-not $problem -and -not $blueprint) { $problem = 'the result names no Blueprint' }
-        Add-Step "${sample}: send" (-not $problem) $(if ($problem) { $problem } else { "$blueprint in $(Get-Value $result 'ms') ms" })
+        # The answer is the link report: the whole send in elapsed_ms, the editor's part in timing.editor_ms.
+        $elapsed = Get-Value $result 'elapsed_ms'
+        $editorMs = Get-Value (Get-Value $result 'timing') 'editor_ms'
+        Add-Step "${sample}: send" (-not $problem) $(if ($problem) { $problem } else { "$blueprint in $(Format-Seconds $elapsed) s, editor $(Format-Seconds $editorMs) s" })
         if ($problem) { continue }
-        if (-not $script:engineVersion) { $script:engineVersion = [string](Get-Value $result 'engine_version') }
-        $script:sends[$sample] = [ordered]@{ blueprint = $blueprint; ms = Get-Value $result 'ms'; components = @(Get-List (Get-Value $result 'actors')).Count }
+        if (-not $script:engineVersion) { $script:engineVersion = ([string](Get-Value (Get-Value $result 'target') 'engine_version') -split '-')[0] }
+        $script:sends[$sample] = [ordered]@{ blueprint = $blueprint; elapsed_ms = $elapsed; editor_ms = $editorMs; changed_meshes = Get-Value $result 'changed_meshes' }
         $blueprints += $blueprint
     }
     Add-MemorySample 'after-sends'

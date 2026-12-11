@@ -153,10 +153,12 @@ def stand_in(folder):
     callbacks = {}
     subsystems = {}
     names = {}
-    for name in ("LevelEditorSubsystem", "EditorActorSubsystem", "UnrealEditorSubsystem", "EditorPerformanceSettings"):
+    for name in ("LevelEditorSubsystem", "EditorActorSubsystem", "UnrealEditorSubsystem"):
         names[name] = type(name, (), {})
         subsystems[names[name]] = editor
-    defaults = type("Defaults", (), {"set_editor_property": lambda self, name, value: editor.properties.__setitem__(name, value)})()
+    # As in 5.8, the editor performance settings are only found by their path, not by a class of the module.
+    defaults = type("Defaults", (), {"set_editor_property": lambda self, name, value: editor.properties.__setitem__(name, value),
+                                     "get_editor_property": lambda self, name: editor.properties[name]})()
 
     def register(callback):
         callbacks[1] = callback
@@ -170,6 +172,8 @@ def stand_in(folder):
         "Vector": Vector,
         "get_editor_subsystem": lambda cls: subsystems[cls],
         "get_default_object": lambda cls: defaults,
+        "find_object": lambda outer, path: defaults if path == city_500.SETTINGS_OBJECT else None,
+        "WorldPartitionBlueprintLibrary": type("WorldPartition", (), {"get_data_layer_manager": staticmethod(lambda world: object())}),
         "register_slate_post_tick_callback": register,
         "unregister_slate_post_tick_callback": unregister,
         "log_warning": lambda message: None,

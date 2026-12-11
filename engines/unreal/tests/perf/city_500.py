@@ -44,13 +44,34 @@ CSV_COLUMNS = {
     "physical_used_mb": ("PhysicalUsedMB",),
     "virtual_used_mb": ("VirtualUsedMB",),
 }
-# Editor settings that slow a window in the background or lower quality when frames are slow; both would spoil
-# the numbers of an editor without a window.
-EDITOR_SETTINGS = (("throttle_cpu_when_not_foreground", False), ("monitor_editor_performance", False))
+# Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
+# both would spoil the numbers of an editor without a window. The settings class is not in the Python module
+# in 5.8, so its default object is found by its path, and its properties may only answer to their engine names.
+# The runner also sets the first one on the command line.
+EDITOR_SETTINGS = (("throttle_cpu_when_not_foreground", "bThrottleCPUWhenNotForeground", False),
+                   ("monitor_editor_performance", "bMonitorEditorPerformance", False))
+SETTINGS_CLASS = "/Script/UnrealEd.EditorPerformanceSettings"
+SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
+# Half size of a building, in centimetres, used when the engine cannot give its bounds.
+FALLBACK_EXTENT_CM = 2000.0
 CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 0", "r.VSync 0")
 
 clock = time.monotonic
 STATE = {"handle": None}
+NOTES = []
+
+
+# Runs an engine call that the run can do without. Gives its answer, or the fallback when the call or a name it
+# uses is missing in this engine, and notes that once in the result.
+def optional(what, call, fallback=None):
+    try:
+        return call()
+    except Exception as error:
+        note = "%s: %s: %s" % (what, type(error).__name__, error)
+        if note not in NOTES:
+            NOTES.append(note)
+            unreal.log_warning("Plynth perf: " + note)
+        return fallback
 
 
 # Reads the settings file and fills in the defaults.
@@ -249,7 +270,10 @@ def write_json(path, value):
 
 # Returns the profiling folder of the open project on disk.
 def profiling_folder():
-    return unreal.Paths.convert_relative_path_to_full(unreal.Paths.profiling_dir())
+    found = optional("the profiling folder", lambda: unreal.Paths.convert_relative_path_to_full(unreal.Paths.profiling_dir()))
+    if found:
+        return found
+    return os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "Profiling")
 
 
 # Returns the world open in the level editor.
@@ -259,27 +283,54 @@ def editor_world():
 
 # Runs one console command in the editor world.
 def console(command):
-    unreal.SystemLibrary.execute_console_command(editor_world(), command)
+    optional("console command %s" % command,
+             lambda: unreal.SystemLibrary.execute_console_command(editor_world(), command))
 
 
 # Moves the level editor's camera.
 def set_camera(location, rotation):
-    editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    key = editor.get_active_viewport_config_key()
-    pitch, yaw = rotation
-    editor.set_level_viewport_camera_info(unreal.Vector(*location), unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw), key)
+    def move():
+        editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        key = editor.get_active_viewport_config_key()
+        pitch, yaw = rotation
+        editor.set_level_viewport_camera_info(unreal.Vector(*location), unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw), key)
+    optional("moving the viewport camera", move)
+
+
+# Returns the default object of the editor performance settings, found by its path, or None.
+def performance_settings():
+    found = optional("finding the editor performance settings", lambda: unreal.find_object(None, SETTINGS_OBJECT))
+    if found is not None:
+        return found
+    loaded = optional("loading the editor performance settings class", lambda: unreal.load_class(None, SETTINGS_CLASS))
+    return unreal.get_default_object(loaded) if loaded is not None else None
+
+
+# Sets one setting by the first of its names the object answers to, and gives the value it then has, or a note.
+def set_setting(settings, names, value):
+    problems = []
+    for name in names:
+        try:
+            settings.set_editor_property(name, value)
+            return settings.get_editor_property(name)
+        except Exception as error:
+            problems.append("%s: %s" % (name, error))
+    note = "setting %s: %s" % (names[0], "; ".join(problems))
+    if note not in NOTES:
+        NOTES.append(note)
+        unreal.log_warning("Plynth perf: " + note)
+    return "not set"
 
 
 # Turns off what would slow or change the drawing of an editor without a window, and gives what it could set.
 def prepare_editor():
     done = {}
-    settings = unreal.get_default_object(unreal.EditorPerformanceSettings)
-    for name, value in EDITOR_SETTINGS:
-        try:
-            settings.set_editor_property(name, value)
-            done[name] = value
-        except Exception as error:
-            done[name] = "not set: %s" % error
+    settings = optional("the editor performance settings", performance_settings)
+    for name, engine_name, value in EDITOR_SETTINGS:
+        if settings is None:
+            done[name] = "not set: the settings were not found"
+            continue
+        done[name] = set_setting(settings, (name, engine_name), value)
     editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     for name, call in (("realtime", lambda: editor.editor_set_viewport_realtime(True)),
                        ("game_view", lambda: editor.editor_set_game_view(True))):
@@ -290,6 +341,7 @@ def prepare_editor():
             done[name] = "not set: %s" % error
     for command in CONSOLE_SETUP:
         console(command)
+    done["notes"] = list(NOTES)
     done["console"] = list(CONSOLE_SETUP)
     return done
 
@@ -307,12 +359,13 @@ def open_level(settings):
     return has_world_partition()
 
 
-# Says whether the open level has World Partition: True, False, or None when the engine does not tell.
+# Says whether the open level has World Partition, by its data layer manager, which only such a level has:
+# True, False, or None when the engine does not tell.
 def has_world_partition():
-    try:
-        return editor_world().get_world_partition() is not None
-    except Exception:
+    library = getattr(unreal, "WorldPartitionBlueprintLibrary", None)
+    if library is None:
         return None
+    return optional("checking for World Partition", lambda: library.get_data_layer_manager(editor_world()) is not None)
 
 
 # Returns the class of each building Blueprint and its half size in centimetres from one probe copy.
@@ -326,10 +379,13 @@ def blueprint_classes(paths):
         probe = tools.spawn_actor_from_class(cls, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
         if probe is None:
             raise RuntimeError("a copy of %s could not be placed" % path)
-        _, extent = probe.get_actor_bounds(False)
-        tools.destroy_actor(probe)
+        extent = optional("the size of %s" % path, lambda: probe.get_actor_bounds(False)[1])
+        optional("removing the probe copy of %s" % path, lambda: tools.destroy_actor(probe))
         classes.append(cls)
-        extents.append((float(extent.x), float(extent.y)))
+        if extent is None:
+            extents.append((FALLBACK_EXTENT_CM, FALLBACK_EXTENT_CM))
+        else:
+            extents.append((float(extent.x), float(extent.y)))
     return classes, extents
 
 
@@ -340,31 +396,29 @@ def place_copy(cls, number, spot):
     actor = tools.spawn_actor_from_class(cls, unreal.Vector(x, y, 0.0), unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw))
     if actor is None:
         return False
-    actor.set_actor_label("Perf_%03d" % number)
-    actor.set_folder_path(FOLDER)
-    tags = [str(tag) for tag in actor.get_editor_property("tags")]
-    actor.set_editor_property("tags", [unreal.Name(tag) for tag in tags + [COPY_TAG]])
+    optional("labelling the copies", lambda: actor.set_actor_label("Perf_%03d" % number))
+    optional("putting the copies in an outliner folder", lambda: actor.set_folder_path(FOLDER))
+
+    def tag():
+        tags = [str(tag) for tag in actor.get_editor_property("tags")]
+        actor.set_editor_property("tags", [unreal.Name(tag) for tag in tags + [COPY_TAG]])
+    optional("tagging the copies", tag)
     return True
 
 
 # Waits until shaders, assets and textures are ready, and gives the seconds it took.
 def wait_for_rendering():
     started = clock()
-    try:
-        unreal.AutomationLibrary.finish_loading_before_screenshot()
-    except Exception as error:
-        unreal.log_warning("Plynth perf: could not wait for shaders and textures: %s" % error)
+    optional("waiting for shaders and textures", lambda: unreal.AutomationLibrary.finish_loading_before_screenshot())
     return round(clock() - started, 1)
 
 
 # Saves a picture of the city from a camera, using the link's own picture code, and gives its path or None.
 def take_picture(path, location, target):
-    try:
+    def capture():
         from plynth_unreal import screenshot
         return screenshot.capture(path, location, target, PICTURE_FIELD_OF_VIEW)
-    except Exception as error:
-        unreal.log_warning("Plynth perf: the picture of the city was not made: %s" % error)
-        return None
+    return optional("the picture of the city", capture)
 
 
 class Run:
@@ -390,6 +444,7 @@ class Run:
         if error:
             self.result["error"] = error
         self.result["ok"] = error is None
+        self.result["notes"] = list(NOTES)
         write_json(os.path.join(self.out, "city.json"), self.result)
         self.progress("done" if error is None else "failed")
         stop()
@@ -549,6 +604,7 @@ def stop():
 # city.json when it ends. Errors before the first tick are written there too.
 def run(settings_path):
     stop()
+    del NOTES[:]
     settings = read_settings(settings_path)
     os.makedirs(settings["out"], exist_ok=True)
     current = Run(settings)
