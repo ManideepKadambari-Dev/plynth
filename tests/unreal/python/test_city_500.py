@@ -127,23 +127,41 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
             self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (5, 4))
-            self.assertEqual(result["level_counts"], {"actors": 500, "real_openings": 500})
+            # The flat ground is the one actor beside the copies.
+            self.assertEqual(result["level_counts"], {"actors": 501, "real_openings": 500})
             self.assertTrue(result["world_partition"])
             self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
             self.assertEqual(editor.properties["monitor_editor_performance"], False)
             self.assertTrue(editor.properties["realtime"])
             self.assertEqual(result["editor_settings"]["throttle_cpu_when_not_foreground"], False)
             self.assertEqual(result["notes"], [])
-            # The three probe copies that measured the buildings are gone; the 500 copies stay.
-            self.assertEqual(editor.destroyed, 3)
-            self.assertEqual(len(editor.actors), 500)
+            # The three probe copies that measured the buildings are gone and so is the template's landscape, the
+            # piece World Partition had not loaded too, the landscape that owns the pieces last; the 500 copies stay.
+            self.assertEqual(result["landscape_removed"], 4)
+            self.assertEqual(editor.load_requests, [["L", "P1", "P2", "P3"]])
+            self.assertEqual(editor.destroyed_kinds[:4], ["LandscapeStreamingProxy"] * 3 + ["Landscape"])
+            self.assertEqual(editor.destroyed, 7)
+            copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
+            self.assertEqual(len(copies), 500)
+            self.assertEqual(len(editor.actors), 501)
             self.assertEqual(result["placed"], 500)
             self.assertEqual(sorted(result["per_blueprint"]), [166, 167, 167])
-            labels = set(actor.label for actor in editor.actors)
+            labels = set(actor.label for actor in copies)
             self.assertEqual(len(labels), 500)
-            self.assertTrue(all(city_500.COPY_TAG in actor.props["tags"] for actor in editor.actors))
-            self.assertTrue(all("Plynth" in actor.props["tags"] for actor in editor.actors))
-            self.assertTrue(all(actor.folder == city_500.FOLDER for actor in editor.actors))
+            self.assertTrue(all(city_500.COPY_TAG in actor.props["tags"] for actor in copies))
+            self.assertTrue(all("Plynth" in actor.props["tags"] for actor in copies))
+            self.assertTrue(all(actor.folder == city_500.FOLDER for actor in copies))
+            # The flat ground lies just below the copies, the engine's plane a quarter wider than the grid, always
+            # loaded, and is no copy.
+            ground = editor.actors[0]
+            self.assertIsInstance(ground, fake_city_500.StaticMeshActor)
+            self.assertEqual(ground.mesh, city_500.GROUND_MESH)
+            self.assertEqual(ground.label, city_500.GROUND_LABEL)
+            self.assertLess(ground.location.z, 0.0)
+            self.assertAlmostEqual(result["ground_m"], round(result["grid_m"] * city_500.GROUND_MARGIN, 1), places=1)
+            self.assertEqual(ground.scale, (result["ground_m"], result["ground_m"], 1.0))
+            self.assertIs(ground.props["is_spatially_loaded"], False)
+            self.assertNotIn(city_500.COPY_TAG, ground.props["tags"])
             widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
             self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
             self.assertEqual(editor.commands.count("csvprofile start"), 4)
@@ -212,6 +230,7 @@ class DryRunTests(unittest.TestCase):
                 unreal.find_object = missing
                 unreal.load_class = missing
                 unreal.WorldPartitionBlueprintLibrary.get_data_layer_manager = staticmethod(missing)
+                unreal.WorldPartitionBlueprintLibrary.get_actor_descs = staticmethod(missing)
                 unreal.AutomationLibrary.finish_loading_before_screenshot = staticmethod(missing)
                 editor.set_level_viewport_camera_info = missing
                 city_500.run(fake_city_500.write_settings(out, count=6, warmup_seconds=1.0, measure_seconds=1.0))
@@ -224,10 +243,12 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(result["ok"], result["error"])
             self.assertEqual(result["placed"], 6)
             self.assertIsNone(result["world_partition"])
+            # Without the list of the level's actors only the landscape pieces already loaded are taken out.
+            self.assertEqual(result["landscape_removed"], 3)
             self.assertIn("not set", result["editor_settings"]["throttle_cpu_when_not_foreground"])
             notes = " | ".join(result["notes"])
             for what in ("finding the editor performance settings", "checking for World Partition",
-                         "waiting for shaders and textures", "moving the viewport camera"):
+                         "loading the landscape", "waiting for shaders and textures", "moving the viewport camera"):
                 self.assertIn(what, notes)
             self.assertEqual(len(result["notes"]), len(set(result["notes"])))
 

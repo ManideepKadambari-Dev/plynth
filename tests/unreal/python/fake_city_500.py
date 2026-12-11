@@ -143,6 +143,53 @@ class Actor:
         self.props[name] = value
 
 
+class Landscape:
+    # A piece of the open world template's landscape. The template has the landscape and its streaming pieces.
+    def __init__(self, guid):
+        self.guid = guid
+
+    def get_editor_property(self, name):
+        return {"tags": []}[name]
+
+
+class LandscapeStreamingProxy(Landscape):
+    pass
+
+
+class ActorDesc:
+    # What World Partition knows of an actor of the level, loaded or not.
+    def __init__(self, guid, native):
+        self.values = {"guid": guid, "native_class": type("Class", (), {"get_name": lambda self: native})()}
+
+    def get_editor_property(self, name):
+        return self.values[name]
+
+
+class StaticMeshActor:
+    # A placed static mesh, as the flat ground is: its mesh, scale, label and properties.
+    def __init__(self, location):
+        self.location = location
+        self.mesh = None
+        self.scale = None
+        self.label = ""
+        self.props = {"tags": [], "static_mesh_component": self}
+
+    def set_static_mesh(self, mesh):
+        self.mesh = mesh
+
+    def set_actor_scale3d(self, scale):
+        self.scale = (scale.x, scale.y, scale.z)
+
+    def set_actor_label(self, label):
+        self.label = label
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+
 class BlueprintClass:
     # A building class with a half size in centimetres.
     def __init__(self, name, extent):
@@ -156,11 +203,14 @@ class Editor:
         self.folder = folder
         self.actors = []
         self.destroyed = 0
+        self.destroyed_kinds = []
         self.cameras = []
         self.commands = []
         self.levels = []
         self.saved = []
         self.loaded = []
+        self.unloaded = {}
+        self.load_requests = []
         self.reentered = 0
         self.simulating = False
         self.simulate_calls = 0
@@ -175,7 +225,7 @@ class Editor:
 
     # Places an actor.
     def spawn_actor_from_class(self, cls, location, rotation):
-        actor = Actor(cls, location, rotation)
+        actor = StaticMeshActor(location) if cls is StaticMeshActor else Actor(cls, location, rotation)
         self.actors.append(actor)
         return actor
 
@@ -185,10 +235,28 @@ class Editor:
     def destroy_actor(self, actor):
         self.actors.remove(actor)
         self.destroyed += 1
+        self.destroyed_kinds.append(type(actor).__name__)
+        return True
 
+    # Makes a level from a template. Like the open world template, it has a landscape and its streaming pieces, one of
+    # them not loaded in the editor.
     def new_level_from_template(self, path, template):
         self.levels.append((path, template))
+        self.actors.extend([Landscape("L"), LandscapeStreamingProxy("P1"), LandscapeStreamingProxy("P2")])
+        self.unloaded = {"P3": LandscapeStreamingProxy("P3")}
         return True
+
+    # What World Partition knows of the level's actors, loaded or not, as the engine gives it: a flag and a list.
+    def get_actor_descs(self):
+        found = [ActorDesc(actor.guid, type(actor).__name__) for actor in self.actors if isinstance(actor, Landscape)]
+        found += [ActorDesc(guid, type(actor).__name__) for guid, actor in self.unloaded.items()]
+        return True, found + [ActorDesc("C", "Actor")]
+
+    def load_actors(self, guids):
+        self.load_requests.append(list(guids))
+        for guid in guids:
+            if guid in self.unloaded:
+                self.actors.append(self.unloaded.pop(guid))
 
     def editor_set_viewport_realtime(self, on):
         self.properties["realtime"] = on
@@ -293,20 +361,26 @@ def stand_in(folder):
         "get_editor_subsystem": lambda cls: subsystems[cls],
         "get_default_object": lambda cls: defaults,
         "find_object": lambda outer, path: defaults if path == city_500.SETTINGS_OBJECT else None,
-        "WorldPartitionBlueprintLibrary": type("WorldPartition", (), {"get_data_layer_manager": staticmethod(lambda world: object())}),
+        "StaticMeshActor": StaticMeshActor,
+        "WorldPartitionBlueprintLibrary": type("WorldPartition", (), {
+            "get_data_layer_manager": staticmethod(lambda world: object()),
+            "get_actor_descs": staticmethod(editor.get_actor_descs),
+            "load_actors": staticmethod(editor.load_actors)}),
         "register_slate_post_tick_callback": register,
         "unregister_slate_post_tick_callback": unregister,
         "log_warning": lambda message: None,
         "Paths": type("Paths", (), {"profiling_dir": staticmethod(lambda: editor.folder),
                                     "convert_relative_path_to_full": staticmethod(lambda path: path)}),
         "SystemLibrary": type("SystemLibrary", (), {"execute_console_command": staticmethod(editor.execute_console_command)}),
-        "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get)}),
+        "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get),
+                                                              "load_asset": staticmethod(lambda path: path)}),
         "AutomationLibrary": type("AutomationLibrary", (), {"finish_loading_before_screenshot": staticmethod(lambda: None)}),
         "EditorLoadingAndSavingUtils": type("Saving", (), {"save_map": staticmethod(editor.save_map),
                                                            "save_dirty_packages": staticmethod(editor.save_dirty_packages),
                                                            "load_map": staticmethod(editor.load_map)}),
         "GameplayStatics": type("GameplayStatics", (), {
-            "get_all_actors_with_tag": staticmethod(lambda world, tag: [actor for actor in editor.actors[:120]]),
+            "get_all_actors_with_tag": staticmethod(lambda world, tag: [
+                actor for actor in editor.actors if tag in actor.get_editor_property("tags")][:120]),
             "get_all_actors_of_class": staticmethod(lambda world, cls: [object()] * 16)}),
     })
     saved = dict((name, UNREAL.__dict__.get(name)) for name in values)

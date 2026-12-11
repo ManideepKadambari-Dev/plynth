@@ -1,7 +1,8 @@
 """Builds a test level of many building copies inside the Unreal Editor and measures it.
 
 The buildings are Blueprints Plynth sent before. run() opens a new World Partition level from the open world
-template, counts what one copy of each building draws, measures the empty level, places the copies on a grid with
+template, takes out its landscape and lays a flat ground under the grid, counts what one copy of each building
+draws, measures the empty level, places the copies on a grid with
 mixed buildings and random turns, waits for shaders and textures, measures again with every copy loaded, saves the
 level and writes what it found to city.json. Each measure records the frame times of a fixed camera and of a fly path
 over the grid, a CSV profile of each and one memory report.
@@ -30,6 +31,14 @@ import unreal
 FORMAT = "plynth-perf-city"
 VERSION = 1
 TEMPLATE = "/Engine/Maps/Templates/OpenWorld"
+# The template's landscape has a flat middle about 650 m across in hills up to about 110 m high, so most copies placed
+# at height 0 stood inside the hills, which shadowed them black once virtual shadow maps reached them. The run takes the
+# landscape out and lays the engine's plane under the grid instead, a little wider than the grid and just below it.
+LANDSCAPE_CLASSES = ("Landscape", "LandscapeProxy", "LandscapeStreamingProxy")
+GROUND_MESH = "/Engine/BasicShapes/Plane"
+GROUND_LABEL = "PlynthPerf_Ground"
+GROUND_MARGIN = 1.25
+GROUND_Z_CM = -2.0
 COPY_TAG = "PlynthPerf"
 FOLDER = "PlynthPerf"
 PLACE_PER_TICK = 25
@@ -409,6 +418,54 @@ def open_level(settings):
     return has_world_partition()
 
 
+# Loads the pieces of the landscape that World Partition has not loaded in the editor, so none is left in the saved
+# level. Gives how many pieces it asked for.
+def load_landscape():
+    library = unreal.WorldPartitionBlueprintLibrary
+    found = library.get_actor_descs()
+    if isinstance(found, tuple):
+        found = next((part for part in found if isinstance(part, (list, tuple))), [])
+    guids = []
+    for desc in found or []:
+        native = desc.get_editor_property("native_class")
+        if native is not None and str(native.get_name()) in LANDSCAPE_CLASSES:
+            guids.append(desc.get_editor_property("guid"))
+    if guids:
+        library.load_actors(guids)
+    return len(guids)
+
+
+# Takes the template's landscape out of the open level and gives how many landscape actors it removed. The streaming
+# pieces go first and the landscape that owns them last.
+def remove_landscape():
+    optional("loading the landscape", load_landscape)
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    found = [actor for actor in tools.get_all_level_actors() if type(actor).__name__ in LANDSCAPE_CLASSES]
+    found.sort(key=lambda actor: type(actor).__name__ == "Landscape")
+    removed = 0
+    for actor in found:
+        if tools.destroy_actor(actor) is not False:
+            removed += 1
+    return removed
+
+
+# Lays the engine's plane under the whole grid as a flat ground, kept loaded at all times, and gives its width in
+# metres. half is the half size of the grid in centimetres.
+def make_ground(half):
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = tools.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0.0, 0.0, GROUND_Z_CM),
+                                         unreal.Rotator(0.0, 0.0, 0.0))
+    if actor is None:
+        raise RuntimeError("the ground could not be placed")
+    plane = unreal.EditorAssetLibrary.load_asset(GROUND_MESH)
+    actor.get_editor_property("static_mesh_component").set_static_mesh(plane)
+    width = 2.0 * half * GROUND_MARGIN / 100.0
+    actor.set_actor_scale3d(unreal.Vector(width, width, 1.0))
+    actor.set_actor_label(GROUND_LABEL)
+    optional("keeping the ground loaded", lambda: actor.set_editor_property("is_spatially_loaded", False))
+    return round(width, 1)
+
+
 # Says whether the open level has World Partition, by its data layer manager, which only such a level has:
 # True, False, or None when the engine does not tell.
 def has_world_partition():
@@ -666,6 +723,7 @@ class Run:
     # Does the work that runs before the first tick: the level, the editor settings and the grid.
     def start(self):
         self.result["world_partition"] = open_level(self.settings)
+        self.result["landscape_removed"] = optional("taking out the landscape", remove_landscape)
         self.result["editor_settings"] = prepare_editor()
         self.result["project"] = project_drawing()
         classes, extents, costs = blueprint_classes(self.settings["blueprints"])
@@ -676,6 +734,7 @@ class Run:
         self.half = grid_half_size(self.spots, spacing)
         self.result["spacing_m"] = round(spacing / 100.0, 2)
         self.result["grid_m"] = round(2.0 * self.half / 100.0, 1)
+        self.result["ground_m"] = optional("laying the flat ground", lambda: make_ground(self.half))
         self.result["per_blueprint"] = [sum(1 for spot in self.spots if spot[0] == number) for number in range(len(classes))]
         self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None),
                        ("measure", "city"), ("picture", None), ("save", None)]
