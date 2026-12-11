@@ -328,8 +328,13 @@ void StyleDialog::saveCurrent()
             return;
         overwrite = true;
     }
-    const plynth::Style made =
+    plynth::Style made =
         plynth::styleFromProject(document_.project(), id, name.toStdString(), description.toStdString());
+    if (document_.hasFolder()) {
+        const plynth::ExportOptionsRead options = plynth::readExportOptions(document_.folder());
+        if (options.status.ok())
+            made.variation = plynth::styleVariationFrom(plynth::engineLinkOptions(options.options, plynth::kUnrealLinkId).variation);
+    }
     const plynth::Status status = plynth::saveUserStyle(user, samples, made, overwrite);
     if (!status.ok()) {
         say(fromCore(status.message), true);

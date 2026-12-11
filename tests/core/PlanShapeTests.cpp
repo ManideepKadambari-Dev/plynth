@@ -549,6 +549,24 @@ TEST_CASE("set decal replaces the values and keeps the id", "[core][shapes15][co
     CHECK(SetDecalCommand("dc9", moved).apply(p).code == ErrorCode::NotFound);
 }
 
+TEST_CASE("editing a decal a style laid makes it the user's and undo gives the style back", "[core][shapes15][commands][styles16]")
+{
+    Project p = squareHouse();
+    Decal laid = floorDecal();
+    laid.style = "cottage";
+    AddDecalCommand add("f1", laid);
+    test::requireOk(add.apply(p));
+    REQUIRE(p.plan.floors[0].decals[0].style.has_value());
+    Decal edited = p.plan.floors[0].decals[0];
+    edited.width = 1.25;
+    SetDecalCommand set(add.newDecalId(), edited);
+    test::requireOk(set.apply(p));
+    CHECK(p.plan.floors[0].decals[0].width == Approx(1.25));
+    CHECK_FALSE(p.plan.floors[0].decals[0].style.has_value());
+    set.undo(p);
+    CHECK(p.plan.floors[0].decals[0].style == std::optional<std::string>("cottage"));
+}
+
 TEST_CASE("remove decal puts the decal back at the same place on undo", "[core][shapes15][commands]")
 {
     Project p = squareHouse();

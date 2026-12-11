@@ -435,7 +435,15 @@ Style styleFromProject(const Project& project, std::string id, std::string name,
         }
         if (style.windows) break;
     }
+    if (project.settings.look.weathering) style.weathering = StyleWeathering{false, *project.settings.look.weathering};
     return style;
+}
+
+// The variation a saved style gets from a link.
+std::optional<StyleVariation> styleVariationFrom(const EngineVariation& variation)
+{
+    if (variation.wear <= 0.0 && variation.dirt <= 0.0 && variation.random <= 0.0) return std::nullopt;
+    return StyleVariation{variation.wear, variation.dirt, variation.random};
 }
 
 // The file name of a style.

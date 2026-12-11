@@ -109,6 +109,38 @@ TEST_CASE("style apply answers weathering, decals and variation and the next sty
                WithinAbs(0.6, 1e-9));
 }
 
+TEST_CASE("decal set makes a style's decal the user's and style save keeps weathering and variation", "[cli][style][styles2]") {
+    SettingsReset reset;
+    const Sample sample("style-save-v2");
+    sample.drawRoomSquare();
+    const auto library = sample.temp.path() / "Library";
+    REQUIRE(runChecked({"library", "init", plynth::cli::testing::utf8(library), "--use"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"style", "apply", "cottage"}).exitCode == kExitOk);
+    const auto decals = savedDecals(sample);
+    REQUIRE_FALSE(decals.empty());
+    const std::string id = decals.front().at("id").get<std::string>();
+    REQUIRE(sample.run({"decal", "set", id, "--width", "0.9"}).exitCode == kExitOk);
+    CHECK(styleMarked(savedDecals(sample), "cottage") == static_cast<int>(decals.size()) - 1);
+
+    const auto next = sample.run({"style", "apply", "industrial"});
+    REQUIRE(next.exitCode == kExitOk);
+    const auto after = savedDecals(sample);
+    CHECK(styleMarked(after, "cottage") == 0);
+    CHECK(after.size() == static_cast<std::size_t>(next.answer.at("result").at("decals_added").get<int>()) + 1);
+    bool kept = false;
+    for (const auto& decal : after) {
+        kept = kept || (decal.at("id") == id && !decal.contains("style"));
+    }
+    CHECK(kept);
+
+    const auto saved = sample.run({"style", "save", "my_worn"});
+    REQUIRE(saved.exitCode == kExitOk);
+    const auto& result = saved.answer.at("result");
+    CHECK_THAT(result.at("weathering").at("amount").get<double>(), WithinAbs(0.9, 1e-9));
+    CHECK_THAT(result.at("variation").at("wear").get<double>(), WithinAbs(0.6, 1e-9));
+    CHECK_FALSE(result.contains("decals"));
+}
+
 TEST_CASE("style apply of a style without the new parts answers none of them", "[cli][style][styles2]") {
     SettingsReset reset;
     const Sample sample("style-apply-plain");

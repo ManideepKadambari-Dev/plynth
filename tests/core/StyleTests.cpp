@@ -6,6 +6,7 @@
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/Styles.h>
+#include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/StyleCommands.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -504,6 +505,53 @@ TEST_CASE("a style with an unknown decal rule is refused and the project stays a
     const Project before = p;
     CHECK(applyStyle(p, decalStyle("bad", {{"no_such_rule", "", 1}})).code == ErrorCode::NotFound);
     CHECK(p == before);
+}
+
+TEST_CASE("a decal edited after a style laid it stays when the next style is applied", "[core][styles][styles2]") {
+    Project p = decalHouse();
+    requireOk(applyStyle(p, decalStyle("first", {{"near_ground", "", 1}})));
+    Floor& floor = p.plan.floors[0];
+    REQUIRE(floor.decals.size() > 1);
+    Decal edited = floor.decals[1];
+    const std::string id = edited.id;
+    edited.width = 0.7;
+    SetDecalCommand set(id, edited);
+    requireOk(set.apply(p));
+    requireOk(applyStyle(p, decalStyle("second", {})));
+    REQUIRE(p.plan.floors[0].decals.size() == 2);
+    CHECK(p.plan.floors[0].decals[1].id == id);
+}
+
+TEST_CASE("a style saved from a project keeps its weathering and the link variation and reads back", "[core][styles][styles2]") {
+    Project p = houseProject();
+    Weathering w;
+    w.amount = 0.7;
+    w.seed = 9;
+    p.settings.look.weathering = w;
+    const Style saved = styleFromProject(p, "kept", "Kept", "");
+    REQUIRE(saved.weathering.has_value());
+    CHECK_FALSE(saved.weathering->off);
+    CHECK(saved.weathering->weathering == w);
+    CHECK_FALSE(saved.decals.has_value());
+
+    EngineVariation link;
+    link.wear = 0.4;
+    link.random = 0.1;
+    Style withVariation = saved;
+    withVariation.variation = styleVariationFrom(link);
+    REQUIRE(withVariation.variation.has_value());
+    CHECK(withVariation.variation->wear == 0.4);
+    CHECK(withVariation.variation->dirt == 0.0);
+    CHECK_FALSE(styleVariationFrom(EngineVariation{}).has_value());
+
+    const StyleParse again = parseStyle(styleToJson(withVariation));
+    requireOk(again.status);
+    CHECK(again.style == withVariation);
+    Project other = houseProject();
+    requireOk(applyStyle(other, again.style));
+    CHECK(other.settings.look.weathering == p.settings.look.weathering);
+
+    CHECK_FALSE(styleFromProject(houseProject(), "none", "None", "").weathering.has_value());
 }
 
 TEST_CASE("applyStyleVariation changes only the values the style sets and keeps the tint", "[core][styles][styles2]") {

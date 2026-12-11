@@ -170,9 +170,15 @@ bool applyStyleVariation(const Style& style, EngineVariation& variation);
 
 // A style made from what the project uses now: every default material that is set, all five trim kinds, the
 // plan's default roof type with its pitch, overhang and parapet, the style of the first drawn railing when there
-// is one, and the frame, casing, sill and casing profile of the first window that sets any. The id, name and
-// description are given by the caller and checked by checkStyle.
+// is one, the frame, casing, sill and casing profile of the first window that sets any, and the project's weathering
+// when it is set. Decal rules are not captured (placed decals cannot be turned back into rules), and the variation is
+// added by the caller with styleVariationFrom because it lives in the export options. The id, name and description
+// are given by the caller and checked by checkStyle.
 Style styleFromProject(const Project& project, std::string id, std::string name, std::string description);
+
+// The variation a style saved from a project gets from a link's variation: its wear, dirt and random when any of them is
+// above 0, else empty. The tint is not part of a style.
+std::optional<StyleVariation> styleVariationFrom(const EngineVariation& variation);
 
 // The file name of a style, <id>.style.json.
 std::string styleFileName(std::string_view id);

@@ -246,7 +246,11 @@ Answer styleSave(const RunContext& context, const SaveOptions& options) {
         return failed;
     }
     const std::string name = options.name.empty() ? nameFromId(options.id) : options.name;
-    const Style style = styleFromProject(document.project(), options.id, name, options.description);
+    Style style = styleFromProject(document.project(), options.id, name, options.description);
+    const ExportOptionsRead read = readExportOptions(resolveProjectFolder(context, options.project));
+    if (read.status.ok()) {
+        style.variation = styleVariationFrom(engineLinkOptions(read.options, kUnrealLinkId).variation);
+    }
     if (const Status saved = saveUserStyle(folders.user, folders.samples, style, options.overwrite); !saved.ok()) {
         return failure(command, saved);
     }
