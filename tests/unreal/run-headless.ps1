@@ -13,6 +13,7 @@ param(
     [int]$FirstStartMinutes = 90,
     [int]$StepMinutes = 40,
     [switch]$LookOnly,
+    [switch]$InteriorLayers,
     [switch]$SaveLook
 )
 
@@ -765,6 +766,39 @@ try {
         $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
             (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
         Add-Step 'the test level is back at golden hour' $lit ''
+    }
+
+    # With -InteriorLayers the sample is sent with its inside set apart into a World Partition level: the result names the
+    # interior Blueprint and the data layer, the self check's interior check passes, and a second send changes nothing.
+    if ($InteriorLayers -and $first.ContainsKey($ChangeSample)) {
+        $label = "$ChangeSample-interior"
+        $partition = Invoke-EditorPython 'import plynth_test_level; plynth_test_level.open_partition_level()'
+        Add-Step "${label}: a World Partition level is open" $partition ''
+        if ($partition) {
+            $interiorName = (Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name') + ' Interior'
+            $copy = Copy-Sample $ChangeSample $label $interiorName
+            $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--split-interior', 'on', '--project', $copy) 5
+            $problem = Get-AnswerProblem $set
+            Add-Step "${label}: link unreal set --split-interior on" (-not $problem) $problem
+            $built = if ($problem) { $null } else { Invoke-Build $label $copy }
+            if ($built -and -not (Get-AnswerProblem $built)) {
+                $send = Invoke-Send $label $copy
+                if (-not (Get-AnswerProblem $send)) {
+                    $result = Get-Value $send.Answer 'result'
+                    $inside = Get-Value $result 'interior'
+                    $check = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'interior' })
+                    $checkNote = if ($check.Count) { "check $($check[0].status): $($check[0].message)" } else { 'no interior check' }
+                    $layer = if ($inside) { Get-Value $inside 'data_layer' } else { $null }
+                    $passed = $inside -and $layer -and $check.Count -gt 0 -and $check[0].status -eq 'pass'
+                    Add-Step "${label}: the interior is on the data layer" $passed "interior $(Get-Value $inside 'blueprint'), data layer $layer; $checkNote"
+                    $again = Invoke-Send "$label-again" $copy
+                    if (-not (Get-AnswerProblem $again)) {
+                        $moved = @(Get-Actors $again | Where-Object { $_.action -in @('spawned', 'moved', 'removed') })
+                        Add-Step "${label}: a second send leaves the copies alone" ($moved.Count -eq 0) "$($moved.Count) copies spawned, moved or removed"
+                    }
+                }
+            }
+        }
     }
 
     $baseName = Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name'

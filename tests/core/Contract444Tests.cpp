@@ -662,6 +662,35 @@ TEST_CASE("the link report writes parts and library counts only when there are s
     CHECK(read.report.shaderPermutations == 5);
 }
 
+TEST_CASE("the link report writes the interior entry only when the send split the inside off, and reads it back", "[core][link][interior][json]")
+{
+    EngineLinkReport report;
+    report.link = "unreal";
+    report.jobId = "link-3f9a07c1";
+    CHECK_FALSE(engineLinkReportToJson(report).contains("interior"));
+
+    report.interior = EngineLinkReport::Interior{"/Game/Plynth/My_Flat/BP_My_Flat_Interior", "/Game/Plynth/DataLayers/DL_Plynth_Interiors"};
+    plynth::test::TempDir tmp("link-report-interior");
+    const fs::path file = linkFolder(tmp.path(), "unreal") / pathFromUtf8(kLinkReportFileName);
+    writeText(file, engineLinkReportToJson(report).dump(2));
+    EngineLinkReportRead read = readEngineLinkReport(tmp.path(), "unreal");
+    requireOk(read.status);
+    CHECK(read.report.interior == report.interior);
+
+    report.interior->dataLayer.clear();
+    const Json flat = engineLinkReportToJson(report);
+    CHECK(flat["interior"]["data_layer"].is_null());
+    writeText(file, flat.dump(2));
+    read = readEngineLinkReport(tmp.path(), "unreal");
+    requireOk(read.status);
+    CHECK(read.report.interior == report.interior);
+
+    Json bad = flat;
+    bad["interior"] = Json{{"blueprint", 7}, {"data_layer", nullptr}};
+    writeText(file, bad.dump(2));
+    CHECK(readEngineLinkReport(tmp.path(), "unreal").status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("the link report lists the materials the engine could not show exactly only when there are some", "[core][contract444][json][materialdescription]")
 {
     EngineLinkReport report;

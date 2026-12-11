@@ -113,7 +113,8 @@ def load_or_make(ctx, folder, name, build):
     return ue.load(path) or blueprint, "created", built
 
 
-# Makes or updates BP_<Building>, the one Blueprint that holds the whole building, then places one copy in the open
+# Makes or updates BP_<Building>, the one Blueprint that holds the building (without its inside when the send set the
+# inside apart, which BP_<Building>_Interior holds), then places one copy in the open
 # level the first time. Only the components whose fingerprint changed are written again, a component the user
 # added is never touched, and the Blueprint is compiled once when anything changed, which updates every placed
 # copy in every loaded level. Later sends never move, add or remove placed copies.
@@ -121,6 +122,7 @@ def load_or_make(ctx, folder, name, build):
 def run(ctx):
     started = time.monotonic()
     path = blueprint_path(ctx)
+    ctx.components, ctx.interior_components = bp.split_interior(ctx.components)
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
     if action != "created":
@@ -139,7 +141,7 @@ def run(ctx):
     for item in plan["blocked"]:
         ctx.result.note("%s already has a component %s of its own, so Plynth left it and did not add its own."
                         % (bp.blueprint_name(ctx.building), item["name"]))
-    ctx.result.instances = sum(len(item["values"]["instances"]) for item in ctx.components
+    ctx.result.instances = sum(len(item["values"]["instances"]) for item in ctx.components + ctx.interior_components
                                if item["kind"] == "instanced")
     if ctx.job["level"]["place_actors"]:
         place(ctx, blueprint)

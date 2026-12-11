@@ -5,7 +5,7 @@ import time
 import unreal
 
 from . import components, kit_shared, ue, usage
-from .steps import starter_level, upgrade
+from .steps import interior_blueprint, starter_level, upgrade
 
 # The order assets are deleted in: Blueprints first, so nothing that is deleted later is still held by one.
 KIND_ORDER = {"blueprint": 0, "material_instance": 1, "material": 2, "static_mesh": 3, "texture": 4, "file": 5}
@@ -27,6 +27,10 @@ def run(ctx):
             label = actor.get_actor_label()
             ue.actors().destroy_actor(actor)
             ctx.result.actor(label, path, "removed")
+        for actor in interior_blueprint.interior_copies(ctx):
+            label = actor.get_actor_label()
+            ue.actors().destroy_actor(actor)
+            ctx.result.actor(label, interior_blueprint.interior_path(ctx), "removed")
         for actor in upgrade.old_actors(ctx, actor_class):
             label = actor.get_actor_label()
             ue.actors().destroy_actor(actor)

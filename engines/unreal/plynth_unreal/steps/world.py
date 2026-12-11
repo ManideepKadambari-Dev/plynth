@@ -4,6 +4,7 @@ from .. import ue
 from ..errors import LinkError
 from ..registry import step
 from . import blueprint
+from .interior_blueprint import interior_path
 
 # The library tag of an HLOD layer Plynth made, so no building counts it as its own.
 TAG = "Plynth.Classes"
@@ -39,18 +40,10 @@ def layer_at(ctx, path):
     return layer
 
 
-# Gives the building's Blueprint its World Partition settings: whether its copies stream in and out with the grid
-# and the HLOD layer that merges far copies, making the layer when the job names one that is missing. The settings
-# only take effect in a World Partition level; in any other level they are kept and do nothing. Compiles the
-# Blueprint when a setting changed, so every placed copy follows.
-@step("world", 101, "level_failed", applies=lambda ctx: getattr(ctx, "blueprint_plan", None) is not None)
-def apply(ctx):
-    loaded, layer_path = settings(ctx.job)
-    layer = layer_at(ctx, layer_path) if layer_path else None
-    made = ue.load(blueprint.blueprint_path(ctx))
-    if made is None:
-        return
-    default = unreal.get_default_object(unreal.EditorAssetLibrary.load_blueprint_class(blueprint.blueprint_path(ctx)))
+# Sets whether the copies of a Blueprint stream with the grid and which HLOD layer merges them. Returns True when
+# a setting changed.
+def set_world(blueprint_path, loaded, layer):
+    default = unreal.get_default_object(unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path))
     changed = ue.try_get(default, "is_spatially_loaded", loaded) != loaded
     if changed:
         ue.try_set(default, "is_spatially_loaded", loaded)
@@ -58,8 +51,27 @@ def apply(ctx):
     if (old.get_path_name() if old else None) != (layer.get_path_name() if layer else None):
         ue.try_set(default, "hlod_layer", layer)
         changed = True
-    if changed:
+    return changed
+
+
+# Gives the building's Blueprint its World Partition settings: whether its copies stream in and out with the grid
+# and the HLOD layer that merges far copies, making the layer when the job names one that is missing. The settings
+# only take effect in a World Partition level; in any other level they are kept and do nothing. Compiles the
+# Blueprint when a setting changed, so every placed copy follows. The inside Blueprint, when the send set the inside
+# apart, streams like the building and has no HLOD layer: the inside is on a data layer and never far.
+@step("world", 101, "level_failed", applies=lambda ctx: getattr(ctx, "blueprint_plan", None) is not None)
+def apply(ctx):
+    loaded, layer_path = settings(ctx.job)
+    layer = layer_at(ctx, layer_path) if layer_path else None
+    made = ue.load(blueprint.blueprint_path(ctx))
+    if made is None:
+        return
+    if set_world(blueprint.blueprint_path(ctx), loaded, layer):
         unreal.BlueprintEditorLibrary.compile_blueprint(made)
         ctx.touched(made, blueprint.blueprint_path(ctx))
+    inside = ue.load(interior_path(ctx)) if getattr(ctx, "interior_components", None) else None
+    if inside is not None and set_world(interior_path(ctx), loaded, None):
+        unreal.BlueprintEditorLibrary.compile_blueprint(inside)
+        ctx.touched(inside, interior_path(ctx))
     ctx.result.note("World Partition: copies %s, HLOD layer %s." % (
         "stream in and out with the grid" if loaded else "always loaded", layer_path or "none"))

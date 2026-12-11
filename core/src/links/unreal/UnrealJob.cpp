@@ -530,6 +530,15 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             }
             result.perf = UnrealResult::Perf{perf["frame_ms"].get<double>(), perf["memory_mb"].get<double>()};
         }
+        if (json.contains("interior") && !json["interior"].is_null()) {
+            const Json& interior = json["interior"];
+            if (!interior.is_object() || !interior.contains("blueprint") || !interior["blueprint"].is_string() ||
+                !interior.contains("data_layer") || !(interior["data_layer"].is_null() || interior["data_layer"].is_string())) {
+                throw std::string("/interior");
+            }
+            result.interior = UnrealResult::Interior{interior["blueprint"].get<std::string>(),
+                                                     interior["data_layer"].is_null() ? std::string() : interior["data_layer"].get<std::string>()};
+        }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {
             const std::string where = "/checks/" + std::to_string(i);
