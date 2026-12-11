@@ -140,6 +140,11 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
         for component in actor.get_components_by_class(unreal.StaticMeshComponent):
             if "Plynth.Far" in [str(t) for t in component.get_editor_property("component_tags")]:
                 far = component
+            elif "Plynth.StaticLeaf" in [str(t) for t in component.get_editor_property("component_tags")]:
+                # Doors and windows shown still away from the player cull each instance at the far distance.
+                meshes.append(component)
+                report["leaves"].append({"component": component.get_name(), "leaf": "instances",
+                                         "max_draw_cm": component.get_editor_property("instance_end_cull_distance")})
             else:
                 meshes.append(component)
                 name = component.get_name().lower()
