@@ -1,0 +1,157 @@
+"""Tests of the 500 building perf level script with a stand-in editor: the grid, the camera path, the readers of
+the CSV profile and the memory report, and a whole dry run from settings file to city.json."""
+import math
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import fake_city_500  # noqa: E402
+from fake_city_500 import city_500  # noqa: E402
+
+
+class GridTests(unittest.TestCase):
+    def test_spacing_fits_the_widest_building_turned_any_way(self):
+        spacing = city_500.spacing_for([(300.0, 400.0), (100.0, 100.0)], 8.0)
+        self.assertAlmostEqual(spacing, 1000.0 + 800.0)
+
+    def test_every_building_gets_an_equal_share_and_no_spots_overlap(self):
+        spots = city_500.grid_spots(500, 3, 1800.0, 243)
+        self.assertEqual(len(spots), 500)
+        shares = sorted(sum(1 for spot in spots if spot[0] == kind) for kind in range(3))
+        self.assertEqual(shares, [166, 167, 167])
+        places = set((round(x), round(y)) for _, x, y, _ in spots)
+        self.assertEqual(len(places), 500)
+        xs = sorted(set(round(x) for _, x, _, _ in spots))
+        self.assertTrue(all(b - a >= 1800 for a, b in zip(xs, xs[1:])))
+        self.assertTrue(all(0.0 <= yaw < 360.0 for _, _, _, yaw in spots))
+
+    def test_the_grid_is_centred_and_the_same_for_the_same_seed(self):
+        spots = city_500.grid_spots(500, 3, 1000.0, 243)
+        self.assertEqual(spots, city_500.grid_spots(500, 3, 1000.0, 243))
+        self.assertNotEqual(spots, city_500.grid_spots(500, 3, 1000.0, 7))
+        xs = [x for _, x, _, _ in spots]
+        self.assertAlmostEqual(min(xs), -max(xs))
+        self.assertEqual(city_500.grid_spots(0, 3, 1000.0, 1), [])
+
+    def test_the_cameras_look_at_the_grid(self):
+        location, (pitch, yaw) = city_500.fixed_camera(10000.0)
+        self.assertEqual(location[:2], (-10000.0, -10000.0))
+        self.assertLess(pitch, 0.0)
+        self.assertEqual(yaw, 45.0)
+        start, _ = city_500.fly_camera(10000.0, 0.0)
+        middle, _ = city_500.fly_camera(10000.0, 0.5)
+        end, _ = city_500.fly_camera(10000.0, 2.0)
+        self.assertEqual(start[:2], (-10000.0, -10000.0))
+        self.assertEqual(middle[:2], (0.0, 0.0))
+        self.assertEqual(end[:2], (10000.0, 10000.0))
+
+
+class ReaderTests(unittest.TestCase):
+    def test_stats_and_frame_summary(self):
+        found = city_500.stats(range(1, 101))
+        self.assertEqual(found["avg"], 50.5)
+        self.assertEqual(found["p50"], 50.0)
+        self.assertEqual(found["p95"], 95.0)
+        self.assertEqual(found["max"], 100.0)
+        self.assertIsNone(city_500.stats([]))
+        summary = city_500.frame_summary([0.02] * 50)
+        self.assertEqual(summary["frames"], 50)
+        self.assertEqual(summary["fps"], 50.0)
+        self.assertEqual(summary["frame_ms"]["avg"], 20.0)
+
+    def test_csv_stops_at_the_details_row_and_takes_known_columns(self):
+        text = ("FrameTime,GPU/Total,RHI/DrawCalls,Other,EVENTS\n"
+                "10,8,100,x,\n20,9,300,y,Hitch\n"
+                "[HasHeaderRowAtEnd],1,[platform],Windows\n"
+                "FrameTime,GPU/Total,RHI/DrawCalls,Other,EVENTS\n")
+        found = city_500.parse_csv(text)
+        self.assertEqual(found["frames"], 2)
+        self.assertEqual(found["frame_ms"]["avg"], 15.0)
+        self.assertEqual(found["gpu_ms"]["max"], 9.0)
+        self.assertEqual(found["draw_calls"]["avg"], 200.0)
+        self.assertNotIn("render_thread_ms", found)
+        self.assertEqual(city_500.parse_csv(""), {"frames": 0})
+
+    def test_memreport_gives_process_and_texture_memory(self):
+        found = city_500.parse_memreport(fake_city_500.MEMREPORT % (5123.5, 5400.25))
+        self.assertEqual(found["process_physical_mb"], 5123.5)
+        self.assertEqual(found["process_physical_peak_mb"], 5400.25)
+        self.assertEqual(found["process_virtual_mb"], 9000.0)
+        self.assertEqual(found["textures_mb"], 812.5)
+        self.assertEqual(city_500.parse_memreport("nothing here"), {})
+
+
+class DryRunTests(unittest.TestCase):
+    def test_a_whole_run_places_the_copies_and_measures_both_states(self):
+        with tempfile.TemporaryDirectory() as out:
+            editor = fake_city_500.drive(out)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(editor.callbacks, {})
+            self.assertEqual(editor.levels, [("/Game/PlynthPerf/L_City500", city_500.TEMPLATE)])
+            self.assertEqual(editor.saved, ["/Game/PlynthPerf/L_Sends"])
+            self.assertTrue(result["world_partition"])
+            self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
+            self.assertEqual(editor.properties["monitor_editor_performance"], False)
+            self.assertTrue(editor.properties["realtime"])
+            # The three probe copies that measured the buildings are gone; the 500 copies stay.
+            self.assertEqual(editor.destroyed, 3)
+            self.assertEqual(len(editor.actors), 500)
+            self.assertEqual(result["placed"], 500)
+            self.assertEqual(sorted(result["per_blueprint"]), [166, 167, 167])
+            labels = set(actor.label for actor in editor.actors)
+            self.assertEqual(len(labels), 500)
+            self.assertTrue(all(city_500.COPY_TAG in actor.props["tags"] for actor in editor.actors))
+            self.assertTrue(all("Plynth" in actor.props["tags"] for actor in editor.actors))
+            self.assertTrue(all(actor.folder == city_500.FOLDER for actor in editor.actors))
+            widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
+            self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
+            self.assertEqual(editor.commands.count("csvprofile start"), 4)
+            self.assertEqual(editor.commands.count("csvprofile stop"), 4)
+            self.assertEqual(editor.commands.count("memreport -full"), 2)
+            for label in ("empty", "city"):
+                measure = result["measures"][label]
+                for phase in ("fixed", "fly"):
+                    self.assertGreaterEqual(measure[phase]["frames"], 590)
+                    self.assertEqual(measure[phase]["csv"]["frames"], 600)
+                self.assertIn("process_physical_mb", measure["memory"])
+            empty, city = result["measures"]["empty"], result["measures"]["city"]
+            self.assertGreater(city["fixed"]["csv"]["draw_calls"]["avg"], empty["fixed"]["csv"]["draw_calls"]["avg"])
+            self.assertGreater(city["memory"]["process_physical_mb"], empty["memory"]["process_physical_mb"])
+            # The fly path moves the camera across the grid; the fixed camera stays put.
+            heights = set(round(camera[2]) for camera in editor.cameras)
+            self.assertEqual(heights, {round(city_500.FIXED_HEIGHT_CM), round(city_500.FLY_HEIGHT_CM)})
+            self.assertGreater(len(set(camera[0] for camera in editor.cameras)), 100)
+            self.assertTrue(os.path.isfile(result["picture"]))
+
+    def test_a_missing_blueprint_ends_the_run_with_an_error(self):
+        with tempfile.TemporaryDirectory() as out:
+            editor = fake_city_500.drive(out, blueprints=["/Game/Plynth/Missing/BP_Missing"])
+            result = fake_city_500.read_result(out)
+            self.assertFalse(result["ok"])
+            self.assertIn("BP_Missing", result["error"])
+            self.assertEqual(editor.callbacks, {})
+            self.assertEqual(editor.ticks, 0)
+
+    def test_a_profile_file_that_never_comes_is_given_up_after_the_wait(self):
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                editor.execute_console_command = lambda world, command: editor.commands.append(command)
+                fake_city_500.UNREAL.SystemLibrary.execute_console_command = staticmethod(editor.execute_console_command)
+                city_500.run(fake_city_500.write_settings(out, count=4, warmup_seconds=1.0, measure_seconds=1.0))
+                while editor.callbacks and editor.ticks < 100000:
+                    editor.clock["now"] += editor.frame_seconds
+                    editor.ticks += 1
+                    editor.callbacks[1](editor.frame_seconds)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertIsNone(result["measures"]["city"]["fixed"]["csv"])
+            self.assertIsNone(result["measures"]["city"]["memory"])
+
+
+if __name__ == "__main__":
+    unittest.main()
