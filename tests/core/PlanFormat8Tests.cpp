@@ -158,7 +158,7 @@ TEST_CASE("a plan with every format 8 field is valid, matches the schema and rou
     const Plan plan = everyFieldPlan();
     test::requirePlanValid(plan);
     const Json j = planToJson(plan);
-    CHECK(j["version"] == 15);
+    CHECK(j["version"] == 16);
     CHECK(schemaProblem("plan.schema.json", plain(j)) == "");
     CHECK(schemaProblem("plan.v7.schema.json", plain(j)) != "");
 
@@ -265,7 +265,7 @@ TEST_CASE("a version 7 file reads, upgrades and writes as version 8", "[core][pl
     }
 
     const Json written = planToJson(read.plan);
-    CHECK(written["version"] == 15);
+    CHECK(written["version"] == 16);
     CHECK(schemaProblem("plan.schema.json", plain(written)) == "");
     CHECK(schemaProblem("plan.v7.schema.json", plain(written)) != "");
     const PlanRead again = planFromJson(written);

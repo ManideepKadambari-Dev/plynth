@@ -55,7 +55,7 @@ TEST_CASE("a plan with a stair core and a flat is written as the current version
 {
     const Plan plan = planWithCoreAndFlat();
     const Json json = planToJson(plan);
-    CHECK(json["version"] == 15);
+    CHECK(json["version"] == 16);
     CHECK(json.contains("stair_cores"));
     CHECK(json["floors"][0].contains("flats"));
     CHECK(json["floors"][0]["stairs"][0]["to_floor"] == "f3");
@@ -74,7 +74,7 @@ TEST_CASE("a plan with a stair core and a flat is written as the current version
 TEST_CASE("a plan without cores and flats writes neither key", "[core][json][format10]")
 {
     const Json json = planToJson(test::fullPlan());
-    CHECK(json["version"] == 15);
+    CHECK(json["version"] == 16);
     CHECK_FALSE(json.contains("stair_cores"));
     for (const Json& floor : json["floors"]) CHECK_FALSE(floor.contains("flats"));
     CHECK(schemaProblem("plan.schema.json", plain(json)) == "");
@@ -95,11 +95,11 @@ TEST_CASE("a version 9 plan opens with no cores and no flats and is written as t
     for (const Floor& floor : read.plan.floors) CHECK(floor.flats.empty());
 
     const Json again = planToJson(read.plan);
-    CHECK(again["version"] == 15);
+    CHECK(again["version"] == 16);
     CHECK(schemaProblem("plan.schema.json", plain(again)) == "");
 
     Json newer = planToJson(test::fullPlan());
-    newer["version"] = 16;
+    newer["version"] = 17;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 

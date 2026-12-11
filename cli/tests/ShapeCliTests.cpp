@@ -341,10 +341,10 @@ TEST_CASE("a plan with shape fields is saved as plan 15 and read again by every 
     Sample sample("shape-version");
     drawHouse(sample);
     REQUIRE(sample.run({"wall", "lean", "w1", "--lean", "5"}).exitCode == kExitOk);
-    CHECK(planOf(sample).at("version") == 15);
+    CHECK(planOf(sample).at("version") == 16);
     const auto info = sample.run({"project", "info"});
     REQUIRE(info.exitCode == kExitOk);
-    CHECK(info.answer.at("result").at("plan").at("version") == 15);
+    CHECK(info.answer.at("result").at("plan").at("version") == 16);
 }
 
 TEST_CASE("room ceiling sets a room's own ceiling height and none clears it", "[cli][shapes]") {

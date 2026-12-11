@@ -43,7 +43,7 @@ Status checkJaliValues(const JaliFill& jali, const std::string& path);
 
 // A decal: decal a well formed name, a wall decal names its wall (a well formed id) and side and a floor or ceiling
 // decal names neither, x, y and z finite, z from 0 (and 0 on a floor or ceiling), width and height from 0.01 to 20
-// metres, rotation from 0 up to 360 degrees. The asset is checked by the caller.
+// metres, rotation from 0 up to 360 degrees, style a well formed name when set. The asset is checked by the caller.
 Status checkDecalValues(const Decal& decal, const std::string& path);
 
 // A shell: type a well formed name, an outline of at least three points with an area above 0.01 square metres, rise

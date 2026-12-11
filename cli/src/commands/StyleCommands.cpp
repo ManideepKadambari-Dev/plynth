@@ -1,6 +1,7 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/ExportGroups.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/Styles.h>
 #include <plynth/core/commands/StyleCommands.h>
@@ -93,6 +94,17 @@ const Style* chooseStyle(const std::string& command, const StyleList& list, cons
     return style;
 }
 
+// How many decals of the plan a style laid.
+int styleDecals(const Plan& plan) {
+    int count = 0;
+    for (const Floor& floor : plan.floors) {
+        for (const Decal& decal : floor.decals) {
+            count += decal.style.has_value() ? 1 : 0;
+        }
+    }
+    return count;
+}
+
 // A name for a style saved without one: the id with spaces for underscores and a capital first letter.
 std::string nameFromId(const std::string& id) {
     std::string name = id;
@@ -173,10 +185,28 @@ Answer styleApply(const RunContext& context, const ApplyOptions& options) {
         StyleApplyOptions apply;
         apply.clearOverrides = !options.keepOverrides;
         Answer refused;
+        const int styleDecalsBefore = styleDecals(document.plan());
         if (!runCommand(command, document, std::make_unique<ApplyStyleCommand>(*style, apply), refused)) {
             return refused;
         }
         const Project& project = document.project();
+        bool variationApplied = false;
+        if (style->variation) {
+            const std::filesystem::path folder = resolveProjectFolder(context, options.project);
+            const ExportOptionsRead read = readExportOptions(folder);
+            if (!read.status.ok()) {
+                return failure(command, read.status);
+            }
+            ExportOptions stored = read.options;
+            EngineLinkOptions link = engineLinkOptions(stored, kUnrealLinkId);
+            variationApplied = applyStyleVariation(*style, link.variation);
+            if (variationApplied) {
+                stored.links[std::string(kUnrealLinkId)] = link;
+                if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
+                    return failure(command, written);
+                }
+            }
+        }
         int windows = 0;
         int railings = 0;
         for (const Floor& floor : project.plan.floors) {
@@ -195,6 +225,10 @@ Answer styleApply(const RunContext& context, const ApplyOptions& options) {
         result["railing_style"] = style->railingStyle ? Json(*style->railingStyle) : Json(nullptr);
         result["windows_changed"] = style->windows ? windows : 0;
         result["railings_changed"] = style->railingStyle ? railings : 0;
+        result["weathering"] = !style->weathering ? Json(nullptr) : style->weathering->off ? Json("off") : Json("set");
+        result["decals_added"] = style->decals ? styleDecals(project.plan) : 0;
+        result["decals_removed"] = style->decals ? styleDecalsBefore : 0;
+        result["variation_applied"] = variationApplied;
         return success(command, std::move(result));
     });
 }
@@ -253,7 +287,8 @@ std::vector<CommandSpec> styleCommands() {
 
     CommandSpec show;
     show.words = {"style", "show"};
-    show.description = "Show one style preset: its materials, trim, roof, railing style and window frames.";
+    show.description = "Show one style preset: its materials, trim, roof, railing style, window frames, weathering, decals "
+                       "and engine variation.";
     show.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ShowOptions>();
         addLibraryOption(sub, options->library);
@@ -264,7 +299,8 @@ std::vector<CommandSpec> styleCommands() {
     CommandSpec apply;
     apply.words = {"style", "apply"};
     apply.description = "Change the look of the whole house to a style preset in one undo step: wall, roof and floor "
-                        "materials, trim profiles, roof type, railing style and window frames.";
+                        "materials, trim profiles, roof type, railing style and window frames, and weathering, decals and engine variation "
+                        "when the style has them. Decals an earlier style laid are replaced; decals you placed stay.";
     apply.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ApplyOptions>();
         addProjectOption(sub, options->project);

@@ -2,6 +2,9 @@
 
 #include "FileIo.h"
 #include "commands/CommandSupport.h"
+#include "plynth/core/Decals.h"
+#include "plynth/core/ExportGroups.h"
+#include "plynth/core/PlanShapes.h"
 #include "plynth/core/Railings.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/TrimProfiles.h"
@@ -10,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -161,6 +165,24 @@ bool readOptional(const nlohmann::json& object, const char* key, std::optional<s
     return true;
 }
 
+// Says whether a number is a fraction from 0 to 1.
+bool unitNumber(const std::optional<double>& v)
+{
+    return !v || (std::isfinite(*v) && *v >= 0.0 && *v <= 1.0);
+}
+
+// The weathering of a style as the object of its file.
+nlohmann::ordered_json weatheringToJson(const Weathering& w)
+{
+    nlohmann::ordered_json out = nlohmann::ordered_json::object();
+    out["amount"] = w.amount;
+    out["dirt_height"] = w.dirtHeight;
+    out["streaks"] = w.streaks;
+    out["edge_wear"] = w.edgeWear;
+    out["seed"] = w.seed;
+    return out;
+}
+
 // Writes the fields of an optional into an object when set.
 template <typename T>
 void put(nlohmann::ordered_json& object, const char* key, const std::optional<T>& value)
@@ -222,9 +244,35 @@ Status checkStyle(const Style& style)
     if (style.windows && style.windows->casingProfile && !lowerName(*style.windows->casingProfile)) {
         return fail(ErrorCode::InvalidValue, "The window casing profile must be a well formed lower case name.");
     }
+    if (style.weathering && !style.weathering->off) {
+        LookSettings look;
+        look.weathering = style.weathering->weathering;
+        if (const Status s = checkLookSettings(look, {}); !s.ok()) return s;
+    }
+    if (style.decals) {
+        if (style.decals->size() > kMaxStyleDecalRules) {
+            return fail(ErrorCode::InvalidValue, "A style may have at most " + std::to_string(kMaxStyleDecalRules) + " decal rules.");
+        }
+        for (const StyleDecalRule& d : *style.decals) {
+            if (!lowerName(d.rule)) return fail(ErrorCode::InvalidValue, "A decal rule must be a well formed lower case name.");
+            if (!d.decal.empty() && !detail::isMaterialName(d.decal)) {
+                return fail(ErrorCode::InvalidValue, "The decal " + d.decal + " must use letters, digits, \"_\" and \"-\".");
+            }
+            if (d.seed > static_cast<unsigned>(INT32_MAX)) {
+                return fail(ErrorCode::InvalidValue, "A decal rule seed must be from 0 to 2147483647.");
+            }
+        }
+    }
+    if (style.variation) {
+        const StyleVariation& v = *style.variation;
+        if (!unitNumber(v.wear) || !unitNumber(v.dirt) || !unitNumber(v.random)) {
+            return fail(ErrorCode::InvalidValue, "The variation wear, dirt and random must be from 0 to 1.");
+        }
+    }
     const bool windowsSet = style.windows &&
                             (style.windows->frame || style.windows->casing || style.windows->sill || style.windows->casingProfile);
-    if (style.materials.empty() && style.trim.empty() && !style.roof && !style.railingStyle && !windowsSet) {
+    if (style.materials.empty() && style.trim.empty() && !style.roof && !style.railingStyle && !windowsSet && !style.weathering &&
+        !style.decals && !style.variation) {
         return fail(ErrorCode::InvalidValue, "The style sets nothing.");
     }
     return {};
@@ -248,6 +296,13 @@ Status checkStyleReferences(const Style& style)
     }
     if (style.windows && style.windows->casingProfile && findTrimProfile(*style.windows->casingProfile) == nullptr) {
         return fail(ErrorCode::NotFound, "There is no trim profile " + *style.windows->casingProfile + ". Run 'plynth trim profiles' to list them.");
+    }
+    if (style.decals) {
+        for (const StyleDecalRule& d : *style.decals) {
+            if (findDecalRule(d.rule) == nullptr) {
+                return fail(ErrorCode::NotFound, "There is no decal rule " + d.rule + ". Run 'plynth decal rules' to list them.");
+            }
+        }
     }
     return {};
 }
@@ -296,10 +351,50 @@ Status applyStyle(Project& project, const Style& style, const StyleApplyOptions&
             }
         }
     }
+    if (style.weathering) {
+        if (style.weathering->off) {
+            next.settings.look.weathering.reset();
+        } else {
+            next.settings.look.weathering = style.weathering->weathering;
+        }
+        if (const Status s = checkLookSettings(next.settings.look, {}); !s.ok()) return s;
+    }
+    if (style.decals) {
+        for (Floor& floor : plan.floors) {
+            std::erase_if(floor.decals, [](const Decal& d) { return d.style.has_value(); });
+        }
+        for (Floor& floor : plan.floors) {
+            for (const StyleDecalRule& rule : *style.decals) {
+                const DecalRule* placer = findDecalRule(rule.rule);
+                const DecalEntry* entry = findDecalEntry(rule.decal.empty() ? placer->defaultDecal() : std::string_view(rule.decal));
+                if (entry == nullptr) {
+                    return fail(ErrorCode::NotFound, "There is no decal " + rule.decal + " in the decal library.");
+                }
+                for (Decal decal : placer->place(floor, *entry, rule.seed)) {
+                    decal.id = newId(plan, kDecalIdPrefix);
+                    decal.style = style.id;
+                    if (const Status s = checkDecalValues(decal, {}); !s.ok()) return s;
+                    floor.decals.push_back(std::move(decal));
+                }
+            }
+        }
+    }
     if (options.clearOverrides) clearOverrides(plan, surfaces);
     if (const Status s = checkPlan(plan); !s.ok()) return s;
     project = std::move(next);
     return {};
+}
+
+// Puts a style's variation on a link's variation.
+bool applyStyleVariation(const Style& style, EngineVariation& variation)
+{
+    if (!style.variation) return false;
+    const StyleVariation& v = *style.variation;
+    if (!v.wear && !v.dirt && !v.random) return false;
+    if (v.wear) variation.wear = *v.wear;
+    if (v.dirt) variation.dirt = *v.dirt;
+    if (v.random) variation.random = *v.random;
+    return true;
 }
 
 // Makes a style from the project's current look.
@@ -402,6 +497,27 @@ std::string styleToJson(const Style& style)
         put(windows, "casing_profile", style.windows->casingProfile);
         json["windows"] = std::move(windows);
     }
+    if (style.weathering) {
+        json["weathering"] = style.weathering->off ? nlohmann::ordered_json(nullptr) : weatheringToJson(style.weathering->weathering);
+    }
+    if (style.decals) {
+        nlohmann::ordered_json decals = nlohmann::ordered_json::array();
+        for (const StyleDecalRule& d : *style.decals) {
+            nlohmann::ordered_json rule = nlohmann::ordered_json::object();
+            rule["rule"] = d.rule;
+            if (!d.decal.empty()) rule["decal"] = d.decal;
+            rule["seed"] = d.seed;
+            decals.push_back(std::move(rule));
+        }
+        json["decals"] = std::move(decals);
+    }
+    if (style.variation) {
+        nlohmann::ordered_json variation = nlohmann::ordered_json::object();
+        put(variation, "wear", style.variation->wear);
+        put(variation, "dirt", style.variation->dirt);
+        put(variation, "random", style.variation->random);
+        json["variation"] = std::move(variation);
+    }
     return json.dump(2) + "\n";
 }
 
@@ -412,7 +528,8 @@ StyleParse parseStyle(std::string_view text)
     if (json.is_discarded()) return refused("The style file is not valid JSON.");
     if (!json.is_object()) return refused("The style file must hold one JSON object.");
     std::string bad;
-    if (!onlyKeys(json, {"format", "version", "id", "name", "description", "materials", "trim", "roof", "railing", "windows"}, bad)) {
+    if (!onlyKeys(json, {"format", "version", "id", "name", "description", "materials", "trim", "roof", "railing", "windows",
+                         "weathering", "decals", "variation"}, bad)) {
         return refused("The field \"" + bad + "\" is not part of the format.", "/" + bad);
     }
     auto format = json.find("format");
@@ -420,8 +537,14 @@ StyleParse parseStyle(std::string_view text)
         return refused("This is not a " + std::string(kStyleFormatName) + " file.", "/format");
     }
     auto version = json.find("version");
-    if (version == json.end() || !version->is_number_integer() || version->get<long long>() != kStyleFormatVersion) {
-        return refused("The style file version must be " + std::to_string(kStyleFormatVersion) + ".", "/version");
+    if (version == json.end() || !version->is_number_integer() ||
+        (version->get<long long>() != kStyleFormatVersion && version->get<long long>() != 1)) {
+        return refused("The style file version must be 1 or " + std::to_string(kStyleFormatVersion) + ".", "/version");
+    }
+    if (version->get<long long>() == 1) {
+        for (const char* key : {"weathering", "decals", "variation"}) {
+            if (json.contains(key)) return refused(std::string("The field \"") + key + "\" needs version 2.", std::string("/") + key);
+        }
     }
     StyleParse out;
     for (const char* key : {"id", "name"}) {
@@ -498,6 +621,71 @@ StyleParse parseStyle(std::string_view text)
         if (!readOptional(*it, "sill", w.sill)) return refused("\"sill\" must be true or false.", "/windows/sill");
         if (!readOptional(*it, "casing_profile", w.casingProfile)) return refused("\"casing_profile\" must be text.", "/windows/casing_profile");
         out.style.windows = w;
+    }
+    if (auto it = json.find("weathering"); it != json.end()) {
+        StyleWeathering w;
+        if (it->is_null()) {
+            w.off = true;
+        } else {
+            if (!it->is_object()) return refused("The field \"weathering\" must be an object or null.", "/weathering");
+            if (!onlyKeys(*it, {"amount", "dirt_height", "streaks", "edge_wear", "seed"}, bad)) {
+                return refused("The field \"" + bad + "\" is not part of the format.", "/weathering/" + bad);
+            }
+            std::optional<double> amount;
+            std::optional<double> dirtHeight;
+            std::optional<bool> streaks;
+            std::optional<bool> edgeWear;
+            if (!readOptional(*it, "amount", amount)) return refused("\"amount\" must be a number.", "/weathering/amount");
+            if (!readOptional(*it, "dirt_height", dirtHeight)) return refused("\"dirt_height\" must be a number.", "/weathering/dirt_height");
+            if (!readOptional(*it, "streaks", streaks)) return refused("\"streaks\" must be true or false.", "/weathering/streaks");
+            if (!readOptional(*it, "edge_wear", edgeWear)) return refused("\"edge_wear\" must be true or false.", "/weathering/edge_wear");
+            if (amount) w.weathering.amount = *amount;
+            if (dirtHeight) w.weathering.dirtHeight = *dirtHeight;
+            if (streaks) w.weathering.streaks = *streaks;
+            if (edgeWear) w.weathering.edgeWear = *edgeWear;
+            if (auto seed = it->find("seed"); seed != it->end()) {
+                if (!seed->is_number_integer() || seed->get<long long>() < 0 || seed->get<long long>() > INT32_MAX) {
+                    return refused("\"seed\" must be a whole number from 0 to 2147483647.", "/weathering/seed");
+                }
+                w.weathering.seed = static_cast<int>(seed->get<long long>());
+            }
+        }
+        out.style.weathering = w;
+    }
+    if (auto it = json.find("decals"); it != json.end()) {
+        if (!it->is_array()) return refused("The field \"decals\" must be a list.", "/decals");
+        if (it->size() > kMaxStyleDecalRules) return refused("A style may have at most " + std::to_string(kMaxStyleDecalRules) + " decal rules.", "/decals");
+        std::vector<StyleDecalRule> rules;
+        for (std::size_t i = 0; i < it->size(); ++i) {
+            const nlohmann::json& item = (*it)[i];
+            const std::string at = "/decals/" + std::to_string(i);
+            if (!item.is_object()) return refused("A decal rule must be an object.", at);
+            if (!onlyKeys(item, {"rule", "decal", "seed"}, bad)) return refused("The field \"" + bad + "\" is not part of the format.", at + "/" + bad);
+            StyleDecalRule rule;
+            auto name = item.find("rule");
+            if (name == item.end() || !name->is_string()) return refused("The decal \"rule\" is missing or not text.", at + "/rule");
+            rule.rule = name->get<std::string>();
+            std::optional<std::string> decal;
+            if (!readOptional(item, "decal", decal)) return refused("\"decal\" must be text.", at + "/decal");
+            if (decal) rule.decal = *decal;
+            if (auto seed = item.find("seed"); seed != item.end()) {
+                if (!seed->is_number_integer() || seed->get<long long>() < 0 || seed->get<long long>() > INT32_MAX) {
+                    return refused("\"seed\" must be a whole number from 0 to 2147483647.", at + "/seed");
+                }
+                rule.seed = static_cast<unsigned>(seed->get<long long>());
+            }
+            rules.push_back(std::move(rule));
+        }
+        out.style.decals = std::move(rules);
+    }
+    if (auto it = json.find("variation"); it != json.end()) {
+        if (!it->is_object()) return refused("The field \"variation\" must be an object.", "/variation");
+        if (!onlyKeys(*it, {"wear", "dirt", "random"}, bad)) return refused("The field \"" + bad + "\" is not part of the format.", "/variation/" + bad);
+        StyleVariation v;
+        if (!readOptional(*it, "wear", v.wear)) return refused("\"wear\" must be a number.", "/variation/wear");
+        if (!readOptional(*it, "dirt", v.dirt)) return refused("\"dirt\" must be a number.", "/variation/dirt");
+        if (!readOptional(*it, "random", v.random)) return refused("\"random\" must be a number.", "/variation/random");
+        out.style.variation = v;
     }
     if (const Status s = checkStyle(out.style); !s.ok()) return refused(s.message);
     return out;

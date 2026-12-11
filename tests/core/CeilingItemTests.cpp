@@ -86,7 +86,7 @@ TEST_CASE("an item written with no tilt and no ceiling writes none of the plan 1
     Project p = livingRoom();
     place(p, newPendant());
     const nlohmann::ordered_json json = planToJson(p.plan);
-    CHECK(json["version"] == 15);
+    CHECK(json["version"] == 16);
     const nlohmann::ordered_json& item = json["floors"][0]["items"][0];
     CHECK_FALSE(item.contains("tilt_x"));
     CHECK_FALSE(item.contains("tilt_y"));
@@ -113,7 +113,7 @@ TEST_CASE("tilt and the ceiling flag are written when used and read back", "[cor
     CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
 }
 
-TEST_CASE("a plan 13 file opens as plan 15 with every item upright and saves with only its version changed", "[core][plan][json][items14]")
+TEST_CASE("a plan 13 file opens as plan 16 with every item upright and saves with only its version changed", "[core][plan][json][items14]")
 {
     const std::string text = test::readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "plan.v13.json");
     const PlanRead read = planFromJson(nlohmann::ordered_json::parse(text));
@@ -137,7 +137,7 @@ TEST_CASE("a plan 13 file opens as plan 15 with every item upright and saves wit
     const std::size_t at = text.find(oldVersion);
     REQUIRE(at != std::string::npos);
     std::string expected = text;
-    expected.replace(at, oldVersion.size(), "\"version\": 15,");
+    expected.replace(at, oldVersion.size(), "\"version\": 16,");
     CHECK(savedText(planToJson(read.plan)) == expected);
 }
 
@@ -163,7 +163,7 @@ TEST_CASE("the plan 14 fixture keeps its tilted and ceiling items and saves with
     const std::size_t at = text.find(oldVersion);
     REQUIRE(at != std::string::npos);
     std::string expected = text;
-    expected.replace(at, oldVersion.size(), "\"version\": 15,");
+    expected.replace(at, oldVersion.size(), "\"version\": 16,");
     CHECK(savedText(planToJson(read.plan)) == expected);
 }
 
