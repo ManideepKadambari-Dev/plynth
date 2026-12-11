@@ -93,6 +93,39 @@ class UvTests(unittest.TestCase):
         self.assertTrue(np.array_equal(rules.align_uv_layers(reference, other, [])["Colour"], other["Colour"]))
 
 
+class ProjectedUvTests(unittest.TestCase):
+    # Six quad faces of a box with the notch moved: corners and face starts of the cube made of COLUMN's first 8 points.
+    CORNERS = np.array([0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7])
+    STARTS = np.arange(0, 24, 4)
+
+    # Two copies of a part standing elsewhere and turned, with UVs projected on the world planes, get equal UVs once
+    # each is projected on its own planes; a face with other UVs keeps them.
+    def test_copies_get_equal_uvs(self):
+        base = COLUMN[:8]
+        found = []
+        for x, y, angle in ((1.0, 2.0, 0.0), (7.3, -4.1, math.radians(90)), (3.7, 9.9, math.radians(30))):
+            world = placed(base, x, y, 0.0, angle).astype(np.float32).astype(np.float64)
+            layer = rules.projected_uv(world, self.CORNERS, self.STARTS)
+            local = placed(base, 0.0, 0.0, 0.0, 0.0)
+            turn = rules.match_turn(base, world)
+            c, s = math.cos(-turn), math.sin(-turn)
+            centre = rules.frame_origin(world)
+            moved = world - centre
+            local = np.stack([c * moved[:, 0] - s * moved[:, 1], s * moved[:, 0] + c * moved[:, 1], moved[:, 2]], axis=1)
+            found.append(rules.own_frame_uv(layer, world, local, self.CORNERS, self.STARTS))
+        for other in found[1:]:
+            self.assertLess(float(np.abs(other - found[0]).max()), 1e-4)
+
+    # A face whose UVs are not the world projection keeps them.
+    def test_other_uvs_stay(self):
+        world = placed(COLUMN[:8], 5.0, 5.0, 0.0, 0.3)
+        layer = rules.projected_uv(world, self.CORNERS, self.STARTS)
+        layer[0:4] += 0.37
+        found = rules.own_frame_uv(layer, world, world - rules.frame_origin(world), self.CORNERS, self.STARTS)
+        self.assertTrue(np.array_equal(found[0:4], layer[0:4]))
+        self.assertFalse(np.array_equal(found[4:], layer[4:]))
+
+
 class CollisionTests(unittest.TestCase):
     # Doors and windows are walked through, tiny props get none, the build's hulls are kept.
     def test_words(self):

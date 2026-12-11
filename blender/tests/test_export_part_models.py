@@ -28,7 +28,8 @@ def matrix_of(flat):
 
 # Makes a part like a column, as the build does: a notched box standing on the floor at x, y, turned by angle about its
 # own middle, in world coordinates at an identity transform, with a UV map made from its own shape moved by shift tiles.
-def part(name, x, y, angle=0.0, half=(0.1, 0.1, 1.25), kind="column", plan_id=None, shift=(0.0, 0.0), material="Wall_a"):
+def part(name, x, y, angle=0.0, half=(0.1, 0.1, 1.25), kind="column", plan_id=None, shift=(0.0, 0.0), material="Wall_a",
+         world_uv=False):
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=2.0)
     for vert in bm.verts:
@@ -44,6 +45,14 @@ def part(name, x, y, angle=0.0, half=(0.1, 0.1, 1.25), kind="column", plan_id=No
     c, s = math.cos(angle), math.sin(angle)
     for vert in bm.verts:
         vert.co.x, vert.co.y = c * vert.co.x - s * vert.co.y + x, s * vert.co.x + c * vert.co.y + y
+    if world_uv:
+        bm.faces.ensure_lookup_table()
+        bm.normal_update()
+        for face in bm.faces:
+            ax, ay, az = abs(face.normal.x), abs(face.normal.y), abs(face.normal.z)
+            for loop in face.loops:
+                co = loop.vert.co
+                loop[layer].uv = (co.x, co.y) if az >= ax and az >= ay else (co.y, co.z) if ax >= ay else (co.x, co.z)
     mesh = bpy.data.meshes.new(name)
     mesh.materials.append(sh.material(material))
     bm.to_mesh(mesh)
@@ -97,14 +106,27 @@ class PartModelTests(helpers.TempFolderTest):
         wanted = [sources[n] for n in ("c1", "c2", "c3")]
         for placement in three["placements"]:
             placed = points_of(model, matrix_of(placement["matrix"]))
-            hits = [i for i, source in enumerate(wanted) if float(np.abs(placed - source).max()) < 1e-4]
+            hits = [i for i, source in enumerate(wanted)
+                    if source is not None and float(np.abs(placed - source).max()) < 1e-4]
             self.assertEqual(len(hits), 1)
             wanted[hits[0]] = None
-        self.assertEqual(wanted, [None, None, None])
+        self.assertEqual([w is None for w in wanted], [True, True, True])
         yaws = sorted(round(math.degrees(matrix_of(p["matrix"]).to_euler().z)) % 360 for p in three["placements"])
         self.assertEqual(len(set(yaws)), 3)
         # The records fit what the parts file says.
         json.dumps(records)
+
+    # Columns whose UVs were projected on the world planes, standing at places that are not whole metres and turned,
+    # are still one model, and the model's UVs are projected on its own planes.
+    def test_world_projected_uvs(self):
+        sh.start_scene()
+        parts = [part("c1", 1.37, 2.11, world_uv=True), part("c2", 5.83, -3.29, math.radians(90), world_uv=True),
+                 part("c3", -4.61, 7.07, math.radians(33), world_uv=True)]
+        objects, hulls, records, bare, sources = self.make(parts)
+        self.assertEqual(len(objects), 1)
+        self.assertEqual(len(records[0]["placements"]), 3)
+        uvs = np.array([loop.uv for loop in objects[0].data.uv_layers[0].data])
+        self.assertLess(float(np.abs(uvs).max()), 3.0)
 
     # A UV map moved by whole tiles still gives one model; moved by half a tile it gives two.
     def test_uv_shift(self):

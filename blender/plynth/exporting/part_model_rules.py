@@ -89,6 +89,49 @@ def align_uv_layers(reference, other, uv_names, tolerance=UV_TOLERANCE):
     return found
 
 
+# Returns, for each face of a mesh, the absolute parts of its normal as an (faces, 3) array, and the face of each corner.
+# points are the mesh's points, corners the point of each corner and starts the first corner of each face.
+def face_axes(points, corners, starts):
+    import numpy as np
+    count = len(corners)
+    sizes = np.diff(np.append(starts, count))
+    owner = np.repeat(np.arange(len(starts)), sizes)
+    following = np.arange(count) + 1
+    following[starts + sizes - 1] = starts
+    cross = np.cross(points[corners], points[corners[following]])
+    normal = np.stack([np.bincount(owner, weights=cross[:, k], minlength=len(starts)) for k in range(3)], axis=1)
+    return np.abs(normal), owner
+
+
+# Returns the UV of each corner in metres on the plane its face points at most: X and Y for faces that look up or down,
+# Y and Z for faces that look along X, X and Z for the rest. The same rule the build and the fix_uvs step use.
+def projected_uv(points, corners, starts):
+    import numpy as np
+    axes, owner = face_axes(points, corners, starts)
+    axes = axes[owner]
+    at = points[corners]
+    on_z = (axes[:, 2] >= axes[:, 0]) & (axes[:, 2] >= axes[:, 1])
+    on_x = ~on_z & (axes[:, 0] >= axes[:, 1])
+    return np.stack([np.where(on_z, at[:, 0], np.where(on_x, at[:, 1], at[:, 0])),
+                     np.where(on_z, at[:, 1], at[:, 2])], axis=1)
+
+
+# Returns a UV map with the faces that were projected on the world planes projected on the model's own planes instead,
+# so two copies of one part, standing in other places and turned, get the same UVs. Other faces stay as they are.
+# layer is (corners, 2); world_points and local_points are the mesh's points in the building's frame and in the model's.
+def own_frame_uv(layer, world_points, local_points, corners, starts, tolerance=UV_TOLERANCE * 10):
+    import numpy as np
+    if not len(corners) or layer.shape != (len(corners), 2):
+        return layer
+    _, owner = face_axes(world_points, corners, starts)
+    off = np.abs(layer - projected_uv(world_points, corners, starts)).max(axis=1) > tolerance
+    projected = np.bincount(owner, weights=off.astype(np.float64), minlength=len(starts)) == 0
+    found = layer.copy()
+    mask = projected[owner]
+    found[mask] = projected_uv(local_points, corners, starts)[mask]
+    return found
+
+
 # Returns the name of a part model mesh: SM_<building>_<Kind>_<first six digits of its hash>.
 def model_name(prefix, stem, kind, digest):
     return "%s%s_%s_%s" % (prefix, stem, kind[:1].upper() + kind[1:], digest[:6])
