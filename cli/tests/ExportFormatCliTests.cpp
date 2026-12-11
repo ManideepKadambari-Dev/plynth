@@ -153,8 +153,11 @@ TEST_CASE("export format saves the LOD switch and the next export uses it", "[cl
     const auto back = flat.sample.run({"export", "format", "--lods", "on"});
     REQUIRE(back.exitCode == kExitOk);
     CHECK(back.answer.at("result").at("lods") == true);
-    const nlohmann::json again = nlohmann::json::parse(readFile(flat.sample.folder / "export-options.json"));
-    CHECK_FALSE(again.contains("plain"));
+    // With every choice back at its default the options file may hold nothing or be gone.
+    const std::string againText = readFile(flat.sample.folder / "export-options.json");
+    if (!againText.empty()) {
+        CHECK_FALSE(nlohmann::json::parse(againText).contains("plain"));
+    }
 }
 
 TEST_CASE("a bad --lods word or a --lods on another command is refused", "[cli][export][exportformat][lods]") {
