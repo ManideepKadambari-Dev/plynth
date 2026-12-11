@@ -48,13 +48,14 @@ def is_swappable(item):
             and bool(data.get("LeafMesh")))
 
 
-# Returns what decides whether two leaves can share one instanced component: the mesh, the group, the draw
-# distance, the HLOD choice and whether it stands inside.
+# Returns what decides whether two leaves can share one instanced component: the mesh, or the hash of its shape and
+# slots when the assembly gives it, so equal leaves of different openings share one mesh; the group, the draw distance,
+# the HLOD choice and whether it stands inside.
 def leaf_key(item):
     values = item["values"]
     tags = values.get("tags") or []
-    return json.dumps([item["group"], values["data"]["LeafMesh"], values.get("leaf_max_draw_cm"), values.get("hlod"),
-                       bp.INSIDE_TAG in tags])
+    shape = values.get("leaf_hash") or values["data"]["LeafMesh"]
+    return json.dumps([item["group"], shape, values.get("leaf_max_draw_cm"), values.get("hlod"), bp.INSIDE_TAG in tags])
 
 
 # Returns the distance in centimetres from the building's origin to its farthest leaf, so a building counts as near

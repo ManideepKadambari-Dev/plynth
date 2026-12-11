@@ -135,6 +135,27 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(data["Openings"], ["o1", "o2", "o3"])
         self.assertIs(near.component_of(out), named["Openings"])
 
+    # Leaves of different openings with the same shape share one instanced component that shows the first one's mesh;
+    # the assembly gives each leaf the hash of its mesh.
+    def test_equal_leaves_share(self):
+        one = leaf("Window_o1", mesh="/Game/M/SM_Sash_o1")
+        two = leaf("Window_o2", mesh="/Game/M/SM_Sash_o2", x=400.0)
+        other = leaf("Window_o3", mesh="/Game/M/SM_Sash_o3", x=700.0)
+        for item, shape in ((one, "a" * 40), (two, "a" * 40), (other, "b" * 40)):
+            item["values"]["leaf_hash"] = shape
+        out, _ = near.split([one, two, other], 30.0, "/Game/P/H")
+        named = dict((item["name"], item) for item in out)
+        self.assertEqual(named["Static_Window_o1"]["values"]["mesh"], "/Game/M/SM_Sash_o1")
+        self.assertEqual(len(named["Static_Window_o1"]["values"]["instances"]), 2)
+        self.assertEqual(named["Openings"]["values"]["data"]["Leaves"],
+                         ["Static_Window_o1", "Static_Window_o1", "Static_Window_o3"])
+        doc = near_assembly()
+        doc["meshes"][1]["hash"] = "c" * 40
+        specs, _ = assembly.from_assembly({"content_path": CONTENT, "blueprint": {"classes": {}}}, doc, "Square")
+        named = dict((item["name"], item) for item in specs)
+        self.assertEqual(named["Door_o1"]["values"]["leaf_hash"], "c" * 40)
+        self.assertNotIn("leaf_hash", named["Window_o3"]["values"])
+
     # The reach is the farthest leaf from the building's origin, so the radius counts from every door.
     def test_reach(self):
         self.assertEqual(near.reach_cm([leaf("Door_o1", x=300.0), leaf("Door_o2", x=-400.0)]), 447.21)
