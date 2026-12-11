@@ -75,6 +75,7 @@ class Context:
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
         self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
         self.exterior_components = []  # the planned components of the outside only Blueprint, empty when there is none
+        self.interior_components = []  # the planned components of the inside Blueprint, empty when the inside is not set apart
         self.piece_specs = []      # the moving pieces that each get a Blueprint of their own
         self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
         self.groups = set(("shell", "openings", "props"))  # the send groups this run writes

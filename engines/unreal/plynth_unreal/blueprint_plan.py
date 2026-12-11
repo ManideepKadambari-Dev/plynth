@@ -19,6 +19,8 @@ LIGHTS = ("point", "spot", "rect")
 GROUPS = ("shell", "shell_inside", "shell_outside", "openings", "props", "exterior")
 SEND_GROUPS = ("shell", "openings", "props")
 EXTERIOR_BLUEPRINT = "Exterior"
+INTERIOR_BLUEPRINT = "Interior"
+INTERIOR_TAG = "Plynth.Interior"
 OUTSIDE_TAG = "Plynth.Outside"
 INSIDE_TAG = "Plynth.Inside"
 
@@ -37,6 +39,11 @@ def blueprint_name(building):
 # Returns the name of the Blueprint of a building's outside only version.
 def exterior_blueprint_name(building):
     return "BP_%s_%s" % (building, EXTERIOR_BLUEPRINT)
+
+
+# Returns the name of the Blueprint of a building's inside.
+def interior_blueprint_name(building):
+    return "BP_%s_%s" % (building, INTERIOR_BLUEPRINT)
 
 
 # Returns the send group (shell, openings or props) a component group is sent with.
@@ -64,6 +71,22 @@ def exterior_specs(specs):
         elif item["group"] == "props" and OUTSIDE_TAG in tags:
             found.append(item)
     return found if any(item["group"] == "exterior" for item in found) else []
+
+
+# True for a component that belongs to the inside of the building: the inside half of the shell and anything tagged
+# Plynth.Inside, such as a door or window in an inside wall.
+def is_inside(item):
+    return item["group"] == "shell_inside" or INSIDE_TAG in item["values"].get("tags", [])
+
+
+# Splits the planned components of the full building into (outside, inside). Only a building whose inside was set apart
+# (it has a shell_inside component) has an inside; for any other the inside list is empty and nothing moves.
+def split_interior(specs):
+    if not any(item["group"] == "shell_inside" for item in specs):
+        return list(specs), []
+    inside = [item for item in specs if is_inside(item) and item["group"] != "exterior"]
+    names = set(item["name"] for item in inside)
+    return [item for item in specs if item["name"] not in names], inside
 
 
 # Returns a component name made of letters, digits and underscores. A name too long for the engine keeps its start

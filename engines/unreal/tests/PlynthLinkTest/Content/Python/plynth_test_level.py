@@ -101,3 +101,11 @@ def save_all():
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/PlynthTestLevel")
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+
+
+# Opens a new World Partition level made from the engine's open world template, where interior copies can go on a data
+# layer. Raises when the level cannot be made.
+def open_partition_level(path="/Game/Plynth/TestLevels/L_InteriorPartition"):
+    editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    if not editor.new_level_from_template(path, "/Engine/Maps/Templates/OpenWorld"):
+        raise RuntimeError("the level %s could not be made from the open world template" % path)

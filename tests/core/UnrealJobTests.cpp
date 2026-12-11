@@ -660,6 +660,41 @@ TEST_CASE("a version 3 Unreal job still fits its own schema and not the current 
     CHECK_FALSE(schemaProblem("unreal-job.v3.schema.json", f.job()).empty());
 }
 
+TEST_CASE("the Unreal result reads the interior Blueprint and its data layer, and a result without one reads as none", "[core][link][unreal][contract]")
+{
+    nlohmann::json v2 = goodResult();
+    v2["version"] = 2;
+    v2["interior"] = {{"blueprint", "/Game/Plynth/My_Flat/BP_My_Flat_Interior"}, {"data_layer", "/Game/Plynth/DataLayers/DL_Plynth_Interiors"}};
+    INFO(schemaProblem("unreal-result.schema.json", v2));
+    REQUIRE(schemaProblem("unreal-result.schema.json", v2).empty());
+    const UnrealResult read = readUnrealResult(Json::parse(v2.dump()), "link-3f9a07c1");
+    requireOk(read.status);
+    REQUIRE(read.interior);
+    CHECK(read.interior->blueprint == "/Game/Plynth/My_Flat/BP_My_Flat_Interior");
+    CHECK(read.interior->dataLayer == std::string(kUnrealInteriorDataLayerPath));
+
+    nlohmann::json flat = v2;
+    flat["interior"]["data_layer"] = nullptr;
+    REQUIRE(schemaProblem("unreal-result.schema.json", flat).empty());
+    const UnrealResult noLayer = readUnrealResult(Json::parse(flat.dump()), "link-3f9a07c1");
+    requireOk(noLayer.status);
+    REQUIRE(noLayer.interior);
+    CHECK(noLayer.interior->dataLayer.empty());
+
+    const UnrealResult none = readUnrealResult(Json::parse(goodResult().dump()), "link-3f9a07c1");
+    requireOk(none.status);
+    CHECK_FALSE(none.interior);
+
+    nlohmann::json bad = v2;
+    bad["interior"] = {{"blueprint", 4}, {"data_layer", nullptr}};
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", bad).empty());
+    CHECK(readUnrealResult(Json::parse(bad.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+    nlohmann::json missing = v2;
+    missing["interior"].erase("data_layer");
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", missing).empty());
+    CHECK(readUnrealResult(Json::parse(missing.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts and perf, and version 1 still reads", "[core][link][unreal][contract]")
 {
     nlohmann::json v2 = goodResult();

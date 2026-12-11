@@ -277,7 +277,10 @@ class RemoveTests(unittest.TestCase):
         actors.get_all_level_actors.side_effect = lambda: list(self.level)
         actors.destroy_actor.side_effect = self.level.remove
         loader = mock.Mock()
-        loader.load_blueprint_class.side_effect = lambda path: self.actor_class if path == CONTENT + "/BP_Square" else None
+        self.inside_class = None
+        loader.load_blueprint_class.side_effect = lambda path: (
+            self.actor_class if path == CONTENT + "/BP_Square" else
+            self.inside_class if path == CONTENT + "/BP_Square_Interior" else None)
         subsystem = mock.Mock()
         subsystem.k2_gather_subobject_data_for_blueprint.side_effect = lambda made: list(made.handles)
         data_folder = self.project.name.replace("\\", "/") + "/Plynth/Square/Data"
@@ -321,6 +324,23 @@ class RemoveTests(unittest.TestCase):
         self.assertIn(CONTENT + "/BP_Square", self.assets)
         self.assertTrue(ctx.result.to_json()["removed"])
         self.assertTrue(os.path.isdir(self.data_folder))
+
+    # A remove takes the interior copies out of the level with the building's, and with the folder their Blueprint goes too.
+    def test_interior_copies_removed(self):
+        inside = base.Blueprint("BP_Square_Interior")
+        inside.tags = {ue.TAG_BUILDING: "Square"}
+        inside.kind = "blueprint"
+        self.assets[CONTENT + "/BP_Square_Interior"] = inside
+        self.inside_class = base.ActorClass(inside)
+        copy = base.Actor(self.inside_class)
+        copy.label = "Square_Interior"
+        self.level.append(copy)
+        ctx = self.run_remove(True)
+        self.assertEqual([actor.get_actor_label() for actor in self.level], ["Sun", "UsersChair"])
+        actions = dict((entry["path"], entry["action"]) for entry in ctx.result.assets)
+        self.assertEqual(actions[CONTENT + "/BP_Square_Interior"], "removed")
+        self.assertIn({"label": "Square_Interior", "asset": CONTENT + "/BP_Square_Interior", "action": "removed"},
+                      ctx.result.actors)
 
     # With the folder the building's own assets and its starter level go, then its kit piece nothing uses any more;
     # the user's asset, the kit piece of another building and the library stay.

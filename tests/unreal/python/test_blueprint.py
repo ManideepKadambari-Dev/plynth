@@ -730,7 +730,8 @@ class StepTests(unittest.TestCase):
         for name in ("SM_Square_f1", "SM_Square_f1_Inside", "SM_Square_Exterior", "SM_Square_Column", "SM_Square_Chair"):
             self.editor.assets[CONTENT + "/Meshes/" + name] = "mesh " + name
         ctx = self.send(self.context(job=job))
-        self.assertIn("Shell_f1_Inside", self.names())
+        self.assertNotIn("Shell_f1_Inside", self.names())
+        self.assertEqual([item["name"] for item in ctx.interior_components], ["Shell_f1_Inside"])
         self.assertNotIn("Shell_Exterior", self.names())
         made = self.editor.assets[CONTENT + "/BP_Square_Exterior"]
         self.assertEqual([h.name for h in made.handles], ["DefaultSceneRoot", "Root", "Shell_Exterior", "Part_aaaaaa_0",
