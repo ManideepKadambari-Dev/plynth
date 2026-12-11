@@ -423,6 +423,10 @@ jobs:
           name: test-tree-debug
           path: out/build/msvc
 
+      - name: Map the folder the build was made in
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/map-build-root.ps1" -Tree "$env:GITHUB_WORKSPACE/out/build/msvc"'
+
       - name: Test Debug
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE/.github/scripts/run-tests.ps1" -Preset debug -Shard ${{ matrix.shard }} -ShardCount 12 -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
@@ -493,6 +497,10 @@ jobs:
         with:
           name: test-tree-release
           path: out/build/msvc
+
+      - name: Map the folder the build was made in
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/map-build-root.ps1" -Tree "$env:GITHUB_WORKSPACE/out/build/msvc"'
 
       - name: Test Release
         shell: pwsh
@@ -695,6 +703,10 @@ jobs:
         with:
           name: test-tree-release
           path: out/build/msvc
+
+      - name: Map the folder the build was made in
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/map-build-root.ps1" -Tree "$env:GITHUB_WORKSPACE/out/build/msvc"'
 
       - name: Download the update driver
         continue-on-error: true
