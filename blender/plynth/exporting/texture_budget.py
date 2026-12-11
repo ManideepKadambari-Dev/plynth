@@ -5,6 +5,7 @@ import zlib
 
 from ..imagehead import header_size
 
+DECAL_KIND = "decal"
 ORM_CHANNELS = ("occlusion", "roughness", "metallic")
 IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".tga": "TARGA", ".tif": "TIFF",
                  ".tiff": "TIFF", ".bmp": "BMP", ".exr": "OPEN_EXR"}
@@ -41,10 +42,11 @@ def target_size(width, height, cap):
 
 # Returns the cap for a picture: the small item cap when every user of it is a small item, the part cap of its kinds
 # of part (issue 249) when it has one, the stricter of those two when both apply, and never above the general one.
-# A hero picture (issue 249) gets neither the small item cap nor the part cap, only the general one. A cap the budget
-# does not give means no limit (None).
-def cap_for(small, budget, part_cap=None, hero=False):
-    if not budget:
+# A hero picture (issue 249) gets neither the small item cap nor the part cap, only the general one. A decal picture
+# (issue 125, one only decals show) gets no cap at all, so a crack or stain stays sharp close up. A cap the budget does
+# not give means no limit (None).
+def cap_for(small, budget, part_cap=None, hero=False, decal=False):
+    if not budget or decal:
         return None
     general = int(budget.get("max_size") or 0)
     if hero:
@@ -85,7 +87,8 @@ def report_kind(sizes, kinds):
 # it is a hero material. kind is the object's plynth_kind, instance_kind its plynth_instance_kind.
 def note_usage(usage, owner, kind, instance_kind, hero):
     from . import part_kinds
-    found = usage.setdefault(owner, {"kinds": set(), "shell": False, "hero": False})
+    found = usage.setdefault(owner, {"kinds": set(), "shell": False, "hero": False, "decal": True})
+    found["decal"] = found["decal"] and kind == DECAL_KIND
     if kind == "instance" and instance_kind:
         kind = instance_kind
     if part_kinds.is_part(kind):
@@ -101,15 +104,18 @@ def entry_usage(usage, owners, sizes):
     kinds = set()
     shell = not owners
     hero = False
+    decal = bool(owners)
     for owner in owners:
         found = usage.get(owner)
         if found is None:
             shell = True
+            decal = False
             continue
+        decal = decal and found["decal"]
         kinds |= found["kinds"]
         shell = shell or found["shell"]
         hero = hero or found["hero"]
-    return {"part_cap": part_cap(sizes, kinds, shell), "hero": hero, "part_kinds": sorted(kinds)}
+    return {"part_cap": part_cap(sizes, kinds, shell), "hero": hero, "part_kinds": sorted(kinds), "decal": decal}
 
 
 # Returns the part cap of two merged pictures: none when either is uncapped, else the larger.
@@ -178,6 +184,7 @@ def merge_same_content(plan, keyer):
         if "part_cap" in first or "part_cap" in entry:
             first["part_cap"] = merge_part_caps(first.get("part_cap"), entry.get("part_cap"))
             first["hero"] = bool(first.get("hero")) or bool(entry.get("hero"))
+            first["decal"] = bool(first.get("decal")) and bool(entry.get("decal"))
             first["part_kinds"] = sorted(set(first.get("part_kinds", ())) | set(entry.get("part_kinds", ())))
         first["users"] = sorted(set(first["users"]) | set(entry["users"]))
         first["uses"] = sorted(set(first["uses"]) | set(entry["uses"]))

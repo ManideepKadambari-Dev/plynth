@@ -83,6 +83,36 @@ def apply_streaming(texture):
     ue.try_set_if_changed(texture, "never_stream", False)
 
 
+# The size below which a decal picture looks soft one metre from the wall.
+DECAL_MIN_SIZE = 2048
+
+
+# Sets a decal picture to its full size: the world group, mipmaps from the group, no lower mip kept back, no size limit
+# and streaming on. Compression and sRGB stay as the channel's, so the master material still reads it (issue 125).
+def apply_decal(texture):
+    group = ue.enum_value("TextureGroup", "TEXTUREGROUP_WORLD")
+    if group is not None:
+        ue.try_set_if_changed(texture, "lod_group", group)
+    apply_streaming(texture)
+    ue.try_set_if_changed(texture, "lod_bias", 0)
+    ue.try_set_if_changed(texture, "max_texture_size", 0)
+
+
+# Returns what is wrong with a decal picture, or an empty text: a bias or size limit that shrinks it, or a source
+# smaller than DECAL_MIN_SIZE on its longer side.
+def decal_problem(texture):
+    bias = ue.try_get(texture, "lod_bias")
+    if bias:
+        return "has LOD bias %s, so it looks soft up close" % bias
+    limit = ue.try_get(texture, "max_texture_size")
+    if limit:
+        return "has a size limit of %s, so it looks soft up close" % limit
+    size = virtual_textures.texture_size(texture)
+    if size is not None and size < DECAL_MIN_SIZE:
+        return "is only %d pixels on its longer side, under %d, so it looks soft up close" % (size, DECAL_MIN_SIZE)
+    return ""
+
+
 # Returns what is wrong with a texture's settings for its channel, or an empty text.
 def problem(texture, channel, srgb=None):
     srgb = is_srgb(channel)

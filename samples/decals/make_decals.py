@@ -19,7 +19,9 @@ import zlib
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LONGEST = 1024
+LONGEST = 2048
+# Pixel measures below were tuned on a picture 1024 long; they scale with the real size so the look stays the same.
+SCALE = LONGEST / 1024.0
 
 
 # Returns a smooth 0 to 1 step between two edges.
@@ -89,7 +91,7 @@ def stamp(mask, x, y, radius, strength=1.0):
 
 # Draws a crack from a point in a direction, wandering and branching, onto a mask. Positions are in pixels.
 def crack(rng, mask, x, y, angle, length, width, branches=2, depth=0):
-    step = 1.0
+    step = SCALE
     steps = int(length / step)
     for k in range(steps):
         t = k / max(1, steps)
@@ -147,22 +149,22 @@ def oil_stain(rng, h, w):
 
 def wall_crack(rng, h, w):
     mask = np.zeros((h, w))
-    crack(rng, mask, w * 0.5, 2, np.pi / 2 + rng.normal(0, 0.15), h * 0.97, 3.2)
+    crack(rng, mask, w * 0.5, 2 * SCALE, np.pi / 2 + rng.normal(0, 0.15), h * 0.97, 3.2 * SCALE)
     alpha = np.clip(mask, 0, 1)
-    shadow = np.clip(np.roll(alpha, 2, axis=1) * 0.35, 0, 1)
+    shadow = np.clip(np.roll(alpha, int(round(2 * SCALE)), axis=1) * 0.35, 0, 1)
     return tint(rng, h, w, (0.07, 0.065, 0.06), 0.2), np.clip(np.maximum(alpha, shadow * (1 - alpha)), 0, 1)
 
 
 def hairline_cracks(rng, h, w):
     mask = np.zeros((h, w))
     for k in range(4):
-        crack(rng, mask, w * (0.2 + 0.6 * rng.random()), h * (0.1 + 0.2 * rng.random()), rng.random() * 2 * np.pi, h * 0.5, 2.0, 3)
+        crack(rng, mask, w * (0.2 + 0.6 * rng.random()), h * (0.1 + 0.2 * rng.random()), rng.random() * 2 * np.pi, h * 0.5, 2.0 * SCALE, 3)
     return tint(rng, h, w, (0.10, 0.095, 0.09), 0.2), np.clip(mask * 0.85, 0, 1)
 
 
 def floor_crack(rng, h, w):
     mask = np.zeros((h, w))
-    crack(rng, mask, 2, h * 0.5, 0.0 + rng.normal(0, 0.1), w * 0.97, 3.6, 3)
+    crack(rng, mask, 2 * SCALE, h * 0.5, 0.0 + rng.normal(0, 0.1), w * 0.97, 3.6 * SCALE, 3)
     return tint(rng, h, w, (0.06, 0.06, 0.06), 0.2), np.clip(mask, 0, 1)
 
 

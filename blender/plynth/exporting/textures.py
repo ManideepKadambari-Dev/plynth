@@ -217,7 +217,7 @@ def source_size(entry):
 # that cannot be measured keeps the size it has. Without a cap nothing is made smaller. An ORM entry also keeps
 # the pixels of its separate maps, for the memory the report says packing saved.
 def entry_sizes(entry, budget):
-    cap = texture_budget.cap_for(entry["small"], budget, entry.get("part_cap"), entry.get("hero"))
+    cap = texture_budget.cap_for(entry["small"], budget, entry.get("part_cap"), entry.get("hero"), bool(entry.get("decal")))
     if entry.get("orm"):
         sizes = [texture_budget.image_size(path) for path in entry["sources"].values()]
         sizes = [size for size in sizes if size[0] and size[1]]
@@ -655,7 +655,7 @@ def run(ctx):
     ctx.state["texture_weight"] = weight
     small = small_owners(ctx, budget.get("small_item_size", 0.5)) if budget else set()
     sizes = (budget or {}).get("part_max_size") or {}
-    usage = owner_usage(ctx, budget.get("hero_materials")) if budget and (sizes or budget.get("hero_materials")) else None
+    usage = owner_usage(ctx, budget.get("hero_materials")) if budget else None
     for entry in plan:
         entry["small"] = bool(entry["users"]) and all(owner in small for owner in entry["users"])
         if usage is not None:

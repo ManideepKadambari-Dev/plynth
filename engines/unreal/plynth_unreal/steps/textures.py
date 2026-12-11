@@ -31,7 +31,8 @@ def run(ctx):
         if not os.path.isfile(filename):
             raise LinkError("material_failed", "The texture file %s is missing." % filename)
         path = ctx.textures_folder + "/" + texture["asset"]
-        extra = (texture["channel"], texture["srgb"]) + (("streaming",) if streamed else ())
+        decal = bool(texture.get("decal"))
+        extra = (texture["channel"], texture["srgb"]) + (("streaming",) if streamed else ()) + (("decal",) if decal else ())
         asset = ue.load(path)
         if asset is not None and not ctx.changed("textures", texture_key(texture["file"])):
             ctx.claim(asset, path, "unchanged")
@@ -43,6 +44,8 @@ def run(ctx):
         action = "created" if asset is None else "updated"
         asset = importing.import_texture(filename, ctx.textures_folder, texture["asset"])
         texture_settings.apply(asset, texture["channel"], texture["srgb"])
-        if streamed:
+        if decal:
+            texture_settings.apply_decal(asset)
+        elif streamed:
             texture_settings.apply_streaming(asset)
         ctx.claim(asset, path, action, source_hash)
