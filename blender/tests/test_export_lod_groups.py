@@ -40,7 +40,7 @@ class LodGroupTests(ExportTest):
 
     # Exports the dense building into a folder with or without LOD groups and returns (result output, file path).
     def export_into(self, name, lods, **extra):
-        params = self.params(blend_file=self.dense)
+        params = self.params(blend_file=self.dense, force=True)
         params["output_folder"] = self.path(name, ".staging")
         if lods:
             params["lod_groups"] = True
