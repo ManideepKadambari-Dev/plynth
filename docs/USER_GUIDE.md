@@ -2390,7 +2390,7 @@ The meshes are named `SM_<building name>`, with collision shapes Unreal reads. W
 
 ### One Blueprint per building
 
-The whole building is one Blueprint, `BP_<building name>`, in the building's folder. Its components hold everything: a mesh component for each floor mesh, one instanced mesh component for each mesh placed more than once (ten chairs cost one), a child actor for each door leaf and window sash, and a light component for each light strip piece and downlight. All of them hang from a scene component called `Root`.
+The whole building is one Blueprint, `BP_<building name>`, in the building's folder. Its components hold everything: a mesh component for each floor mesh, one instanced mesh component for each mesh placed more than once (ten chairs cost one), the door leaves and window sashes as still instances with the component that makes them real near the player (or a child actor for each with **Doors and windows open only near the player** off), and a light component for each light strip piece and downlight. All of them hang from a scene component called `Root`.
 
 The first send places one copy of it in the open level, at the origin, labelled with the building's name in the outliner folder `Plynth`. Place as many more copies as you like, in any level. Every later send updates the Blueprint, never your copies: each copy in every level shows the new building, and stays where you put it.
 
@@ -2461,7 +2461,19 @@ Plynth makes these classes the first time a building needs them and never change
 
 **Your own classes.** In the folded **Game settings** of the card, **Door class**, **Window class** and **Light class** take the path of your own Blueprint, for example `/Game/Gameplay/BP_MyDoor`. Plynth then places your class instead of its own, at the same place, and sets the values above on each copy when your class has variables of those names (a light gets `Intensity` in lumens, `LightColor`, `AttenuationRadius` and `Room`). Leave the field empty for Plynth's own. The command line is `plynth link unreal set --door-class`, `--window-class` and `--light-class`.
 
-Unreal 5.8 can make a Blueprint Interface from a script but cannot add one to a Blueprint, so Plynth's classes have the calls without an interface. To call them through your own interface, add it to the class in Unreal by hand; Plynth never changes the class again.
+Unreal 5.8 can make a Blueprint Interface from a script but cannot add one to a Blueprint, so Plynth's classes have the calls without an interface. To call them through your own interface, add it to the class in Unreal by hand; Plynth never changes the class again, except that a door or window class made before 0.5.4 gets the tag `PlynthLeaf` on its leaf once.
+
+**Real doors only near the player.** By default each door leaf and window sash is a still mesh of the building, closed, and becomes a real `BP_PlynthDoor` or `BP_PlynthWindow` (or your own class) only when the player comes near, 30 m from any of the building's doors and windows. It looks the same at every distance, and a level of many buildings holds a few dozen door actors instead of tens of thousands. The real ones live in `BP_<Building>_Openings`, which the building makes as a child actor while the player is near and takes away 5 m farther out; a door left open stays open as a still mesh. In **Game settings**, **Doors and windows open only near the player** turns this off, so every door and window is a real actor everywhere, and **Doors open within** sets the distance. The command line is `plynth link unreal set --openings near|always` and `--openings-radius <metres>`.
+
+For your game code, each building holds a component **Openings** (class `BPC_PlynthOpenings`):
+
+- **OpeningActor** with a name gives the real door or window of that name while the player is near, and nothing when it is a still mesh. The names are those the child actors had in the building's Blueprint before, such as `Door_o3` or `Window_o5_Left`; the list **Holders** has them all, and **Openings** the opening of each in the same order.
+- Set **KeepNear** to true and call **Check** to make a building's doors and windows real at once, wherever the player is, for example before a scripted scene; set it back to false to let them go when the player is away.
+- Set **Watcher** to any actor, such as a camera or another pawn, to measure from it instead of the player's pawn. With no pawn and no watcher nothing changes.
+- **NearDistance** and **FarDistance** are the distances in centimetres from the building's origin, already including how far its farthest door stands from it.
+- The real doors carry the same tags as before (`Plynth.Door`, `Room:<id>` and the others) on their child actor components in `BP_<Building>_Openings`. The still leaves carry `Plynth.StaticLeaf`.
+
+Your own door or window class needs one static mesh component tagged `PlynthLeaf` that shows the leaf mesh it is given; Plynth moves it to the still leaf's place and back. A class without it stays a real actor everywhere, and the link report names it. A door whose building went still and came back keeps its leaf where it was, but its **IsOpen** reads false until it is opened or closed again. Each player's machine makes the doors near its own pawn, so in a game with a dedicated server use **always**.
 
 ### PCG and World Partition
 
@@ -2489,7 +2501,7 @@ Your graph or game code can read the actor tags of the spawned copies (Actor Has
 - **Distance versions without Nanite** (on by default): meshes that do not use Nanite, such as glass, get two distance versions Unreal Engine makes at half and a quarter of their triangles. The mesh itself is never changed, and meshes under 1000 triangles, meshes with distance versions of their own and meshes the export sent versions for are left alone. `plynth link unreal set --lods on|off`.
 - **Lights fade at** (40 m by default): each light fades out at this distance, lights outside the rooms at twice it, so a street of buildings does not light every room. **Never** keeps every light on at any distance. `plynth link unreal set --light-distance 40` or `off`.
 
-Without any setting, a send also joins components that show the same mesh with the same materials into one instanced component, makes the parts that never move static when the project has no baked lighting (as in Unreal 5.8's own templates) so their shadows stay cached, leaves the shadow off small props in the rooms (up to 0.5 m), and gives props without a cull distance the one of their size class (the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m). Doors, windows and lights stay movable. The send's Nanite check says how many meshes use Nanite.
+Without any setting, a send also joins components that show the same mesh with the same materials into one instanced component, makes the parts that never move static when the project has no baked lighting (as in Unreal 5.8's own templates) so their shadows stay cached, leaves the shadow off small props in the rooms (up to 0.5 m), and gives props without a cull distance the one of their size class (the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m). Doors, windows and lights stay movable. Every mesh keeps its shadow cached until it moves, small glowing pieces such as bulbs light their room in Lumen, and with an HLOD layer but no far version the inside of the building and the props stay out of the HLOD mesh, as does glass that has a far opaque twin. The send's Nanite check says how many meshes use Nanite. Doors and windows are still meshes away from the player (see "Doors, windows and lights for your game").
 
 ### Updates after a build
 

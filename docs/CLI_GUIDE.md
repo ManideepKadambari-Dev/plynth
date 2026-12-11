@@ -6061,7 +6061,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; they stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6285,6 +6285,31 @@ plynth link unreal set --lods on --light-distance 60
 ```
 
 The answers of `link unreal status` and `link unreal set` carry `nanite`, `lods` and `light_distance` among the settings. The send's check `nanite` says how many meshes use Nanite, for example "Nanite is on for 182 of 190 meshes; the other 8 have a see-through slot."
+
+#### Doors and windows near the player
+
+A city of 500 copies held about 30,500 door and window actors, one for each leaf and sash, and the editor needed about 14 GB for them. A send now shows every door leaf and window sash as a still mesh of the building, closed, and makes the real door and window actors only around the player:
+
+- Each leaf is an instance of an instanced component of the building's Blueprint, one component for each leaf mesh, named `Static_<first leaf>` and tagged `Plynth.StaticLeaf`. It looks the same as the real leaf: the same mesh, materials, place, draw distance and shadows.
+- The real doors and windows, the same classes with the same values and tags as before, move into `BP_<Building>_Openings` (and `BP_<Building>_Interior_Openings` or `BP_<Building>_Exterior_Openings` for those Blueprints). It is never placed in the level.
+- The building gets a child actor component `OpeningsHolder` and a component `Openings` of Plynth's class `BPC_PlynthOpenings`. Twice a second it measures how far the player's pawn is from the building. When any door or window is within the radius, the holder makes the real doors and windows; each takes the place of its still leaf, which shrinks to nothing. 5 m beyond the radius they go again, and each still leaf takes the place and the open or closed state of its door. The swap shows no change on screen.
+- A user's door or window class needs a static mesh component tagged `PlynthLeaf` that shows the leaf. A class without one stays a real actor everywhere, and the link report says so.
+
+| Option | Meaning |
+|---|---|
+| `--openings near\|always` | near (the default): doors and windows are still meshes and become real actors only near the player, as above. always: every door and window is a real actor everywhere, as before 0.5.4. Saved as `links.unreal.openings`, written only when always. |
+| `--openings-radius <metres>` | How near the player a door or window must be to become a real actor, from above 0 to 10000 metres; 30 by default. Saved as `links.unreal.openings_radius`, written only when not 30. |
+
+```
+plynth link unreal set --openings-radius 20
+plynth link unreal set --openings always
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"openings":"near","openings_radius":20.0,"target":null}}}
+```
+
+The answers of `link unreal status` and `link unreal set` carry `openings` and `openings_radius` among the settings. The send's check `near_openings` says how many doors and windows are still meshes, and fails when a still leaf, the holder Blueprint or the `Openings` component is missing.
 
 ### link unreal unlink
 
