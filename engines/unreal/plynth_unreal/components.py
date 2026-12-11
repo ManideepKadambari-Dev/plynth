@@ -85,13 +85,24 @@ def remove(blueprint, context, handle):
     return subsystem().delete_subobject(context, handle, blueprint) >= 1
 
 
-# Returns the root scene component Plynth's components hang from, adding it the first time.
-def root(blueprint, actor_root, found):
+# Returns the root scene component Plynth's components hang from, adding it the first time, and whether its mobility
+# changed. The root is static when the parts that hang from it may be (a static part cannot hang from a movable
+# root); moving pieces and lights under it stay movable.
+def root(blueprint, actor_root, found, static=False):
     if bp.ROOT in found:
-        return found[bp.ROOT][0]
-    handle, template = add(blueprint, actor_root, "root", bp.ROOT)
-    ue.try_set(template, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.CLASS_PREFIX + "root")])
-    return handle
+        handle, template = found[bp.ROOT]
+    else:
+        handle, template = add(blueprint, actor_root, "root", bp.ROOT)
+        ue.try_set(template, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.CLASS_PREFIX + "root")])
+    return handle, set_mobility(template, "static" if static else "movable")
+
+
+# Sets the mobility of a template by name, static or movable. Returns True when it changed.
+def set_mobility(template, name):
+    wanted = ue.enum_value("ComponentMobility", name.upper())
+    if wanted is None or ue.try_get(template, "mobility") == wanted:
+        return False
+    return ue.try_set(template, "mobility", wanted)
 
 
 # Returns an engine transform of a blueprint_plan transform.
@@ -132,11 +143,13 @@ def write(ctx, template, item):
     kind = item["kind"]
     if kind == "mesh":
         write_mesh(ctx, template, item)
+        write_draw(template, values)
         write_looks(template, values, False)
         write_hlod(template, values)
     elif kind == "instanced":
         write_mesh(ctx, template, item)
         write_instances(template, values["instances"], values.get("instance_data"))
+        write_draw(template, values)
         write_looks(template, values, True)
         write_hlod(template, values)
     elif kind == "child":
@@ -157,6 +170,13 @@ def write_mesh(ctx, template, item):
     if names and mesh is not None:
         keys = keys_by_slot(mesh_slot_names(mesh), names, keys)
     ue.try_set(template, "override_materials", materials(ctx, keys))
+
+
+# Sets how a mesh template draws: static when the plan says the part never moves, and no shadow for a small prop. A
+# template the plan says nothing about is movable and casts shadows, as the engine makes it.
+def write_draw(template, values):
+    set_mobility(template, values.get("mobility") or "movable")
+    ue.try_set(template, "cast_shadow", bool(values.get("cast_shadow", True)))
 
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
@@ -378,8 +398,8 @@ def write_child_data(template, data):
             ue.warn("could not set %s on the child actor of %s: %s" % (name, template.get_name(), error))
 
 
-# Sets a light template's brightness in lumens, reach, colour, shadows, and its cone or size. Lights move, so the
-# building needs no light build.
+# Sets a light template's brightness in lumens, reach, colour, shadows, the distance it fades out at, and its cone or
+# size. Lights move, so the building needs no light build.
 def write_light(template, values):
     mobility = ue.enum_value("ComponentMobility", "MOVABLE")
     if mobility is not None:
@@ -390,6 +410,8 @@ def write_light(template, values):
     ue.try_set(template, "intensity", float(values["lumens"]))
     ue.try_set(template, "attenuation_radius", float(values["radius"]))
     ue.try_set(template, "cast_shadows", bool(values["shadows"]))
+    ue.try_set(template, "max_draw_distance", float(values.get("max_draw_cm") or 0.0))
+    ue.try_set(template, "max_distance_fade_range", float(values.get("fade_cm") or 0.0))
     red, green, blue = values["color"]
     try:
         template.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)

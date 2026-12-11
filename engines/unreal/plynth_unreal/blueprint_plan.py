@@ -219,6 +219,6 @@ def diff(existing, planned, groups):
     return plan
 
 
-# True when the diff changes the Blueprint.
+# True when the diff changes the Blueprint, its root's mobility included.
 def changes_anything(plan):
-    return bool(plan["add"] or plan["change"] or plan["remove"])
+    return bool(plan["add"] or plan["change"] or plan["remove"] or plan.get("root"))

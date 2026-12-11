@@ -151,8 +151,9 @@ def run(ctx):
 # Returns the diff it carried out.
 def update(ctx, blueprint, planned=None):
     actor_root, found = components.read(blueprint)
-    root = components.root(blueprint, actor_root, found)
+    root, moved = components.root(blueprint, actor_root, found, getattr(ctx, "static_mobility", False))
     plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
+    plan["root"] = moved
     for name in plan["remove"]:
         if not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))

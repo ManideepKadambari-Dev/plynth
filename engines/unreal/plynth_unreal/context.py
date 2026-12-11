@@ -17,10 +17,14 @@ LIBRARY_PATH = "/Game/Plynth/Library"
 FULL_QUALITY = {"target": "full", "nanite": True, "lod_count": 3, "collision": "simple", "extras": []}
 
 
-# Returns the quality switches of a job: its "quality" object, or the full target's when it has none.
+# Returns the quality switches of a job: its "quality" object, or the full target's when it has none. The link's own
+# Nanite switch (job "nanite", on when missing) turns Nanite off whatever the target says.
 def quality_of(job):
     found = job.get("quality")
-    return dict(found) if isinstance(found, dict) else dict(FULL_QUALITY)
+    quality = dict(found) if isinstance(found, dict) else dict(FULL_QUALITY)
+    if job.get("nanite") is False:
+        quality["nanite"] = False
+    return quality
 
 
 class Context:
@@ -50,6 +54,8 @@ class Context:
         self.pack = job["pack_materials"]
         self.quality = quality_of(job)  # the quality target's engine switches, the full target's when missing
         self.expected = set()      # package paths of every asset this job keeps
+        self.nanite_wanted = {}    # package path of each mesh a step set up to whether it wants Nanite
+        self.static_mobility = False  # True when the project has no baked lighting, so parts that never move are static
         self.mesh_assets = {}      # mesh asset name to its package path, for the job's meshes and kit pieces
         self.parents = {}          # blend to the parent material
         self.class_instances = {}  # class instance asset name to the class instance

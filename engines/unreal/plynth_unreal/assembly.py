@@ -3,9 +3,11 @@ import math
 import os
 import re
 
+import unreal
+
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import placements_file
+from . import jobfile, mesh_settings, placements_file, ue
 from .errors import LinkError
 from .parameters import CUSTOM_DATA_DEFAULT
 
@@ -19,6 +21,26 @@ FOLDER = re.compile(r"^[A-Za-z0-9_/-]*$")
 DEFAULT_RADIUS_M = 6.0
 # The name of the component that holds the far version of the building.
 FAR_NAME = "FarVersion"
+# The HLOD layer Plynth makes when the send has a far version and the job names no layer: it places each far
+# version as an instance, so streamed out buildings show their far version. It lives with Plynth's shared classes.
+FAR_HLOD_LAYER = "/Game/Plynth/Classes/HLOD_Plynth_Far"
+# The size classes of props without a cull distance of their own when the project's budget gives none: largest side
+# and distance in metres (core BudgetChoices.h, kCullDefaults). Bigger props are never culled.
+DEFAULT_CULL_CLASSES = ({"name": "tiny", "max_side": 0.15, "distance": 10.0},
+                        {"name": "small", "max_side": 0.5, "distance": 25.0},
+                        {"name": "medium", "max_side": 1.5, "distance": 60.0})
+# The kinds of part and library asset that are props (blender cull_rules.PROP_KINDS).
+PROP_KINDS = ("item", "dressing")
+# Props inside the rooms up to this largest side, in metres, cast no shadow: the light they block is too small to see
+# beside the room's own shadows, and each one costs a shadow draw for every light that reaches it.
+SMALL_SHADOW_SIDE_M = 0.5
+# How far a light shines before it fades out, in metres, when the job gives no light distance (core ExportGroups.h,
+# kDefaultLightDistance). Lights outside the rooms reach twice as far. The last quarter of the distance fades.
+DEFAULT_LIGHT_DISTANCE_M = 40.0
+OUTSIDE_LIGHT_FACTOR = 2.0
+LIGHT_FADE_SHARE = 0.25
+# The keys a mesh component's values may differ in and still join another component of the same mesh as instances.
+PLACE_KEYS = ("transform", "instances", "instance_data")
 
 
 # Returns the send groups a job carries: every group unless the job sends only some.
@@ -299,12 +321,22 @@ def cull_distances(ctx):
     return found
 
 
+# Returns the HLOD layer path the building's copies use: the job's own, or Plynth's far layer when the send has a far
+# version and the copies stream with the grid but the job names no layer, else None.
+def hlod_layer(ctx):
+    world = (getattr(ctx, "job", None) or {}).get("world")
+    world = world if isinstance(world, dict) else {}
+    if world.get("hlod_layer"):
+        return world["hlod_layer"]
+    if getattr(ctx, "far_proxy", None) is not None and world.get("spatially_loaded", True):
+        return FAR_HLOD_LAYER
+    return None
+
+
 # Returns True when the job has both a far version and an HLOD layer, so the far version is the one thing merged into
 # the HLOD mesh.
 def far_is_hlod(ctx):
-    world = (getattr(ctx, "job", None) or {}).get("world")
-    layer = world.get("hlod_layer") if isinstance(world, dict) else None
-    return bool(layer) and getattr(ctx, "far_proxy", None) is not None
+    return getattr(ctx, "far_proxy", None) is not None and bool(hlod_layer(ctx))
 
 
 # Returns True for the child actor of a door or window leaf: a moving piece in the openings group.
@@ -312,11 +344,12 @@ def is_leaf_child(item):
     return item["kind"] == "child" and item["group"] == "openings" and "OpenAngle" in (item["values"].get("data") or {})
 
 
-# Gives the mesh components a farthest draw distance, in centimetres: the cull distance of their mesh (issue 258) and,
-# when the send made a far version of the building, that version's swap distance, whichever is nearer. The far version
-# itself is added as one more component that draws only beyond that distance (issue 124). A door or window leaf, which
-# is a child actor with its own class, gets the same far distance on the leaf of its own copy. With an HLOD layer the
-# far version is marked as the only part that goes into the HLOD mesh.
+# Gives the mesh components a farthest draw distance, in centimetres: the cull distance of their mesh (issue 258) or,
+# for a prop without one, the distance of its size class, and, when the send made a far version of the building, that
+# version's swap distance, whichever is nearer. The far version itself is added as one more component that draws only
+# beyond that distance (issue 124). A door or window leaf, which is a child actor with its own class, gets the same far
+# distance on the leaf of its own copy. With an HLOD layer the far version is marked as the only part that goes into
+# the HLOD mesh.
 def add_draw_distances(ctx, specs):
     culls = cull_distances(ctx)
     far = getattr(ctx, "far_proxy", None)
@@ -331,6 +364,8 @@ def add_draw_distances(ctx, specs):
             continue
         mesh = item["values"].get("mesh") or ""
         metres = culls.get(mesh) or culls.get(mesh.rsplit("/", 1)[-1])
+        if metres is None and is_prop(ctx, item):
+            metres = class_distance(ctx, largest_side(item))
         limit = metres * CM if metres else None
         if far_cm:
             limit = far_cm if limit is None else min(limit, far_cm)
@@ -338,8 +373,173 @@ def add_draw_distances(ctx, specs):
             item["values"]["max_draw_cm"] = round(limit, 2)
     if far:
         extra = {"hlod": True} if hlod else {}
+        if getattr(ctx, "static_mobility", False):
+            extra["mobility"] = "static"
         specs.append(bp.spec(FAR_NAME, "mesh", "shell", tags=["Plynth.Far"], materials=[], slots=[], mesh=far["mesh"],
                              min_draw_cm=round(far_cm, 2), far=True, **extra))
+
+
+# Returns the cull classes of the send: the project budget's from the job, else Plynth's defaults.
+def cull_classes(ctx):
+    found = jobfile.cull_classes(getattr(ctx, "job", None) or {})
+    return found if found is not None else DEFAULT_CULL_CLASSES
+
+
+# Returns the cull distance in metres of a prop by its largest side, or None when no class holds it, its class is
+# never culled or its size is not known.
+def class_distance(ctx, side):
+    if side is None:
+        return None
+    for found in cull_classes(ctx):
+        if side <= float(found["max_side"]):
+            distance = float(found["distance"])
+            return distance if distance > 0.0 else None
+    return None
+
+
+# Returns the kinds of the library assets of the parts file, by asset id, read once per send.
+def library_kinds(ctx):
+    found = getattr(ctx, "library_kind_of", None)
+    if found is not None:
+        return found
+    found = {}
+    doc = getattr(ctx, "parts_doc", None)
+    parts = (getattr(ctx, "job", None) or {}).get("parts")
+    if doc is None and isinstance(parts, dict) and parts.get("placements_file"):
+        filename = ctx.source(parts["placements_file"])
+        if os.path.isfile(filename):
+            try:
+                doc = placements_file.read(filename)
+            except LinkError:
+                doc = None
+    for mesh in (doc or {}).get("meshes") or []:
+        library = mesh.get("library")
+        if isinstance(library, dict) and library.get("asset"):
+            found[str(library["asset"])] = mesh.get("kind")
+    ctx.library_kind_of = found
+    return found
+
+
+# True for a mesh component that is a prop: a Plynth part of a prop kind, or a library asset of a prop kind.
+def is_prop(ctx, item):
+    tags = item["values"].get("tags") or []
+    for tag in tags:
+        if tag.startswith("Part.Kind:") and bp.PART_TAG in tags:
+            return tag[len("Part.Kind:"):] in PROP_KINDS
+        if tag.startswith("Library.Asset:"):
+            return library_kinds(ctx).get(tag[len("Library.Asset:"):], "item") in PROP_KINDS
+    return False
+
+
+# Returns the largest side in metres of what a mesh component shows, its mesh's size times its largest scale, or None
+# when the mesh or its size is not known.
+def largest_side(item):
+    values = item["values"]
+    side = mesh_settings.largest_side_m(ue.load(values.get("mesh"))) if values.get("mesh") else None
+    if side is None:
+        return None
+    places = values.get("instances") or [values.get("transform") or bp.transform()]
+    scale = max([max(abs(float(n)) for n in place.get("scale") or [1.0]) for place in places] or [1.0])
+    return side * scale
+
+
+# Joins the mesh components that show the same mesh in the same way, with the same materials, group, tags, looks and
+# distances, into one instanced component named after the first, whose instances are their places. One component
+# for many copies of a piece means one draw and one culling test for all of them instead of one each, and the
+# picture is the same. The far version and components with their own per instance data in only some are left alone.
+def join_repeats(specs):
+    groups = {}
+    order = []
+    for item in specs:
+        key = repeat_key(item)
+        if key is None:
+            order.append([item])
+            continue
+        if key not in groups:
+            groups[key] = []
+            order.append(groups[key])
+        groups[key].append(item)
+    return [members[0] if len(members) == 1 else joined(members) for members in order]
+
+
+# Returns what decides whether two mesh components can be joined, or None for one that is never joined.
+def repeat_key(item):
+    values = item["values"]
+    if item["kind"] not in ("mesh", "instanced") or values.get("far") or not values.get("mesh"):
+        return None
+    if item["kind"] == "instanced" and values.get("transform") != bp.transform():
+        return None
+    rest = dict((name, value) for name, value in values.items() if name not in PLACE_KEYS)
+    return json.dumps([item["group"], rest, "instance_data" in values], sort_keys=True)
+
+
+# Returns one instanced component holding the places of every member, in order.
+def joined(members):
+    first = members[0]
+    values = dict((name, value) for name, value in first["values"].items() if name not in PLACE_KEYS)
+    instances = []
+    data = []
+    for item in members:
+        if item["kind"] == "instanced":
+            instances += list(item["values"].get("instances") or [])
+            data += list(item["values"].get("instance_data") or [])
+        else:
+            instances.append(item["values"]["transform"])
+    values["instances"] = instances
+    if "instance_data" in first["values"]:
+        values["instance_data"] = data
+    return bp.spec(first["name"], "instanced", first["group"], **values)
+
+
+# Returns True when the project draws without baked lighting, so building parts that never move can be static and
+# the engine keeps their shadows cached. Projects that allow baked lighting keep everything movable, so nothing needs
+# a lighting build. None when this engine does not say, which counts as allowed.
+def static_lighting_off():
+    try:
+        settings = unreal.get_default_object(unreal.RendererSettings)
+        return not bool(settings.get_editor_property("allow_static_lighting"))
+    except Exception:
+        return False
+
+
+# Gives the planned components how they draw (issue 243, the 500 building test): mesh components that never move are
+# static when the project has no baked lighting; small props inside the rooms cast no shadow; every Plynth light fades
+# out at the job's light distance, twice that for lights outside the rooms, 0 for no limit. Door and window leaves
+# keep their own classes, which move.
+def add_draw_settings(ctx, specs):
+    distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
+    for item in specs:
+        values = item["values"]
+        if item["kind"] in ("mesh", "instanced"):
+            if ctx.static_mobility:
+                values["mobility"] = "static"
+            tags = values.get("tags") or []
+            if is_prop(ctx, item) and bp.OUTSIDE_TAG not in tags:
+                side = largest_side(item)
+                if side is not None and side <= SMALL_SHADOW_SIDE_M:
+                    values["cast_shadow"] = False
+        elif item["kind"] == "light" and distance:
+            outside = "Room:Outside" in (values.get("tags") or [])
+            reach = float(distance) * (OUTSIDE_LIGHT_FACTOR if outside else 1.0) * CM
+            values["max_draw_cm"] = round(reach, 2)
+            values["fade_cm"] = round(reach * LIGHT_FADE_SHARE, 2)
+
+
+# Returns the materials file keys the components of the assembly put on each mesh, by the mesh's asset name, for the
+# steps that set up a mesh before the Blueprint is planned. Empty when the job has no assembly file.
+def keys_by_asset(ctx):
+    path = assembly_path(ctx)
+    if path is None:
+        return {}
+    doc = read(path)
+    assets = dict((mesh["id"], mesh["asset"]) for mesh in doc["meshes"])
+    found = {}
+    for component in doc["components"]:
+        mesh = component.get("mesh")
+        asset = assets.get(mesh) or assets.get(strip_kit(mesh)) if isinstance(mesh, str) else None
+        if asset:
+            found.setdefault(asset, set()).update(str(key) for key in component.get("materials") or [] if key)
+    return found
 
 
 # Returns the assembly file the job names, or None for a job of the older form without one.
@@ -358,11 +558,14 @@ def assembly_path(ctx):
 # meshes, placements, openings and light files.
 def plan(ctx):
     path = assembly_path(ctx)
+    ctx.static_mobility = static_lighting_off()
     if path is not None:
         doc = read(path)
         ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]
         ctx.budgets = doc.get("budgets")
         specs, pieces = from_assembly(ctx.job, doc, ctx.building, import_places(ctx))
+        specs = join_repeats(specs)
+        add_draw_settings(ctx, specs)
         ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
         ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]
         add_draw_distances(ctx, specs)

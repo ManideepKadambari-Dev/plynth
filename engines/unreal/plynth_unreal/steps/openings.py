@@ -4,7 +4,7 @@ import re
 
 import unreal
 
-from .. import importing, ue
+from .. import importing, mesh_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -66,7 +66,9 @@ def read_sidecar(path):
 
 
 # Imports the file of the door leaves and window sashes into Openings/, one mesh per piece, and remembers each
-# piece with the package path of its mesh. Skips the import when nothing in the file changed.
+# piece with the package path of its mesh. Skips the import when nothing in the file changed. A door leaf gets Nanite
+# when the materials file shows every slot is opaque or masked; a window sash with glass, or a piece whose materials
+# the job does not carry, stays an ordinary mesh.
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
 def import_pieces(ctx):
     data = read_sidecar(ctx.source(sidecar_name(ctx)))
@@ -87,6 +89,11 @@ def import_pieces(ctx):
         for old, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
     ctx.pieces = [dict(piece, path=path) for piece, path in zip(data["pieces"], paths)]
+    for path in paths:
+        mesh = ue.load(path)
+        if mesh is not None:
+            wanted = mesh_settings.blends_known(ctx, mesh) and mesh_settings.wants_nanite(ctx, mesh, False)
+            mesh_settings.apply_nanite(ctx, mesh, path, wanted)
 
 
 # Returns what the Blueprint at a path lacks to swing a piece, or None when it is complete: a leaf mesh component,

@@ -68,8 +68,8 @@ def door_spec(actor_class):
 
 class LeafDistanceTests(unittest.TestCase):
     # Runs add_draw_distances on specs with a far version, and an HLOD layer when asked.
-    def planned(self, specs, hlod=None, far=True):
-        ctx = fake_engine.context("x", world={"spatially_loaded": True, "hlod_layer": hlod})
+    def planned(self, specs, hlod=None, far=True, loaded=True):
+        ctx = fake_engine.context("x", world={"spatially_loaded": loaded, "hlod_layer": hlod})
         ctx.instance_doc = None
         ctx.far_proxy = dict(FAR) if far else None
         assembly.add_draw_distances(ctx, specs)
@@ -81,7 +81,20 @@ class LeafDistanceTests(unittest.TestCase):
         specs = self.planned([door_spec(gc.class_path("door")), light])
         self.assertEqual(specs[0]["values"]["leaf_max_draw_cm"], 15000.0)
         self.assertNotIn("leaf_max_draw_cm", specs[1]["values"])
+
+    # A far version of copies that stream, with no HLOD layer named, goes into Plynth's own far layer; always loaded
+    # copies need no HLOD.
+    def test_far_version_without_a_layer_uses_plynths_layer(self):
+        specs = self.planned([door_spec(gc.class_path("door"))])
+        self.assertIs(specs[0]["values"]["hlod"], False)
+        self.assertIs(specs[-1]["values"]["hlod"], True)
+        ctx = fake_engine.context("x", world={"spatially_loaded": True, "hlod_layer": None})
+        ctx.far_proxy = dict(FAR)
+        self.assertEqual(assembly.hlod_layer(ctx), assembly.FAR_HLOD_LAYER)
+        specs = self.planned([door_spec(gc.class_path("door"))], loaded=False)
         self.assertNotIn("hlod", specs[0]["values"])
+        ctx.far_proxy = None
+        self.assertIsNone(assembly.hlod_layer(ctx))
 
     # Without a far version nothing is planned for leaves.
     def test_no_far_no_leaf_distance(self):

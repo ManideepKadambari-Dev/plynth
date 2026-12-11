@@ -9,7 +9,7 @@ from ..registry import step
 # Imports each mesh file of the job into Meshes/, a file with several meshes into one asset each, skipping a
 # file that has not changed, then the file of repeated meshes. The user's own slot materials are noted before a
 # mesh is imported again, so the slots step can put them back. Every mesh then gets Nanite, unless it has a
-# translucent slot or the quality target turns Nanite off, and simple collision used as complex collision, or the
+# translucent slot or the quality target or the link turns Nanite off, and simple collision used as complex collision, or the
 # engine's default trace on its own triangles when the target asks for detailed collision.
 @step("meshes", 30, "import_failed")
 def run(ctx):
@@ -74,7 +74,6 @@ def weathered(ctx):
 
 # Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it.
 def finish(ctx, asset, path, translucent):
-    changed = mesh_settings.set_nanite(asset, mesh_settings.wants_nanite(ctx, asset, translucent))
-    changed = mesh_settings.set_trace_flag(ctx, asset) or changed
-    if changed:
+    mesh_settings.apply_nanite(ctx, asset, path, mesh_settings.wants_nanite(ctx, asset, translucent))
+    if mesh_settings.set_trace_flag(ctx, asset):
         ctx.touched(asset, path)
