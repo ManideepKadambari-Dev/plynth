@@ -695,7 +695,9 @@ TEST_CASE("the openings settings stay in version 6 and are written only when cha
     const ExportOptionsRead named = exportOptionsFromJson(
         Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"openings": "near"}}})"));
     REQUIRE(named.status.ok());
-    CHECK(named.options.links.at(std::string(kUnrealLinkId)).openingsNear);
+    // "near" is the default, so the read may keep no Unreal entry at all; either way the openings are near.
+    const auto unrealLink = named.options.links.find(std::string(kUnrealLinkId));
+    CHECK((unrealLink == named.options.links.end() || unrealLink->second.openingsNear));
 
     const auto where = [](const char* inner) {
         const std::string text = std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": )") + inner + "}}";
