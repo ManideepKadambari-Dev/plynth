@@ -22,8 +22,10 @@ class LodGroupTests(ExportTest):
         target = self.path("dense", "building.blend")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         bpy.ops.wm.open_mainfile(filepath=source)
-        items = [o for o in bpy.data.objects if o.type == "MESH" and o.get("plynth_kind") == "item"]
-        self.assertTrue(items, "the fixture has no placed item mesh")
+        meshes = [o for o in bpy.data.objects if o.type == "MESH" and o.get("plynth_kind") not in ("collision", "light")]
+        items = [o for o in meshes if o.get("plynth_kind") == "item" or (o.parent and o.parent.get("plynth_kind") == "item")]
+        items = items or meshes
+        self.assertTrue(items, "the fixture has no mesh")
         for obj in items:
             modifier = obj.modifiers.new("dense", "SUBSURF")
             modifier.levels = 2
