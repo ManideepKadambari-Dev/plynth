@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal", "tests", "perf"))
 
 import fake_engine  # noqa: E402,F401
+import fake_unreal  # noqa: E402
 import city_500  # noqa: E402
 
 UNREAL = fake_engine.UNREAL
@@ -128,6 +129,9 @@ class Actor:
     def get_components_by_class(self, cls):
         return list(self.parts.get(cls.__name__, []))
 
+    def get_class(self):
+        return self.cls
+
     def get_actor_location(self):
         return self.location
 
@@ -184,6 +188,9 @@ class StaticMeshActor:
     def set_static_mesh(self, mesh):
         self.mesh = mesh
 
+    def get_class(self):
+        return StaticMeshActor
+
     def set_actor_scale3d(self, scale):
         self.scale = (scale.x, scale.y, scale.z)
 
@@ -195,6 +202,80 @@ class StaticMeshActor:
 
     def set_editor_property(self, name, value):
         self.props[name] = value
+
+
+class PcgSettings(fake_unreal.Plain):
+    # The settings of one node of a PCG graph.
+    pass
+
+
+class PcgGraph:
+    # A PCG graph asset: its nodes' settings and its edges.
+    def __init__(self, path):
+        self.path = path
+        self.nodes = []
+        self.edges = []
+
+    def add_node_of_type(self, cls):
+        settings = PcgSettings(kind=cls.__name__)
+        self.nodes.append(settings)
+        return len(self.nodes) - 1, settings
+
+    def add_edge(self, source, source_pin, target, target_pin):
+        self.edges.append((source, source_pin, target, target_pin))
+        return target
+
+
+class PcgComponent:
+    # The PCG component of a volume. Asked to generate, it hands its graph's spawns to the editor, which makes them a
+    # batch at a time, as PCG does over several frames. short spawns only half of them.
+    def __init__(self, editor):
+        self.editor = editor
+        self.props = {}
+        self.graph = None
+        self.cleaned = 0
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+    def set_graph(self, graph):
+        self.graph = graph
+
+    def generate(self, force):
+        spawns = []
+        for source, _, target, _ in self.graph.edges:
+            points = self.graph.nodes[source].values["points_to_create"]
+            spawner = self.graph.nodes[target].values
+            for point in points:
+                spawns.append((spawner["template_actor_class"], point.values["transform"],
+                               list(spawner.get("tags_to_add_on_actors") or [])))
+        if self.editor.pcg == "short":
+            spawns = spawns[:len(spawns) // 2]
+        self.editor.pcg_spawns.extend(spawns)
+
+    def cleanup(self, remove_components):
+        self.cleaned += 1
+
+
+class PcgVolume:
+    # A PCG volume with its component.
+    def __init__(self, editor, location):
+        self.location = location
+        self.label = ""
+        self.folder = ""
+        self.props = {"tags": [], "pcg_component": PcgComponent(editor)}
+
+    def get_class(self):
+        return PcgVolume
+
+    def set_actor_label(self, label):
+        self.label = label
+
+    def set_folder_path(self, path):
+        self.folder = path
+
+    def get_editor_property(self, name):
+        return self.props[name]
 
 
 class BlueprintClass:
@@ -224,6 +305,9 @@ class Editor:
         self.ended = 0
         self.properties = {}
         self.csv = None
+        self.pcg = "works"
+        self.pcg_spawns = []
+        self.graphs = []
         self.camera_at_command = []
         self.command_times = []
         self.ticks = 0
@@ -234,12 +318,31 @@ class Editor:
 
     # Places an actor.
     def spawn_actor_from_class(self, cls, location, rotation):
-        actor = StaticMeshActor(location) if cls is StaticMeshActor else Actor(cls, location, rotation)
+        if cls is PcgVolume:
+            if self.pcg == "missing":
+                return None
+            actor = PcgVolume(self, location)
+        elif cls is StaticMeshActor:
+            actor = StaticMeshActor(location)
+        else:
+            actor = Actor(cls, location, rotation)
         self.actors.append(actor)
         return actor
 
+    # Lists the level's actors. PCG works between the frames, so each listing first lets it spawn its next batch.
     def get_all_level_actors(self):
+        batch, self.pcg_spawns = self.pcg_spawns[:100], self.pcg_spawns[100:]
+        for cls, transform, tags in batch:
+            actor = Actor(cls, transform.location, transform.rotation)
+            actor.props["tags"] += [str(tag) for tag in tags]
+            self.actors.append(actor)
         return list(self.actors)
+
+    # Makes an asset, as the asset tools do; only PCG graphs are asked for.
+    def create_asset(self, name, folder, cls, factory):
+        graph = PcgGraph(folder + "/" + name)
+        self.graphs.append(graph)
+        return graph
 
     def destroy_actor(self, actor):
         self.actors.remove(actor)
@@ -381,6 +484,17 @@ def stand_in(folder):
         "get_default_object": lambda cls: defaults,
         "find_object": lambda outer, path: defaults if path == city_500.SETTINGS_OBJECT else None,
         "StaticMeshActor": StaticMeshActor,
+        "PCGVolume": PcgVolume,
+        "PCGPoint": fake_unreal.Plain,
+        "PCGGraph": type("PCGGraph", (), {}),
+        "PCGGraphFactory": fake_unreal.Plain,
+        "PCGCreatePointsSettings": type("PCGCreatePointsSettings", (), {}),
+        "PCGSpawnActorSettings": type("PCGSpawnActorSettings", (), {}),
+        "PCGCoordinateSpace": fake_unreal.EnumStandIn("PCGCoordinateSpace"),
+        "PCGSpawnActorOption": fake_unreal.EnumStandIn("PCGSpawnActorOption"),
+        "PCGAttachOptions": fake_unreal.EnumStandIn("PCGAttachOptions"),
+        "PCGComponentGenerationTrigger": fake_unreal.EnumStandIn("PCGComponentGenerationTrigger"),
+        "AssetToolsHelpers": type("AssetToolsHelpers", (), {"get_asset_tools": staticmethod(lambda: editor)}),
         "WorldPartitionBlueprintLibrary": type("WorldPartition", (), {
             "get_data_layer_manager": staticmethod(lambda world: object()),
             "get_actor_descs": staticmethod(editor.get_actor_descs),

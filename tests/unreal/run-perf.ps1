@@ -24,6 +24,7 @@ param(
     [ValidateSet('on', 'off')][string]$Far = 'off',
     [string]$FarGlass = 'off',
     [ValidateSet('on', 'off')][string]$LightsOff = 'on',
+    [ValidateSet('pcg', 'python')][string]$Placement = 'pcg',
     [int]$HlodMinutes = 60,
     [switch]$NoStreaming,
     [switch]$DryRun
@@ -41,7 +42,9 @@ param(
 # (plynth budget far) and -FarGlass gives the link's far glass distance (on, off or metres); both are off by default,
 # as in a new project. The CSV profiles hold the GPU time of every render pass, the fixed camera over the full city
 # writes one ProfileGPU tree to the editor log, and with -LightsOff on (the default) the city is measured once more
-# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. With -ProjectSettings
+# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. -Placement pcg (the default)
+# scatters the copies with a PCG graph on the same grid spots, with Python placement as the fallback; python places
+# them from Python only. The project copy gets the PCG plugin. With -ProjectSettings
 # template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
 # model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
@@ -191,6 +194,17 @@ function Copy-Sample([string]$sample) {
         if ($problem) { Add-Step "${sample}: budget far --enabled on" $false $problem }
     }
     return (Resolve-Path $target).Path
+}
+
+# Turns a plugin on in a project file, unless it is on already.
+function Enable-ProjectPlugin([string]$project, [string]$name) {
+    $file = Join-Path $project 'PlynthLinkTest.uproject'
+    $doc = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json
+    $plugins = @(Get-List (Get-Value $doc 'Plugins'))
+    if (@($plugins | Where-Object { (Get-Value $_ 'Name') -eq $name -and (Get-Value $_ 'Enabled') -eq $true }).Count -gt 0) { return }
+    $plugins = @($plugins | Where-Object { (Get-Value $_ 'Name') -ne $name }) + @([pscustomobject]@{ Name = $name; Enabled = $true })
+    $doc | Add-Member -NotePropertyName 'Plugins' -NotePropertyValue $plugins -Force
+    [System.IO.File]::WriteAllText($file, ($doc | ConvertTo-Json -Depth 6), $utf8)
 }
 
 # Builds one remote execution message of Unreal's Python plugin.
@@ -523,7 +537,9 @@ function Write-PerfReport($city, [string]$out) {
     $before = Get-Value $empty 'process_physical_mb'
     $after = Get-Value $full 'process_physical_mb'
     if ($null -ne $before -and $null -ne $after) { $lines += "The buildings add $(Format-Number ($after - $before) 0) MB to the process." }
-    $lines += "Placing the copies took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
+    $placing = Get-Value $city 'placement'
+    $placedBy = if ((Get-Value $placing 'used') -eq 'pcg') { 'a PCG graph' } elseif ((Get-Value $placing 'note')) { "Python, as PCG did not ($(Get-Value $placing 'note'))" } else { 'Python' }
+    $lines += "Placing the copies with $placedBy took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
     $project = Get-Value $city 'project'
@@ -700,6 +716,7 @@ try {
     Copy-Item -Recurse $sourceProject $script:run
     $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
     if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
+    Enable-ProjectPlugin $script:project 'PCG'
     # The editor runs a copy of the shipped scripts and the level script, so compiled Python files never land in the source tree.
     Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
     Copy-Item -Recurse (Join-Path $repo 'engines\unreal\plynth_unreal') $scripts
@@ -780,7 +797,7 @@ try {
     }
 
     $settings = [ordered]@{ blueprints = $blueprints; out = ($out -replace '\\', '/'); count = $Count; seed = $Seed
-        warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds; lights_off = ($LightsOff -eq 'on') }
+        warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds; lights_off = ($LightsOff -eq 'on'); placement = $Placement }
     $settingsFile = Join-Path $script:run 'perf-settings.json'
     [System.IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8)
     $folder = $scripts -replace '\\', '/'

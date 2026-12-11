@@ -15,6 +15,10 @@ HLODs beyond it, and measures a camera at street level and the same cameras abov
 measure it makes the copy nearest the camera the one every building's doors and windows watch, as a player standing
 there would be, and counts the actors and the real doors and windows. Its result goes to stream.json.
 
+The copies are scattered by a PCG graph the run makes (one Create Points and one Spawn Actor node for each building,
+on the same grid spots and turns), then labelled and tagged like before. When PCG is missing, fails or does not spawn
+every copy in time, the run takes away what PCG made and places the copies from Python, PLACE_PER_TICK a frame.
+
 The work runs from a tick callback, so the editor keeps drawing while it is measured. Progress goes to
 progress.json in the output folder named in the settings file.
 """
@@ -44,6 +48,11 @@ GROUND_Z_CM = -2.0
 COPY_TAG = "PlynthPerf"
 FOLDER = "PlynthPerf"
 PLACE_PER_TICK = 25
+# The PCG graph the run makes and how long its generation may take before the run places the copies from Python.
+PCG_GRAPH = "/Game/PlynthPerf/PCG_PlynthPerf_City"
+PCG_LABEL = "PlynthPerf_Scatter"
+PCG_WAIT_SECONDS = 180.0
+PLACEMENTS = ("pcg", "python")
 FILE_WAIT_SECONDS = 60.0
 STEADY_SECONDS = 2.0
 FIXED_HEIGHT_CM = 6000.0
@@ -123,13 +132,15 @@ def read_settings(path):
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
                 "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
-                "save_level": True, "lights_off": True, "settle_seconds": 5.0}
+                "save_level": True, "lights_off": True, "settle_seconds": 5.0, "placement": "pcg"}
     for key, value in defaults.items():
         settings.setdefault(key, value)
     if not settings.get("blueprints"):
         raise ValueError("the settings name no building Blueprint")
     if not settings.get("out"):
         raise ValueError("the settings name no output folder")
+    if settings["placement"] not in PLACEMENTS:
+        raise ValueError("the placement %s is not pcg or python" % settings["placement"])
     return settings
 
 
@@ -610,14 +621,121 @@ def place_copy(cls, number, spot):
     actor = tools.spawn_actor_from_class(cls, unreal.Vector(x, y, 0.0), unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw))
     if actor is None:
         return False
+    mark_copy(actor, number)
+    return True
+
+
+# Labels a copy by its grid number, puts it in the run's outliner folder and tags it so the run can find it.
+def mark_copy(actor, number):
     optional("labelling the copies", lambda: actor.set_actor_label("Perf_%03d" % number))
     optional("putting the copies in an outliner folder", lambda: actor.set_folder_path(FOLDER))
 
     def tag():
         tags = [str(tag) for tag in actor.get_editor_property("tags")]
-        actor.set_editor_property("tags", [unreal.Name(tag) for tag in tags + [COPY_TAG]])
+        if COPY_TAG not in tags:
+            actor.set_editor_property("tags", [unreal.Name(tag) for tag in tags + [COPY_TAG]])
     optional("tagging the copies", tag)
-    return True
+
+
+# Returns the PCG points of the grid spots of one building, each at its spot with its turn.
+def pcg_points(spots, kind):
+    points = []
+    for number, (spot_kind, x, y, yaw) in enumerate(spots):
+        if spot_kind != kind:
+            continue
+        point = unreal.PCGPoint()
+        point.set_editor_property("transform", unreal.Transform(
+            location=unreal.Vector(x, y, 0.0), rotation=unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw),
+            scale=unreal.Vector(1.0, 1.0, 1.0)))
+        point.set_editor_property("seed", number + 1)
+        points.append(point)
+    return points
+
+
+# Makes the PCG graph asset that scatters the copies: for each building a Create Points node with its spots in world
+# space feeding a Spawn Actor node that places one plain, unattached copy of its class on each point. Gives the graph.
+def make_pcg_graph(classes, spots):
+    folder, name = PCG_GRAPH.rsplit("/", 1)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    graph = tools.create_asset(name, folder, unreal.PCGGraph, unreal.PCGGraphFactory())
+    if graph is None:
+        raise RuntimeError("the PCG graph %s could not be made" % PCG_GRAPH)
+    for kind, cls in enumerate(classes):
+        create, points = graph.add_node_of_type(unreal.PCGCreatePointsSettings)
+        points.set_editor_property("points_to_create", pcg_points(spots, kind))
+        points.set_editor_property("coordinate_space", unreal.PCGCoordinateSpace.WORLD)
+        spawn, spawner = graph.add_node_of_type(unreal.PCGSpawnActorSettings)
+        spawner.set_editor_property("template_actor_class", cls)
+        spawner.set_editor_property("option", unreal.PCGSpawnActorOption.NO_MERGING)
+        spawner.set_editor_property("attach_options", unreal.PCGAttachOptions.NOT_ATTACHED)
+        spawner.set_editor_property("tags_to_add_on_actors", [unreal.Name(COPY_TAG)])
+        graph.add_edge(create, "Out", spawn, "In")
+    return graph
+
+
+# Returns the actors of the open level that are copies of one of the building classes.
+def class_copies(classes):
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    found = []
+    for actor in tools.get_all_level_actors():
+        cls = optional("reading the class of an actor", actor.get_class)
+        if cls is not None and any(cls == wanted for wanted in classes):
+            found.append(actor)
+    return found
+
+
+# Returns the number of the grid spot nearest an actor.
+def spot_number(spots, actor):
+    where = actor.get_actor_location()
+    return min(range(len(spots)), key=lambda number: math.hypot(spots[number][1] - where.x, spots[number][2] - where.y))
+
+
+class PcgScatter:
+    # Scatters the copies with a PCG graph on a PCG volume that only generates when asked, and waits for them.
+    def __init__(self, classes, spots, now):
+        self.classes = classes
+        self.spots = spots
+        self.started = now
+        self.volume = None
+        self.component = None
+
+    # Makes the graph, places the volume and asks it to generate. Raises when any of it is missing or fails.
+    def start(self):
+        tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        graph = make_pcg_graph(self.classes, self.spots)
+        self.volume = tools.spawn_actor_from_class(unreal.PCGVolume, unreal.Vector(0.0, 0.0, 0.0),
+                                                   unreal.Rotator(0.0, 0.0, 0.0))
+        if self.volume is None:
+            raise RuntimeError("the PCG volume could not be placed")
+        optional("labelling the PCG volume", lambda: self.volume.set_actor_label(PCG_LABEL))
+        optional("putting the PCG volume in the outliner folder", lambda: self.volume.set_folder_path(FOLDER))
+        self.component = self.volume.get_editor_property("pcg_component")
+        self.component.set_editor_property("is_component_partitioned", False)
+        self.component.set_editor_property("generation_trigger", unreal.PCGComponentGenerationTrigger.GENERATE_ON_DEMAND)
+        self.component.set_graph(graph)
+        self.component.generate(True)
+
+    # Gives the copies once PCG has spawned one for every spot, None while it is still at work. Raises when it takes
+    # longer than PCG_WAIT_SECONDS or spawns more than asked.
+    def check(self, now):
+        copies = class_copies(self.classes)
+        if len(copies) > len(self.spots):
+            raise RuntimeError("PCG spawned %d copies for %d spots" % (len(copies), len(self.spots)))
+        if len(copies) == len(self.spots):
+            return copies
+        if now - self.started >= PCG_WAIT_SECONDS:
+            raise RuntimeError("PCG spawned %d of %d copies in %d s" % (len(copies), len(self.spots), PCG_WAIT_SECONDS))
+        return None
+
+    # Takes away what PCG made: its copies and the volume. The graph stays as an unused asset.
+    def undo(self):
+        if self.component is not None:
+            optional("cleaning up the PCG scatter", lambda: self.component.cleanup(True))
+        tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for actor in class_copies(self.classes):
+            optional("removing a copy PCG made", lambda: tools.destroy_actor(actor))
+        if self.volume is not None:
+            optional("removing the PCG volume", lambda: tools.destroy_actor(self.volume))
 
 
 # Waits until shaders, assets and textures are ready, and gives the seconds it took.
@@ -746,6 +864,7 @@ class Run:
         self.stage = None
         self.until = 0.0
         self.measure = None
+        self.scatter = None
         self.result_name = "city.json"
 
     # Writes the stage the run is in, so the runner outside can follow it.
@@ -793,6 +912,9 @@ class Run:
                 self.result["measures"][self.measure.label] = self.measure.found
                 self.measure = None
             return
+        if self.stage == "place" and self.scatter is not None:
+            self.scatter_check(now)
+            return
         if self.stage == "place" and self.placed < len(self.spots):
             self.place_some()
             return
@@ -819,6 +941,15 @@ class Run:
             self.until = clock() + float(self.settings["settle_seconds"])
         elif kind == "place":
             self.started_placing = now
+            self.result["placement"] = {"asked": self.settings["placement"], "used": "python", "note": None}
+            if self.settings["placement"] == "pcg":
+                self.scatter = PcgScatter(self.classes, self.spots, now)
+                try:
+                    self.scatter.start()
+                    self.result["placement"]["used"] = "pcg"
+                    return
+                except Exception as error:
+                    self.pcg_failed(error)
             self.place_some()
         elif kind == "ready":
             self.result["place_seconds"] = round(now - self.started_placing, 1)
@@ -832,6 +963,32 @@ class Run:
             self.result["picture"] = take_picture(os.path.join(self.out, "city.png"), location, (0.0, 0.0, 0.0))
         elif kind == "save" and self.settings["save_level"]:
             self.result["saved_level"] = save_city(self.settings["level"])
+
+    # Looks whether PCG has spawned every copy; then labels and tags them by their grid spot. Any problem takes away
+    # what PCG made and leaves the copies to Python.
+    def scatter_check(self, now):
+        try:
+            copies = self.scatter.check(now)
+        except Exception as error:
+            self.pcg_failed(error)
+            return
+        if copies is None:
+            return
+        for actor in copies:
+            mark_copy(actor, spot_number(self.spots, actor))
+        self.placed = len(copies)
+        self.scatter = None
+
+    # Notes why PCG could not scatter the copies, takes away what it made and goes back to placing from Python.
+    def pcg_failed(self, error):
+        note = "%s: %s" % (type(error).__name__, error)
+        unreal.log_warning("Plynth perf: PCG did not scatter the copies, placing them from Python: " + note)
+        if self.scatter is not None:
+            self.scatter.undo()
+        self.scatter = None
+        self.placed = 0
+        self.result["placement"]["used"] = "python"
+        self.result["placement"]["note"] = note
 
     # Places the next few copies.
     def place_some(self):

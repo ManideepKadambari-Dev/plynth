@@ -137,8 +137,9 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
             self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (5, 4))
-            # The flat ground is the one actor beside the copies.
-            self.assertEqual(result["level_counts"], {"actors": 501, "real_openings": 500})
+            # The flat ground and the PCG volume that scattered the copies are the two actors beside them.
+            self.assertEqual(result["level_counts"], {"actors": 502, "real_openings": 500})
+            self.assertEqual(result["placement"], {"asked": "pcg", "used": "pcg", "note": None})
             self.assertTrue(result["world_partition"])
             self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
             self.assertEqual(editor.properties["monitor_editor_performance"], False)
@@ -153,7 +154,19 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.destroyed, 7)
             copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
             self.assertEqual(len(copies), 500)
-            self.assertEqual(len(editor.actors), 501)
+            self.assertEqual(len(editor.actors), 502)
+            # PCG put each copy on the grid spot, turn and building Python would have used, and the labels follow the spots.
+            self.assert_copies_on_the_grid(result, copies, editor)
+            volume = [actor for actor in editor.actors if isinstance(actor, fake_city_500.PcgVolume)][0]
+            component = volume.props["pcg_component"]
+            self.assertIs(component.props["is_component_partitioned"], False)
+            self.assertEqual(component.props["generation_trigger"], "PCGComponentGenerationTrigger.GENERATE_ON_DEMAND")
+            graph = editor.graphs[0]
+            self.assertEqual(graph.path, city_500.PCG_GRAPH)
+            spawners = [node.values for node in graph.nodes if node.values["kind"] == "PCGSpawnActorSettings"]
+            self.assertEqual(len(spawners), 3)
+            self.assertTrue(all(spawner["option"] == "PCGSpawnActorOption.NO_MERGING" and
+                                spawner["attach_options"] == "PCGAttachOptions.NOT_ATTACHED" for spawner in spawners))
             self.assertEqual(result["placed"], 500)
             self.assertEqual(sorted(result["per_blueprint"]), [166, 167, 167])
             labels = set(actor.label for actor in copies)
@@ -213,6 +226,48 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(heights, {round(city_500.FIXED_HEIGHT_CM), round(city_500.FLY_HEIGHT_CM)})
             self.assertGreater(len(set(camera[0] for camera in editor.cameras)), 100)
             self.assertTrue(os.path.isfile(result["picture"]))
+
+    # Checks that every copy stands on its own grid spot with its turn and building, labelled by the spot's number.
+    def assert_copies_on_the_grid(self, result, copies, editor):
+        spots = city_500.grid_spots(result["count"], 3, result["spacing_m"] * 100.0, result["seed"])
+        for actor in copies:
+            kind, x, y, yaw = spots[int(actor.label[len("Perf_"):])]
+            self.assertAlmostEqual(actor.location.x, x)
+            self.assertAlmostEqual(actor.location.y, y)
+            self.assertAlmostEqual(actor.rotation.yaw, yaw)
+            self.assertIs(actor.cls, editor.classes[fake_city_500.BLUEPRINTS[kind]])
+        self.assertEqual(len(set(actor.label for actor in copies)), len(copies))
+
+    def test_python_places_the_copies_when_pcg_is_missing_or_falls_short(self):
+        for case, why in (("missing", "the PCG volume could not be placed"), ("short", "PCG spawned 15 of 30 copies")):
+            with tempfile.TemporaryDirectory() as out:
+                with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                    editor.pcg = case
+                    city_500.run(fake_city_500.write_settings(out, count=30, warmup_seconds=1.0, measure_seconds=1.0))
+                    while editor.callbacks and editor.ticks < 100000:
+                        editor.clock["now"] += editor.frame_seconds
+                        editor.ticks += 1
+                        editor.callbacks[1](editor.frame_seconds)
+                result = fake_city_500.read_result(out)
+                self.assertTrue(result["ok"], result["error"])
+                self.assertEqual(result["placement"]["used"], "python")
+                self.assertIn(why, result["placement"]["note"])
+                # What PCG made is gone: no volume, and only the 30 copies Python placed.
+                copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
+                self.assertEqual(len(copies), 30)
+                self.assertFalse(any(isinstance(actor, fake_city_500.PcgVolume) for actor in editor.actors))
+                self.assertEqual(result["level_counts"]["actors"], 31)
+                self.assert_copies_on_the_grid(result, copies, editor)
+
+    def test_python_placement_can_be_asked_for(self):
+        with tempfile.TemporaryDirectory() as out:
+            editor = fake_city_500.drive(out, count=30, warmup_seconds=1.0, measure_seconds=1.0, placement="python")
+            result = fake_city_500.read_result(out)
+            self.assertEqual(result["placement"], {"asked": "python", "used": "python", "note": None})
+            self.assertEqual(editor.graphs, [])
+        with tempfile.TemporaryDirectory() as out:
+            with self.assertRaisesRegex(ValueError, "pcg or python"):
+                fake_city_500.drive(out, count=3, placement="stamps")
 
     def test_the_streaming_session_opens_the_saved_level_and_measures_the_street_and_the_roofs(self):
         with tempfile.TemporaryDirectory() as out:
