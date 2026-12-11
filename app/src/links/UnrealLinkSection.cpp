@@ -577,7 +577,7 @@ void UnrealLinkSection::addSwitches()
 }
 
 // Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
-// layer, and the building type tag. A text is saved when its field is left, and refused with a line saying why when
+// layer, the building type tag, and the draw cost switches (Nanite, distance versions, the light fade distance). A text is saved when its field is left, and refused with a line saying why when
 // it is not a path or a type Unreal can take.
 void UnrealLinkSection::addGameSettings(
     const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox)
@@ -633,11 +633,40 @@ void UnrealLinkSection::addGameSettings(
           tr("The World Partition HLOD layer that merges far copies into one cheap mesh, for example "
              "/Game/Plynth/HLOD_Plynth_Buildings. Plynth makes it when it is missing. Empty: no layer"),
           false, &plynth::EngineLinkOptions::hlodLayer);
+    game->addWide(addBox(game, tr("Nanite"), options_.nanite,
+                         tr("On: every opaque mesh of the building uses Nanite with all its triangles and a full detail "
+                            "fallback, so many copies in one level cost few draws. Glass never uses Nanite. Off: no mesh "
+                            "uses Nanite"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.nanite = on; }); }));
+    game->addWide(addBox(game, tr("Distance versions without Nanite"), options_.lods,
+                         tr("On: meshes that do not use Nanite, such as glass, get distance versions Unreal Engine makes at "
+                            "half and a quarter of their triangles. The mesh itself is never changed"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.lods = on; }); }));
+    auto* lightDistance = new QDoubleSpinBox(game);
+    lightDistance->setDecimals(0);
+    lightDistance->setRange(0.0, plynth::kMaxLightDistance);
+    lightDistance->setSingleStep(5.0);
+    lightDistance->setValue(options_.lightDistance);
+    lightDistance->setSuffix(tr(" m"));
+    lightDistance->setSpecialValueText(tr("Never"));
+    lightDistance->setFont(t.font(TextRole::Mono));
+    lightDistance->setStyle(t.controlStyle());
+    lightDistance->setToolTip(tr("The distance at which each light of the building fades out, so a street of buildings "
+                                 "does not light every room. Lights outside the rooms reach twice as far. 0: never"));
+    connect(lightDistance, &QDoubleSpinBox::editingFinished, this, [this, lightDistance] {
+        const double value = lightDistance->value();
+        if (value == options_.lightDistance)
+            return;
+        saveLink([value](plynth::EngineLinkOptions& link) { link.lightDistance = value; });
+    });
+    switches_.append(lightDistance);
+    game->addRow(tr("Lights fade at"), lightDistance);
     game->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
     if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
         options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
-        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer)
+        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
+        options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance)
         game->setFolded(false);
     column_->addWidget(game);
 }

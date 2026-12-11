@@ -613,7 +613,8 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "atlas", "trim_sheets", "bake_wear", "target",
                                   "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
                                   "split_interior", "exterior_version", "building_type",
-                                  "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder"},
+                                  "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
+                                  "nanite", "lods", "light_distance"},
                     where);
         !s.ok()) {
         return s;
@@ -677,6 +678,14 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
         link.farGlassDistance = farGlass->get<double>();
     }
     if (Status s = readFlag(json, "fake_interiors", where, link.fakeInteriors); !s.ok()) return s;
+    if (Status s = readFlag(json, "nanite", where, link.nanite); !s.ok()) return s;
+    if (Status s = readFlag(json, "lods", where, link.lods); !s.ok()) return s;
+    if (const auto lightDistance = json.find("light_distance"); lightDistance != json.end()) {
+        if (!lightDistance->is_number() || lightDistance->get<double>() < 0.0 || lightDistance->get<double>() > kMaxLightDistance) {
+            return fail(ErrorCode::BadFile, "\"light_distance\" must be a distance in metres from 0 to 10000.", where + "/light_distance");
+        }
+        link.lightDistance = lightDistance->get<double>();
+    }
     if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
         if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
         link.interiorsFolder = folder->get<std::string>();
@@ -734,6 +743,9 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (link.farGlassDistance > 0.0) json["far_glass_distance"] = link.farGlassDistance;
     if (link.fakeInteriors) json["fake_interiors"] = true;
     if (!link.interiorsFolder.empty()) json["interiors_folder"] = link.interiorsFolder;
+    if (!link.nanite) json["nanite"] = false;
+    if (!link.lods) json["lods"] = false;
+    if (link.lightDistance != kDefaultLightDistance) json["light_distance"] = link.lightDistance;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;

@@ -157,6 +157,11 @@ struct UnrealJobChecks {
 //              "copies": [{"label": "My_Flat2", "tint", "wear", "dirt", "random"}], "shape_wear": true,
 //              "far_glass": null or {"distance": 60}, "fake_interiors": false}
 //             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
+//    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
+//              on, distance versions on, lights fading out at kDefaultLightDistance metres),
+//    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
+//                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
+//                       project's cull budget on),
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),

@@ -145,6 +145,38 @@ TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal
     CHECK(job["reuse"] == false);
 }
 
+TEST_CASE("the Unreal job carries the Nanite, distance version and light distance switches only when changed", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    const nlohmann::json plain = f.job();
+    for (const char* key : {"nanite", "lods", "light_distance"}) CHECK_FALSE(plain.contains(key));
+    f.delivery.options.nanite = false;
+    f.delivery.options.lods = false;
+    f.delivery.options.lightDistance = 0.0;
+    const nlohmann::json job = f.job();
+    CHECK(job["nanite"] == false);
+    CHECK(job["lods"] == false);
+    CHECK(job["light_distance"] == 0.0);
+    f.delivery.options.lightDistance = 25.0;
+    CHECK(f.job()["light_distance"] == 25.0);
+}
+
+TEST_CASE("the Unreal job carries the cull classes of the project's budget only when the budget is on", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    const nlohmann::json plain = f.job();
+    CHECK_FALSE(plain.contains("export_choices") && plain["export_choices"].contains("cull_classes"));
+    f.exported.budget.budget.cull.enabled = true;
+    f.exported.budget.budget.cull.distances["tiny"] = 0.0;
+    const nlohmann::json job = f.job();
+    REQUIRE(job["export_choices"].contains("cull_classes"));
+    const nlohmann::json& classes = job["export_choices"]["cull_classes"];
+    REQUIRE(classes.size() == 3);
+    CHECK(classes[0] == nlohmann::json{{"name", "tiny"}, {"max_side", 0.15}, {"distance", 0.0}});
+    CHECK(classes[1] == nlohmann::json{{"name", "small"}, {"max_side", 0.5}, {"distance", 25.0}});
+    CHECK(classes[2]["name"] == "medium");
+}
+
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
 {
     JobFixture f;

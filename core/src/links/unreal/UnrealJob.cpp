@@ -1,5 +1,6 @@
 #include "plynth/core/UnrealLink.h"
 
+#include "plynth/core/BudgetChoices.h"
 #include "plynth/core/EngineLibrary.h"
 #include "plynth/core/EngineSync.h"
 #include "plynth/core/Exporter.h"
@@ -400,9 +401,20 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                                         {"distance", farOut.distance}};
         }
     }
+    // Issue 258: the size classes of the project's cull budget, so the editor side gives props without a cull distance
+    // of their own the distance of their class. Without the budget the editor side uses Plynth's default classes.
+    if (const std::vector<CullClass> classes = cullClasses(exported.budget.budget.cull); !classes.empty()) {
+        Json list = Json::array();
+        for (const CullClass& c : classes) list.push_back(Json{{"name", c.name}, {"max_side", c.maxSide}, {"distance", c.distance}});
+        choices["cull_classes"] = std::move(list);
+    }
     if (!choices.empty()) job["export_choices"] = std::move(choices);
     if (Json looks = unrealLooksJson(delivery.options); !looks.is_null()) job["looks"] = std::move(looks);
     if (!delivery.reuse) job["reuse"] = false;
+    // The draw cost switches of the link, each written only when it is not the default.
+    if (!delivery.options.nanite) job["nanite"] = false;
+    if (!delivery.options.lods) job["lods"] = false;
+    if (delivery.options.lightDistance != kDefaultLightDistance) job["light_distance"] = delivery.options.lightDistance;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {

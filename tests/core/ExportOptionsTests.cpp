@@ -629,6 +629,46 @@ TEST_CASE("bad version 6 link settings are refused with the field named", "[core
                               nlohmann::json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"send": []}}})")).empty());
 }
 
+TEST_CASE("the Nanite, distance version and light distance settings stay in version 6 and are written only when changed", "[core][exportoptions][draw]") {
+    CHECK(EngineLinkOptions{}.nanite);
+    CHECK(EngineLinkOptions{}.lods);
+    CHECK(EngineLinkOptions{}.lightDistance == kDefaultLightDistance);
+
+    ExportOptions options;
+    EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
+    link.nanite = false;
+    link.lods = false;
+    link.lightDistance = 0.0;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["nanite"] == false);
+    CHECK(json["links"]["unreal"]["lods"] == false);
+    CHECK(json["links"]["unreal"]["light_distance"] == 0.0);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    ExportOptions small;
+    small.links[std::string(kUnrealLinkId)].lightDistance = 25.0;
+    const Json smallJson = exportOptionsToJson(small);
+    CHECK(smallJson["links"]["unreal"]["light_distance"] == 25.0);
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("nanite"));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("lods"));
+
+    const auto where = [](const char* inner) {
+        const std::string text = std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": )") + inner + "}}";
+        const ExportOptionsRead read = exportOptionsFromJson(Json::parse(text));
+        CHECK(read.status.code == ErrorCode::BadFile);
+        return read.status.where;
+    };
+    CHECK(where(R"({"nanite": "off"})") == "/links/unreal/nanite");
+    CHECK(where(R"({"lods": 0})") == "/links/unreal/lods");
+    CHECK(where(R"({"light_distance": -1})") == "/links/unreal/light_distance");
+    CHECK(where(R"({"light_distance": 20000})") == "/links/unreal/light_distance");
+    CHECK(where(R"({"light_distance": "far"})") == "/links/unreal/light_distance");
+}
+
 TEST_CASE("a version 5 options file reads with send all on and no classes and is written as version 6", "[core][exportoptions][send]") {
     const ExportOptionsRead old = exportOptionsFromJson(Json::parse(
         R"({"format": "plynth-export-options", "version": 5, "links": {"unreal": {"pack_materials": false, "kit": false}}})"));

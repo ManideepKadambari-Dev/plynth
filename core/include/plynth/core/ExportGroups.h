@@ -265,6 +265,9 @@ inline constexpr double kEngineTintLimit = 4.0;
 inline constexpr double kDefaultFarGlassDistance = 60.0;
 // The side of one room picture in the fake interiors atlas, in pixels.
 inline constexpr int kInteriorPictureSize = 1024;
+// The distance in metres at which a building's lights fade out unless the link sets another, and the farthest one.
+inline constexpr double kDefaultLightDistance = 40.0;
+inline constexpr double kMaxLightDistance = 10000.0;
 
 // The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
 // bad field in the status.
@@ -323,6 +326,14 @@ struct EngineLinkOptions {
     double farGlassDistance = 0.0;
     bool fakeInteriors = false;
     std::string interiorsFolder;
+    // The cost of many copies in one level (the 500 building test), on by default and written only when changed.
+    // nanite: every opaque or masked mesh uses Nanite, keeping all its triangles and a full fallback ("nanite", written
+    // only when off). lods: meshes without Nanite get distance versions the engine makes, the mesh itself kept whole
+    // ("lods", written only when off). lightDistance: metres at which each light fades out, twice that outside the
+    // rooms, 0 for never ("light_distance", written only when not kDefaultLightDistance).
+    bool nanite = true;
+    bool lods = true;
+    double lightDistance = kDefaultLightDistance;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -348,7 +359,8 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded",
 // "hlod_layer" and "building_type" (Unreal 2.0) and "split_interior" and "exterior_version" (issues 123 and 256). A version 5
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
-// and is written as version 6.
+// and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
+// missing: "nanite", "lods" and "light_distance" (0.5.4).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
