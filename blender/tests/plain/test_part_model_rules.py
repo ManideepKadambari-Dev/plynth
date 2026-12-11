@@ -116,6 +116,17 @@ class ProjectedUvTests(unittest.TestCase):
         for other in found[1:]:
             self.assertLess(float(np.abs(other - found[0]).max()), 1e-4)
 
+    # A part that stands at the origin has UVs equal to the world projection by chance; its own planes move them by the
+    # frame's offset, which is why find_models also compares the UVs as they are.
+    def test_part_at_origin_moves_by_the_frame_offset(self):
+        world = COLUMN[:8].copy()
+        world[0, 0] -= 0.04
+        layer = rules.projected_uv(world, self.CORNERS, self.STARTS)
+        local = world - rules.frame_origin(world)
+        found = rules.own_frame_uv(layer, world, local, self.CORNERS, self.STARTS)
+        self.assertFalse(np.array_equal(found, layer))
+        self.assertEqual(float(np.abs(found - layer).max()) > 1e-6, True)
+
     # A face whose UVs are not the world projection keeps them.
     def test_other_uvs_stay(self):
         world = placed(COLUMN[:8], 5.0, 5.0, 0.0, 0.3)

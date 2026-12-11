@@ -38,16 +38,26 @@ def model_key(obj):
 
 # Returns the arrays of a part in a model's frame (inverse takes the building's frame to it) with the UV maps that were
 # projected on the world planes projected on the model's own planes, so copies in other places still compare equal.
-def model_arrays(obj, points, inverse):
+def model_arrays(obj, points, inverse, own=True):
     arrays = local_arrays(obj, inverse)
-    if arrays is None:
-        return None
+    if arrays is None or not own:
+        return arrays
     layers = dict(arrays["layers"])
     for layer in obj.data.uv_layers:
         if layer.name in layers:
             layers[layer.name] = rules.own_frame_uv(layers[layer.name], points, arrays["points"], arrays["corners"],
                                                     arrays["starts"])
     return dict(arrays, layers=layers)
+
+
+# Says whether a part's arrays (None when unreadable) are those of the model, after the part's UV maps are moved by whole
+# tiles. own says whether the arrays have their UVs on the model's own planes or as they are.
+def matches(model, arrays, own):
+    reference = model["arrays" if own else "plain_arrays"]
+    if arrays is None or reference is None:
+        return False
+    arrays = dict(arrays, layers=rules.align_uv_layers(reference["layers"], arrays["layers"], model["uv_names"]))
+    return arrays["materials"] == reference["materials"] and lighten_rules.same_mesh(reference, arrays)
 
 
 # Sorts parts into models. Returns a list of dicts {"rep", "origin", "arrays", "points", "uv_names", "members"} where
@@ -68,13 +78,14 @@ def find_models(parts, names):
             angle = rules.match_turn(model["points"], points)
             if angle is None:
                 continue
-            arrays = model_arrays(obj, points, frame_inverse(origin, angle))
-            if arrays is None:
-                continue
-            arrays = dict(arrays, layers=rules.align_uv_layers(model["arrays"]["layers"], arrays["layers"],
-                                                               model["uv_names"]))
-            if arrays["materials"] == model["arrays"]["materials"] and lighten_rules.same_mesh(model["arrays"], arrays):
+            inverse = frame_inverse(origin, angle)
+            if matches(model, model_arrays(obj, points, inverse), True):
                 model["members"].append((obj, angle, origin))
+                joined = True
+                break
+            if matches(model, model_arrays(obj, points, inverse, own=False), False):
+                model["members"].append((obj, angle, origin))
+                model["plain"] = True
                 joined = True
                 break
         if joined:
@@ -82,6 +93,8 @@ def find_models(parts, names):
         model = {"rep": obj, "origin": origin, "points": points,
                  "uv_names": [layer.name for layer in obj.data.uv_layers],
                  "arrays": model_arrays(obj, points, frame_inverse(origin, 0.0)) if len(points) else None,
+                 "plain": False,
+                 "plain_arrays": model_arrays(obj, points, frame_inverse(origin, 0.0), own=False) if len(points) else None,
                  "members": [(obj, 0.0, origin)]}
         by_key.setdefault(key, []).append(model)
         models.append(model)
@@ -94,7 +107,7 @@ def make_model_object(model, name, group_id, kind):
     rep = model["rep"]
     data = rep.data.copy()
     data.transform(frame_inverse(model["origin"], 0.0))
-    if model["arrays"] is not None:
+    if model["arrays"] is not None and not model["plain"]:
         for layer in data.uv_layers:
             if layer.name in model["arrays"]["layers"]:
                 layer.uv.foreach_set("vector", model["arrays"]["layers"][layer.name].ravel())
