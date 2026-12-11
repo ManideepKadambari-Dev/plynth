@@ -1,0 +1,60 @@
+Plynth turns a 2D floor plan image into a game-ready 3D building for Unreal Engine. Load a plan, mark walls, rooms, openings and furniture, and press Build. Blender builds the building in the background and Plynth exports it as FBX or GLB with textures. Everything the app does is also available from the command line, so scripts can make buildings without the window.
+
+This is the fifteenth early preview. Style presets now set weathering and decals, exports are faster after a small change, and buildings in Unreal keep their inside in a Blueprint of its own. It is free and open source.
+
+## New in 0.5.4
+
+- **Style presets with weathering, decals and variation.** A style can set the project's weathering (or turn it off), lay decal rules on every floor, such as dirt along the foot of the walls and leak streaks under sills, and set the wear, dirt and random values of the Unreal link. The three sample styles use them: Cottage has moderate weathering and light dirt and leak decals, Industrial has heavy weathering with soot, rust and dirt, and Modern has almost none. Applying a style takes away the decals an earlier style laid and keeps the ones you placed yourself, and one undo step puts everything back. **Save current as style** keeps the weathering and the engine variation (`plynth style`).
+- **Faster exports after a small change.** The worker still opens the building and rebuilds every mesh, but it no longer writes a file or a picture whose content did not change since the last export. It copies the old one, byte for byte what a full export writes. Moving one wall rewrites only the file that holds it. The answer says how many were copied (`reused_files`, `reused_textures`), and `plynth export --no-reuse` writes everything again.
+- **The same FBX bytes every time.** The FBX files carry no export time and no ids that change from run to run, so two exports of an unchanged building are identical. A link sync after a small change imports only what changed. Expect one full write the first time after updating.
+- **The inside in a Blueprint of its own.** With **Rooms as meshes of their own** on, Unreal now keeps the inside of a building in `BP_<Building>_Interior`, and each placed copy of the building gets one interior copy at the same place. In a World Partition level the interior copies sit on one shared data layer, `DL_Plynth_Interiors`, so insides load and unload on their own. Furniture and set dressing move into the interior Blueprint too. The link report has an `interior` entry. Moving a building copy moves its interior copy on the next send.
+- **A leaner far version.** The far version of a building leaves out the inside walls, floors and ceilings. Door and window leaves hide beyond the far swap distance again, and with an HLOD layer the HLOD mesh is the far version alone.
+- **Light budget checked in Unreal.** The assembly file carries the project's light limits, and a send warns when the building's Blueprint holds more lights, or more shadow casting lights, than the limits allow (`plynth export budget set --lights`, `--shadow-lights`).
+- **Sharp decals.** The sample decal pictures are drawn at 2048 pixels on the longer side, no texture cap makes a decal picture smaller, and in Unreal decal textures are imported with no LOD bias and no size limit.
+- **Fewer meshes.** Equal columns, pergolas and other parts become one mesh in the parts file wherever they stand and however they turn.
+- **Update check in the installer.** The installer has a tick box, **Check for a newer Plynth when it starts**. Clear it and Plynth never asks GitHub for the newest version. It can still be changed later in Help or with `plynth settings set --update-check false`.
+- **Code signing and privacy pages.** The code signing policy and a privacy page say who signs the Windows programs, how, and what Plynth sends. `plynth.exe` and `plynth.com` now carry version fields.
+
+## What moved where
+
+Nothing was removed.
+
+## Changes you will notice
+
+- Plans are saved as format 16 and styles as format 2. Older plans and style files still open.
+- `plynth link unreal send` includes the modular kit unless it was turned off with `plynth link unreal set --kit off`. Plain exports never include the kit.
+- Part mesh names and hashes change once for exports whose parts now merge. FBX files differ from 0.5.3 only in the fixed header time and the stable node ids.
+
+## Safety
+
+Nothing changes in how an update is trusted. Whatever server the installer comes from, it is checked against the owner's signature and its signed version before it runs. A file that fails the check is deleted and never run.
+
+## Upgrading from 0.5.3
+
+Update from inside Plynth, or run `PlynthSetup.exe` over the installed copy. It keeps your settings, library and projects. Plans open unchanged and are saved as format 16 on the first save, with the old file kept in `backup`. A plan saved by 0.5.4 cannot be opened by 0.5.3 or older. A style file saved by 0.5.4 is version 2, which 0.5.3 and older refuse. The first export and the first send after updating write everything once, and later ones copy what did not change.
+
+## Downloads
+
+- `PlynthSetup.exe`: the installer. It installs for your user only, needs no administrator rights, adds a Start menu entry and puts `plynth` on your command line path. Also on the mirror at https://pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev/releases/v0.5.4/PlynthSetup.exe
+- `Plynth-0.5.4-windows-x64.zip`: the portable copy. Unpack it anywhere and run `plynth.exe`. It changes no PATH.
+- `Plynth-0.5.4-third-party-sources.zip`: the exact sources of the libraries Plynth uses. It holds no program.
+- `SHA256SUMS.txt`: checksums of the files above. To check one in PowerShell, run `Get-FileHash <file>` and compare the result with the line in this file.
+
+Plynth's own source code is the tag `v0.5.4` of this repository.
+
+## Requirements
+
+- Windows 10 or 11, 64-bit. Plynth is Windows only.
+- Blender, installed separately or downloaded by Plynth's Get Blender. The setup check accepts 4.2 or newer.
+- The Microsoft Visual C++ runtime (x64), if your PC lacks it. The installer links to Microsoft's page. Plynth does not include it.
+- Unreal Engine 5.x with the Python Editor Script Plugin, only if you use the Unreal Engine link.
+
+## Notes
+
+- **Updates.** An installed copy checks the releases page of this repository when it starts. You can switch this off in the installer, in Help, in the setup check, or with `plynth settings set --update-check false`. Every update is verified against the owner's signature before it runs. Your settings, library and projects are kept. The portable zip never checks. Update it by replacing the folder.
+- **Code signing.** Free code signing provided by SignPath.io, certificate by SignPath Foundation. The policy is in `docs/CODE_SIGNING.md` and what Plynth sends is in `docs/PRIVACY.md`.
+- **This is a preview.** Keep a copy of projects you care about.
+
+## License
+
+The code is GPL-3.0-or-later. The sample art and sample projects are CC0. The logo is not CC0. The fonts Inter and JetBrains Mono are under the SIL Open Font License 1.1. The licenses of the libraries Plynth uses are in the `licenses` folder of the download.

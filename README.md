@@ -167,14 +167,13 @@ A refusal has `"ok":false` and an error with a short `code` a program can test a
 
 An edit session lets the app and a script work on the same project without overwriting each other. The [command line guide](docs/CLI_GUIDE.md) lists every command, option, answer and error code, and `plynth help` prints the same list for the installed version.
 
-## New in 0.5.3
+## New in 0.5.4
 
-- **One Blueprint per building in Unreal.** Doors, windows and lights arrive as their own classes with tags a game can use, and a building can be removed or upgraded from Plynth.
-- **A modular kit shared across buildings.** Walls, floors, ceilings, roofs, stairs and railings become kit pieces reused by every building, with material overrides instead of new meshes.
-- **Fast sync and auto sync.** A second send carries only what changed.
-- **Built for big scenes.** Budgets and a performance report, fewer meshes, hidden faces removed, cull distances, a far proxy, cheap far glass, fake interiors and an outside only version for background buildings.
-- **More shapes.** Split levels, sloped walls, jali screens, shell buildings such as domes, double height rooms and wall and ceiling items with real lights.
-- **Surface detail.** Decals, trim sheets, a texture atlas, wear baked from shape, per copy variation and a material value check.
+- **Style presets with weathering and decals.** A style can set the weathering, lay dirt and leak decals and set the wear and dirt of each copy in Unreal. Applying another style replaces the decals the first one laid and keeps the ones you placed.
+- **Faster exports after a small change.** Files and pictures that did not change are copied from the last export, and FBX files are the same bytes every time for the same building. A sync imports only what changed.
+- **Insides in their own Blueprint.** With the inside split off, Unreal keeps it in `BP_<Building>_Interior`, one copy for each placed building, on a shared World Partition data layer.
+- **Leaner far versions.** The far version leaves out the inside, door and window leaves hide at the far distance, and the HLOD mesh is the far version alone.
+- **Smaller fixes.** Equal parts merge into one mesh wherever they stand, decals are sharp up close, a send to Unreal warns about the light budget, and the installer lets you turn the update check off. The code signing policy and privacy pages are new.
 
 The full list is in the [release notes](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
 
@@ -182,7 +181,6 @@ The full list is in the [release notes](https://github.com/ManideepKadambari-Dev
 
 Plynth is an early preview. These are the next steps. Plans can change.
 
-- **Next.** Style presets that set wear and decals in one step, and a 500 building test level in Unreal with frame time and memory numbers.
 - **Later.** A Unity export.
 
 Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones). Every release opens projects saved by older releases and keeps your old files in a backup folder (see [Compatibility](docs/COMPATIBILITY.md)). Keep a copy of projects you care about.

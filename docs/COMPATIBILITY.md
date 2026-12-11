@@ -18,6 +18,20 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.5.4
+
+Plynth 0.5.4 saves plans at format 16 and styles at format 2. The project file stays at format 9 and the export options at version 6. The Unreal link files are unchanged: job version 4, result version 2, link report version 2 and kit layout version 2. The settings file is unchanged.
+
+- **Plan 16.** Adds one optional decal key, `style`, the id of the style that laid the decal. It is written only when set. The step from plan 15 changes no data, and an older decal reads as one you placed yourself. The first save backs up the old `plan.json` as `backup/plan.v15.json` (or an older version). A plan saved in format 16 is refused by 0.5.3 and older with `unsupported_version`. `schema/plan.v15.schema.json` keeps the old form.
+- **Style 2.** Adds the optional keys `weathering`, `decals` and `variation`. Style 1 files read with none of them. Every style is written as version 2, which 0.5.3 and older refuse as a bad style file. `schema/style.v1.schema.json` keeps the old form. The three sample styles are version 2.
+- **Export report stays version 1.** `reused_files`, `reused_textures`, `outputs.files[].hash`, `outputs.files[].reused`, `budget.textures[].source_hash` and `budget.textures[].reused` are new optional keys. Older reports read as before and show no reuse.
+- **Blender job and result keep their versions.** The job's `reuse` parameter (`folder`, `files`, `textures`) and the result's `output.files[].hash`, `output.files[].reused`, `output.texture_files[].source_hash` and `output.texture_files[].reused` are new and optional.
+- **Unreal result and link report.** `interior` (`blueprint`, `data_layer`) is a new optional entry in both. The assembly file stays at format 1, and its `budgets` is now filled when a lights or shadow lights limit is set.
+- **FBX files.** The header carries a fixed creation time and node ids come from a stable hash of their key instead of one that changed on every run. The content is otherwise unchanged, and two exports of the same building are now the same bytes. The first export after updating writes everything once.
+- **Part meshes.** Equal parts whose UV maps lay on the world planes now become one mesh wherever they stand and however they turn. The names and hashes of those meshes change once.
+- **Decal pictures.** The sample decal pictures are larger (2048 pixels on the longer side). Their ids and `material.json` files did not change.
+- **Not copied in 0.5.4.** The copying of unchanged output covers the building's FBX files and pictures. The kit file, the distance version files, the instances, openings and exterior files, the far version and the parts data are written every time, as before.
+
 ## Plynth 0.5.3
 
 Plynth 0.5.3 saves plans at format 15 and keeps the project file at format 9. The steps from plan 13 and plan 14 change no data. Plan 14 adds an item's `tilt_x`, `tilt_y` and `on_ceiling`, and a light marker's `asset`. Plan 15 adds a room's `level_offset`, `ceiling_height`, `gallery_railing` and `gallery_railing_style`, a floor's `steps_at_doors`, `decals` and `shells`, an opening's `jali` and a wall's `lean` and `batter`. All of them are optional and written only when used. An older plan reads with every item upright and, by its wall, hung on a wall or on neither, and with every wall upright, every room at its floor's level and no decal, shell or jali screen. The first save backs up the old `plan.json` as `backup/plan.v13.json` or `backup/plan.v14.json`. A plan saved in format 15 is refused by 0.5.2 and older with `unsupported_version`.
