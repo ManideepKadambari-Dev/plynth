@@ -68,3 +68,9 @@ Updates
   The portable copy never checks. To update it, replace the folder.
   This signature is separate from Windows code signing. It does not remove
   the SmartScreen warning.
+  The installer has a tick box for the check at start. Clear it to turn the
+  check off. docs\PRIVACY.md says what Plynth sends and when.
+
+Code signing
+  Free code signing provided by SignPath.io, certificate by SignPath Foundation
+  docs\CODE_SIGNING.md says which files are signed and who approves each release.

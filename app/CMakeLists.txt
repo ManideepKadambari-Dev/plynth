@@ -3,6 +3,10 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Quick QuickWidgets Quick3D)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# The version fields of plynth.exe come from the project version.
+set(PLYNTH_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/resources/plynth.ico")
+configure_file(resources/plynth.rc.in ${CMAKE_CURRENT_BINARY_DIR}/plynth.rc @ONLY)
+
 add_executable(plynth WIN32
     src/main.cpp
     src/building/BuildController.h
@@ -339,7 +343,7 @@ add_executable(plynth WIN32
     src/window/TopBar.h
     src/window/TopBar.cpp
     resources/app.qrc
-    resources/plynth.rc
+    ${CMAKE_CURRENT_BINARY_DIR}/plynth.rc
 )
 
 # The engine links of the Export window, the Unreal Engine link first.

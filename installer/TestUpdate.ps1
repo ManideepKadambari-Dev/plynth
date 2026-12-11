@@ -47,7 +47,7 @@ function Invoke-Setup([string]$file, [string[]]$arguments) {
     # The uninstaller hands its work to a copy of itself and ends at once, so the helpers it starts are
     # followed by parent id until all of them have ended.
     # A test install never downloads Blender. An update leaves the tick box as it is, because it must skip it.
-    if ($arguments -notcontains '/PLYNTHUPDATE=1') { $arguments += '/MERGETASKS=!getblender' }
+    if ($arguments -notcontains '/PLYNTHUPDATE=1' -and -not ($arguments | Where-Object { $_ -like '/MERGETASKS=*' })) { $arguments += '/MERGETASKS=!getblender' }
     $started = (Get-Date).AddSeconds(-2)
     $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
     $null = $p.Handle
@@ -154,7 +154,8 @@ foreach ($f in $userData) { New-Item -ItemType Directory -Force (Split-Path $f) 
 
 try {
     Write-Host "Installing $current"
-    $code = Invoke-Setup $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$scratch\install.log")
+    # The install clears the update check task, as a user who does not want the check would.
+    $code = Invoke-Setup $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!getblender,!updatecheck', "/LOG=$scratch\install.log")
     if ($code -ne 0) { throw "the install of $current ended with code $code" }
     $launcher = Join-Path $app 'plynth.com'
     Write-Host 'Asking the installed copy for update --status'
@@ -169,9 +170,11 @@ try {
     if ($status.Answer.result.install -ne $expected) {
         Add-Failure "the installed copy says $($status.Answer.result.install), and a $(if ($trial) { 'trial' } else { 'release' }) must say $expected"
     }
-    Write-Host 'Switching the update check off'
-    $setting = Invoke-Cli $launcher @('settings', 'set', '--update-check', 'false')
-    if ($setting.Code -ne 0) { Add-Failure 'the installed copy could not switch the update check off' }
+    # The installer must have turned the update check off, and the update must keep it off.
+    $shown = Invoke-Cli $launcher @('settings', 'show')
+    if ($shown.Code -ne 0 -or -not $shown.Answer -or $shown.Answer.result.settings.update_check -ne $false) {
+        Add-Failure 'the install that cleared the update check task left the check on'
+    }
 
     $userBefore = @{}
     foreach ($f in $userData) { $userBefore[$f] = (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash }
@@ -202,6 +205,10 @@ try {
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() -ne $entry.sha256) {
                 Add-Failure "not replaced by the update: $($entry.path)"
             }
+        }
+        $kept = Invoke-Cli $launcher @('settings', 'show')
+        if ($kept.Code -ne 0 -or -not $kept.Answer -or $kept.Answer.result.settings.update_check -ne $false) {
+            Add-Failure 'the update turned the update check back on'
         }
         $shown = (Get-ItemProperty -Path $updateKey -ErrorAction SilentlyContinue).DisplayVersion
         if ($shown -ne $NewerVersion) { Add-Failure "Windows lists Plynth $shown after the update, not $NewerVersion" }

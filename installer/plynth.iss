@@ -9,6 +9,8 @@
 ;   PlynthSetup.exe /SILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /NOCLOSEAPPLICATIONS
 ;                   /NORESTARTAPPLICATIONS /PLYNTHUPDATE=1 [/PLYNTHREOPEN=1] /LOG=<file>
 ; An update never gets Blender. /MERGETASKS=!getblender turns the Blender tick box off for any other install.
+; /MERGETASKS=!updatecheck turns the update check off for the installing user. Setup only ever turns it off,
+; never on, and an update does not touch the setting, so a choice made here or in Plynth stays.
 
 #ifndef AppVersion
   #error AppVersion is not set
@@ -98,6 +100,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 ; Ticked by default (owner, issue 37). plynth.com downloads nothing when a usable Blender is already found.
 Name: "getblender"; Description: "Get Blender for me (about 400 MB from blender.org)"; GroupDescription: "Blender (skipped when a usable Blender is already on this PC):"
+; Ticked by default. This is the only time Plynth contacts anyone without being asked: when it starts, it asks
+; github.com for the newest version, so GitHub sees this PC's IP address. See docs\PRIVACY.md.
+Name: "updatecheck"; Description: "Check for a newer Plynth when it starts"; GroupDescription: "Updates (Plynth asks github.com for the newest version when it starts, so GitHub sees your IP address. Nothing else is sent. Turn it off here or later in Plynth):"
 
 [InstallDelete]
 ; The program's own script and QML folders are replaced whole, so a file removed in a new version goes.
@@ -138,6 +143,7 @@ var
   SetupMutexHandle: Cardinal;
   RuntimeRefused: Boolean;
   BlenderNotFetched: Boolean;
+  UpdateCheckNotOff: Boolean;
 
 function CreateMutexW(Attributes: Cardinal; InitialOwner: Cardinal; Name: String): Cardinal;
   external 'CreateMutexW@kernel32.dll stdcall';
@@ -617,13 +623,48 @@ begin
   BlenderNotFetched := not RunBlenderGet;
 end;
 
-// Adds the note about Blender to the last page when getting it did not work.
+// Turns the update check off for the installing user when the tick box was cleared. Setup never turns it on,
+// and an update leaves the saved choice alone. It does not stop the install when it fails: the last page says so.
+procedure TurnUpdateCheckOffIfAsked;
+var
+  Code: Integer;
+  Done: Boolean;
+begin
+  if IsUpdateMode or WizardIsTaskSelected('updatecheck') then
+    exit;
+  if not RuntimeIsReady then begin
+    Log('The update check was not turned off, because Plynth cannot run without the Microsoft Visual C++ runtime.');
+    UpdateCheckNotOff := True;
+    exit;
+  end;
+  // plynth.com refuses to start while the setup mutex exists. Every file is in place by now.
+  ReleaseSetupMutex;
+  Done := False;
+  if not Exec(ExpandConstant('{app}\plynth.com'), 'settings set --update-check false', ExpandConstant('{app}'),
+              SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log('plynth.com could not be started to turn the update check off: ' + SysErrorMessage(Code))
+  else if Code <> 0 then
+    Log('Turning the update check off ended with exit code ' + IntToStr(Code))
+  else begin
+    Log('The update check is turned off.');
+    Done := True;
+  end;
+  UpdateCheckNotOff := not Done;
+  if not TakeSetupMutex then
+    Log('The setup mutex could not be taken again after turning the update check off.');
+end;
+
+// Adds the notes about Blender and the update check to the last page when they did not work.
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID <> wpFinished) or not BlenderNotFetched then
+  if (CurPageID <> wpFinished) or not (BlenderNotFetched or UpdateCheckNotOff) then
     exit;
-  WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
-    'Blender could not be downloaded now, but you can get it later from the setup check in Plynth.';
+  if BlenderNotFetched then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      'Blender could not be downloaded now, but you can get it later from the setup check in Plynth.';
+  if UpdateCheckNotOff then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      'The update check could not be turned off now. Turn it off in the Plynth settings.';
   WizardForm.RunList.Top := WizardForm.RunList.Top + WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
 end;
 
@@ -647,6 +688,7 @@ begin
 #if PathEntry == "1"
   AddToPath;
 #endif
+  TurnUpdateCheckOffIfAsked;
   GetBlenderIfAsked;
   if RuntimeIsReady then
     exit;
