@@ -18,7 +18,9 @@
   },
   "maps": {
     "base_color": "decal_damp_patch_basecolor.png",
-    "opacity": "decal_damp_patch_opacity.png"
+    "opacity": "decal_damp_patch_opacity.png",
+    "roughness": "decal_damp_patch_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

@@ -18,7 +18,9 @@
   },
   "maps": {
     "base_color": "decal_soot_basecolor.png",
-    "opacity": "decal_soot_opacity.png"
+    "opacity": "decal_soot_opacity.png",
+    "roughness": "decal_soot_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

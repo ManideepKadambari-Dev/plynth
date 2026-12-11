@@ -18,7 +18,9 @@
   },
   "maps": {
     "base_color": "decal_water_stain_basecolor.png",
-    "opacity": "decal_water_stain_opacity.png"
+    "opacity": "decal_water_stain_opacity.png",
+    "roughness": "decal_water_stain_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

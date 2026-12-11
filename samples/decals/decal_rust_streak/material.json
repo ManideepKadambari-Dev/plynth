@@ -18,7 +18,10 @@
   },
   "maps": {
     "base_color": "decal_rust_streak_basecolor.png",
-    "opacity": "decal_rust_streak_opacity.png"
+    "opacity": "decal_rust_streak_opacity.png",
+    "normal": "decal_rust_streak_normal.png",
+    "roughness": "decal_rust_streak_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

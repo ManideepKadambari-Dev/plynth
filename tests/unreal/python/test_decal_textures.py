@@ -66,6 +66,13 @@ class DecalSettingsTests(unittest.TestCase):
         self.assertEqual(texture.props["mip_gen_settings"], "TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP")
         self.assertEqual(texture.size, 2048)
 
+    # A decal normal map keeps the normal map group the channel gave it.
+    def test_decal_normal_keeps_its_group(self):
+        texture = Texture(lod_group="TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP")
+        with mock.patch.object(texture_settings.ue, "enum_value", lambda name, value: "%s.%s" % (name, value)):
+            texture_settings.apply_decal(texture, "normal")
+        self.assertEqual(texture.props["lod_group"], "TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP")
+
     def test_problems(self):
         self.assertEqual(texture_settings.decal_problem(Texture(2048)), "")
         self.assertEqual(texture_settings.decal_problem(Texture(4096)), "")

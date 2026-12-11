@@ -18,7 +18,9 @@
   },
   "maps": {
     "base_color": "decal_leak_streaks_basecolor.png",
-    "opacity": "decal_leak_streaks_opacity.png"
+    "opacity": "decal_leak_streaks_opacity.png",
+    "roughness": "decal_leak_streaks_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

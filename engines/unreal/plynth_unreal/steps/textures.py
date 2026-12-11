@@ -45,7 +45,7 @@ def run(ctx):
         asset = importing.import_texture(filename, ctx.textures_folder, texture["asset"])
         texture_settings.apply(asset, texture["channel"], texture["srgb"])
         if decal:
-            texture_settings.apply_decal(asset)
+            texture_settings.apply_decal(asset, texture["channel"])
         elif streamed:
             texture_settings.apply_streaming(asset)
         ctx.claim(asset, path, action, source_hash)
