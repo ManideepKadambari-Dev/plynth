@@ -14,6 +14,7 @@ param(
     [int]$StepMinutes = 40,
     [switch]$LookOnly,
     [switch]$InteriorLayers,
+    [switch]$FarProxy,
     [switch]$SaveLook
 )
 
@@ -795,6 +796,49 @@ try {
                     if (-not (Get-AnswerProblem $again)) {
                         $moved = @(Get-Actors $again | Where-Object { $_.action -in @('spawned', 'moved', 'removed') })
                         Add-Step "${label}: a second send leaves the copies alone" ($moved.Count -eq 0) "$($moved.Count) copies spawned, moved or removed"
+                    }
+                }
+            }
+        }
+    }
+
+    # With -FarProxy the sample is sent with a far version and an HLOD layer into a World Partition level. The editor then
+    # writes a report: the far swap distance on the leaf of every placed door and window copy, the HLOD property the far
+    # version carries, any HLOD actor and a picture of the far mesh alone.
+    if ($FarProxy -and $first.ContainsKey($ChangeSample)) {
+        $label = "$ChangeSample-far"
+        $partition = Invoke-EditorPython 'import plynth_test_level; plynth_test_level.open_partition_level("/Game/Plynth/TestLevels/L_FarPartition")'
+        Add-Step "${label}: a World Partition level is open" $partition ''
+        if ($partition) {
+            $farName = (Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name') + ' Far'
+            $copy = Copy-Sample $ChangeSample $label $farName
+            $far = Invoke-Plynth "$label-far" @('budget', 'far', '--enabled', 'on', '--triangles', '3000', '--distance', '60', '--project', $copy) 5
+            $problem = Get-AnswerProblem $far
+            Add-Step "${label}: budget far --enabled on" (-not $problem) $problem
+            $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--hlod-layer', '/Game/Plynth/HLOD/HLOD_Far', '--project', $copy) 5
+            $problem = Get-AnswerProblem $set
+            Add-Step "${label}: link unreal set --hlod-layer" (-not $problem) $problem
+            $built = if ($problem) { $null } else { Invoke-Build $label $copy }
+            if ($built -and -not (Get-AnswerProblem $built)) {
+                $send = Invoke-Send $label $copy
+                if (-not (Get-AnswerProblem $send)) {
+                    $result = Get-Value $send.Answer 'result'
+                    $farPath = Join-Path $script:run "$label-far.json"
+                    $farShot = Join-Path $script:shots "$label-farmesh.png"
+                    $code = "import plynth_test_level; plynth_test_level.far_report(r'$($script:buildingTags[$copy])', r'$farPath', r'$farShot', r'$scripts')"
+                    $reported = Invoke-EditorPython $code
+                    Add-Step "${label}: the editor wrote the far report" ($reported -and (Test-Path $farPath)) $farPath
+                    if ($reported -and (Test-Path $farPath)) {
+                        $report = [System.IO.File]::ReadAllText($farPath) | ConvertFrom-Json
+                        $leaves = @(Get-List $report.leaves)
+                        $bad = @($leaves | Where-Object { [math]::Abs([double]$_.max_draw_cm - 6000.0) -gt 1.0 })
+                        Add-Step "${label}: every door and window leaf hides beyond the far distance" ($leaves.Count -gt 0 -and $bad.Count -eq 0) "$($leaves.Count) leaves, $($bad.Count) wrong, expected 6000 cm"
+                        $flag = Get-Value $report 'hlod_property'
+                        $others = @(Get-List (Get-Value $report 'others_in_hlod'))
+                        Add-Step "${label}: only the far version goes into the HLOD mesh" ($flag -and $others.Count -eq 0) "property $flag, far $(Get-Value (Get-Value $report 'far') 'hlod'), $($others.Count) other meshes in HLOD"
+                        Add-Step "${label}: a picture of the far mesh was saved" ([bool](Get-Value $report 'picture')) $farShot
+                        $hlod = @(Get-List (Get-Value (Get-Value $report 'hlod') 'actors'))
+                        Add-Step "${label}: an HLOD actor holds the far mesh" ($hlod.Count -gt 0) "$($hlod.Count) HLOD actors; look at the report, the editor may need a manual HLOD build"
                     }
                 }
             }
