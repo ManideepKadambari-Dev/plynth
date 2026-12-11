@@ -16,6 +16,7 @@ unreal = fake_unreal.install()
 import fake_engine  # noqa: E402
 import test_blueprint as base  # noqa: E402
 import test_draw_cost as draw  # noqa: E402
+import test_interior_layers as layers  # noqa: E402
 from plynth_unreal import assembly, looks  # noqa: E402
 from plynth_unreal import components, jobfile, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
@@ -215,6 +216,33 @@ class WriteTests(unittest.TestCase):
             self.assertNotIn("emissive_light_source", plain.props)
 
 
+# Gives a test of the fake editor what the near openings need: components of Blueprint classes, the calls of the near
+# openings class and the engine component classes a check tells apart.
+def open_near(test):
+    # Adds a component of an engine class or of a Blueprint class.
+    def add(params):
+        values = params.values
+        made = values["new_class"]
+        name = getattr(made, "__name__", None) or made.blueprint.name
+        handle = base.Handle("New", base.Template(name), values["parent_handle"])
+        values["blueprint_context"].handles.append(handle)
+        return handle, ""
+    unreal.get_engine_subsystem(None).add_new_subobject.side_effect = add
+    info = mock.Mock()
+    info.get_editor_property.side_effect = lambda name: "Check"
+    other = mock.Mock()
+    other.get_editor_property.side_effect = lambda name: "OpeningActor"
+    unreal.BlueprintEditorLibrary.list_functions.return_value = [other]
+    unreal.BlueprintEditorLibrary.list_events.return_value = [info]
+    patches = [mock.patch.object(unreal, "ChildActorComponent", ChildActorComponent, create=True),
+               mock.patch.object(unreal, "InstancedStaticMeshComponent", InstancedStaticMeshComponent, create=True),
+               mock.patch.object(unreal, "StaticMeshComponent", StaticMeshComponent, create=True),
+               mock.patch.object(ue, "warn", lambda message: None)]
+    for patch in patches:
+        patch.start()
+        test.addCleanup(patch.stop)
+
+
 class NearStepTests(base.StepTests):
     # Opens the fake editor of the Blueprint tests with Plynth's classes, the leaf meshes and the engine component
     # classes the near openings use.
@@ -225,32 +253,7 @@ class NearStepTests(base.StepTests):
         self.editor.assets[gc.class_path("openings")] = base.Blueprint("BPC_PlynthOpenings")
         for name in ("Meshes/SM_Square_Shell_f1", "Openings/SM_Square_Leaf_Door", "Openings/SM_Square_Sash"):
             self.editor.assets[CONTENT + "/" + name] = "mesh " + name
-        editor = self.editor
-
-        # Adds a component of an engine class or of a Blueprint class.
-        def add(params):
-            values = params.values
-            made = values["new_class"]
-            name = getattr(made, "__name__", None) or made.blueprint.name
-            handle = base.Handle("New", base.Template(name), values["parent_handle"])
-            values["blueprint_context"].handles.append(handle)
-            return handle, ""
-        unreal.get_engine_subsystem(None).add_new_subobject.side_effect = add
-        info = mock.Mock()
-        info.get_editor_property.side_effect = lambda name: "Check"
-        other = mock.Mock()
-        other.get_editor_property.side_effect = lambda name: "OpeningActor"
-        unreal.BlueprintEditorLibrary.list_functions.return_value = [other]
-        unreal.BlueprintEditorLibrary.list_events.return_value = [info]
-        patches = [mock.patch.object(unreal, "ChildActorComponent", ChildActorComponent, create=True),
-                   mock.patch.object(unreal, "InstancedStaticMeshComponent", InstancedStaticMeshComponent,
-                                     create=True),
-                   mock.patch.object(unreal, "StaticMeshComponent", StaticMeshComponent, create=True),
-                   mock.patch.object(ue, "warn", lambda message: None)]
-        for patch in patches:
-            patch.start()
-            self.addCleanup(patch.stop)
-        del editor
+        open_near(self)
 
     def job(self, doc=None, **changes):
         with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
@@ -346,6 +349,40 @@ class NearStepTests(base.StepTests):
     def test_shell_send(self):
         self.send(self.context(job=self.job(send="shell")))
         self.assertNotIn(HOLDER, self.editor.assets)
+
+
+class NearInteriorTests(unittest.TestCase):
+    # Opens the fake editor of the interior tests in near mode, with Plynth's classes there.
+    def setUp(self):
+        layers.InteriorTests.setUp(self)
+        open_near(self)
+        self.editor.assets[gc.class_path("door")] = base.Blueprint("BP_PlynthDoor")
+        self.editor.assets[gc.class_path("openings")] = base.Blueprint("BPC_PlynthOpenings")
+
+    context = layers.InteriorTests.context
+    send = layers.InteriorTests.send
+
+    def job(self):
+        job = layers.InteriorTests.job(self)
+        del job["openings"]
+        return job
+
+    # A door in an inside wall is a still instance of the interior Blueprint, whose own holder Blueprint holds the real
+    # door; the building's Blueprint has no doors to swap, and the interior and near checks pass.
+    def test_inside_door(self):
+        ctx = self.send(self.job())
+        inner = dict((h.name, h.template) for h in self.editor.assets[layers.INTERIOR].handles)
+        main = [h.name for h in self.editor.assets[CONTENT + "/BP_Square"].handles]
+        self.assertNotIn("Door_in", inner)
+        self.assertEqual(inner["Static_Door_in"].get_instance_count(), 1)
+        self.assertIn(bp.INSIDE_TAG, inner["Static_Door_in"].props["component_tags"])
+        self.assertEqual(inner["Openings"].props["Holders"], ["Door_in"])
+        self.assertNotIn("Openings", main)
+        held = [h.name for h in self.editor.assets[layers.INTERIOR + "_Openings"].handles]
+        self.assertIn("Door_in", held)
+        self.assertNotIn(CONTENT + "/BP_Square_Openings", self.editor.assets)
+        self.assertEqual(layers.interior_check.run(ctx)[0], "pass", layers.interior_check.run(ctx))
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
 
 
 class DrawExtrasTests(draw.Case):
