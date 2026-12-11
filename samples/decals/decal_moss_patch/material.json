@@ -18,7 +18,10 @@
   },
   "maps": {
     "base_color": "decal_moss_patch_basecolor.png",
-    "opacity": "decal_moss_patch_opacity.png"
+    "opacity": "decal_moss_patch_opacity.png",
+    "normal": "decal_moss_patch_normal.png",
+    "roughness": "decal_moss_patch_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

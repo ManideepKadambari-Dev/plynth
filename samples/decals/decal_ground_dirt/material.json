@@ -18,7 +18,10 @@
   },
   "maps": {
     "base_color": "decal_ground_dirt_basecolor.png",
-    "opacity": "decal_ground_dirt_opacity.png"
+    "opacity": "decal_ground_dirt_opacity.png",
+    "normal": "decal_ground_dirt_normal.png",
+    "roughness": "decal_ground_dirt_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

@@ -18,7 +18,9 @@
   },
   "maps": {
     "base_color": "decal_ceiling_leak_basecolor.png",
-    "opacity": "decal_ceiling_leak_opacity.png"
+    "opacity": "decal_ceiling_leak_opacity.png",
+    "roughness": "decal_ceiling_leak_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

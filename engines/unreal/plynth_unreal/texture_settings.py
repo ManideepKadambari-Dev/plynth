@@ -89,9 +89,9 @@ DECAL_MIN_SIZE = 2048
 
 # Sets a decal picture to its full size: the world group, mipmaps from the group, no lower mip kept back, no size limit
 # and streaming on. Compression and sRGB stay as the channel's, so the master material still reads it (issue 125).
-def apply_decal(texture):
+def apply_decal(texture, channel="base_color"):
     group = ue.enum_value("TextureGroup", "TEXTUREGROUP_WORLD")
-    if group is not None:
+    if group is not None and channel not in NORMAL_CHANNELS:
         ue.try_set_if_changed(texture, "lod_group", group)
     apply_streaming(texture)
     ue.try_set_if_changed(texture, "lod_bias", 0)

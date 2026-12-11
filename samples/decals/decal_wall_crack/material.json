@@ -18,7 +18,10 @@
   },
   "maps": {
     "base_color": "decal_wall_crack_basecolor.png",
-    "opacity": "decal_wall_crack_opacity.png"
+    "opacity": "decal_wall_crack_opacity.png",
+    "normal": "decal_wall_crack_normal.png",
+    "roughness": "decal_wall_crack_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }
