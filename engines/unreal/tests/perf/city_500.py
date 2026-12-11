@@ -46,7 +46,7 @@ STREET_PATH_CM = 20000.0
 SIMULATE_WAIT_SECONDS = 120.0
 STREAM_FORMAT = "plynth-perf-stream"
 # The near openings of Plynth's buildings: the component class, the tag of the child actor component that makes the real
-# doors and windows, and the tag of the instanced components that show them still.
+# doors and windows, and the tag of the mesh components that show them still.
 OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
@@ -445,8 +445,8 @@ def add_meshes(cost, actor, prefix, assets):
         if count is not None:
             cost[prefix + "instanced"] += 1
             cost[prefix + "instances"] += int(count())
-            if STATIC_LEAF_TAG in tags_of(component):
-                cost[prefix + "still_openings"] += int(count())
+        if STATIC_LEAF_TAG in tags_of(component):
+            cost[prefix + "still_openings"] += int(count()) if count is not None else 1
 
 
 # Returns the component tags of a component as text, empty when it has none.
@@ -479,7 +479,7 @@ def real_openings(actor):
 
 
 # Counts what one copy of a building draws: its mesh components, how many use Nanite, are static or cast no shadow,
-# its instances and the doors and windows among them that are still meshes away from the player, the meshes of its door
+# its instances, the doors and windows that are still meshes away from the player, the meshes of its door
 # and window child actors, the mesh assets that use Nanite, and its lights with how many cast shadows and fade out at a
 # distance.
 def building_cost(actor):

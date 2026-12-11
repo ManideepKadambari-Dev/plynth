@@ -386,7 +386,7 @@ def write_leaf_distance(ctx, template, item):
 
 
 # Sets the values of the near openings component: its distances, how often it looks, the holder class and, for each
-# door and window, its holder component, its instanced component, its instance and its opening.
+# door and window, its holder component, its still leaf and its opening.
 def write_openings(template, data):
     for name, value in sorted(data.items()):
         if name == "HolderClass":
@@ -397,8 +397,6 @@ def write_openings(template, data):
             value = found
         elif name in ("Holders", "Leaves", "Openings"):
             value = [unreal.Name(text) for text in value]
-        elif name == "Indexes":
-            value = [int(number) for number in value]
         else:
             value = float(value)
         try:

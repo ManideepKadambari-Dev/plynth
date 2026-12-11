@@ -223,14 +223,10 @@ def from_assembly(job, doc, building, places=None):
             hinge = component.get("hinge")
             if isinstance(hinge, list) and len(hinge) == 3:
                 where = bp.transform(placements_file_vector(hinge), where["rotation"], where["scale"])
-            made = bp.spec(component["name"], "child", group, transform=where, tags=tags,
-                           actor_class=chosen or gc.class_path(kind),
-                           data=gc.opening_data(leaf, component.get("open_angle") or 90.0, component.get("opening"),
-                                                tags))
-            leaf_hash = (meshes.get(component.get("leaf_mesh")) or {}).get("hash")
-            if leaf and isinstance(leaf_hash, str) and leaf_hash:
-                made["values"]["leaf_hash"] = leaf_hash
-            specs.append(made)
+            specs.append(bp.spec(component["name"], "child", group, transform=where, tags=tags,
+                                 actor_class=chosen or gc.class_path(kind),
+                                 data=gc.opening_data(leaf, component.get("open_angle") or 90.0,
+                                                      component.get("opening"), tags)))
         elif kind == "light":
             chosen = user_class(job, "light")
             light = light_spec(component, group, where, tags)

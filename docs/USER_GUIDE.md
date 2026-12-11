@@ -2390,7 +2390,7 @@ The meshes are named `SM_<building name>`, with collision shapes Unreal reads. W
 
 ### One Blueprint per building
 
-The whole building is one Blueprint, `BP_<building name>`, in the building's folder. Its components hold everything: a mesh component for each floor mesh, one instanced mesh component for each mesh placed more than once (ten chairs cost one), the door leaves and window sashes as still instances with the component that makes them real near the player (or a child actor for each with **Doors and windows open only near the player** off), and a light component for each light strip piece and downlight. All of them hang from a scene component called `Root`.
+The whole building is one Blueprint, `BP_<building name>`, in the building's folder. Its components hold everything: a mesh component for each floor mesh, one instanced mesh component for each mesh placed more than once (ten chairs cost one), the door leaves and window sashes as still mesh components with the component that makes them real near the player (or a child actor for each with **Doors and windows open only near the player** off), and a light component for each light strip piece and downlight. All of them hang from a scene component called `Root`.
 
 The first send places one copy of it in the open level, at the origin, labelled with the building's name in the outliner folder `Plynth`. Place as many more copies as you like, in any level. Every later send updates the Blueprint, never your copies: each copy in every level shows the new building, and stays where you put it.
 

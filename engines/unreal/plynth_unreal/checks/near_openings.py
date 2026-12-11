@@ -28,7 +28,7 @@ def holder_problems(ctx, entry):
 
 
 # Returns what is wrong with the still doors of one Blueprint: its Openings component and holder, its lists of one
-# length per door, and each door's instanced component with enough instances.
+# length per door, and each door's still leaf, a mesh component that shows a mesh.
 def still_problems(ctx, entry):
     name = entry["blueprint"]
     found = read(ctx.content_path + "/" + name)
@@ -44,18 +44,17 @@ def still_problems(ctx, entry):
         return ["%s has no %s component" % (name, near.COMPONENT)]
     if ue.try_get(switch, "HolderClass") is None:
         return ["the %s component of %s names no holder class" % (near.COMPONENT, name)]
-    lists = dict((key, list(ue.try_get(switch, key, []) or [])) for key in ("Holders", "Leaves", "Indexes",
-                                                                             "Openings"))
+    lists = dict((key, list(ue.try_get(switch, key, []) or [])) for key in ("Holders", "Leaves", "Openings"))
     count = len(entry["holders"])
     if any(len(values) != count for values in lists.values()):
         return ["the lists of the %s component of %s do not have %d entries each" % (near.COMPONENT, name, count)]
     problems = []
-    for leaf, index in zip(lists["Leaves"], lists["Indexes"]):
+    for leaf in lists["Leaves"]:
         template = found.get(str(leaf))
-        if not isinstance(template, unreal.InstancedStaticMeshComponent):
-            problems.append("%s is not an instanced component of %s" % (leaf, name))
-        elif int(template.get_instance_count()) <= int(index):
-            problems.append("%s has no instance %d" % (leaf, int(index)))
+        if not isinstance(template, unreal.StaticMeshComponent):
+            problems.append("%s is not a mesh component of %s" % (leaf, name))
+        elif ue.try_get(template, "static_mesh") is None:
+            problems.append("%s shows no mesh" % leaf)
     return problems
 
 

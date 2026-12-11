@@ -94,9 +94,9 @@ def job_problem(**changes):
 
 
 class SplitTests(unittest.TestCase):
-    # Leaves of one mesh share an instanced component in their order, each other mesh gets its own; the real ones
-    # move to the holder unchanged but for a tag of their name; the building gets the holder and the Openings
-    # component whose lists name each door's holder, instanced component, instance and opening.
+    # Each leaf gets a still leaf of its own, a mesh component like the real leaf with the same mesh, place, draw
+    # distance and HLOD choice; the real ones move to the holder unchanged but for a tag of their name; the building
+    # gets the holder and the Openings component whose lists name each door's holder, still leaf and opening.
     def test_split(self):
         shell = bp.spec("Shell", "mesh", "shell", mesh="/Game/M/SM_Shell", materials=[])
         one = leaf("Door_o1", x=300.0)
@@ -106,16 +106,18 @@ class SplitTests(unittest.TestCase):
         three["values"]["hlod"] = False
         out, holders = near.split([shell, one, two, three], 30.0, "/Game/P/BP_X_Openings")
         named = dict((item["name"], item) for item in out)
-        self.assertEqual(sorted(named), ["Openings", "OpeningsHolder", "Shell", "Static_Door_o1", "Static_Window_o3"])
-        doors = named["Static_Door_o1"]
-        self.assertEqual(doors["kind"], "instanced")
-        self.assertEqual(doors["group"], "openings")
-        self.assertEqual(doors["values"]["mesh"], "/Game/M/SM_Leaf")
-        self.assertEqual(doors["values"]["materials"], [])
-        self.assertEqual(doors["values"]["mobility"], "movable")
-        self.assertEqual(doors["values"]["tags"], [near.STATIC_TAG, "Static_Door_o1"])
-        self.assertEqual(doors["values"]["instances"], [one["values"]["transform"], two["values"]["transform"]])
-        self.assertNotIn("max_draw_cm", doors["values"])
+        self.assertEqual(sorted(named), ["Openings", "OpeningsHolder", "Shell", "Static_Door_o1", "Static_Door_o2",
+                                         "Static_Window_o3"])
+        door = named["Static_Door_o1"]
+        self.assertEqual(door["kind"], "mesh")
+        self.assertEqual(door["group"], "openings")
+        self.assertEqual(door["values"]["mesh"], "/Game/M/SM_Leaf")
+        self.assertEqual(door["values"]["materials"], [])
+        self.assertEqual(door["values"]["mobility"], "movable")
+        self.assertEqual(door["values"]["tags"], [near.STATIC_TAG, "Static_Door_o1"])
+        self.assertEqual(door["values"]["transform"], one["values"]["transform"])
+        self.assertEqual(named["Static_Door_o2"]["values"]["transform"], two["values"]["transform"])
+        self.assertNotIn("max_draw_cm", door["values"])
         sash = named["Static_Window_o3"]["values"]
         self.assertEqual((sash["max_draw_cm"], sash["hlod"]), (25000.0, False))
         self.assertEqual([item["name"] for item in holders], ["Door_o1", "Door_o2", "Window_o3"])
@@ -131,31 +133,10 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(data["Interval"], near.INTERVAL_S)
         self.assertEqual(data["HolderClass"], "/Game/P/BP_X_Openings")
         self.assertEqual(data["Holders"], ["Door_o1", "Door_o2", "Window_o3"])
-        self.assertEqual(data["Leaves"], ["Static_Door_o1", "Static_Door_o1", "Static_Window_o3"])
-        self.assertEqual(data["Indexes"], [0, 1, 0])
+        self.assertEqual(data["Leaves"], ["Static_Door_o1", "Static_Door_o2", "Static_Window_o3"])
         self.assertEqual(data["Openings"], ["o1", "o2", "o3"])
+        self.assertNotIn("Indexes", data)
         self.assertIs(near.component_of(out), named["Openings"])
-
-    # Leaves of different openings with the same shape share one instanced component that shows the first one's mesh;
-    # the assembly gives each leaf the hash of its mesh.
-    def test_equal_leaves_share(self):
-        one = leaf("Window_o1", mesh="/Game/M/SM_Sash_o1")
-        two = leaf("Window_o2", mesh="/Game/M/SM_Sash_o2", x=400.0)
-        other = leaf("Window_o3", mesh="/Game/M/SM_Sash_o3", x=700.0)
-        for item, shape in ((one, "a" * 40), (two, "a" * 40), (other, "b" * 40)):
-            item["values"]["leaf_hash"] = shape
-        out, _ = near.split([one, two, other], 30.0, "/Game/P/H")
-        named = dict((item["name"], item) for item in out)
-        self.assertEqual(named["Static_Window_o1"]["values"]["mesh"], "/Game/M/SM_Sash_o1")
-        self.assertEqual(len(named["Static_Window_o1"]["values"]["instances"]), 2)
-        self.assertEqual(named["Openings"]["values"]["data"]["Leaves"],
-                         ["Static_Window_o1", "Static_Window_o1", "Static_Window_o3"])
-        doc = near_assembly()
-        doc["meshes"][1]["hash"] = "c" * 40
-        specs, _ = assembly.from_assembly({"content_path": CONTENT, "blueprint": {"classes": {}}}, doc, "Square")
-        named = dict((item["name"], item) for item in specs)
-        self.assertEqual(named["Door_o1"]["values"]["leaf_hash"], "c" * 40)
-        self.assertNotIn("leaf_hash", named["Window_o3"]["values"])
 
     # The reach is the farthest leaf from the building's origin, so the radius counts from every door.
     def test_reach(self):
@@ -177,12 +158,12 @@ class SplitTests(unittest.TestCase):
         self.assertIn(bare, out)
         self.assertIn(light, out)
 
-    # Inside leaves keep the inside tag on their own instanced component.
+    # Inside leaves keep the inside tag on their still leaf.
     def test_inside_leaves(self):
         inside = leaf("Door_o1", tags=["Plynth.Door", bp.INSIDE_TAG])
         outside = leaf("Door_o2")
         out, _ = near.split([inside, outside], 30.0, "/Game/P/H")
-        statics = [item for item in out if item["kind"] == "instanced"]
+        statics = [item for item in out if near.STATIC_TAG in item["values"].get("tags", [])]
         self.assertEqual([item["name"] for item in statics], ["Static_Door_o1", "Static_Door_o2"])
         self.assertIn(bp.INSIDE_TAG, statics[0]["values"]["tags"])
         self.assertNotIn(bp.INSIDE_TAG, statics[1]["values"]["tags"])
@@ -205,18 +186,17 @@ class SplitTests(unittest.TestCase):
 
 
 class WriteTests(unittest.TestCase):
-    # The Openings component takes its numbers, names, instance numbers and the holder class, and fails plainly when
+    # The Openings component takes its numbers, names and the holder class, and fails plainly when
     # the holder class cannot be loaded.
     def test_write_openings(self):
         template = base.Template("BPC_PlynthOpenings")
         loader = mock.Mock()
         loader.load_blueprint_class.side_effect = lambda path: "class " + path if path == "/Game/H" else None
         with mock.patch.object(unreal, "EditorAssetLibrary", loader, create=True):
-            components.write_openings(template, {"NearDistance": 3400, "Holders": ["Door_o1"], "Indexes": [0.0],
+            components.write_openings(template, {"NearDistance": 3400, "Holders": ["Door_o1"],
                                                  "HolderClass": "/Game/H"})
             self.assertEqual(template.props["NearDistance"], 3400.0)
             self.assertEqual(template.props["Holders"], ["Door_o1"])
-            self.assertEqual(template.props["Indexes"], [0])
             self.assertEqual(template.props["HolderClass"], "class /Game/H")
             with self.assertRaises(LinkError):
                 components.write_openings(template, {"HolderClass": "/Game/Gone"})
@@ -300,24 +280,24 @@ class NearStepTests(unittest.TestCase):
     def parts(self, path=CONTENT + "/BP_Square"):
         return dict((h.name, h.template) for h in self.editor.assets[path].handles)
 
-    # A first send shows the leaves as instances of one component per leaf mesh, holds the real doors in
+    # A first send shows each leaf as a still mesh component of the building, holds the real doors in
     # BP_Square_Openings and gives the building the holder and the Openings component; the checks pass and a second
     # send changes nothing.
     def test_first_send(self):
         ctx = self.send(self.context(job=self.job()))
         parts = self.parts()
         self.assertNotIn("Door_o1", parts)
-        self.assertEqual(parts["Static_Door_o1"].class_name, "InstancedStaticMeshComponent")
-        self.assertEqual(parts["Static_Door_o1"].get_instance_count(), 2)
+        self.assertEqual(parts["Static_Door_o1"].class_name, "StaticMeshComponent")
         self.assertEqual(parts["Static_Door_o1"].props["static_mesh"], "mesh Openings/SM_Square_Leaf_Door")
+        self.assertEqual(parts["Static_Door_o2"].props["static_mesh"], "mesh Openings/SM_Square_Leaf_Door")
         self.assertEqual(parts["Static_Door_o1"].props["override_materials"], [])
-        self.assertEqual(parts["Static_Window_o3"].get_instance_count(), 1)
+        self.assertEqual(parts["Static_Window_o3"].props["static_mesh"], "mesh Openings/SM_Square_Sash")
         self.assertEqual(parts["OpeningsHolder"].class_name, "ChildActorComponent")
         self.assertNotIn("child_actor_class", parts["OpeningsHolder"].props)
         switch = parts["Openings"]
         self.assertEqual(switch.class_name, "BPC_PlynthOpenings")
         self.assertEqual(switch.props["Holders"], ["Door_o1", "Door_o2", "Window_o3"])
-        self.assertEqual(switch.props["Indexes"], [0, 1, 0])
+        self.assertEqual(switch.props["Leaves"], ["Static_Door_o1", "Static_Door_o2", "Static_Window_o3"])
         self.assertIs(switch.props["HolderClass"].blueprint, self.editor.assets[HOLDER])
         held = self.parts(HOLDER)
         self.assertEqual(held["Door_o1"].class_name, "ChildActorComponent")
@@ -334,13 +314,45 @@ class NearStepTests(unittest.TestCase):
         self.assertEqual(len(self.compiled), count)
         self.assertEqual(again.result.asset_action(HOLDER), "unchanged")
 
-    # The check fails when a door's instance or the holder Blueprint is gone.
+    # For a casement window, a sliding door in a turned wall and a fixed window, each still leaf stands exactly where
+    # the real leaf would: at its child actor's place, since the leaf sits at its door's origin. The fixed window has
+    # no leaf, so it gets neither. In the editor each opening draws once: the building holds no door or window actor,
+    # only one component shows each leaf mesh, and with openings always no still leaf is left.
+    def test_still_leaf_at_the_leaf(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "leaf_slide", "role": "opening", "asset": "SM_Square_Slide", "folder": "Openings"})
+        doc["components"] = [doc["components"][0], doc["components"][3], {
+            "name": "Door_o4", "kind": "door", "opening": "o4", "leaf_mesh": "leaf_slide", "hinge": [2.5, 3.2, 0],
+            "open_angle": 0, "group": "openings", "tags": ["Plynth.Door"],
+            "transform": {"location": [2.5, 3.2, 0], "rotation_z_degrees": 90}}, {
+            "name": "Window_o5", "kind": "window", "opening": "o5", "group": "openings", "tags": ["Plynth.Window"],
+            "transform": {"location": [4, 0, 1]}}]
+        self.editor.assets[CONTENT + "/Openings/SM_Square_Slide"] = "mesh Openings/SM_Square_Slide"
+        self.send(self.context(job=self.job(doc)))
+        parts = self.parts()
+        held = self.parts(HOLDER)
+        self.assertEqual(sorted(held), ["DefaultSceneRoot", "Door_o4", "Root", "Window_o3"])
+        for name in ("Window_o3", "Door_o4"):
+            real, still = held[name].props, parts["Static_" + name].props
+            for key in ("relative_location", "relative_rotation", "relative_scale3d"):
+                self.assertEqual(vars(still[key]), vars(real[key]), "%s %s" % (name, key))
+            mesh = "SM_Square_Sash" if name == "Window_o3" else "SM_Square_Slide"
+            self.assertEqual(still["static_mesh"], "mesh Openings/" + mesh)
+        self.assertNotIn("Window_o5", parts)
+        self.assertNotIn("Static_Window_o5", parts)
+        self.assertEqual([n for n, t in parts.items() if t.class_name == "ChildActorComponent"], ["OpeningsHolder"])
+        shown = [t.props.get("static_mesh") for t in parts.values() if "static_mesh" in t.props]
+        self.assertEqual(len(shown), len(set(shown)))
+        self.send(self.context(job=self.job(doc, openings="always")))
+        self.assertFalse([n for n in self.parts() if n.startswith(near.STATIC_PREFIX)])
+
+    # The check fails when a still leaf shows no mesh or the holder Blueprint is gone.
     def test_check_finds_breaks(self):
         ctx = self.send(self.context(job=self.job()))
-        self.parts()["Static_Door_o1"].instances.pop()
+        self.parts()["Static_Door_o2"].props["static_mesh"] = None
         result = near_check.run(ctx)
         self.assertEqual(result[0], "fail")
-        self.assertIn("Static_Door_o1 has no instance 1", result[1])
+        self.assertIn("Static_Door_o2 shows no mesh", result[1])
         ctx = self.send(self.context(job=self.job()))
         del self.editor.assets[HOLDER]
         self.assertIn("BP_Square_Openings is missing", near_check.run(ctx)[1])
@@ -401,14 +413,14 @@ class NearInteriorTests(unittest.TestCase):
         del job["openings"]
         return job
 
-    # A door in an inside wall is a still instance of the interior Blueprint, whose own holder Blueprint holds the real
+    # A door in an inside wall is a still leaf of the interior Blueprint, whose own holder Blueprint holds the real
     # door; the building's Blueprint has no doors to swap, and the interior and near checks pass.
     def test_inside_door(self):
         ctx = self.send(self.job())
         inner = dict((h.name, h.template) for h in self.editor.assets[layers.INTERIOR].handles)
         main = [h.name for h in self.editor.assets[CONTENT + "/BP_Square"].handles]
         self.assertNotIn("Door_in", inner)
-        self.assertEqual(inner["Static_Door_in"].get_instance_count(), 1)
+        self.assertEqual(inner["Static_Door_in"].class_name, "StaticMeshComponent")
         self.assertIn(bp.INSIDE_TAG, inner["Static_Door_in"].props["component_tags"])
         self.assertEqual(inner["Openings"].props["Holders"], ["Door_in"])
         self.assertNotIn("Openings", main)
@@ -540,11 +552,10 @@ CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.G
                "/Script/Engine.Actor.GetDistanceTo", "/Script/Engine.KismetSystemLibrary.IsValid",
                "/Script/Engine.KismetSystemLibrary.K2_SetTimer", "/Script/Engine.GameplayStatics.GetPlayerPawn",
                "/Script/Engine.ChildActorComponent.SetChildActorClass",
-               "/Script/Engine.InstancedStaticMeshComponent.GetInstanceTransform",
-               "/Script/Engine.InstancedStaticMeshComponent.UpdateInstanceTransform",
                "/Script/Engine.SceneComponent.K2_SetWorldTransform",
                "/Script/Engine.SceneComponent.K2_GetComponentToWorld",
-               "/Script/Engine.KismetMathLibrary.MakeTransform"}
+               "/Script/Engine.SceneComponent.SetVisibility",
+               "/Script/Engine.PrimitiveComponent.SetCollisionEnabled"}
 
 
 class NearGraphTests(unittest.TestCase):

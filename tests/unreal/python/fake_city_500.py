@@ -95,7 +95,7 @@ class Leaf:
 
 class Actor:
     # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
-    # piece, a small prop with no shadow, six still door leaves, a window child actor, the holder of the real doors and
+    # piece, a small prop with no shadow, a still door leaf, a window child actor, the holder of the real doors and
     # windows near the player with the component that fills it, and two lights, one of them casting shadows.
     def __init__(self, cls, location, rotation):
         self.cls = cls
@@ -110,8 +110,8 @@ class Actor:
                 Instanced(static_mesh=mesh("/Game/P/SM_Kit_Wall", True), mobility="ComponentMobility.STATIC",
                           cast_shadow=True, count=40),
                 Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False),
-                Instanced(static_mesh=mesh("/Game/P/SM_Leaf", True), mobility="ComponentMobility.MOVABLE",
-                          cast_shadow=True, count=6, component_tags=[city_500.STATIC_LEAF_TAG])],
+                Part(static_mesh=mesh("/Game/P/SM_Leaf", True), mobility="ComponentMobility.MOVABLE",
+                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG])],
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
             "BPC_PlynthOpenings": [Switch(self)],

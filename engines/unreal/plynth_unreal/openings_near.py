@@ -48,16 +48,6 @@ def is_swappable(item):
             and bool(data.get("LeafMesh")))
 
 
-# Returns what decides whether two leaves can share one instanced component: the mesh, or the hash of its shape and
-# slots when the assembly gives it, so equal leaves of different openings share one mesh; the group, the draw distance,
-# the HLOD choice and whether it stands inside.
-def leaf_key(item):
-    values = item["values"]
-    tags = values.get("tags") or []
-    shape = values.get("leaf_hash") or values["data"]["LeafMesh"]
-    return json.dumps([item["group"], shape, values.get("leaf_max_draw_cm"), values.get("hlod"), bp.INSIDE_TAG in tags])
-
-
 # Returns the distance in centimetres from the building's origin to its farthest leaf, so a building counts as near
 # when the player is within the radius of any of its doors and windows.
 def reach_cm(leaves):
@@ -68,53 +58,48 @@ def reach_cm(leaves):
     return round(found, 2)
 
 
+# Returns the still leaf that stands in for a door leaf or window sash: a mesh component of the building's Blueprint of
+# the same kind, mesh, materials, place, draw distance and HLOD choice as the leaf of the real door, so both draw the
+# same way, closed, named after the leaf and tagged with its own name.
+def still_leaf(item):
+    values = item["values"]
+    name = bp.component_name(STATIC_PREFIX + item["name"])
+    tags = [STATIC_TAG, name]
+    if bp.INSIDE_TAG in (values.get("tags") or []):
+        tags.append(bp.INSIDE_TAG)
+    found = {"tags": tags, "materials": [], "mesh": values["data"]["LeafMesh"], "transform": values["transform"],
+             "mobility": "movable"}
+    if values.get("leaf_max_draw_cm"):
+        found["max_draw_cm"] = values["leaf_max_draw_cm"]
+    if "hlod" in values:
+        found["hlod"] = values["hlod"]
+    return bp.spec(name, "mesh", item["group"], **found)
+
+
 # Splits the planned components of one Blueprint for near openings. Each door leaf and window sash that can_swap allows
 # leaves the Blueprint for the holder Blueprint at holder_path, unchanged but for a tag of its own name; in its place
-# the Blueprint shows it closed as an instance of an instanced component of its mesh, gets a child actor component that
-# makes the holder near the player and the Openings component that decides when. Returns (components, holder
-# components); with nothing to swap the components come back as they were and the holder list is empty.
+# the Blueprint shows it closed as a still leaf, and gets a child actor component that makes the holder near the player
+# and the Openings component that decides when. Returns (components, holder components); with nothing to swap the
+# components come back as they were and the holder list is empty.
 def split(specs, radius_m, holder_path, can_swap=None):
     leaves = [item for item in specs if is_swappable(item) and (can_swap is None or can_swap(item))]
     if not leaves:
         return list(specs), []
     names = set(item["name"] for item in leaves)
     holders = []
-    groups = {}
-    order = []
-    entries = []
+    statics = []
     for item in leaves:
         held = json.loads(json.dumps(item))
         held["values"]["tags"] = list(held["values"].get("tags") or []) + [item["name"]]
         holders.append(held)
-        key = leaf_key(item)
-        if key not in groups:
-            groups[key] = []
-            order.append(key)
-        groups[key].append(item)
-        entries.append((item, key, len(groups[key]) - 1))
-    statics = {}
-    for key in order:
-        members = groups[key]
-        first = members[0]
-        name = bp.component_name(STATIC_PREFIX + first["name"])
-        tags = [STATIC_TAG, name]
-        if bp.INSIDE_TAG in (first["values"].get("tags") or []):
-            tags.append(bp.INSIDE_TAG)
-        values = {"tags": tags, "materials": [], "mesh": first["values"]["data"]["LeafMesh"],
-                  "instances": [member["values"]["transform"] for member in members], "mobility": "movable"}
-        if first["values"].get("leaf_max_draw_cm"):
-            values["max_draw_cm"] = first["values"]["leaf_max_draw_cm"]
-        if "hlod" in first["values"]:
-            values["hlod"] = first["values"]["hlod"]
-        statics[key] = bp.spec(name, "instanced", first["group"], **values)
+        statics.append(still_leaf(item))
     near = round(float(radius_m) * CM + reach_cm(leaves), 2)
     data = {"NearDistance": near, "FarDistance": round(near + MARGIN_CM, 2), "Interval": INTERVAL_S,
-            "HolderClass": holder_path, "Holders": [item["name"] for item, _, _ in entries],
-            "Leaves": [statics[key]["name"] for _, key, _ in entries],
-            "Indexes": [index for _, _, index in entries],
-            "Openings": [str(item["values"]["data"].get("Opening") or "") for item, _, _ in entries]}
+            "HolderClass": holder_path, "Holders": [item["name"] for item in leaves],
+            "Leaves": [item["name"] for item in statics],
+            "Openings": [str(item["values"]["data"].get("Opening") or "") for item in leaves]}
     out = [item for item in specs if item["name"] not in names]
-    out += [statics[key] for key in order]
+    out += statics
     out.append(bp.spec(HOLDER, "holder", "openings", tags=[HOLDER_TAG]))
     out.append(bp.spec(COMPONENT, "openings", "openings", component_class=gc.class_path("openings"), data=data))
     bp.check_unique(out)

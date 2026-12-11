@@ -18,6 +18,7 @@ COMPONENTS_BY_CLASS = "/Script/Engine.Actor.K2_GetComponentsByClass"
 HAS_TAG = "/Script/Engine.ActorComponent.ComponentHasTag"
 SET_INTENSITY = "/Script/Engine.LightComponent.SetIntensity"
 SET_VISIBILITY = "/Script/Engine.SceneComponent.SetVisibility"
+SET_COLLISION = "/Script/Engine.PrimitiveComponent.SetCollisionEnabled"
 FOR_EACH = "/Engine/EditorBlueprintResources/StandardMacros.StandardMacros:ForEachLoop"
 LIGHT_BASE = "/Script/Engine.LightComponentBase"
 LIGHT_COMPONENT = "/Script/Engine.LightComponent"
@@ -27,16 +28,12 @@ SET_TIMER = "/Script/Engine.KismetSystemLibrary.K2_SetTimer"
 PLAYER_PAWN = "/Script/Engine.GameplayStatics.GetPlayerPawn"
 DISTANCE_TO = "/Script/Engine.Actor.GetDistanceTo"
 SET_CHILD_CLASS = "/Script/Engine.ChildActorComponent.SetChildActorClass"
-INSTANCE_TRANSFORM = "/Script/Engine.InstancedStaticMeshComponent.GetInstanceTransform"
-UPDATE_INSTANCE = "/Script/Engine.InstancedStaticMeshComponent.UpdateInstanceTransform"
 SET_WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_SetWorldTransform"
 WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_GetComponentToWorld"
-MAKE_TRANSFORM = "/Script/Engine.KismetMathLibrary.MakeTransform"
 ARRAY_GET = "Utilities|Array|Get(acopy)"
 CHILD_ACTOR_COMPONENT = "/Script/Engine.ChildActorComponent"
 # The child actor a child actor component made. Unreal 5.8 has no Blueprint call for it, only this readable property.
 CHILD_ACTOR = "ChildActor"
-INSTANCED_COMPONENT = "/Script/Engine.InstancedStaticMeshComponent"
 MESH_COMPONENT = "/Script/Engine.StaticMeshComponent"
 
 
@@ -299,8 +296,8 @@ def add_level_function(blueprint, name, fixed):
 # Makes the near openings component every building with still doors and windows holds. At the start of play it finds
 # the building's holder (a child actor component) and looks every Interval seconds, by its Check event, how far the
 # player's pawn or the Watcher actor is. Within NearDistance (or with KeepNear on) the holder makes the building's real
-# doors and windows: each takes the place of its instance, which shrinks to nothing. Beyond FarDistance each instance
-# takes its door's place again, open as it was left, and the real ones go. OpeningActor gives game code the real door
+# doors and windows: each takes the place of its still leaf, which hides without collision. Beyond FarDistance each
+# still leaf takes its door's place again, open as it was left, and the real ones go. OpeningActor gives game code the real door
 # or window of a component name while they are there.
 def build_near(blueprint):
     add_variables(blueprint, gc.NEAR_VARIABLES)
@@ -441,17 +438,37 @@ def add_check(events):
     return [kept.find_then_pin(), close.find_then_pin()], [close.find_else_pin()]
 
 
-# Returns the pins of one door or window in a loop over Holders: its instanced component, its instance number and the
-# leaf of its real door, the component of the door tagged PlynthLeaf.
+# Returns the pins of one door or window in a loop over Holders: its still leaf in the building and the leaf of its
+# real door, the component of the door tagged PlynthLeaf.
 def loop_pins(events, loop):
     index = loop.find_output_pin("Array Index")
-    instanced = tagged(events, owner(events), INSTANCED_COMPONENT, item(events, read(events, "Leaves"), index,
-                                                                       "the leaf component name"), "the leaves")
-    number = item(events, read(events, "Indexes"), index, "the instance number")
+    still = tagged(events, owner(events), MESH_COMPONENT, item(events, read(events, "Leaves"), index,
+                                                               "the still leaf name"), "the still leaf")
     holder = child_actor(events, read(events, "Holder"), "the holder")
     door_component = tagged(events, holder, CHILD_ACTOR_COMPONENT, loop.find_output_pin("Array Element"), "the door")
     leaf = tagged(events, child_actor(events, door_component, "the door"), MESH_COMPONENT, gc.LEAF_TAG, "the leaf")
-    return instanced, number, leaf
+    return still, leaf
+
+
+# Adds, after a flow pin, the calls that move one leaf to where another stands, open or shut, then show or hide the
+# still leaf and give it its collision back or take it away. Returns the flow pin after them.
+def swap_leaf(events, flow, source, target, still, shown):
+    place = call(events, WORLD_TRANSFORM)
+    link(source, place.find_self_pin(), "the leaf to read")
+    put = call(events, SET_WORLD_TRANSFORM)
+    flow = then(events, flow, put, "place the leaf")
+    link(target, put.find_self_pin(), "the leaf to place")
+    link(place.find_output_pin("ReturnValue"), put.find_input_pin("NewTransform"), "the leaf's place")
+    literal(put, "bTeleport", "true")
+    show = call(events, SET_VISIBILITY)
+    flow = then(events, flow, show, "show the still leaf")
+    link(still, show.find_self_pin(), "the still leaf to show")
+    literal(show, "bNewVisibility", "true" if shown else "false")
+    solid = call(events, SET_COLLISION)
+    flow = then(events, flow, solid, "the still leaf's collision")
+    link(still, solid.find_self_pin(), "the still leaf's collision")
+    literal(solid, "NewType", "QueryAndPhysics" if shown else "NoCollision")
+    return flow
 
 
 # Adds a loop over Holders after the flow pins given. Returns the loop node.
@@ -464,7 +481,7 @@ def holders_loop(events, sources):
 
 
 # Adds what makes the real doors when the building is near and they are not there yet: the holder gets its class, then
-# each door's leaf goes where its instance is, open or shut, and the instance shrinks to nothing.
+# each door's leaf goes where its still leaf is, open or shut, and the still leaf hides without collision.
 def add_go_near(events, sources):
     there = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
                    sources, "the doors are there")
@@ -473,45 +490,18 @@ def add_go_near(events, sources):
     link(read(events, "Holder"), make.find_self_pin(), "the holder to fill")
     link(read(events, "HolderClass"), pin_of(make, ("InClass", "Class", "NewClass")), "the holder class")
     loop = holders_loop(events, [make.find_then_pin()])
-    instanced, number, leaf = loop_pins(events, loop)
-    look = call(events, INSTANCE_TRANSFORM)
-    link(instanced, look.find_self_pin(), "the instance to read")
-    link(number, look.find_input_pin("InstanceIndex"), "the instance number to read")
-    literal(look, "bWorldSpace", "true")
-    flow = then(events, loop.find_output_pin("LoopBody"), look, "read the instance")
-    put = call(events, SET_WORLD_TRANSFORM)
-    flow = then(events, flow, put, "place the leaf")
-    link(leaf, put.find_self_pin(), "the leaf to place")
-    link(pin_of(look, ("OutInstanceTransform",), True), put.find_input_pin("NewTransform"), "the leaf place")
-    literal(put, "bTeleport", "true")
-    nothing = call(events, MAKE_TRANSFORM)
-    literal(nothing, "Scale", "0,0,0")
-    hide = call(events, UPDATE_INSTANCE)
-    then(events, flow, hide, "hide the instance")
-    link(instanced, hide.find_self_pin(), "the instance to hide")
-    link(number, hide.find_input_pin("InstanceIndex"), "the instance number to hide")
-    link(nothing.find_output_pin("ReturnValue"), hide.find_input_pin("NewInstanceTransform"), "the hidden place")
-    literal(hide, "bMarkRenderStateDirty", "true")
-    literal(hide, "bTeleport", "true")
+    still, leaf = loop_pins(events, loop)
+    swap_leaf(events, loop.find_output_pin("LoopBody"), still, leaf, still, False)
 
 
-# Adds what takes the real doors away when the building is far and they are there: each instance goes where its door's
-# leaf is, open or shut, then the holder's class is cleared, which removes the doors.
+# Adds what takes the real doors away when the building is far and they are there: each still leaf goes where its door's
+# leaf is, open or shut, and shows with its collision, then the holder's class is cleared, which removes the doors.
 def add_go_far(events, sources):
     there = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
                    sources, "the doors are there to take away")
     loop = holders_loop(events, [there.find_then_pin()])
-    instanced, number, leaf = loop_pins(events, loop)
-    place = call(events, WORLD_TRANSFORM)
-    link(leaf, place.find_self_pin(), "the leaf to read")
-    back = call(events, UPDATE_INSTANCE)
-    then(events, loop.find_output_pin("LoopBody"), back, "show the instance")
-    link(instanced, back.find_self_pin(), "the instance to show")
-    link(number, back.find_input_pin("InstanceIndex"), "the instance number to show")
-    link(place.find_output_pin("ReturnValue"), back.find_input_pin("NewInstanceTransform"), "the leaf's place")
-    literal(back, "bWorldSpace", "true")
-    literal(back, "bMarkRenderStateDirty", "true")
-    literal(back, "bTeleport", "true")
+    still, leaf = loop_pins(events, loop)
+    swap_leaf(events, loop.find_output_pin("LoopBody"), leaf, still, still, True)
     drop = call(events, SET_CHILD_CLASS)
     link(loop.find_output_pin("Completed"), drop.find_execute_pin(), "take the doors away")
     link(read(events, "Holder"), drop.find_self_pin(), "the holder to empty")

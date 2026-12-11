@@ -120,7 +120,7 @@ class DryRunTests(unittest.TestCase):
             self.assertIs(result["saved_level"], True)
             cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
             self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (4, 4, 3, 1))
-            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (2, 46, 6))
+            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (1, 40, 1))
             # The holder of the real doors near the player is not a door of its own.
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
