@@ -50,6 +50,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:steps = New-Object System.Collections.ArrayList
 $script:answerCount = 0
 $script:deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+. (Join-Path $PSScriptRoot 'template-rendering.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Records one step of the run with its result and a short note, and prints it.
@@ -328,21 +329,6 @@ function Set-TreeLimit([int]$id) {
     }
 }
 
-# Gives the project copy the renderer settings of Unreal 5.8's own templates: no baked lighting, so building parts that
-# never move are static, virtual shadow maps, and shader model 6 for D3D12, without which the editor draws the fallback
-# of every Nanite mesh. The test project itself is left as it is.
-function Set-TemplateRendering([string]$project) {
-    $ini = Join-Path $project 'Config\DefaultEngine.ini'
-    $text = [System.IO.File]::ReadAllText($ini)
-    $section = '[/Script/Engine.RendererSettings]'
-    $lines = "$section`r`nr.AllowStaticLighting=False`r`nr.Shadow.Virtual.Enable=1"
-    $text = if ($text.Contains($section)) { $text.Replace($section, $lines) } else { $text + "`r`n$lines`r`n" }
-    $windows = '[/Script/WindowsTargetPlatform.WindowsTargetSettings]'
-    $shaders = "$windows`r`nDefaultGraphicsRHI=DefaultGraphicsRHI_DX12`r`n-D3D12TargetedShaderFormats=PCD3D_SM5`r`n+D3D12TargetedShaderFormats=PCD3D_SM6"
-    $text = if ($text.Contains($windows)) { $text.Replace($windows, $shaders) } else { $text + "`r`n$shaders`r`n" }
-    [System.IO.File]::WriteAllText($ini, $text, $utf8)
-}
-
 # Builds the HLODs of the saved city level with World Partition's builder, with the editor closed, at below normal
 # priority. Gives an empty text when it worked, else why not.
 function Invoke-HlodBuild([string]$level) {
@@ -488,6 +474,7 @@ function Write-PerfReport($city, [string]$out) {
     $mix = @(for ($i = 0; $i -lt $names.Count; $i++) { "$($names[$i]) x$(if ($i -lt $shares.Count) { $shares[$i] } else { '?' })" }) -join ', '
     $lines = @("# $(Get-Value $city 'placed') Plynth buildings in one World Partition level", '',
         "Unreal $($script:engineVersion), editor viewport without a window, every copy loaded (no streaming, no HLOD). $(Get-Value $city 'count') Blueprint copies of $mix on a grid $(Format-Number (Get-Value $city 'grid_m') 0) m across, $(Format-Number (Get-Value $city 'spacing_m') 1) m apart, random turns (seed $(Get-Value $city 'seed')).",
+        "The open world template's landscape is taken out ($(Get-Value $city 'landscape_removed') landscape actors), so no copy stands inside its hills, and a flat ground $(Format-Number (Get-Value $city 'ground_m') 0) m across lies under the grid.",
         "Each state measured for $MeasureSeconds s from a fixed camera over a corner and $MeasureSeconds s on a fly path across the roofs; memory from memreport -full and the editor process.", '')
     foreach ($label in 'empty', 'city') {
         $measure = Get-Value $measures $label

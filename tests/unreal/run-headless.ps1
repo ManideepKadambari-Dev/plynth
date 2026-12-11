@@ -15,13 +15,17 @@ param(
     [switch]$LookOnly,
     [switch]$InteriorLayers,
     [switch]$FarProxy,
-    [switch]$SaveLook
+    [switch]$SaveLook,
+    [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
 
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
 # sample project sent with the self check, a second send after a plan change that also swaps the engine's own
 # material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
-# Pack with materials off, and last the starter level with its own picture. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
+# Pack with materials off, and last the starter level with its own picture. With -ProjectSettings template the project copy
+# gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader model 6, virtual shadow maps), so
+# Nanite draws; test keeps the test project's, which has shader model 5 only. Every answer, report and screenshot lands in
+# one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -30,6 +34,7 @@ $sourceProject = Join-Path $repo 'engines\unreal\tests\PlynthLinkTest'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:steps = New-Object System.Collections.ArrayList
 $script:answerCount = 0
+. (Join-Path $PSScriptRoot 'template-rendering.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Records one step of the run with its result and a short note, and prints it.
@@ -602,6 +607,7 @@ foreach ($name in 'config', 'scripts', 'extensions', 'datafiles', 'xdg') { New-F
 
 Copy-Item -Recurse $sourceProject $script:run
 $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
 
 # The editor runs a copy of the shipped scripts, so compiled Python files never land in the source tree.
 Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
@@ -631,6 +637,7 @@ if ($Blender) { $script:plynthEnv['PLYNTH_BLENDER'] = (Resolve-Path $Blender).Pa
 Write-Host "Run folder: $script:run"
 Write-Host "Plynth: $script:plynthExe"
 Write-Host "Editor: $Editor on $Endpoint"
+Write-Host "Project renderer settings: $ProjectSettings"
 
 $failedSteps = 0
 try {
