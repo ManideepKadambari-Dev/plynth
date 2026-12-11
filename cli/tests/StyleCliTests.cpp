@@ -14,9 +14,15 @@ using plynth::cli::kExitOk;
 using plynth::cli::testing::readFile;
 using plynth::cli::testing::runChecked;
 using plynth::cli::testing::Sample;
-using SettingsReset = plynth::cli::testing::GuardedSettingsReset;
 
 namespace {
+
+// Resets the settings and points the sample folders at the source tree, since Release builds do not find it
+// by themselves.
+struct SettingsReset {
+    plynth::cli::testing::GuardedSettingsReset settings;
+    plynth::cli::testing::ScopedEnvironment samples{"PLYNTH_SAMPLES", PLYNTH_SAMPLES_DIR};
+};
 
 // Reads one of the project's JSON files.
 nlohmann::json readProjectJson(const Sample& sample, const char* name) {
