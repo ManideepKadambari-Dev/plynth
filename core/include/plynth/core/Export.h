@@ -80,8 +80,8 @@ struct ExportRequest {
     // by the plain profile.
     bool kit = false;
     bool gameplay = false;
-    // Issue 170: an export whose job and building.blend equal the last one keeps its files. False exports everything
-    // again.
+    // Issue 170: an export whose job and building.blend equal the last one keeps its files. Issue 241: any other export
+    // copies the files and pictures whose hash did not change (ExportReuse). False exports everything again.
     bool reuse = true;
     // Issues 183 and 184, "plynth export --format" and "--embed-textures": the plain export's file format by its
     // ExportFormat id and its textures inside the file. Empty: the project's saved plain options (ExportGroups.h).

@@ -1,6 +1,6 @@
 import os
 
-from . import Step, file_format, will_write
+from . import Step, file_format, reuse, will_write
 from .. import scene
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
@@ -32,13 +32,15 @@ def run(ctx):
         target = os.path.join(ctx.params["output_folder"], name)
         try:
             os.makedirs(ctx.params["output_folder"], exist_ok=True)
-            file_format.write(ctx.params, objects, target)
+            wanted, reused = reuse.write_or_copy(ctx, name, objects, target,
+                                                 lambda: file_format.write(ctx.params, objects, target))
         except Exception as error:
             raise WorkerError("export_failed", "%s could not be written: %s" % (name, error))
         visible = [o for o in objects if o.get("plynth_kind") != "collision" and o.type == "MESH"]
-        ctx.state["written_files"].append({"group": group_id, "file": name, "path": target, "role": "parts",
-                                           "objects": [o.name for o in objects],
-                                           "triangles": scene.triangle_count(visible)})
+        entry = {"group": group_id, "file": name, "path": target, "role": "parts",
+                 "objects": [o.name for o in objects], "triangles": scene.triangle_count(visible)}
+        reuse.mark(entry, wanted, reused)
+        ctx.state["written_files"].append(entry)
 
 
 EXPORT_STEPS.register("write_parts_fbx", Step(ORDER, "Writing the parts", run))

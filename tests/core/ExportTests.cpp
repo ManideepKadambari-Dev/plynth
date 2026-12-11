@@ -1214,3 +1214,61 @@ TEST_CASE("with no library the furniture and neutral look failures are warnings 
     f.setMode("no_library_fail");
     REQUIRE(runExport(f.request).status.code == ErrorCode::QualityFailed);
 }
+
+TEST_CASE("a changed building reuses the files and pictures whose hash did not change", "[core][export][run][reuse]") {
+    ExportFixture f("run-reuse", "reuse");
+    f.request.reuse = true;
+    const ExportReport first = runExport(f.request);
+    plynth::test::requireOk(first.status);
+    CHECK_FALSE(f.lastJobParams().contains("reuse"));
+    CHECK(first.reusedFiles == 0);
+    CHECK(first.reusedTextures == 0);
+    REQUIRE(first.fileOutputs.size() == 1);
+    CHECK(first.fileOutputs[0].hash.size() == 40);
+    REQUIRE(first.budget.textures.size() == 1);
+    CHECK(first.budget.textures[0].sourceHash.size() == 40);
+
+    const std::optional<ExportReuse> record = exportReuseFrom(f.exportDir(), ExportProfile::Plain, "fbx");
+    REQUIRE(record);
+    CHECK(record->folder == f.exportDir());
+    CHECK(record->files.at("Square.fbx") == first.fileOutputs[0].hash);
+    CHECK(record->textures.at("T_Fake_BaseColor.png") == first.budget.textures[0].sourceHash);
+    CHECK_FALSE(exportReuseFrom(f.exportDir(), ExportProfile::Unreal, "fbx"));
+    CHECK_FALSE(exportReuseFrom(f.exportDir(), ExportProfile::Plain, "glb"));
+
+    // Another building.blend, so the last export cannot simply be kept, but the same hashes.
+    std::ofstream(f.projectFolder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-MOVED-A-WALL";
+    const ExportReport second = runExport(f.request);
+    plynth::test::requireOk(second.status);
+    CHECK_FALSE(second.kept);
+    const Json params = f.lastJobParams();
+    REQUIRE(params.contains("reuse"));
+    CHECK(params["reuse"]["files"]["Square.fbx"] == first.fileOutputs[0].hash);
+    CHECK(params["reuse"]["textures"]["T_Fake_BaseColor.png"] == first.budget.textures[0].sourceHash);
+    CHECK(second.reusedFiles == 1);
+    CHECK(second.reusedTextures == 1);
+    CHECK(second.fileOutputs[0].reused);
+    CHECK(second.budget.textures[0].reused);
+    CHECK(reportProblem(f.reportFile()).empty());
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    plynth::test::requireOk(read.status);
+    CHECK(read.report.reusedFiles == 1);
+    CHECK(read.report.reusedTextures == 1);
+    CHECK(exportReportToJson(read.report)["reused_files"] == 1);
+
+    // A file whose hash changed is written again.
+    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "another";
+    std::ofstream(f.projectFolder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-MOVED-AGAIN";
+    const ExportReport third = runExport(f.request);
+    plynth::test::requireOk(third.status);
+    CHECK(third.reusedFiles == 0);
+    CHECK(third.reusedTextures == 0);
+
+    // --no-reuse exports everything again.
+    f.request.reuse = false;
+    std::ofstream(f.projectFolder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-ONCE-MORE";
+    const ExportReport fourth = runExport(f.request);
+    plynth::test::requireOk(fourth.status);
+    CHECK_FALSE(f.lastJobParams().contains("reuse"));
+    CHECK(fourth.reusedFiles == 0);
+}
