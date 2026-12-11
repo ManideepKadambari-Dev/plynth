@@ -96,6 +96,13 @@ EDITOR_SETTINGS = (("throttle_cpu_when_not_foreground", "bThrottleCPUWhenNotFore
                    ("monitor_editor_performance", "bMonitorEditorPerformance", False))
 SETTINGS_CLASS = "/Script/UnrealEd.EditorPerformanceSettings"
 SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
+# The engine's own frame rate smoothing caps the editor at the upper end of its range, 62 frames a second by default,
+# whatever t.MaxFPS and the vsync commands say, which is why an empty level kept measuring about 60 fps. It is turned
+# off on the running editor, found by its path or by its default object, and on the command line of the runner
+# (tests/unreal/run-perf.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which is the one
+# that holds from the first frame.
+ENGINE_SETTINGS = (("smooth_frame_rate", "bSmoothFrameRate", False),)
+ENGINE_OBJECTS = ("/Engine/Transient.UnrealEdEngine_0", "/Script/Engine.Default__Engine")
 # Half size of a building, in centimetres, used when the engine cannot give its bounds.
 FALLBACK_EXTENT_CM = 2000.0
 # The GPU stats go into the CSV profile as one GPU/<pass> column for each render pass, and ProfileGPU writes its tree to
@@ -394,6 +401,29 @@ def performance_settings():
     return unreal.get_default_object(loaded) if loaded is not None else None
 
 
+# Sets one engine setting on the running editor engine and on the engine's default object, and gives what the first
+# of them holds, or a note when neither could be set.
+def set_engine_setting(name, engine_name, value):
+    problems = []
+    found = []
+    for path in ENGINE_OBJECTS:
+        target = optional("finding the engine object %s" % path, lambda: unreal.find_object(None, path))
+        if target is None:
+            continue
+        try:
+            target.set_editor_property(engine_name, value)
+            found.append(target.get_editor_property(engine_name))
+        except Exception as error:
+            problems.append("%s: %s" % (path, error))
+    if found:
+        return found[0]
+    note = "setting %s: %s" % (name, "; ".join(problems) or "the engine object was not found")
+    if note not in NOTES:
+        NOTES.append(note)
+        unreal.log_warning("Plynth perf: " + note)
+    return "not set"
+
+
 # Sets one setting by the first of its names the object answers to, and gives the value it then has, or a note.
 def set_setting(settings, names, value):
     problems = []
@@ -419,6 +449,8 @@ def prepare_editor():
             done[name] = "not set: the settings were not found"
             continue
         done[name] = set_setting(settings, (name, engine_name), value)
+    for name, engine_name, value in ENGINE_SETTINGS:
+        done[name] = set_engine_setting(name, engine_name, value)
     editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     for name, call in (("realtime", lambda: editor.editor_set_viewport_realtime(True)),
                        ("game_view", lambda: editor.editor_set_game_view(True))):

@@ -482,7 +482,7 @@ def stand_in(folder):
         "Vector": Vector,
         "get_editor_subsystem": lambda cls: subsystems[cls],
         "get_default_object": lambda cls: defaults,
-        "find_object": lambda outer, path: defaults if path == city_500.SETTINGS_OBJECT else None,
+        "find_object": lambda outer, path: defaults if path == city_500.SETTINGS_OBJECT or path in city_500.ENGINE_OBJECTS else None,
         "StaticMeshActor": StaticMeshActor,
         "PCGVolume": PcgVolume,
         "PCGPoint": fake_unreal.Plain,

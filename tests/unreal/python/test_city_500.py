@@ -145,6 +145,11 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.properties["monitor_editor_performance"], False)
             self.assertTrue(editor.properties["realtime"])
             self.assertEqual(result["editor_settings"]["throttle_cpu_when_not_foreground"], False)
+            # The engine's frame rate smoothing, which capped the editor at 62 frames a second, is off.
+            self.assertEqual(editor.properties["bSmoothFrameRate"], False)
+            self.assertEqual(result["editor_settings"]["smooth_frame_rate"], False)
+            for command in ("t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0"):
+                self.assertIn(command, result["editor_settings"]["console"])
             self.assertEqual(result["notes"], [])
             # The three probe copies that measured the buildings are gone and so is the template's landscape, the
             # piece World Partition had not loaded too, the landscape that owns the pieces last; the 500 copies stay.
@@ -362,6 +367,19 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(result["ok"], result["error"])
             self.assertIsNone(result["measures"]["city"]["fixed"]["csv"])
             self.assertIsNone(result["measures"]["city"]["memory"])
+
+
+class FrameCapTests(unittest.TestCase):
+    def test_the_run_lifts_every_cap_on_the_editor_frame_rate(self):
+        for command in ("t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0"):
+            self.assertIn(command, city_500.CONSOLE_SETUP)
+        self.assertIn(("smooth_frame_rate", "bSmoothFrameRate", False), city_500.ENGINE_SETTINGS)
+
+    def test_the_runner_starts_the_editor_with_smoothing_off(self):
+        runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "run-perf.ps1")
+        with open(runner, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn(",[/Script/Engine.Engine]:bSmoothFrameRate=False", text)
 
 
 if __name__ == "__main__":
