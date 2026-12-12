@@ -1461,3 +1461,41 @@ TEST_CASE("link unreal set stores the packed level switch, shows it, and a send 
     REQUIRE(flat.link({"set", "--packed-level", "off"}).exitCode == kExitOk);
     CHECK_FALSE(flat.options().at("links").at("unreal").contains("packed_level"));
 }
+
+TEST_CASE("link unreal set stores a light scale, shows it, a send carries it, and auto puts the sun rule back", "[cli][link][lights]") {
+    LinkSample flat("link-light-scale", 7189);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("light_scale") == "auto");
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK_FALSE(flat.script.job().contains("light_scale"));
+
+    const auto set = flat.link({"set", "--light-scale", "0.005"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(set.answer.at("result").at("settings").at("light_scale") == 0.005);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("light_scale") == 0.005);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("light_scale") == 0.005);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("light_scale") == 0.005);
+
+    CHECK(flat.link({"set", "--light-scale", "-0.5"}).exitCode == kExitBadArguments);
+    for (const char* value : {"0", "101", "bright", "0.5x"}) {
+        INFO(value);
+        const auto bad = flat.link({"set", "--light-scale", value});
+        CHECK(bad.exitCode == kExitBadArguments);
+        CHECK(bad.answer.at("error").at("code") == "bad_arguments");
+    }
+    CHECK(flat.options().at("links").at("unreal").at("light_scale") == 0.005);
+
+    const auto back = flat.link({"set", "--light-scale", "auto"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK(back.answer.at("result").at("settings").at("light_scale") == "auto");
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("light_scale"));
+}
