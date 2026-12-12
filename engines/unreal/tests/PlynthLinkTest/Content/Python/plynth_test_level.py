@@ -197,14 +197,23 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
         json.dump(report, handle, indent=2)
 
 
-# Sets MPC_Plynth's NightAmount in the editor world (issue 270): 0 is day, 1 is night. The asset's own value is left
-# as it is.
+# Sets MPC_Plynth's NightAmount (issue 270): 0 is day, 1 is night. Python names the engine's material library
+# MaterialLibrary, without the Kismet of its C++ name; that call sets only the editor world's copy. When it is not
+# there, the asset's own value is set, which the editor world follows.
 def night_amount(value):
-    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     collection = unreal.load_asset("/Game/Plynth/Classes/MPC_Plynth")
     if collection is None:
         raise RuntimeError("/Game/Plynth/Classes/MPC_Plynth is missing")
-    unreal.KismetMaterialLibrary.set_scalar_parameter_value(world, collection, "NightAmount", float(value))
+    library = getattr(unreal, "MaterialLibrary", None) or getattr(unreal, "KismetMaterialLibrary", None)
+    if library is not None:
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        library.set_scalar_parameter_value(world, collection, "NightAmount", float(value))
+        return
+    scalars = list(collection.get_editor_property("scalar_parameters"))
+    for item in scalars:
+        if str(item.get_editor_property("parameter_name")) == "NightAmount":
+            item.set_editor_property("default_value", float(value))
+    collection.set_editor_property("scalar_parameters", scalars)
 
 
 # Saves a picture of the building with the tag from its usual corner view at a NightAmount, then sets day again.

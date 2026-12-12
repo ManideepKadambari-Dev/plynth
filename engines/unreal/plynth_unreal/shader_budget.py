@@ -13,6 +13,12 @@ MASTERS = {
         "reason": "The far version of a building keeps one baked picture on a plain rough surface, so it needs no switch "
                   "and no instance of the master, and it draws only beyond the far distance.",
     },
+    "M_Plynth_HLOD_Far1": {
+        "maker": "steps/hlod_material.py",
+        "reason": "The simplified far mesh of Plynth's parent HLOD layer is drawn by the engine's own HLOD flatten "
+                  "material, copied once per project with its baked glow times the night amount, so lit windows glow "
+                  "only at night far away. The engine bakes its textures, so it cannot be an instance of the master.",
+    },
 }
 
 # The blends an instance sets as a property override of the master, with why each is kept. The engine compiles every
