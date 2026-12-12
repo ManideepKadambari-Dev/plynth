@@ -232,7 +232,7 @@ def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
     pieces = []
     home = {}
     for floor_id, floor_parts in bucket_by_floor(parts, floors_of(shaping)):
-        walls = [o for o in floor_parts if o.get("plynth_kind") == "walls"]
+        walls = [o for o in floor_parts if o.get("plynth_kind") in glass_rules.WALL_BOUND_KINDS]
         bounds = scene.world_bounds(walls) if walls else None
         box = (list(bounds[0]), list(bounds[1])) if bounds is not None else None
         for zone, zone_parts in bucket_by_zone(floor_parts, shaping):
@@ -320,7 +320,7 @@ def finish_objects(ctx):
             pieces, home = shape_group(shaping, ENGINE_MESH_PREFIX + stem, parts, names, group["id"], taken,
                                        wall_bounds)
         else:
-            walls = [o for o in parts if o.get("plynth_kind") == "walls"]
+            walls = [o for o in parts if o.get("plynth_kind") in glass_rules.WALL_BOUND_KINDS]
             bounds = scene.world_bounds(walls) if walls else None
             joined = join_parts(parts, unique_name(ENGINE_MESH_PREFIX + stem, taken), group["id"])
             if bounds is not None:

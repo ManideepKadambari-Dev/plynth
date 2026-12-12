@@ -31,6 +31,7 @@ def is_covered(obj, kind, covers, covers_ids):
 # When some group has rest, a group with no members and no filters (a new group, or one emptied by moves) is
 # passed over, so it takes nothing; without a rest group it takes everything, as the single export's group does.
 def _group_of(groups, kind, plan_id):
+    kind = glass_rules.group_kind(kind)
     has_rest = any(group.get("rest") for group in groups)
     for group in groups:
         if any(m["kind"] == kind and m["id"] == plan_id and plan_id is not None for m in group.get("members") or []):

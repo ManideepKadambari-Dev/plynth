@@ -274,6 +274,27 @@ class RulesTests(unittest.TestCase):
         self.assertFalse(glass_rules.mixed([False]))
         self.assertFalse(glass_rules.mixed([]))
 
+    # The glass a kit piece gives the building has a kind of its own, goes to the group the walls go to, and counts for the
+    # bounds of a floor like a wall.
+    def test_kit_glass_has_its_own_kind(self):
+        from plynth.exporting import groups
+
+        class Thing(dict):
+            name = "pane"
+
+        self.assertNotEqual(glass_rules.KIT_GLASS_KIND, "walls")
+        self.assertEqual(glass_rules.group_kind(glass_rules.KIT_GLASS_KIND), "walls")
+        self.assertEqual(glass_rules.group_kind("window"), "window")
+        self.assertIn(glass_rules.KIT_GLASS_KIND, glass_rules.WALL_BOUND_KINDS)
+        pane = Thing(plynth_kind=glass_rules.KIT_GLASS_KIND, plynth_id="w1")
+        pane[glass_rules.MARK] = "kit"
+        layout = [{"id": "structure", "file": "a.fbx", "kinds": ["walls"], "ids": []},
+                  {"id": "rest", "file": "b.fbx", "kinds": [], "ids": [], "rest": True}]
+        found, left = groups.assign(layout, [pane])
+        self.assertEqual([len(found["structure"]), len(found["rest"]), len(left)], [1, 0, 0])
+        covered, _ = groups.assign(layout, [pane], (), ["walls"], None)
+        self.assertEqual(len(covered["structure"]), 1)
+
     # A kit placement turns the piece about Z, then moves it.
     def test_kit_matrix(self):
         rows = glass_rules.kit_matrix([1.0, 2.0, 3.0], math.pi / 2)
