@@ -486,8 +486,8 @@ void AssetsPanel::buildDetails()
         shownColour_ = {picked.redF(), picked.greenF(), picked.blueF()};
         saveLight();
     });
-    lightPower_ = spin(0.0, 100000.0, 1.0, tr("Power in watts"));
-    lightSection_->addRow(tr("Power (W)"), lightPower_);
+    lightPower_ = spin(0.0, 100000.0, 1.0, tr("Power in LED watts, the same as light strips and fixtures"));
+    lightSection_->addRow(tr("Power (LED W)"), lightPower_);
     lightAngle_ = spin(1.0, 180.0, 5.0, tr("Spot: the full cone in degrees"));
     lightSection_->addRow(tr("Angle"), lightAngle_);
     lightWidth_ = spin(0.01, 100.0, 0.05, tr("Rect: width in metres"));
