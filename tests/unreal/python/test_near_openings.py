@@ -486,6 +486,30 @@ class NearStepTests(unittest.TestCase):
         self.assertNotIn("visible", outside["Static_Window_o3"].props)
         self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
 
+    # A user's door class without the PlynthLeaf tag whose panes the export put in the building's glass mesh would show
+    # its panes twice beside swapped leaves, so every door and window stays a real actor and the glass hides every
+    # leaf pane for good, with a note.
+    def test_kept_leaf_with_panes_in_the_glass(self):
+        self.editor.assets["/Game/Mine/BP_MyDoor"] = base.Blueprint("BP_MyDoor")
+        doc = near_assembly()
+        doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
+        doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        job = self.job(doc)
+        job["blueprint"] = {"name": "BP_Square", "route": "blueprint",
+                            "classes": {"door": "/Game/Mine/BP_MyDoor", "window": None, "light": None}}
+        ctx = self.context(job=job)
+        ctx.still_meshes = {CONTENT + "/Openings/SM_Square_Leaf_Door": None, CONTENT + "/Openings/SM_Square_Sash": None}
+        self.send(ctx)
+        parts = self.parts()
+        for name in ("Door_o1", "Door_o2", "Window_o3"):
+            self.assertEqual(parts[name].class_name, "ChildActorComponent")
+        self.assertNotIn("Openings", parts)
+        self.assertEqual(ctx.components[[c["name"] for c in ctx.components].index("Shell_Glass")]["values"]["custom_data"][
+            near.LEAF_GLASS_INDEX], 1.0)
+        self.assertTrue(any("every door and window of BP_Square stays a real actor" in note for note in ctx.result.notes))
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+
     # A send without the openings leaves the doors as they are and makes no holder.
     def test_shell_send(self):
         self.send(self.context(job=self.job(send="shell")))

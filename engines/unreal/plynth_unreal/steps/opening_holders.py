@@ -18,7 +18,9 @@ from .. import openings_near as near
 # components back as they were. A send without the openings plans the same components, so the shell's glass keeps its
 # tag and values, but makes no holder: the Blueprint step leaves the openings' own components as they are. Without
 # leaf_glass_apart the still leaves show the leaves' own meshes, glass and all: the outside only Blueprint has no
-# building glass mesh to show their panes.
+# building glass mesh to show their panes. When a leaf that must stay a real actor has its panes in the building's glass
+# mesh, which hides leaf panes only all together, every door and window stays a real actor with those panes hidden for
+# good, so no pane shows twice.
 def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
     mode, radius = near.settings(ctx.job)
     if not specs:
@@ -42,6 +44,15 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
     out, holders = near.split(specs, radius, path, can_swap, still_of)
     if not holders:
         return near.hide_leaf_glass(specs)
+    doubled = panes_in_glass(specs, kept, still_of)
+    if doubled:
+        if sent:
+            ctx.result.note("%s stays a real actor everywhere and its panes are in the building's glass mesh, which can "
+                            "hide them only together with the panes of every other door and window, so every door and "
+                            "window of %s stays a real actor: tag the leaf component of its class %s PlynthLeaf so they "
+                            "can be still meshes away from the player." % (
+                                ", ".join(doubled), blueprint_name, class_of(ctx, doubled[0], specs)))
+        return near.hide_leaf_glass(specs)
     if not sent:
         return out
     for item_name in kept:
@@ -57,6 +68,15 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
     ctx.result.note("%s: %d doors and windows are still meshes and become real actors within %g m of the player."
                     % (blueprint_name, len(holders), radius))
     return out
+
+
+# Returns the names of the kept leaves (real actors everywhere) whose panes are also in the building's glass mesh:
+# still_of names their leaf mesh, as it does for every leaf whose glass the export moved there.
+def panes_in_glass(specs, kept, still_of):
+    if not kept or not still_of:
+        return []
+    meshes = dict((item["name"], (item["values"].get("data") or {}).get("LeafMesh")) for item in specs)
+    return [name for name in kept if meshes.get(name) in still_of]
 
 
 # Returns the class name of a planned component, for a note.
