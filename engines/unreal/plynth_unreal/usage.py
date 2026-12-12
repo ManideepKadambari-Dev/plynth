@@ -15,17 +15,18 @@ def open_level():
 
 
 # Returns the packages that refer to the asset at a package path, as the asset registry knows them from the files on
-# disk. An asset whose referencers cannot be read counts as used by an unknown package, so it is never deleted.
+# disk. An asset whose referencers cannot be read counts as used by an unknown package, so it is never deleted, and so
+# does one nothing refers to while the registry is still finding the project's files.
 def referencers(path):
     try:
         found = unreal.EditorAssetLibrary.find_package_referencers_for_asset(path, False)
-        return sorted(set(ue.package_path(str(item)) for item in found or []))
+        return answer(found)
     except Exception as error:
         ue.warn("could not ask what uses %s: %s" % (path, error))
     try:
         registry = unreal.AssetRegistryHelpers.get_asset_registry()
         found = registry.get_referencers(unreal.Name(path), unreal.AssetRegistryDependencyOptions())
-        return sorted(set(ue.package_path(str(item)) for item in found or []))
+        return answer(found)
     except Exception as error:
         ue.warn("the asset registry could not say what uses %s either: %s" % (path, error))
     return ["?"]
@@ -36,10 +37,42 @@ def referencers(path):
 def referencers_in_memory(path):
     try:
         found = unreal.EditorAssetLibrary.find_package_referencers_for_asset(path, True)
-        return sorted(set(ue.package_path(str(item)) for item in found or []))
+        return answer(found)
     except Exception as error:
         ue.warn("could not ask what holds %s in memory: %s" % (path, error))
     return referencers(path)
+
+
+# Returns the package paths of a referencer answer, or the unknown user when the answer is empty while the asset
+# registry is still finding the project's files: then an empty answer does not mean nothing uses the asset.
+def answer(found):
+    packages = sorted(set(ue.package_path(str(item)) for item in found or []))
+    if not packages and registry_loading():
+        return ["?"]
+    return packages
+
+
+# Says whether the asset registry is still finding the project's files, True when it cannot say.
+def registry_loading():
+    try:
+        return bool(unreal.AssetRegistryHelpers.get_asset_registry().is_loading_assets())
+    except Exception:
+        return True
+
+
+# Returns the levels and assets with unsaved changes in the editor, whose references the asset registry does not know.
+def unsaved_packages():
+    found = set()
+    utils = getattr(unreal, "EditorLoadingAndSavingUtils", None)
+    for name in ("get_dirty_map_packages", "get_dirty_content_packages"):
+        call = getattr(utils, name, None)
+        if call is None:
+            continue
+        try:
+            found.update(str(package.get_name()) for package in call() or [])
+        except Exception as error:
+            ue.warn("could not list the unsaved packages: %s" % error)
+    return sorted(found)
 
 
 # Returns the level a package belongs to: the package itself for a level, the level whose actor or object it holds

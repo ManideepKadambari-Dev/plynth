@@ -207,6 +207,30 @@ class UpgradeTests(unittest.TestCase):
                                                        and actor.parent is None and "Plynth:Square" not in actor.tags]))
 
 
+class RegistryLoadingTests(unittest.TestCase):
+    # An empty answer while the asset registry is still finding the project's files counts as an unknown user; once it
+    # is done an empty answer means no user, and a registry that cannot say counts as still loading.
+    def test_empty_answer_while_loading(self):
+        library = mock.Mock()
+        library.find_package_referencers_for_asset.return_value = []
+        registry = mock.Mock()
+        helpers = mock.Mock()
+        helpers.get_asset_registry.return_value = registry
+        with mock.patch.object(unreal, "EditorAssetLibrary", library, create=True), \
+                mock.patch.object(unreal, "AssetRegistryHelpers", helpers, create=True):
+            registry.is_loading_assets.return_value = True
+            self.assertEqual(usage.referencers("/Game/A"), ["?"])
+            self.assertEqual(usage.referencers_in_memory("/Game/A"), ["?"])
+            registry.is_loading_assets.return_value = False
+            self.assertEqual(usage.referencers("/Game/A"), [])
+            library.find_package_referencers_for_asset.return_value = ["/Game/Maps/Town"]
+            registry.is_loading_assets.return_value = True
+            self.assertEqual(usage.referencers("/Game/A"), ["/Game/Maps/Town"])
+            registry.is_loading_assets.side_effect = RuntimeError("no registry")
+            library.find_package_referencers_for_asset.return_value = []
+            self.assertEqual(usage.referencers("/Game/A"), ["?"])
+
+
 class UsageTests(unittest.TestCase):
     # Users outside the building's folder: other levels, their World Partition actor files and other assets count;
     # the open level and the building's own assets do not.

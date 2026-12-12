@@ -15,6 +15,7 @@ unreal = fake_unreal.install()
 import test_remove_upgrade as base  # noqa: E402
 from plynth_unreal import jobfile, library_manifest, link, shared_clean, ue, usage  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 
 MI_USED = "/Game/Plynth/Shared/Materials/MI_brick_0a1b2c3d"
@@ -131,6 +132,22 @@ class CleanSharedTests(unittest.TestCase):
         self.run_clean(False)
         self.assertIn(MI_FREE, self.assets)
         self.assertIn(T_SLATE, self.assets)
+
+    # A level or asset with unsaved changes may use a shared asset the lookup cannot see, so a clean that deletes is
+    # refused and deletes nothing, while a dry run still lists and says so.
+    def test_unsaved_changes_refuse_a_clean(self):
+        utils = type("Utils", (), {
+            "get_dirty_map_packages": staticmethod(lambda: [mock.Mock(get_name=lambda: "/Game/Maps/Street")]),
+            "get_dirty_content_packages": staticmethod(lambda: [])})
+        with mock.patch.object(unreal, "EditorLoadingAndSavingUtils", utils, create=True):
+            with self.assertRaises(LinkError) as caught:
+                self.run_clean(False)
+            self.assertIn("unsaved changes", str(caught.exception))
+            self.assertIn("Street", str(caught.exception))
+            self.assertEqual(self.deleted, [])
+            ctx = self.run_clean(True)
+        self.assertEqual(self.actions(ctx)[MI_FREE], "would_remove")
+        self.assertTrue(any("unsaved changes" in note for note in ctx.result.notes))
 
     # A user that cannot be read counts as a use, so nothing is deleted on a guess.
     def test_unknown_user_keeps_asset(self):

@@ -1,6 +1,7 @@
 import time
 
 from . import library_manifest, shared_content, ue, usage
+from .errors import LinkError
 
 # The kinds of shared asset a clean may delete, in the order it deletes them: an instance holds on to its textures, so
 # the instances go first.
@@ -10,10 +11,20 @@ PHASES = ("material_instance", "texture")
 # Runs a clean_shared job (issue 220): finds the shared material instances and textures that no Plynth building
 # Blueprint and no other asset uses, with the editor's own reference lookup, and lists them (a dry run) or deletes
 # them. A shared asset that something outside the shared folder uses is kept, and so is every shared asset a kept one
-# needs. Nothing but Plynth's own shared assets is ever touched, and no building is.
+# needs. Nothing but Plynth's own shared assets is ever touched, and no building is. A clean that deletes is refused
+# while a level or asset has unsaved changes, whose references the lookup cannot see; a dry run then says its list may
+# be too long.
 def run(ctx):
     started = time.monotonic()
     dry_run = ctx.job["clean"]["dry_run"]
+    unsaved = usage.unsaved_packages()
+    if unsaved and not dry_run:
+        raise LinkError("level_failed", "%d levels or assets have unsaved changes (%s), and what they use cannot be "
+                        "looked up until they are saved. Save or discard them in Unreal, then clean again." % (
+                            len(unsaved), ", ".join(usage.short_level(item) for item in unsaved[:5])))
+    if unsaved:
+        ctx.result.note("%d levels or assets have unsaved changes, so shared assets only they use are listed too. Save "
+                        "them before a clean that deletes." % len(unsaved))
     entries = shared_assets()
     users = {path: usage.referencers_in_memory(path) for path in entries}
     live = kept_assets(entries, users)
