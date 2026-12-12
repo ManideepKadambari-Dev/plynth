@@ -14,7 +14,7 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # that lane of the component's custom primitive data, so building materials that differ only in those share one
 # instance (issue 268). 9: glass and masked interior windows hide the panes of the still door leaves and window sashes
 # while the real doors are there (leaf_panes_kept).
-GRAPH_VERSION = "master-graph-10"
+GRAPH_VERSION = "master-graph-11"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -645,6 +645,15 @@ def night_inputs(g, collection):
                  for name in (night.NIGHT_AMOUNT, night.LIT_SHARE))
 
 
+# Returns how much of the outside light the room picture of an interior window takes as a surface: all of it by day,
+# none at night when UseNightWindows is on. The picture sits on the window, where the moon falls on it as fully as on
+# the facade, but a real room gets only a little of it; at night a room shows by its own lamps (the night glow), so an
+# unlit room reads dim and a lit one keeps its warm colour. At a NightAmount of 0 nothing changes.
+def room_daylight(g, collection):
+    amount, _ = night_inputs(g, collection)
+    return g.switch("UseNightWindows", g.single(unreal.MaterialExpressionOneMinus, amount), g.number(1.0))
+
+
 # Returns the emissive colour: the room glow of an interior window or the material's own glow, each lit at night by
 # the night code when UseNightWindows is on, a lit room in the warm window colour (far glass adds a warm window glow). With the switch off both are as before.
 def night_emissive(g, lit_room, own, collection):
@@ -836,7 +845,8 @@ def build_graph(material, defaults, mode, collection=None):
     scaled = unreal.MaterialExpressionMultiply
     room = interior_color(g)
     shown = g.math(unreal.MaterialExpressionAdd, g.vector("InteriorReflection"), g.math(
-        unreal.MaterialExpressionMultiply, room, g.number(0.08)), "RGB")
+        unreal.MaterialExpressionMultiply, g.math(unreal.MaterialExpressionMultiply, room, g.number(0.08)),
+        room_daylight(g, collection)), "RGB")
     values = copy_values(g)
     to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates, values)), OUTPUTS["base_color"],
               material)
