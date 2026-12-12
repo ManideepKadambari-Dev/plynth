@@ -772,3 +772,24 @@ TEST_CASE("the outside face of a T junction is split once, where the two walls m
     }
     REQUIRE(found == 2);
 }
+
+TEST_CASE("a thick low wall stops at the far face of the taller wall it meets in a corner", "[core][build]") {
+    Floor f = test::squareFloorWithWalls();
+    f.walls[0].thickness = 0.4;
+    f.walls[0].height = 2.0;
+    f.walls[1].height = 3.0;
+    const std::vector<std::vector<Vec2>> low = wallOutline(f, f.walls[0]);
+    REQUIRE(low.size() == 1);
+    double reach = -1e300;
+    for (const Vec2& p : low[0]) reach = std::max(reach, p.x);
+    CHECK(reach == Approx(4.0 + 0.1).margin(1e-6));
+
+    // The same height keeps its mitre or plain end as before.
+    Floor same = test::squareFloorWithWalls();
+    same.walls[0].thickness = 0.4;
+    double plain = -1e300;
+    for (const std::vector<Vec2>& ring : wallOutline(same, same.walls[0])) {
+        for (const Vec2& p : ring) plain = std::max(plain, p.x);
+    }
+    CHECK(plain > 4.0 + 0.1 + 1e-6);
+}
