@@ -204,7 +204,7 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(label(source(recorder, tint, "B")), "NightWindowColor")
         self.assertIn("Plynth night", [n.properties.get("description") for n in recorder.made])
         self.assertIn("Glow * (0.7 + 0.6 * frac(h * 7.31))", master_graph.NIGHT_CODE)
-        self.assertEqual(parameters.default_of("NightLitGlow"), 0.1)
+        self.assertEqual(parameters.default_of("NightLitGlow"), 0.3)
         red, green, blue = parameters.default_of("NightWindowColor")[:3]
         self.assertTrue(red > green > blue)
 

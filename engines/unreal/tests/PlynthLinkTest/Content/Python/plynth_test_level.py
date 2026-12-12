@@ -6,7 +6,9 @@ SUN_YAW = 55.0
 SUN_LUX = 12.0
 SUN_KELVIN = 4300.0
 EXPOSURE_BIAS = 1.5
-NIGHT_EXPOSURE_BIAS = 4.0
+# A game's night: 1.5 stops below the 4.0 of 0.5.5, so moonlit walls and the rooms behind the glass read dim and blue
+# and lit rooms stand out; at 4.0 moonlit rooms read as bright as lit ones.
+NIGHT_EXPOSURE_BIAS = 2.5
 MOON_LUX = 0.4
 MOON_KELVIN = 8500.0
 

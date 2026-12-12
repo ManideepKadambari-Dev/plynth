@@ -190,7 +190,7 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual([link[2] for link in MaterialLibrary.links], ["base", "rough", "glow"])
             made = MaterialLibrary.links[2][0]
             self.assertIn("saturate(Night)", made.props["code"])
-            self.assertIn("0.1000, 0.0470, 0.0160", made.props["code"])
+            self.assertIn("0.3000, 0.1410, 0.0480", made.props["code"])
             self.assertEqual([j[3] for j in MaterialLibrary.joins], ["Mask", "Place", "Night", "Share"])
             self.assertEqual([j[1] for j in MaterialLibrary.joins][:1], ["RGB"])
             parameters = [j[0].props for j in MaterialLibrary.joins if j[3] in ("Night", "Share")]
