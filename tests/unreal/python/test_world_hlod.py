@@ -186,9 +186,12 @@ class WorldHlodTests(unittest.TestCase):
         class Modifier(fake_engine.Obj):
             pass
 
-        default = Modifier()
+        # The engine's struct and class carry only the properties its headers give them: ParameterName and
+        # OverrideValue, MPC and ScalarParameters.
+        default = Modifier(mpc=None, scalar_parameters=[])
         patches = [mock.patch.object(UNREAL, "MaterialParameterCollectionHLODModifier", Modifier, create=True),
-                   mock.patch.object(UNREAL, "HLODModifierScalarParameter", fake_engine.Obj, create=True),
+                   mock.patch.object(UNREAL, "HLODModifierScalarParameter",
+                                     lambda: fake_engine.Obj(parameter_name="None", override_value=0.0), create=True),
                    mock.patch.object(UNREAL, "get_default_object", lambda cls: default, create=True)]
         for patch in patches:
             patch.start()
@@ -203,9 +206,9 @@ class WorldHlodTests(unittest.TestCase):
             self.send(ctx)
             parent = self.store.assets[FAR1]
             self.assertIs(parent.props["hlod_modifier_class"], Modifier)
-            self.assertEqual(default.props["material_parameter_collection"], "MPC_Plynth")
             made = default.props["scalar_parameters"][0]
-            self.assertEqual(made.props, {"parameter_name": "NightAmount", "parameter_value": 1.0})
+            self.assertEqual(default.props, {"mpc": "MPC_Plynth", "scalar_parameters": [made]})
+            self.assertEqual(made.props, {"parameter_name": "NightAmount", "override_value": 1.0})
             self.assertEqual(parent.tags[world.NIGHT_TAG], world.NIGHT_VERSION)
             self.assertIs(ctx.hlod_chain["night_bake"], True)
             self.assertFalse(any("bake the night" in note for note in ctx.result.notes), ctx.result.notes)

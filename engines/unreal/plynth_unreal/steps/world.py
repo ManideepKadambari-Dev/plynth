@@ -28,6 +28,9 @@ NIGHT_TAG = "PlynthHlodNight"
 NIGHT_VERSION = "hlod-night-1"
 # The engine's modifier that sets a parameter of a material parameter collection while the layer's meshes are baked.
 NIGHT_MODIFIER = "MaterialParameterCollectionHLODModifier"
+# The modifier's property names as the engine's headers give them (OverrideValue, MPC), then the names Plynth used before.
+MODIFIER_VALUE = ("override_value", "parameter_value")
+MODIFIER_COLLECTION = ("mpc", "material_parameter_collection")
 
 
 # Returns the job's World Partition settings: (spatially loaded, HLOD layer path or None).
@@ -169,10 +172,18 @@ def set_night_modifier(parent, collection):
         return False
     default = unreal.get_default_object(modifier)
     made = parameter()
-    if not (ue.try_set(made, "parameter_name", night.NIGHT_AMOUNT) and ue.try_set(made, "parameter_value", 1.0)):
+    if not (ue.try_set(made, "parameter_name", night.NIGHT_AMOUNT) and set_first(made, MODIFIER_VALUE, 1.0)):
         return False
-    return (ue.try_set(default, "material_parameter_collection", collection)
+    return (set_first(default, MODIFIER_COLLECTION, collection)
             and ue.try_set(default, "scalar_parameters", [made]) and ue.try_set(parent, "hlod_modifier_class", modifier))
+
+
+# Sets the first of the property names the object has. Returns False when it has none of them.
+def set_first(obj, names, value):
+    for name in names:
+        if ue.try_get(obj, name, MISSING) is not MISSING:
+            return ue.try_set(obj, name, value)
+    return False
 
 
 # Returns the class name of an engine object.
