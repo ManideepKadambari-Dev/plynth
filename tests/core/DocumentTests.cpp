@@ -629,6 +629,7 @@ TEST_CASE("reload maps the light, outdoor and roof members of a floor to their f
     edited.plan.floors[0].lights.push_back(light);
     Canopy canopy;
     canopy.id = "k1";
+    canopy.outline = {{0.0, 0.0}, {3.0, 0.0}, {3.0, 3.0}};
     edited.plan.floors[0].canopies.push_back(canopy);
     plynth::test::requireOk(saveProject(edited, folder, folder));
     Recorder rec;
