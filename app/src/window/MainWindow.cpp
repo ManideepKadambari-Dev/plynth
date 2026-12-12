@@ -189,6 +189,108 @@ std::string inspectorTabName(Inspector::Tab tab)
     return "selection";
 }
 
+// True when the floor, or the plan for site objects and ground, has an object of this kind with this id. The one
+// lookup both the selection check and the selection of a problem's object use, so they never differ.
+bool selectionExists(const plynth::Plan& plan, const plynth::Floor& floor, SelectionKind kind, const std::string& id)
+{
+    bool found = false;
+    switch (kind) {
+    case SelectionKind::Point:
+        found = plynth::findPoint(floor, id) != nullptr;
+        break;
+    case SelectionKind::Wall:
+        for (const plynth::Wall& wall : floor.walls)
+            found = found || wall.id == id;
+        break;
+    case SelectionKind::Room:
+        for (const plynth::Room& room : floor.rooms)
+            found = found || room.id == id;
+        break;
+    case SelectionKind::Opening:
+        found = plynth::findOpening(floor, id) != nullptr;
+        break;
+    case SelectionKind::Item:
+        found = plynth::findItem(floor, id) != nullptr;
+        break;
+    case SelectionKind::Stair:
+        for (const plynth::Stair& stair : floor.stairs)
+            found = found || stair.id == id;
+        break;
+    case SelectionKind::RoofSection:
+        found = id.compare(0, floor.id.size() + 1, floor.id + ":") == 0;
+        break;
+    case SelectionKind::Light:
+        found = plynth::findLight(floor, id) != nullptr;
+        break;
+    case SelectionKind::Canopy:
+        found = plynth::findCanopy(floor, id) != nullptr;
+        break;
+    case SelectionKind::LightStrip:
+        found = plynth::findLightStrip(floor, id) != nullptr;
+        break;
+    case SelectionKind::Deck:
+        found = plynth::findDeck(floor, id) != nullptr;
+        break;
+    case SelectionKind::Railing:
+        found = plynth::findRailing(floor, id) != nullptr;
+        break;
+    case SelectionKind::Dormer:
+        found = plynth::findDormer(floor, id) != nullptr;
+        break;
+    case SelectionKind::SlatScreen:
+        found = plynth::findSlatScreen(floor, id) != nullptr;
+        break;
+    case SelectionKind::Column:
+        found = plynth::findColumn(floor, id) != nullptr;
+        break;
+    case SelectionKind::Pergola:
+        found = plynth::findPergola(floor, id) != nullptr;
+        break;
+    case SelectionKind::Awning:
+        found = plynth::findAwning(floor, id) != nullptr;
+        break;
+    case SelectionKind::Band:
+        found = plynth::findBand(floor, id) != nullptr;
+        break;
+    case SelectionKind::LightWell:
+        found = plynth::findLightWell(floor, id) != nullptr;
+        break;
+    case SelectionKind::BayWindow:
+        found = plynth::findBayWindow(floor, id) != nullptr;
+        break;
+    case SelectionKind::FloorVoid:
+        found = plynth::findFloorVoid(floor, id) != nullptr;
+        break;
+    case SelectionKind::FixtureSet:
+        found = plynth::findFixtureSet(floor, id) != nullptr;
+        break;
+    case SelectionKind::Shell:
+        found = plynth::findShell(floor, id) != nullptr;
+        break;
+    case SelectionKind::Site: {
+        const bool shown = plynth::groundLevelFloor(plan).id == floor.id;
+        found = shown && (id == kGroundSelection || plynth::findBoundary(plan, id) != nullptr ||
+                          plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
+        break;
+    }
+    case SelectionKind::Cladding:
+        found = plynth::findCladding(floor, id) != nullptr;
+        break;
+    case SelectionKind::None:
+        break;
+    }
+    return found;
+}
+
+// Every kind of object a plan id can name, in the order a later match wins (ids differ by kind, so none repeat).
+constexpr SelectionKind kSelectableKinds[] = {
+    SelectionKind::Point,     SelectionKind::Wall,      SelectionKind::Room,      SelectionKind::Opening,
+    SelectionKind::Item,      SelectionKind::Stair,     SelectionKind::Light,     SelectionKind::Canopy,
+    SelectionKind::LightStrip, SelectionKind::Deck,     SelectionKind::Railing,   SelectionKind::Dormer,
+    SelectionKind::SlatScreen, SelectionKind::Column,   SelectionKind::Pergola,   SelectionKind::Awning,
+    SelectionKind::Band,      SelectionKind::LightWell, SelectionKind::BayWindow, SelectionKind::Site,
+    SelectionKind::Cladding,  SelectionKind::FloorVoid, SelectionKind::FixtureSet, SelectionKind::Shell};
+
 // The bottom panel tab a settings name stands for; an unknown name is the Terminal tab.
 BottomPanel::Tab bottomTabFromName(const std::string& name)
 {
@@ -2755,96 +2857,7 @@ void MainWindow::validateSelection()
     if (selection_->isEmpty())
         return;
     const plynth::Floor* floor = focus_->floor();
-    const std::string id = selection_->id().toStdString();
-    bool found = false;
-    if (floor != nullptr) {
-        switch (selection_->kind()) {
-        case SelectionKind::Point:
-            found = plynth::findPoint(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Wall:
-            for (const plynth::Wall& wall : floor->walls)
-                found = found || wall.id == id;
-            break;
-        case SelectionKind::Room:
-            for (const plynth::Room& room : floor->rooms)
-                found = found || room.id == id;
-            break;
-        case SelectionKind::Opening:
-            found = plynth::findOpening(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Item:
-            found = plynth::findItem(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Stair:
-            for (const plynth::Stair& stair : floor->stairs)
-                found = found || stair.id == id;
-            break;
-        case SelectionKind::RoofSection:
-            found = id.compare(0, floor->id.size() + 1, floor->id + ":") == 0;
-            break;
-        case SelectionKind::Light:
-            found = plynth::findLight(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Canopy:
-            found = plynth::findCanopy(*floor, id) != nullptr;
-            break;
-        case SelectionKind::LightStrip:
-            found = plynth::findLightStrip(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Deck:
-            found = plynth::findDeck(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Railing:
-            found = plynth::findRailing(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Dormer:
-            found = plynth::findDormer(*floor, id) != nullptr;
-            break;
-        case SelectionKind::SlatScreen:
-            found = plynth::findSlatScreen(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Column:
-            found = plynth::findColumn(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Pergola:
-            found = plynth::findPergola(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Awning:
-            found = plynth::findAwning(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Band:
-            found = plynth::findBand(*floor, id) != nullptr;
-            break;
-        case SelectionKind::LightWell:
-            found = plynth::findLightWell(*floor, id) != nullptr;
-            break;
-        case SelectionKind::BayWindow:
-            found = plynth::findBayWindow(*floor, id) != nullptr;
-            break;
-        case SelectionKind::FloorVoid:
-            found = plynth::findFloorVoid(*floor, id) != nullptr;
-            break;
-        case SelectionKind::FixtureSet:
-            found = plynth::findFixtureSet(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Shell:
-            found = plynth::findShell(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Site: {
-            const plynth::Plan& plan = doc_.plan();
-            const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
-            found = shown && (id == kGroundSelection || plynth::findBoundary(plan, id) != nullptr ||
-                              plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
-            break;
-        }
-        case SelectionKind::Cladding:
-            found = plynth::findCladding(*floor, id) != nullptr;
-            break;
-        case SelectionKind::None:
-            break;
-        }
-    }
+    const bool found = floor != nullptr && selectionExists(doc_.plan(), *floor, selection_->kind(), selection_->id().toStdString());
     if (!found)
         selection_->clear();
 }
@@ -2971,52 +2984,10 @@ void MainWindow::selectById(const QString& id)
     const std::string key = id == QStringLiteral("first-wall") ? plynth::firstWallId(doc_.plan()) : id.toStdString();
     for (const plynth::Floor& floor : doc_.plan().floors) {
         std::optional<SelectionKind> kind;
-        if (plynth::findPoint(floor, key) != nullptr)
-            kind = SelectionKind::Point;
-        for (const plynth::Wall& wall : floor.walls)
-            if (wall.id == key)
-                kind = SelectionKind::Wall;
-        for (const plynth::Room& room : floor.rooms)
-            if (room.id == key)
-                kind = SelectionKind::Room;
-        if (plynth::findOpening(floor, key) != nullptr)
-            kind = SelectionKind::Opening;
-        if (plynth::findItem(floor, key) != nullptr)
-            kind = SelectionKind::Item;
-        for (const plynth::Stair& stair : floor.stairs)
-            if (stair.id == key)
-                kind = SelectionKind::Stair;
-        if (plynth::findLight(floor, key) != nullptr)
-            kind = SelectionKind::Light;
-        if (plynth::findCanopy(floor, key) != nullptr)
-            kind = SelectionKind::Canopy;
-        if (plynth::findLightStrip(floor, key) != nullptr)
-            kind = SelectionKind::LightStrip;
-        if (plynth::findDeck(floor, key) != nullptr)
-            kind = SelectionKind::Deck;
-        if (plynth::findRailing(floor, key) != nullptr)
-            kind = SelectionKind::Railing;
-        if (plynth::findDormer(floor, key) != nullptr)
-            kind = SelectionKind::Dormer;
-        if (plynth::findSlatScreen(floor, key) != nullptr)
-            kind = SelectionKind::SlatScreen;
-        if (plynth::findAwning(floor, key) != nullptr)
-            kind = SelectionKind::Awning;
-        if (plynth::findPergola(floor, key) != nullptr)
-            kind = SelectionKind::Pergola;
-        if (plynth::findBayWindow(floor, key) != nullptr)
-            kind = SelectionKind::BayWindow;
-        const plynth::Plan& plan = doc_.plan();
-        if (plynth::groundLevelFloor(plan).id == floor.id &&
-            (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||
-             plynth::findGate(plan, key) != nullptr || plynth::findSiteSurface(plan, key) != nullptr))
-            kind = SelectionKind::Site;
-        if (plynth::findCladding(floor, key) != nullptr)
-            kind = SelectionKind::Cladding;
-        if (plynth::findFloorVoid(floor, key) != nullptr)
-            kind = SelectionKind::FloorVoid;
-        if (plynth::findFixtureSet(floor, key) != nullptr)
-            kind = SelectionKind::FixtureSet;
+        // A kind that has no object of this id is skipped; RoofSection ids are not looked up by name here.
+        for (const SelectionKind candidate : kSelectableKinds)
+            if (selectionExists(doc_.plan(), floor, candidate, key))
+                kind = candidate;
         // A shell is selected by its own id, or by the id of one of its openings.
         std::string selectKey = key;
         if (plynth::findShell(floor, key) != nullptr)
