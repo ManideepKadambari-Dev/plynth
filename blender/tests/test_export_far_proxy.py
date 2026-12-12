@@ -133,11 +133,11 @@ class FarProxyTests(ExportTest):
     def test_wall_cuts_are_closed(self):
         mesh = bpy.data.meshes.new("far_cut_wall")
         editor = bmesh.new()
-        ring = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        corners = [editor.verts.new(p) for p in ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1),
+                                                 (0, 0.3, 0), (1, 0.3, 0), (1, 0.3, 1), (0, 0.3, 1))]
         for index in range(4):
-            (x0, z0), (x1, z1) = ring[index], ring[(index + 1) % 4]
-            editor.faces.new([editor.verts.new(p) for p in
-                              ((x0, 0.0, z0), (x1, 0.0, z1), (x1, 0.3, z1), (x0, 0.3, z0))])
+            after = (index + 1) % 4
+            editor.faces.new([corners[index], corners[after], corners[after + 4], corners[index + 4]])
         editor.to_mesh(mesh)
         editor.free()
         mesh.attributes.new("plynth_side", "INT", "FACE")

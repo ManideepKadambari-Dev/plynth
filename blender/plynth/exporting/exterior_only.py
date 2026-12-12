@@ -77,6 +77,8 @@ def drop_own_maps(mesh):
 def finish_maps(ctx, made):
     translucent = set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
     merged = glass_rules.merges(ctx.params.get("shaping") or {})
+    for other in bpy.context.view_layer.objects:
+        other.select_set(False)
     for obj in made:
         slots = set(split_meshes.used_slots(obj))
         if merged and slots and slots <= translucent:
