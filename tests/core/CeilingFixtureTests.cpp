@@ -7,7 +7,9 @@
 #include <plynth/core/CeilingFixtures.h>
 #include <plynth/core/FalseCeilings.h>
 #include <plynth/core/GameplayData.h>
+#include <plynth/core/LightOutput.h>
 #include <plynth/core/PartAssets.h>
+#include <plynth/core/Rooms.h>
 #include <plynth/core/commands/CeilingFixtureCommands.h>
 #include <plynth/core/commands/PartAssetCommands.h>
 
@@ -34,6 +36,12 @@ Project office()
     room.walls = {"w1", "w2", "w3", "w4"};
     p.plan.floors[0].rooms.push_back(room);
     return p;
+}
+
+// The floor area of room r1 of a project.
+double roomArea(const Project& p)
+{
+    return roomShape(p.plan.floors[0], p.plan.floors[0].rooms[0]).area;
 }
 
 // A fixture set in room r1.
@@ -286,7 +294,9 @@ TEST_CASE("a bare bulb hangs below the ceiling and lights almost all round", "[c
     CHECK(part->prisms[1].slot == "Light_Bulb");
     REQUIRE(plan.spotLights[0].size() == 1);
     const SpotLight& spot = plan.spotLights[0][0];
-    CHECK(spot.power == findFixtureKind("bare_bulb")->defaultPower());
+    // 10 W is 1000 lm, within the room's share for one bulb, so 75 Blender watts.
+    CHECK(spot.power == Approx(75.0));
+    CHECK(spot.power == Approx(blenderWatts(fixtureLumens(findFixtureKind("bare_bulb")->defaultPower(), roomArea(p), 1))));
     CHECK(spot.angle == findFixtureKind("bare_bulb")->lightAngle());
     CHECK(spot.position.z == Approx(2.79));
     CHECK(spot.facing == Vec3{0.0, 0.0, -1.0});
@@ -310,7 +320,9 @@ TEST_CASE("downlights hang from the ceiling and give a spot light each", "[core]
     REQUIRE(plan.spotLights[0].size() == 9);
     const SpotLight& spot = plan.spotLights[0][0];
     CHECK(spot.id == "cf1");
-    CHECK(spot.power == 6.0);
+    // 6 W would be 600 lm each; nine share the room at 150 lm a square metre, so each gives less.
+    CHECK(spot.power == Approx(blenderWatts(fixtureLumens(6.0, roomArea(p), 9))));
+    CHECK(spot.power < blenderWatts(600.0));
     CHECK(spot.position.x == Approx(0.8));
     CHECK(spot.position.y == Approx(-0.8));
     CHECK(spot.position.z == Approx(2.97));
@@ -454,7 +466,7 @@ TEST_CASE("downlights go into the gameplay data as spot lights with their room",
     CHECK(light["position"][2].get<double>() == Approx(2.97));
     CHECK(light["facing"] == Json::array({0.0, 0.0, -1.0}));
     CHECK(light["angle"].get<double>() == first.angle);
-    CHECK(light["power"].get<double>() == 6.0);
+    CHECK(light["power"].get<double>() == first.power);
     CHECK(light["colour"][1].get<double>() == first.colour.y);
     CHECK_FALSE(light.contains("start"));
     CHECK_FALSE(light.contains("width"));

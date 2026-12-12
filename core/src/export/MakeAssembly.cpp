@@ -6,6 +6,7 @@
 #include "plynth/core/ExportGroups.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
@@ -23,13 +24,6 @@ namespace {
 
 constexpr std::string_view kTagBuilding = "Plynth.Building";
 constexpr double kPi = 3.14159265358979323846;
-// What a lamp the plan does not describe in more detail gives, in lumens, and how far its light reaches, in metres.
-constexpr double kMarkerLumens = 800.0;
-constexpr double kMarkerRadius = 6.0;
-constexpr double kStripRadius = 3.0;
-constexpr double kSpotRadius = 6.0;
-// Lumens for each watt of a strip or a downlight, the usual figure of a warm LED.
-constexpr double kLumensPerWatt = 100.0;
 constexpr std::array<double, 3> kWarmWhite{1.0, 0.9, 0.8};
 // A rotation below this many degrees counts as none.
 constexpr double kFlatDegrees = 1e-6;
@@ -678,9 +672,53 @@ std::optional<Id> roomOfLight(const std::vector<GameplayLight>& lights, std::siz
     return std::nullopt;
 }
 
+// The distance from a point to the far corner of a room's box, floor to ceiling.
+double farCorner(const GameplayRoom& room, const Vec3& at)
+{
+    const double dx = std::max(std::abs(at.x - room.boundsMin.x), std::abs(at.x - room.boundsMax.x));
+    const double dy = std::max(std::abs(at.y - room.boundsMin.y), std::abs(at.y - room.boundsMax.y));
+    const double dz = std::max(std::abs(at.z - room.floorZ), std::abs(at.z - room.ceilingZ));
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// The range of a light of so many lumens at a place in a room, or by its lumens alone outside every room.
+double rangeIn(const GameplayData& data, const std::optional<Id>& room, const Vec3& at, double lumens)
+{
+    if (room) {
+        for (const GameplayRoom& r : data.rooms) {
+            if (r.id == *room) return lightRange(lumens, farCorner(r, at));
+        }
+    }
+    return lightRange(lumens, std::nullopt);
+}
+
+// The Blender power the build gave a light marker, or none when the build has no light of that id.
+std::optional<double> markerPower(const BuildPlan& geometry, const Id& id)
+{
+    for (const FloorFinish& finish : geometry.finish) {
+        for (const LightBuild& light : finish.lights) {
+            if (light.id == id) return light.power;
+        }
+    }
+    return std::nullopt;
+}
+
+// The kind of the light strip of an id; a cove for the hidden strips of a false ceiling, which have none.
+LightStripKind stripKind(const Plan& plan, const Id& id)
+{
+    for (const Floor& floor : plan.floors) {
+        for (const LightStrip& strip : floor.lightStrips) {
+            if (strip.id == id) return strip.kind;
+        }
+    }
+    return LightStripKind::Cove;
+}
+
 // The lights of the plan and the build: markers as point lights, strips as rect lights, downlights as spot lights.
-// Each carries the tags of its room, so a game can switch the lights of one room.
-void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, ExportAssembly& out)
+// Each carries the tags of its room, so a game can switch the lights of one room. Brightness comes from the build
+// (LightOutput.h); the range ends at the far corner of the light's room, so its light stays in the room. Markers,
+// spots and the strips along walls and slab edges cast shadows; step strips do not.
+void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& data, Names& names, ExportAssembly& out)
 {
     for (const GameplayLight& marker : planLights(plan)) {
         AssemblyComponent c;
@@ -689,9 +727,10 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
         c.group = "props";
         c.light = AssemblyLightKind::Point;
         c.transform.location = marker.position;
-        c.intensityLm = kMarkerLumens;
+        const std::optional<double> power = markerPower(geometry, marker.id);
+        c.intensityLm = power ? lumensOfBlenderWatts(*power) : markerLumens(marker.kind, 0.0);
         c.color = kWarmWhite;
-        c.radius = kMarkerRadius;
+        c.radius = rangeIn(data, marker.room, marker.position, c.intensityLm);
         c.castShadows = true;
         c.tags = lightTags(plan, marker.room);
         out.components.push_back(std::move(c));
@@ -708,15 +747,16 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             c.light = AssemblyLightKind::Rect;
             const Vec3 middle{(strip.start.x + strip.end.x) / 2.0, (strip.start.y + strip.end.y) / 2.0, (strip.start.z + strip.end.z) / 2.0};
             c.transform = aimedTransform(middle, strip.facing);
-            c.intensityLm = strip.power * kLumensPerWatt;
+            c.intensityLm = lumensOfBlenderWatts(strip.power);
             c.color = {strip.colour.x, strip.colour.y, strip.colour.z};
-            c.radius = kStripRadius;
+            const std::optional<Id> room = roomOfLight(stripRooms, stripIndex++, strip.id);
+            c.radius = rangeIn(data, room, middle, c.intensityLm);
             const double length = std::sqrt((strip.end.x - strip.start.x) * (strip.end.x - strip.start.x) +
                                             (strip.end.y - strip.start.y) * (strip.end.y - strip.start.y) +
                                             (strip.end.z - strip.start.z) * (strip.end.z - strip.start.z));
             c.rectSize = {std::max(length, 0.001), std::max(strip.width, 0.001)};
-            c.castShadows = false;
-            c.tags = lightTags(plan, roomOfLight(stripRooms, stripIndex++, strip.id));
+            c.castShadows = stripCastsShadows(stripKind(plan, strip.id));
+            c.tags = lightTags(plan, room);
             out.components.push_back(std::move(c));
         }
     }
@@ -738,9 +778,10 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             } else {
                 c.transform = aimedTransform(spot.position, spot.facing);
             }
-            c.intensityLm = spot.power * kLumensPerWatt;
+            c.intensityLm = lumensOfBlenderWatts(spot.power);
             c.color = {spot.colour.x, spot.colour.y, spot.colour.z};
-            c.radius = kSpotRadius;
+            const std::optional<Id> room = roomOfLight(spotRooms, spotIndex++, spot.id);
+            c.radius = rangeIn(data, room, spot.position, c.intensityLm);
             if (c.light == AssemblyLightKind::Spot) {
                 // The build gives the full cone; the engine wants half angles, the inner one half of the outer.
                 const double outer = std::clamp(spot.angle / 2.0, 1.0, 90.0);
@@ -750,7 +791,7 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             }
             c.castShadows = true;
             c.fixture = spot.id;
-            c.tags = lightTags(plan, roomOfLight(spotRooms, spotIndex++, spot.id));
+            c.tags = lightTags(plan, room);
             out.components.push_back(std::move(c));
         }
     }
@@ -938,8 +979,9 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     addOpenings(report, facts, names, assembly);
 
     const BuildPlan geometry = makeBuildPlan(project, assets);
-    addLights(project.plan, geometry, names, assembly);
-    addDoorRooms(project.plan, gameplayData(project.settings.name, project.plan, geometry.floors, {}), assembly);
+    const GameplayData rooms = gameplayData(project.settings.name, project.plan, geometry.floors, {});
+    addLights(project.plan, geometry, rooms, names, assembly);
+    addDoorRooms(project.plan, rooms, assembly);
     assembly.tags = buildingTags(project.plan, addSiteMarkers(project, geometry, names, assembly));
     const ExportBudget& budget = project.settings.budget;
     if (budget.lights || budget.shadowLights) assembly.budgets = AssemblyBudgets{budget.lights, budget.shadowLights};

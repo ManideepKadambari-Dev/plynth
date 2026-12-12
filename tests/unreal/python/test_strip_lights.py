@@ -118,6 +118,15 @@ class StripLightTests(unittest.TestCase):
         lumens = 1000.0
         self.assertAlmostEqual(strip_lights.reach_cm(lumens), math.sqrt(lumens / math.pi / strip_lights.REACH_LUX) * 100.0)
 
+    # The gameplay file's Blender watts turn back into core's lumens: 60 W is an 800 lm ceiling light, and a 9 m cove
+    # at core's 300 lm a metre stays far below the old 9100 lm.
+    def test_lumens_match_core(self):
+        self.assertAlmostEqual(60.0 * strip_lights.LUMENS_PER_WATT, 800.0)
+        cove = strip("ls1", [0.0, 0.0, 2.9], [9.0, 0.0, 2.9], [0.0, 0.0, 1.0], power=9.0 * 300.0 * 60.0 / 800.0)
+        light = strip_lights.piece_light(dict(cove, colour=[1.0, 0.9, 0.8], shadow=True, reach=None), "L")
+        self.assertAlmostEqual(light["lumens"], 2700.0)
+        self.assertTrue(light["shadow"])
+
 
 if __name__ == "__main__":
     unittest.main()

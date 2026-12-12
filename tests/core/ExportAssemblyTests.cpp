@@ -5,6 +5,8 @@
 
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportAssembly.h>
+#include <plynth/core/LightOutput.h>
+#include <plynth/core/Rooms.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -476,6 +478,40 @@ const AssemblyMesh& meshWithId(const ExportAssembly& assembly, const std::string
 
 }
 
+TEST_CASE("light strips export at realistic lumens, with ranges inside their room and shadows along walls", "[core][assembly][lights]")
+{
+    TempDir tmp("assembly-strips");
+    Project project = houseProject();
+    LightStrip cove;
+    cove.id = "ls1";
+    cove.kind = LightStripKind::Cove;
+    cove.points = {{0.5, 0.5}, {2.5, 0.5}};
+    cove.z = 2.4;
+    cove.power = 16.0;
+    LightStrip soffit = cove;
+    soffit.id = "ls2";
+    soffit.kind = LightStripKind::Soffit;
+    soffit.points = {{0.5, -1.0}, {3.5, -1.0}};
+    project.plan.floors[0].lightStrips = {cove, soffit};
+    const ExportReport report = houseReport(tmp.path());
+    const ExportAssembly assembly = makeExportAssembly(report, nullptr, project);
+
+    // 16 W a metre would be 1600 lm a metre; a cove gives at most 300, so 2 m give 600 lm, not 3200.
+    const AssemblyComponent& inside = componentNamed(assembly, "Light_ls1_1");
+    CHECK(inside.light == AssemblyLightKind::Rect);
+    CHECK_THAT(inside.intensityLm, Catch::Matchers::WithinAbs(600.0, 1e-6));
+    CHECK(inside.castShadows);
+    CHECK(inside.radius >= kMinLightReach);
+    CHECK(inside.radius <= lightReach(600.0) + 1e-9);
+    CHECK(std::find(inside.tags.begin(), inside.tags.end(), "Room:r1") != inside.tags.end());
+
+    const AssemblyComponent& outside = componentNamed(assembly, "Light_ls2_1");
+    CHECK_THAT(outside.intensityLm, Catch::Matchers::WithinAbs(900.0, 1e-6));
+    CHECK(outside.castShadows);
+    CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(lightReach(900.0), 1e-9));
+    CHECK(std::find(outside.tags.begin(), outside.tags.end(), "Room:Outside") != outside.tags.end());
+}
+
 TEST_CASE("a sample building gives its shell, part, library, door, light, footprint and front door components", "[core][assembly]")
 {
     TempDir tmp("assembly-make");
@@ -541,6 +577,13 @@ TEST_CASE("a sample building gives its shell, part, library, door, light, footpr
     CHECK_THAT(light.transform.location.x, Catch::Matchers::WithinAbs(1.5, 1e-9));
     CHECK_THAT(light.transform.location.z, Catch::Matchers::WithinAbs(2.4, 1e-9));
     CHECK(light.tags == std::vector<std::string>{"Plynth.Light", "Room:r1"});
+    const Floor& ground = project.plan.floors[0];
+    CHECK_THAT(light.intensityLm, Catch::Matchers::WithinAbs(markerLumens(LightKind::Ceiling, roomShape(ground, ground.rooms[0]).area), 1e-6));
+    CHECK(light.intensityLm >= kMinCeilingLumens);
+    CHECK(light.intensityLm <= kMaxCeilingLumens);
+    CHECK(light.castShadows);
+    CHECK(light.radius >= kMinLightReach);
+    CHECK(light.radius <= lightReach(light.intensityLm) + 1e-9);
 
     const AssemblyComponent& footprint = componentNamed(assembly, "Footprint");
     CHECK(footprint.kind == AssemblyComponentKind::Spline);

@@ -15,13 +15,15 @@ NEUTRAL_TILE = (1.0, 1.0)
 GENERATED = "Generated"
 LIGHT_STRIP = "Light_Strip"
 LIGHT_BULB = "Light_Bulb"
-# Warm white and 10 W per metre, for a light strip slot in a job without strip lights.
+# Warm white and the Blender watts per metre of a 300 lm a metre strip (core LightOutput.h), for a light strip slot in
+# a job without strip lights.
 STRIP_COLOUR = (1.0, 0.85, 0.66)
-STRIP_POWER = 10.0
-# Warm white and 8 W, for a light bulb slot in a job without spot lights.
+STRIP_POWER = 22.5
+# Warm white and the Blender watts of an 800 lm bulb, for a light bulb slot in a job without spot lights.
 BULB_COLOUR = (1.0, 0.9, 0.8)
-BULB_POWER = 8.0
+BULB_POWER = 60.0
 WATTS_PER_STRENGTH = 2.0
+SHORTEST_STRIP = 1e-6
 
 
 # Returns the objects the build made, which are the mesh objects with a plynth kind other than items and
@@ -266,15 +268,22 @@ def bulb_glow(ctx):
 
 
 # Returns the colour and glow strength of the light strip look from the job's strips: their mean colour, warm
-# white when there is none, and a strength of one for every 2 W per metre of their mean power.
+# white when there is none, and a strength of one for every 2 W per metre of their mean power per metre.
 def strip_glow(ctx):
     floors = ctx.state.get("all_floors") or ctx.params.get("floors", [])
     strips = [light for floor in floors for light in floor.get("strip_lights", [])]
     if not strips:
         return STRIP_COLOUR, STRIP_POWER / WATTS_PER_STRENGTH
     colour = tuple(sum(float(light["colour"][i]) for light in strips) / len(strips) for i in range(3))
-    power = sum(float(light["power"]) for light in strips) / len(strips)
+    power = sum(per_metre(light) for light in strips) / len(strips)
     return colour, power / WATTS_PER_STRENGTH
+
+
+# Returns the watts per metre of a strip piece: its power over its length, or its power when it has no length.
+def per_metre(light):
+    start, end = light.get("start"), light.get("end")
+    length = sum((float(end[i]) - float(start[i])) ** 2 for i in range(3)) ** 0.5 if start and end else 0.0
+    return float(light["power"]) / length if length > SHORTEST_STRIP else float(light["power"])
 
 
 # Returns the emission entry of materials.json for a glow of (colour, strength): the colour that glows and how

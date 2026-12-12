@@ -202,7 +202,8 @@ class BuildPartsTests(BuildTest):
         self.assertEqual(housing["plynth_kind"], "light_strip")
 
     # The housing's slot gets the built-in light strip material, not a neutral look: the strip's colour as its
-    # base color and glowing at one strength for every 2 W per metre, so the materials check does not flag it.
+    # base color and glowing at one strength for every 2 W per metre (12 W over the 3 m piece is 4 W a metre), so
+    # the materials check does not flag it.
     def test_light_strip_material(self):
         written = {m["name"]: m for m in self.materials_file()["materials"]}
         entry = written["Light_Strip"]
@@ -210,11 +211,11 @@ class BuildPartsTests(BuildTest):
         self.assertIsNone(entry["material"])
         self.assertTrue(os.path.isfile(entry["maps"]["base_color"]))
         shader = next(n for n in bpy.data.materials["Light_Strip"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        self.assertAlmostEqual(shader.inputs["Emission Strength"].default_value, 6.0, places=5)
+        self.assertAlmostEqual(shader.inputs["Emission Strength"].default_value, 2.0, places=5)
         for got, want in zip(shader.inputs["Emission Color"].default_value, (1.0, 0.9, 0.8)):
             self.assertAlmostEqual(got, want, places=5)
         self.assertEqual(entry["emission"]["colour"], [1.0, 0.9, 0.8])
-        self.assertAlmostEqual(entry["emission"]["strength"], 6.0, places=5)
+        self.assertAlmostEqual(entry["emission"]["strength"], 2.0, places=5)
         for name, other in written.items():
             if name != "Light_Strip":
                 self.assertNotIn("emission", other, name)

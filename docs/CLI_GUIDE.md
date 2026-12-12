@@ -3754,7 +3754,7 @@ Adds a set of ceiling fixtures to a room. Options you leave out take the default
 | `--edge-offset <metres>` | Distance in from the walls, 0 to 10. Default 0.6. |
 | `--at <x,y or none>` | The place of the one fixture of the point layout. `none` is the middle of the room. |
 | `--rotation <degrees>` | The turn of each fixture, clockwise on the plan. Default 0. |
-| `--power <watts or default>` | Watts of each downlight, 0 to 500. `default` uses the kind's own. |
+| `--power <watts or default>` | LED watts of each downlight, 0 to 500, about 100 lumens a watt. `default` uses the kind's own. Each fixture gives at most its share of the room at 150 lumens a square metre, from 200 to 1600 lumens. |
 | `--material <id or none>` | A library material. `none` uses the neutral look. |
 | `--asset <id or none>` | A library asset that stands at every fixture. |
 | `--library <folder>` | The library the material and the asset are checked in. |
@@ -3846,8 +3846,8 @@ A light entry looks like this:
 {"id":"l1","floor":"f1","kind":"ceiling","room":"r1","x":3.0,"y":5.0,"z":2.9}
 ```
 
-- `kind` is `ceiling`, `wall` or `standing`.
-- `room` is the room the light stands in, or `null` outside every room.
+- `kind` is `ceiling`, `wall` or `standing`. A ceiling light gives 50 lumens for each square metre of its room, from 800 to 1600; a wall light 400 and a standing lamp 800. Blender gets 60 W for every 800 lumens.
+- `room` is the room the light stands in, or `null` outside every room. In Unreal Engine a light in a room reaches no further than the room's far corner and casts shadows.
 - `x` and `y` are plan metres. `z` is the height above the floor, from 0 to the floor's ceiling height.
 
 The light commands follow the edit rules of every command that changes the plan: they take an edit session and are `locked` while the app has the project open without one. `light list` only reads.
@@ -3919,7 +3919,7 @@ A light strip entry looks like this:
 - `points` is the line in plan metres, at least two points, no two in a row closer than 0.01 m, and at least 0.1 m long in all. A `step` strip has no points: it follows its stair.
 - `z` is the height above the floor, from 0 to the floor's ceiling height.
 - `stair` is the stair a `step` strip lights, and `null` for every other kind.
-- `power` is in watts per metre, from 0 to 200.
+- `power` is in LED watts per metre, from 0 to 200, about 100 lumens a watt. The build caps it at 300 lumens a metre for `cove`, `soffit` and `edge` and 100 for `step`, so the default 10 W gives 300 lumens a metre (Blender gets 60 W for every 800 lumens). In Unreal Engine cove, soffit and edge pieces cast shadows and step pieces do not, and each piece reaches no further than the far corner of its room.
 
 The light strip commands follow the edit rules of every command that changes the plan: they take an edit session and are `locked` while the app has the project open without one. `light-strip list` only reads.
 

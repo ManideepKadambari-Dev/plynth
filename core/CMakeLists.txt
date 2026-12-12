@@ -177,6 +177,7 @@ add_library(plynth_core STATIC
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp
     src/LightBudgetPlan.cpp
+    src/LightOutput.cpp
     src/OpeningAssets.cpp
     src/dressing/Dressing.cpp
     src/trim/Trim.cpp

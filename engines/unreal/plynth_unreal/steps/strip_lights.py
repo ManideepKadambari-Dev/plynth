@@ -7,9 +7,9 @@ from ..errors import LinkError
 GAMEPLAY_SUFFIX = "_gameplay.json"
 GAMEPLAY_FORMAT = "plynth-gameplay"
 CM = 100.0
-# Blender gives a strip piece's power in watts as Blender's own light power. At 100 lumens a watt the night test
-# picture blew out, so one Blender watt becomes 10 lumens, which matches how bright the strips look in Blender.
-LUMENS_PER_WATT = 10.0
+# The gameplay file gives a light's power as Blender's own light power, which core sets from lumens at 60 W for
+# 800 lm (core LightOutput.h, issue 280), so this turns it back into the same lumens the Blueprint lights get.
+LUMENS_PER_WATT = 800.0 / 60.0
 # The light reaches as far as it still gives this much light (lux) straight in front, within the limits below.
 REACH_LUX = 5.0
 MIN_RADIUS_CM = 200.0
