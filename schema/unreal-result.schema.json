@@ -37,7 +37,7 @@
         "properties": {
           "path": { "type": "string", "pattern": "^(/Game/|Plynth/)" },
           "kind": { "enum": ["static_mesh", "texture", "material", "material_instance", "file", "blueprint"] },
-          "action": { "enum": ["created", "updated", "unchanged", "removed"] }
+          "action": { "enum": ["created", "updated", "unchanged", "removed", "would_remove"] }
         }
       }
     },

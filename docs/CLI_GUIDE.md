@@ -6377,6 +6377,30 @@ The example is written by hand from the code and the tests. It was not run. With
 | `in_use` | A build or an export of the project is running. |
 | `bad_arguments` | `--with-folder` without `--yes`, or `--screenshot` without `--self-check`. Exit 2. |
 
+### link unreal clean
+
+Cleans the shared folder of the project open in Unreal. Buildings share material instances and textures in `Content/Plynth/Shared`, and a send or a remove never deletes them, so ones nothing uses any more pile up. Without `--yes` the command only lists what would go and deletes nothing. With `--yes` it deletes it, which cannot be undone.
+
+The editor's own reference lookup decides. An instance or texture is kept when anything outside the shared folder uses it (a building's Blueprint, a level, any other asset, or something the lookup could not answer for), and so is every shared asset a kept instance needs. Anything in the folder that Plynth did not make is left alone. No building is touched, the link is not changed, and `sent.json` stays. Nothing is built or exported, so it needs neither a build nor Blender. It is a link run like the others: it holds the project's build lock, so it is refused while a build, an export or a send of the project runs, and a sync never runs it. Use `--editor` when several editors are open.
+
+```
+plynth link unreal clean
+plynth link unreal clean --yes
+plynth link unreal clean --editor 2f6d0b14-a1b2 --quiet
+```
+
+```json
+{"ok":true,"command":"link unreal clean","result":{"format":"plynth-link-report","version":2,"link":"unreal","job_id":"link-5a6b7c8d","status":{"code":"ok","message":""},"started_at":"2026-12-12T09:15:31Z","elapsed_ms":1800,"skipped":false,"skipped_reason":"","target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"content_path":"/Game/Plynth/MyApartment","pack_materials":true,"grouped":false,"shared_clean":"dry_run","export":null,"assets":[{"path":"/Game/Plynth/Shared/Materials/MI_brick_0a1b2c3d","kind":"material_instance","action":"unchanged"},{"path":"/Game/Plynth/Shared/Materials/MI_slate_1a2b3c4d","kind":"material_instance","action":"would_remove"},{"path":"/Game/Plynth/Shared/Textures/T_slate_C_5f6a7b8c","kind":"texture","action":"would_remove"}],"actors":[],"user_slots":[],"screenshot":null,"report_file":"D:/Plans/MyApartment/build/links/unreal/link_report.json","log_file":"D:/Plans/MyApartment/build/links/unreal/editor.log"}}
+```
+
+The example is written by hand from the code and the tests. It was not run. `shared_clean` is `dry_run` or `done`. Each shared instance and texture is in `assets`: `would_remove` in the dry run, `removed` after `--yes`, `unchanged` when kept. The `content_path` is the building's folder, which this command does not touch. The report replaces the last link report of the project.
+
+| Code | When |
+|---|---|
+| `engine_not_found` | No Unreal editor with a project open answered, or the editor named by `--editor` is not open. |
+| `engine_failed` | The editor could not clean. The message gives its reason. |
+| `in_use` | A build, an export or a send of the project is running. |
+
 ### link unreal report
 
 Answers with the last link report of the project, read from `build\links\unreal\link_report.json`, in the shape of `link unreal send`. Of the export it keeps the outcome, the job id, the profile, the files, the textures and the log, not the checks. It is `not_found` when nothing has been sent yet, and `bad_file` when the file cannot be read. A sync that was skipped writes no report, so the last real one stays. It takes only `--project`.

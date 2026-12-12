@@ -31,6 +31,17 @@ def referencers(path):
     return ["?"]
 
 
+# Returns the packages that refer to the asset like referencers, and also the ones that hold it only in memory, such as
+# an actor of the open level that got the material since the last save. Used before a delete that cannot be undone.
+def referencers_in_memory(path):
+    try:
+        found = unreal.EditorAssetLibrary.find_package_referencers_for_asset(path, True)
+        return sorted(set(ue.package_path(str(item)) for item in found or []))
+    except Exception as error:
+        ue.warn("could not ask what holds %s in memory: %s" % (path, error))
+    return referencers(path)
+
+
 # Returns the level a package belongs to: the package itself for a level, the level whose actor or object it holds
 # for a World Partition actor file, or None for any other package.
 def level_of(package):

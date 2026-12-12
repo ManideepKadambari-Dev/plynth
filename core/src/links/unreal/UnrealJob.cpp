@@ -427,6 +427,11 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         job.erase("meshes");
         job["remove"] = Json{{"folder", delivery.removeFolder}};
     }
+    // Issue 220: a shared clean names no building files either; it only says whether it deletes or just lists.
+    if (delivery.action == EngineAction::CleanShared) {
+        job.erase("meshes");
+        job["clean"] = Json{{"dry_run", !delivery.cleanDelete}};
+    }
 
     if (checks.enabled) {
         Json bounds = nullptr;

@@ -106,6 +106,19 @@ public:
             std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
             return {{"Info", "plynth_link: ok"}};
         }
+        if (job.at("action") == "clean_shared") {
+            // A shared clean lists what nothing uses (a dry run) or deletes it, and keeps what a building uses.
+            result["version"] = 2;
+            const bool dryRun = job.at("clean").at("dry_run").get<bool>();
+            const std::string shared = "/Game/Plynth/Shared/";
+            result["assets"].push_back({{"path", shared + "Materials/MI_used_0a1b2c3d"}, {"kind", "material_instance"}, {"action", "unchanged"}});
+            for (const std::string& path : {shared + "Materials/MI_free_1a2b3c4d", shared + "Textures/T_free_C_5f6a7b8c"}) {
+                result["assets"].push_back({{"path", path}, {"kind", path.find("Materials") != std::string::npos ? "material_instance" : "texture"},
+                                            {"action", dryRun ? "would_remove" : "removed"}});
+            }
+            std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
+            return {{"Info", "plynth_link: ok"}};
+        }
         const auto asset = [&](const std::string& path, const char* kind) {
             const bool known = !assets_.insert(path).second;
             result["assets"].push_back({{"path", path}, {"kind", kind}, {"action", known ? "updated" : "created"}});
@@ -301,7 +314,7 @@ TEST_CASE("help lists the link commands", "[cli][link]") {
     const auto outcome = plynth::cli::testing::runChecked({"help"});
     REQUIRE(outcome.exitCode == kExitOk);
     for (const char* words : {"link list", "link unreal status", "link unreal send", "link unreal sync", "link unreal set",
-                              "link unreal unlink", "link unreal remove", "link unreal report"}) {
+                              "link unreal unlink", "link unreal remove", "link unreal clean", "link unreal report"}) {
         INFO(words);
         CHECK(outcome.text.find(std::string("\"") + words + "\"") != std::string::npos);
     }
@@ -1313,6 +1326,51 @@ TEST_CASE("link unreal remove --with-folder --yes deletes the assets and says wh
     CHECK(closed.exitCode == kExitFailed);
     CHECK(errorCode(closed) == "engine_not_found");
     CHECK(flat.link({"remove", "--screenshot", "shot.png"}).exitCode == kExitBadArguments);
+}
+
+TEST_CASE("link unreal clean lists what would go and deletes only with --yes", "[cli][link][clean]") {
+    LinkSample flat("link-clean", 7066);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    const fs::path sent = flat.work() / "sent.json";
+    REQUIRE(fs::exists(sent));
+
+    const auto listed = flat.link({"clean"});
+    REQUIRE(listed.exitCode == kExitOk);
+    CHECK(listed.answer.at("command") == "link unreal clean");
+    const auto& dry = listed.answer.at("result");
+    requireSchema("link-report.schema.json", dry);
+    CHECK(dry.at("shared_clean") == "dry_run");
+    CHECK_FALSE(dry.contains("removed"));
+    REQUIRE(dry.at("assets").size() == 3);
+    CHECK(dry.at("assets").at(1).at("action") == "would_remove");
+    CHECK(flat.script.job().at("action") == "clean_shared");
+    CHECK(flat.script.job().at("clean").at("dry_run") == true);
+    CHECK_FALSE(flat.script.job().contains("meshes"));
+    CHECK_FALSE(flat.script.job().contains("remove"));
+
+    const auto deleted = flat.link({"clean", "--yes"});
+    REQUIRE(deleted.exitCode == kExitOk);
+    const auto& done = deleted.answer.at("result");
+    requireSchema("link-report.schema.json", done);
+    CHECK(done.at("shared_clean") == "done");
+    CHECK(done.at("assets").at(1).at("action") == "removed");
+    CHECK(done.at("assets").at(0).at("action") == "unchanged");
+    CHECK(flat.script.job().at("clean").at("dry_run") == false);
+
+    // The building stays linked and sent: a clean touches no building.
+    CHECK(fs::exists(sent));
+    CHECK(flat.options().contains("links"));
+    CHECK(flat.script.runs() == 3);
+
+    const auto last = flat.link({"report"});
+    REQUIRE(last.exitCode == kExitOk);
+    CHECK(last.answer.at("result").at("shared_clean") == "done");
+
+    flat.closeEditor();
+    const auto closed = flat.link({"clean"});
+    CHECK(closed.exitCode == kExitFailed);
+    CHECK(errorCode(closed) == "engine_not_found");
 }
 
 TEST_CASE("the link commands never change plan.json or project.json", "[cli][link]") {

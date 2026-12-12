@@ -126,7 +126,7 @@ struct UnrealJobChecks {
 };
 
 // Makes the job file the script reads, in the form of schema/unreal-job.schema.json:
-//   {"format": "plynth-unreal-job", "version": 4, "action": "send" | "remove" (issue 242),
+//   {"format": "plynth-unreal-job", "version": 4, "action": "send" | "remove" (issue 242) | "clean_shared" (issue 220),
 //    "job_id": "link-3f9a07c1", "plynth_version": "0.5.3",
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
@@ -173,8 +173,13 @@ struct UnrealJobChecks {
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),
+//    "clean": {"dry_run": true} (only with action "clean_shared", issue 220: true lists the unused shared material
+//             instances and textures, false deletes them),
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
-// A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist.
+// A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist. A
+// clean_shared job is the same: it touches no building, only /Game/Plynth/Shared. Each
+// shared material instance and texture that no asset outside the shared folder uses, and that no kept shared asset
+// uses, is "removed" in the result (or "would_remove" in a dry run); every other one is "unchanged".
 // materials_file is the export's materials file (ExportMaterials.h, schema/export-materials.schema.json) inside
 // source_folder; null when pack_materials is false. The Plynth module in the editor makes everything of the
 // materials from it: textures, parent materials, class instances, one instance per material and the slots. Core
@@ -229,6 +234,7 @@ struct UnrealCheck {
 //    "used_elsewhere": ["/Game/Maps/L_Town"] (optional, version 2, after a remove: what still uses the building, so it
 //                      and what it needs were kept),
 //    "removed": true (optional, version 2, after a remove job),
+// Assets of a clean_shared job have action "removed", "would_remove" (dry run) or "unchanged" (still used).
 //    "perf": {"frame_ms": 6.2, "memory_mb": 840} (optional, version 2, only after a perf check),
 //    "interior": {"blueprint": "/Game/Plynth/My_Flat/BP_My_Flat_Interior", "data_layer": "/Game/Plynth/DataLayers/DL_Plynth_Interiors"
 //                 or null} (optional, version 2, issue 123: only when the send split the inside off; data_layer is null

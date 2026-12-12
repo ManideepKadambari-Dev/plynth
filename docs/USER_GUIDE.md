@@ -2513,7 +2513,7 @@ After the first send, Plynth remembers which Unreal project you sent to. With **
 - **Also send a packed level** (off by default): the send also makes `LV_<Building>_Packed`, a level of the building's still meshes, and `BPP_<Building>`, a Packed Level Actor made from it, and places one copy beside the building's. It is for static buildings nobody enters and has no lights, real doors or windows or interior. If your Unreal version has no way to make one, the send still works and says so. `plynth link unreal set --packed-level on|off`.
 - **One glass mesh, and the shell in three parts.** A send makes one glass mesh for the whole building and cuts each floor's shell into walls, floors and ceilings, so the engine's lighting sees each surface on its own. Mesh names are `SM_<Building>_<floor>_<Walls|Floors|Ceilings>[_Inside][_Glass][_n]`, and the building's glass is `SM_<Building>_Glass`.
 - **Thin walls.** The send says which walls are thinner than 0.10 m, floor by floor, because light may leak through them in Unreal Engine. Nothing is changed; make them at least 0.10 m thick.
-- **Shared materials.** Equal materials of different buildings use one material instance in `Content/Plynth/Shared/Materials` (`MI_<material>_<8 characters>`) and one texture set in `Content/Plynth/Shared/Textures`. Changing a shared instance in the editor changes it on every building that uses it; Plynth then leaves it as it is and lists it as changed. A building whose own `MI_<material>` you changed before this version keeps it. Removing a building never deletes the shared materials and textures, like library ones. Materials that use the building's own room pictures stay in the building's folder.
+- **Shared materials.** Equal materials of different buildings use one material instance in `Content/Plynth/Shared/Materials` (`MI_<material>_<8 characters>`) and one texture set in `Content/Plynth/Shared/Textures`. Changing a shared instance in the editor changes it on every building that uses it; Plynth then leaves it as it is and lists it as changed. A building whose own `MI_<material>` you changed before this version keeps it. Removing a building never deletes the shared materials and textures, like library ones. "Clean shared materials" below deletes the ones nothing uses. Materials that use the building's own room pictures stay in the building's folder.
 - **Two step far chain.** With the far version on and no HLOD layer named, Plynth makes `HLOD_Plynth_Far` (instanced far versions) and its parent `HLOD_Plynth_Far1` (one simplified mesh with baked textures for each 1 km cell, loaded up to 4 km) in `/Game/Plynth/Classes`. Build HLODs in the editor (Build, Build HLODs) to see them. Later sends keep any change you make to these two layers. For Lumen's far field, turn it on in the project (hardware ray tracing and `r.LumenScene.FarField 1`); Plynth changes no project setting. Name your own layer in **HLOD layer** and Plynth leaves it and its parents alone.
 
 **Your copies are kept.** A send never moves, adds or removes a placed copy of the building's Blueprint after the first one. Move the building, place it ten times, build again in Plynth, and every copy shows the new building where you put it. Only things of this building are touched. Your own assets, actors and Blueprint components in Unreal are never changed or deleted.
@@ -2544,6 +2544,14 @@ In the question you can also tick the box **Also delete** `Content/Plynth/<build
 - the level that is open, also when it is the building's starter level, and anything in the folder that Plynth did not make.
 
 The command line is `plynth link unreal remove`, and `plynth link unreal remove --with-folder --yes` to delete the folder too.
+
+### Clean shared materials
+
+Buildings share material instances and textures in `Content/Plynth/Shared`. Plynth never deletes them when a building changes or is removed, so ones nothing uses any more pile up. **Clean shared materials...** looks through that folder in the open Unreal project, asking the editor what uses each asset. A window lists every instance and texture that no building and no other asset uses, and asks before it deletes them. This cannot be undone. Nothing is deleted when you cancel.
+
+Always kept: an instance or texture that a building's Blueprint, a level or any other asset uses, and everything a kept instance needs, and anything in the folder that Plynth did not make. Buildings are not touched. The button works while an editor is open and no send is running.
+
+The command line is `plynth link unreal clean`, and `plynth link unreal clean --yes` to delete.
 
 ### The last report
 

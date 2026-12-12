@@ -301,7 +301,12 @@ EngineSendSet sendSetOfPart(EngineSendPart part)
 // Gives the stable name of an action.
 std::string_view engineActionName(EngineAction action)
 {
-    return action == EngineAction::Remove ? "remove" : "send";
+    switch (action) {
+    case EngineAction::Remove: return "remove";
+    case EngineAction::CleanShared: return "clean_shared";
+    case EngineAction::Send: break;
+    }
+    return "send";
 }
 
 // The parts a request delivers: its send set, or the stored one when it has none, cut down by its old part.
@@ -413,9 +418,10 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = fail(ErrorCode::NotFound, "The project folder " + pathToUtf8(request.projectFolder) + " does not exist.");
         return finish();
     }
-    const bool removing = request.action == EngineAction::Remove;
+    const bool cleaning = request.action == EngineAction::CleanShared;
+    const bool removing = request.action == EngineAction::Remove || cleaning;
     if (removing && request.sync) {
-        report.status = fail(ErrorCode::InvalidValue, "A sync never removes the building.");
+        report.status = fail(ErrorCode::InvalidValue, cleaning ? "A sync never cleans the shared materials." : "A sync never removes the building.");
         return finish();
     }
     if (!removing && !fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8("building.blend"), ec)) {
@@ -519,16 +525,21 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         delivery.jobId = newJobId("link");
         delivery.selfCheck = request.selfCheck;
         delivery.screenshot = request.screenshot;
-        delivery.action = EngineAction::Remove;
+        delivery.action = request.action;
         delivery.removeFolder = request.removeFolder;
+        delivery.cleanDelete = request.cleanDelete;
         delivery.reuse = false;
         report.jobId = delivery.jobId;
-        progress(EngineLinkStage::Delivering, "Taking the building out of " + name + ".");
+        progress(EngineLinkStage::Delivering, cleaning ? "Looking for unused shared materials in " + name + "." : "Taking the building out of " + name + ".");
         const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
             if (onProgress) onProgress(p);
         }, stop);
         if (!delivered.ok()) {
             report.status = delivered;
+            return recordRemove();
+        }
+        if (cleaning) {
+            report.sharedClean = request.cleanDelete ? "done" : "dry_run";
             return recordRemove();
         }
         report.removed = true;
@@ -694,6 +705,16 @@ Status removeFromEngine(const EngineLinkRequest& request, EngineLinkReport& repo
     return report.status;
 }
 
+// Cleans the shared materials and textures of the editor's project: a link run with the clean action.
+Status cleanSharedInEngine(const EngineLinkRequest& request, EngineLinkReport& report)
+{
+    EngineLinkRequest clean = request;
+    clean.action = EngineAction::CleanShared;
+    clean.sync = false;
+    report = runEngineLink(clean);
+    return report.status;
+}
+
 // Reads the record of what the last good send put in the editor.
 std::map<std::string, std::string> readSentRecord(const fs::path& projectFolder, std::string_view linkId, const fs::path& targetRoot)
 {
@@ -773,6 +794,7 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     if (report.changedMeshes > 0) json["changed_meshes"] = report.changedMeshes;
     if (report.unchangedMeshes > 0) json["unchanged_meshes"] = report.unchangedMeshes;
     if (report.removed) json["removed"] = true;
+    if (!report.sharedClean.empty()) json["shared_clean"] = report.sharedClean;
     if (!report.oldActorsElsewhere.empty()) json["old_actors_elsewhere"] = report.oldActorsElsewhere;
     if (!report.usedElsewhere.empty()) json["used_elsewhere"] = report.usedElsewhere;
     if (report.libraryMade > 0) json["library_made"] = report.libraryMade;
@@ -926,6 +948,12 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
             report.packed = EngineLinkReport::Packed{packed["blueprint"].get<std::string>(), packed["level"].get<std::string>()};
         }
         if (json.contains("removed")) report.removed = flag(json, "removed");
+        if (json.contains("shared_clean")) {
+            if (!json["shared_clean"].is_string() || (json["shared_clean"] != "dry_run" && json["shared_clean"] != "done")) {
+                throw std::string("/shared_clean");
+            }
+            report.sharedClean = json["shared_clean"].get<std::string>();
+        }
         if (json.contains("old_actors_elsewhere")) {
             for (const Json& level : array(json, "old_actors_elsewhere")) {
                 if (!level.is_string()) throw std::string("/old_actors_elsewhere");

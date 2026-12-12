@@ -122,6 +122,8 @@ private:
     void sendAnyway();
     void unlink();
     void removeFromUnreal();
+    void cleanShared();
+    void askToDeleteShared(const plynth::EngineLinkReport& listed);
     void saveLink(const std::function<void(plynth::EngineLinkOptions&)>& change);
     bool syncIsNext() const;
     void tookGuardResult(const plynth::ExportEditResult& result, const QString& what);
@@ -156,9 +158,11 @@ private:
     QPointer<QPushButton> sendButton_;
     bool lastWasSync_ = false;           // the last run was started by Sync, for the status line
     bool lastWasRemove_ = false;         // the last run was Remove from Unreal, for the status line
+    int cleanStage_ = 0;                 // Clean shared materials: 1 while it lists, 2 while it deletes, else 0
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
     QPointer<QPushButton> removeButton_;
+    QPointer<QPushButton> cleanButton_;
     QPointer<QComboBox> picker_;
     std::string looksCopy_;              // the placed copy the variation rows change; empty is the whole Blueprint
 };
