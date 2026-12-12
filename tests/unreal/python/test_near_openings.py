@@ -470,6 +470,39 @@ class NearStepTests(unittest.TestCase):
         self.send(self.context(job=self.job(send="shell")))
         self.assertNotIn(HOLDER, self.editor.assets)
 
+    # A first send of the shell alone needs no leaf mesh: none is in the project yet, and the Blueprint gets the shell
+    # without any door, still leaf or Openings component; the near openings check says the doors were left alone.
+    def test_first_shell_send_without_leaf_meshes(self):
+        for name in ("Openings/SM_Square_Leaf_Door", "Openings/SM_Square_Sash"):
+            del self.editor.assets[CONTENT + "/" + name]
+        ctx = self.send(self.context(job=self.job(send="shell")))
+        parts = self.parts()
+        self.assertIn("Shell_f1", parts)
+        for name in ("Door_o1", "Static_Door_o1", "Openings", "OpeningsHolder"):
+            self.assertNotIn(name, parts)
+        self.assertEqual(near_check.run(ctx)[0], "pass")
+        self.assertEqual(base.blueprint_check.run(ctx)[0], "pass", base.blueprint_check.run(ctx))
+
+    # A shell send after a full send keeps every still leaf, the holder and the Openings component, never puts the real
+    # doors back into the building, and keeps the glass tagged for the near openings.
+    def test_shell_send_after_full_send(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
+        doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        self.send(self.context(job=self.job(doc)))
+        before = dict((name, list(template.props.get("component_tags") or [])) for name, template in self.parts().items())
+        ctx = self.send(self.context(job=self.job(doc, send="shell")))
+        parts = self.parts()
+        for name in ("Static_Door_o1", "Static_Window_o3", "Openings", "OpeningsHolder"):
+            self.assertIn(name, parts)
+        self.assertNotIn("Door_o1", parts)
+        self.assertIn(near.LEAF_GLASS_TAG, [str(tag) for tag in parts["Shell_Glass"].props["component_tags"]])
+        self.assertEqual(ctx.blueprint_plan["add"], [])
+        self.assertEqual(ctx.blueprint_plan["change"], [])
+        self.assertEqual(ctx.blueprint_plan["remove"], [])
+        self.assertEqual(before["Shell_Glass"], list(parts["Shell_Glass"].props["component_tags"]))
+
 
 class NearInteriorTests(unittest.TestCase):
     # Opens the fake editor of the interior tests in near mode, with Plynth's classes there.

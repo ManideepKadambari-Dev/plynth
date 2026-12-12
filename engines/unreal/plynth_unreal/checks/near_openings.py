@@ -75,6 +75,8 @@ def run(ctx):
     if mode != "near":
         return "pass", "Every door and window is a real actor everywhere (openings always)."
     entries = getattr(ctx, "near_openings", None) or []
+    if not entries and "openings" not in (getattr(ctx, "groups", None) or ()):
+        return "pass", "The send leaves the doors and windows as they were."
     made = ue.load(gc.class_path("openings"))
     if not entries:
         if made is None and getattr(ctx, "components", None) and any(near.is_swappable(item) for item in ctx.components):

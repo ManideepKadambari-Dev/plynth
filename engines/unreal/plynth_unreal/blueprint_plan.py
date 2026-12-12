@@ -189,11 +189,12 @@ def check_unique(planned):
 
 
 # Works out what to do to the Blueprint's components. existing maps each component name to what read_tags gave.
-# Only the groups this send carries are planned, so a Plynth component of a group it does not send is kept.
-# Returns lists: add (specs), change (specs), remove (names), keep (names) and blocked (specs whose name a
-# component of the user already has; they are not made).
+# Only the groups this send carries are planned: a planned component of another group is left out, and a Plynth
+# component of a group it does not send is kept as it is. Returns lists: add (specs), change (specs), remove (names),
+# keep (names) and blocked (specs whose name a component of the user already has; they are not made).
 def diff(existing, planned, groups):
     check_unique(planned)
+    planned = [item for item in planned if send_group(item["group"]) in groups]
     plan = {"add": [], "change": [], "remove": [], "keep": [], "blocked": []}
     wanted = set()
     lower = dict((name.lower(), name) for name in existing)

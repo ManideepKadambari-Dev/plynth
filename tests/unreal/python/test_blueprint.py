@@ -254,7 +254,8 @@ class PlanTests(unittest.TestCase):
             bp.spec("X", "light", "props", light="laser")
 
     # The diff keeps equal components, writes changed ones, adds new ones, removes gone ones of the groups sent,
-    # keeps gone ones of other groups, never touches the user's own, and remakes one whose class changed.
+    # never touches the user's own, and remakes one whose class changed. A component of a group the send leaves out
+    # is neither added nor changed, and one there is kept.
     def test_diff(self):
         keep = mesh_spec("Keep")
         change = mesh_spec("Change")
@@ -272,13 +273,17 @@ class PlanTests(unittest.TestCase):
             "UsersOwn": bp.read_tags(["Mine"]),
             "Root": bp.read_tags([bp.MADE_TAG]),
         }
-        plan = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell"})
+        plan = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell", "props"})
         self.assertEqual([item["name"] for item in plan["add"]], ["Lamp", "New"])
         self.assertEqual([item["name"] for item in plan["change"]], ["Change"])
-        self.assertEqual(sorted(plan["remove"]), ["GoneShell", "Lamp"])
-        self.assertIn("GoneProp", plan["keep"])
+        self.assertEqual(sorted(plan["remove"]), ["GoneProp", "GoneShell", "Lamp"])
         self.assertNotIn("UsersOwn", plan["keep"] + plan["remove"])
         self.assertTrue(bp.changes_anything(plan))
+        shell_only = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell"})
+        self.assertEqual([item["name"] for item in shell_only["add"]], ["New"])
+        self.assertEqual(sorted(shell_only["remove"]), ["GoneShell"])
+        self.assertIn("GoneProp", shell_only["keep"])
+        self.assertIn("Lamp", shell_only["keep"])
 
     # A planned name the user already uses is blocked, and a name planned twice is refused.
     def test_diff_blocks_and_refuses(self):

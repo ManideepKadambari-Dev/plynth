@@ -75,9 +75,12 @@ def run(ctx):
 
 
 # Returns the materials file key of each slot of a component's mesh, in slot order, or an empty list when the mesh
-# is missing or a slot shows no material of the file.
+# is missing, the send leaves the component's group as it is (its mesh may not be in the project yet), or a slot shows
+# no material of the file.
 def mesh_keys(ctx, item):
     path = item["values"].get("mesh")
+    if bp.send_group(item["group"]) not in (getattr(ctx, "groups", None) or bp.SEND_GROUPS):
+        return []
     mesh = ue.load(path) if path else None
     if mesh is None:
         return []

@@ -14,12 +14,14 @@ from .. import openings_near as near
 # again. A user's class whose leaf is not tagged PlynthLeaf stays a real actor, with a note. The building's glass
 # components are tagged so the Openings component hides the leaves' panes in them while the real doors are there. With
 # openings always, no near openings class (the class step notes why it could not be made) or no leaf that can swap,
-# the doors stay real everywhere and the glass components hide the leaves' panes for good; a send without the
-# openings, or nothing to swap, gives the components back as they were.
+# the doors stay real everywhere and the glass components hide the leaves' panes for good; nothing to swap gives the
+# components back as they were. A send without the openings plans the same components, so the shell's glass keeps its
+# tag and values, but makes no holder: the Blueprint step leaves the openings' own components as they are.
 def convert(ctx, specs, blueprint_name):
     mode, radius = near.settings(ctx.job)
-    if not specs or "openings" not in (getattr(ctx, "groups", None) or ()):
+    if not specs:
         return specs
+    sent = "openings" in (getattr(ctx, "groups", None) or ())
     real = any(near.is_swappable(item) for item in specs)
     if mode != "near" or ue.load(gc.class_path("openings")) is None:
         return near.hide_leaf_glass(specs) if real else specs
@@ -35,12 +37,14 @@ def convert(ctx, specs, blueprint_name):
         return False
 
     out, holders = near.split(specs, radius, path, can_swap, getattr(ctx, "still_meshes", None))
+    if not holders:
+        return near.hide_leaf_glass(specs)
+    if not sent:
+        return out
     for item_name in kept:
         ctx.result.note("%s stays a real actor everywhere: tag the leaf component of its class %s PlynthLeaf so it can "
                         "be a still mesh away from the player. Its glass then also shows in the building's glass "
                         "mesh." % (item_name, class_of(ctx, item_name, specs)))
-    if not holders:
-        return near.hide_leaf_glass(specs)
     make_holder(ctx, name, path, holders)
     found = getattr(ctx, "near_openings", None)
     if found is None:
