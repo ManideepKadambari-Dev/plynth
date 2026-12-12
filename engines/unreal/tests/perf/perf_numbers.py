@@ -157,3 +157,44 @@ def parse_memreport(text):
             if numbers:
                 found["textures_mb"] = numbers[0]
     return found
+
+
+# Frame times in milliseconds that a limit, not the work, would hold a frame at: 60, 120 and 30 frames a second, and
+# 64 a second, the step of the default Windows timer that a sleep or a coarse clock rounds to.
+FRAME_CAPS_MS = (1000.0 / 60.0, 1000.0 / 120.0, 1000.0 / 30.0, 1000.0 / 64.0)
+CAP_TOLERANCE = 0.03
+# A frame near a cap counts as held there only while the GPU and the game thread each use less than this share of it.
+CAP_WORK_SHARE = 0.75
+
+
+# Returns the cap in milliseconds an average frame time sits at, or None: within CAP_TOLERANCE of one of the caps
+# while the GPU and the game thread both stay well below the frame.
+def frame_cap(frame_ms, gpu_ms, game_thread_ms, caps=FRAME_CAPS_MS):
+    if not frame_ms or gpu_ms is None or game_thread_ms is None:
+        return None
+    if max(gpu_ms, game_thread_ms) >= CAP_WORK_SHARE * frame_ms:
+        return None
+    for cap in caps:
+        if abs(frame_ms - cap) <= CAP_TOLERANCE * cap:
+            return round(cap, 3)
+    return None
+
+
+# Returns whether one measured camera phase sat at a frame rate cap, from the frames the script counted and from the
+# engine's own frame time in the CSV profile, each checked against the GPU and game thread time of the profile.
+def phase_cap(entry, caps=FRAME_CAPS_MS):
+    csv = (entry or {}).get("csv") or {}
+
+    def average(found, key):
+        return ((found or {}).get(key) or {}).get("avg")
+
+    gpu = average(csv, "gpu_ms")
+    game = average(csv, "game_thread_ms")
+    sources = (("script", average(entry, "frame_ms")), ("engine", average(csv, "frame_ms")))
+    found = {"measured": gpu is not None and game is not None, "cap_ms": None, "source": None}
+    for source, frame in sources:
+        cap = frame_cap(frame, gpu, game, caps)
+        if cap is not None:
+            found.update(cap_ms=cap, source=source, frame_ms=frame, gpu_ms=gpu, game_thread_ms=game)
+            break
+    return found

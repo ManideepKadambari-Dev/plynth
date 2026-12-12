@@ -100,6 +100,27 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.project, "DerivedDataCache", "cache.ddp")))
         self.assertTrue(all(os.path.isfile(perf_project.blueprint_file(self.project, path)) for path in BLUEPRINTS))
 
+    def test_the_project_starts_without_a_frame_rate_limit_and_keeps_its_own_settings(self):
+        engine = os.path.join(self.project, "Config", "DefaultEngine.ini")
+        write(engine, "[/Script/Engine.RendererSettings]\nr.AllowStaticLighting=False\n")
+        self.assertEqual(perf_project.uncap(self.project), ["Config/DefaultEngine.ini", "Config/DefaultEditorSettings.ini"])
+        with open(engine, "r", encoding="utf-8") as handle:
+            first = handle.read()
+        # A second run puts the same block in place of the first one.
+        perf_project.uncap(self.project)
+        with open(engine, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(text, first)
+        self.assertEqual(text.count(perf_project.UNCAP_START), 1)
+        self.assertTrue(text.startswith("[/Script/Engine.RendererSettings]\nr.AllowStaticLighting=False\n\n"))
+        for line in ("[/Script/UnrealEd.EditorEngine]", "bSmoothFrameRate=False", "bUseFixedFrameRate=False",
+                     'UpperBound=(Type="ERangeBoundTypes::Open")', "t.MaxFPS=1000", "r.VSync=0", "r.VSyncEditor=0"):
+            self.assertIn(line, text)
+        with open(os.path.join(self.project, "Config", "DefaultEditorSettings.ini"), "r", encoding="utf-8") as handle:
+            settings = handle.read()
+        for line in ("bThrottleCPUWhenNotForeground=False", "bEnableVSync=False", "bMonitorEditorPerformance=False"):
+            self.assertIn(line, settings)
+
     def test_the_command_line_answers_in_one_json_line(self):
         def run(*argv):
             out = io.StringIO()
@@ -118,6 +139,8 @@ class ProjectTests(unittest.TestCase):
         self.assertFalse(answer["reuse"])
         code, answer = run("init", self.project, "test")
         self.assertEqual((code, answer["ok"]), (1, False))
+        code, answer = run("uncap", self.project)
+        self.assertEqual((code, len(answer["written"])), (0, 2))
         code, answer = run("nothing")
         self.assertEqual(code, 1)
         self.assertEqual(perf_project.blueprint_file(self.project, "/Engine/BP"), None)
