@@ -17,6 +17,8 @@ namespace plynth {
 //            above the steps, passing over the middle of each step and level across landings, and posts at
 //            most kMaxPostSpacing apart. A side whose rail runs within kRailingWallGap of a wall's face gets
 //            none. A spiral stair gets its outer side only. An asset stair gets none: the asset brings its own.
+//            Near the top a rail stops where it would run into the guard above (within the profile's depth and
+//            a centimetre of a guard path, above that floor less half the profile's height); the guard carries on.
 //   guard    round the stair's hole on the floor above (an asset stair's box too), at that floor's level, leaving
 //            the edge nearest the arrival point open, with the same rail height and post spacing, and none along
 //            walls.
