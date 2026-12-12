@@ -47,6 +47,14 @@ void ReadOnlyBanner::setTool(const QString& tool)
 {
     label_->setText(tr("Being edited from the command line by %1. Changes appear here as they are saved.")
                         .arg(tool.isEmpty() ? tr("a script") : tool));
+    button_->show();
+}
+
+// Says the plan could not be read after the session. The project stays read only, so there is nothing to unlock.
+void ReadOnlyBanner::setProblem(const QString& why)
+{
+    label_->setText(tr("The changed plan could not be read, so the project stays read only. Plynth tries again. %1").arg(why));
+    button_->hide();
 }
 
 // Paints the Panel background, the amber left edge and a Line border below.

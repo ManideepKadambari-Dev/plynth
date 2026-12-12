@@ -594,6 +594,8 @@ private:
     QAction* ownExportWindowAction_ = nullptr;
     bool exportAfterBuild_ = false;
     bool exportAfterLink_ = false;
+    QString reloadError_;
+    QString shownReloadError_;
     bool outsideShown_ = false;
     QString lastLogStep_;
     int buildStepIndex_ = 0;

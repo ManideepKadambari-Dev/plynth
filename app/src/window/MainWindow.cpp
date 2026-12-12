@@ -3535,6 +3535,7 @@ bool MainWindow::reloadFromDisk()
 {
     const plynth::Status status = doc_.reload();
     reloadPending_ = !status.ok();
+    reloadError_ = status.ok() ? QString() : fromCore(status.message);
     if (status.ok())
         watcher_->acknowledge();
     return status.ok();
@@ -3564,8 +3565,19 @@ void MainWindow::handleCheck()
     if (doc_.isReadOnly()) {
         if (outside || reloadPending_)
             reloadOrAsk();
+        // A plan that cannot be read is not edited over: the project stays read only until it loads.
+        if (reloadPending_) {
+            banner_->setProblem(reloadError_);
+            if (reloadError_ != shownReloadError_) {
+                shownReloadError_ = reloadError_;
+                statusBar_->showMessage(tr("The changed plan could not be read: %1").arg(reloadError_));
+            }
+            watcher_->setAlwaysCheck(true);
+            return;
+        }
+        shownReloadError_.clear();
         doc_.setReadOnly(false);
-        watcher_->setAlwaysCheck(reloadPending_);
+        watcher_->setAlwaysCheck(false);
         if (recoveryPending_) {
             recoveryPending_ = false;
             QTimer::singleShot(0, this, &MainWindow::offerRecovery);
