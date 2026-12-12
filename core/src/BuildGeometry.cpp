@@ -653,12 +653,38 @@ std::vector<Vec2> cornerStrip(const Floor& floor, const Opening& opening, HingeE
     return {at(-reach, -half), at(jamb, -half), at(jamb, half), at(-reach, half)};
 }
 
+// The part of a wall's own outline that lies along an opening, so the threshold of a doorway on a curved wall meets
+// the room floor on the same polyline. A straight wall keeps the opening's footprint.
+std::vector<Vec2> wallSpanArea(const Floor& floor, const Opening& opening, const OpeningPlacement& placement)
+{
+    const Wall* wall = findWall(floor, opening.wall);
+    if (!wall || placement.centreLine.size() < 2 || !wallCurve(floor, *wall).curved) return placement.footprint;
+    const detail::BandEnd first{placement.centreLine.front(), placement.startTangent};
+    const detail::BandEnd last{placement.centreLine.back(), placement.endTangent};
+    const std::vector<Vec2> strip = detail::bandAround(placement.centreLine, wall->thickness / 2.0 + 0.5, first, last);
+    Clipper2Lib::PathsD outlines;
+    for (const std::vector<Vec2>& outline : wallOutline(floor, *wall)) outlines.push_back(toPath(outline));
+    std::vector<Vec2> best;
+    double bestArea = 0.0;
+    for (const Clipper2Lib::PathD& path :
+         Clipper2Lib::Intersect(outlines, Clipper2Lib::PathsD{toPath(strip)}, Clipper2Lib::FillRule::NonZero, kPrecision)) {
+        std::vector<Vec2> ring = withoutRepeats(fromPath(path));
+        const double area = std::fabs(signedArea(ring));
+        if (ring.size() >= 3 && area > bestArea) {
+            best = std::move(ring);
+            bestArea = area;
+        }
+    }
+    return best.empty() ? placement.footprint : best;
+}
+
 // The floor of a doorway at floor level, on the plan: the opening's own footprint and, at each corner of corner
 // glass where its id is the lower, the wall the two openings clear there, kept to the two walls' outlines.
 std::vector<Vec2> thresholdArea(const Floor& floor, const Opening& opening, const OpeningPlacement& placement,
                                 const std::optional<OpeningCorner>& start, const std::optional<OpeningCorner>& end)
 {
-    Clipper2Lib::PathsD pieces{toPath(placement.footprint)};
+    const std::vector<Vec2> span = wallSpanArea(floor, opening, placement);
+    Clipper2Lib::PathsD pieces{toPath(span)};
     const auto addCorner = [&](const std::optional<OpeningCorner>& corner, HingeEnd side) {
         if (!corner || !(opening.id < corner->opening)) return;
         const Opening* partner = findOpening(floor, corner->opening);
@@ -680,7 +706,7 @@ std::vector<Vec2> thresholdArea(const Floor& floor, const Opening& opening, cons
     };
     addCorner(start, HingeEnd::Start);
     addCorner(end, HingeEnd::End);
-    if (pieces.size() == 1) return placement.footprint;
+    if (pieces.size() == 1) return span;
     std::vector<Vec2> best;
     double bestArea = 0.0;
     for (const Clipper2Lib::PathD& path : Clipper2Lib::Union(pieces, Clipper2Lib::FillRule::NonZero, kPrecision)) {
@@ -691,7 +717,7 @@ std::vector<Vec2> thresholdArea(const Floor& floor, const Opening& opening, cons
             bestArea = area;
         }
     }
-    return best.empty() ? placement.footprint : best;
+    return best.empty() ? span : best;
 }
 
 }

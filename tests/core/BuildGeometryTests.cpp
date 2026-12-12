@@ -785,3 +785,31 @@ TEST_CASE("a thick low wall stops at the far face of the taller wall it meets in
     CHECK(reach == Approx(4.0 + 0.1).margin(1e-6));
 
 }
+
+TEST_CASE("the threshold of a doorway on a curved wall follows the wall's own outline", "[core][build]") {
+    Floor f = squareWithRoom();
+    findWall(f, "w1")->bulge = -1.0;
+    Opening door = test::doorOn("w1", 2.0);
+    door.id = "o1";
+    f.openings.push_back(door);
+    const OpeningBuildResult r = openingBuild(f, f.openings[0], 0.0);
+    REQUIRE(r.status.ok());
+    REQUIRE(r.opening.threshold.size() >= 4);
+    const std::vector<std::vector<Vec2>> outline = wallOutline(f, f.walls[0]);
+    for (const Vec2& p : r.opening.threshold) {
+        double nearest = 1e300;
+        for (const std::vector<Vec2>& ring : outline) {
+            for (std::size_t i = 0; i < ring.size(); ++i) {
+                const Vec2 a = ring[i];
+                const Vec2 b = ring[(i + 1) % ring.size()];
+                const Vec2 wa = planToWorld(a);
+                const Vec2 wb = planToWorld(b);
+                nearest = std::min(nearest, projectOntoSegment(p, wa, wb).distance);
+            }
+        }
+        // The cut ends of the span are inside the wall; only the two faces must lie on its outline.
+        const WallCurve curve = wallCurve(f, f.walls[0]);
+        const double fromCentre = std::fabs(distance(worldToPlan(p), curve.centre) - curve.radius);
+        if (std::fabs(fromCentre - 0.1) < 1e-3) CHECK(nearest < 1e-6);
+    }
+}
