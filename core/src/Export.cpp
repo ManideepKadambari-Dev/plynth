@@ -586,6 +586,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     printExtra["library"] = static_cast<bool>(request.library);
     printExtra["licenses"] = review.options.licenses.enabled;
     printExtra["force"] = request.settings.force;
+    printExtra["worker_code"] = workerCodeHash(request.run.scriptsFolder.empty() ? blenderScriptsFolder() : request.run.scriptsFolder);
     printExtra["folder"] = pathToUtf8(exportDir);
     printExtra["built_plan"] = fileContentPrint(build / pathFromUtf8(kBuiltPlanFileName));
     printExtra["used_items"] = fileContentPrint(build / pathFromUtf8(kUsedItemsFileName));

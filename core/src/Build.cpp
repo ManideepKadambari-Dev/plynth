@@ -721,7 +721,8 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
 
     // Rebuilding only the changed floors. The prints of the last build go before Blender starts, so a build that
     // dies halfway is never taken for a good one; the new prints are written when this build is done.
-    BuildPrints prints = buildPrintsOf(job, report.blenderVersion);
+    const std::string workerCode = workerCodeHash(request.run.scriptsFolder.empty() ? blenderScriptsFolder() : request.run.scriptsFolder);
+    BuildPrints prints = buildPrintsOf(job, report.blenderVersion, workerCode);
     prints.jobId = report.jobId;
     const std::optional<BuildPrints> before = readBuildPrints(folder);
     PartialDecision decision = decidePartialBuild(job, prints, before, partialStartFilesExist(folder, request.settings.writeFbx), request.full);
