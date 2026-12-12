@@ -90,7 +90,7 @@ def update_piece(blueprint, piece):
 # Loads the Blueprint at folder/name, or makes it: under a temporary name first, filled by build, compiled and
 # only then given its name, so a half made Blueprint is never kept. Returns (Blueprint, "created" or "kept", what
 # build returned or None).
-def load_or_make(ctx, folder, name, build):
+def load_or_make(ctx, folder, name, build, parent=None):
     path = folder + "/" + name
     found = ue.load(path)
     if found is not None:
@@ -98,7 +98,7 @@ def load_or_make(ctx, folder, name, build):
     temporary = name + MAKING + ctx.job["job_id"].replace("-", "_")
     ue.delete(folder + "/" + temporary)
     factory = unreal.BlueprintFactory()
-    factory.set_editor_property("parent_class", unreal.Actor)
+    factory.set_editor_property("parent_class", parent or unreal.Actor)
     blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(temporary, folder, unreal.Blueprint, factory)
     if blueprint is None:
         raise LinkError("level_failed", "The Blueprint %s could not be made." % path)

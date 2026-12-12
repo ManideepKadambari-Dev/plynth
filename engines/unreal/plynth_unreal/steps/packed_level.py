@@ -1,8 +1,10 @@
+import copy
 import math
 import time
 
 import unreal
 
+from .. import blueprint_plan as bp
 from .. import components, ue
 from ..context import value_hash
 from ..registry import step
@@ -16,13 +18,11 @@ PACKED_TAG = "Plynth.Packed"
 GAP_CM = 500.0
 STILL_KINDS = ("mesh", "instanced")
 
-# The engine entry points that make a Packed Level Actor Blueprint from a level, tried in this order: (class name in the
-# engine's Python module, method name). The 5.8 names are not proven yet; a run on a real engine logs every name the
-# module has with Packed or LevelInstance in it, so the list can be corrected from that.
-ROUTES = (("PackedLevelActorUtils", "create_or_update_blueprint"),
-          ("PackedLevelActorLibrary", "create_or_update_blueprint"),
-          ("LevelInstanceEditorLibrary", "create_packed_level_actor_blueprint"),
-          ("LevelInstanceEditorSubsystem", "create_packed_level_actor_blueprint"))
+# Unreal Engine 5.8 offers no Python call that packs a level (FPackedLevelActorUtils is not exposed), but its
+# PackedLevelActor class is, and a Blueprint of that class whose World Asset is the level and whose mesh components carry
+# the tag "PackedComponent" is what the engine's own packing writes. Plynth writes it itself, and the editor's Update
+# Blueprint button then repacks it from the level the same way.
+PACKED_COMPONENT_TAG = "PackedComponent"
 
 
 class PackedUnavailable(Exception):
@@ -125,26 +125,37 @@ def fingerprint(items):
     return value_hash("packed", PACKED_VERSION, [(entry["name"], entry["item"]["values"], entry["transform"]) for entry in items])
 
 
-# Returns the engine's way of making a Packed Level Actor Blueprint from a level, or raises PackedUnavailable with the
-# sentence for the report. Logs the names the engine has that might be the route, so the list above can be corrected.
-def find_route():
-    for class_name, method in ROUTES:
-        source = getattr(unreal, class_name, None)
-        call = getattr(source, method, None) if source is not None else None
-        if call is not None:
-            return call
+# Returns the engine's Packed Level Actor class, or raises PackedUnavailable with the sentence for the report. Logs the
+# names the engine has that are close to it when it is missing.
+def find_class():
+    found = getattr(unreal, "PackedLevelActor", None)
+    if found is not None:
+        return found
     seen = sorted(name for name in dir(unreal) if "Packed" in name or "LevelInstance" in name)
     ue.log("names of the engine's Python module that might make a packed level actor: %s" % ", ".join(seen[:40]))
-    raise PackedUnavailable("This Unreal Engine version offers no Python route to make a Packed Level Actor, so the packed "
-                            "level was not made. The building itself was sent as always.")
+    raise PackedUnavailable("This Unreal Engine version has no PackedLevelActor class in Python, so the packed level was not "
+                            "made. The building itself was sent as always.")
+
+
+# Returns the still mesh components of the building's Blueprint as the components of the packed Blueprint: the same
+# specs, each also tagged as a packed component.
+def packed_specs(ctx):
+    found = []
+    for item in ctx.components:
+        if item["kind"] not in STILL_KINDS or not item["values"].get("mesh"):
+            continue
+        made = copy.deepcopy(item)
+        made["values"]["tags"] = list(made["values"].get("tags", [])) + [PACKED_COMPONENT_TAG]
+        found.append(made)
+    return found
 
 
 class Engine:
     # Makes the level and the Blueprint in the editor. Every call may raise PackedUnavailable with a plain sentence.
 
-    # Returns the route that makes the Blueprint, before anything else is made.
+    # Returns the class of the Blueprint, before anything else is made.
     def route(self):
-        return find_route()
+        return find_class()
 
     # Fills the level asset at the path with one static mesh actor for each piece, then saves it. The level is added to the
     # open world as a sub level for the time it takes, so the level the user has open is never changed or saved.
@@ -188,17 +199,29 @@ class Engine:
         components.write_looks(component, values, False)
         return actor
 
-    # Makes or updates the Packed Level Actor Blueprint of the level with the route, and returns it.
-    def make_blueprint(self, route, level, path):
+    # Makes or updates the Packed Level Actor Blueprint of the level: a Blueprint of the engine's class, holding the
+    # building's still meshes as packed components, with the level as its World Asset. Returns it.
+    def make_blueprint(self, ctx, parent, level, path):
+        folder, _, name = path.rpartition("/")
+        specs = packed_specs(ctx)
         try:
-            route(level, path, True)
+            made, action, _ = blueprint.load_or_make(ctx, folder, name, lambda new: blueprint.update(ctx, new, specs), parent)
+            if action != "created":
+                plan = blueprint.update(ctx, made, specs)
+                if bp.changes_anything(plan):
+                    unreal.BlueprintEditorLibrary.compile_blueprint(made)
+            default = unreal.get_default_object(unreal.EditorAssetLibrary.load_blueprint_class(path))
+            world = ue.load(level)
+            if world is None or not ue.try_set(default, "world_asset", world):
+                raise PackedUnavailable("Unreal Engine would not take the level %s as the World Asset of %s, so the packed "
+                                        "level was only partly made." % (level, path))
+            unreal.BlueprintEditorLibrary.compile_blueprint(made)
+        except PackedUnavailable:
+            raise
         except Exception as error:
             raise PackedUnavailable("Unreal Engine could not make the Packed Level Actor %s (%s), so the packed level was "
                                     "only partly made." % (path, error))
-        made = ue.load(path)
-        if made is None:
-            raise PackedUnavailable("Unreal Engine did not make the Packed Level Actor %s." % path)
-        return made
+        return ue.load(path) or made
 
 
 ENGINE = Engine()
@@ -305,7 +328,7 @@ def make(ctx):
     else:
         ENGINE.make_level(ctx, level, items)
         held = ue.load(level)
-        asset = ENGINE.make_blueprint(route, level, path)
+        asset = ENGINE.make_blueprint(ctx, route, level, path)
         action = "updated" if ue.get_tag(asset, ue.TAG_BUILDING) == ctx.building else "created"
         if held is not None:
             ctx.claim(held, level, action, stamp)

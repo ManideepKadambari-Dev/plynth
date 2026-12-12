@@ -48,7 +48,7 @@ class FakeEngine:
         self.levels.append((path, [entry["name"] for entry in items]))
         self.editor.assets[path] = "level"
 
-    def make_blueprint(self, route, level, path):
+    def make_blueprint(self, ctx, route, level, path):
         self.blueprints.append((route, level, path))
         made = self.editor.assets.get(path) or base.Blueprint(path.rsplit("/", 1)[-1])
         self.editor.assets[path] = made
@@ -208,6 +208,31 @@ class PackedTests(unittest.TestCase):
         self.assertIn("no Python route", message)
         self.assertEqual(self.packed_copies(), [])
         self.assertIsNotNone(self.blueprint())
+
+    # The real engine route: a Blueprint of the engine's class holding the still meshes as packed components, with the
+    # level as its World Asset.
+    def test_the_blueprint_of_the_engine_class_holds_packed_components(self):
+        ctx = self.context(self.job())
+        step.gather(ctx)
+        step.run(ctx)
+        self.editor.assets[LEVEL] = "level"
+        specs = packed.packed_specs(ctx)
+        self.assertEqual([item["name"] for item in specs], ["Shell_f1", "Kit_Wall_0"])
+        for item in specs:
+            self.assertIn(packed.PACKED_COMPONENT_TAG, item["values"]["tags"])
+        self.assertNotIn(packed.PACKED_COMPONENT_TAG, ctx.components[0]["values"].get("tags", []))
+        made = packed.Engine().make_blueprint(ctx, packed.Engine().route(), LEVEL, BLUEPRINT)
+        self.assertIs(self.editor.assets[BLUEPRINT], made)
+        names = [h.name for h in made.handles]
+        self.assertIn("Shell_f1", names)
+        self.assertIn("Kit_Wall_0", names)
+        self.assertNotIn("Door_o3", names)
+
+    def test_a_missing_engine_class_is_said_plainly(self):
+        with mock.patch.object(unreal, "PackedLevelActor", None, create=True):
+            with self.assertRaises(packed.PackedUnavailable) as raised:
+                packed.find_class()
+        self.assertIn("no PackedLevelActor class", str(raised.exception))
 
     def test_a_missing_blueprint_fails_the_check(self):
         ctx = self.run_send(self.job())

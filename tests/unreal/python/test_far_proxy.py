@@ -154,6 +154,7 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual(ctx.far_proxy["mesh"], base + "/Meshes/Far/SM_House_Far")
             self.assertIn("200 m", ctx.result.notes[0])
             self.assertEqual(ctx.result.actors, [])
+            self.assertEqual(ctx.far_owned, {base + "/Textures/T_House_Far_BaseColor", base + "/Materials/M_House_Far"})
 
     # A second send with unchanged files imports nothing and leaves the assets as they are.
     def test_unchanged_files_are_not_imported_again(self):
@@ -183,6 +184,7 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual(calls["texture"][1], (folder + "/Textures/House_Far_Glow.png", base + "/Textures",
                                                    "T_House_Far_Glow"))
             self.assertIn(base + "/Textures/T_House_Far_Glow", ctx.expected)
+            self.assertIn(base + "/Textures/T_House_Far_Glow", ctx.far_owned)
             material = store.assets[base + "/Materials/M_House_Far"]
             self.assertEqual(material.tags[far_proxy.GLOW_TAG], far_proxy.GLOW_VERSION)
             self.assertEqual([link[2] for link in MaterialLibrary.links], ["base", "rough", "glow"])
@@ -267,6 +269,35 @@ class FarProxyStepTests(unittest.TestCase):
 
     def test_asset_names(self):
         self.assertEqual(far_proxy.asset_names(FAR), ("SM_House_Far", "T_House_Far_BaseColor", "M_House_Far"))
+
+
+class FarChecksWithoutPackTests(unittest.TestCase):
+    # With Pack with materials off, the far version's own picture and material do not fail the textures and material
+    # slot checks, but any other texture or material in the folder still does.
+    def run_checks(self, extra):
+        from plynth_unreal.checks import material_slots, textures
+        base = "/Game/Plynth/House"
+        owned = {base + "/Textures/T_House_Far_BaseColor", base + "/Materials/M_House_Far"}
+        listed = sorted(owned | set(extra))
+        with fake_engine.temp_folder() as folder:
+            ctx = fake_engine.context(folder, pack_materials=False, materials_file=None)
+            ctx.far_owned = owned
+            with mock.patch.object(textures.ue, "list_folder", lambda path: listed), \
+                    mock.patch.object(textures.ue, "load", lambda path: path), \
+                    mock.patch.object(textures.texture_settings, "is_texture", lambda asset: "/Textures/" in asset), \
+                    mock.patch.object(material_slots.ue, "list_folder", lambda path: listed), \
+                    mock.patch.object(material_slots.ue, "load", lambda path: path), \
+                    mock.patch.object(material_slots, "unreal", mock.Mock(MaterialInterface=type("M", (str,), {}))), \
+                    mock.patch.object(material_slots.ue, "load", lambda path: material_slots.unreal.MaterialInterface(path) if "/Materials/" in path else path), \
+                    mock.patch.object(ctx, "all_mesh_paths", lambda with_kit=True: []):
+                return textures.run(ctx)[0], material_slots.run(ctx)[0]
+
+    def test_the_far_assets_are_not_counted(self):
+        self.assertEqual(self.run_checks([]), ("pass", "pass"))
+
+    def test_other_assets_still_fail(self):
+        base = "/Game/Plynth/House"
+        self.assertEqual(self.run_checks([base + "/Textures/T_Wall", base + "/Materials/MI_Wall"]), ("fail", "fail"))
 
 
 class FarJobFileTests(unittest.TestCase):

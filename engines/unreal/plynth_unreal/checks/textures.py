@@ -4,13 +4,16 @@ from ..registry import check
 
 
 # Checks every texture of the materials file exists with its channel's compression and sRGB, and that a send
-# without Pack with materials left no texture asset in the building folder.
+# without Pack with materials left no texture asset in the building folder. The far version keeps its own picture, glow
+# picture and material in every send, because it has no materials file to take them from, so those are not counted.
 @check("textures", 40, inputs=lambda ctx: None if not ctx.pack else (
     [ctx.texture_folder + "/" + texture["asset"] for texture in ctx.texture_list],
     [settings_of(ctx), ctx.texture_list]))
 def run(ctx):
     if not ctx.pack:
-        left = [path for path in ue.list_folder(ctx.content_path) if texture_settings.is_texture(ue.load(path))]
+        owned = getattr(ctx, "far_owned", set())
+        left = [path for path in ue.list_folder(ctx.content_path)
+                if path not in owned and texture_settings.is_texture(ue.load(path))]
         if left:
             return "fail", "Pack with materials is off, but %d textures are still there: %s." % (
                 len(left), ", ".join(path.rsplit("/", 1)[-1] for path in left[:10]))

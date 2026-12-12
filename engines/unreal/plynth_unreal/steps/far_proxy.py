@@ -73,6 +73,9 @@ def run(ctx):
         ctx.touched(mesh, folder + "/" + mesh_name)
     mesh_settings.apply_nanite(ctx, mesh, folder + "/" + mesh_name, mesh_settings.wants_nanite(ctx, mesh, False))
     distance_cm = float(entry["distance"]) * 100.0
+    ctx.far_owned = set([ctx.textures_folder + "/" + texture_name, material_path])
+    if glow is not None:
+        ctx.far_owned.add(ue.package_path(glow.get_path_name()))
     ctx.far_proxy = {"mesh": folder + "/" + mesh_name, "material": ctx.materials_folder + "/" + material_name,
                      "texture": ctx.textures_folder + "/" + texture_name, "distance_cm": distance_cm,
                      "triangles": entry["triangles"]}
