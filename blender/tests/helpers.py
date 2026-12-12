@@ -14,6 +14,29 @@ if BLENDER_FOLDER not in sys.path:
 
 from plynth.runner import run_job_file  # noqa: E402
 from schema_check import load_schema, validate  # noqa: E402
+import re  # noqa: E402
+
+# The one allowed use of the second renderer and of Blender's bake operator: the far version bakes its pictures in the
+# bake function of this file, because Eevee cannot bake. Source checks cut that function out and forbid both words in
+# everything else.
+ALLOWED_BAKE_FILE = os.path.join("plynth", "exporting", "far_proxy.py")
+ALLOWED_BAKE_FUNCTION = re.compile(r"^def bake\(.*?(?=^\S)", re.MULTILINE | re.DOTALL)
+
+
+# Returns the allowed bake function of the far version file, or None when the file has none.
+def allowed_bake_function():
+    with open(os.path.join(BLENDER_FOLDER, ALLOWED_BAKE_FILE), "r", encoding="utf-8") as handle:
+        found = ALLOWED_BAKE_FUNCTION.search(handle.read())
+    return found.group(0) if found else None
+
+
+# Returns the text of a Blender code file in lower case, with the allowed bake function cut out of the far version file.
+def source_for_word_check(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        text = handle.read()
+    if os.path.normcase(os.path.relpath(os.path.abspath(path), BLENDER_FOLDER)) == os.path.normcase(ALLOWED_BAKE_FILE):
+        text = ALLOWED_BAKE_FUNCTION.sub("", text, count=1)
+    return text.lower()
 
 
 class TempFolderTest(unittest.TestCase):
