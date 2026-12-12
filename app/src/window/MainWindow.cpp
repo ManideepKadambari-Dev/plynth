@@ -355,9 +355,7 @@ MainWindow::MainWindow(QWidget* parent)
     setCentralWidget(central);
     // One fixed smallest size on the window and on its central widget: a widget with its own minimum is not grown by
     // its layout, so no label, panel or tool row can make the window larger by itself (issue 196).
-    const QSize smallest(Theme::instance().windowMinWidth(), Theme::instance().windowMinHeight());
-    central->setMinimumSize(smallest);
-    setMinimumSize(smallest);
+    limitMinimumSize();
     // The window's place is saved a moment after the last move or resize, so a drag is saved once.
     placeTimer_ = new QTimer(this);
     placeTimer_->setSingleShot(true);
@@ -841,10 +839,28 @@ bool MainWindow::restorePlace()
     return true;
 }
 
+// Sets the smallest size the theme asks for, but never more than the screen the window is on can show, so the
+// window can always be fully on screen.
+void MainWindow::limitMinimumSize()
+{
+    const QScreen* shown = screen() != nullptr ? screen() : QGuiApplication::primaryScreen();
+    QSize smallest(Theme::instance().windowMinWidth(), Theme::instance().windowMinHeight());
+    if (shown != nullptr) {
+        const QSize room = shown->availableSize();
+        smallest = QSize((std::min)(smallest.width(), room.width()), (std::min)(smallest.height(), room.height()));
+    }
+    if (smallest == minimumSize() && centralWidget() != nullptr && smallest == centralWidget()->minimumSize())
+        return;
+    if (centralWidget() != nullptr)
+        centralWidget()->setMinimumSize(smallest);
+    setMinimumSize(smallest);
+}
+
 // Saves the place a moment after the window moved.
 void MainWindow::moveEvent(QMoveEvent* event)
 {
     QMainWindow::moveEvent(event);
+    limitMinimumSize();
     if (placeTimer_ != nullptr)
         placeTimer_->start();
 }
