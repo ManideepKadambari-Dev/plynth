@@ -6061,7 +6061,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6285,6 +6285,25 @@ plynth link unreal set --lods on --light-distance 60
 ```
 
 The answers of `link unreal status` and `link unreal set` carry `nanite`, `lods` and `light_distance` among the settings. The send's check `nanite` says how many meshes use Nanite, for example "Nanite is on for 182 of 190 meshes; the other 8 have a see-through slot." Nanite needs shader model 6: a project whose Windows shaders are SM5 only (Project Settings, Platforms, Windows, D3D12 Targeted Shader Formats) draws the full detail fallback of every Nanite mesh instead, and the send says so in its notes. Unreal 5.8's own templates have SM6.
+
+#### How bright lights are
+
+Every Plynth light carries real lumens. By default a send scales them to the sun of the open level, or its moon at night, as the user guide's "How bright lights are" says. `--light-scale` sets a fixed scale instead:
+
+| Option | Meaning |
+|---|---|
+| `--light-scale auto\|<number>` | `auto` (the default): the lights follow the level's sun, sun/2000 of their lumens below a 2000 lux sun, and moon/20 at night. A number above 0 and up to 100 multiplies the real lumens of every light, Plynth's own and your light class's `Intensity`, by day and by night, and the level's sun is not read. 1 keeps real lumens. Saved as `links.unreal.light_scale`, written only when it is a number. Anything else is refused with `bad_arguments`. |
+
+```
+plynth link unreal set --light-scale 0.005
+plynth link unreal set --light-scale auto
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"light_scale":0.005,"target":null}}}
+```
+
+The answers of `link unreal status` and `link unreal set` carry `light_scale`: `"auto"` or the number. The job file gets `light_scale` only when it is a number. The send notes say the share of the real lumens the lights got, for example "The building's 14 lights give 0.5% of their real lumens, the light scale 0.005 the link sets; set it to auto to follow the level's sun or moon."
 
 #### Doors and windows near the player
 

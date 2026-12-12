@@ -270,6 +270,8 @@ inline constexpr double kMaxLightDistance = 10000.0;
 // unless the link sets another, and the farthest one.
 inline constexpr double kDefaultOpeningsRadius = 30.0;
 inline constexpr double kMaxOpeningsRadius = 10000.0;
+// The largest light scale a link may set: a multiplier on the real lumens of a building's lights.
+inline constexpr double kMaxLightScale = 100.0;
 
 // The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
 // bad field in the status.
@@ -351,6 +353,10 @@ struct EngineLinkOptions {
     // buildings nobody enters. It holds no lights, no real doors or windows and no interior Blueprint. BP_<Building> is
     // sent as always. File key "packed_level", written only when on; stays in file version 6.
     bool packedLevel = false;
+    // 0.5.6, auto by default. lightScale: a fixed multiplier on the real lumens of every light the link sends, above 0
+    // and up to kMaxLightScale, in place of the rule that scales lights to the level's sun or moon; empty is that rule.
+    // File key "light_scale", written only when set; stays in file version 6.
+    std::optional<double> lightScale;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -378,7 +384,7 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
 // and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
 // missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4), "packed_level" and
-// "cheap_small_props" (0.5.5).
+// "cheap_small_props" (0.5.5), "light_scale" (0.5.6).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".

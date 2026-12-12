@@ -893,3 +893,33 @@ TEST_CASE("the packed level switch stays in version 6, is written only when on a
     CHECK(bad.status.code == ErrorCode::BadFile);
     CHECK(bad.status.where == "/links/unreal/packed_level");
 }
+
+TEST_CASE("the light scale stays in version 6, is written only when set and must be auto or a number up to 100", "[core][exportoptions][lights]") {
+    CHECK_FALSE(EngineLinkOptions{}.lightScale.has_value());
+    ExportOptions other;
+    other.links[std::string(kUnrealLinkId)].nanite = false;
+    CHECK_FALSE(exportOptionsToJson(other)["links"]["unreal"].contains("light_scale"));
+
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].lightScale = 0.005;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["light_scale"] == 0.005);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    const auto autoRead = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"light_scale": "auto"}}})"));
+    REQUIRE(autoRead.status.ok());
+    CHECK_FALSE(engineLinkOptions(autoRead.options, kUnrealLinkId).lightScale.has_value());
+
+    for (const char* value : {"0", "-1", "101", "\"bright\"", "true", "null"}) {
+        INFO(value);
+        const auto bad = exportOptionsFromJson(Json::parse(
+            std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"light_scale": )") + value + "}}}"));
+        CHECK(bad.status.code == ErrorCode::BadFile);
+        CHECK(bad.status.where == "/links/unreal/light_scale");
+    }
+}

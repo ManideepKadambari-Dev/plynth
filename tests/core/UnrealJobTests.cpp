@@ -872,6 +872,16 @@ TEST_CASE("the Unreal job carries packed_level only when the link asks for it", 
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
 }
 
+TEST_CASE("the Unreal job carries light_scale only when the link sets one", "[core][link][unreal][lights]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("light_scale"));
+    f.delivery.options.lightScale = 0.005;
+    const nlohmann::json job = f.job();
+    CHECK(job["light_scale"] == 0.005);
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+}
+
 TEST_CASE("the Unreal result reads the packed level and a result without one reads as none", "[core][link][unreal][packed]")
 {
     nlohmann::json v2 = goodResult();

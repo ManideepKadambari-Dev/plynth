@@ -39,7 +39,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
             "materials_file", "world", "data_files", "level", "checks", "result_file")
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "clean", "looks",
                  "nanite", "lods", "light_distance", "openings", "openings_radius",
-                 "cheap_small_props", "packed_level")
+                 "cheap_small_props", "packed_level", "light_scale")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -56,6 +56,8 @@ CULL_CLASS = re.compile(r"^[a-z][a-z0-9_]*$")
 # How doors and windows reach the game and the largest radius around the player, in metres (core ExportGroups.h).
 OPENINGS_MODES = ("near", "always")
 MAX_OPENINGS_RADIUS = 10000.0
+# The largest fixed light scale a job may carry, as core's kMaxLightScale.
+MAX_LIGHT_SCALE = 100.0
 
 
 # Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not. A job of
@@ -222,6 +224,10 @@ def validate(job):
         radius = job["openings_radius"]
         if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not 0.0 < radius <= MAX_OPENINGS_RADIUS:
             fail("openings_radius", "is not a number of metres above 0 and up to %d" % MAX_OPENINGS_RADIUS)
+    if "light_scale" in optional:
+        scale = job["light_scale"]
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0.0 < scale <= MAX_LIGHT_SCALE:
+            fail("light_scale", "is not a number above 0 and up to %d" % MAX_LIGHT_SCALE)
     if "export_choices" in optional:
         validate_export_choices(job["export_choices"])
     if "changed" in optional:

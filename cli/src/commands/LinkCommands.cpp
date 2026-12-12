@@ -74,6 +74,7 @@ struct LinkArgs {
     std::string openings;
     std::string openingsRadius;
     std::string packedLevel;
+    std::string lightScale;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -172,6 +173,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["openings"] = options.openingsNear ? "near" : "always";
     json["openings_radius"] = options.openingsRadius;
     json["packed_level"] = options.packedLevel;
+    json["light_scale"] = options.lightScale ? Json(*options.lightScale) : Json("auto");
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -463,13 +465,14 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
         args.lods.empty() && args.cheapSmallProps.empty() && args.lightDistance.empty() && args.openings.empty() &&
-        args.openingsRadius.empty() && args.packedLevel.empty()) {
+        args.openingsRadius.empty() && args.packedLevel.empty() && args.lightScale.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
-                            "--cheap-small-props, --light-distance, --openings, --openings-radius or --packed-level.");
+                            "--cheap-small-props, --light-distance, --openings, --openings-radius, --packed-level or "
+                            "--light-scale.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -518,6 +521,15 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         if (!openingsRadius || *openingsRadius <= 0.0 || *openingsRadius > kMaxOpeningsRadius) {
             return badArguments(command, "bad_arguments",
                                 "--openings-radius is a distance in metres above 0 and up to 10000.");
+        }
+    }
+    std::optional<double> lightScale;
+    if (!args.lightScale.empty() && args.lightScale != "auto") {
+        lightScale = numberOf(args.lightScale);
+        if (!lightScale || *lightScale <= 0.0 || *lightScale > kMaxLightScale) {
+            return badArguments(command, "bad_arguments",
+                                "--light-scale is auto (lights follow the level's sun or moon) or a number above 0 and up "
+                                "to 100 that multiplies the real lumens of every light, for example 0.005.");
         }
     }
     std::string interiorsFolder;
@@ -648,6 +660,11 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.packedLevel)) {
         options.packedLevel = *value;
+    }
+    if (args.lightScale == "auto") {
+        options.lightScale.reset();
+    } else if (lightScale) {
+        options.lightScale = *lightScale;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -954,6 +971,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "the Packed Level Actor Blueprint made from it (BPP_<Building>), for static buildings nobody enters. "
                    "It has no lights, real doors or windows or interior. Default off.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--light-scale", args.lightScale,
+                   "How bright the building's lights are in Unreal Engine. auto (the default): they follow the level's "
+                   "sun, or its moon at night. A number above 0 and up to 100 multiplies the real lumens of every "
+                   "light instead, for example 0.005 for a level with a sun of 10 lux.")
+        ->type_name("auto|NUMBER");
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")

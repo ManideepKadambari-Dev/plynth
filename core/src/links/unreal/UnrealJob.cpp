@@ -421,6 +421,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (!delivery.options.openingsNear) job["openings"] = "always";
     if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
     if (delivery.options.packedLevel) job["packed_level"] = true;
+    // A fixed light scale replaces the editor side's sun rule; without it the lights follow the level's sun or moon.
+    if (delivery.options.lightScale) job["light_scale"] = *delivery.options.lightScale;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {

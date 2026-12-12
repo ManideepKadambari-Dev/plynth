@@ -8,6 +8,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
 
 import fake_unreal  # noqa: E402
+import fake_engine  # noqa: E402
 
 unreal = fake_unreal.install()
 # The stand-in makes a new class on every lookup, so the sun's class is fixed once for isinstance to work.
@@ -16,14 +17,16 @@ if "DirectionalLight" not in vars(unreal):
 
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
-from plynth_unreal import light_scale  # noqa: E402
+from plynth_unreal import jobfile, light_scale  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 
 
 class Ctx:
-    # Holds the result a send writes its notes to.
-    def __init__(self):
+    # Holds the result a send writes its notes to and the job, which may set a fixed light scale.
+    def __init__(self, **job):
         self.result = Result("job")
+        self.job = job
 
 
 class Light:
@@ -131,6 +134,51 @@ class ScaleTests(unittest.TestCase):
         broken.get_all_level_actors.side_effect = RuntimeError("no world")
         with mock.patch.object(light_scale.ue, "actors", return_value=broken):
             self.assertIsNone(light_scale.level_sun_lux())
+
+
+class FixedScaleTests(unittest.TestCase):
+    # A fixed scale from the link multiplies every light's lumens by it and never reads the level's sun.
+    def test_fixed_scale_replaces_the_sun_rule(self):
+        user = gc.user_light_spec(lamp(800.0), "/Game/MyLight.MyLight_C")
+        specs = [lamp(800.0), user]
+        ctx = Ctx(light_scale=0.01)
+        level = mock.Mock(side_effect=AssertionError("the level's sun is read"))
+        with mock.patch.object(light_scale.ue, "actors", level):
+            self.assertAlmostEqual(light_scale.apply(ctx, specs), 0.01)
+        self.assertAlmostEqual(specs[0]["values"]["lumens"], 8.0)
+        self.assertAlmostEqual(specs[1]["values"]["data"]["Intensity"], 8.0)
+        self.assertEqual(specs[0]["values"]["color"], [1.0, 0.7, 0.42])
+        self.assertEqual(ctx.light_scale, 0.01)
+        self.assertTrue(any("1% of their real lumens" in note and "light scale 0.01" in note
+                            for note in ctx.result.notes))
+
+    # A fixed scale holds at night too: the moon rule belongs to auto only.
+    def test_fixed_scale_ignores_night(self):
+        specs = [lamp(800.0)]
+        with mock.patch.object(light_scale.ue, "actors", return_value=level_with(sun_actor(0.4, sky=False))):
+            self.assertAlmostEqual(light_scale.apply(Ctx(light_scale=0.5), specs), 0.5)
+        self.assertAlmostEqual(specs[0]["values"]["lumens"], 400.0)
+
+    # Without the job key the lights follow the sun as before.
+    def test_auto_keeps_the_sun_rule(self):
+        specs = [lamp(800.0)]
+        with mock.patch.object(light_scale.ue, "actors", return_value=level_with(sun_actor(12.0))):
+            self.assertAlmostEqual(light_scale.apply(Ctx(), specs), 0.006)
+        self.assertAlmostEqual(specs[0]["values"]["lumens"], 4.8)
+        self.assertIsNone(light_scale.fixed_scale(Ctx()))
+
+    # The job key is optional and a number above 0 and up to 100.
+    def test_job_key(self):
+        self.assertIn("light_scale", jobfile.OPTIONAL_KEYS)
+        for value, ok in ((0.005, True), (1, True), (100, True), (0, False), (-1.0, False), (101, False),
+                          ("auto", False), (True, False)):
+            with fake_engine.temp_folder() as folder:
+                try:
+                    jobfile.validate(fake_engine.job(folder, light_scale=value))
+                    self.assertTrue(ok, value)
+                except LinkError as error:
+                    self.assertFalse(ok, value)
+                    self.assertIn("light_scale", error.message)
 
 
 if __name__ == "__main__":
