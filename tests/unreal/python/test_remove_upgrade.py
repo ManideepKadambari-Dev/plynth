@@ -421,6 +421,28 @@ class RemoveTests(unittest.TestCase):
         self.assertTrue(any("Town" in note for note in ctx.result.notes))
         self.assertTrue(os.path.isdir(self.data_folder))
 
+    # A kit piece only the inside, outside only or packed Blueprint places goes with the folder too, once nothing else
+    # uses it.
+    def test_kit_pieces_of_every_blueprint_in_the_folder(self):
+        pieces = {}
+        for name in ("BP_Square_Interior", "BP_Square_Exterior", "BPP_Square"):
+            made = base.Blueprint(name)
+            made.tags = {ue.TAG_BUILDING: "Square"}
+            made.kind = "blueprint"
+            piece = "/Game/Plynth/Kit/Wall/SM_Kit_Wall_%s_0a0b0c0d0e0f" % name
+            template = base.Template("InstancedStaticMeshComponent")
+            template.props["static_mesh"] = Asset(piece, building=None)
+            made.handles.append(base.Handle("Kit", template, made.handles[0]))
+            self.assets[CONTENT + "/" + name] = made
+            self.assets[piece] = Asset(piece, building=None)
+            self.users[piece] = [CONTENT + "/" + name]
+            pieces[name] = piece
+        ctx = Context(job(self.source, "remove", True), Result("link-0a0b0c0d"))
+        self.assertEqual(remove.kit_pieces_of(ctx), sorted([KIT] + list(pieces.values())))
+        self.run_remove(True)
+        for piece in pieces.values():
+            self.assertNotIn(piece, self.assets)
+
     # The kit piece is deleted only when no other Blueprint places it.
     def test_shared_kit_piece_kept(self):
         self.users[KIT] = [CONTENT + "/BP_Square", "/Game/Plynth/Other/BP_Other"]
