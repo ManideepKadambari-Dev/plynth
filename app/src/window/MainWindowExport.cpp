@@ -98,7 +98,13 @@ QString MainWindow::exportNotice(bool* offerBuild) const
         if (!options.status.ok())
             return fromCore(options.status.message);
     }
-    const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings());
+    // The answer of the setup check kept for the window, so a refresh of this page does not look for Blender again.
+    if (!setupReport_)
+        buildBlocked(nullptr);
+    plynth::ExportNeeds needs;
+    if (setupReport_)
+        needs.setup = &*setupReport_;
+    const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings(), needs);
     if (blockers.empty())
         return QString();
     if (offerBuild != nullptr)

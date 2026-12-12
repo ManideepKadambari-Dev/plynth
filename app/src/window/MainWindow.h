@@ -8,6 +8,7 @@
 #include <plynth/core/Document.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/SetupCheck.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Pack.h>
 #include <plynth/core/Geometry.h>
@@ -749,6 +750,7 @@ private:
     TaskStrip* taskStrip_ = nullptr;
     // What a build or export refresh reads, kept until the plan, a file or the settings change (issue 180).
     mutable std::optional<std::pair<bool, QString>> setupBlock_;
+    mutable std::optional<plynth::SetupReport> setupReport_;
     mutable std::optional<std::string> fingerprint_;
     mutable QString exportOptionsStamp_;
     mutable plynth::ExportOptionsRead exportOptions_;

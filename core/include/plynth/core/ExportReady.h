@@ -4,6 +4,7 @@
 #include "Export.h"
 #include "Project.h"
 #include "Settings.h"
+#include "SetupCheck.h"
 #include "Status.h"
 
 #include <filesystem>
@@ -28,6 +29,9 @@ struct ExportNeeds {
     std::optional<std::filesystem::path> blender; // the --blender option; empty: PLYNTH_BLENDER, the settings, a search
     std::optional<std::filesystem::path> library; // the --library option; empty: the library of the settings
     bool kit = false; // the Unreal link's kit switch; the plain export never makes the kit
+    // An answer of quickSetupCheck the caller already has, so the Blender search does not run again (the app keeps
+    // one for each refresh of its pages). Empty: exportBlockers asks itself. Ignored when blender is given.
+    const SetupReport* setup = nullptr;
 };
 
 // One reason an export cannot start, with the error a front end refuses with.

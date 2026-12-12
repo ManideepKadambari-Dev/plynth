@@ -98,6 +98,7 @@ bool MainWindow::buildBlocked(QString* reason) const
                 break;
             }
         setupBlock_ = found;
+        setupReport_ = quick;
     }
     if (setupBlock_->first && reason != nullptr)
         *reason = setupBlock_->second;
@@ -108,6 +109,7 @@ bool MainWindow::buildBlocked(QString* reason) const
 void MainWindow::forgetSetupCheck()
 {
     setupBlock_.reset();
+    setupReport_.reset();
 }
 
 // The fingerprint of the plan in memory, worked out once for each change of the document.

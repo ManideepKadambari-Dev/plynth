@@ -251,6 +251,23 @@ TEST_CASE("an export needs a Blender, without starting one to find out", "[core]
         needs.blender = *f.settings.blender;
         REQUIRE(exportBlockers(f.project, f.settings, needs).empty());
     }
+    SECTION("a setup answer the caller already has is used instead of a new search") {
+        SetupReport setup;
+        SetupItem blender;
+        blender.id = std::string(kCheckBlender);
+        blender.required = true;
+        blender.state = CheckState::Missing;
+        blender.detail = "No Blender was found.";
+        blender.action = "Choose one.";
+        setup.items.push_back(blender);
+        ExportNeeds needs;
+        needs.setup = &setup;
+        const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings, needs);
+        REQUIRE(codes(blockers) == std::vector<std::string>{"no_blender"});
+        REQUIRE(blockers[0].message == "No Blender was found. Choose one.");
+        setup.items[0].state = CheckState::Found;
+        REQUIRE(exportBlockers(f.project, f.settings, needs).empty());
+    }
     SECTION("an option wins over the settings") {
         MachineSettings settings = f.settings;
         settings.blender = f.tmp.path() / "gone" / "blender.exe";
