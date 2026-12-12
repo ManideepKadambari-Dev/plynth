@@ -53,7 +53,8 @@ class SharedBuildingMaterialTests(unittest.TestCase):
         patches = [mock.patch.object(importing, "import_texture", self.import_texture),
                    mock.patch.object(texture_settings, "apply", lambda *args: None),
                    mock.patch.object(texture_settings, "apply_decal", lambda *args: None),
-                   mock.patch.object(texture_settings, "apply_streaming", lambda *args: None)]
+                   mock.patch.object(texture_settings, "apply_streaming", lambda *args: None),
+                   mock.patch.object(ue, "project_folder_on_disk", lambda: self.folder + "/Project")]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -68,14 +69,14 @@ class SharedBuildingMaterialTests(unittest.TestCase):
         return self.store.add(Texture(folder + "/" + name))
 
     # Writes a building's export with its pictures and runs the textures and instance steps of a send of it.
-    def send(self, building, materials, pictures=None):
+    def send(self, building, materials, pictures=None, **changes):
         source = self.folder + "/" + building
         os.makedirs(source + "/Textures", exist_ok=True)
         for name, data in (pictures or PICTURES).items():
             with open(source + "/" + name, "wb") as handle:
                 handle.write(data)
         ctx = fake_engine.context(source, document(materials, []), building=building,
-                                  content_path="/Game/Plynth/" + building)
+                                  content_path="/Game/Plynth/" + building, **changes)
         ctx.parents = {"master": self.master}
         textures.run(ctx)
         instances.run(ctx)
@@ -101,6 +102,34 @@ class SharedBuildingMaterialTests(unittest.TestCase):
         actions = dict((item["path"], item["action"]) for item in second.result.assets)
         self.assertEqual(actions[self.paths(SHARED)[0]], "unchanged")
         self.assertEqual(actions[self.paths(TEXTURES)[0]], "unchanged")
+
+    # A second send whose changed section says every texture is the same reads no picture and imports nothing; the
+    # building's map names the shared textures of the last send.
+    def test_an_unchanged_second_send_hashes_and_imports_nothing(self):
+        brick = [entry("RedBrick", "brick", "Textures/RedBrick_BaseColor.png")]
+        first = self.send("HouseA", brick)
+        same = {"everything": False, "meshes": {}, "materials": {}, "textures": {"RedBrick_BaseColor.png": False}}
+        with mock.patch.object(textures, "file_hash", side_effect=AssertionError("hashed")):
+            second = self.send("HouseA", brick, changed=same)
+        self.assertEqual(len(self.imports), 1)
+        self.assertIs(first.instances["RedBrick"], second.instances["RedBrick"])
+        self.assertEqual(second.texture_assets, first.texture_assets)
+        self.assertTrue(os.path.isfile(self.folder + "/Project/Plynth/HouseA/Data/.plynth/shared_textures.json"))
+
+    # A texture the changed section marks as changed is hashed again, and a remembered texture that is gone is too.
+    def test_a_changed_or_missing_texture_is_hashed_again(self):
+        brick = [entry("RedBrick", "brick", "Textures/RedBrick_BaseColor.png")]
+        self.send("HouseA", brick)
+        changed = {"everything": False, "meshes": {}, "materials": {}, "textures": {"RedBrick_BaseColor.png": True}}
+        newer = dict(PICTURES, **{"Textures/RedBrick_BaseColor.png": b"new brick"})
+        second = self.send("HouseA", brick, newer, changed=changed)
+        self.assertEqual(len(self.paths(TEXTURES)), 2)
+        for path in self.paths(TEXTURES):
+            self.store.delete(path)
+        same = dict(changed, textures={"RedBrick_BaseColor.png": False})
+        third = self.send("HouseA", brick, newer, changed=same)
+        self.assertEqual(len(self.imports), 3)
+        self.assertEqual(second.texture_assets, third.texture_assets)
 
     def test_a_changed_picture_gives_a_new_texture_and_a_new_instance(self):
         brick = [entry("RedBrick", "brick", "Textures/RedBrick_BaseColor.png")]
