@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-import helpers  # noqa: F401
+import helpers
 from material_helpers import (BACKGROUND, CHANNELS, SAMPLES, MaterialTest, flat_image, gradient_image,
                               noise_image, tileable_image)
 from plynth import registry
@@ -449,16 +449,16 @@ class ThumbnailTests(MaterialTest):
 
 
 class NoOtherEngine(unittest.TestCase):
-    # The material code never uses the engine that bakes, and never calls Blender's bake operator.
+    # The Blender code never uses the engine that bakes and never calls Blender's bake operator, except the far
+    # version's bake function.
     def test_source_has_no_forbidden_words(self):
-        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plynth")
+        root = os.path.join(helpers.BLENDER_FOLDER, "plynth")
         word = "".join(["cy", "cles"])
         call = ".".join(["ops", "object", "bake"])
         for folder, _, files in os.walk(root):
             for name in files:
                 if name.endswith(".py"):
-                    with open(os.path.join(folder, name), "r", encoding="utf-8") as handle:
-                        text = handle.read().lower()
+                    text = helpers.source_for_word_check(os.path.join(folder, name))
                     self.assertNotIn(word, text, name)
                     self.assertNotIn(call, text, name)
 
