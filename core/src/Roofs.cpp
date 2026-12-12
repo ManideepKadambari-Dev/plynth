@@ -844,7 +844,6 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
             section.pitched = type->usesPitch();
             section.input = makeInput(area, *type, base, above);
             section.faces = type->build(section.input);
-            section.faces = applyEaveLift(section.input, std::move(section.faces));
             build.eavesLifted = type->usesEaveLift() && section.input.settings.eaveLift > 1e-9;
             if (section.input.settings.covering) build.covering = section.input.settings.covering->type;
         }
@@ -852,8 +851,13 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
         out.roofs.push_back(std::move(build));
     }
 
-    // Pitched sections that meet are joined before any face is tidied, so each face is tidied once.
+    // Pitched sections that meet are joined before any face is tidied, so each face is tidied once. They are joined
+    // as the types built them, and only then do the eaves lift, so the join works on whole faces and not on the
+    // small triangles the lift cuts them into.
     roofparts::joinSections(sections, above);
+    for (roofparts::JoinSection& section : sections) {
+        section.faces = applyEaveLift(section.input, std::move(section.faces));
+    }
     // A covering takes over once the sections are joined, so a joined section keeps its valleys and underside.
     for (roofparts::JoinSection& section : sections) {
         section.faces = applyRoofCovering(section.input, std::move(section.faces));

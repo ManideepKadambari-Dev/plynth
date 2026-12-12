@@ -312,3 +312,27 @@ TEST_CASE("the slab has a top under the glass of a sawtooth roof", "[core][roof2
     if (facesOf(plan.floors[0].roofs, RoofPart::Glazing).empty()) SKIP("this sawtooth roof has no glazing");
     CHECK(polygonsArea(plan.floors[0].slab.tops) > 6.0 * 4.0 * 0.9);
 }
+
+TEST_CASE("sections that meet are joined before their eaves lift, so a lifted valley stays whole", "[core][roof246][valleys]")
+{
+    Plan plan = makeNewProject().plan;
+    addBoxRoom(plan.floors[0], 1, 0.0, 0.0, 6.0, 4.0);
+    addBoxRoom(plan.floors[0], 2, 1.0, 4.1, 4.0, 9.1);
+    plan.roof.type = "gable";
+    plan.roof.pitch = 30.0;
+    plan.roof.overhang = 0.3;
+
+    const FloorRoofs plain = floorRoofs(plan, 0, {0.0});
+    REQUIRE(plain.roofs.size() == 2);
+
+    plan.roof.eaveLift = 0.4;
+    const FloorRoofs lifted = floorRoofs(plan, 0, {0.0});
+    REQUIRE(lifted.roofs.size() == 2);
+    for (const RoofBuild& roof : lifted.roofs) CHECK(roof.eavesLifted);
+    // The two roofs together cover each spot once: no overlap where the wing meets the main roof.
+    const Covering together = coveringOf(lifted.roofs);
+    CHECK(together.sum == Approx(together.united).epsilon(0.002));
+    // The lift cut the covering into many small pieces, and the join did not leave the roofs short of covering.
+    CHECK(facesOf(lifted.roofs, RoofPart::Covering).size() > facesOf(plain.roofs, RoofPart::Covering).size());
+    CHECK(together.united == Approx(coveringOf(plain.roofs).united).epsilon(0.02));
+}
