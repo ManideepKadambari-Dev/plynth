@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import components, ue
+from .. import assembly, components, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import openings_near as near
@@ -13,7 +13,7 @@ from .. import openings_near as near
 # and window actors move into BP_<Name>_Openings, which the Openings component makes around the player and takes away
 # again. A user's class whose leaf is not tagged PlynthLeaf stays a real actor, with a note. With openings always, a
 # send without the openings, no near openings class (the class step notes why it could not be made), or nothing to
-# swap, the components come back as they were.
+# swap, the components come back as they were. A still leaf with glass skips the occlusion test, as glass does elsewhere.
 def convert(ctx, specs, blueprint_name):
     mode, radius = near.settings(ctx.job)
     if mode != "near" or not specs or "openings" not in (getattr(ctx, "groups", None) or ()):
@@ -32,6 +32,9 @@ def convert(ctx, specs, blueprint_name):
         return False
 
     out, holders = near.split(specs, radius, path, can_swap)
+    for item in out:
+        if near.STATIC_TAG in (item["values"].get("tags") or []):
+            assembly.add_glass_settings(ctx, item)
     for item_name in kept:
         ctx.result.note("%s stays a real actor everywhere: tag the leaf component of its class %s PlynthLeaf so it can "
                         "be a still mesh away from the player." % (item_name, class_of(ctx, item_name, specs)))

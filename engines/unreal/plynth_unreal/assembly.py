@@ -38,6 +38,13 @@ SMALL_EMISSIVE_SIDE_M = 0.5
 # Props inside the rooms up to this largest side, in metres, cast no shadow: the light they block is too small to see
 # beside the room's own shadows, and each one costs a shadow draw for every light that reaches it.
 SMALL_SHADOW_SIDE_M = 0.5
+# Glass and pieces without Nanite up to SMALL_SHADOW_SIDE_M skip the engine's per component occlusion test (issue 272):
+# the test costs more than drawing them. Props up to this largest side, in metres, stay out of Lumen's distance fields,
+# and props up to the tiny cull class's side have no collision (issue 274).
+DISTANCE_FIELD_SIDE_M = 0.5
+NO_COLLISION_SIDE_M = 0.15
+# The kinds of part and library asset whose small pieces keep their occlusion test: doors, windows, stairs and railings.
+KEPT_KINDS = ("door", "window", "stair", "railing")
 # How far a light shines before it fades out, in metres, when the job gives no light distance (core ExportGroups.h,
 # kDefaultLightDistance). Lights outside the rooms reach twice as far. The last quarter of the distance fades.
 DEFAULT_LIGHT_DISTANCE_M = 40.0
@@ -507,7 +514,8 @@ def static_lighting_off():
 
 # Gives the planned components how they draw (issue 243, the 500 building test): mesh components that never move are
 # static when the project has no baked lighting; small props inside the rooms cast no shadow; small glowing pieces
-# light their room in Lumen; every Plynth light fades out at the job's light distance, twice that for lights outside
+# light their room in Lumen; glass, small pieces and small props skip what costs more than it shows (issues 272 and
+# 274); every Plynth light fades out at the job's light distance, twice that for lights outside
 # the rooms, 0 for no limit. Door and window leaves keep their own classes, which move.
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
@@ -521,6 +529,7 @@ def add_draw_settings(ctx, specs):
                 side = largest_side(item)
                 if side is not None and side <= SMALL_SHADOW_SIDE_M:
                     values["cast_shadow"] = False
+            add_piece_settings(ctx, item)
             if is_emissive(ctx, item):
                 side = largest_side(item)
                 if side is not None and side <= SMALL_EMISSIVE_SIDE_M:
@@ -530,6 +539,70 @@ def add_draw_settings(ctx, specs):
             reach = float(distance) * (OUTSIDE_LIGHT_FACTOR if outside else 1.0) * CM
             values["max_draw_cm"] = round(reach, 2)
             values["fade_cm"] = round(reach * LIGHT_FADE_SHARE, 2)
+
+
+# Marks what a mesh component may skip to cost less (issues 272 and 274), with no change to the picture: glass and small
+# pieces without Nanite skip the occlusion test and glass never hides what is behind it; small props stay out of
+# Lumen's distance fields and tiny ones have no collision, unless the job turns that off. Walls, floors, ceilings, roofs, stairs, railings, doors and
+# windows keep everything but the glass rule.
+def add_piece_settings(ctx, item):
+    values = item["values"]
+    if values.get("far") or not values.get("mesh"):
+        return
+    side = None
+    glass = add_glass_settings(ctx, item)
+    if not glass and item["group"] == "props" and kind_of(ctx, item) not in KEPT_KINDS and not is_nanite(ctx, values["mesh"]):
+        side = largest_side(item)
+        if side is not None and side <= SMALL_SHADOW_SIDE_M:
+            values["skip_occlusion"] = True
+    if not is_prop(ctx, item) or not cheap_small_props(ctx):
+        return
+    side = largest_side(item) if side is None else side
+    if side is not None and side <= DISTANCE_FIELD_SIDE_M:
+        values["distance_field"] = False
+    if side is not None and side <= NO_COLLISION_SIDE_M:
+        values["collision"] = False
+
+
+# True unless the job turns off the lighter settings of small props (plynth link unreal set --cheap-small-props off).
+def cheap_small_props(ctx):
+    return (getattr(ctx, "job", None) or {}).get("cheap_small_props", True) is not False
+
+
+# Marks a mesh component that shows glass to skip the occlusion test and never hide what is behind it. Returns True
+# when it shows glass.
+def add_glass_settings(ctx, item):
+    if not item["values"].get("mesh") or not is_glass(ctx, item):
+        return False
+    item["values"]["skip_occlusion"] = True
+    item["values"]["occluder"] = False
+    return True
+
+
+# True when a mesh component shows glass: a translucent material by its keys or by its mesh's slots.
+def is_glass(ctx, item):
+    if any(entry.get("blend") == "translucent" for entry in material_entries(ctx, item)):
+        return True
+    mesh = ue.load(item["values"]["mesh"])
+    return mesh is not None and "translucent" in mesh_settings.mesh_blends(ctx, mesh)
+
+
+# Returns the kind of the part or library asset a component shows, or None for a piece of the building itself.
+def kind_of(ctx, item):
+    for tag in item["values"].get("tags") or []:
+        if tag.startswith("Part.Kind:"):
+            return tag[len("Part.Kind:"):]
+        if tag.startswith("Library.Asset:"):
+            return library_kinds(ctx).get(tag[len("Library.Asset:"):], "item")
+    return None
+
+
+# True when the mesh draws with Nanite: as an earlier step of this send chose, else as the mesh is set.
+def is_nanite(ctx, path):
+    for found in (getattr(ctx, "nanite_wanted", None), getattr(ctx, "library_nanite", None)):
+        if isinstance(found, dict) and path in found:
+            return bool(found[path])
+    return mesh_settings.nanite_enabled(ue.load(path)) is True
 
 
 # Returns the materials file entries a mesh component shows: those of the keys it names, else those of its mesh's slots.

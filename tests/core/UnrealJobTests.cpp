@@ -161,6 +161,14 @@ TEST_CASE("the Unreal job carries the Nanite, distance version and light distanc
     CHECK(f.job()["light_distance"] == 25.0);
 }
 
+TEST_CASE("the Unreal job carries the small props switch only when off", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("cheap_small_props"));
+    f.delivery.options.cheapSmallProps = false;
+    CHECK(f.job()["cheap_small_props"] == false);
+}
+
 TEST_CASE("the Unreal job carries the openings settings only when changed", "[core][link][unreal][openings]")
 {
     JobFixture f;

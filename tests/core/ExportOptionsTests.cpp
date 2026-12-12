@@ -669,6 +669,27 @@ TEST_CASE("the Nanite, distance version and light distance settings stay in vers
     CHECK(where(R"({"light_distance": "far"})") == "/links/unreal/light_distance");
 }
 
+TEST_CASE("the small props switch stays in version 6 and is written only when off", "[core][exportoptions][draw]") {
+    CHECK(EngineLinkOptions{}.cheapSmallProps);
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].cheapSmallProps = false;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["cheap_small_props"] == false);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+    ExportOptions plainOptions;
+    plainOptions.links[std::string(kUnrealLinkId)].lightDistance = 25.0;
+    CHECK_FALSE(exportOptionsToJson(plainOptions)["links"]["unreal"].contains("cheap_small_props"));
+
+    const std::string text = R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"cheap_small_props": "off"}}})";
+    const ExportOptionsRead bad = exportOptionsFromJson(Json::parse(text));
+    CHECK(bad.status.code == ErrorCode::BadFile);
+    CHECK(bad.status.where == "/links/unreal/cheap_small_props");
+}
+
 TEST_CASE("the openings settings stay in version 6 and are written only when changed", "[core][exportoptions][openings]") {
     CHECK(EngineLinkOptions{}.openingsNear);
     CHECK(EngineLinkOptions{}.openingsRadius == kDefaultOpeningsRadius);

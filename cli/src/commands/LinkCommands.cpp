@@ -69,6 +69,7 @@ struct LinkArgs {
     std::string interiorsFolder;
     std::string nanite;
     std::string lods;
+    std::string cheapSmallProps;
     std::string lightDistance;
     std::string openings;
     std::string openingsRadius;
@@ -165,6 +166,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["interiors_folder"] = options.interiorsFolder.empty() ? Json(nullptr) : Json(options.interiorsFolder);
     json["nanite"] = options.nanite;
     json["lods"] = options.lods;
+    json["cheap_small_props"] = options.cheapSmallProps;
     json["light_distance"] = options.lightDistance;
     json["openings"] = options.openingsNear ? "near" : "always";
     json["openings_radius"] = options.openingsRadius;
@@ -458,13 +460,13 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
-        args.lods.empty() && args.lightDistance.empty() && args.openings.empty() && args.openingsRadius.empty()) {
+        args.lods.empty() && args.cheapSmallProps.empty() && args.lightDistance.empty() && args.openings.empty() && args.openingsRadius.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
-                            "--light-distance, --openings or --openings-radius.");
+                            "--cheap-small-props, --light-distance, --openings or --openings-radius.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -628,6 +630,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.lods)) {
         options.lods = *value;
+    }
+    if (const auto value = onOff(args.cheapSmallProps)) {
+        options.cheapSmallProps = *value;
     }
     if (lightDistance) {
         options.lightDistance = *lightDistance;
@@ -883,6 +888,10 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--lods", args.lods,
                    "on (the default): meshes without Nanite, such as glass, get distance versions Unreal Engine makes "
                    "at half and a quarter of their triangles; the mesh itself is never changed. off: none.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--cheap-small-props", args.cheapSmallProps,
+                   "on (the default): props up to 0.5 m stay out of Lumen's distance fields and props up to 0.15 m "
+                   "have no collision. off: every prop keeps both.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--light-distance", args.lightDistance,
                    "The distance in metres at which each light of the building fades out, twice that for lights "
