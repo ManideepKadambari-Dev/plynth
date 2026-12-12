@@ -813,3 +813,43 @@ TEST_CASE("the threshold of a doorway on a curved wall follows the wall's own ou
         if (std::fabs(fromCentre - 0.1) < 1e-3) CHECK(nearest < 1e-6);
     }
 }
+
+TEST_CASE("a room's floor is the room less its walls as built, and an open wall takes nothing off it", "[core][build][rooms]") {
+    const auto asBuiltArea = [](const Floor& f, bool skipOpen) {
+        const RoomShape shape = roomShape(f, f.rooms[0]);
+        Clipper2Lib::PathsD subject;
+        for (const std::vector<Vec2>& ring : shape.rings) {
+            Clipper2Lib::PathD path;
+            for (const Vec2& p : ring) path.emplace_back(p.x, p.y);
+            subject.push_back(std::move(path));
+        }
+        Clipper2Lib::PathsD walls;
+        for (const Wall& w : f.walls) {
+            if (skipOpen && w.kind == WallKind::Open) continue;
+            for (const std::vector<Vec2>& outline : wallOutline(f, w)) {
+                Clipper2Lib::PathD path;
+                for (const Vec2& p : outline) path.emplace_back(p.x, p.y);
+                walls.push_back(std::move(path));
+            }
+        }
+        const Clipper2Lib::PathsD merged = Clipper2Lib::Union(walls, Clipper2Lib::FillRule::NonZero, 8);
+        double area = 0.0;
+        for (const Clipper2Lib::PathD& path : Clipper2Lib::Difference(subject, merged, Clipper2Lib::FillRule::NonZero, 8)) {
+            area += Clipper2Lib::Area(path);
+        }
+        return std::fabs(area);
+    };
+
+    Floor curved = squareWithRoom();
+    findWall(curved, "w1")->bulge = -1.0;
+    findWall(curved, "w2")->thickness = 0.3;
+    REQUIRE(roomShape(curved, curved.rooms[0]).area == Approx(asBuiltArea(curved, false)).margin(1e-6));
+
+    Floor open = squareWithRoom();
+    findWall(open, "w3")->kind = WallKind::Open;
+    const double solid = roomShape(squareWithRoom(), squareWithRoom().rooms[0]).area;
+    const RoomShape shape = roomShape(open, open.rooms[0]);
+    REQUIRE(shape.area == Approx(asBuiltArea(open, true)).margin(1e-6));
+    // The strip of the open wall's band, 0.2 by 3.8 between the corner bands, is floor now.
+    CHECK(shape.area > solid + 0.5);
+}
