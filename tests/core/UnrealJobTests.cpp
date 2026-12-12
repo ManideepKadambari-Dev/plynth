@@ -830,7 +830,7 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     shape.delivery.options.bakeWear = true;
     const nlohmann::json shaped = shape.job();
     CHECK(shaped["looks"]["variation"].is_null());
-    CHECK(shaped["looks"]["far_glass"].is_null());
+    CHECK(shaped["looks"]["far_glass"]["distance"] == kDefaultFarGlassDistance);
     CHECK(shaped["looks"]["shape_wear"] == true);
 
     nlohmann::json bad = job;
