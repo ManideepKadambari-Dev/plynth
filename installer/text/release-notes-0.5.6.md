@@ -4,6 +4,10 @@ Plynth turns a 2D floor plan image into a game-ready 3D building for Unreal Engi
 
 This is the second alpha. The version number stays plain 0.5.6, and the app, the installer and the update dialog say "alpha". It works end to end, but expect rough edges and keep a copy of projects you care about. It is free and open source.
 
+## Performance
+
+- **Occlusion tests.** The 0.5.5 marks on glass and small pieces did not stop Unreal's occlusion queries (about 9,900 a frame in the 500 building test), so sends no longer set them and the first send puts them back to the engine's defaults. Each mesh without Nanite, such as glass, costs Unreal one query a frame. A send to a project with Unreal's default `r.HZBOcclusion 0` now says how many the building has, and `r.HZBOcclusion=1` under `[SystemSettings]` in the project's `Config/DefaultEngine.ini` tests them all in one pass with the same picture. Plynth changes no project setting.
+
 ## Testing
 
 - **Frame rates of the 500 building test.** The 0.5.5 test level looked capped near 60 fps, but the editor was not: it drew the empty level at about 160 fps, and the test's own frame clock in Unreal 5.8's Python only ticks every 15.6 ms, so it could count at most 64 frames a second. The test now times frames with a fine clock, reports the engine's own frame time beside it, starts the editor with every frame rate limit off (smoothing, fixed frame rate, vsync, t.MaxFPS 1000, in the test project's settings and on the command line) and fails when the empty level sits at 30, 60, 64 or 120 fps while the GPU and game thread idle.
