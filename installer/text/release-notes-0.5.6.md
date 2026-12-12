@@ -22,6 +22,18 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 - **Glass in one mesh.** A send to Unreal Engine now puts the glass of every window, door, railing and other part, of library assets, of placed kit pieces and of the closed door leaves and window sashes into the building's one glass mesh. Everything else keeps only its frames and draws with Nanite, which never takes an occlusion query, so a building has one or two components without Nanite instead of one for each piece with glass (about 23 in the house before). When the real doors appear near the player, the building's glass hides the leaves' panes and each real leaf carries its own, so glass moves with an opening door; the doors stay real while one stands open. The near openings component is the new class `BPC_PlynthNearOpenings`, and the occlusion note now appears only for a building with more than 8 meshes without Nanite. Up close nothing looks different. Kit wall pieces no longer hold a door or window of their own as well as the building's, so every opening has one frame and one pane, and a kit piece an earlier send made with them is made again in place on the next send.
 
+## App fixes
+
+- **Crash recovery for every way of opening a project.** A project opened from the home screen or as a sample now offers the unsaved changes an earlier session left, as File, Open already did, and the terminal moves to the new project instead of staying in the old one.
+
+- **Build, export and Unreal in turn.** A build or an export no longer starts while the Unreal Engine link sends or syncs, and Build and export with Auto sync waits for the sync to end before it exports.
+
+- **Light power in lumens.** A light strip and a downlight now show the light they really give, and their power boxes stop where more watts add nothing (3 W a metre for a cove, soffit or edge strip, 1 W for step lights, 16 W for a downlight). `light-strip` and `fixture` answers carry `lumens_per_metre`, `max_useful_power` and `lumens_each`.
+
+- **Clean shared materials deletes what you confirmed.** The window deletes only the listed assets, in the editor that listed them. `plynth link unreal clean --yes --only <paths>` does the same from the command line.
+
+- **Smaller fixes.** A maximised window follows a move to another monitor and leaves a pixel for an auto-hide task bar, the smallest window size never exceeds the screen, an image dropped on the home screen starts a new project, a plan that cannot be read after a command line session keeps the project read only, the Export step opens its window after a restart, a problem on a column, band or light well selects it, the Export page no longer looks for Blender on the window thread, and the app starts when the 3D view cannot.
+
 ## Testing
 
 - **Frame rates of the 500 building test.** The 0.5.5 test level looked capped near 60 fps, but the editor was not: it drew the empty level at about 160 fps, and the test's own frame clock in Unreal 5.8's Python only ticks every 15.6 ms, so it could count at most 64 frames a second. The test now times frames with a fine clock, reports the engine's own frame time beside it, starts the editor with every frame rate limit off (smoothing, fixed frame rate, vsync, t.MaxFPS 1000, in the test project's settings and on the command line) and fails when the empty level sits at 30, 60, 64 or 120 fps while the GPU and game thread idle.
