@@ -5,6 +5,14 @@ MAKER_VERSION = 1
 # Points are rounded to this many digits (metres) before they are hashed, so float noise does not change a hash.
 POSITION_DIGITS = 5
 SKIPPED = ("position",)
+# The attributes the export puts on a mesh for its own steps (the inside flags, the opening sides and the like) start with
+# this. They are not part of the mesh a game engine gets, so they do not change its hash or tell two parts apart.
+HELPER_PREFIX = "plynth_"
+
+
+# Says whether a mesh attribute is data of the mesh itself: not the position, a hidden one or one of the export's helpers.
+def is_mesh_data(name):
+    return name not in SKIPPED and not name.startswith(".") and not name.startswith(HELPER_PREFIX)
 
 
 # Returns the SHA-1 of named arrays and slot names with the maker version mixed in, as 40 lower case hex digits.
@@ -51,7 +59,7 @@ def object_hash(obj):
     mesh.polygons.foreach_get("loop_start", starts)
     parts += [("corners", corners), ("starts", starts), ("normals", np.round(corner_normals(mesh), 4))]
     for attribute in sorted(mesh.attributes, key=lambda a: a.name):
-        if attribute.name in SKIPPED or attribute.name.startswith("."):
+        if not is_mesh_data(attribute.name):
             continue
         values = read_attribute(attribute)
         if values is None:

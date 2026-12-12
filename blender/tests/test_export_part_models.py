@@ -197,6 +197,29 @@ class PartModelTests(helpers.TempFolderTest):
         b.data.materials[0] = sh.material("Wall_other")
         self.assertNotEqual(mesh_hash.object_hash(a), mesh_hash.object_hash(b))
 
+    # The attributes the export puts on a mesh for its own steps are not part of its hash, so asking for the far version
+    # or the split of the inside does not rename a part model; an attribute of the mesh itself still counts.
+    def test_helper_attributes_do_not_change_the_hash(self):
+        sh.start_scene()
+        a = part("a", 0.0, 0.0)
+        b = part("b", 0.0, 0.0)
+        for name in ("plynth_inside", "plynth_side"):
+            b.data.attributes.new(name, "INT", "FACE")
+            b.data.attributes[name].data.foreach_set("value", [1] * len(b.data.polygons))
+        self.assertEqual(mesh_hash.object_hash(a), mesh_hash.object_hash(b))
+        b.data.attributes.new("roughness_tint", "FLOAT", "FACE")
+        self.assertNotEqual(mesh_hash.object_hash(a), mesh_hash.object_hash(b))
+
+    # Parts that differ only by those attributes are one model.
+    def test_helper_attributes_do_not_split_models(self):
+        sh.start_scene()
+        parts = [part("c1", 1.0, 1.0), part("c2", 4.0, 3.0)]
+        parts[1].data.attributes.new("plynth_inside", "INT", "FACE")
+        parts[1].data.attributes["plynth_inside"].data.foreach_set("value", [1] * len(parts[1].data.polygons))
+        objects, _, records, _, _ = self.make(parts)
+        self.assertEqual(len(objects), 1)
+        self.assertEqual(len(records[0]["placements"]), 2)
+
     # The same parts made twice give the same names, hashes and matrices, whatever order they were found in.
     def test_the_same_parts_give_the_same_models(self):
         runs = []
