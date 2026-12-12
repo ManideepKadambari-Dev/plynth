@@ -22,7 +22,9 @@ NAME_LISTS = {
 
 # Features that an engine version may not let Python connect: said once in the result's notes, not a finding.
 ENGINE_LIMITS = ("displacement", "coat_normal", "subsurface_color", "custom_data", "specular", "opacity",
-                 "refraction", "shading_model")
+                 "shading_model")
+# Problems another check reports: a master built without the night collection is the night check's.
+REPORTED_ELSEWHERE = ("night",)
 
 # The folder, inside Master/, where the check makes its short lived instances.
 SCRATCH = "_MasterCheck"
@@ -54,6 +56,8 @@ def run(ctx):
     if missing:
         problems.append("%s lacks %s" % (MASTER_NAME, ", ".join(missing[:8])))
     for item in [part for part in str(ue.get_tag(material, TAG_MASTER_PROBLEMS) or "").split(",") if part]:
+        if item in REPORTED_ELSEWHERE:
+            continue
         if item in ENGINE_LIMITS:
             ctx.result.note(limit_note(item))
         else:

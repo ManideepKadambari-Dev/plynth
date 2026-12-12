@@ -186,6 +186,7 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("Opacity", far["scalars"])
         self.assertTrue(far["switches"]["UseSpecular"])
         self.assertEqual(far["scalars"]["Roughness"], instance_plan.FAR_GLASS_ROUGHNESS)
+        self.assertTrue(far["switches"]["UseNightWindows"], "far glass lights up at night (issue 270)")
         self.assertLess(max(far["vectors"]["BaseColor"][:3]), 0.1)
         self.assertEqual(wanted["overrides"]["blend"], "translucent", "the plan given in is not changed")
 
@@ -196,6 +197,7 @@ class PlanTests(unittest.TestCase):
             "asset": "/Game/Plynth/V/Textures/T_V_Interiors", "columns": 4, "rows": 2, "rooms": 6,
             "far_fraction": 0.5, "room_size": [4.0, 2.8, 5.0]})
         self.assertTrue(found["switches"]["UseInteriorMapping"])
+        self.assertTrue(found["switches"]["UseNightWindows"])
         self.assertEqual(found["textures"]["InteriorAtlas"], "/Game/Plynth/V/Textures/T_V_Interiors")
         self.assertEqual(found["vectors"]["InteriorGrid"], [4.0, 2.0, 6.0, 0.5])
         self.assertEqual(found["vectors"]["InteriorRoomSize"], [400.0, 280.0, 500.0, 0.0])
@@ -226,6 +228,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(shader_budget.unlisted_switches(shader_budget.table_switches()), [])
         self.assertIn("UseShapeWear", shader_budget.STATIC_SWITCHES)
         self.assertIn("UseInteriorMapping", shader_budget.STATIC_SWITCHES)
+        self.assertIn("UseNightWindows", shader_budget.STATIC_SWITCHES)
         self.assertEqual(shader_budget.missing_reasons(), [])
 
 
@@ -237,7 +240,7 @@ class GraphTests(unittest.TestCase):
         recorder.functions_exist = True
         recorder.refuse = set()
         defaults = dict((role, object()) for role in parameters.ALL_DEFAULT_ROLES)
-        master_graph.build_graph(fake_unreal.Expression(), defaults, master_graph.MODE_OVERRIDE)
+        master_graph.build_graph(fake_unreal.Expression(), defaults, master_graph.MODE_OVERRIDE, object())
         return recorder
 
     # The variation parameters read the custom primitive data at their indices, and each per instance read falls back
@@ -259,7 +262,8 @@ class GraphTests(unittest.TestCase):
     def test_code_nodes(self):
         recorder = self.build()
         custom = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionCustom"]
-        self.assertEqual(sorted(made.properties["description"] for made in custom), ["Plynth interior", "Plynth variation"])
+        self.assertEqual(sorted(made.properties["description"] for made in custom),
+                         ["Plynth interior", "Plynth night", "Plynth variation"])
         for made in custom:
             names = [item.get_editor_property("input_name") for item in made.properties["inputs"]]
             wired = sorted(link[3] for link in recorder.links if link[2] is made)
@@ -273,7 +277,7 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-6")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-7")
 
     # A component without custom data reads a tint of 0, which must leave the colour as it is, never black.
     def test_zero_tint_is_no_tint(self):
