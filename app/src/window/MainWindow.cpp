@@ -3472,15 +3472,21 @@ void MainWindow::setWallViewSide(plynth::WallSide side)
 // line session starts read only.
 bool MainWindow::openProject(const QString& folder, QString* error)
 {
+    const std::filesystem::path before = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
     const plynth::Status status = doc_.open(toPath(folder));
     if (!status.ok()) {
         if (error != nullptr)
             *error = fromCore(status.message);
         return false;
     }
+    // The shell belongs to the project it was started in.
+    if (before != doc_.folder())
+        terminal_->shutdown();
     syncWatcher();
     recordRecent();
     showWork();
+    if (!screenshotMode_)
+        QTimer::singleShot(0, this, &MainWindow::offerRecovery);
     return true;
 }
 
@@ -3937,8 +3943,6 @@ void MainWindow::openProjectDialog()
         showError(tr("Cannot open project"), error);
         return;
     }
-    terminal_->shutdown();
-    offerRecovery();
 }
 
 // Shows the floor of the tab that was right-clicked and asks for its plan image.
