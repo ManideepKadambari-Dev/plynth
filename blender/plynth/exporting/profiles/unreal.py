@@ -42,10 +42,11 @@ def share_uv_names(parts):
 
 
 # Joins the parts into one mesh object with the name and returns it. A part whose first UV map is the shared
-# one leads the join, so that map stays the first of the result.
-def join_parts(parts, name, group_id):
+# one leads the join, so that map stays the first of the result. counts, when given, are the triangles each floor
+# gives the mesh, for parts that are already meshes of several floors.
+def join_parts(parts, name, group_id, counts=None):
     kinds = sorted({o.get("plynth_kind") or "" for o in parts})
-    floors = split_meshes.floor_triangles(parts)
+    floors = counts if counts is not None else split_meshes.floor_triangles(parts)
     share_uv_names(parts)
     lead = next((o for o in parts if len(o.data.uv_layers) and o.data.uv_layers[0].name == UV_NAME), parts[0])
     ordered = [lead] + [o for o in parts if o != lead]
@@ -86,6 +87,18 @@ def bucket_by_zone(parts, shaping):
     return [(zone, found[zone]) for zone in (zone_rules.OUTSIDE, zone_rules.INSIDE) if found[zone]]
 
 
+# Sorts the parts of one floor and zone into the surfaces of the shell when the job asks for them apart: walls, floors
+# (slabs with them) and ceilings (roofs with them), in that order, then whatever else is in the group. Returns a
+# list of (surface word or None, parts). Without the cut every part is in one entry with no surface.
+def bucket_by_surface(parts, shaping):
+    if not shaping.get("surfaces_apart"):
+        return [(None, parts)]
+    found = {}
+    for obj in parts:
+        found.setdefault(rules.surface_of(obj.get("plynth_kind")), []).append(obj)
+    return [(word, found[word]) for word in rules.SURFACE_ORDER if word in found]
+
+
 # Sorts the parts of a group into floors by the height of the middle of each one's box. Returns a list of
 # (floor id, parts) in plan order, leaving out a floor with no part. With no floors every part is in one entry with
 # no floor id.
@@ -98,14 +111,16 @@ def bucket_by_floor(parts, floors):
     return [(floor["id"], found[floor["id"]]) for floor in floors if found[floor["id"]]]
 
 
-# Joins the parts of one floor of a group into a mesh named from the group's mesh name (with _Inside after the floor
-# for the rooms' side of a split building, and the zone kept on the mesh), then cuts translucent faces into a mesh of
-# their own and any mesh with too many slots into several. Returns the meshes in the order of the file: the opaque
-# ones, then the translucent ones. Every name is reserved in taken.
-def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken, zone=None):
+# Joins the parts of one floor of a group into a mesh named from the group's mesh name (with the surface word after
+# the floor when the shell is cut by surface, _Inside after that for the rooms' side of a split building, and the zone
+# kept on the mesh), then cuts translucent faces into a mesh of their own and any mesh with too many slots into
+# several. Returns the meshes in the order of the file: the opaque ones, then the translucent ones. Every name is
+# reserved in taken. With a glass_pool list the translucent mesh is not returned: it is added to the pool for the
+# caller to join with those of the other floors.
+def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken, zone=None, surface=None, glass_pool=None):
     floor_id = sanitize(floor_id) if floor_id else None
     inside = zone == zone_rules.INSIDE
-    name = unique_name(rules.floor_mesh_name(base, floor_id, inside=inside), taken)
+    name = unique_name(rules.floor_mesh_name(base, floor_id, inside=inside, surface=surface), taken)
     joined = join_parts(parts, name, group_id)
     if zone:
         joined[zone_rules.ZONE_PROPERTY] = zone
@@ -117,7 +132,8 @@ def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken, zone=None
 
     main, glass = joined, None
     if shaping.get("translucent_apart") and translucent:
-        glass_name = unique_name(rules.floor_mesh_name(base, floor_id, glass=True, inside=inside), taken)
+        glass_name = unique_name(rules.floor_mesh_name(base, floor_id, glass=True, inside=inside, surface=surface),
+                                 taken)
         main, glass = split_meshes.split_translucent(joined, translucent, glass_name)
         if glass is None:
             taken.discard(glass_name.lower())
@@ -125,32 +141,107 @@ def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken, zone=None
             taken.discard(name.lower())
     found = []
     for piece in (main, glass):
-        if piece is not None:
+        if piece is None:
+            continue
+        if piece is glass and glass_pool is not None:
+            glass_pool.append(piece)
+        else:
             found += split_meshes.cut_slots(piece, limit, namer)
     return found
 
 
+# Returns the sum of the triangles each floor gave the meshes, as {floor id: triangles}.
+def floor_sum(pieces):
+    counts = {}
+    for piece in pieces:
+        for floor, number in split_meshes.floor_counts(piece).items():
+            counts[floor] = counts.get(floor, 0) + number
+    return counts
+
+
+# Joins the glass meshes of the floors of one zone into the one glass mesh of the building named name. Faces, UVs and
+# materials are as they were; the mesh keeps the floors' triangle counts for the performance report. Returns it.
+def join_glass(pieces, name, group_id, zone):
+    kinds = sorted({str(kind) for piece in pieces for kind in (piece.get("plynth_part_kinds") or [])})
+    counts = floor_sum(pieces)
+    if len(pieces) == 1:
+        glass = pieces[0]
+        glass.name = name
+        glass.data.name = name
+    else:
+        glass = join_parts(pieces, name, group_id, counts)
+        split_meshes.tidy_slots(glass)
+    glass["plynth_part_kinds"] = kinds
+    if zone:
+        glass[zone_rules.ZONE_PROPERTY] = zone
+    return glass
+
+
+# Joins the pooled glass of a group, one mesh for each zone (outside first), cut by the slot limit. entries lists
+# (glass mesh, zone, the bounds of the walls of its floor or None). Returns (the meshes, {name: bounds}).
+def make_glass(shaping, base, entries, group_id, taken):
+    limit = int(shaping.get("max_mesh_slots") or 0)
+    made, bounds = [], {}
+
+    def namer(wanted):
+        return unique_name(wanted, taken)
+
+    for zone in (None, zone_rules.OUTSIDE, zone_rules.INSIDE):
+        chosen = [entry for entry in entries if entry[1] == zone]
+        if not chosen:
+            continue
+        name = unique_name(rules.glass_mesh_name(base, inside=zone == zone_rules.INSIDE), taken)
+        glass = join_glass([entry[0] for entry in chosen], name, group_id, zone)
+        seen = [entry[2] for entry in chosen if entry[2] is not None]
+        box = None
+        if seen:
+            box = ([min(b[0][axis] for b in seen) for axis in range(3)],
+                   [max(b[1][axis] for b in seen) for axis in range(3)])
+        for piece in split_meshes.cut_slots(glass, limit, namer):
+            made.append(piece)
+            if box is not None:
+                bounds[piece.name] = box
+    return made, bounds
+
+
 # Makes the meshes of one group by the job's shaping: one set per floor, in plan order. Returns (the meshes in file
 # order, {the name a part had before joining: the first mesh holding faces of it}) and keeps the bounds the walls
-# of each floor had in wall_bounds for every mesh of that floor.
+# of each floor had in wall_bounds for every mesh of that floor. With glass_together the translucent faces of all
+# floors are one mesh at the end, one more for the rooms' side of a split building.
 def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
     split_meshes.mark_parts(parts, range(len(parts)))
     number_of = {obj: number for number, obj in enumerate(parts)}
+    owners = {number: names[obj] for obj, number in number_of.items()}
+    together = bool(shaping.get("glass_together") and shaping.get("translucent_apart")
+                    and shaping.get("translucent_slots"))
+    pool, entries = [], []
     pieces = []
     home = {}
     for floor_id, floor_parts in bucket_by_floor(parts, floors_of(shaping)):
         walls = [o for o in floor_parts if o.get("plynth_kind") == "walls"]
         bounds = scene.world_bounds(walls) if walls else None
-        owners = {number_of[o]: names[o] for o in floor_parts}
+        box = (list(bounds[0]), list(bounds[1])) if bounds is not None else None
         for zone, zone_parts in bucket_by_zone(floor_parts, shaping):
-            made = make_floor_meshes(shaping, base, floor_id, zone_parts, group_id, taken, zone)
-            for piece in made:
-                for number in sorted(split_meshes.part_numbers(piece)):
-                    home.setdefault(owners.get(number), piece)
-                split_meshes.drop_part_marks(piece)
-                if bounds is not None:
-                    wall_bounds[piece.name] = (list(bounds[0]), list(bounds[1]))
-            pieces += made
+            for surface, surface_parts in bucket_by_surface(zone_parts, shaping):
+                before = len(pool)
+                made = make_floor_meshes(shaping, base, floor_id, surface_parts, group_id, taken, zone, surface,
+                                         pool if together else None)
+                entries += [(glass, zone, box) for glass in pool[before:]]
+                for piece in made:
+                    for number in sorted(split_meshes.part_numbers(piece)):
+                        home.setdefault(owners.get(number), piece)
+                    split_meshes.drop_part_marks(piece)
+                    if box is not None:
+                        wall_bounds[piece.name] = (list(box[0]), list(box[1]))
+                pieces += made
+    if entries:
+        glass_pieces, glass_bounds = make_glass(shaping, base, entries, group_id, taken)
+        for piece in glass_pieces:
+            for number in sorted(split_meshes.part_numbers(piece)):
+                home.setdefault(owners.get(number), piece)
+            split_meshes.drop_part_marks(piece)
+        wall_bounds.update(glass_bounds)
+        pieces += glass_pieces
     return pieces, home
 
 
@@ -173,8 +264,9 @@ def place_hulls(hulls, pieces, home, taken):
 
 # Joins the objects of every group into meshes: SM_<file stem> for a single export and SM_<Stem>_<Group> for a
 # grouped one, as the group's file is named. With the job's shaping.split_by_floor a group is one mesh per floor,
-# SM_<Stem>_<floor id>; with translucent_apart its translucent faces are apart in a mesh ending _Glass; with
-# max_mesh_slots no mesh has more slots than that (_2, _3 hold the rest). A collision mesh goes with the first mesh
+# SM_<Stem>_<floor id>; with translucent_apart its translucent faces are apart in a mesh ending _Glass (with
+# glass_together one SM_<Stem>_Glass for the whole group); with surfaces_apart each floor is cut into _Walls, _Floors
+# and _Ceilings meshes; with max_mesh_slots no mesh has more slots than that (_2, _3 hold the rest). A collision mesh goes with the first mesh
 # that holds faces of its object and becomes UCX_<that mesh>_<NN>. A group's lights stay as they are. A group's
 # collision without any mesh is left out. Kit pieces and instance meshes stay apart. Runs only when the files will
 # be written. Keeps the bounds the walls had in each joined mesh for the file check.
@@ -184,7 +276,7 @@ def finish_objects(ctx):
     params = ctx.params
     shaping = params.get("shaping") or {}
     shaped = (bool(floors_of(shaping)) or bool(shaping.get("translucent_apart"))
-              or int(shaping.get("max_mesh_slots") or 0) > 0)
+              or int(shaping.get("max_mesh_slots") or 0) > 0 or bool(shaping.get("surfaces_apart")))
     standalone = [o for o in ctx.state["meshes"] if is_standalone(o)]
     standalone_collision = [o for o in ctx.state["collision"] if is_standalone(o)]
     found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"],

@@ -83,7 +83,7 @@ using Json = nlohmann::ordered_json;
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"],
 //                "lighten": false, "share_repeats": false (each only when off),
-//                "atlas": true, "trim_sheet": true, "bake_wear": true, "split_interior": true, "exterior_only": true (each only when on),
+//                "atlas": true, "trim_sheet": true, "bake_wear": true, "split_interior": true, "exterior_only": true, "glass_together": true, "surfaces_apart": true (each only when on),
 //                "fake_interiors": {"source": "rooms" or "folder", "folder": null or path, "cell": 1024} (only when on)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,

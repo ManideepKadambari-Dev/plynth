@@ -135,6 +135,23 @@ class FloorRuleTests(unittest.TestCase):
         self.assertEqual(rules.floor_mesh_name("SM_Flat", "f1", glass=True, inside=True), "SM_Flat_f1_Inside_Glass")
         self.assertEqual(rules.floor_mesh_name("SM_Flat", None, inside=True, number=2), "SM_Flat_Inside_2")
 
+    # The shell is cut by surface: the word sits after the floor and before _Inside, _Glass and the part number; slabs
+    # go with floors and roofs with ceilings.
+    def test_surface_names(self):
+        self.assertEqual(rules.floor_mesh_name("SM_Flat", "f1", surface="Walls"), "SM_Flat_f1_Walls")
+        self.assertEqual(rules.floor_mesh_name("SM_Flat", None, surface="Floors"), "SM_Flat_Floors")
+        self.assertEqual(rules.floor_mesh_name("SM_Flat", "f1", glass=True, inside=True, surface="Ceilings", number=2),
+                         "SM_Flat_f1_Ceilings_Inside_Glass_2")
+        self.assertEqual([rules.surface_of(k) for k in ("walls", "floor", "slab", "ceiling", "roof")],
+                         ["Walls", "Floors", "Floors", "Ceilings", "Ceilings"])
+        self.assertIsNone(rules.surface_of("door"))
+        self.assertIsNone(rules.surface_of(None))
+
+    # The one glass mesh of a building has Glass in place of the floor id.
+    def test_glass_mesh_name(self):
+        self.assertEqual(rules.glass_mesh_name("SM_Flat"), "SM_Flat_Glass")
+        self.assertEqual(rules.glass_mesh_name("SM_Flat", inside=True), "SM_Flat_Glass_Inside")
+
 
 if __name__ == "__main__":
     unittest.main()

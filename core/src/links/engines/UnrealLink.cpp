@@ -58,8 +58,8 @@ public:
     }
     ExportProfile profile() const override { return ExportProfile::Unreal; }
 
-    // What Unreal Engine takes best: repeated assets once, one mesh per floor with glass apart and at most
-    // kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
+    // What Unreal Engine takes best: repeated assets once, each floor cut into walls, floors and ceilings meshes, one
+    // glass mesh for the building and at most kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
     ExportShaping shaping() const override
     {
         ExportShaping shaping;
@@ -67,6 +67,8 @@ public:
         shaping.instances = true;
         shaping.splitByFloor = true;
         shaping.translucentApart = true;
+        shaping.glassTogether = true;
+        shaping.surfacesApart = true;
         shaping.maxMeshSlots = kUnrealMaxMeshSlots;
         shaping.packOrm = true;
         shaping.partsApart = true;
@@ -221,6 +223,11 @@ public:
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
         report.notes = resultNotes(answer);
+        if (!removing) {
+            for (std::string& note : unrealLumenNotes(delivery.project.plan)) {
+                if (std::find(report.notes.begin(), report.notes.end(), note) == report.notes.end()) report.notes.push_back(std::move(note));
+            }
+        }
         report.shaderPermutations = result.shaderPermutations;
         report.screenshot = result.screenshot;
         if (!result.ok) {
