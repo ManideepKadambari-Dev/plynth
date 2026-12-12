@@ -11,7 +11,9 @@ import budget_helpers as scenes
 import helpers
 import shape_helpers as sh
 from export_helpers import ExportTest
+from plynth import shading
 from plynth.exporting import glass_rules, parts
+from plynth.exporting.hidden_faces import is_translucent
 
 GLASS = ["Glass_o1"]
 ONE_GROUP = [{"id": "building", "file": "Square.fbx", "kinds": [], "ids": []}]
@@ -41,9 +43,18 @@ def read_meshes(path):
     return found
 
 
+# Puts a material in blended mode, as the build does to a material with an opacity map: the library export and the
+# building's export both call a blended material of a library asset glass.
+def blend(name):
+    material = sh.material(name)
+    shading.set_blend(material, True)
+    return material
+
+
 # Adds a library window asset: a frame box and a box of glass, in a collection that is not part of the scene.
 def add_window_asset(name):
     collection = bpy.data.collections.new(name)
+    blend("Glass_o1")
     sh.add_box(name + "_frame", (0.0, 0.0, 0.5), (0.5, 0.05, 0.5), ["Frame_a"], [collection])
     sh.add_box(name + "_glass", (0.0, 0.0, 0.5), (0.4, 0.01, 0.4), ["Glass_o1"], [collection])
     return collection
@@ -62,6 +73,7 @@ def densify(obj):
 # Adds a library asset of a wooden body and a box of glass, in a collection that is not part of the scene.
 def add_glass_asset(name):
     collection = bpy.data.collections.new(name)
+    blend("Glass_o1")
     sh.add_box(name + "_body", (0.0, 0.0, 0.2), (0.2, 0.2, 0.2), ["Wood"], [collection])
     sh.add_box(name + "_glass", (0.0, 0.0, 0.6), (0.15, 0.15, 0.2), ["Glass_o1"], [collection])
     return collection
@@ -131,6 +143,32 @@ class LibraryGlassTests(helpers.TempFolderTest):
         self.assertAlmostEqual(sum(p.y for p in points) / len(points), 1.0, places=4)
         self.assertAlmostEqual(max(p.x for p in points) - min(p.x for p in points), 0.02, places=4)
         self.assertEqual([o for o in bpy.data.objects if o.type == "EMPTY"], [])
+
+    # One rule for the glass of a library asset: the glass the building keeps is what the library export cuts off, a
+    # blended material, whatever the job lists as its own glass slots. A slot of the job's list that is not blended is
+    # not glass here, and a blended one that is not in the list is.
+    def test_library_glass_follows_the_library_rule(self):
+        sh.start_scene()
+        collection = bpy.data.collections.new("lamp_a")
+        listed = sh.material("Glass_o1")
+        shading.set_blend(listed, False)
+        pane = sh.material("Pane_x")
+        shading.set_blend(pane, True)
+        sh.add_box("lamp_a_body", (0.0, 0.0, 0.5), (0.1, 0.1, 0.1), ["Glass_o1"], [collection])
+        sh.add_box("lamp_a_shade", (0.0, 0.0, 0.8), (0.1, 0.1, 0.1), ["Pane_x"], [collection])
+        sh.place("lamp_o1", "lamp_a", "item", "o1", (1.0, 1.0, 0.0))
+        bpy.context.view_layer.update()
+        words = {"parts_apart": True, "parts_file": "Square_parts.json", "translucent_apart": True,
+                 "glass_together": True, "translucent_slots": GLASS}
+        params = {"groups": ONE_GROUP, "shaping": sh.shaping(**words), "texture_budget": dict(sh.TEXTURE_BUDGET),
+                  "output_folder": self.folder, "write": True, "force": False}
+        ctx = types.SimpleNamespace(params=params, state={})
+        parts.run(ctx)
+        kept = [o for o in bpy.data.objects if o.get(glass_rules.MARK) is not None]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual([m.name for m in kept[0].data.materials], ["Pane_x"])
+        self.assertFalse(is_translucent(listed, ()))
+        self.assertTrue(is_translucent(pane, ()))
 
     # Without the building glass nothing is kept.
     def test_off_keeps_nothing(self):

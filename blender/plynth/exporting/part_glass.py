@@ -65,11 +65,13 @@ def glass_copy(mesh, names, matrix, name, collections, glass=None):
 # Copies the glass of every library placement into objects of glass in the building, placed as the asset is, before
 # the placements leave the scene (parts.run). The library mesh the engine places is the asset without its glass (the
 # library export cuts it off by the same kind of rule), so the glass is drawn once, in the building's glass mesh.
-# placed is the list parts.library_placements returns. Returns the objects made; none unless the job merges glass.
+# placed is the list parts.library_placements returns. The glass of an asset is what the library export cut off it, by the
+# shared rule with no job list (a blended material), not the building's own list of glass slots. Returns the objects
+# made; none unless the job merges glass.
 def library_glass(ctx, placed):
     if not rules.merges(ctx.params.get("shaping") or {}):
         return []
-    names = translucent_names(ctx)
+    names = set()
     made = []
     for entry in placed:
         obj = entry["object"]

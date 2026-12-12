@@ -9,6 +9,7 @@ from ..building import assets as build_assets
 from ..building import collision as build_collision
 from ..exporters import fbx  # noqa: F401
 from ..exporting import pascal, sanitize, split_meshes, texture_budget, textures
+from ..exporting.hidden_faces import is_translucent
 from ..exporting import prepare, profiles as profiles_package
 from ..jobs import WorkerError, progress
 from ..registry import EXPORT_PROFILES, TASKS
@@ -72,14 +73,11 @@ def made_material(name, maps, uv_map):
     return mat
 
 
-# Returns True when the maps make the material translucent.
-def is_translucent(maps):
-    return bool(maps.get("opacity"))
-
-
 # Appends the asset, gives each of its materials the maps of the job under the slot name <Asset>_<Material>, puts the
 # library materials of the variant on their slots and joins the meshes at the asset's own origin without the hidden
-# parts. Returns the object, the materials plan (name to its info) and the names of the translucent materials.
+# parts. Returns the object, the materials plan (name to its info) and the names of the translucent materials: those the
+# export's shared rule (hidden_faces.is_translucent, with no job list) calls glass once their maps are on, which is the
+# rule a building's export uses on a placed copy of the asset, so the glass is cut off here and kept there as one.
 def asset_object(params, collection_target):
     asset_id = params["id"]
     loaded, why = build_assets.load_asset({"id": asset_id, "blend_file": params["blend_file"],
@@ -114,14 +112,14 @@ def asset_object(params, collection_target):
             raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (plain, asset_id, error))
         made[plain] = mat
         plan[final] = {"material": mat, "entry": {"asset": asset_id, "material": None}, "base": None}
-        if is_translucent(entry["maps"]):
+        if is_translucent(mat, ()):
             translucent.add(final)
     for slot, library in overrides.items():
         final = "%s_%s" % (base, sanitize(slot))
         mat = made_material(final, library["maps"], None)
         made[slot] = mat
         plan[final] = {"material": mat, "entry": {"asset": None, "material": library["id"]}, "base": None}
-        if is_translucent(library["maps"]):
+        if is_translucent(mat, ()):
             translucent.add(final)
 
     shift = Matrix.Translation(-loaded.instance_offset)
