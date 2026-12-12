@@ -42,7 +42,8 @@ namespace plynth {
 // FoundationParts.cpp, ground floor only: when enabled, Foundation (plynth_id "foundation"): a band round the
 // outside of the ground floor's footprint (not round courtyards), from the floor's level to height, standing
 // stepOut out from the outer wall faces but at least 5 mm, so its faces never lie on a wall face; cut where a door
-// or plain opening at sill 0 meets the ground; foundation slot. The wall faces behind it stay as they are.
+// or plain opening at sill 0 meets the ground, wider by the casing's width on each side for a door with a casing,
+// so the casing reaches the ground beside the band; foundation slot. The wall faces behind it stay as they are.
 // Problems: site_outline_invalid (error: that surface or boundary is not built: an outline that crosses itself,
 // a surface wholly under the building or later surfaces, a line with no length), gate_off_boundary (error: that
 // gate is left out: it is not on one straight piece of its line, or it overlaps another gate),
