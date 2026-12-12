@@ -88,4 +88,20 @@ RailingPiece alongRun(const RailingRunInput& input, RailingPiece::Role role, dou
     return piece;
 }
 
+// Rail pieces from post face to post face along each bay.
+RailingPiece railBetweenPosts(const RailingRunInput& input, RailingPiece::Role role, double width, double z0, double z1,
+                              double postSize)
+{
+    RailingPiece piece;
+    piece.role = role;
+    const double half = postSize / 2.0;
+    const std::vector<double> ends = bayEnds(input);
+    for (std::size_t i = 0; i + 1 < ends.size(); ++i) {
+        const double from = i == 0 && !input.postAtStart ? ends[i] : ends[i] + half;
+        const double to = ends[i + 1] - half;
+        if (to - from > 1e-6) piece.prisms.push_back(box(from, to, -width / 2.0, width / 2.0, z0, z1));
+    }
+    return piece;
+}
+
 }

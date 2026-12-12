@@ -35,7 +35,7 @@ public:
             cables.prisms.push_back(
                 railing::box(0.0, input.length, -kCable / 2.0, kCable / 2.0, z - kCable / 2.0, z + kCable / 2.0));
         }
-        return {railing::squarePosts(input, kPost), railing::alongRun(input, Role::Rail, kPost, h - kTopRailHeight, h),
+        return {railing::squarePosts(input, kPost), railing::railBetweenPosts(input, Role::Rail, kPost, h - kTopRailHeight, h, kPost),
                 std::move(cables)};
     }
 };

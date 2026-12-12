@@ -31,8 +31,8 @@ public:
                 spindles.prisms.push_back(railing::roundUpright(u, kSpindleRadius, kBottomRailTo, h - kTopRailHeight));
             }
         }
-        return {railing::squarePosts(input, kPost), railing::alongRun(input, Role::Rail, 0.07, h - kTopRailHeight, h),
-                railing::alongRun(input, Role::Rail, 0.05, kBottomRailFrom, kBottomRailTo), std::move(spindles)};
+        return {railing::squarePosts(input, kPost), railing::railBetweenPosts(input, Role::Rail, 0.07, h - kTopRailHeight, h, kPost),
+                railing::railBetweenPosts(input, Role::Rail, 0.05, kBottomRailFrom, kBottomRailTo, kPost), std::move(spindles)};
     }
 };
 

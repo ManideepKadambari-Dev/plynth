@@ -18,9 +18,9 @@ public:
     {
         using Role = RailingPiece::Role;
         const double h = input.height;
-        return {railing::squarePosts(input, kPost), railing::alongRun(input, Role::Rail, kPost, h - 0.05, h),
-                railing::alongRun(input, Role::Rail, 0.05, h * 0.55 - 0.02, h * 0.55 + 0.02),
-                railing::alongRun(input, Role::Rail, 0.05, h * 0.2 - 0.02, h * 0.2 + 0.02)};
+        return {railing::squarePosts(input, kPost), railing::railBetweenPosts(input, Role::Rail, kPost, h - 0.05, h, kPost),
+                railing::railBetweenPosts(input, Role::Rail, 0.05, h * 0.55 - 0.02, h * 0.55 + 0.02, kPost),
+                railing::railBetweenPosts(input, Role::Rail, 0.05, h * 0.2 - 0.02, h * 0.2 + 0.02, kPost)};
     }
 };
 
