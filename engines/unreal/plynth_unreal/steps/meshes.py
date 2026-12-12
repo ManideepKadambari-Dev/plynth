@@ -1,6 +1,7 @@
 import os
 
 from .. import importing, mesh_settings, placements_file, ue, user_slots
+from .. import openings_near as near
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -61,9 +62,17 @@ def bring_in(ctx, relative, names, translucent, flagged=True):
         importing.import_fbx(filename, ctx.meshes_folder, names[0] if len(names) == 1 else None, names, **extra)
         for asset, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if asset is None else "updated", source_hash)
+            mark_leaf_glass(ctx, ue.load(path), path)
     for name, path in zip(names, paths):
         finish(ctx, ue.load(path), path, name in translucent, flagged)
         ctx.mesh_assets[name] = path
+
+
+# Tags a building glass mesh just imported with whether its export marks the leaves' panes in it (openings_near).
+def mark_leaf_glass(ctx, asset, path):
+    if asset is None or not near.GLASS_MESH.search(path.rsplit("/", 1)[-1]):
+        return
+    ue.set_tag(asset, near.LEAF_MARKS_TAG, "1" if near.job_marks(ctx.job) else "0")
 
 
 # Returns True when the materials file has the building's weathering, or the job sends the baked shape layer (issue

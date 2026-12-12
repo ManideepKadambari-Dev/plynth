@@ -27,7 +27,7 @@ from plynth_unreal import parameters  # noqa: E402
 from plynth_unreal.checks import near_openings as near_check  # noqa: E402
 from plynth_unreal.checks import openings as openings_check  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
-from plynth_unreal.steps import classes, packed_level  # noqa: E402
+from plynth_unreal.steps import classes, meshes, opening_holders, packed_level  # noqa: E402
 
 CONTENT = base.CONTENT
 HOLDER = CONTENT + "/BP_Square_Openings"
@@ -328,6 +328,40 @@ class NearStepTests(unittest.TestCase):
     def job(self, doc=None, **changes):
         return near_job(self, doc, **changes)
 
+    # Says every building glass mesh of the test carries the leaf marks, as one a 0.5.6 export made does.
+    def marked(self):
+        patch = mock.patch.object(opening_holders, "has_leaf_marks", lambda path: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    # A glass mesh an older export made has no leaf marks, so it is neither tagged nor given the leaf glass switch:
+    # its second UV map is its lightmap map, which would fade its glass near the doors.
+    def test_glass_without_leaf_marks_is_left_alone(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
+        doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        ctx = self.send(self.context(job=self.job(doc)))
+        self.assertIn("Openings", self.parts())
+        glass = [item for item in ctx.components if item["name"] == "Shell_Glass"][0]["values"]
+        self.assertNotIn(near.LEAF_GLASS_TAG, glass["tags"])
+        always = self.send(self.context(job=self.job(doc, openings="always")))
+        glass = [item for item in always.components if item["name"] == "Shell_Glass"][0]["values"]
+        self.assertNotIn("custom_data", glass)
+
+    # The meshes step tags a building glass mesh with whether the export that made it writes the leaf marks.
+    def test_glass_mesh_marked_by_its_export_version(self):
+        tags = {}
+        with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__(tag, value)):
+            for version, wanted in (("0.5.5", "0"), ("0.5.6", "1"), ("0.6.0", "1"), ("0.6.0-alpha", "1")):
+                ctx = type("Ctx", (), {"job": {"plynth_version": version}})()
+                meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_Glass")
+                self.assertEqual(tags[near.LEAF_MARKS_TAG], wanted, version)
+            tags.clear()
+            meshes.mark_leaf_glass(type("Ctx", (), {"job": {"plynth_version": "0.6.0"}})(), object(),
+                                   CONTENT + "/Meshes/SM_Square_f1")
+            self.assertEqual(tags, {})
+
     def parts(self, path=CONTENT + "/BP_Square"):
         return dict((h.name, h.template) for h in self.editor.assets[path].handles)
 
@@ -495,6 +529,7 @@ class NearStepTests(unittest.TestCase):
         doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
         doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
         self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        self.marked()
         job = self.job(doc)
         job["blueprint"] = {"name": "BP_Square", "route": "blueprint",
                             "classes": {"door": "/Game/Mine/BP_MyDoor", "window": None, "light": None}}
@@ -535,6 +570,7 @@ class NearStepTests(unittest.TestCase):
         doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
         doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
         self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        self.marked()
         self.send(self.context(job=self.job(doc)))
         before = dict((name, list(template.props.get("component_tags") or [])) for name, template in self.parts().items())
         ctx = self.send(self.context(job=self.job(doc, send="shell")))

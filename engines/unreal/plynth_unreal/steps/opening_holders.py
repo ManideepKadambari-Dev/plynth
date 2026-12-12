@@ -28,7 +28,7 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
     sent = "openings" in (getattr(ctx, "groups", None) or ())
     real = any(near.is_swappable(item) for item in specs)
     if mode != "near" or ue.load(gc.class_path("openings")) is None:
-        return near.hide_leaf_glass(specs) if real else specs
+        return near.hide_leaf_glass(specs, has_leaf_marks) if real else specs
     name = near.holder_name(blueprint_name)
     path = ctx.content_path + "/" + name
     kept = []
@@ -41,9 +41,9 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
         return False
 
     still_of = getattr(ctx, "still_meshes", None) if leaf_glass_apart else None
-    out, holders = near.split(specs, radius, path, can_swap, still_of)
+    out, holders = near.split(specs, radius, path, can_swap, still_of, has_leaf_marks)
     if not holders:
-        return near.hide_leaf_glass(specs)
+        return near.hide_leaf_glass(specs, has_leaf_marks)
     doubled = panes_in_glass(specs, kept, still_of)
     if doubled:
         if sent:
@@ -52,7 +52,7 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
                             "window of %s stays a real actor: tag the leaf component of its class %s PlynthLeaf so they "
                             "can be still meshes away from the player." % (
                                 ", ".join(doubled), blueprint_name, class_of(ctx, doubled[0], specs)))
-        return near.hide_leaf_glass(specs)
+        return near.hide_leaf_glass(specs, has_leaf_marks)
     if not sent:
         return out
     for item_name in kept:
@@ -68,6 +68,12 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
     ctx.result.note("%s: %d doors and windows are still meshes and become real actors within %g m of the player."
                     % (blueprint_name, len(holders), radius))
     return out
+
+
+# True when a building glass mesh carries the leaf marks: the meshes step tagged it so on import.
+def has_leaf_marks(path):
+    mesh = ue.load(path)
+    return mesh is not None and ue.get_tag(mesh, near.LEAF_MARKS_TAG) == "1"
 
 
 # Returns the names of the kept leaves (real actors everywhere) whose panes are also in the building's glass mesh:
