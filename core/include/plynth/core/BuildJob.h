@@ -267,10 +267,13 @@ struct BuildSettings {
 // worker: slab_failed, stair_failed and roof_failed (errors: the mesh could not be made and is left out, so the
 // export's build_complete check fails; floor is always set; object is a plan id, never an object name: the
 // floor for a slab, the stair for a stair, and for a roof its section entry, or the floor when the section
-// follows the plan's default),
+// follows the plan's default), roof_face_skipped (warning: one face of a roof section could not be made and is left
+// out, the rest of the section is built; same object as roof_failed),
 // preview_failed (warning: a preview part could not be written; the 3D view then loads building.fbx).
 // Build parts (BuildParts.h): found by core part_invalid (error, see makeBuildPlan); found by the worker
-// part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id). The
+// part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id) and
+// part_piece_skipped (warning: a prism, face or sweep of a part could not be made and is left out, the rest of the
+// part is built; same object). The
 // makers' own codes are in their headers, for example canopy_outline_invalid, canopy_type_fallback,
 // canopy_unsupported and floor_overhang (Canopies.h).
 // Stair assets: each asset stair's asset joins "assets" like an item's (BuildAssetState with its materialNames and
