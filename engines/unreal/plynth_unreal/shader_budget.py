@@ -65,7 +65,8 @@ STATIC_SWITCHES = {
 
 # Issue 245: the per copy variation (tint, wear, dirt and the random amount) is read from custom primitive data and
 # per instance custom data on every surface, with no switch: at its defaults it changes nothing, and a switch would
-# double the shaders for a few cheap reads.
+# double the shaders for a few cheap reads. The copy values of issue 268 (colour and roughness of shared instances)
+# are read the same way, for the same reason.
 
 
 # Returns the static switch names the parameter tables give the master.

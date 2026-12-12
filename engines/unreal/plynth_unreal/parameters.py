@@ -104,21 +104,31 @@ SETTINGS = Feature(None, [
     Param("OcclusionStrength", "scalar", 1.0),
 ])
 
+# Where each variation parameter starts in a component's custom primitive data, and how many floats the variation
+# takes in all: tint red, green, blue, wear, dirt, random. After them come the lanes of the copy values (issue 268):
+# COPY_LANES groups of four floats, colour red, green, blue and roughness.
+CUSTOM_DATA_FLOATS = 6
+CUSTOM_DATA_DEFAULT = (1.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+COPY_LANES = 4
+COPY_LANE_FLOATS = 4
+COPY_VALUE_NAMES = tuple("PlynthCopyValues%d" % lane for lane in range(COPY_LANES))
+
 # Issue 245: the variation every placed copy can have without a material of its own, read from the custom primitive
 # data of each component (and, for instanced components, from the per instance custom data when an instance has its
 # own). PlynthVariation holds the tint in red, green and blue and the wear in alpha, PlynthDirt the dirt and
-# PlynthRandom how much each placed copy varies by its own place in the world. At these defaults nothing changes.
+# PlynthRandom how much each placed copy varies by its own place in the world. Issue 268: building materials that
+# differ only in colour and roughness share one instance whose CopyLane names the lane of the component's custom data
+# that holds each one's own colour and roughness (PlynthCopyValues0 to 3). At these defaults nothing changes: CopyLane
+# below 0 reads no lane, and a lane of all zero, which a component without that data reads, counts as none.
 VARIATION = Feature(None, [
     Param("PlynthVariation", "vector", (1.0, 1.0, 1.0, 0.0)),
     Param("PlynthDirt", "scalar", 0.0),
     Param("PlynthRandom", "scalar", 0.0),
-])
-
-# Where each variation parameter starts in a component's custom primitive data, and how many floats the variation
-# takes in all: tint red, green, blue, wear, dirt, random.
+    Param("CopyLane", "scalar", -1.0),
+] + [Param(name, "vector", (0.0, 0.0, 0.0, 0.0)) for name in COPY_VALUE_NAMES])
 CUSTOM_DATA_INDEX = {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5}
-CUSTOM_DATA_FLOATS = 6
-CUSTOM_DATA_DEFAULT = (1.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+CUSTOM_DATA_INDEX.update((name, CUSTOM_DATA_FLOATS + lane * COPY_LANE_FLOATS)
+                         for lane, name in enumerate(COPY_VALUE_NAMES))
 
 # The features, each behind one static switch that is off by default. Texture parameters name the default texture
 # role they start with and the channel they are read as.
