@@ -140,3 +140,25 @@ TEST_CASE("a thatched roof the ruin leaves whole keeps its thatch whole", "[core
     // 10 by 8 outside the walls, grown by the overhang on all sides, as seen from above.
     CHECK(upwardArea(*thatch) > (10.0 + 0.8) * (8.0 + 0.8) - 0.5);
 }
+
+TEST_CASE("a canopy above the eaves is not cut back by the roof below it", "[core][roof246][canopies]")
+{
+    Project project = makeNewProject();
+    addBoxRoom(project.plan.floors[0], 1, 0.0, 0.0, 6.0, 4.0);
+    project.plan.roof.type = "gable";
+    project.plan.roof.pitch = 30.0;
+    project.plan.roof.overhang = 0.5;
+    Canopy canopy;
+    canopy.id = "cn1";
+    canopy.outline = {{1.0, 4.0}, {3.0, 4.0}, {3.0, 6.0}, {1.0, 6.0}};
+    canopy.height = 3.6;
+    project.plan.floors[0].canopies = {canopy};
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    const std::string object = project.plan.floors[0].id + "_cn1_Canopy";
+    const auto found = std::find_if(plan.floorParts[0].begin(), plan.floorParts[0].end(),
+                                    [&](const BuildPart& p) { return p.object == object; });
+    REQUIRE(found != plan.floorParts[0].end());
+    CHECK(areaInSlot(*found, "Soffit") == Approx(2.0 * 2.0).margin(0.02));
+    const std::vector<std::string> codes = codesFor(plan, "cn1");
+    CHECK(std::find(codes.begin(), codes.end(), "canopy_cut_by_roof") == codes.end());
+}

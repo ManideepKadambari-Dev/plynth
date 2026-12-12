@@ -316,7 +316,11 @@ TEST_CASE("a canopy that reaches the main roof's eaves is cut back to them", "[c
     const BuildPlan level = makeBuildPlan(project, {});
     const BuildPart* part = partNamed(level, 0, "f1_cn1_Canopy");
     REQUIRE(part);
-    CHECK(areaInSlot(*part, "Soffit") == Approx(2.0 * 1.4));
+    // The roof's underside leaves a strip next to the wall free (it is above the canopy's top there) and meets the
+    // canopy from there out to the eaves, so only that part is cut.
+    const double clear = (3.2 - kRoofThickness - (2.7 + 0.25)) / std::tan(30.0 * 3.14159265358979 / 180.0);
+    CHECK(areaInSlot(*part, "Soffit") == Approx(2.0 * (1.4 + clear)).margin(0.03));
+    CHECK(holds(codesFor(level, "cn1"), "canopy_cut_by_roof"));
     for (const PartFace& face : part->faces) {
         if (face.slot == "Fascia") CHECK_FALSE(standsAt(face, -4.6));
     }
