@@ -269,6 +269,25 @@ class BuildPartsProblemTests(BuildTest):
         self.assertNotIn("f1_bx2_Box_Collision_00", bpy.data.objects)
         self.assertIn(BOX, bpy.data.objects)
 
+    # One bad prism does not cost the part: it is left out with a warning and the part's other pieces are built.
+    def test_bad_piece_is_left_out(self):
+        params = parts_params()
+        made = box_part()
+        made["object"] = "f1_bx2_Box"
+        made["plynth_id"] = "bx2"
+        made["prisms"].append(prism(square(8.0, -2.0, 1.0), 0.0, 0.0, "Box_Top", "Box_Side"))
+        made["prisms"].append(prism(square(10.0, -2.0, 1.0), 0.0, 0.5, "Box_Top", "Box_Side"))
+        params["floors"][0]["parts"].append(made)
+        result = self.build(params)
+        self.assertTrue(result["ok"], result.get("error"))
+        problems = result["output"]["problems"]
+        self.assertEqual([(p["code"], p["severity"], p["object"], p["step"]) for p in problems],
+                         [("part_piece_skipped", "warning", "bx2", "parts")])
+        self.assertIn("prism 1", problems[0]["message"])
+        self.assertIn("f1_bx2_Box", bpy.data.objects)
+        # The two good boxes (one metre square, half a metre high) are there; the bad one added nothing.
+        self.assertAlmostEqual(meshes.volume(bpy.data.objects["f1_bx2_Box"]), 2 * 1.0 * 1.0 * 0.5, delta=0.05)
+
     # A job without parts, strip lights or site parts makes no Site collection and no site preview file.
     def test_job_without_parts(self):
         result = self.build(load_params("square_room"), preview_folder="preview")

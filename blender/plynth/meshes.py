@@ -169,6 +169,15 @@ def add_slots(obj, names):
         surfaces.slot_index(obj, name)
 
 
+# Removes the vertices added after the first `kept` of the mesh (its vertex count before the piece was added), with
+# the faces on them, so a piece that failed half way leaves nothing behind.
+def drop_new_verts(bm, kept):
+    bm.verts.ensure_lookup_table()
+    fresh = [bm.verts[i] for i in range(kept, len(bm.verts))]
+    if fresh:
+        bmesh.ops.delete(bm, geom=fresh, context="VERTS")
+
+
 # Returns the area of a polygon given as (u, v) points, positive when anticlockwise.
 def polygon_area(points):
     total = 0.0
