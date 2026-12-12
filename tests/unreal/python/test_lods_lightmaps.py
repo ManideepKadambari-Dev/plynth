@@ -33,7 +33,7 @@ class Bounds:
 class Settings:
     # One level's build settings, with the lightmap switch.
     def __init__(self):
-        self.properties = {"generate_lightmap_u_vs": True}
+        self.properties = {"generate_lightmap_u_vs": True, "generate_distance_field_as_if_two_sided": True}
 
     # Returns a property.
     def get_editor_property(self, name):
@@ -213,43 +213,12 @@ class DistanceFieldTests(unittest.TestCase):
         self.assertTrue(mesh.settings[0].properties["generate_lightmap_u_vs"])
 
 
-class LightmapOrderTests(unittest.TestCase):
-    # The step runs after every step that imports meshes, so kit pieces, door leaves and library meshes a send imports
-    # get the two sided distance field on that send.
-    def test_runs_after_every_import(self):
-        discover(all_steps)
-        order = dict((entry.name, entry.order) for entry in STEPS.ordered())
-        for name in ("meshes", "parts", "lods", "far_proxy", "kit", "openings", "library_meshes"):
-            self.assertLess(order[name], order["lightmaps"], name)
-        self.assertLess(order["lightmaps"], order["master"])
-
-    # A send walks the building's meshes with their lightmap settings and the library meshes it uses for the distance
-    # field alone, each once.
-    def test_library_meshes_get_the_distance_field_only(self):
-        own, library = Mesh(channels=2), Mesh(channels=2)
-        for mesh in (own, library):
-            mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD] = False
-        meshes = {"/Game/Plynth/House/Meshes/SM_House": own, "/Game/Plynth/Library/Assets/Sofa/SM_Sofa": library}
-
-        class Context:
-            library_meshes = {("sofa", "", "SM_Sofa"): "/Game/Plynth/Library/Assets/Sofa/SM_Sofa",
-                              ("sofa", "blue", "SM_Sofa"): "/Game/Plynth/Library/Assets/Sofa/SM_Sofa"}
-            touched_paths = []
-
-            def all_mesh_paths(self):
-                return ["/Game/Plynth/House/Meshes/SM_House"]
-
-            def touched(self, asset, path):
-                self.touched_paths.append(path)
-        ctx = Context()
-        with mock.patch.object(ue, "mesh_tools", lambda: Tools(own)), mock.patch.object(ue, "load", meshes.get):
-            lightmaps.run(ctx)
-        self.assertEqual(ctx.touched_paths, ["/Game/Plynth/House/Meshes/SM_House",
-                                             "/Game/Plynth/Library/Assets/Sofa/SM_Sofa"])
-        self.assertTrue(library.settings[0].properties[lightmaps.TWO_SIDED_FIELD])
-        self.assertTrue(library.settings[0].properties["generate_lightmap_u_vs"])
-        self.assertEqual(library.get_editor_property("light_map_coordinate_index"), 0)
-        self.assertEqual(own.get_editor_property("light_map_coordinate_index"), 1)
+    # A setting the engine does not read back is written anyway, not taken as already on.
+    def test_an_unread_setting_is_written(self):
+        mesh = Mesh(channels=1)
+        del mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD]
+        self.assertTrue(lightmaps.apply(mesh, Tools(mesh), None))
+        self.assertTrue(mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD])
 
 
 class LodStepTests(unittest.TestCase):
@@ -361,6 +330,45 @@ class LodStepTests(unittest.TestCase):
     def test_nanite(self):
         self.assertTrue(lods.nanite_on(Mesh(nanite=True)))
         self.assertFalse(lods.nanite_on(Mesh(nanite=False)))
+
+
+class LightmapOrderTests(unittest.TestCase):
+    # The step runs after every step that imports meshes, so kit pieces, door leaves and library meshes a send imports
+    # get the two sided distance field on that send.
+    def test_runs_after_every_import(self):
+        discover(all_steps)
+        order = dict((entry.name, entry.order) for entry in STEPS.ordered())
+        for name in ("meshes", "parts", "lods", "far_proxy", "kit", "openings", "library_meshes"):
+            self.assertLess(order[name], order["lightmaps"], name)
+        self.assertLess(order["lightmaps"], order["master"])
+
+    # A send walks the building's meshes with their lightmap settings and the library meshes it uses for the distance
+    # field alone, each once.
+    def test_library_meshes_get_the_distance_field_only(self):
+        own, library = Mesh(channels=2), Mesh(channels=2)
+        for mesh in (own, library):
+            mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD] = False
+        meshes = {"/Game/Plynth/House/Meshes/SM_House": own, "/Game/Plynth/Library/Assets/Sofa/SM_Sofa": library}
+
+        class Context:
+            library_meshes = {("sofa", "", "SM_Sofa"): "/Game/Plynth/Library/Assets/Sofa/SM_Sofa",
+                              ("sofa", "blue", "SM_Sofa"): "/Game/Plynth/Library/Assets/Sofa/SM_Sofa"}
+            touched_paths = []
+
+            def all_mesh_paths(self):
+                return ["/Game/Plynth/House/Meshes/SM_House"]
+
+            def touched(self, asset, path):
+                self.touched_paths.append(path)
+        ctx = Context()
+        with mock.patch.object(ue, "mesh_tools", lambda: Tools(own)), mock.patch.object(ue, "load", meshes.get):
+            lightmaps.run(ctx)
+        self.assertEqual(ctx.touched_paths, ["/Game/Plynth/House/Meshes/SM_House",
+                                             "/Game/Plynth/Library/Assets/Sofa/SM_Sofa"])
+        self.assertTrue(library.settings[0].properties[lightmaps.TWO_SIDED_FIELD])
+        self.assertTrue(library.settings[0].properties["generate_lightmap_u_vs"])
+        self.assertEqual(library.get_editor_property("light_map_coordinate_index"), 0)
+        self.assertEqual(own.get_editor_property("light_map_coordinate_index"), 1)
 
 
 if __name__ == "__main__":

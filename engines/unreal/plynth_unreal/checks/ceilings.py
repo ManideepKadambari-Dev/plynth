@@ -50,13 +50,15 @@ def run(ctx):
     return "pass", "All %d ceiling slots face down into their rooms." % checked
 
 
-# Returns True when the mesh's first level builds its distance field as if two sided, or when this engine does not say.
+# Returns True when the mesh's first level builds its distance field as if two sided, False when it does not, and
+# None when this engine does not say.
 def two_sided_field(mesh):
     try:
         settings = ue.mesh_tools().get_lod_build_settings(mesh, 0)
     except Exception:
-        return True
-    return bool(ue.try_get(settings, TWO_SIDED_FIELD, True))
+        return None
+    value = ue.try_get(settings, TWO_SIDED_FIELD, None)
+    return None if value is None else bool(value)
 
 
 # Returns how many triangles face up and how many are drawn from the wrong side, of a list of (edge cross product,
