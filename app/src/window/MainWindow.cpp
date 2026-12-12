@@ -2190,6 +2190,12 @@ void MainWindow::showPage(Step step)
         showCentreView(step == Step::View3d);
         return;
     }
+    // After a restart the choice is restored without its window, so the step opens the window it points to.
+    if (exportPage_->inOwnWindow()) {
+        ToolWindow* window = toolWindow(QStringLiteral("export"));
+        if (window != nullptr && !window->isVisible())
+            openToolWindow(QStringLiteral("export"));
+    }
     centreStack_->setCurrentWidget(exportPage_);
     topBar_->setStep(Step::Export);
     view3dAction_->setChecked(false);
