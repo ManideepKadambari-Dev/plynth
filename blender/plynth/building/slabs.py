@@ -42,13 +42,18 @@ def oriented(ring, outer):
     return points if (area > 0) == outer else points[::-1]
 
 
+# Says whether oriented turns a ring round, so its edges run the other way from the ones the job describes.
+def is_turned(ring, outer):
+    points = [(float(p[0]), float(p[1])) for p in ring]
+    return (meshes.polygon_area(points) > 0) != outer
+
+
 # Returns the side names of a ring in the order of the ring after oriented turned it, so that names[i] stays
 # the name of the edge from point i to the next. A turned ring has its edges in the opposite order.
 def sides_for(ring, names, outer):
     if len(names) != len(ring):
         raise ValueError("a ring has %d points but %d side names" % (len(ring), len(names)))
-    points = [(float(p[0]), float(p[1])) for p in ring]
-    turned = (meshes.polygon_area(points) > 0) != outer
+    turned = is_turned(ring, outer)
     if not turned:
         return list(names)
     return [names[(len(names) - 2 - i) % len(names)] for i in range(len(names))]
@@ -103,8 +108,9 @@ def side_names(slab):
 # height above the ground, so brick courses run on from the walls below and above. slots holds the slot of each
 # edge and flush its flush marks (FLUSH_BOTTOM, FLUSH_TOP), kept in the FLUSH_LAYER face attribute when any is set.
 # starts holds the u of each face's start from core, the same as the wall faces on its line; where it is None the
-# face takes the distance along the ring.
-def add_sides(bm, ring, z0, z1, slots, flush=None, starts=None):
+# face takes the distance along the ring. On a turned ring the faces run against the wall line, so a face starts at
+# u plus its length and u counts down along it.
+def add_sides(bm, ring, z0, z1, slots, flush=None, starts=None, turned=False):
     uv = meshes.uv_layer(bm)
     marks = None
     if flush and any(flush):
@@ -120,9 +126,11 @@ def add_sides(bm, ring, z0, z1, slots, flush=None, starts=None):
         face.material_index = slots[i]
         if marks is not None:
             face[marks] = flush[i]
-        start = along if not starts or starts[i] is None else float(starts[i])
+        given = bool(starts) and starts[i] is not None
+        start = float(starts[i]) if given else along
+        first, second = (start + length, start) if (turned and given) else (start, start + length)
         for k, loop in enumerate(face.loops):
-            loop[uv].uv = (start if k in (0, 3) else start + length, z0 if k < 2 else z1)
+            loop[uv].uv = (first if k in (0, 3) else second, z0 if k < 2 else z1)
         along += length
 
 
@@ -202,11 +210,12 @@ def make_slab(ctx, floor, slab):
                                                                                          len(hole_joins)))
             ring = oriented(polygon["outline"], True)
             slots, flush, starts = ring_faces(ctx, used, kinds, polygon["outline"], outline_names, outline_joins, True)
-            add_sides(bm, ring, slab["bottom"], slab["top"], slots, flush, starts)
+            add_sides(bm, ring, slab["bottom"], slab["top"], slots, flush, starts,
+                      is_turned(polygon["outline"], True))
             for hole, hole_sides, hole_join in zip(polygon["holes"], hole_names, hole_joins):
                 ring = oriented(hole, False)
                 slots, flush, starts = ring_faces(ctx, used, kinds, hole, hole_sides, hole_join, False)
-                add_sides(bm, ring, slab["bottom"], slab["top"], slots, flush, starts)
+                add_sides(bm, ring, slab["bottom"], slab["top"], slots, flush, starts, is_turned(hole, False))
         for polygon in slab["undersides"]:
             outline = oriented(polygon["outline"], True)
             holes = [oriented(hole, False) for hole in polygon["holes"]]
