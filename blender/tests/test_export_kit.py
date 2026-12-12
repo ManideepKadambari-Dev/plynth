@@ -12,6 +12,7 @@ import helpers
 from build_helpers import load_params
 from export_helpers import DATA_FOLDER, ExportTest, grouped_groups
 from plynth import scene
+from plynth.exporting import kit_rules
 from plynth.quality import kit_file
 from schema_check import load_schema, validate
 
@@ -224,6 +225,16 @@ class ExportKitTests(ExportTest):
         total = lambda output: sum(f["triangles"] for f in output["files"])
         self.assertLess(total(after["output"]), total(before["output"]), "the walls are still in the group files")
         self.assertEqual(after["output"]["kit"]["pieces"], before["output"]["kit"]["pieces"])
+
+    # A kit that replaces the walls leaves the doors and windows to the building, which sends each one itself, so no
+    # opening gets a fill twice: the piece is cut but holds no door.
+    def test_a_kit_that_covers_the_walls_fills_no_opening(self):
+        params = self.with_kit(pieces=[opening_piece(OPENING, ["o1"])])
+        params["kit"]["covers"] = ["walls"]
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        door, _ = self.piece_objects("SM_Kit_" + OPENING)
+        self.assertFalse({"Door", "Frame", "Handle"} & {m.name for m in door.data.materials})
 
     # When the kit covers everything the building's files would hold, no group file is left and the kit is still
     # written: the worker says written false, no files and the kit.
@@ -455,6 +466,17 @@ class ExportKitTests(ExportTest):
                 text = handle.read().lower()
             self.assertNotIn(word, text)
             self.assertNotIn("bake", text)
+
+
+class KitRuleTests(unittest.TestCase):
+    # Pieces get fills only when the job asks for them and the kit does not replace the walls, whose doors and windows
+    # the building sends itself.
+    def test_pieces_get_fills(self):
+        self.assertTrue(kit_rules.pieces_get_fills({"fill_openings": True, "covers": []}))
+        self.assertTrue(kit_rules.pieces_get_fills({"fill_openings": True, "covers": ["floor", "stair"]}))
+        self.assertFalse(kit_rules.pieces_get_fills({"fill_openings": True, "covers": ["walls", "floor"]}))
+        self.assertFalse(kit_rules.pieces_get_fills({"fill_openings": False}))
+        self.assertFalse(kit_rules.pieces_get_fills(None))
 
 
 # Returns the signed volume of a mesh object.
