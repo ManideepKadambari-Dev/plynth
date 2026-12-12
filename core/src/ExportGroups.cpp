@@ -5,6 +5,7 @@
 #include "IdSource.h"
 #include "NewerFile.h"
 
+#include "plynth/core/BudgetChoices.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/MaterialSlots.h"
 #include "plynth/core/ProjectFiles.h"
@@ -1018,6 +1019,8 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
             if (!readText(item, "kind", entry.member.kind) || !isWellFormedRuleId(entry.member.kind)) {
                 return fail(ErrorCode::BadFile, "\"kind\" must be a kind name.", at + "/kind");
             }
+            // Set dressing was removed in 0.5.6, so a saved move of its members has nothing to move and is dropped.
+            if (entry.member.kind == kRemovedDressingKind) return {};
             const auto id = item.find("id");
             if (id == item.end()) return fail(ErrorCode::BadFile, "\"id\" is missing.", at + "/id");
             if (!id->is_null()) {
