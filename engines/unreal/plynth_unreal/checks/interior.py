@@ -59,6 +59,9 @@ def data_layer_note(ctx, problems):
     try:
         tool = data_layers.subsystem()
         asset = ue.load(data_layers.LAYER_PATH)
+        if asset is not None and not data_layers.is_runtime(asset):
+            problems.append("%s is not a runtime data layer, so the game never streams the insides" %
+                            data_layers.LAYER_PATH)
         instance = tool.get_data_layer_instance(asset) if asset is not None else None
         there = data_layers.members(tool, instance) if instance is not None else set()
     except Exception as error:

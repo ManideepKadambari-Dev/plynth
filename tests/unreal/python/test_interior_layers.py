@@ -72,13 +72,20 @@ class Placed(base.Actor):
 
 
 class LayerAsset:
-    # The data layer asset the fake engine makes.
+    # The data layer asset the fake engine makes: an editor data layer, as the engine's own default is.
     def __init__(self, name):
         self.name = name
         self.tags = {}
+        self.props = {"data_layer_type": "DataLayerType.EDITOR"}
 
     def get_name(self):
         return self.name
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
 
 
 class LayerInstance:
@@ -171,6 +178,7 @@ class InteriorTests(unittest.TestCase):
 
         patches = [
             mock.patch.object(unreal, "DataLayerAsset", LayerAsset, create=True),
+            mock.patch.object(unreal, "DataLayerType", fake_unreal.EnumStandIn("DataLayerType"), create=True),
             mock.patch.object(unreal, "DataLayerFactory", mock.Mock, create=True),
             mock.patch.object(unreal, "DataLayerCreationParameters", Params, create=True),
             mock.patch.object(unreal, "DataLayerEditorSubsystem", LayerTool, create=True),
@@ -363,10 +371,25 @@ class InteriorTests(unittest.TestCase):
         self.assertEqual(self.tool.adds, [1])
         self.assertEqual(self.insides()[0].layers, {"DL_Plynth_Interiors"})
         self.assertEqual(ctx.result.interior["data_layer"], data_layers.LAYER_PATH)
+        self.assertEqual(asset.props["data_layer_type"], "DataLayerType.RUNTIME")
         again = self.send(self.job())
         self.assertEqual(again.result.asset_action(data_layers.LAYER_PATH), "unchanged")
         self.assertEqual(self.tool.adds, [1])
         self.assertEqual(len(self.tool.instances), 1)
+
+    # A data layer an earlier send made as an editor layer becomes a runtime one, and the check fails on an editor one.
+    def test_editor_layer_becomes_runtime(self):
+        self.send(self.job())
+        asset = self.editor.assets[data_layers.LAYER_PATH]
+        asset.props["data_layer_type"] = "DataLayerType.EDITOR"
+        ctx = self.send(self.job())
+        self.assertEqual(asset.props["data_layer_type"], "DataLayerType.RUNTIME")
+        self.assertEqual(ctx.result.asset_action(data_layers.LAYER_PATH), "updated")
+        self.assertEqual(interior_check.run(ctx)[0], "pass", interior_check.run(ctx))
+        asset.props["data_layer_type"] = "DataLayerType.EDITOR"
+        status, message = interior_check.run(ctx)
+        self.assertEqual(status, "fail")
+        self.assertIn("not a runtime data layer", message)
 
     # A new interior copy joins the layer that is already there.
     def test_second_copy_joins_layer(self):
