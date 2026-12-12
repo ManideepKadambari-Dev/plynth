@@ -33,7 +33,7 @@ def run(ctx):
         plan = blueprint.update(ctx, blueprint_asset, planned)
         if bp.changes_anything(plan):
             unreal.BlueprintEditorLibrary.compile_blueprint(blueprint_asset)
-    blueprint.set_class_tags(ctx, blueprint_asset, path, (EXTERIOR_TAG,))
+    blueprint.set_class_tags(ctx, blueprint_asset, path, (EXTERIOR_TAG,), level_tag=False)
     changed = action == "created" or bp.changes_anything(plan)
     ctx.claim(blueprint_asset, path, action if action == "created" else ("updated" if changed else "unchanged"))
     ctx.exterior_plan = plan

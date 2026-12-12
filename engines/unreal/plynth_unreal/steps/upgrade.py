@@ -24,15 +24,19 @@ def has_any_tag(actor, tags):
         return False
 
 
-# Returns the loose actors an older send of this building left in the open level. The building's Blueprint copies
-# and the actors their components hold are not among them, although they carry the building's tag too.
+# Returns the loose actors an older send of this building left in the open level. Copies of any of the building's
+# Blueprints (the full building, its outside only and inside versions and its packed version) and the actors their
+# components hold are not among them, although some carry the building's tag too.
 def old_actors(ctx, actor_class):
     tags = old_tags(ctx)
+    classes = [found for found in building_classes(ctx) if found is not None]
+    if actor_class is not None:
+        classes.append(actor_class)
     found = []
     for actor in ue.actors().get_all_level_actors():
         if not has_any_tag(actor, tags):
             continue
-        if actor_class is not None and actor.get_class() == actor_class:
+        if classes and actor.get_class() in classes:
             continue
         if parent_actor(actor) is not None:
             continue
@@ -93,7 +97,26 @@ def find(ctx):
 
 # Returns the building's Blueprint class when the Blueprint is there, else None.
 def blueprint_class(ctx):
-    path = ctx.content_path + "/BP_" + ctx.building
+    return load_class(ctx.content_path + "/BP_" + ctx.building)
+
+
+# Returns the package paths of every Blueprint Plynth makes for the building.
+def building_blueprint_paths(ctx):
+    from .. import blueprint_plan as bp
+    from . import packed_level
+    return [ctx.content_path + "/" + bp.blueprint_name(ctx.building),
+            ctx.content_path + "/" + bp.exterior_blueprint_name(ctx.building),
+            ctx.content_path + "/" + bp.interior_blueprint_name(ctx.building),
+            packed_level.blueprint_path(ctx)]
+
+
+# Returns the classes of the building's Blueprints that are there, None for each one that is not.
+def building_classes(ctx):
+    return [load_class(path) for path in building_blueprint_paths(ctx)]
+
+
+# Loads the class of a Blueprint, or None when it is not there.
+def load_class(path):
     if not ue.exists(path):
         return None
     try:

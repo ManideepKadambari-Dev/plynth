@@ -182,6 +182,22 @@ class UpgradeTests(unittest.TestCase):
         self.upgrade_send(self.context(job=made))
         self.assertEqual(self.editor.actors, before)
 
+    # Copies of every Blueprint of the building are never taken for an older send's actors, even when an earlier
+    # version gave them the level tag: the outside only, inside and packed versions are kept like the building's own.
+    def test_keeps_copies_of_every_building_blueprint(self):
+        kept = []
+        for name in ("BP_Square_Exterior", "BP_Square_Interior", "BPP_Square"):
+            made = base.Blueprint(name)
+            self.editor.assets[CONTENT + "/" + name] = made
+            copy_of = base.Actor(base.ActorClass(made))
+            copy_of.tags = ["Plynth", "Plynth:Square", "Plynth.Building"]
+            kept.append(copy_of)
+        self.editor.actors += kept
+        ctx = self.upgrade_send(self.context(job=job(self.source)))
+        for actor in kept:
+            self.assertIn(actor, self.editor.actors)
+        self.assertFalse(any(actor in kept for actor in upgrade.old_actors(ctx, None)))
+
     # The old building actor is the one labelled as the building that hangs from nothing.
     def test_building_actor(self):
         ctx = self.context(job=job(self.source))

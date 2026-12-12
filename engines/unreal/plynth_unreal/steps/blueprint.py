@@ -182,12 +182,15 @@ def found_template(found, name):
 
 
 # Gives the Blueprint's default object the building's actor tags (and any extra ones), so every placed copy carries
-# them. path is the Blueprint's package path, the building's own when none is given.
-def set_class_tags(ctx, blueprint, path=None, extra=()):
+# them. path is the Blueprint's package path, the building's own when none is given. Without level_tag the building's
+# level tag is left out, as the copies of other versions of the building must not look like an older send's actors.
+def set_class_tags(ctx, blueprint, path=None, extra=(), level_tag=True):
     try:
         actor_class = unreal.EditorAssetLibrary.load_blueprint_class(path or blueprint_path(ctx))
         default = unreal.get_default_object(actor_class)
         wanted = actor_tags(ctx) + list(extra)
+        if not level_tag:
+            wanted = [tag for tag in wanted if tag != ctx.job["level"]["tag"]]
         if [str(tag) for tag in default.get_editor_property("tags")] != wanted:
             default.set_editor_property("tags", [unreal.Name(tag) for tag in wanted])
     except Exception as error:

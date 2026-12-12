@@ -742,6 +742,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual([h.name for h in made.handles], ["DefaultSceneRoot", "Root", "Shell_Exterior", "Part_aaaaaa_0",
                                                           "Footprint"])
         self.assertEqual(made.handles[2].template.props["static_mesh"], "mesh SM_Square_Exterior")
+        self.assertIn("Plynth.Exterior", made.default_tags)
+        self.assertNotIn("Plynth:Square", made.default_tags)
         self.assertEqual(len(self.editor.actors), 1)
         self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square_Exterior"), "created")
         self.assertEqual(exterior_check.run(ctx)[0], "pass")
