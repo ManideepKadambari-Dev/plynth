@@ -173,6 +173,11 @@ def join_glass(pieces, name, group_id, zone):
         glass = pieces[0]
         glass.name = name
         glass.data.name = name
+        for key in [k for k in glass.keys() if k.startswith("plynth_")]:
+            del glass[key]
+        glass["plynth_kind"] = JOINED_KIND
+        glass["plynth_id"] = group_id
+        split_meshes.mark_floors(glass, counts)
     else:
         glass = join_parts(pieces, name, group_id, counts)
         split_meshes.tidy_slots(glass)

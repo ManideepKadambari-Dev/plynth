@@ -231,6 +231,33 @@ class PartGlassRuleTests(unittest.TestCase):
         self.assertEqual(taken, ["part_2", "part_3"])
 
 
+class JoinGlassTests(unittest.TestCase):
+    # A zone whose only glass is one object taken out of a part gets the building's tags like a joined mesh, not the
+    # tags of that part.
+    def test_single_piece_gets_the_group_tags(self):
+        from plynth.exporting.profiles import unreal
+        sh.start_scene()
+        piece = sh.add_box("win_Glass", (0.0, 0.0, 1.0), (0.4, 0.01, 0.4), ["Glass_o1"])
+        piece["plynth_kind"] = "window"
+        piece["plynth_id"] = "o3"
+        piece["plynth_asset"] = "win_a"
+        piece[glass_rules.MARK] = "win"
+        glass = unreal.join_glass([piece], "SM_Square_Glass", "building", None)
+        self.assertEqual(glass.name, "SM_Square_Glass")
+        self.assertEqual(glass["plynth_kind"], unreal.JOINED_KIND)
+        self.assertEqual(glass["plynth_id"], "building")
+        self.assertNotIn("plynth_asset", glass.keys())
+        self.assertNotIn(glass_rules.MARK, glass.keys())
+        self.assertEqual(glass["plynth_part_kinds"], ["window"])
+        two = sh.add_box("a_Glass", (2.0, 0.0, 1.0), (0.4, 0.01, 0.4), ["Glass_o1"])
+        two["plynth_kind"] = "item"
+        three = sh.add_box("b_Glass", (4.0, 0.0, 1.0), (0.4, 0.01, 0.4), ["Glass_o1"])
+        three["plynth_kind"] = "railing"
+        both = unreal.join_glass([two, three], "SM_Square_Glass_2", "building", None)
+        self.assertEqual(both["plynth_kind"], glass["plynth_kind"])
+        self.assertEqual(both["plynth_id"], glass["plynth_id"])
+
+
 class RulesTests(unittest.TestCase):
     # The merge needs the shell's glass apart and together and a glass slot.
     def test_merges(self):
