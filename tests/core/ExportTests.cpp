@@ -516,6 +516,17 @@ TEST_CASE("runExport refuses before doing anything", "[core][export][run]") {
     REQUIRE_FALSE(fs::exists(f.exportDir()));
 }
 
+TEST_CASE("a second export that is turned away leaves the running job's cancel marker", "[core][export][run][cancel]") {
+    ExportFixture f("run-cancel-kept");
+    writeLock(f.lockFile(), currentProcess(), epochNow());
+    const fs::path marker = f.lockFile().parent_path() / "cancel.request";
+    std::ofstream(marker) << "cancel\n";
+    const ExportReport report = runExport(f.request);
+    REQUIRE(report.status.code == ErrorCode::InUse);
+    REQUIRE(fs::exists(marker));
+    REQUIRE(fs::exists(f.lockFile()));
+}
+
 TEST_CASE("a fresh build lock is in use and left alone", "[core][export][run]") {
     ExportFixture f("run-locked");
     writeLock(f.lockFile(), currentProcess(), epochNow());

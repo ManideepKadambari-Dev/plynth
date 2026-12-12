@@ -598,14 +598,15 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         report.status = fail(ErrorCode::CannotWrite, "The folder " + pathToUtf8(folder) + " could not be created.");
         return report;
     }
-    // Made before the lock, so it ends after the lock is gone and no cancel marker outlives the job.
-    const lockfile::CancelWatch cancelWatch(folder, stop);
-    stop = cancelWatch.token();
     BuildLock lock;
     if (!lock.take(folder / pathFromUtf8(kBuildLockFileName))) {
         report.status = fail(ErrorCode::InUse, "Another build of this project is running.");
         return report;
     }
+    // Made only once this job holds the lock: a second attempt that is turned away never touches the cancel marker of
+    // the job that runs. It ends before the lock is released, so no marker outlives the job.
+    const lockfile::CancelWatch cancelWatch(folder, stop);
+    stop = cancelWatch.token();
 
     report.jobId = newJobId("build");
     report.startedAt = sessionNow();

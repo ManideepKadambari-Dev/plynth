@@ -177,6 +177,17 @@ TEST_CASE("a fresh lock held by a live process is in_use", "[core][build][run]")
     REQUIRE_FALSE(fs::exists(f.reportFile()));
 }
 
+TEST_CASE("a second build that is turned away leaves the running build's cancel marker", "[core][build][run][cancel]") {
+    BuildFixture f("run-cancel-kept");
+    writeLock(f.lockFile(), currentProcess(), epochNow());
+    const fs::path marker = f.lockFile().parent_path() / "cancel.request";
+    std::ofstream(marker) << "cancel\n";
+    const BuildReport report = runBuild(f.request);
+    REQUIRE(report.status.code == ErrorCode::InUse);
+    REQUIRE(fs::exists(marker));
+    REQUIRE(fs::exists(f.lockFile()));
+}
+
 TEST_CASE("a lock with an old time or a dead process is taken over", "[core][build][run]") {
     BuildFixture f("run-stale");
     writeLock(f.lockFile(), currentProcess(), epochNow() - 7200);
