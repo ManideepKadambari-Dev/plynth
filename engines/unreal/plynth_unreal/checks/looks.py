@@ -1,6 +1,6 @@
 import unreal
 
-from .. import components, looks, ue
+from .. import components, looks, parameters, ue
 from .. import blueprint_plan as bp
 from ..registry import check
 from ..steps import blueprint as steps
@@ -72,7 +72,8 @@ def copy_problems(ctx):
             continue
         for component in actor.get_components_by_class(unreal.PrimitiveComponent):
             tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
-            if bp.MADE_TAG in tags and not same(components.custom_data_of(component), item["custom_data"]):
+            wanted = item["custom_data"]
+            if bp.MADE_TAG in tags and not same(components.custom_data_of(component)[:len(wanted)], wanted):
                 problems.append("%s of %s has the custom data %s" % (component.get_name(), item["label"],
                                                                      components.custom_data_of(component)))
                 break
@@ -91,7 +92,10 @@ def run(ctx):
     if problems:
         return "fail", "; ".join(problems[:8]) + "."
     twins = sum(1 for item in ctx.components if "min_distance" in item["values"])
-    varied = sum(1 for item in ctx.components if item["values"].get("custom_data"))
+    varied = sum(1 for item in ctx.components if not looks.is_default(item["values"].get("custom_data")))
+    carried = sum(1 for item in ctx.components
+                  if len(item["values"].get("custom_data") or []) > parameters.CUSTOM_DATA_FLOATS)
     interiors = sum(1 for key in ctx.instances if looks.split_key(key)[1] == looks.INTERIOR)
-    return "pass", ("%d components carry a variation, %d far glass twins, %d interior window materials, %d placed "
-                    "copies with their own variation." % (varied, twins, interiors, len(ctx.looks["copies"])))
+    return "pass", ("%d components carry a variation, %d carry the colour and roughness of shared materials, %d far "
+                    "glass twins, %d interior window materials, %d placed copies with their own variation."
+                    % (varied, carried, twins, interiors, len(ctx.looks["copies"])))

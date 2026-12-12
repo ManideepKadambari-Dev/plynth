@@ -78,7 +78,9 @@ class ReadTests(unittest.TestCase):
     # The custom data indices fit the six numbers and match the master's parameters.
     def test_indices(self):
         self.assertEqual(parameters.CUSTOM_DATA_FLOATS, len(parameters.CUSTOM_DATA_DEFAULT))
-        self.assertEqual(parameters.CUSTOM_DATA_INDEX, {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5})
+        self.assertEqual(parameters.CUSTOM_DATA_INDEX, {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5,
+                                                        "PlynthCopyValues0": 6, "PlynthCopyValues1": 10,
+                                                        "PlynthCopyValues2": 14, "PlynthCopyValues3": 18})
         self.assertEqual(parameters.default_of("PlynthVariation"), (1.0, 1.0, 1.0, 0.0))
 
 
@@ -249,7 +251,8 @@ class GraphTests(unittest.TestCase):
         recorder = self.build()
         found = dict((made.properties.get("parameter_name"), made) for made in recorder.made
                      if made.properties.get("use_custom_primitive_data"))
-        self.assertEqual(sorted(found), ["PlynthDirt", "PlynthRandom", "PlynthVariation"])
+        self.assertEqual(sorted(found), ["PlynthCopyValues0", "PlynthCopyValues1", "PlynthCopyValues2",
+                                         "PlynthCopyValues3", "PlynthDirt", "PlynthRandom", "PlynthVariation"])
         for name, index in parameters.CUSTOM_DATA_INDEX.items():
             self.assertEqual(found[name].properties["primitive_data_index"], index)
         reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionPerInstanceCustomData"]
@@ -263,7 +266,8 @@ class GraphTests(unittest.TestCase):
         recorder = self.build()
         custom = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionCustom"]
         self.assertEqual(sorted(made.properties["description"] for made in custom),
-                         ["Plynth interior", "Plynth night", "Plynth variation"])
+                         ["Plynth copy colour", "Plynth copy values", "Plynth interior", "Plynth night",
+                          "Plynth variation"])
         for made in custom:
             names = [item.get_editor_property("input_name") for item in made.properties["inputs"]]
             wired = sorted(link[3] for link in recorder.links if link[2] is made)
@@ -277,7 +281,7 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-7")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-8")
 
     # A component without custom data reads a tint of 0, which must leave the colour as it is, never black.
     def test_zero_tint_is_no_tint(self):

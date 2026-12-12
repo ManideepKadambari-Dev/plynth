@@ -52,6 +52,17 @@ def write_map(ctx, old, new):
         ue.warn("could not write %s, so the next send hashes its textures again: %s" % (path, error))
 
 
+# Returns the asset name of a shared texture: T_<name>_<hash start>, or the name of a texture of the same content and
+# settings another building imported under another name, such as an equal trim sheet page whose first trim had
+# another name (issue 268).
+def shared_name(ctx, folder, asset, source_hash):
+    name = shared_content.texture_name(asset, source_hash)
+    if ue.exists(folder + "/" + name):
+        return name
+    found = shared_content.find_by_content(ctx, folder, source_hash)
+    return found.rsplit("/", 1)[-1] if found else name
+
+
 # Imports each texture of the materials file once by content into Shared/Textures (issue 268), with the compression
 # and sRGB of its channel, as T_<name>_<start of its content hash>. A texture of the same picture and settings that
 # any building brought in before is used as it is, so equal materials of two buildings bind the same textures. The
@@ -81,7 +92,7 @@ def run(ctx):
                 ctx.claim_shared(asset, folder + "/" + remembered, "unchanged", shared_content.TAG)
                 continue
         source_hash = file_hash(filename, *extra)
-        texture["asset"] = new_map[map_key] = shared_content.texture_name(texture["asset"], source_hash)
+        texture["asset"] = new_map[map_key] = shared_name(ctx, folder, texture["asset"], source_hash)
         path = folder + "/" + texture["asset"]
         asset = ue.load(path)
         if ctx.unchanged(asset, source_hash):
@@ -89,6 +100,7 @@ def run(ctx):
             continue
         action = "created" if asset is None else "updated"
         asset = importing.import_texture(filename, folder, texture["asset"])
+        shared_content.remember(ctx, folder, path)
         texture_settings.apply(asset, texture["channel"], texture["srgb"])
         if decal:
             texture_settings.apply_decal(asset, texture["channel"])

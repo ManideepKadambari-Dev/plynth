@@ -2,16 +2,18 @@ import unreal
 
 from . import night, texture_settings, ue, virtual_textures
 from .errors import LinkError
-from .parameters import (CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION, SHADING_MODELS,
-                         VALUE_PARAMETERS, default_for, default_of)
+from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION,
+                         SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
 # variation, the baked shape layer and the interior windows (issues 245 and 257). 5: a tint of zero, which is what a
 # component without custom data reads, counts as no tint instead of black. 6: the master is saved with the uses the sends
 # need (USAGES). 7: glass draws without the refraction pass (issue 273) and interior windows and far glass light up at
-# night from MPC_Plynth (issue 270).
-GRAPH_VERSION = "master-graph-7"
+# night from MPC_Plynth (issue 270). 8: an instance whose CopyLane names a lane reads its colour and roughness from
+# that lane of the component's custom primitive data, so building materials that differ only in those share one
+# instance (issue 268).
+GRAPH_VERSION = "master-graph-8"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -395,11 +397,13 @@ def macro_world_coordinates(g):
     return g.math(unreal.MaterialExpressionAppendVector, across, up)
 
 
-# Returns the base color: map or value, then tint, then macro variation read from the surface or the world, then
-# the weathering vertex colours.
-def base_color(g, coordinates):
+# Returns the base color: map or value, then tint, then the colour of the copy values (1 unless the instance names a
+# lane), then macro variation read from the surface or the world, then the weathering vertex colours.
+def base_color(g, coordinates, values):
     color = g.math(unreal.MaterialExpressionMultiply, channel_source(g, "base_color", coordinates),
                    g.vector("Tint"))
+    color = code(g, COPY_COLOR_CODE, [("Color", color, ""), ("Values", values, "")], "CMOT_FLOAT3",
+                 "Plynth copy colour")
     noise = g.sampler("MacroVariationMap", "noise", "roughness")
     on_surface = g.math(unreal.MaterialExpressionMultiply, coordinates, g.scalar("MacroScale"))
     connect(g.switch("MacroInWorld", macro_world_coordinates(g), on_surface), "", noise, "")
@@ -507,6 +511,37 @@ def copy_variation(g, color):
                                     ("DirtColor", g.vector("DirtColor"), "RGB"),
                                     ("WearColor", g.vector("WearColor"), "RGB")],
                 "CMOT_FLOAT3", "Plynth variation")
+
+
+# Issue 268: the colour and roughness of a shared instance, from the lane of the component's custom primitive data
+# that CopyLane names. CopyLane below 0, which every other instance keeps, and a lane of all zero, which a component
+# without that data reads, give 1 for each, so nothing changes; Plynth never shares a colour of all zero this way.
+# There is no switch: like the variation, the reads are cheap and a switch would double the shaders.
+COPY_VALUES_CODE = """
+float4 v = Lane < 0.5 ? L0 : (Lane < 1.5 ? L1 : (Lane < 2.5 ? L2 : L3));
+return (Lane > -0.5 && (v.r + v.g + v.b) > 0.0) ? v : float4(1.0, 1.0, 1.0, 1.0);
+"""
+
+# The colour times the copy's own colour.
+COPY_COLOR_CODE = """
+return Color.rgb * Values.rgb;
+"""
+
+
+# Returns one lane of the copy values as four numbers read from the custom primitive data.
+def copy_lane(g, name):
+    lane = custom_primitive(g, name)
+    append = unreal.MaterialExpressionAppendVector
+    red_green = g.math(append, lane, lane, "R", "G")
+    return g.math(append, g.math(append, red_green, lane, "", "B"), lane, "", "A")
+
+
+# Returns the copy values of the lane CopyLane names: colour red, green, blue and roughness, each 1 when the
+# instance names no lane or the component holds none.
+def copy_values(g):
+    inputs = [("L%d" % lane, copy_lane(g, name), "") for lane, name in enumerate(COPY_VALUE_NAMES)]
+    inputs.append(("Lane", g.scalar("CopyLane"), ""))
+    return code(g, COPY_VALUES_CODE, inputs, "CMOT_FLOAT4", "Plynth copy values")
 
 
 # The interior mapping of issue 257 as material code. The window is cut into rooms of InteriorRoomSize along the wall
@@ -783,13 +818,16 @@ def build_graph(material, defaults, mode, collection=None):
     room = interior_color(g)
     shown = g.math(unreal.MaterialExpressionAdd, g.vector("InteriorReflection"), g.math(
         unreal.MaterialExpressionMultiply, room, g.number(0.08)), "RGB")
-    to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates)), OUTPUTS["base_color"], material)
+    values = copy_values(g)
+    to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates, values)), OUTPUTS["base_color"],
+              material)
     problems.extend(normal_output(g, coordinates, material))
     rough = with_packed(g, packed, "G", channel_source(g, "roughness", coordinates))
     cloth = g.lerp(rough, g.math(scaled, g.scalar("SheenRoughness"), read(g, "SheenRoughnessMap", coordinates), "", "R"),
                    g.switch("UseSheenMap", read(g, "SheenMap", coordinates), g.scalar("Sheen"), on_output="R"))
     rough = g.switch("UseSheen", cloth, rough)
-    to_output(g.single(saturate, g.math(scaled, rough, g.scalar("RoughnessScale"))), OUTPUTS["roughness"], material)
+    rough = g.math(scaled, g.math(scaled, rough, g.scalar("RoughnessScale")), g.mask(values, "a"))
+    to_output(g.single(saturate, rough), OUTPUTS["roughness"], material)
     metal = with_packed(g, packed, "B", channel_source(g, "metallic", coordinates))
     to_output(g.single(saturate, g.math(scaled, metal, g.scalar("MetallicScale"))), OUTPUTS["metallic"], material)
     occlusion = with_packed(g, packed, "R", channel_source(g, "occlusion", coordinates))
