@@ -233,16 +233,16 @@ FEATURES = {
     # its place and the collection's LitShare; with the collection's NightAmount at 0 nothing changes. A lit room glows
     # 0.7 to 1.3 times NightLitGlow times its picture in NightWindowColor and a dark one NightDarkGlow times; lit far
     # glass glows NightWindowColor times NightWindowStrength. The colour is a warm lamp of about 2800 K (Unreal's own
-    # light temperature colour). The test level's night exposure is about 5.7 times its day exposure, where a room
-    # picture at its own brightness is already near white, so a lit room glows at most about 0.13 of it to stay under
-    # white and keep its colour (bright colours wash out to white in the tone curve), and a dark room 0.01 so it
-    # reads dark. Far glass matches a lit room. At 0.45 and 0.05 the 0.5.6 run still showed white windows and grey
-    # dark ones.
+    # light temperature colour). A game's night exposure is about 2 times its day exposure (the test level's, 1 stop),
+    # where a room picture at its own brightness is already near white, so a lit room glows at most about 0.4 of it to
+    # stay under white and keep its colour (bright colours wash out to white in the tone curve), and a dark room 0.03
+    # so it reads dark. Far glass matches a lit room. The 0.5.6 run measured the lit rooms warm and under white at 0.1
+    # with an exposure 5.7 times the day's, the same brightness as 0.3 at 2 times.
     "night_windows": Feature("UseNightWindows", [
-        Param("NightLitGlow", "scalar", 0.1),
-        Param("NightDarkGlow", "scalar", 0.01),
+        Param("NightLitGlow", "scalar", 0.3),
+        Param("NightDarkGlow", "scalar", 0.03),
         Param("NightWindowColor", "vector", (1.0, 0.47, 0.16, 1.0)),
-        Param("NightWindowStrength", "scalar", 0.1),
+        Param("NightWindowStrength", "scalar", 0.3),
     ]),
 }
 

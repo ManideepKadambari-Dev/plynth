@@ -17,12 +17,14 @@ from . import ue
 PHYSICAL_SUN_LUX = 2000.0
 # A level whose directional light is dimmer than this is a night scene, as in screenshot.py, and that light is the
 # moon. At night the lamps are what lights the street, so they are scaled to the moon instead: a lit room of about
-# 100 lux gets NIGHT_ROOM_TIMES the moon's light (moon / NIGHT_MOON_SHARE of the real lumens, 2 percent with a 0.4 lux
-# moon). Rooms, soffits and wall washes then read lit and warm through the dark; at 1 to 1000, as in real life, they
-# burn out. A moon of 0 counts as DEFAULT_MOON_LUX. A level with no directional light is scaled like a DAY_SUN_LUX
-# day, the sun of Unreal's templates.
+# 100 lux gets NIGHT_ROOM_TIMES the moon's light (moon / NIGHT_MOON_SHARE of the real lumens, 16 percent with a 0.4 lux
+# moon). Real rooms get 1000 times the moon or more, which no exposure shows without burning the rooms out or losing
+# the street; at 40 times lit rooms read warm and bright under white while moonlit rooms and walls stay dim and blue.
+# At 5 times (0.5.6 before) moonlight through the glass lit unlit rooms as brightly as the lamps lit the others.
+# A moon of 0 counts as DEFAULT_MOON_LUX. A level with no directional light is scaled like a DAY_SUN_LUX day, the sun
+# of Unreal's templates.
 NIGHT_SUN_LUX = 3.0
-NIGHT_ROOM_TIMES = 5.0
+NIGHT_ROOM_TIMES = 40.0
 NIGHT_MOON_SHARE = 100.0 / NIGHT_ROOM_TIMES
 DEFAULT_MOON_LUX = 0.4
 DAY_SUN_LUX = 10.0

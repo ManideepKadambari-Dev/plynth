@@ -123,6 +123,8 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(far["values"]["min_distance"], 8000.0)
         self.assertEqual(far["values"]["materials"], ["frame", "glass_clear@far"])
         self.assertIn("Plynth.FarGlass", far["values"]["tags"])
+        self.assertIs(far["values"]["collision"], False)
+        self.assertNotIn("collision", near["values"])
         self.assertNotIn("max_distance", wall["values"])
         self.assertEqual(needed, [("glass_clear", "far")])
 
