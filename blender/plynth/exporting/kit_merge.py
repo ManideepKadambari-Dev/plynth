@@ -1,0 +1,118 @@
+import bpy
+from mathutils import Matrix
+
+from . import glass_rules, kit_pieces, sanitize
+from . import part_merge_rules as rules
+from ..building import materials as build_materials
+
+# The plynth kind a hull copy of a kit piece gets, so the groups place it with the copy it belongs to.
+COLLISION_KIND = "collision"
+
+
+# Says whether the job asks for the small parts and the placed kit pieces to be merged (an Unreal send).
+def merging(ctx):
+    return bool((ctx.params.get("shaping") or {}).get("merge_parts"))
+
+
+# Returns the Blender material of each build slot a piece's placements name, by slot name, or None when one has no
+# material the export knows (so its textures were not collected) and the piece keeps its placements.
+def slot_materials(ctx, spots):
+    found = {}
+    known = ctx.state.get("materials") or {}
+    for spot in spots:
+        for slot in rules.kit_slot_map(spot.get("slots")).values():
+            if slot in found:
+                continue
+            name = next((n for n in (slot, sanitize(slot)) if n in bpy.data.materials and n in known), None)
+            if name is None:
+                return None
+            found[slot] = bpy.data.materials[name]
+    return found
+
+
+# Returns the matrix that puts a kit piece at a placement.
+def spot_matrix(spot):
+    return Matrix(glass_rules.kit_matrix(spot["location"], float(spot.get("rotation_z") or 0.0)))
+
+
+# Gives a copy of a kit piece at one placement the build slots the placement names in place of the piece's generic
+# slots. The UVs of the faces that change are divided by the tile size of their new material and get its texture
+# placement first, as the build does for the shell, since a kit piece's generic slots keep their UVs in metres.
+def show_slots(ctx, copy, spot, materials):
+    chosen = rules.kit_slot_map(spot.get("slots"))
+    generic = {name: materials[slot] for name, slot in chosen.items()}
+    tiles = kit_pieces.tile_sizes(ctx)
+    places = kit_pieces.placements(ctx)
+    copy_tiles = {name: tiles[m.name] for name, m in generic.items() if m.name in tiles}
+    copy_places = {name: places[m.name] for name, m in generic.items() if m.name in places}
+    build_materials.scale_uvs([copy], copy_tiles, copy_places)
+    data = copy.data
+    for index, material in enumerate(list(data.materials)):
+        if material is not None and material.name in generic:
+            data.materials[index] = generic[material.name]
+    data.update()
+
+
+# Copies a piece's collision meshes to one placement, each made for the copy named owner. Returns the copies.
+def placed_hulls(hulls, spot, owner, collection):
+    matrix = spot_matrix(spot)
+    made = []
+    for number, hull in enumerate(hulls):
+        data = hull.data.copy()
+        data.transform(matrix)
+        copy = bpy.data.objects.new("%s_Hull_%02d" % (owner, number), data)
+        data.name = copy.name
+        copy["plynth_kind"] = COLLISION_KIND
+        copy["plynth_id"] = hull.get("plynth_id") or ""
+        copy["plynth_collision_for"] = owner
+        copy.display_type = "WIRE"
+        copy.hide_render = True
+        collection.objects.link(copy)
+        made.append(copy)
+    return made
+
+
+# With merge_parts on and a kit that replaces the walls, makes a copy of every placed wall, corner, opening, floor and
+# ceiling piece (part_merge_rules.kit_surface) at its placement, as a part of the shell of that kind and floor, so
+# finish_objects joins the copies into the walls, floors and ceilings meshes of their floor: one mesh component instead
+# of one instanced component for each piece and set of materials. The glass of the pieces already went into the
+# building's glass mesh (part_glass). A piece whose placements name a build slot the export has no material for keeps
+# its placements, as do stairs and the other kinds. Returns (copies, their collision, the ids of the pieces copied).
+def make_copies(ctx):
+    kit = ctx.params.get("kit")
+    if not merging(ctx) or not kit:
+        return [], [], []
+    spots_of = glass_rules.kit_placements(kit)
+    pieces = ctx.state.get("kit_pieces") or {}
+    kit_objects = ctx.state.get("kit_objects") or []
+    collection = bpy.context.scene.collection
+    copies, hulls, merged = [], [], []
+    for mesh_name in sorted(pieces):
+        piece = pieces[mesh_name]
+        surface = rules.kit_surface(piece.get("kind"))
+        spots = spots_of.get(piece["id"])
+        obj = bpy.data.objects.get(mesh_name)
+        if surface is None or not spots or obj is None or not len(obj.data.polygons):
+            continue
+        materials = slot_materials(ctx, spots)
+        if materials is None:
+            continue
+        own_hulls = [o for o in kit_objects if o is not obj and o.type == "MESH"
+                     and o.get("plynth_collision_for") == mesh_name]
+        for number, spot in enumerate(spots):
+            name = "%s_Placed_%d" % (mesh_name, number)
+            data = obj.data.copy()
+            data.name = name
+            data.transform(spot_matrix(spot))
+            copy = bpy.data.objects.new(name, data)
+            collection.objects.link(copy)
+            show_slots(ctx, copy, spot, materials)
+            copy["plynth_kind"] = surface
+            copy["plynth_id"] = spot.get("wall") or ""
+            copy[rules.KIT_COPY_MARK] = piece["id"]
+            if spot.get("floor"):
+                copy["plynth_floor"] = str(spot["floor"])
+            copies.append(copy)
+            hulls += placed_hulls(own_hulls, spot, copy.name, collection)
+        merged.append(piece["id"])
+    return copies, hulls, sorted(merged)
