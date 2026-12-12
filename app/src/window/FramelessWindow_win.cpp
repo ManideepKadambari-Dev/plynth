@@ -10,6 +10,8 @@
 
 #include <dwmapi.h>
 #include <windows.h>
+#include <shellapi.h>
+#include <shellscalingapi.h>
 #include <windowsx.h>
 
 namespace plynth::app::win {
@@ -81,24 +83,46 @@ LRESULT hitTest(QWidget& window, TitleBar& titleBar, HWND hwnd, LPARAM lParam)
 
 // The place of a maximised window on a monitor: its work area with the window frame past each edge, the way
 // Windows maximises every window with a frame. The frame is off the screen or under the task bar.
-RECT maximizedFrame(HWND hwnd, const RECT& work)
+RECT maximizedFrame(HMONITOR monitor, const RECT& work)
 {
-    const UINT dpi = GetDpiForWindow(hwnd);
+    // The scale of the monitor the window is maximised on, which is not the window's own after a move.
+    UINT dpi = 0;
+    UINT unusedY = 0;
+    if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &unusedY)) || dpi == 0)
+        dpi = 96;
     const int padding = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
     const int x = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + padding;
     const int y = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + padding;
     return RECT{work.left - x, work.top - y, work.right + x, work.bottom + y};
 }
 
-// Gives the work area and the whole area of the monitor the window is on, in physical pixels.
-bool monitorAreas(HWND hwnd, RECT& work, RECT& full)
+// Gives the work area and the whole area of a monitor, in physical pixels. A task bar that hides itself takes no
+// room from the work area, so one pixel is left on its edge for the mouse to reach it when the window is maximised.
+bool monitorAreas(HMONITOR monitor, RECT& work, RECT& full)
 {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
-    if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info))
+    if (monitor == nullptr || !GetMonitorInfo(monitor, &info))
         return false;
     work = info.rcWork;
     full = info.rcMonitor;
+    const UINT edges[] = {ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM};
+    for (const UINT edge : edges) {
+        APPBARDATA bar{};
+        bar.cbSize = sizeof(bar);
+        bar.uEdge = edge;
+        bar.rc = info.rcMonitor;
+        if (SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &bar) == 0)
+            continue;
+        if (edge == ABE_LEFT && work.left == full.left)
+            work.left += 1;
+        else if (edge == ABE_TOP && work.top == full.top)
+            work.top += 1;
+        else if (edge == ABE_RIGHT && work.right == full.right)
+            work.right -= 1;
+        else if (edge == ABE_BOTTOM && work.bottom == full.bottom)
+            work.bottom -= 1;
+    }
     return true;
 }
 
@@ -139,7 +163,9 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
         RECT work{};
         RECT full{};
-        if ((IsZoomed(msg->hwnd) || isMaximizedNow(msg->hwnd)) && monitorAreas(msg->hwnd, work, full))
+        // The proposed rectangle is where the window is going, so a move to another monitor uses that monitor.
+        if ((IsZoomed(msg->hwnd) || isMaximizedNow(msg->hwnd)) &&
+            monitorAreas(MonitorFromRect(&params->rgrc[0], MONITOR_DEFAULTTONEAREST), work, full))
             params->rgrc[0] = work;
         *result = 0;
         return true;
@@ -147,11 +173,12 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
     case WM_GETMINMAXINFO: {
         RECT work{};
         RECT full{};
-        if (!monitorAreas(msg->hwnd, work, full))
+        const HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+        if (!monitorAreas(monitor, work, full))
             return false;
         // A maximised window is the work area with the frame Windows hangs past each edge, as for any window
         // with a frame; its client area is the work area exactly (WM_NCCALCSIZE).
-        const RECT frame = maximizedFrame(msg->hwnd, work);
+        const RECT frame = maximizedFrame(monitor, work);
         auto* info = reinterpret_cast<MINMAXINFO*>(msg->lParam);
         info->ptMaxPosition.x = frame.left - full.left;
         info->ptMaxPosition.y = frame.top - full.top;
@@ -175,8 +202,11 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         RECT work{};
         RECT full{};
         const bool resizes = (pos->flags & SWP_NOSIZE) == 0 && (pos->flags & SWP_HIDEWINDOW) == 0;
-        if (resizes && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
-            const RECT frame = maximizedFrame(msg->hwnd, work);
+        RECT target{pos->x, pos->y, pos->x + pos->cx, pos->y + pos->cy};
+        const HMONITOR monitor = (pos->flags & SWP_NOMOVE) == 0 ? MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST)
+                                                                : MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+        if (resizes && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(monitor, work, full)) {
+            const RECT frame = maximizedFrame(monitor, work);
             pos->x = frame.left;
             pos->y = frame.top;
             pos->cx = frame.right - frame.left;
