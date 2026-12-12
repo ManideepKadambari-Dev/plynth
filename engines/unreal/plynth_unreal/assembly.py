@@ -550,10 +550,8 @@ def add_piece_settings(ctx, item):
     if values.get("far") or not values.get("mesh"):
         return
     side = None
-    if is_glass(ctx, item):
-        values["skip_occlusion"] = True
-        values["occluder"] = False
-    elif item["group"] == "props" and kind_of(ctx, item) not in KEPT_KINDS and not is_nanite(ctx, values["mesh"]):
+    glass = add_glass_settings(ctx, item)
+    if not glass and item["group"] == "props" and kind_of(ctx, item) not in KEPT_KINDS and not is_nanite(ctx, values["mesh"]):
         side = largest_side(item)
         if side is not None and side <= SMALL_SHADOW_SIDE_M:
             values["skip_occlusion"] = True
@@ -564,6 +562,16 @@ def add_piece_settings(ctx, item):
         values["distance_field"] = False
     if side is not None and side <= NO_COLLISION_SIDE_M:
         values["collision"] = False
+
+
+# Marks a mesh component that shows glass to skip the occlusion test and never hide what is behind it. Returns True
+# when it shows glass.
+def add_glass_settings(ctx, item):
+    if not item["values"].get("mesh") or not is_glass(ctx, item):
+        return False
+    item["values"]["skip_occlusion"] = True
+    item["values"]["occluder"] = False
+    return True
 
 
 # True when a mesh component shows glass: a translucent material by its keys or by its mesh's slots.

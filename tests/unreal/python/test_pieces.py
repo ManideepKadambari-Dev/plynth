@@ -9,6 +9,8 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from plynth_unreal import assembly, components, mesh_settings  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
+from plynth_unreal import game_classes as gc  # noqa: E402
+from plynth_unreal.steps import opening_holders  # noqa: E402
 from plynth_unreal.checks import pieces  # noqa: E402
 from test_draw_cost import Mesh, Tools, enum_text  # noqa: E402
 
@@ -143,6 +145,28 @@ class PlanTests(Case):
         assembly.add_draw_settings(self.context(), [bead])
         self.assertIs(bead["values"]["distance_field"], False)
         self.assertNotIn("collision", bead["values"])
+
+
+class StillLeafTests(Case):
+    # A window sash with glass shown as a still leaf near the player skips the occlusion test and hides nothing; a door
+    # leaf without glass keeps both.
+    def test_still_leaves(self):
+        ctx = self.context()
+        ctx.groups = set(bp.SEND_GROUPS)
+        self.store.add(fake_engine.Asset(gc.class_path("openings")))
+        self.mesh("/Game/Plynth/House/Openings/SM_Sash", (90.0, 5.0, 120.0), slots=("Wall", "Glass"))
+        self.mesh("/Game/Plynth/House/Openings/SM_Leaf", (90.0, 5.0, 210.0))
+        specs = [bp.spec(name, "child", "openings", transform=bp.transform(), tags=[], actor_class=gc.class_path(kind),
+                         data=gc.opening_data(mesh, 90.0, name, []))
+                 for name, kind, mesh in (("Window_o1", "window", "/Game/Plynth/House/Openings/SM_Sash"),
+                                          ("Door_o2", "door", "/Game/Plynth/House/Openings/SM_Leaf"))]
+        with mock.patch.object(opening_holders, "make_holder", lambda *args: None):
+            out = opening_holders.convert(ctx, specs, "BP_House")
+        named = dict((item["name"], item["values"]) for item in out)
+        self.assertIs(named["Static_Window_o1"]["skip_occlusion"], True)
+        self.assertIs(named["Static_Window_o1"]["occluder"], False)
+        for key in pieces.KEYS:
+            self.assertNotIn(key, named["Static_Door_o2"])
 
 
 class WriteTests(unittest.TestCase):
