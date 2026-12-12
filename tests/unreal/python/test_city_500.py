@@ -131,12 +131,14 @@ class DryRunTests(unittest.TestCase):
             self.assertGreater(editor.reentered, 0)
             self.assertIs(result["saved_level"], True)
             cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
-            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (4, 4, 3, 1))
-            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (1, 40, 1))
+            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (6, 4, 5, 1))
+            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (1, 40, 2))
+            # The still copy of the sash of glass alone is hidden for good.
+            self.assertEqual((cost["hidden"], cost["child_hidden"]), (1, 0))
             # The holder of the real doors near the player is not a door of its own.
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
-            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (5, 4))
+            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (7, 4))
             # The template's cloud, the flat ground and the PCG volume that scattered the copies are the three actors
             # beside them.
             self.assertEqual(result["level_counts"], {"actors": 503, "real_openings": 500})
@@ -240,11 +242,14 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual((result["hzb_before"], result["hzb_set"]), (0, True))
             self.assertEqual(editor.variables["r.HZBOcclusion"], 0)
             self.assertEqual(result["project"]["hzb_occlusion"], 0)
-            # The census counts every copy's mesh components, door and window leaves included: the leaf is the one
-            # without Nanite; the cup has no distance field lighting and no collision. Brick is shared between the
-            # buildings, glass is the building's own, steel a plain material.
+            # The census counts every copy's mesh components, door and window leaves included. The hidden sash is never
+            # drawn, so it is counted apart from those drawn without Nanite: the window's leaf and the far glass twin,
+            # each with its reason. The cup has no distance field lighting and no collision. Brick is shared between
+            # the buildings, glass is the building's own, steel a plain material.
             census = result["census"]
-            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 2500, 500))
+            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 3500, 1000))
+            self.assertEqual((census["hidden"], census["hidden_not_nanite"]), (500, 500))
+            self.assertEqual(census["not_nanite_by_reason"], {"far glass twin": 500, "other": 500})
             self.assertNotIn("no_occlusion_test", census)
             self.assertEqual((census["no_distance_field"], census["no_collision"]), (500, 500))
             self.assertEqual((census["materials"], census["material_instances"], census["shared_material_instances"]),
@@ -293,6 +298,40 @@ class DryRunTests(unittest.TestCase):
                 self.assertFalse(any(isinstance(actor, fake_city_500.PcgVolume) for actor in editor.actors))
                 self.assertEqual(result["level_counts"]["actors"], 32)
                 self.assert_copies_on_the_grid(result, copies, editor)
+
+    def test_unreal_5_9_generates_with_the_pcg_editor_subsystem(self):
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                editor.pcg_api = "subsystem"
+                city_500.run(fake_city_500.write_settings(out, count=30, warmup_seconds=1.0, measure_seconds=1.0))
+                while editor.callbacks and editor.ticks < 100000:
+                    editor.clock["now"] += editor.frame_seconds
+                    editor.ticks += 1
+                    editor.callbacks[1](editor.frame_seconds)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["placement"], {"asked": "pcg", "used": "pcg", "note": None})
+            self.assertEqual(editor.pcg_editor.runs, 1)
+            copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
+            self.assert_copies_on_the_grid(result, copies, editor)
+
+    def test_a_pcg_generation_that_fails_falls_back_to_python_with_the_editors_error(self):
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                editor.pcg_api = "subsystem"
+                editor.pcg_error = "Error: Execution source is already generating."
+                city_500.run(fake_city_500.write_settings(out, count=30, warmup_seconds=1.0, measure_seconds=1.0))
+                while editor.callbacks and editor.ticks < 100000:
+                    editor.clock["now"] += editor.frame_seconds
+                    editor.ticks += 1
+                    editor.callbacks[1](editor.frame_seconds)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["placement"]["used"], "python")
+            self.assertIn("PCG did not generate: Error: Execution source is already generating.",
+                          result["placement"]["note"])
+            copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
+            self.assertEqual(len(copies), 30)
 
     def test_python_placement_can_be_asked_for(self):
         with tempfile.TemporaryDirectory() as out:
@@ -400,7 +439,7 @@ class DryRunTests(unittest.TestCase):
             self.assertNotIn("clouds_hidden", result)
             self.assertNotIn(city_500.HZB_LABEL, result["measures"])
             self.assertNotIn("r.HZBOcclusion 1", editor.commands)
-            self.assertEqual(result["census"]["not_nanite"], 8)
+            self.assertEqual(result["census"]["not_nanite"], 12)
             notes = " | ".join(result["notes"])
             for what in ("distance field lighting", "collision", "materials"):
                 self.assertIn("the census found no %s setting" % what, notes)

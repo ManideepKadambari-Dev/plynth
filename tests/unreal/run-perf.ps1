@@ -250,13 +250,20 @@ function Get-GpuPassLine([string]$name, $phase, [int]$top = 12) {
     return "${name} GPU by pass: $($parts -join ', ')"
 }
 
-# Gives the two lines of perf.md on what the copies hold: their mesh components, those without Nanite, without distance
-# field lighting and without collision, and their unique materials, material instances and shared instances. None
-# without a census.
+# Gives the lines of perf.md on what the copies hold: their mesh components, those hidden for good (never drawn, so
+# never tested), those drawn without Nanite, without distance field lighting and without collision, the reasons of
+# those drawn without Nanite, and their unique materials, material instances and shared instances. None without a
+# census.
 function Get-CensusLines($census) {
     if (-not $census) { return @() }
-    return @("- $(Get-Value $census 'components') mesh components in $(Get-Value $census 'copies') copies, $(Get-Value $census 'not_nanite') without Nanite, $(Get-Value $census 'no_distance_field') without distance field lighting, $(Get-Value $census 'no_collision') without collision",
-        "- $(Get-Value $census 'materials') unique materials, $(Get-Value $census 'material_instances') of them material instances, $(Get-Value $census 'shared_material_instances') shared between buildings")
+    $lines = @("- $(Get-Value $census 'components') mesh components in $(Get-Value $census 'copies') copies, $(Get-Value $census 'hidden') of them hidden for good ($(Get-Value $census 'hidden_not_nanite') of those without Nanite, never drawn and never tested), $(Get-Value $census 'not_nanite') drawn without Nanite, $(Get-Value $census 'no_distance_field') without distance field lighting, $(Get-Value $census 'no_collision') without collision")
+    $reasons = Get-Value $census 'not_nanite_by_reason'
+    if ($reasons) {
+        $parts = @($reasons.PSObject.Properties | ForEach-Object { "$($_.Name) $($_.Value)" })
+        if ($parts.Count) { $lines += "- drawn without Nanite by reason: $($parts -join ', ')" }
+    }
+    $lines += "- $(Get-Value $census 'materials') unique materials, $(Get-Value $census 'material_instances') of them material instances, $(Get-Value $census 'shared_material_instances') shared between buildings"
+    return $lines
 }
 
 # Writes perf.json and perf.md in the run folder from the level script's result, the sends and the memory notes,
@@ -333,7 +340,7 @@ function Write-PerfReport($city, [string]$out) {
         foreach ($path in @(Get-List (Get-Value $city 'blueprints'))) {
             $cost = Get-Value $costs $path
             if (-not $cost) { $lines += "- $(($path -split '/')[-1]): not counted"; continue }
-            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances, $(Get-Value $cost 'still_openings') of them still doors and windows), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
+            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances, $(Get-Value $cost 'still_openings') of them still doors and windows, $(Get-Value $cost 'hidden') hidden for good), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
         }
     }
     foreach ($note in @(Get-List (Get-Value $city 'notes'))) { $lines += "Skipped engine call: $note" }

@@ -82,17 +82,24 @@ def gpu_pass_line(name, phase):
     return "%s GPU by pass: %s" % (name, ", ".join("%s %s ms" % (pass_name, number(value, 2)) for pass_name, value in ranked))
 
 
-# Returns the two lines on what the copies hold, from the census of the editor session, or none without one.
+# Returns the lines on what the copies hold, from the census of the editor session, or none without one: the mesh
+# components, those hidden for good (never drawn, so never tested), those drawn without Nanite with their reasons, and
+# the unique materials.
 def census_lines(census):
     if not census:
         return []
-    return ["- %d mesh components in %d copies, %d without Nanite, %d without distance field lighting, %d without "
-            "collision" % (
-                census.get("components", 0), census.get("copies", 0), census.get("not_nanite", 0),
-                census.get("no_distance_field", 0), census.get("no_collision", 0)),
-            "- %d unique materials, %d of them material instances, %d shared between buildings" % (
-                census.get("materials", 0), census.get("material_instances", 0),
-                census.get("shared_material_instances", 0))]
+    lines = ["- %d mesh components in %d copies, %d of them hidden for good (%d of those without Nanite, never drawn "
+             "and never tested), %d drawn without Nanite, %d without distance field lighting, %d without collision" % (
+                 census.get("components", 0), census.get("copies", 0), census.get("hidden", 0),
+                 census.get("hidden_not_nanite", 0), census.get("not_nanite", 0), census.get("no_distance_field", 0),
+                 census.get("no_collision", 0))]
+    reasons = census.get("not_nanite_by_reason") or {}
+    if reasons:
+        lines.append("- drawn without Nanite by reason: %s" % ", ".join(
+            "%s %d" % (reason, count) for reason, count in sorted(reasons.items())))
+    lines.append("- %d unique materials, %d of them material instances, %d shared between buildings" % (
+        census.get("materials", 0), census.get("material_instances", 0), census.get("shared_material_instances", 0)))
+    return lines
 
 
 # Reads the CSV profile of one pass and splits it at the shot events: the measured fixed camera and fly path, and the

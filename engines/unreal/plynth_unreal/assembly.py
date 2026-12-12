@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import jobfile, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, jobfile, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -606,21 +606,35 @@ def is_emissive(ctx, item):
     return False
 
 
-# Returns the materials file keys the components of the assembly put on each mesh, by the mesh's asset name, for the
-# steps that set up a mesh before the Blueprint is planned. Empty when the job has no assembly file.
+# Returns the materials file keys the components of the assembly put on each mesh, by the mesh's asset name and then by
+# the slot of the mesh each key goes on (None for a key past the slots the assembly lists), for the steps that set up a
+# mesh before the Blueprint is planned. Empty when the job has no assembly file.
 def keys_by_asset(ctx):
     path = assembly_path(ctx)
     if path is None:
         return {}
     doc = read(path)
-    assets = dict((mesh["id"], mesh["asset"]) for mesh in doc["meshes"])
+    meshes = dict((mesh["id"], mesh) for mesh in doc["meshes"])
     found = {}
     for component in doc["components"]:
-        mesh = component.get("mesh")
-        asset = assets.get(mesh) or assets.get(strip_kit(mesh)) if isinstance(mesh, str) else None
-        if asset:
-            found.setdefault(asset, set()).update(str(key) for key in component.get("materials") or [] if key)
+        name = component.get("mesh")
+        mesh = (meshes.get(name) or meshes.get(strip_kit(name))) if isinstance(name, str) else None
+        if not mesh or not mesh.get("asset"):
+            continue
+        slots = [str(slot) for slot in mesh.get("slots") or []]
+        by_slot = found.setdefault(mesh["asset"], {})
+        for index, key in enumerate(component.get("materials") or []):
+            if key:
+                by_slot.setdefault(slots[index] if index < len(slots) else None, set()).add(str(key))
     return found
+
+
+# Returns the keys keys_by_asset gives one mesh that go on a slot the mesh has. A component puts its materials on the
+# mesh's slots by name, so a key for a slot the mesh lacks, such as the glass slot of a kit piece whose glass is in the
+# building's glass mesh, shows nowhere.
+def keys_on_slots(by_slot, slots):
+    have = set(str(slot) for slot in slots or ())
+    return set(key for slot, keys in (by_slot or {}).items() if slot is None or slot in have for key in keys)
 
 
 # Returns the assembly file the job names, or None for a job of the older form without one.
@@ -667,6 +681,26 @@ def note_occlusion(ctx, specs):
                     "instead, with the same picture." % (len(without), len(meshes)))
 
 
+# Drops from each mesh component the materials of the slots its mesh lacks, keeping the rest with their slot names. A
+# component puts its materials on its mesh's slots by name, so no look changes; but the glass the placements of a kit
+# piece still name, while its glass is in the building's glass mesh, no longer counts as glass the piece shows, which
+# would give it a far glass twin and keep it out of the HLOD. A mesh that is missing or has no slots is left alone.
+def drop_missing_slots(specs):
+    for item in specs:
+        values = item["values"]
+        names = values.get("slots") or []
+        if item["kind"] not in ("mesh", "instanced") or not names or not values.get("mesh"):
+            continue
+        mesh = ue.load(values["mesh"])
+        have = set(components.mesh_slot_names(mesh)) if mesh is not None else set()
+        if not have or all(name in have for name in names):
+            continue
+        keys = list(values.get("materials") or [])
+        kept = [index for index, name in enumerate(names) if name in have]
+        values["slots"] = [names[index] for index in kept]
+        values["materials"] = [keys[index] for index in kept if index < len(keys)]
+
+
 # Returns what the Blueprint should hold for this send, and the moving pieces each needing a Blueprint: (specs,
 # pieces). The assembly file is read when the job names one; an older job is turned into the same form from its
 # meshes, placements, openings and light files.
@@ -679,6 +713,7 @@ def plan(ctx):
         ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]
         ctx.budgets = doc.get("budgets")
         specs, pieces = from_assembly(ctx.job, doc, ctx.building, import_places(ctx))
+        drop_missing_slots(specs)
         specs = join_repeats(specs)
         add_draw_settings(ctx, specs)
         note_occlusion(ctx, specs)

@@ -2,7 +2,7 @@ import bmesh
 import bpy
 from mathutils import Matrix
 
-from . import Step, part_kinds, split_meshes, will_write
+from . import Step, kit_pieces, part_kinds, split_meshes, will_write
 from . import glass_rules as rules
 from .hidden_faces import is_translucent
 from .instances import asset_matrix, asset_meshes
@@ -32,9 +32,10 @@ def used_glass(obj, names):
 
 
 # Makes an object of the glass faces of a mesh, moved by matrix (faces turned back out when it mirrors), linked into
-# the collections, holding only its glass slots. Returns None when the mesh shows no glass.
-def glass_copy(mesh, names, matrix, name, collections):
-    glass = glass_slots(mesh, names)
+# the collections, holding only its glass slots: those given, else those the export's rule finds. Returns None when the
+# mesh shows no glass.
+def glass_copy(mesh, names, matrix, name, collections, glass=None):
+    glass = glass_slots(mesh, names) if glass is None else set(glass)
     if not glass:
         return None
     slots = [m.name if m is not None else "" for m in mesh.materials]
@@ -102,9 +103,41 @@ def take_glass(obj, names):
     return target
 
 
+# Returns the slots of a kit piece's object that show glass: those the export's rule finds, and the generic slots the
+# job's piece names as the glass of its openings, which carry no look the rule could read.
+def kit_piece_glass(obj, piece, names):
+    return used_glass(obj, names) | (rules.kit_glass_slots(piece) & set(split_meshes.used_slots(obj)))
+
+
+# Puts the building's glass slot (glass_rules.kit_glass_slot, of the job's glass slots the scene has a material for
+# first) on the generic glass slots of a copy of a kit piece's glass, so the building's glass mesh shows it with the
+# glass material the placements give it. Slots that end up with the same material become one.
+def name_kit_glass(ctx, obj, generic):
+    names = translucent_names(ctx)
+    slot = rules.kit_glass_slot({name for name in names if name in bpy.data.materials}) or rules.kit_glass_slot(names)
+    if slot is None:
+        return
+    material = bpy.data.materials[kit_pieces.resolve_slot(ctx, slot)]
+    mesh = obj.data
+    materials = [material if m is not None and m.name in generic else m for m in mesh.materials]
+    order = []
+    for m in materials:
+        if m not in order:
+            order.append(m)
+    moved = [order.index(m) for m in materials]
+    indexes = split_meshes.face_indexes(mesh).tolist()
+    mesh.polygons.foreach_set("material_index", [moved[i] if 0 <= i < len(moved) else 0 for i in indexes])
+    mesh.materials.clear()
+    for m in order:
+        mesh.materials.append(m)
+    mesh.update()
+
+
 # Takes the glass out of every kit piece the building places (the kit replaces its walls) and puts a copy of it at
-# each placement of the piece, so the kit piece is opaque and its glass joins the building's glass mesh. A kit that
-# is only listed keeps its glass, since nothing places it. Returns the copies.
+# each placement of the piece, so the kit piece is opaque and its glass joins the building's glass mesh. The glass of a
+# piece is what the export's rule finds and the generic slots the job's piece names as its openings' glass; the copies
+# show the building's glass slot instead of those. A kit that is only listed keeps its glass, since nothing places it.
+# Returns the copies.
 def kit_glass(ctx, names):
     placements = rules.kit_placements(ctx.params.get("kit"))
     pieces = ctx.state.get("kit_pieces") or {}
@@ -112,17 +145,23 @@ def kit_glass(ctx, names):
     for mesh_name in sorted(pieces):
         obj = bpy.data.objects.get(mesh_name)
         spots = placements.get(pieces[mesh_name]["id"])
-        if obj is None or not spots or not used_glass(obj, names):
+        if obj is None or not spots:
             continue
-        taken = split_meshes.take_faces(obj, used_glass(obj, names), mesh_name + rules.GLASS_WORD)
+        glass = kit_piece_glass(obj, pieces[mesh_name], names)
+        if not glass:
+            continue
+        generic = rules.kit_glass_slots(pieces[mesh_name]) & glass
+        taken = split_meshes.take_faces(obj, glass, mesh_name + rules.GLASS_WORD)
         if taken is None:
             continue
         for number, spot in enumerate(spots):
             matrix = Matrix(rules.kit_matrix(spot["location"], float(spot.get("rotation_z") or 0.0)))
             copy = glass_copy(taken.data, names, matrix, "%s_%d" % (taken.name, number),
-                              [bpy.context.scene.collection])
+                              [bpy.context.scene.collection], glass)
             if copy is None:
                 continue
+            if generic:
+                name_kit_glass(ctx, copy, generic)
             if spot.get("floor"):
                 copy["plynth_floor"] = str(spot["floor"])
             copy["plynth_kind"] = rules.KIT_GLASS_KIND
