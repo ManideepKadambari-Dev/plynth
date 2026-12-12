@@ -2,6 +2,7 @@ import json
 import os
 
 import bpy
+from mathutils import Matrix
 
 from . import Step, preview_textures, weathering
 from .. import exporters, scene
@@ -13,20 +14,22 @@ ORDER = 130
 
 
 # Turns every collection instance into real objects that share the asset mesh data, children of the instance
-# empty. Done after building.blend is saved, so that file keeps the cheap instances.
+# empty and moved back by the collection's instance offset, as Blender shows an instance. Done after building.blend
+# is saved, so that file keeps the cheap instances.
 def realize_instances():
     for empty in [o for o in bpy.data.objects if o.type == "EMPTY" and o.instance_type == "COLLECTION"]:
         collection = empty.instance_collection
         if collection is None:
             continue
         parent_collections = list(empty.users_collection)
+        shift = Matrix.Translation(-collection.instance_offset)
         for source in list(collection.all_objects):
             if source.type != "MESH":
                 continue
             copy = bpy.data.objects.new("%s_%s" % (empty.name, source.name), source.data)
             copy.parent = empty
             copy.matrix_parent_inverse.identity()
-            copy.matrix_basis = source.matrix_world.copy()
+            copy.matrix_basis = shift @ source.matrix_world
             for key in ("plynth_id", "plynth_kind"):
                 if key in empty:
                     copy[key] = empty[key]
