@@ -16,6 +16,22 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 - **Warm night windows.** Fake interior windows and far glass burnt out to white at night. A lit room now glows in a warm lamp colour of about 2800 K, the same colour as the far glass glow, each window a little brighter or dimmer than the next, the brightest just under white at night, and dark rooms read dark (`NightLitGlow` 0.1 from 1.5, `NightDarkGlow` 0.01 from 0.05, `NightWindowStrength` 0.1 from 2.0, `NightWindowColor` warmer). The day look is unchanged. Materials are made again on the next send. The headless test now fails when the lit windows of the fake interiors night picture are near white or not warm. Known in this alpha: through clear glass, rooms with no light still show their white inside walls lit by the moon, so those windows read pale blue rather than dark at night. The user guide says how to keep a game's sky light right at night.
 
+- **Lamp assets give the same light as the rest.** The power of a lamp asset's light is now in LED watts, about 100 lumens each, like light strips and ceiling fixtures, so a lamp is no longer about 7 times dimmer in Unreal Engine than in 0.5.5 (and brighter in Blender renders). A 10 W lamp is 1000 lumens.
+
+## Reliability
+
+- **Commands that edit at once no longer lose each other's changes.** Two commands, or the edit session and a command, that save the same project at the same moment used to be able to overwrite one another or leave a damaged `plan.json`. Saves now write to their own temporary file, reach the disk before they replace the old file, and wait for each other, and a session that ended is never brought back by a late refresh.
+
+- **An export that fails keeps your last export.** The previous files are moved aside and deleted only when the new export is whole, so a file that is open in another program no longer leaves a half empty export folder.
+
+- **Cancel reaches the right job.** A second build or export that is turned away because one is running no longer removes the running job's cancel request.
+
+- **A changed worker always builds again.** Builds and exports kept from before now also check the Blender scripts, so a kept 0.5.5 build is made again once.
+
+- **Kit pieces in Unreal Engine are no longer changed under older buildings.** A send now makes its kit pieces under a new name ending in `_c2`, so buildings you have not sent again keep their pieces with doors, windows and glass. `link unreal clean` removes the older pieces when nothing uses them.
+
+- **Older projects still validate.** A project saved by 0.5.5 with a removed set dressing texture size, or an export options file that moves set dressing, opens without notes. The app also redraws every part of a plan that another program changed.
+
 ## Performance
 
 - **Occlusion tests.** The 0.5.5 marks on glass and small pieces did not stop Unreal's occlusion queries (about 9,900 a frame in the 500 building test), so sends no longer set them and the first send puts them back to the engine's defaults. Each mesh without Nanite, such as glass, costs Unreal one query a frame. A send to a project with Unreal's default `r.HZBOcclusion 0` now says how many the building has, and `r.HZBOcclusion=1` under `[SystemSettings]` in the project's `Config/DefaultEngine.ini` tests them all in one pass with the same picture. Plynth changes no project setting.
