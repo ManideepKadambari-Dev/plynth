@@ -554,6 +554,8 @@ void PreviewView::fit()
 // Hands the project's sun and sky to the scene.
 void PreviewView::setLighting(const plynth::Lighting& lighting)
 {
+    if (scene_ == nullptr)
+        return;
     scene_->setLighting(lighting);
 }
 
