@@ -107,6 +107,8 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
             twin_keys = [variant_key(split_key(key)[0], FAR) if key in glass else key for key in keys]
             set_materials(twin["values"], twin_keys, named)
             twin["values"]["min_distance"] = round(distance * 100.0, 2)
+            # The near component keeps the glass's collision; a second copy would only double it.
+            twin["values"]["collision"] = False
             twin["values"]["tags"] = list(twin["values"].get("tags") or []) + ["Plynth.FarGlass"]
             values["max_distance"] = round(distance * 100.0, 2)
             values["hlod"] = False

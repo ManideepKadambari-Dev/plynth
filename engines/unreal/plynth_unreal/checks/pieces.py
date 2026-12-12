@@ -113,7 +113,8 @@ def run(ctx):
             continue
         if values.get("distance_field") is False:
             counts["distance_field"] += 1
-        if values.get("collision") is False:
+        # A far glass twin has no collision because its near component has the same; it is no tiny prop.
+        if values.get("collision") is False and "Plynth.FarGlass" not in (values.get("tags") or []):
             counts["collision"] += 1
     summary = "%d props stay out of Lumen's distance fields and %d tiny props have no collision" % (
         counts["distance_field"], counts["collision"])
