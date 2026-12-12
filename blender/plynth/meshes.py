@@ -1,5 +1,6 @@
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector, kdtree
 KDTree = kdtree.KDTree
 from mathutils.geometry import tessellate_polygon
@@ -7,6 +8,41 @@ from mathutils.geometry import tessellate_polygon
 from . import surfaces
 
 UV_NAME = "UVMap"
+
+
+# Moves a mesh's points by a matrix. A mirroring matrix turns the faces inside out, so their winding is turned back,
+# and custom normals are made to point out of their faces again: the move already mirrors them and turning the
+# faces back turns them round once more, which left mirrored copies lit from behind and black in Unreal.
+def transform_mesh(mesh, matrix):
+    mesh.transform(matrix)
+    if matrix.determinant() >= 0:
+        return
+    mesh.flip_normals()
+    if mesh.has_custom_normals:
+        custom_normals_outward(mesh)
+
+
+# Turns a mesh's custom normals round when most of them point into their faces. Returns True when it did.
+def custom_normals_outward(mesh):
+    count = len(mesh.loops)
+    if count == 0 or not mesh.polygons:
+        return False
+    corner = np.empty(count * 3)
+    mesh.corner_normals.foreach_get("vector", corner)
+    corner = corner.reshape(-1, 3)
+    totals = np.empty(len(mesh.polygons), dtype=np.int64)
+    mesh.polygons.foreach_get("loop_total", totals)
+    face = np.empty(len(mesh.polygons) * 3)
+    mesh.polygons.foreach_get("normal", face)
+    starts = np.empty(len(mesh.polygons), dtype=np.int64)
+    mesh.polygons.foreach_get("loop_start", starts)
+    order = np.argsort(starts)
+    per_corner = np.repeat(face.reshape(-1, 3)[order], totals[order], axis=0)
+    backwards = int((np.einsum("ij,ij->i", corner, per_corner) < 0.0).sum())
+    if backwards * 2 <= count:
+        return False
+    mesh.normals_split_custom_set([tuple(-n) for n in corner])
+    return True
 
 
 # Returns triangles (index triples) that fill a polygon with holes, over the points of the outline followed by

@@ -3,6 +3,7 @@ from mathutils import Matrix
 
 from . import COLLISION_KIND, Step, performance, share_repeats, unique_name
 from .. import scene
+from ..meshes import transform_mesh
 from ..building import weathering
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
@@ -54,9 +55,7 @@ def realize_item(empty):
             continue
         part = bpy.data.objects.new(source.name, source.data.copy())
         matrix = placement @ world_matrix(source)
-        part.data.transform(matrix)
-        if matrix.determinant() < 0:
-            part.data.flip_normals()
+        transform_mesh(part.data, matrix)
         for target in target_collections:
             target.objects.link(part)
         parts.append(part)

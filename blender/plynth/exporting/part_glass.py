@@ -6,7 +6,7 @@ from . import Step, kit_pieces, part_kinds, split_meshes, will_write
 from . import glass_rules as rules
 from .hidden_faces import is_translucent
 from .instances import asset_matrix, asset_meshes
-from ..meshes import UV_NAME
+from ..meshes import UV_NAME, transform_mesh
 from ..registry import EXPORT_STEPS
 
 # After the checks and the wear bake, before finish_objects joins the shell, so the glass joins the shell's glass.
@@ -51,9 +51,7 @@ def glass_copy(mesh, names, matrix, name, collections, glass=None):
     bmesh.ops.delete(bm, geom=gone, context="FACES")
     bm.to_mesh(data)
     bm.free()
-    data.transform(matrix)
-    if matrix.determinant() < 0:
-        data.flip_normals()
+    transform_mesh(data, matrix)
     data.update()
     obj = bpy.data.objects.new(name, data)
     for collection in collections:
