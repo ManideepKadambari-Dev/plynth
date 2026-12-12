@@ -3,6 +3,7 @@
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
 #include "plynth/core/BuildGeometry.h"
+#include "plynth/core/Columns.h"
 #include "plynth/core/FloorVoids.h"
 #include "plynth/core/Rooms.h"
 #include "plynth/core/StairCores.h"
@@ -327,6 +328,15 @@ SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<
         std::vector<Vec2> ring;
         for (const Vec2& p : extra.outline) ring.push_back(worldToPlan(p));
         if (ring.size() >= 3) holes.push_back(toPath(ring));
+    }
+
+    // A wall taller than the storey (a raised wall of a double height room) passes through the slab, so its band
+    // is taken out of the slab instead of overlapping it.
+    for (const Wall& wall : floor.walls) {
+        if (!isSolidWall(wall) || wallHeight(floor, wall) <= floor.ceilingHeight + 1e-6) continue;
+        for (const std::vector<Vec2>& ring : wallOutline(floor, wall)) {
+            if (ring.size() >= 3) holes.push_back(toPath(ring));
+        }
     }
 
     std::vector<PlanArea> own = floorFootprint(floor);
