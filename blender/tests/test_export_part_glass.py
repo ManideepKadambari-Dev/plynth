@@ -15,6 +15,8 @@ from plynth.exporting import glass_rules, parts
 
 GLASS = ["Glass_o1"]
 ONE_GROUP = [{"id": "building", "file": "Square.fbx", "kinds": [], "ids": []}]
+# An Unreal send always cuts the shell by floor, so the building's glass mesh is named apart from the floor meshes.
+ONE_FLOOR = [{"id": "f1", "bottom": 0.0, "top": 3.0}]
 # A box with two materials has three faces of each, six triangles; a box of glass alone has twelve.
 HALF_GLASS = 6
 ALL_GLASS = 12
@@ -130,7 +132,7 @@ class PartGlassExportTests(ExportTest):
     def scene_params(self, merge=True):
         scenes.empty_scene()
         scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
-        pane = sh.add_box("Pane", (2.0, 0.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
+        pane = sh.add_box("Pane", (2.0, 1.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
         pane["plynth_kind"] = "walls"
         for name, x in (("win1", 6.0), ("win2", 8.0)):
             window = sh.add_box(name, (x, 0.0, 1.5), (0.5, 0.05, 0.5), ["Frame_a", "Glass_o1"])
@@ -144,7 +146,7 @@ class PartGlassExportTests(ExportTest):
         params = self.params(blend_file=path, force=True)
         params["materials"] = []
         words = dict(remove_hidden_faces=False, parts_apart=True, parts_file="Square_parts.json",
-                     translucent_apart=True, translucent_slots=GLASS)
+                     translucent_apart=True, translucent_slots=GLASS, split_by_floor=True, floors=ONE_FLOOR)
         if merge:
             words["glass_together"] = True
         params["shaping"] = dict(copy.deepcopy(scenes.SHAPING), **words)
@@ -172,6 +174,7 @@ class PartGlassExportTests(ExportTest):
                 flags = [is_glass(name) for name in set(materials)]
                 self.assertFalse(glass_rules.mixed(flags),
                                  "%s in %s mixes glass and opaque faces" % (mesh_name, file_name))
+        self.assertIn("SM_Square_Glass", files["Square.fbx"], sorted(files["Square.fbx"]))
         glass = files["Square.fbx"]["SM_Square_Glass"]
         self.assertTrue(all(is_glass(name) for name in glass))
         self.assertEqual(len(glass), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS)
