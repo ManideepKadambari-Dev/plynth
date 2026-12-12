@@ -134,7 +134,7 @@ class CompileCheckTests(unittest.TestCase):
     def test_an_instance_that_does_not_compile_fails(self):
         status, message = self.check(self.send(), 0)
         self.assertEqual(status, "fail")
-        self.assertIn("MI_Boucle does not compile", message)
+        self.assertRegex(message, r"MI_Boucle_[0-9a-f]{8} does not compile")
         self.assertIn("checker", message)
 
 

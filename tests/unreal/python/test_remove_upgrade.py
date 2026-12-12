@@ -356,6 +356,18 @@ class RemoveTests(unittest.TestCase):
         self.assertEqual(actions[KIT], "removed")
         self.assertNotIn("used_elsewhere", ctx.result.to_json())
 
+    # The material instances and textures buildings share are never deleted with a building, like the library.
+    def test_shared_materials_stay(self):
+        shared = ("/Game/Plynth/Shared/Materials/MI_brick_0a1b2c3d", "/Game/Plynth/Shared/Textures/T_brick_C_4e5f6a7b")
+        for path in shared:
+            self.assets[path] = Asset(path, building=None)
+        self.needs[CONTENT + "/Meshes/Shell/SM_Square_Shell_f1"] = [shared[0]]
+        self.needs[shared[0]] = [shared[1]]
+        ctx = self.run_remove(True)
+        for path in shared:
+            self.assertIn(path, self.assets)
+        self.assertFalse([entry for entry in ctx.result.assets if entry["path"] in shared])
+
     # A Blueprint another level still uses is kept with everything it needs and that level is named; the rest goes,
     # and the kit piece it places stays.
     def test_blueprint_used_elsewhere(self):
@@ -408,7 +420,8 @@ class JobAndSaveTests(unittest.TestCase):
         with self.assertRaises(Exception):
             jobfile.validate(sending)
 
-    # The save step writes the building's folder and the shared library, kit and classes folders that are there.
+    # The save step writes the building's folder and the shared library, kit, classes and shared materials folders
+    # that are there.
     def test_saved_folders(self):
         ctx = mock.Mock()
         ctx.content_path, ctx.library_path, ctx.kit_folder = CONTENT, "/Game/Plynth/Library", "/Game/Plynth/Kit"
@@ -417,7 +430,7 @@ class JobAndSaveTests(unittest.TestCase):
         saved = []
         with mock.patch.object(ue, "assets", lambda: tool), mock.patch.object(ue, "save_folder", saved.append):
             save.run(ctx)
-        self.assertEqual(saved, [CONTENT, "/Game/Plynth/Library", "/Game/Plynth/Kit"])
+        self.assertEqual(saved, [CONTENT, "/Game/Plynth/Library", "/Game/Plynth/Kit", "/Game/Plynth/Shared"])
 
     # The result names the levels that still hold older actors, what still uses a removed building, and the remove.
     def test_result_fields(self):
