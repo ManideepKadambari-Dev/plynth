@@ -585,7 +585,7 @@ The **Floor** tab of the inspector shows the name, the **Ceiling height**, the *
 
 Floors are stacked on slabs. A slab is the thick floor between one ceiling and the floor above it. It is 0.2 m thick to start with, and you can set 0.05 m to 1 m. The level of a floor is the level of the floor below, plus that floor's ceiling height, plus its slab. With ceilings of 3.0 m and slabs of 0.2 m, the first floor is at 0 m and the second at 3.2 m. The height a stair has to climb is that same 3.2 m.
 
-Walls keep their own heights. From outside, the slab shows as a band of the outside wall material between the storeys.
+Walls keep their own heights. A wall set taller than its floor's ceiling stays that tall only where no floor above stands over it (the top floor, past the edge of the floor above, or a double height room); elsewhere it is built up to the slab, and the build warns with `wall_above_storey`. From outside, the slab shows as a band of the outside wall material between the storeys.
 
 ### The floor below
 
