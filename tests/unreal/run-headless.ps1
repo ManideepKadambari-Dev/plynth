@@ -450,6 +450,36 @@ function Measure-NightPicture([string]$path) {
     } finally { $bitmap.Dispose() }
 }
 
+# The lit windows of the fake interiors night picture must glow warm and stay under white. Lit pixels are those at
+# 120 or more on a dark night; at most NightWindowWhiteLimit percent of them may be near white (every channel at 235
+# or more) and their red must be at least NightWindowWarmth above their blue. In the 0.5.6 run before the warm glow
+# 17 percent were near white and red was 25 above blue.
+$script:NightWindowWhiteLimit = 8.0
+$script:NightWindowWarmth = 40.0
+
+function Measure-NightWindows([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $lit = 0; $white = 0; $red = 0.0; $blue = 0.0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                if ((0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B) -lt 120) { continue }
+                $lit++
+                $red += $pixel.R; $blue += $pixel.B
+                if ([Math]::Min($pixel.R, [Math]::Min($pixel.G, $pixel.B)) -ge 235) { $white++ }
+            }
+        }
+        if ($lit -eq 0) { return @{ Passed = $false; Note = 'no lit window in the picture' } }
+        $whitePercent = 100.0 * $white / $lit
+        $warmth = ($red - $blue) / $lit
+        $passed = $whitePercent -le $script:NightWindowWhiteLimit -and $warmth -ge $script:NightWindowWarmth
+        return @{ Passed = $passed; Note = ('{0} lit samples, {1:N1}% near white (at most {2}), red {3:N1} above blue (at least {4})' -f $lit, $whitePercent, $script:NightWindowWhiteLimit, $warmth, $script:NightWindowWarmth) }
+    } finally { $bitmap.Dispose() }
+}
+
 # Reads the strip reading the night capture wrote beside the picture. The camera was aimed at a light strip with
 # nothing else drawn, so the glowing samples and the peak are the strip's own emissive output: at least 8 of the
 # samples at 200 or more and a peak of at least 200.
@@ -830,6 +860,10 @@ try {
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
             $lit = $dark -and (Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$nightShot', 1.0, r'$scripts')")
             Add-Step "${label}: night picture at NightAmount 1" ($lit -and (Test-Path $nightShot)) $nightShot
+            if ($lit) {
+                $windows = Measure-NightWindows $nightShot
+                Add-Step "${label}: the lit windows glow warm and under white" $windows.Passed $windows.Note
+            }
             $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
             Add-Step "${label}: the test level is back at golden hour" $back ''

@@ -192,6 +192,22 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(label(fed["Glow"]), "NightLitGlow")
         self.assertEqual(label(fed["Dark"]), "NightDarkGlow")
 
+    # At night a lit room is tinted by the warm window colour of the far glass, by the night code's window share, so
+    # near and far windows match; each lit window glows 0.7 to 1.3 times NightLitGlow by its own hash.
+    def test_lit_rooms_glow_warm_and_vary(self):
+        recorder = build()
+        glow = recorder.outputs["MaterialProperty.MP_EMISSIVE_COLOR"]
+        night_room = source(recorder, source(recorder, glow, "True"), "True")
+        tint = source(recorder, night_room, "B")
+        self.assertEqual(type(tint).__name__, "MaterialExpressionLinearInterpolate")
+        self.assertEqual(type(source(recorder, tint, "A")).__name__, "MaterialExpressionConstant3Vector")
+        self.assertEqual(label(source(recorder, tint, "B")), "NightWindowColor")
+        self.assertIn("Plynth night", [n.properties.get("description") for n in recorder.made])
+        self.assertIn("Glow * (0.7 + 0.6 * frac(h * 7.31))", master_graph.NIGHT_CODE)
+        self.assertEqual(parameters.default_of("NightLitGlow"), 0.45)
+        red, green, blue = parameters.default_of("NightWindowColor")[:3]
+        self.assertTrue(red > green > blue)
+
     # Without the collection the night code reads the day values, so nothing lights up.
     def test_day_values_without_the_collection(self):
         recorder = build(None)

@@ -14,7 +14,7 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # that lane of the component's custom primitive data, so building materials that differ only in those share one
 # instance (issue 268). 9: glass and masked interior windows hide the panes of the still door leaves and window sashes
 # while the real doors are there (leaf_panes_kept).
-GRAPH_VERSION = "master-graph-9"
+GRAPH_VERSION = "master-graph-10"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -614,11 +614,13 @@ def interior_color(g):
 
 # The night of issue 270 as material code. The window is cut into the same cells as the interior rooms; each cell is
 # lit or dark by its place, the side it faces (so a room seen from the front and from the side need not match) and
-# the copy's seed, with LitShare of them lit. Gives the factor the room glow is multiplied by and the share of the far
-# glass glow shown. At a NightAmount of 0 it gives exactly 1 and 0, so the day look is the one of 0.5.4.
+# the copy's seed, with LitShare of them lit, and a lit room glows between 0.7 and 1.3 times NightLitGlow by the same
+# hash, so windows differ. Gives the factor the room glow is multiplied by and the share of the far glass glow shown
+# (also the share of the warm tint). At a NightAmount of 0 it gives exactly 1 and 0, so the day look is the one of 0.5.4.
 NIGHT_CODE = """
 if (Night <= 0.0) return float2(1.0, 0.0);
 float lit = 0.0;
+float h = 0.0;
 float3 n = float3(Nrm.x, Nrm.y, 0.0);
 float len = length(n);
 if (len >= 0.3) {
@@ -626,11 +628,12 @@ if (len >= 0.3) {
     float3 side = cross(n, float3(0.0, 0.0, 1.0));
     float2 cell = floor(float2(dot(Pos, side) / Room.x, Pos.z / Room.y));
     float facing = dot(n.xy, float2(1.7, 3.1));
-    float h = frac(sin(dot(cell + Seed.yz * 131.0 + facing * 17.0, float2(41.27, 19.93))) * 24634.6345);
+    h = frac(sin(dot(cell + Seed.yz * 131.0 + facing * 17.0, float2(41.27, 19.93))) * 24634.6345);
     lit = h < Share ? 1.0 : 0.0;
 }
 float amount = saturate(Night);
-return float2(lerp(1.0, lit > 0.5 ? Glow : Dark, amount), amount * lit);
+float glow = Glow * (0.7 + 0.6 * frac(h * 7.31));
+return float2(lerp(1.0, lit > 0.5 ? glow : Dark, amount), amount * lit);
 """
 
 
@@ -643,7 +646,7 @@ def night_inputs(g, collection):
 
 
 # Returns the emissive colour: the room glow of an interior window or the material's own glow, each lit at night by
-# the night code when UseNightWindows is on (far glass adds a warm window glow). With the switch off both are as before.
+# the night code when UseNightWindows is on, a lit room in the warm window colour (far glass adds a warm window glow). With the switch off both are as before.
 def night_emissive(g, lit_room, own, collection):
     amount, share = night_inputs(g, collection)
     room_size = g.vector("InteriorRoomSize")
@@ -656,7 +659,9 @@ def night_emissive(g, lit_room, own, collection):
                                  ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],
                  "CMOT_FLOAT2", "Plynth night")
     mul = unreal.MaterialExpressionMultiply
-    room = g.switch("UseNightWindows", g.math(mul, lit_room, g.mask(state, "r")), lit_room)
+    # A lit room takes the warm colour of the far glass glow, so near and far windows match; by day it stays white.
+    tint = g.lerp(g.triple(1.0, 1.0, 1.0), g.vector("NightWindowColor"), g.mask(state, "g"))
+    room = g.switch("UseNightWindows", g.math(mul, g.math(mul, lit_room, g.mask(state, "r")), tint), lit_room)
     window = g.math(mul, g.math(mul, g.vector("NightWindowColor"), g.scalar("NightWindowStrength"), "RGB"),
                     g.mask(state, "g"))
     glass = g.switch("UseNightWindows", g.math(unreal.MaterialExpressionAdd, own, window), own)
