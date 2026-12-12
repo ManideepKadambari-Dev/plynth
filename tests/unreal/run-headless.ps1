@@ -15,6 +15,7 @@ param(
     [switch]$LookOnly,
     [switch]$InteriorLayers,
     [switch]$FarProxy,
+    [switch]$NightInteriors,
     [switch]$SaveLook,
     [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
@@ -701,6 +702,32 @@ try {
         } elseif (Test-Path $reference) {
             $look = Measure-Look $picture $reference
             Add-Step "${sample}: the street picture looks like the reference" $look.Passed $look.Note
+        }
+    }
+    # With -NightInteriors the first sample is sent again with fake interiors, then pictured by day and at night with
+    # MPC_Plynth's NightAmount at 0 and 1 (issue 270). The send's shader permutation count is noted.
+    if ($NightInteriors -and $firstSends.ContainsKey($Samples[0])) {
+        $sample = $Samples[0]
+        $label = "$sample-interiors"
+        $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--fake-interiors', 'on', '--project', $first[$sample]) 5
+        $problem = Get-AnswerProblem $set
+        Add-Step "${label}: link unreal set --fake-interiors on" (-not $problem) $problem
+        $sent = if ($problem) { $null } else { Invoke-Send $label $first[$sample] }
+        if ($sent -and -not (Get-AnswerProblem $sent)) {
+            $count = Get-Value (Get-Value $sent.Answer 'result') 'shader_permutations'
+            Add-Step "${label}: shader permutations" ($null -ne $count) "$count"
+            $tag = $script:buildingTags[$first[$sample]]
+            $dayShot = Join-Path $script:shots "$label-day.png"
+            $nightShot = Join-Path $script:shots "$label-night.png"
+            $day = Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$dayShot', 0.0, r'$scripts')"
+            Add-Step "${label}: day picture at NightAmount 0" ($day -and (Test-Path $dayShot)) $dayShot
+            $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
+                (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+            $lit = $dark -and (Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$nightShot', 1.0, r'$scripts')")
+            Add-Step "${label}: night picture at NightAmount 1" ($lit -and (Test-Path $nightShot)) $nightShot
+            $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
+                (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+            Add-Step "${label}: the test level is back at golden hour" $back ''
         }
     }
     # With -LookOnly the run ends after the first sends and their pictures.
