@@ -25,6 +25,9 @@ FAR_NAME = "FarVersion"
 # The HLOD layer Plynth makes when the send has a far version and the job names no layer: it places each far
 # version as an instance, so streamed out buildings show their far version. It lives with Plynth's shared classes.
 FAR_HLOD_LAYER = "/Game/Plynth/Classes/HLOD_Plynth_Far"
+# The parent of Plynth's far layer (issue 269): beyond the far layer's loading range, one simplified mesh per cell
+# with baked textures stands for all the far versions in it.
+FAR_HLOD_PARENT_LAYER = "/Game/Plynth/Classes/HLOD_Plynth_Far1"
 # The size classes of props without a cull distance of their own when the project's budget gives none: largest side
 # and distance in metres (core BudgetChoices.h, kCullDefaults). Bigger props are never culled.
 DEFAULT_CULL_CLASSES = ({"name": "tiny", "max_side": 0.15, "distance": 10.0},
