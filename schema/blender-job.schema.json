@@ -629,8 +629,20 @@
               },
               "force": { "description": "Write the files even when a scene check fails.", "type": "boolean" },
               "write": { "description": "false runs the scene checks only and writes nothing.", "type": "boolean" },
+              "reuse": {
+                "description": "Issue 241, incremental export. What the last good export in the same output folder wrote: a file whose hash equals files[file], or a picture whose source hash equals textures[file], is copied from folder instead of being written again. Written only when core has a usable record (ExportJob.h ExportReuse).",
+                "type": "object",
+                "required": ["folder", "files", "textures"],
+                "additionalProperties": false,
+                "properties": {
+                  "folder": { "type": "string", "minLength": 1 },
+                  "files": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{40}$" } },
+                  "textures": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{40}$" } }
+                }
+              },
               "format": { "description": "Issues 183 and 184, plain profile only. The file format by its id (blender/plynth/exporters/). Written only when not fbx.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-              "embed_textures": { "description": "Issue 184, plain profile only. Put the textures inside the files and write no Textures folder. Written only when true; a format that always holds its textures ignores it.", "const": true }
+              "embed_textures": { "description": "Issue 184, plain profile only. Put the textures inside the files and write no Textures folder. Written only when true; a format that always holds its textures ignores it.", "const": true },
+              "lod_groups": { "description": "Plain profile only. Write the simpler distance versions of the meshes that are worth it into the same file as an LOD group: an FBX LodGroup empty (a GLB node) named like the mesh with the objects <mesh>_LOD0 (the full mesh, unchanged), <mesh>_LOD1 and <mesh>_LOD2 under it. Written only when true.", "const": true }
             }
           }
         }

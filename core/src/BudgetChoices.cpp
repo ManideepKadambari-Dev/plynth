@@ -218,7 +218,7 @@ Json farProxyBudgetToJson(const FarProxyBudget& budget)
 {
     if (budget.isDefault()) return nullptr;
     Json out = Json::object();
-    out["enabled"] = budget.enabled;
+    if (budget.chosen) out["enabled"] = budget.enabled;
     out["texture_size"] = budget.textureSize;
     out["triangles"] = budget.triangles;
     out["distance"] = budget.distance;
@@ -309,6 +309,7 @@ Status farProxyBudgetFromJson(const Json& json, FarProxyBudget& out)
     const std::string where = "/far_proxy";
     if (Status s = expectObject(json, where); !s.ok()) return s;
     if (Status s = readFlag(json, "enabled", out.enabled, where); !s.ok()) return s;
+    out.chosen = json.contains("enabled");
     if (Status s = readWhole(json, "texture_size", out.textureSize, where); !s.ok()) return s;
     if (Status s = readWhole(json, "triangles", out.triangles, where); !s.ok()) return s;
     if (Status s = readNumber(json, "distance", out.distance, where); !s.ok()) return s;

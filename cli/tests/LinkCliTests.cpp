@@ -23,6 +23,8 @@
 namespace fs = std::filesystem;
 
 using plynth::kDefaultFarGlassDistance;
+using plynth::kDefaultLightDistance;
+using plynth::kDefaultOpeningsRadius;
 using plynth::cli::kExitBadArguments;
 using plynth::cli::kExitFailed;
 using plynth::cli::kExitOk;
@@ -146,6 +148,7 @@ public:
                                                 {"state", slot.starts_with("Gone") ? "gone" : "kept"}});
             }
         }
+        if (interior_.is_object()) result["interior"] = interior_;
         std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
         return {{"Info", "plynth_link: ok"}};
     }
@@ -162,11 +165,18 @@ public:
         return job_;
     }
 
+    // Makes every later send answer with an "interior" entry, as a send that split the inside off does.
+    void splitInterior(const nlohmann::json& dataLayer) {
+        std::lock_guard lock(mutex_);
+        interior_ = nlohmann::json{{"blueprint", "/Game/Plynth/Game/BP_Game_Interior"}, {"data_layer", dataLayer}};
+    }
+
 private:
     std::mutex mutex_;
     std::set<std::string> assets_;
     std::set<std::string> actors_;
     nlohmann::json job_;
+    nlohmann::json interior_;
     int runs_ = 0;
 };
 
@@ -370,7 +380,8 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     const auto& defaults = before.answer.at("result").at("settings");
     CHECK(defaults.at("variation") == nlohmann::json::parse(R"({"tint": [1.0, 1.0, 1.0], "wear": 0.0, "dirt": 0.0, "random": 0.0})"));
     CHECK(defaults.at("copy_variations").empty());
-    CHECK(defaults.at("far_glass_distance") == 0.0);
+    CHECK(defaults.at("far_glass_distance") == kDefaultFarGlassDistance);
+    CHECK(defaults.at("far_version") == true);
     CHECK(defaults.at("fake_interiors") == false);
     CHECK(defaults.at("interiors_folder").is_null());
 
@@ -428,9 +439,15 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     const nlohmann::json after = flat.options();
     const nlohmann::json back = after.contains("links") && after.at("links").contains("unreal")
         ? after.at("links").at("unreal") : nlohmann::json::object();
-    for (const char* key : {"variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder"}) {
+    for (const char* key : {"variation", "copy_variations", "fake_interiors", "interiors_folder"}) {
         CHECK_FALSE(back.contains(key));
     }
+    CHECK(back.at("far_glass_distance") == 0.0);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("far_glass_distance") == 0.0);
+    REQUIRE(flat.link({"set", "--far-glass", "on"}).exitCode == kExitOk);
+    const nlohmann::json on = flat.options();
+    CHECK_FALSE((on.contains("links") && on.at("links").contains("unreal") && on.at("links").at("unreal").contains("far_glass_distance")));
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("far_glass_distance") == kDefaultFarGlassDistance);
 }
 
 TEST_CASE("a send carries the looks in the job and asks the export for the room pictures", "[cli][link][looks]") {
@@ -438,7 +455,10 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     flat.openEditor("Game");
     REQUIRE(flat.send().exitCode == kExitOk);
     nlohmann::json plain = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
-    CHECK_FALSE(plain.contains("looks"));
+    REQUIRE(plain.contains("looks"));
+    CHECK(plain.at("looks").at("far_glass").at("distance") == kDefaultFarGlassDistance);
+    CHECK(plain.at("looks").at("variation").is_null());
+    CHECK(plain.at("looks").at("fake_interiors") == false);
 
     REQUIRE(flat.link({"set", "--tint", "0.9,0.9,1", "--random", "1", "--far-glass", "40", "--fake-interiors", "on",
                        "--bake-wear", "on"}).exitCode == kExitOk);
@@ -455,6 +475,98 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     CHECK(looks.at("shape_wear") == true);
     CHECK(looks.at("far_glass").at("distance") == 40.0);
     CHECK(looks.at("fake_interiors") == true);
+}
+
+TEST_CASE("link unreal set stores the Nanite, distance version and light distance switches and a send carries them", "[cli][link][draw]") {
+    LinkSample flat("link-draw", 7186);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    const auto& defaults = before.answer.at("result").at("settings");
+    CHECK(defaults.at("nanite") == true);
+    CHECK(defaults.at("lods") == true);
+    CHECK(defaults.at("light_distance") == kDefaultLightDistance);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json plain = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    CHECK_FALSE(plain.contains("nanite"));
+    CHECK_FALSE(plain.contains("lods"));
+    CHECK_FALSE(plain.contains("light_distance"));
+
+    const auto off = flat.link({"set", "--nanite", "off", "--lods", "off", "--light-distance", "25"});
+    REQUIRE(off.exitCode == kExitOk);
+    const auto& settings = off.answer.at("result").at("settings");
+    CHECK(settings.at("nanite") == false);
+    CHECK(settings.at("lods") == false);
+    CHECK(settings.at("light_distance") == 25.0);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("nanite") == false);
+    CHECK(saved.at("links").at("unreal").at("lods") == false);
+    CHECK(saved.at("links").at("unreal").at("light_distance") == 25.0);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("nanite") == false);
+    CHECK(job.at("lods") == false);
+    CHECK(job.at("light_distance") == 25.0);
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--nanite", "maybe"}).exitCode != kExitOk);
+    CHECK(flat.link({"set", "--lods", "1"}).exitCode != kExitOk);
+    CHECK(flat.link({"set", "--light-distance", "-5"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--light-distance", "20000"}).exitCode == kExitBadArguments);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+
+    const auto never = flat.link({"set", "--light-distance", "off"});
+    REQUIRE(never.exitCode == kExitOk);
+    CHECK(never.answer.at("result").at("settings").at("light_distance") == 0.0);
+    REQUIRE(flat.link({"set", "--nanite", "on", "--lods", "on", "--light-distance", "40"}).exitCode == kExitOk);
+    const nlohmann::json back = flat.options().at("links").at("unreal");
+    for (const char* key : {"nanite", "lods", "light_distance"}) CHECK_FALSE(back.contains(key));
+}
+
+TEST_CASE("link unreal set stores how doors and windows reach the game and a send carries it", "[cli][link][openings]") {
+    LinkSample flat("link-openings", 7187);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    const auto& defaults = before.answer.at("result").at("settings");
+    CHECK(defaults.at("openings") == "near");
+    CHECK(defaults.at("openings_radius") == kDefaultOpeningsRadius);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json plain = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    CHECK_FALSE(plain.contains("openings"));
+    CHECK_FALSE(plain.contains("openings_radius"));
+
+    const auto always = flat.link({"set", "--openings", "always", "--openings-radius", "12"});
+    REQUIRE(always.exitCode == kExitOk);
+    const auto& settings = always.answer.at("result").at("settings");
+    CHECK(settings.at("openings") == "always");
+    CHECK(settings.at("openings_radius") == 12.0);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("openings") == "always");
+    CHECK(saved.at("links").at("unreal").at("openings_radius") == 12.0);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("openings") == "always");
+    CHECK(job.at("openings_radius") == 12.0);
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--openings", "sometimes"}).exitCode != kExitOk);
+    CHECK(flat.link({"set", "--openings-radius", "0"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--openings-radius", "20000"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--openings-radius", "far"}).exitCode == kExitBadArguments);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+
+    REQUIRE(flat.link({"set", "--openings", "near", "--openings-radius", "30"}).exitCode == kExitOk);
+    const nlohmann::json back = flat.options().at("links").at("unreal");
+    for (const char* key : {"openings", "openings_radius"}) CHECK_FALSE(back.contains(key));
 }
 
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {
@@ -674,6 +786,35 @@ TEST_CASE("link unreal send --what picks the parts, --part still works with a no
     CHECK(flat.send({"--what", "shell", "--part", "all"}).exitCode == kExitBadArguments);
     CHECK(flat.send({"--part", "everything"}).exitCode == kExitBadArguments);
     CHECK(flat.script.runs() == runs);
+}
+
+TEST_CASE("the send, sync and report answers carry the interior entry only when the send split the inside off", "[cli][link][interior]") {
+    LinkSample flat("link-interior", 7066);
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").contains("interior"));
+
+    flat.script.splitInterior("/Game/Plynth/DataLayers/DL_Plynth_Interiors");
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    requireSchema("link-report.schema.json", sent.answer.at("result"));
+    CHECK(sent.answer.at("result").at("interior") ==
+          nlohmann::json{{"blueprint", "/Game/Plynth/Game/BP_Game_Interior"}, {"data_layer", "/Game/Plynth/DataLayers/DL_Plynth_Interiors"}});
+
+    const auto synced = flat.link({"sync", "--blender", utf8(flat.fake)});
+    REQUIRE(synced.exitCode == kExitOk);
+    requireSchema("link-report.schema.json", synced.answer.at("result"));
+    CHECK(synced.answer.at("result").at("interior").at("data_layer") == "/Game/Plynth/DataLayers/DL_Plynth_Interiors");
+
+    flat.script.splitInterior(nullptr);
+    const auto flatLevel = flat.send();
+    REQUIRE(flatLevel.exitCode == kExitOk);
+    requireSchema("link-report.schema.json", flatLevel.answer.at("result"));
+    CHECK(flatLevel.answer.at("result").at("interior").at("data_layer").is_null());
+    const auto again = flat.link({"report"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("interior") == flatLevel.answer.at("result").at("interior"));
 }
 
 TEST_CASE("link unreal sync needs a send first, then sends the stored parts and only what changed", "[cli][link][sync]") {

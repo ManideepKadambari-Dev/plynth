@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FinishSettings.h"
+#include "LookSettings.h"
 #include "MaterialDefaults.h"
 #include "Project.h"
 #include "Status.h"
@@ -15,6 +16,8 @@
 
 namespace plynth {
 
+struct EngineVariation; // ExportGroups.h
+
 // Style presets: one choice that changes the look of the whole house together. A style names the project's
 // default materials, the trim, the roof type and shape, the style of every drawn railing and the frames of every
 // window. Everything a style leaves out stays as it is. A style is one file, <id>.style.json, in the format of
@@ -27,9 +30,12 @@ namespace plynth {
 //    "windows": {"frame": true, "casing": false, "sill": true, "casing_profile": "square"}}
 // The presets that ship with Plynth are files in samples/styles/ (sampleStylesFolder in Library.h). The user's
 // own are files in the styles folder of the library (libraryStylesFolder), saved from a project.
+// Version 2 (issue 126) adds "weathering", "decals" and "variation" (schema/style.schema.json). A version 1 file
+// reads with none of them; every file is written as version 2. schema/style.v1.schema.json keeps the old form.
 
 inline constexpr std::string_view kStyleFormatName = "plynth-style";
-inline constexpr int kStyleFormatVersion = 1;
+inline constexpr int kStyleFormatVersion = 2;
+inline constexpr std::size_t kMaxStyleDecalRules = 16;
 inline constexpr std::string_view kStyleFileSuffix = ".style.json";
 inline constexpr std::string_view kLibraryStylesFolder = "styles";
 inline constexpr std::size_t kMaxStyleNameLength = 64;
@@ -82,6 +88,34 @@ struct StyleWindows {
     bool operator==(const StyleWindows&) const = default;
 };
 
+// What a style does to the project's weathering (LookSettings.h). off true turns it off ("weathering": null);
+// otherwise weathering holds the values to set.
+struct StyleWeathering {
+    bool off = false;
+    Weathering weathering;
+
+    bool operator==(const StyleWeathering&) const = default;
+};
+
+// One decal rule a style lays on every floor (Decals.h). decal empty uses the rule's own entry.
+struct StyleDecalRule {
+    std::string rule;
+    std::string decal;
+    unsigned seed = 1;
+
+    bool operator==(const StyleDecalRule&) const = default;
+};
+
+// The engine variation a style sets on the link options (ExportGroups.h EngineVariation without the tint). Each
+// value from 0 to 1; empty leaves the link's value.
+struct StyleVariation {
+    std::optional<double> wear;
+    std::optional<double> dirt;
+    std::optional<double> random;
+
+    bool operator==(const StyleVariation&) const = default;
+};
+
 struct Style {
     std::string id; // lower case letters, digits and "_", starting with a letter, at most 64
     std::string name;
@@ -91,6 +125,11 @@ struct Style {
     std::optional<StyleRoof> roof;
     std::optional<std::string> railingStyle; // an entry of the railing style registry, put on every drawn railing and fence
     std::optional<StyleWindows> windows;
+    // Version 2 (issue 126). Each empty leaves the project as it is. decals set but empty only removes the decals an
+    // earlier style laid.
+    std::optional<StyleWeathering> weathering;
+    std::optional<std::vector<StyleDecalRule>> decals; // at most kMaxStyleDecalRules
+    std::optional<StyleVariation> variation;
 
     bool operator==(const Style&) const = default;
 };
@@ -116,14 +155,30 @@ Status checkStyleReferences(const Style& style);
 
 // Changes a project to the style as one whole: either everything is changed or the project is left as it was.
 // Runs checkStyle and checkStyleReferences first, then checkPlan, checkTrimSettings and checkRoofSettings on the
-// result. Changes the project defaults, then (see StyleApplyOptions) the plan's objects.
+// result. Changes the project defaults, then (see StyleApplyOptions) the plan's objects. Version 2: sets or clears
+// project.settings.look.weathering; when decals is set, removes every plan decal whose style is set and lays the
+// style's rules on every floor (the rule's place(), ids from the plan, Decal::style = style.id; a rule that finds
+// no place on a floor is skipped there, not an error). variation is not applied here (see applyStyleVariation).
+// checkStyleReferences also asks the decal registries: NotFound for an unknown rule; an unknown decal id is allowed
+// (a user library material, as in Decals.h).
 Status applyStyle(Project& project, const Style& style, const StyleApplyOptions& options = {});
+
+// Puts a style's variation on one engine link's variation (ExportGroups.h EngineVariation): each set value replaces
+// the link's, the tint is kept. Returns false when the style has no variation and nothing changed. The app and the
+// CLI call it after ApplyStyleCommand and save the export options the usual way.
+bool applyStyleVariation(const Style& style, EngineVariation& variation);
 
 // A style made from what the project uses now: every default material that is set, all five trim kinds, the
 // plan's default roof type with its pitch, overhang and parapet, the style of the first drawn railing when there
-// is one, and the frame, casing, sill and casing profile of the first window that sets any. The id, name and
-// description are given by the caller and checked by checkStyle.
+// is one, the frame, casing, sill and casing profile of the first window that sets any, and the project's weathering
+// when it is set. Decal rules are not captured (placed decals cannot be turned back into rules), and the variation is
+// added by the caller with styleVariationFrom because it lives in the export options. The id, name and description
+// are given by the caller and checked by checkStyle.
 Style styleFromProject(const Project& project, std::string id, std::string name, std::string description);
+
+// The variation a style saved from a project gets from a link's variation: its wear, dirt and random when any of them is
+// above 0, else empty. The tint is not part of a style.
+std::optional<StyleVariation> styleVariationFrom(const EngineVariation& variation);
 
 // The file name of a style, <id>.style.json.
 std::string styleFileName(std::string_view id);

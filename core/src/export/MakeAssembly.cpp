@@ -941,6 +941,8 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     addLights(project.plan, geometry, names, assembly);
     addDoorRooms(project.plan, gameplayData(project.settings.name, project.plan, geometry.floors, {}), assembly);
     assembly.tags = buildingTags(project.plan, addSiteMarkers(project, geometry, names, assembly));
+    const ExportBudget& budget = project.settings.budget;
+    if (budget.lights || budget.shadowLights) assembly.budgets = AssemblyBudgets{budget.lights, budget.shadowLights};
     roundAssembly(assembly);
     return assembly;
 }

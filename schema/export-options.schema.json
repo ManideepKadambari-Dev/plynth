@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:export-options:6",
   "title": "Plynth export options, version 6",
-  "description": "The export-options.json file in a project folder (core/include/plynth/core/ExportGroups.h): the user's edits to the automatic export groups, the license report switch, the settings of each engine link and the plain export's file format. Version 1 files (export-options.v1.schema.json) had no gameplay switch and read with it off. Version 2 files (export-options.v2.schema.json) had no license switch and read with it off. Version 3 files (export-options.v3.schema.json) had the kit and gameplay switches at the top; they read as links.unreal.kit and links.unreal.gameplay. Version 4 files (export-options.v4.schema.json) had no plain export settings and read with the defaults. Version 5 files (export-options.v5.schema.json) had no send set, Unreal class paths or World Partition settings in a link and read with send all on, no classes, spatial loading on and no HLOD layer. It is only there once something was changed. Edits refer to group ids and plan ids; one that no longer applies is skipped with a note at export time.",
+  "description": "The export-options.json file in a project folder (core/include/plynth/core/ExportGroups.h): the user's edits to the automatic export groups, the license report switch, the settings of each engine link and the plain export's file format and LOD switch. Version 1 files (export-options.v1.schema.json) had no gameplay switch and read with it off. Version 2 files (export-options.v2.schema.json) had no license switch and read with it off. Version 3 files (export-options.v3.schema.json) had the kit and gameplay switches at the top; they read as links.unreal.kit and links.unreal.gameplay. Version 4 files (export-options.v4.schema.json) had no plain export settings and read with the defaults. Version 5 files (export-options.v5.schema.json) had no send set, Unreal class paths or World Partition settings in a link and read with send all on, no classes, spatial loading on and no HLOD layer. It is only there once something was changed. Edits refer to group ids and plan ids; one that no longer applies is skipped with a note at export time.",
   "type": "object",
   "required": ["format", "version"],
   "additionalProperties": false,
@@ -95,7 +95,8 @@
       "additionalProperties": false,
       "properties": {
         "format": { "description": "The file format by its id: fbx or glb. Engine links always send FBX.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "default": "fbx" },
-        "embed_textures": { "description": "Put the textures inside the file, with no Textures folder. Ignored for a format that always holds its textures (glb).", "type": "boolean", "default": false }
+        "embed_textures": { "description": "Put the textures inside the file, with no Textures folder. Ignored for a format that always holds its textures (glb).", "type": "boolean", "default": false },
+        "lods": { "description": "Write simpler distance versions of the meshes that are worth it into the file as an LOD group, for engines that do not draw with Nanite. On unless the file says false; a file that never set it writes them. Left out when true.", "type": "boolean", "default": true }
       },
       "default": {}
     }
@@ -134,9 +135,14 @@
         "building_type": { "description": "The kind of building, for example House or Corner shop, sent as the actor tag Type.<type> so PCG rules and game code can pick buildings by it. Left out for no type tag.", "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$" }, { "type": "null" } ], "default": null },
         "variation": { "description": "Issue 245. The Blueprint's variation, which every placed copy shows. Written only when it is not tint 1, 1, 1 with no wear, dirt or random.", "$ref": "#/definitions/variation" },
         "copy_variations": { "description": "Issue 245. Placed copies in the open level, by label, with their own variation. Written only when not empty.", "type": "object", "propertyNames": { "minLength": 1, "maxLength": 255 }, "additionalProperties": { "$ref": "#/definitions/variation" } },
-        "far_glass_distance": { "description": "Issue 253. From this many metres on, window glass shows as an opaque twin. Written only when above 0; 0 is off.", "type": "number", "minimum": 0 },
+        "far_glass_distance": { "description": "Issue 253. From this many metres on, window glass shows as an opaque twin. On at 60 when the key is missing. Written only when not 60; 0 is a saved off.", "type": "number", "minimum": 0 },
         "fake_interiors": { "description": "Issue 257. The windows show room pictures instead of glass, for buildings nobody enters. Written only when true.", "const": true },
         "interiors_folder": { "description": "Issue 257. A folder of room pictures (PNG or JPEG) used in place of pictures of the building's own rooms. Written only when set.", "type": "string", "minLength": 1 },
+        "nanite": { "description": "Every opaque or masked mesh uses Nanite with all its triangles and a full detail fallback. Written only when false: no mesh gets Nanite.", "type": "boolean", "default": true },
+        "lods": { "description": "Meshes without Nanite get distance versions Unreal Engine makes (half and a quarter of the triangles); the mesh itself is never changed. Written only when false.", "type": "boolean", "default": true },
+        "light_distance": { "description": "Metres at which each of the building's lights fades out, twice that for lights outside the rooms; 0 for never. Written only when not 40.", "type": "number", "minimum": 0, "maximum": 10000, "default": 40 },
+        "openings": { "description": "How doors and windows reach Unreal Engine. near: they are still meshes of the building and become real door and window actors only near the player. always: every one is a real actor everywhere. Written only when always.", "enum": ["near", "always"], "default": "near" },
+        "openings_radius": { "description": "The distance in metres from the player within which doors and windows are real actors. Written only when not 30.", "type": "number", "exclusiveMinimum": 0, "maximum": 10000, "default": 30 },
         "sync_after_build": { "description": "Update the building in the target editor after every successful build while that editor is open.", "type": "boolean", "default": true },
         "target": {
           "description": "The editor project the building was last delivered into. null before the first delivery.",

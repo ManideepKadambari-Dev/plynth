@@ -46,12 +46,14 @@ using Json = nlohmann::ordered_json;
 // Version 15 of the plan adds the optional shape keys of 0.5.3, each written only when used: a room's "level_offset", a
 // floor's "steps_at_doors", "decals" and "shells", an opening's "jali" and a wall's "lean" and "batter" (PlanShapes.h);
 // the step from 14 adds nothing, and an older plan reads with every value at its default, which builds as before.
-// The plan is written as version 15 and the project as version 9 once the steps below are in; every older version
+// Version 16 of the plan adds the optional decal key "style" (0.5.4), the id of the style preset that laid the decal,
+// written only when set; the step from 15 adds nothing, and an older decal reads as one the user placed.
+// The plan is written as version 16 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 15;
+inline constexpr int kPlanFormatVersion = 16;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 9;
 

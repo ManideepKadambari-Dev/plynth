@@ -66,7 +66,7 @@ private:
     QLabel* lightList_ = nullptr;
     QCheckBox* cullOn_ = nullptr;
     std::map<std::string, QDoubleSpinBox*> cullDistances_;
-    QCheckBox* farOn_ = nullptr;
+    QComboBox* farMode_ = nullptr;
     QComboBox* farTextureSize_ = nullptr;
     QSpinBox* farTriangles_ = nullptr;
     QDoubleSpinBox* farDistance_ = nullptr;

@@ -4,11 +4,15 @@ from .. import mesh_settings, ue
 from ..lod_rules import lod_file, lod_screen_sizes
 from ..registry import step
 
+# The tag of the lod_reduction step on a mesh whose distance versions the engine made; this step leaves those alone.
+REDUCED_TAG = "PlynthLods"
+
 
 # Brings in the distance versions of each mesh and sets when each one shows. The export writes each version as a
 # file of its own beside the meshes (see-through meshes, and every mesh when the quality target turns Nanite
 # off), and this step imports them as the levels of the mesh, at most the target's count. A mesh with Nanite on
-# gets none, as Nanite does its own, and a mesh without version files is left as it is.
+# gets none, as Nanite does its own, and a mesh without version files is left as it is, or gets versions made by the
+# engine in the lod_reduction step.
 @step("lods", 32, "import_failed")
 def run(ctx):
     tools = ue.mesh_tools()
@@ -18,7 +22,7 @@ def run(ctx):
         if mesh is None or nanite_on(mesh):
             continue
         files = wanted_files(ctx, asset_entry["asset"])
-        if not files and tools.get_lod_count(mesh) < 2:
+        if not files and (tools.get_lod_count(mesh) < 2 or ue.get_tag(mesh, REDUCED_TAG)):
             continue
         changed = bring_in(tools, mesh, files)
         changed = set_sizes(tools, mesh) or changed

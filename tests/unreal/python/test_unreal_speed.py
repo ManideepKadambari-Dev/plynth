@@ -396,6 +396,32 @@ class MasterNotesTests(unittest.TestCase):
                           "left out."])
         self.assertEqual(ctx.result.to_json()["notes"], ctx.result.notes)
 
+    # A master or far version material without a use the sends need fails the check, also with Pack off for the far
+    # version's material, which a send makes either way.
+    def test_a_master_without_a_use_fails(self):
+        lacking = {}
+
+        def missing(material):
+            return lacking.get(material.get_name(), [])
+        with mock.patch.object(master_check.master_graph, "missing_usages", missing):
+            _, status, _ = self.send()
+            self.assertEqual(status, "pass")
+            lacking[master_check.MASTER_NAME] = ["MATUSAGE_Nanite", "MATUSAGE_InstancedStaticMeshes"]
+            _, status, message = self.send()
+            self.assertEqual(status, "fail")
+            self.assertIn("not marked for use with Nanite, InstancedStaticMeshes", message)
+            lacking.clear()
+            ctx = context(self.folder, project_folder=self.folder)
+            far = self.store.add(Material(ctx.materials_folder + "/M_House_Far"))
+            ctx.far_proxy = {"material": far.path}
+            lacking["M_House_Far"] = ["MATUSAGE_Nanite"]
+            ctx.pack = False
+            status, message = master_check.run(ctx)
+            self.assertEqual(status, "fail")
+            self.assertIn("M_House_Far is not marked for use with Nanite", message)
+            lacking.clear()
+            self.assertEqual(master_check.run(ctx)[0], "pass")
+
     def test_a_note_is_said_once(self):
         result = Result("x")
         result.note("a")

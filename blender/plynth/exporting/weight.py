@@ -29,14 +29,14 @@ def mesh_triangles(mesh):
 
 # Counts what the written meshes cost an engine: the placed objects, the mesh data written (a shared mesh once),
 # the triangles stored (a shared mesh once), the triangles every placement draws and the material slots over every
-# placed object. Collision meshes and lights are left out.
+# placed object. Collision meshes, lights and the simpler LOD levels are left out: an engine draws one level at a time.
 def mesh_counts(objects):
     meshes = {}
     placed = 0
     slots = 0
     drawn = 0
     for obj in objects:
-        if obj.type != "MESH" or obj.get("plynth_kind") == COLLISION_KIND:
+        if obj.type != "MESH" or obj.get("plynth_kind") in (COLLISION_KIND, "lod"):
             continue
         placed += 1
         slots += len(obj.material_slots)

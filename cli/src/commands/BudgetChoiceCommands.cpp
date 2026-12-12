@@ -96,10 +96,13 @@ Json cullJson(const CullBudget& cull) {
     return out;
 }
 
-// The far version choice with every field.
+// The far version choice with every field. enabled is what plain exports do; unreal_sends is what the Unreal link
+// sends do (on unless the choice was saved as off); chosen says whether a choice was saved at all.
 Json farJson(const FarProxyBudget& farChoice) {
     Json out = Json::object();
-    out["enabled"] = farChoice.enabled;
+    out["enabled"] = farChoice.enabledFor(false);
+    out["unreal_sends"] = farChoice.enabledFor(true);
+    out["chosen"] = farChoice.chosen;
     out["texture_size"] = farChoice.textureSize;
     out["triangles"] = farChoice.triangles;
     out["distance"] = farChoice.distance;
@@ -424,8 +427,11 @@ Answer farCommand(const ChoiceOptions& options, const RunContext& context) {
                          }
                          Answer failed;
                          long long value = 0;
-                         if (!options.enabled.empty() && !parseSwitch(command, "--enabled", options.enabled, farChoice.enabled, failed)) {
-                             return failed;
+                         if (!options.enabled.empty()) {
+                             if (!parseSwitch(command, "--enabled", options.enabled, farChoice.enabled, failed)) {
+                                 return failed;
+                             }
+                             farChoice.chosen = true;
                          }
                          if (!options.textureSize.empty()) {
                              if (!parseWhole(command, "--texture-size", options.textureSize, value, failed)) {
@@ -585,11 +591,13 @@ std::vector<CommandSpec> budgetChoiceCommands() {
     farSpec.words = {"budget", "far"};
     farSpec.description =
         "Show or set the far version of each building: one merged, simplified mesh with one baked texture, written next to "
-        "the full building for use at long distances. Off by default.";
+        "the full building for use at long distances. Unreal link sends make it unless you turn it off; plain exports make it "
+        "only when you turn it on.";
     farSpec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ChoiceOptions>();
         addProjectOption(sub, options->project);
-        sub.add_option("--enabled", options->enabled, "Make the far version on every export, or not.")
+        sub.add_option("--enabled", options->enabled, "Make the far version on every export (on), or on none, Unreal sends too (off). Without a choice, Unreal sends "
+                       "make it and plain exports do not.")
             ->check(CLI::IsMember({"on", "off"}));
         sub.add_option("--texture-size", options->textureSize,
                        "Side of the baked texture in pixels, a power of two from 128 to 8192. Default 1024.")
@@ -598,7 +606,7 @@ std::vector<CommandSpec> budgetChoiceCommands() {
             ->type_name("N");
         sub.add_option("--distance", options->distance, "Metres from where the engine swaps to it, 10 to 100000. Default 200.")
             ->type_name("metres");
-        sub.add_flag("--reset", options->reset, "Put every far version choice back to its default first.");
+        sub.add_flag("--reset", options->reset, "Put every far version choice back to its default first, which also clears an on or off.");
         return [options](const RunContext& context) { return farCommand(*options, context); };
     };
 

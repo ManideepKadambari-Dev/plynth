@@ -113,15 +113,25 @@ class RoleTests(unittest.TestCase):
 
 
 class NaniteTests(unittest.TestCase):
-    def test_the_floor_is_two_thousand(self):
-        self.assertEqual(mesh_settings.NANITE_TRIANGLE_FLOOR, 2000)
-
     def test_full_fallback(self):
         settings = Texture()
         settings.props.update({"fallback_relative_error": 0.0, "keep_percent_triangles": 1.0})
         self.assertTrue(mesh_settings.fallback_full(settings))
         settings.props["keep_percent_triangles"] = 0.5
         self.assertFalse(mesh_settings.fallback_full(settings))
+
+    # A fallback the engine builds by its own heuristic or by triangle share is not full, nor one trimmed.
+    def test_full_fallback_needs_the_relative_error_target(self):
+        settings = Texture()
+        settings.props.update({"fallback_relative_error": 0.0, "keep_percent_triangles": 1.0,
+                               "trim_relative_error": 0.0, "fallback_target": "NaniteFallbackTarget.RELATIVE_ERROR"})
+        with mock.patch.object(mesh_settings.ue, "enum_value", lambda name, value: "%s.%s" % (name, value)):
+            self.assertTrue(mesh_settings.fallback_full(settings))
+            settings.props["fallback_target"] = "NaniteFallbackTarget.AUTO"
+            self.assertFalse(mesh_settings.fallback_full(settings))
+            settings.props["fallback_target"] = "NaniteFallbackTarget.RELATIVE_ERROR"
+            settings.props["trim_relative_error"] = 0.1
+            self.assertFalse(mesh_settings.fallback_full(settings))
 
 
 if __name__ == "__main__":

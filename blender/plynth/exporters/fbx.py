@@ -1,4 +1,6 @@
 import contextlib
+import datetime
+import hashlib
 import importlib
 
 import bpy
@@ -38,7 +40,7 @@ def export(objects, filepath, path_mode, embed=False):
             obj.select_set(False)
         for obj in objects:
             obj.select_set(True)
-    with relative_texture_names(path_mode), blank_native_file():
+    with relative_texture_names(path_mode), blank_native_file(), stable_output():
         bpy.ops.export_scene.fbx(**options)
 
 
@@ -104,6 +106,57 @@ def blank_native_file():
         yield
     finally:
         module.elem_props_compound = original
+
+
+# The creation time the header carries in place of the time of the export.
+FIXED_TIME = datetime.datetime(2000, 1, 1)
+
+
+# While active, the same objects always give the same bytes (issue 241, an unchanged file is copied from the last export
+# and must equal what a new write would give): the header carries a fixed creation time instead of the time of the
+# export, each node's id comes from a hash of its key that does not change from one run to the next (Python's own hash of
+# a text differs in every process), and the ids handed out earlier are forgotten so a file does not depend on the files
+# written before it. Nothing else in the file changes. When this Blender has no such function to wrap, nothing is changed
+# and a line is printed.
+@contextlib.contextmanager
+def stable_output():
+    try:
+        package = bpy.types.EXPORT_SCENE_OT_fbx.__module__
+        binary = importlib.import_module(package + ".export_fbx_bin")
+        utils = importlib.import_module(package + ".fbx_utils")
+        original_header = binary.fbx_header_elements
+        original_uuid = utils._key_to_uuid
+        utils.UUID, utils._keys_to_uuids, utils._uuids_to_keys
+    except (AttributeError, ImportError):
+        print("fbx export: stable output wrapper not available in this Blender, exporting without it")
+        yield
+        return
+
+    def fixed_header(root, scene_data, time=None):
+        return original_header(root, scene_data, FIXED_TIME)
+
+    def stable_uuid(uuids, key):
+        if isinstance(key, int) and 0 <= key < 2 ** 63:
+            return original_uuid(uuids, key)
+        found = int.from_bytes(hashlib.sha1(repr(key).encode("utf-8")).digest()[:8], "big") % (2 ** 63)
+        if found > int(1e9) and (found % int(1e9)) not in uuids:
+            found = found % int(1e9)
+        step = 1 if found < 2 ** 62 else -1
+        while found in uuids:
+            found += step
+        return utils.UUID(found)
+
+    utils._keys_to_uuids.clear()
+    utils._uuids_to_keys.clear()
+    binary.fbx_header_elements = fixed_header
+    utils._key_to_uuid = stable_uuid
+    try:
+        yield
+    finally:
+        binary.fbx_header_elements = original_header
+        utils._key_to_uuid = original_uuid
+        utils._keys_to_uuids.clear()
+        utils._uuids_to_keys.clear()
 
 
 # Returns the classes of the property groups render engine add-ons attach to lights.

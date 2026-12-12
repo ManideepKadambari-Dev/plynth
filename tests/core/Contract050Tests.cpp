@@ -166,6 +166,16 @@ TEST_CASE("the plain export options round trip in a version 5 or newer file and 
     CHECK(schemaProblem("export-options.schema.json", loose(json)).empty());
     CHECK(exportOptionsFromJson(json).options == options);
 
+    options.plain = {};
+    options.plain.lods = false;
+    json = exportOptionsToJson(options);
+    CHECK(json["plain"] == Json{{"lods", false}});
+    CHECK(json["version"] == 6);
+    CHECK(schemaProblem("export-options.schema.json", loose(json)).empty());
+    CHECK(exportOptionsFromJson(json).options == options);
+    CHECK(PlainExportOptions{}.lods);
+    CHECK_FALSE(exportOptionsToJson(ExportOptions{}).contains("plain"));
+
     const TempDir dir("contract050-options");
     writeText(dir.path() / "export-options.json", readTextFile(exportData("options_version_4.json")));
     const ExportOptionsRead old = readExportOptions(dir.path());
@@ -190,12 +200,14 @@ TEST_CASE("the export job carries the format, the embedded textures and the cut 
                                         tmp.path() / "s", "export-00000005", tmp.path() / "result.json");
     CHECK_FALSE(plainJob["params"].contains("format"));
     CHECK_FALSE(plainJob["params"].contains("embed_textures"));
+    CHECK_FALSE(plainJob["params"].contains("lod_groups"));
     CHECK_FALSE(plainJob["params"]["shaping"].contains("lighten"));
     CHECK_FALSE(plainJob["params"]["shaping"].contains("share_repeats"));
 
     ExportSettings settings;
     settings.format = "glb";
     settings.embedTextures = true;
+    settings.lodGroups = true;
     settings.shaping.lighten = false;
     settings.shaping.shareRepeats = false;
     group.file = "Untitled.glb";
@@ -203,6 +215,7 @@ TEST_CASE("the export job carries the format, the embedded textures and the cut 
                                    "export-00000006", tmp.path() / "result.json");
     CHECK(job["params"]["format"] == "glb");
     CHECK(job["params"]["embed_textures"] == true);
+    CHECK(job["params"]["lod_groups"] == true);
     CHECK(job["params"]["shaping"]["lighten"] == false);
     CHECK(job["params"]["shaping"]["share_repeats"] == false);
     INFO(schemaProblem("blender-job.schema.json", loose(job)));

@@ -101,3 +101,97 @@ def save_all():
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/PlynthTestLevel")
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+
+
+# Opens a new World Partition level made from the engine's open world template, where interior copies can go on a data
+# layer. Raises when the level cannot be made.
+def open_partition_level(path="/Game/Plynth/TestLevels/L_InteriorPartition"):
+    editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    if not editor.new_level_from_template(path, "/Engine/Maps/Templates/OpenWorld"):
+        raise RuntimeError("the level %s could not be made from the open world template" % path)
+
+
+# Reads what a send with a far version left in the level and writes it to a JSON file: the far swap distance of the leaf
+# of every placed door and window copy, which HLOD property the far version and the other meshes carry, and any HLOD
+# actor with its meshes. Also saves a picture of the far mesh alone to the picture path. The tag names the building.
+def far_report(tag, json_path, picture_path, scripts=None, build=True):
+    import json
+    import math
+    import sys
+    if scripts and scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from plynth_unreal import components, screenshot
+
+    report = {"leaves": [], "far": None, "hlod_property": None, "others_in_hlod": [], "hlod": {}, "picture": None}
+    ours = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+            if tag in [str(t) for t in a.tags]]
+    report["actors"] = [a.get_actor_label() for a in ours]
+    far = None
+    meshes = []
+    for actor in ours:
+        for child in actor.get_components_by_class(unreal.ChildActorComponent):
+            copy = child.get_editor_property("child_actor_template")
+            leaves = copy.get_components_by_class(unreal.StaticMeshComponent) if copy else []
+            for leaf in leaves:
+                tags = [str(t) for t in leaf.get_editor_property("component_tags")]
+                if leaf.get_name() == "Leaf" or "PlynthLeaf" in tags:
+                    report["leaves"].append({"component": child.get_name(), "leaf": leaf.get_name(),
+                                             "max_draw_cm": leaf.get_editor_property("ld_max_draw_distance")})
+        for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+            if "Plynth.Far" in [str(t) for t in component.get_editor_property("component_tags")]:
+                far = component
+            elif "Plynth.StaticLeaf" in [str(t) for t in component.get_editor_property("component_tags")]:
+                # Doors and windows shown still away from the player hide at the far distance.
+                meshes.append(component)
+                report["leaves"].append({"component": component.get_name(), "leaf": "still",
+                                         "max_draw_cm": component.get_editor_property("ld_max_draw_distance")})
+            else:
+                meshes.append(component)
+                name = component.get_name().lower()
+                if "door" in name or "window" in name:
+                    # Doors and windows of a library asset are mesh components of the building, not child actors.
+                    report["leaves"].append({"component": component.get_name(), "leaf": "mesh",
+                                             "max_draw_cm": component.get_editor_property("ld_max_draw_distance")})
+    if far is not None:
+        report["far"] = {"component": far.get_name(), "mesh": far.get_editor_property("static_mesh").get_path_name(),
+                         "min_draw_cm": far.get_editor_property("min_draw_distance")}
+        for name in components.HLOD_PROPERTIES:
+            try:
+                value = far.get_editor_property(name)
+            except Exception:
+                continue
+            report["hlod_property"] = name
+            report["far"]["hlod"] = bool(value)
+            report["others_in_hlod"] = [m.get_name() for m in meshes if bool(m.get_editor_property(name))]
+            break
+        # The far mesh alone, drawn from the building's usual corner view with its swap distance taken off.
+        far.set_editor_property("min_draw_distance", 0.0)
+        for other in meshes:
+            other.set_visibility(False)
+        center, radius = screenshot.view_of(ours)
+        direction = screenshot.view_direction()
+        distance = radius / math.sin(math.radians(screenshot.FIELD_OF_VIEW) / 2.0) * 1.05
+        eye = [center[i] + direction[i] * distance for i in range(3)]
+        screenshot.capture(picture_path, eye, center, screenshot.FIELD_OF_VIEW)
+        screenshot.wait_for_rendering()
+        report["picture"] = screenshot.capture(picture_path, eye, center, screenshot.FIELD_OF_VIEW)
+        for other in meshes:
+            other.set_visibility(True)
+    if build:
+        tried = []
+        for command in ("wp.Editor.BuildHLODs", "WorldPartition.BuildHLODs", "wp.Editor.HLOD.Build"):
+            tried.append(command)
+            try:
+                console(command)
+            except Exception as error:
+                tried.append("failed: %s" % error)
+        report["hlod"]["tried"] = tried
+    found = []
+    for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+        if "HLOD" in actor.get_class().get_name():
+            found.append({"label": actor.get_actor_label(), "meshes": [
+                c.get_editor_property("static_mesh").get_path_name() for c in
+                actor.get_components_by_class(unreal.StaticMeshComponent) if c.get_editor_property("static_mesh")]})
+    report["hlod"]["actors"] = found
+    with open(json_path, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)

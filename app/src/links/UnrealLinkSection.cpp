@@ -577,8 +577,9 @@ void UnrealLinkSection::addSwitches()
 }
 
 // Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
-// layer, and the building type tag. A text is saved when its field is left, and refused with a line saying why when
-// it is not a path or a type Unreal can take.
+// layer, the building type tag, the draw cost switches (Nanite, distance versions, the light fade distance) and how
+// doors and windows reach the game (real actors only near the player, and that distance). A text is saved when its
+// field is left, and refused with a line saying why when it is not a path or a type Unreal can take.
 void UnrealLinkSection::addGameSettings(
     const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox)
 {
@@ -633,11 +634,63 @@ void UnrealLinkSection::addGameSettings(
           tr("The World Partition HLOD layer that merges far copies into one cheap mesh, for example "
              "/Game/Plynth/HLOD_Plynth_Buildings. Plynth makes it when it is missing. Empty: no layer"),
           false, &plynth::EngineLinkOptions::hlodLayer);
+    game->addWide(addBox(game, tr("Nanite"), options_.nanite,
+                         tr("On: every opaque mesh of the building uses Nanite with all its triangles and a full detail "
+                            "fallback, so many copies in one level cost few draws. Glass never uses Nanite. Off: no mesh "
+                            "uses Nanite"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.nanite = on; }); }));
+    game->addWide(addBox(game, tr("Distance versions without Nanite"), options_.lods,
+                         tr("On: meshes that do not use Nanite, such as glass, get distance versions Unreal Engine makes at "
+                            "half and a quarter of their triangles. The mesh itself is never changed"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.lods = on; }); }));
+    auto* lightDistance = new QDoubleSpinBox(game);
+    lightDistance->setDecimals(0);
+    lightDistance->setRange(0.0, plynth::kMaxLightDistance);
+    lightDistance->setSingleStep(5.0);
+    lightDistance->setValue(options_.lightDistance);
+    lightDistance->setSuffix(tr(" m"));
+    lightDistance->setSpecialValueText(tr("Never"));
+    lightDistance->setFont(t.font(TextRole::Mono));
+    lightDistance->setStyle(t.controlStyle());
+    lightDistance->setToolTip(tr("The distance at which each light of the building fades out, so a street of buildings "
+                                 "does not light every room. Lights outside the rooms reach twice as far. 0: never"));
+    connect(lightDistance, &QDoubleSpinBox::editingFinished, this, [this, lightDistance] {
+        const double value = lightDistance->value();
+        if (value == options_.lightDistance)
+            return;
+        saveLink([value](plynth::EngineLinkOptions& link) { link.lightDistance = value; });
+    });
+    switches_.append(lightDistance);
+    game->addRow(tr("Lights fade at"), lightDistance);
+    game->addWide(addBox(game, tr("Doors and windows open only near the player"), options_.openingsNear,
+                         tr("On: doors and windows are still meshes of the building and become real door and window "
+                            "actors that open and close only near the player, so a city of buildings holds few actors. "
+                            "They look the same at every distance. Off: every door and window is a real actor everywhere"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.openingsNear = on; }); }));
+    auto* openingsRadius = new QDoubleSpinBox(game);
+    openingsRadius->setDecimals(0);
+    openingsRadius->setRange(1.0, plynth::kMaxOpeningsRadius);
+    openingsRadius->setSingleStep(5.0);
+    openingsRadius->setValue(options_.openingsRadius);
+    openingsRadius->setSuffix(tr(" m"));
+    openingsRadius->setFont(t.font(TextRole::Mono));
+    openingsRadius->setStyle(t.controlStyle());
+    openingsRadius->setToolTip(tr("How near the player a door or window must be to become a real actor that opens"));
+    connect(openingsRadius, &QDoubleSpinBox::editingFinished, this, [this, openingsRadius] {
+        const double value = openingsRadius->value();
+        if (value == options_.openingsRadius)
+            return;
+        saveLink([value](plynth::EngineLinkOptions& link) { link.openingsRadius = value; });
+    });
+    switches_.append(openingsRadius);
+    game->addRow(tr("Doors open within"), openingsRadius);
     game->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
     if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
         options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
-        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer)
+        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
+        options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance ||
+        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius)
         game->setFolded(false);
     column_->addWidget(game);
 }
@@ -758,7 +811,7 @@ void UnrealLinkSection::addLooks()
     t.setText(farBox, TextRole::Body);
     farBox->setChecked(options_.farGlassDistance > 0.0);
     farBox->setToolTip(tr("From the distance below on, windows show an opaque glass that costs far less to draw. Up "
-                          "close they keep their see-through glass. Off keeps see-through glass at every distance"));
+                          "close they keep their see-through glass. On by default. Off keeps see-through glass at every distance"));
     connect(farBox, &QCheckBox::clicked, this, [this](bool on) {
         saveLink([on](plynth::EngineLinkOptions& link) { link.farGlassDistance = on ? plynth::kDefaultFarGlassDistance : 0.0; });
     }, Qt::QueuedConnection);
@@ -777,6 +830,17 @@ void UnrealLinkSection::addLooks()
         saveLink([value](plynth::EngineLinkOptions& link) { link.farGlassDistance = value; });
     });
     looks->addRow(tr("From"), distance);
+    if (context_) {
+        const bool farVersion = context_().project.settings.budget.farProxy.enabledFor(true);
+        auto* farNote = new QLabel(farVersion ? tr("Far version of the building: on. Turn it off under Export budget.")
+                                              : tr("Far version of the building: off. Turn it on under Export budget."),
+                                   looks);
+        farNote->setWordWrap(true);
+        t.setText(farNote, TextRole::Small);
+        farNote->setToolTip(tr("A merged mesh with one baked texture that shows from far away. It makes a send take "
+                               "longer because the build bakes it. Nothing changes up close"));
+        looks->addWide(farNote);
+    }
 
     auto* interiors = new QCheckBox(tr("Fake interiors"), looks);
     t.setText(interiors, TextRole::Body);
@@ -815,7 +879,7 @@ void UnrealLinkSection::addLooks()
 
     looks->setAdvanced(true);
     if (options_.variation != plynth::EngineVariation{} || !options_.copyVariations.empty() ||
-        options_.farGlassDistance > 0.0 || options_.fakeInteriors)
+        options_.farGlassDistance != plynth::kDefaultFarGlassDistance || options_.fakeInteriors)
         looks->setFolded(false);
     column_->addWidget(looks);
 }

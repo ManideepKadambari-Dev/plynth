@@ -57,6 +57,7 @@ ExportBudget everyChoice()
     b.cull.enabled = true;
     b.cull.distances = {{"tiny", 5.0}, {"medium", 0.0}};
     b.farProxy.enabled = true;
+    b.farProxy.chosen = true;
     b.farProxy.textureSize = 2048;
     b.farProxy.triangles = 5000;
     b.farProxy.distance = 300.0;
@@ -98,6 +99,43 @@ GameplayRoom room(const std::string& id, double x0)
     return r;
 }
 
+}
+
+TEST_CASE("the far version is on for Unreal sends unless a saved choice says off", "[core][budget][choices]")
+{
+    FarProxyBudget none;
+    CHECK_FALSE(none.enabledFor(false));
+    CHECK(none.enabledFor(true));
+    Json written = farProxyBudgetToJson(none);
+    CHECK(written.is_null());
+
+    FarProxyBudget off;
+    off.enabled = false;
+    off.chosen = true;
+    CHECK_FALSE(off.enabledFor(false));
+    CHECK_FALSE(off.enabledFor(true));
+    CHECK_FALSE(off.isDefault());
+    written = farProxyBudgetToJson(off);
+    REQUIRE(written.contains("enabled"));
+    CHECK(written["enabled"] == false);
+    FarProxyBudget back;
+    REQUIRE(farProxyBudgetFromJson(written, back).ok());
+    CHECK(back == off);
+
+    FarProxyBudget on;
+    on.enabled = true;
+    on.chosen = true;
+    CHECK(on.enabledFor(false));
+    CHECK(on.enabledFor(true));
+
+    // Tuned numbers without a saved on or off leave the choice open.
+    FarProxyBudget tuned;
+    tuned.triangles = 5000;
+    written = farProxyBudgetToJson(tuned);
+    CHECK_FALSE(written.contains("enabled"));
+    REQUIRE(farProxyBudgetFromJson(written, back).ok());
+    CHECK_FALSE(back.chosen);
+    CHECK(back.enabledFor(true));
 }
 
 TEST_CASE("the choices are off by default and the default budget is unchanged", "[core][budget][choices]")
@@ -420,6 +458,23 @@ TEST_CASE("an export job carries each choice only when it is on", "[core][export
     CHECK(params["far_proxy"]["texture"] == "Flat_Far_BaseColor.png");
     CHECK(params["far_proxy"]["texture_size"] == 2048);
     CHECK(params["far_proxy"]["triangles"] == 5000);
+
+    // The far version by default: plain exports leave it out, Unreal sends ask for it, a saved off stops both.
+    ExportSettings unrealSettings;
+    unrealSettings.profile = ExportProfile::Unreal;
+    const Json unrealJob = makeExportJob(project, {group}, {}, ExportBuildState{}, unrealSettings, root, root / "s", "export-1a2b3c4d", root / "r.json");
+    CHECK(schemaProblem("blender-job.schema.json", plain(unrealJob)) == "");
+    REQUIRE(unrealJob["params"].contains("far_proxy"));
+    CHECK(unrealJob["params"]["far_proxy"]["distance"] == kDefaultFarDistance);
+    CHECK(unrealJob["params"]["far_proxy"]["triangles"] == kDefaultFarTriangles);
+    unrealSettings.budget.farProxy.chosen = true;
+    const Json unrealOff = makeExportJob(project, {group}, {}, ExportBuildState{}, unrealSettings, root, root / "s", "export-1a2b3c4d", root / "r.json");
+    CHECK_FALSE(unrealOff["params"].contains("far_proxy"));
+    ExportSettings plainOn;
+    plainOn.budget.farProxy.enabled = true;
+    plainOn.budget.farProxy.chosen = true;
+    const Json plainOnJob = makeExportJob(project, {group}, {}, ExportBuildState{}, plainOn, root, root / "s", "export-1a2b3c4d", root / "r.json");
+    CHECK(plainOnJob["params"].contains("far_proxy"));
 
     // Streaming needs a size to apply to: with no part sizes it is not sent.
     ExportSettings noSizes;

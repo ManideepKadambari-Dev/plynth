@@ -69,7 +69,8 @@ jobs:
   build-debug:
     name: Debug build
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.license_texts) }}
-    runs-on: windows-latest
+    # The two compile jobs run on a 16 core Avrea machine; every other job stays on the free GitHub runners.
+    runs-on: avrea-windows-2025-16-vcpu
     timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 120 }}
     permissions:
       contents: read
@@ -218,7 +219,7 @@ jobs:
   build-release:
     name: Release build
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.license_texts) && (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) }}
-    runs-on: windows-latest
+    runs-on: avrea-windows-2025-16-vcpu
     timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 120 }}
     permissions:
       contents: read
@@ -422,6 +423,10 @@ jobs:
           name: test-tree-debug
           path: out/build/msvc
 
+      - name: Map the folder the build was made in
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/map-build-root.ps1" -Tree "$env:GITHUB_WORKSPACE/out/build/msvc"'
+
       - name: Test Debug
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE/.github/scripts/run-tests.ps1" -Preset debug -Shard ${{ matrix.shard }} -ShardCount 12 -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
@@ -492,6 +497,10 @@ jobs:
         with:
           name: test-tree-release
           path: out/build/msvc
+
+      - name: Map the folder the build was made in
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/map-build-root.ps1" -Tree "$env:GITHUB_WORKSPACE/out/build/msvc"'
 
       - name: Test Release
         shell: pwsh
@@ -694,6 +703,10 @@ jobs:
         with:
           name: test-tree-release
           path: out/build/msvc
+
+      - name: Map the folder the build was made in
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/map-build-root.ps1" -Tree "$env:GITHUB_WORKSPACE/out/build/msvc"'
 
       - name: Download the update driver
         continue-on-error: true

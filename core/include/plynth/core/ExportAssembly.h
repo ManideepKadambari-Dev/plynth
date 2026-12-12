@@ -152,6 +152,8 @@ struct AssemblyComponent {
 };
 
 // What the project's game budget allows, for the engine side to enforce (issue 252). Missing values are null.
+// makeExportAssembly fills it from project.settings.budget: lights from ExportBudget::lights, shadowedLights from
+// ExportBudget::shadowLights; budgets stays empty (written as null) when neither is set.
 struct AssemblyBudgets {
     std::optional<int> lights;
     std::optional<int> shadowedLights;

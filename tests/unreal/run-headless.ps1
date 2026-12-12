@@ -13,13 +13,19 @@ param(
     [int]$FirstStartMinutes = 90,
     [int]$StepMinutes = 40,
     [switch]$LookOnly,
-    [switch]$SaveLook
+    [switch]$InteriorLayers,
+    [switch]$FarProxy,
+    [switch]$SaveLook,
+    [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
 
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
 # sample project sent with the self check, a second send after a plan change that also swaps the engine's own
 # material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
-# Pack with materials off, and last the starter level with its own picture. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
+# Pack with materials off, and last the starter level with its own picture. With -ProjectSettings template the project copy
+# gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader model 6, virtual shadow maps), so
+# Nanite draws; test keeps the test project's, which has shader model 5 only. Every answer, report and screenshot lands in
+# one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -28,6 +34,7 @@ $sourceProject = Join-Path $repo 'engines\unreal\tests\PlynthLinkTest'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:steps = New-Object System.Collections.ArrayList
 $script:answerCount = 0
+. (Join-Path $PSScriptRoot 'template-rendering.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Records one step of the run with its result and a short note, and prints it.
@@ -574,7 +581,8 @@ import unreal
 for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
     tags = [str(tag) for tag in actor.tags]
     if any(tag.startswith("Plynth:") for tag in tags):
-        height = 0.0 if "KEEP_TAG" in tags else -100000.0
+        # The interior copy of the kept building stays with it.
+        height = 0.0 if ("KEEP_TAG" in tags or "KEEP_TAG:Interior" in tags) else -100000.0
         actor.set_actor_location(unreal.Vector(0.0, 0.0, height), False, False)
 '@
 
@@ -599,6 +607,7 @@ foreach ($name in 'config', 'scripts', 'extensions', 'datafiles', 'xdg') { New-F
 
 Copy-Item -Recurse $sourceProject $script:run
 $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
 
 # The editor runs a copy of the shipped scripts, so compiled Python files never land in the source tree.
 Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
@@ -628,6 +637,7 @@ if ($Blender) { $script:plynthEnv['PLYNTH_BLENDER'] = (Resolve-Path $Blender).Pa
 Write-Host "Run folder: $script:run"
 Write-Host "Plynth: $script:plynthExe"
 Write-Host "Editor: $Editor on $Endpoint"
+Write-Host "Project renderer settings: $ProjectSettings"
 
 $failedSteps = 0
 try {
@@ -765,6 +775,82 @@ try {
         $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
             (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
         Add-Step 'the test level is back at golden hour' $lit ''
+    }
+
+    # With -InteriorLayers the sample is sent with its inside set apart into a World Partition level: the result names the
+    # interior Blueprint and the data layer, the self check's interior check passes, and a second send changes nothing.
+    if ($InteriorLayers -and $first.ContainsKey($ChangeSample)) {
+        $label = "$ChangeSample-interior"
+        $partition = Invoke-EditorPython 'import plynth_test_level; plynth_test_level.open_partition_level()'
+        Add-Step "${label}: a World Partition level is open" $partition ''
+        if ($partition) {
+            $interiorName = (Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name') + ' Interior'
+            $copy = Copy-Sample $ChangeSample $label $interiorName
+            $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--split-interior', 'on', '--project', $copy) 5
+            $problem = Get-AnswerProblem $set
+            Add-Step "${label}: link unreal set --split-interior on" (-not $problem) $problem
+            $built = if ($problem) { $null } else { Invoke-Build $label $copy }
+            if ($built -and -not (Get-AnswerProblem $built)) {
+                $send = Invoke-Send $label $copy
+                if (-not (Get-AnswerProblem $send)) {
+                    $result = Get-Value $send.Answer 'result'
+                    $inside = Get-Value $result 'interior'
+                    $check = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'interior' })
+                    $checkNote = if ($check.Count) { "check $($check[0].status): $($check[0].message)" } else { 'no interior check' }
+                    $layer = if ($inside) { Get-Value $inside 'data_layer' } else { $null }
+                    $passed = $inside -and $layer -and $check.Count -gt 0 -and $check[0].status -eq 'pass'
+                    Add-Step "${label}: the interior is on the data layer" $passed "interior $(Get-Value $inside 'blueprint'), data layer $layer; $checkNote"
+                    $again = Invoke-Send "$label-again" $copy
+                    if (-not (Get-AnswerProblem $again)) {
+                        $moved = @(Get-Actors $again | Where-Object { $_.action -in @('spawned', 'moved', 'removed') })
+                        Add-Step "${label}: a second send leaves the copies alone" ($moved.Count -eq 0) "$($moved.Count) copies spawned, moved or removed"
+                    }
+                }
+            }
+        }
+    }
+
+    # With -FarProxy the sample is sent with a far version and an HLOD layer into a World Partition level. The editor then
+    # writes a report: the far swap distance on the leaf of every placed door and window copy, the HLOD property the far
+    # version carries, any HLOD actor and a picture of the far mesh alone.
+    if ($FarProxy -and $first.ContainsKey($ChangeSample)) {
+        $label = "$ChangeSample-far"
+        $partition = Invoke-EditorPython 'import plynth_test_level; plynth_test_level.open_partition_level("/Game/Plynth/TestLevels/L_FarPartition")'
+        Add-Step "${label}: a World Partition level is open" $partition ''
+        if ($partition) {
+            $farName = (Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name') + ' Far'
+            $copy = Copy-Sample $ChangeSample $label $farName
+            $far = Invoke-Plynth "$label-far" @('budget', 'far', '--enabled', 'on', '--triangles', '3000', '--distance', '60', '--project', $copy) 5
+            $problem = Get-AnswerProblem $far
+            Add-Step "${label}: budget far --enabled on" (-not $problem) $problem
+            $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--hlod-layer', '/Game/Plynth/HLOD/HLOD_Far', '--project', $copy) 5
+            $problem = Get-AnswerProblem $set
+            Add-Step "${label}: link unreal set --hlod-layer" (-not $problem) $problem
+            $built = if ($problem) { $null } else { Invoke-Build $label $copy }
+            if ($built -and -not (Get-AnswerProblem $built)) {
+                $send = Invoke-Send $label $copy
+                if (-not (Get-AnswerProblem $send)) {
+                    $result = Get-Value $send.Answer 'result'
+                    $farPath = Join-Path $script:run "$label-far.json"
+                    $farShot = Join-Path $script:shots "$label-farmesh.png"
+                    $code = "import plynth_test_level; plynth_test_level.far_report(r'$($script:buildingTags[$copy])', r'$farPath', r'$farShot', r'$scripts')"
+                    $reported = Invoke-EditorPython $code
+                    Add-Step "${label}: the editor wrote the far report" ($reported -and (Test-Path $farPath)) $farPath
+                    if ($reported -and (Test-Path $farPath)) {
+                        $report = [System.IO.File]::ReadAllText($farPath) | ConvertFrom-Json
+                        $leaves = @(Get-List $report.leaves)
+                        $bad = @($leaves | Where-Object { [double]$_.max_draw_cm -le 0.0 -or [double]$_.max_draw_cm -gt 6001.0 })
+                        Add-Step "${label}: every door and window leaf hides beyond the far distance" ($leaves.Count -gt 0 -and $bad.Count -eq 0) "$($leaves.Count) leaves, $($bad.Count) wrong, expected 1 to 6000 cm"
+                        $flag = Get-Value $report 'hlod_property'
+                        $others = @(Get-List (Get-Value $report 'others_in_hlod'))
+                        Add-Step "${label}: only the far version goes into the HLOD mesh" ($flag -and $others.Count -eq 0) "property $flag, far $(Get-Value (Get-Value $report 'far') 'hlod'), $($others.Count) other meshes in HLOD"
+                        Add-Step "${label}: a picture of the far mesh was saved" ([bool](Get-Value $report 'picture')) $farShot
+                        $hlod = @(Get-List (Get-Value (Get-Value $report 'hlod') 'actors'))
+                        Add-Step "${label}: an HLOD actor holds the far mesh" ($hlod.Count -gt 0) "$($hlod.Count) HLOD actors; look at the report, the editor may need a manual HLOD build"
+                    }
+                }
+            }
+        }
     }
 
     $baseName = Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name'

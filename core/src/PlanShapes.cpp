@@ -145,6 +145,9 @@ Status checkDecalValues(const Decal& decal, const std::string& path)
     if (!std::isfinite(decal.rotation) || decal.rotation < 0.0 || decal.rotation >= 360.0) {
         return refuse("The decal rotation must be from 0 up to 360 degrees.", path, "rotation");
     }
+    if (decal.style && !detail::isMaterialName(*decal.style)) {
+        return refuse("The decal style \"" + *decal.style + "\" is not a valid name.", path, "style");
+    }
     return {};
 }
 

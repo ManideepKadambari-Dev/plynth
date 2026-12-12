@@ -12,15 +12,19 @@ CLASS_PREFIX = "PlynthClass:"
 GROUP_PREFIX = "PlynthGroup:"
 
 # The component kinds and the send groups of the assembly file (plan 1.5).
-KINDS = ("mesh", "instanced", "child", "light", "spline", "marker", "switch")
+KINDS = ("mesh", "instanced", "child", "light", "spline", "marker", "switch", "holder", "openings")
 LIGHTS = ("point", "spot", "rect")
 # shell_inside and shell_outside (issue 123) are the shell split by the rooms' side; exterior (issue 256) is the mesh of
 # the outside only version. All three are sent with the shell.
 GROUPS = ("shell", "shell_inside", "shell_outside", "openings", "props", "exterior")
 SEND_GROUPS = ("shell", "openings", "props")
 EXTERIOR_BLUEPRINT = "Exterior"
+INTERIOR_BLUEPRINT = "Interior"
+INTERIOR_TAG = "Plynth.Interior"
 OUTSIDE_TAG = "Plynth.Outside"
 INSIDE_TAG = "Plynth.Inside"
+PART_TAG = "Plynth.Part"
+LIBRARY_TAG = "Plynth.Library"
 
 # The name of the scene component every Plynth component hangs from.
 ROOT = "Root"
@@ -37,6 +41,11 @@ def blueprint_name(building):
 # Returns the name of the Blueprint of a building's outside only version.
 def exterior_blueprint_name(building):
     return "BP_%s_%s" % (building, EXTERIOR_BLUEPRINT)
+
+
+# Returns the name of the Blueprint of a building's inside.
+def interior_blueprint_name(building):
+    return "BP_%s_%s" % (building, INTERIOR_BLUEPRINT)
 
 
 # Returns the send group (shell, openings or props) a component group is sent with.
@@ -64,6 +73,28 @@ def exterior_specs(specs):
         elif item["group"] == "props" and OUTSIDE_TAG in tags:
             found.append(item)
     return found if any(item["group"] == "exterior" for item in found) else []
+
+
+# True for a component that belongs to the inside of the building: the inside half of the shell, anything tagged
+# Plynth.Inside (a door or window in an inside wall), and the furniture and set dressing. The export tags a part or a
+# library asset Plynth.Part or Plynth.Library and adds Plynth.Outside to every one made for the outside, so one of
+# them without that tag is furniture or dressing, which stands in the rooms.
+def is_inside(item):
+    tags = item["values"].get("tags", [])
+    if item["group"] == "shell_inside" or INSIDE_TAG in tags:
+        return True
+    return (item["group"] == "props" and item["kind"] in ("mesh", "instanced") and OUTSIDE_TAG not in tags
+            and (PART_TAG in tags or LIBRARY_TAG in tags))
+
+
+# Splits the planned components of the full building into (outside, inside). Only a building whose inside was set apart
+# (it has a shell_inside component) has an inside; for any other the inside list is empty and nothing moves.
+def split_interior(specs):
+    if not any(item["group"] == "shell_inside" for item in specs):
+        return list(specs), []
+    inside = [item for item in specs if is_inside(item) and item["group"] != "exterior"]
+    names = set(item["name"] for item in inside)
+    return [item for item in specs if item["name"] not in names], inside
 
 
 # Returns a component name made of letters, digits and underscores. A name too long for the engine keeps its start
@@ -188,6 +219,6 @@ def diff(existing, planned, groups):
     return plan
 
 
-# True when the diff changes the Blueprint.
+# True when the diff changes the Blueprint, its root's mobility included.
 def changes_anything(plan):
-    return bool(plan["add"] or plan["change"] or plan["remove"])
+    return bool(plan["add"] or plan["change"] or plan["remove"] or plan.get("root"))

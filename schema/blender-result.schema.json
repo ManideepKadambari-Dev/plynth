@@ -547,6 +547,8 @@
               "objects": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
               "role": { "description": "Issue 169: parts for a group's file of Plynth-made parts, <Stem>[_<Group>]_Parts.fbx. Missing means the shell's file.", "const": "parts" },
+              "hash": { "description": "Issue 241: SHA-1 of what decides the file's bytes, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "reused": { "description": "Issue 241: the file was copied from the last export because its hash was unchanged. Written only when true.", "const": true },
               "slots": { "description": "Material slots over the file's meshes. Missing means 0.", "type": "integer", "minimum": 0 },
               "meshes": { "description": "Each mesh of the file in file order. Missing means none.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } }
             }
@@ -580,7 +582,9 @@
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
               "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
               "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to (and only when the job asked for streaming): the kind of part.", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] },
-              "hash": { "description": "SHA-1 of the file, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
+              "hash": { "description": "SHA-1 of the file, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "source_hash": { "description": "Issue 241: SHA-1 of everything the picture is made from, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "reused": { "description": "Issue 241: the picture was copied from the last export because its source hash was unchanged. Written only when true.", "const": true }
             }
           }
         },
@@ -824,7 +828,8 @@
                 }
               }
             },
-            "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "level_triangles": { "description": "Only for a plain export with lod_groups: the triangles of the meshes that have each level of an LOD group, level 0 (the full meshes) first. A mesh with fewer levels adds only to the levels it has, and a mesh placed twice counts twice. Missing means no LOD group was made. For these exports files stays empty: the levels are in the group files, and entries name the full mesh object without _LOD0.", "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } }
           }
         },
         "kit": {

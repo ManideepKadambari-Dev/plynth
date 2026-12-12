@@ -37,7 +37,7 @@ function Invoke-Setup([string]$file, [string[]]$arguments) {
     # The uninstaller hands its work to a copy of itself and ends at once, so the helpers it starts are
     # followed by parent id until all of them have ended.
     # A test install never downloads Blender. An update leaves the tick box as it is, because it must skip it.
-    if ($arguments -notcontains '/PLYNTHUPDATE=1') { $arguments += '/MERGETASKS=!getblender' }
+    if ($arguments -notcontains '/PLYNTHUPDATE=1' -and -not ($arguments | Where-Object { $_ -like '/MERGETASKS=*' })) { $arguments += '/MERGETASKS=!getblender' }
     $started = (Get-Date).AddSeconds(-2)
     $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
     $null = $p.Handle
@@ -99,6 +99,13 @@ function Invoke-Cli([string]$launcher, [string[]]$arguments) {
     $global:LASTEXITCODE = 0
     try { return [pscustomobject]@{ Code = $code; Answer = ($text | ConvertFrom-Json) } }
     catch { return [pscustomobject]@{ Code = $code; Answer = $null } }
+}
+
+# Reads the update check setting of the installed copy: true or false, or null when it cannot be read.
+function Get-UpdateCheck {
+    $r = Invoke-Cli (Join-Path $app 'plynth.com') @('settings', 'show')
+    if ($r.Code -ne 0 -or -not $r.Answer) { return $null }
+    return $r.Answer.result.settings.update_check
 }
 
 # The path starts long and with a variable entry, both of which must survive.
@@ -181,6 +188,21 @@ try {
     }
     foreach ($f in $userData) { if (-not (Test-Path $f)) { Add-Failure "the uninstall removed user data: $f" } }
 
+    # The "Check for a newer Plynth" task: ticked leaves the check on, cleared turns it off, and setup never turns it on.
+    $code = Invoke-Setup $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$scratch\install-task-on.log")
+    if ($code -ne 0) { Add-Failure "the install with the update check ticked ended with code $code" }
+    if ((Get-UpdateCheck) -ne $true) { Add-Failure 'the update check is not on after an install that left the task ticked' }
+    Invoke-Setup (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') | Out-Null
+    $code = Invoke-Setup $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!getblender,!updatecheck', "/LOG=$scratch\install-task-off.log")
+    if ($code -ne 0) { Add-Failure "the install with the update check cleared ended with code $code" }
+    if ((Get-UpdateCheck) -ne $false) { Add-Failure 'the update check is still on after an install that cleared the task' }
+    if ((Get-Content -Raw (Join-Path $scratch 'install-task-off.log')) -notmatch 'update check is turned off') { Add-Failure 'turning the update check off was not logged' }
+    $code = Invoke-Setup $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!getblender,updatecheck', "/LOG=$scratch\install-task-again.log")
+    if ($code -ne 0) { Add-Failure "the install that ticked the task again ended with code $code" }
+    if ((Get-UpdateCheck) -ne $false) { Add-Failure 'an install turned a cleared update check back on' }
+    Invoke-Setup (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') | Out-Null
+    Remove-Item (Join-Path $env:PLYNTH_CONFIG_DIR 'settings.json') -ErrorAction SilentlyContinue
+
     if ($NoRuntimeSetup) {
         $log = Join-Path $scratch 'install-no-runtime.log'
         $code = Invoke-Setup $NoRuntimeSetup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log")
@@ -244,6 +266,7 @@ try {
         if ($code -ne 0) { Add-Failure "the install before the update ended with code $code" }
         # The installed copy is a release, so its update check is switched off before any start.
         $quiet = Invoke-Cli (Join-Path $app 'plynth.com') @('settings', 'set', '--update-check', 'false')
+        if ((Get-UpdateCheck) -ne $false) { Add-Failure 'the update check could not be read as off before the update' }
         $userBefore = @{}
         foreach ($f in $userData) { $userBefore[$f] = (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash }
         $configBefore = Get-Snapshot $env:PLYNTH_CONFIG_DIR
@@ -304,6 +327,7 @@ try {
         }
         if ((Get-ItemProperty -Path $updateKey -ErrorAction SilentlyContinue).DisplayVersion -ne $NewerVersion) { Add-Failure "Windows does not list Plynth $NewerVersion after the update" }
         if (Test-AppRunning) { Add-Failure 'Plynth was started again without being asked' }
+        if ((Get-UpdateCheck) -ne $false) { Add-Failure 'the update turned the update check back on' }
         foreach ($launcher in (Join-Path $app 'plynth.com'), (Join-Path $cli 'plynth.com')) {
             $r = Invoke-Cli $launcher @('version')
             if ($r.Code -ne 0 -or -not $r.Answer) { Add-Failure "$launcher does not run after the update" }

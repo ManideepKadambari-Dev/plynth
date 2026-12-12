@@ -6,8 +6,8 @@ from . import ue, user_slots
 MAX_SLOTS = 64
 # Before this engine version Nanite did not draw masked materials.
 MASKED_NANITE_VERSION = (5, 1)
-# Parts meshes with fewer triangles than this stay ordinary meshes; library meshes always get Nanite.
-NANITE_TRIANGLE_FLOOR = 2000
+# How the engine builds the fallback mesh: by the relative error below, so no project setting reduces it.
+FALLBACK_TARGET = "RELATIVE_ERROR"
 
 
 # Returns the engine's version as numbers, or None when it cannot be read.
@@ -42,43 +42,64 @@ def has_translucent(ctx, mesh, flagged):
     return bool(flagged) or "translucent" in mesh_blends(ctx, mesh)
 
 
-# Returns True when Nanite should be on for the mesh: not when the quality target turns Nanite off, not with a
-# translucent slot, and not with a masked slot before the engine draws those.
-def wants_nanite(ctx, mesh, flagged):
+# Returns the blends of the materials the components put on a mesh, by their materials file keys.
+def key_blends(ctx, keys):
+    if ctx.doc is None:
+        return set()
+    wanted = set(key for key in keys or () if key)
+    return set(entry["blend"] for entry in ctx.doc["materials"] if entry["key"] in wanted)
+
+
+# Returns True when Nanite should be on for the mesh: every opaque or masked mesh, small or large, so the engine
+# culls and draws them all with its own system. Not when the quality target or the link turns Nanite
+# off, not with a translucent slot (by the job, the materials file or a material the components put on it), and
+# not with a masked slot before the engine draws those.
+def wants_nanite(ctx, mesh, flagged, keys=()):
     if not quality(ctx)["nanite"]:
         return False
-    if has_translucent(ctx, mesh, flagged):
+    if has_translucent(ctx, mesh, flagged) or "translucent" in key_blends(ctx, keys):
         return False
-    if not is_library_mesh(ctx, mesh):
-        count = triangle_count(mesh)
-        if count is not None and count < NANITE_TRIANGLE_FLOOR:
-            return False
-    if "masked" in mesh_blends(ctx, mesh):
+    if "masked" in mesh_blends(ctx, mesh) | key_blends(ctx, keys):
         version = engine_numbers()
         if version is not None and version < MASKED_NANITE_VERSION:
             return False
     return True
 
 
-# Returns True when the mesh lives in the shared library folder.
-def is_library_mesh(ctx, mesh):
-    folder = getattr(ctx, "library_path", None)
-    try:
-        path = mesh.get_path_name()
-    except Exception:
+# Returns True when the materials file gives the blend of every slot of the mesh, so a mesh whose slots the job
+# does not flag can be trusted not to be glass.
+def blends_known(ctx, mesh):
+    slots = ue.try_get(mesh, "static_materials", []) or []
+    return ctx.doc is not None and bool(slots) and all(slot_blend(ctx, slot) is not None for slot in slots)
+
+
+# Sets Nanite on a mesh as wanted, notes the choice for the nanite check, and marks the mesh updated when it changed.
+def apply_nanite(ctx, mesh, path, wanted, apply=True):
+    if mesh is None:
         return False
-    return bool(folder) and isinstance(path, str) and path.startswith(folder + "/")
+    found = getattr(ctx, "nanite_wanted", None)
+    if isinstance(found, dict):
+        found[path] = bool(wanted)
+    changed = set_nanite(mesh, wanted, apply)
+    if changed:
+        ctx.touched(mesh, path)
+    return changed
 
 
-# Returns the triangle count of the mesh's first level, or None when this engine does not say.
-def triangle_count(mesh):
-    for name in ("get_number_triangles", "get_num_triangles"):
-        try:
-            value = getattr(ue.mesh_tools(), name)(mesh, 0)
-        except Exception:
-            continue
-        if isinstance(value, int) and not isinstance(value, bool):
-            return value
+# Returns the largest side of a mesh's box in metres, or None when the mesh or its size is not known.
+def largest_side_m(mesh):
+    if mesh is None:
+        return None
+    box = ue.try_call(mesh, "get_bounding_box")
+    low, high = ue.try_get(box, "min"), ue.try_get(box, "max")
+    try:
+        if low is not None and high is not None:
+            return max(float(high.x) - float(low.x), float(high.y) - float(low.y), float(high.z) - float(low.z)) / 100.0
+        extent = ue.try_get(ue.try_call(mesh, "get_bounds"), "box_extent")
+        if extent is not None:
+            return 2.0 * max(float(extent.x), float(extent.y), float(extent.z)) / 100.0
+    except (AttributeError, TypeError, ValueError):
+        return None
     return None
 
 
@@ -99,15 +120,22 @@ def nanite_enabled(mesh):
     return None if value is None else bool(value)
 
 
-# Returns True when the Nanite fallback keeps every triangle: no relative error and all triangles kept.
+# Returns True when the Nanite fallback keeps every triangle: built by relative error, with no error, and every
+# triangle kept. An engine that has no fallback target counts on the relative error alone.
 def fallback_full(settings):
     error = ue.try_get(settings, "fallback_relative_error")
     keep = ue.try_get(settings, "keep_percent_triangles")
-    return (error is None or float(error) == 0.0) and (keep is None or float(keep) >= 1.0)
+    trim = ue.try_get(settings, "trim_relative_error")
+    target = ue.try_get(settings, "fallback_target")
+    wanted = ue.enum_value("NaniteFallbackTarget", FALLBACK_TARGET)
+    by_error = target is None or wanted is None or target == wanted
+    return by_error and (error is None or float(error) == 0.0) and (keep is None or float(keep) >= 1.0) and \
+        (trim is None or float(trim) == 0.0)
 
 
-# Turns Nanite on or off for a mesh. With it on, the fallback is kept at full detail. Returns True when it changed.
-# With apply False the mesh is not built again yet; the caller's next edit of the mesh builds it, or apply_changes.
+# Turns Nanite on or off for a mesh. With it on, Nanite keeps every source triangle and the fallback is built by
+# relative error 0, so it is the full mesh too. Returns True when it changed. With apply False the mesh is not built
+# again yet; the caller's next edit of the mesh builds it, or apply_changes.
 def set_nanite(mesh, enabled, apply=True):
     settings = nanite_settings(mesh)
     if settings is None:
@@ -119,8 +147,13 @@ def set_nanite(mesh, enabled, apply=True):
         return False
     ue.try_set(settings, "enabled", enabled)
     if enabled:
+        target = ue.enum_value("NaniteFallbackTarget", FALLBACK_TARGET)
+        if target is not None:
+            ue.try_set(settings, "fallback_target", target)
         ue.try_set(settings, "fallback_relative_error", 0.0)
+        ue.try_set(settings, "fallback_percent_triangles", 1.0)
         ue.try_set(settings, "keep_percent_triangles", 1.0)
+        ue.try_set(settings, "trim_relative_error", 0.0)
     try:
         ue.mesh_tools().set_nanite_settings(mesh, settings, bool(apply))
     except Exception:

@@ -1,6 +1,6 @@
 import os
 
-from .. import importing, kit_shared, ue
+from .. import assembly, importing, kit_shared, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -8,7 +8,8 @@ from ..registry import step
 # Puts the building's kit pieces in the shared kit folder, which every building of the project uses. A piece that is
 # already there with the same fingerprint is left alone, a piece that is missing is imported, and a piece that is there
 # with another fingerprint stops the send, because a shared piece is never overwritten. Nothing is ever deleted
-# here: a piece another building uses stays whatever this building holds.
+# here: a piece another building uses stays whatever this building holds. Every piece then gets Nanite, unless the
+# link or the quality target turns it off or a component of this building shows a translucent material on it.
 @step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
 def run(ctx):
     layout = ctx.read_kit_layout()
@@ -37,6 +38,11 @@ def run(ctx):
             raise LinkError("import_failed", "The kit piece %s is not in Unreal after the import." % path)
         claim(ctx, asset, path, "created" if path in created else "unchanged", piece["hash"])
         ctx.mesh_assets[piece["mesh"]] = path
+    keys = assembly.keys_by_asset(ctx)
+    for piece, path, _ in planned:
+        asset = ue.load(path)
+        wanted = mesh_settings.wants_nanite(ctx, asset, False, keys.get(piece["mesh"], ()))
+        mesh_settings.apply_nanite(ctx, asset, path, wanted)
 
 
 # Imports the whole kit file into a staging folder inside the kit folder, moves the pieces that were missing to their

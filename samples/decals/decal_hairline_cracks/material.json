@@ -18,7 +18,10 @@
   },
   "maps": {
     "base_color": "decal_hairline_cracks_basecolor.png",
-    "opacity": "decal_hairline_cracks_opacity.png"
+    "opacity": "decal_hairline_cracks_opacity.png",
+    "normal": "decal_hairline_cracks_normal.png",
+    "roughness": "decal_hairline_cracks_roughness.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

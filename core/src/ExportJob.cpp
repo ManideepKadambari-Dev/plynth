@@ -538,7 +538,7 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         for (const CullClass& c : classes) list.push_back(Json{{"name", c.name}, {"max_side", c.maxSide}, {"distance", c.distance}});
         params["cull"] = Json{{"classes", std::move(list)}};
     }
-    if (settings.budget.farProxy.enabled) {
+    if (settings.budget.farProxy.enabledFor(settings.profile == ExportProfile::Unreal)) {
         const std::string stem = exportFileStem(project.settings.name);
         params["far_proxy"] = Json{{"file", stem + std::string(kFarFileSuffix)},
                                    {"texture", stem + std::string(kFarTextureSuffix)},
@@ -550,6 +550,12 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     params["write"] = settings.write;
     if (settings.format != kFbxFormatId) params["format"] = settings.format;
     if (settings.embedTextures) params["embed_textures"] = true;
+    if (settings.lodGroups) params["lod_groups"] = true;
+    if (settings.reuse) {
+        params["reuse"] = Json{{"folder", pathToUtf8(settings.reuse->folder)},
+                               {"files", settings.reuse->files},
+                               {"textures", settings.reuse->textures}};
+    }
     return makeBlenderJob(kExportTask, jobId, resultFile, std::move(params));
 }
 
@@ -579,6 +585,8 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 file.role = text(files[i], "role", where);
                 if (file.role != "parts") throw Problem{where + "/role", "Must be parts."};
             }
+            if (files[i].contains("hash")) file.hash = text(files[i], "hash", where);
+            if (files[i].contains("reused")) file.reused = flag(files[i], "reused", where);
             if (files[i].contains("meshes")) {
                 const Json& meshes = list(files[i], "meshes", where);
                 for (std::size_t k = 0; k < meshes.size(); ++k) file.meshes.push_back(readMesh(meshes[k], where + "/meshes/" + std::to_string(k)));
@@ -609,6 +617,15 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
         if (output.contains("lods") && output["lods"].is_object()) {
             out.lodMeshes = count(output["lods"], "meshes", "/output/lods");
             out.lodFiles = list(output["lods"], "files", "/output/lods").size();
+            if (output["lods"].contains("level_triangles")) {
+                const Json& levels = list(output["lods"], "level_triangles", "/output/lods");
+                for (std::size_t i = 0; i < levels.size(); ++i) {
+                    if (!levels[i].is_number_integer() || levels[i].get<long long>() < 0) {
+                        throw Problem{"/output/lods/level_triangles/" + std::to_string(i), "Must be a whole number, 0 or more."};
+                    }
+                    out.lodTriangles.push_back(levels[i].get<long long>());
+                }
+            }
         }
         if (output.contains("kit") && !output["kit"].is_null()) {
             const Json& kit = output["kit"];
@@ -653,6 +670,8 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 if (pictures[i].contains("memory")) picture.memory = count(pictures[i], "memory", where);
                 if (pictures[i].contains("part_kind")) picture.partKind = text(pictures[i], "part_kind", where);
                 if (pictures[i].contains("hash")) picture.hash = text(pictures[i], "hash", where);
+                if (pictures[i].contains("source_hash")) picture.sourceHash = text(pictures[i], "source_hash", where);
+                if (pictures[i].contains("reused")) picture.reused = flag(pictures[i], "reused", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }

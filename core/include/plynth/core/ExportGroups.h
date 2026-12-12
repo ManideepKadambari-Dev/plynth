@@ -265,6 +265,13 @@ inline constexpr double kEngineTintLimit = 4.0;
 inline constexpr double kDefaultFarGlassDistance = 60.0;
 // The side of one room picture in the fake interiors atlas, in pixels.
 inline constexpr int kInteriorPictureSize = 1024;
+// The distance in metres at which a building's lights fade out unless the link sets another, and the farthest one.
+inline constexpr double kDefaultLightDistance = 40.0;
+inline constexpr double kMaxLightDistance = 10000.0;
+// The distance in metres from the player within which a building's doors and windows are real actors in Unreal Engine
+// unless the link sets another, and the farthest one.
+inline constexpr double kDefaultOpeningsRadius = 30.0;
+inline constexpr double kMaxOpeningsRadius = 10000.0;
 
 // The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
 // bad field in the status.
@@ -314,15 +321,30 @@ struct EngineLinkOptions {
     // Issues 245, 253 and 257, user choices that are off by default and change nothing until set. variation: the
     // Blueprint's own, for every placed copy ("variation", written only when not the default). copyVariations: placed
     // copies in the open level, by their label, that have their own ("copy_variations", written only when not empty).
-    // farGlassDistance: from this many metres on, window glass shows as a cheap opaque twin; 0 is off
-    // ("far_glass_distance", written only when above 0). fakeInteriors: the windows show room pictures instead of
+    // farGlassDistance: from this many metres on, window glass shows as a cheap opaque twin; 0 is off. On at
+    // kDefaultFarGlassDistance unless the project turned it off or set another ("far_glass_distance", written only when
+    // not the default, so a saved 0 is off and a file without the key reads as on). fakeInteriors: the windows show room pictures instead of
     // glass, for buildings nobody enters ("fake_interiors", written only when on). interiorsFolder: a folder of room
     // pictures used in place of renders of the building's own rooms; empty uses the rooms ("interiors_folder").
     EngineVariation variation;
     std::map<std::string, EngineVariation> copyVariations;
-    double farGlassDistance = 0.0;
+    double farGlassDistance = kDefaultFarGlassDistance;
     bool fakeInteriors = false;
     std::string interiorsFolder;
+    // The cost of many copies in one level (the 500 building test), on by default and written only when changed.
+    // nanite: every opaque or masked mesh uses Nanite, keeping all its triangles and a full fallback ("nanite", written
+    // only when off). lods: meshes without Nanite get distance versions the engine makes, the mesh itself kept whole
+    // ("lods", written only when off). lightDistance: metres at which each light fades out, twice that outside the
+    // rooms, 0 for never ("light_distance", written only when not kDefaultLightDistance).
+    bool nanite = true;
+    bool lods = true;
+    double lightDistance = kDefaultLightDistance;
+    // Doors and windows in Unreal Engine (0.5.4). openingsNear: they are still meshes of the building and become real
+    // door and window actors only near the player ("openings": "always" written only when off, which makes every one an
+    // actor everywhere). openingsRadius: that distance in metres ("openings_radius", written only when not
+    // kDefaultOpeningsRadius).
+    bool openingsNear = true;
+    double openingsRadius = kDefaultOpeningsRadius;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -348,18 +370,22 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded",
 // "hlod_layer" and "building_type" (Unreal 2.0) and "split_interior" and "exterior_version" (issues 123 and 256). A version 5
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
-// and is written as version 6.
+// and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
+// missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
 inline constexpr std::string_view kUnrealLinkId = "unreal";
 
-// The plain export's file settings (issues 183 and 184): the format by its ExportFormat id (ExportFormat.h) and
-// whether the textures go inside the file. File key "plain": {"format", "embed_textures"}, each left out when it is
-// the default, and "plain" left out when both are.
+// The plain export's file settings (issues 183 and 184): the format by its ExportFormat id (ExportFormat.h),
+// whether the textures go inside the file, and (0.5.4) whether the meshes that are worth it also carry simpler
+// distance versions as an LOD group, for engines that do not draw with Nanite. File key "plain": {"format",
+// "embed_textures", "lods"}, each left out when it is the default (lods: left out when true), and "plain" left out
+// when all are. "lods" stays in file version 6: a file that never had it reads with it on.
 struct PlainExportOptions {
     std::string format = "fbx";
     bool embedTextures = false;
+    bool lods = true;
 
     bool operator==(const PlainExportOptions&) const = default;
 };

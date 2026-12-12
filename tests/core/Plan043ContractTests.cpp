@@ -149,7 +149,7 @@ TEST_CASE("plan 0.4.3 objects round trip through the plan file and fit the schem
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 15);
+    CHECK(json["version"] == 16);
     CHECK(json["floors"][0]["walls"][1]["kind"] == "log");
     CHECK(json["floors"][0]["walls"][1]["log"].contains("corner_asset"));
     CHECK(json["floors"][0]["walls"][0]["half_timber"]["side"] == "right");
@@ -266,7 +266,7 @@ TEST_CASE("a plan 12 file saved by 0.4.2 opens as plan 13 and saves with only it
     const std::size_t at = text.find(oldVersion);
     REQUIRE(at != std::string::npos);
     std::string expected = text;
-    expected.replace(at, oldVersion.size(), "\"version\": 15,");
+    expected.replace(at, oldVersion.size(), "\"version\": 16,");
     CHECK(savedText(planToJson(read.plan)) == expected);
 }
 

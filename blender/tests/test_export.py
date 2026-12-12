@@ -14,10 +14,11 @@ from export_helpers import ExportTest, fixture_project
 from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
-STEPS = ["open_blend", "fake_interiors", "parts", "instances", "prepare", "light_budget", "hidden_faces", "far_proxy", "part_slots", "opening_pieces", "lighten", "name_objects",
-         "kit_pieces", "trim_sheet", "atlas", "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "bake_wear", "finish_objects", "lods",
-         "share_repeats", "cull_distance", "lightmap_uvs", "opening_pivots", "texture_values", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit",
-         "write_openings", "write_instances", "write_lods", "file_checks", "weight", "embedded_textures"]
+STEPS = ["open_blend", "fake_interiors", "parts", "instances", "prepare", "light_budget", "hidden_faces", "hidden_part_faces", "part_slots", "opening_pieces",
+         "lighten", "interior_split", "far_proxy", "name_objects", "kit_pieces", "trim_sheet", "atlas", "textures", "fix_uvs", "fill_slots",
+         "checks", "opening_pieces_apart", "bake_wear", "finish_objects", "lods", "share_repeats", "cull_distance", "lightmap_uvs", "opening_pivots", "texture_values",
+         "lod_groups", "write_fbx", "write_parts_fbx", "write_parts_file", "exterior_only", "zone_cleanup", "write_kit", "write_openings", "write_instances", "write_lods",
+         "file_checks", "weight", "embedded_textures"]
 PROFILES = ("plain", "unreal")
 
 

@@ -195,7 +195,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "enabled": { "type": "boolean", "default": false },
+            "enabled": { "description": "Written only when the user chose. Without it the far version is off for plain exports and on for Unreal link sends; a saved false is off everywhere.", "type": "boolean" },
             "texture_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192], "default": 1024 },
             "triangles": { "type": "integer", "minimum": 100, "maximum": 200000, "default": 3000 },
             "distance": { "description": "Metres from where the engine swaps to it.", "type": "number", "minimum": 10, "maximum": 100000, "default": 200 }

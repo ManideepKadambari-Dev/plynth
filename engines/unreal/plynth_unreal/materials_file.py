@@ -180,15 +180,25 @@ def texture_asset_name(file):
     return "T_" + re.sub(r"[^A-Za-z0-9_-]", "_", stem)[:120]
 
 
+# Returns True when a material key is a decal's: the library names its decals Decal..., and a decal picture must stay
+# sharp close up (issue 125).
+def is_decal_key(key):
+    return key.lower().startswith("decal")
+
+
 # Returns the textures to import: one entry for each file the materials use, with its asset name, the channel it
-# is read as and whether it is sRGB. A file used for two channels keeps the first, which only happens with a
+# is read as, whether it is sRGB and whether only decals show it. A file used for two channels keeps the first, which only happens with a
 # broken file. Two files that would get one name get a number added to the later one.
 def texture_list(doc):
     found = {}
     names = set()
+    others = set()
     for entry in doc["materials"]:
+        decal = is_decal_key(entry["key"])
         for channel in CHANNELS + (PACKED_CHANNEL,) + EXTRA_CHANNELS:
             file = entry["textures"].get(channel)
+            if file is not None and not decal:
+                others.add(file)
             if file is None or file in found:
                 continue
             name = texture_asset_name(file)
@@ -198,7 +208,10 @@ def texture_list(doc):
                 count += 1
                 name = "%s_%d" % (base, count)
             names.add(name.lower())
-            found[file] = {"file": file, "asset": name, "channel": channel, "srgb": channel in SRGB_CHANNELS}
+            found[file] = {"file": file, "asset": name, "channel": channel, "srgb": channel in SRGB_CHANNELS,
+                           "decal": decal}
+    for file in others:
+        found[file]["decal"] = False
     return list(found.values())
 
 

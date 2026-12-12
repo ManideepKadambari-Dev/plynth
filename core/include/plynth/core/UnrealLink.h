@@ -35,7 +35,7 @@ using Json = nlohmann::ordered_json;
 //   Meshes/Shell/              SM_<Building>_Shell_<floor>[_Glass], one per floor (what the kit does not cover)
 //   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
-//   Meshes/Far/                far proxy and far glass meshes, only when chosen
+//   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
 //   Materials/  Textures/      what the Plynth module makes from the materials file, only with Pack with materials
 // and, shared by every building of the project:
 //   Kit/<Kind>/SM_Kit_<Kind>_<L>x<H>x<T>_<hash12>   (kUnrealKitContentPath, matched by geometry only)
@@ -75,6 +75,9 @@ inline constexpr std::string_view kUnrealLibraryContentPath = "/Game/Plynth/Libr
 // Unreal 2.0: the kit shared by every building of the project, and Plynth's own door, window and light classes.
 inline constexpr std::string_view kUnrealKitContentPath = "/Game/Plynth/Kit";
 inline constexpr std::string_view kUnrealClassesContentPath = "/Game/Plynth/Classes";
+// Issue 123: the data layer every building's inside goes on when its link splits the inside off, shared by all
+// buildings. The Python side has the same path (steps/data_layers.py); it is not a user setting.
+inline constexpr std::string_view kUnrealInteriorDataLayerPath = "/Game/Plynth/DataLayers/DL_Plynth_Interiors";
 // The Blueprint of a building is BP_<Building>.
 inline constexpr std::string_view kUnrealBlueprintPrefix = "BP_";
 // How the building is made in the editor: "blueprint" is one Blueprint with components; "level_instance" is the
@@ -154,6 +157,13 @@ struct UnrealJobChecks {
 //              "copies": [{"label": "My_Flat2", "tint", "wear", "dirt", "random"}], "shape_wear": true,
 //              "far_glass": null or {"distance": 60}, "fake_interiors": false}
 //             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
+//    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
+//              on, distance versions on, lights fading out at kDefaultLightDistance metres),
+//    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
+//              and become real actors within kDefaultOpeningsRadius metres of the player),
+//    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
+//                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
+//                       project's cull budget on),
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),
@@ -214,6 +224,9 @@ struct UnrealCheck {
 //                      and what it needs were kept),
 //    "removed": true (optional, version 2, after a remove job),
 //    "perf": {"frame_ms": 6.2, "memory_mb": 840} (optional, version 2, only after a perf check),
+//    "interior": {"blueprint": "/Game/Plynth/My_Flat/BP_My_Flat_Interior", "data_layer": "/Game/Plynth/DataLayers/DL_Plynth_Interiors"
+//                 or null} (optional, version 2, issue 123: only when the send split the inside off; data_layer is null
+//                 when the open level has no World Partition),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -246,6 +259,14 @@ struct UnrealResult {
         bool operator==(const Perf&) const = default;
     };
     std::optional<Perf> perf;
+    // Issue 123: the inside of the building in its own Blueprint, on a World Partition data layer when the level has one.
+    struct Interior {
+        std::string blueprint;
+        std::string dataLayer; // empty when the result's data_layer is null
+
+        bool operator==(const Interior&) const = default;
+    };
+    std::optional<Interior> interior;
     std::vector<UnrealCheck> checks;
     std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;

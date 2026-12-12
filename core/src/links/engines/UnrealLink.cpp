@@ -207,6 +207,7 @@ public:
         report.actors = result.actors;
         report.userSlots = result.userSlots;
         report.blueprint = result.blueprint;
+        if (result.interior) report.interior = EngineLinkReport::Interior{result.interior->blueprint, result.interior->dataLayer};
         report.changedMeshes = 0;
         report.unchangedMeshes = 0;
         for (const EngineAssetResult& asset : result.assets) {

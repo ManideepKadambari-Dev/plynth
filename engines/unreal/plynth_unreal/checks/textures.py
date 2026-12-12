@@ -22,6 +22,8 @@ def run(ctx):
             problems.append("%s is missing" % texture["asset"])
             continue
         problem = texture_settings.problem(asset, texture["channel"], texture["srgb"])
+        if not problem and texture.get("decal"):
+            problem = texture_settings.decal_problem(asset)
         if problem:
             problems.append("%s %s" % (texture["asset"], problem))
     if problems:

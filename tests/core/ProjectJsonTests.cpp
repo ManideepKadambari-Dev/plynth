@@ -46,7 +46,7 @@ TEST_CASE("plan JSON round trip", "[core][json]") {
     const PlanRead r = planFromJson(planToJson(plan));
     plynth::test::requireOk(r.status);
     REQUIRE(r.plan == plan);
-    REQUIRE(r.fileVersion == 15);
+    REQUIRE(r.fileVersion == 16);
     REQUIRE_FALSE(r.migrated);
 }
 
@@ -198,10 +198,10 @@ TEST_CASE("the reader refuses what breaks the format", "[core][json]") {
     }
     SECTION("a newer version") {
         Json j = minimalPlanJson();
-        j["version"] = 16;
+        j["version"] = 17;
         const PlanRead r = planFromJson(j);
         REQUIRE(r.status.code == ErrorCode::UnsupportedVersion);
-        REQUIRE(r.fileVersion == 16);
+        REQUIRE(r.fileVersion == 17);
     }
     SECTION("a bad opening type, hinge or swing") {
         Json j = planToJson(fullPlan());
@@ -417,10 +417,20 @@ TEST_CASE("migrateJson stops at a failing step and reports a missing step", "[co
     REQUIRE(migrateJson(text, 3, steps).code == ErrorCode::BadFile);
 }
 
-TEST_CASE("the current format versions are 15 and 9", "[core][json][migrate]") {
-    REQUIRE(kPlanFormatVersion == 15);
+TEST_CASE("the step from 15 to 16 adds nothing", "[core][json][migrate]") {
+    const auto steps = planMigrations();
+    REQUIRE(steps.size() >= 15);
+    CHECK(steps[14].fromVersion == 15);
+    Json json = Json::parse(R"({"format":"plynth-plan","version":15,"floors":[{"id":"f1","decals":[{"id":"dc1","decal":"x","x":1,"y":1}]}]})");
+    const Json before = json;
+    REQUIRE(steps[14].step(json).ok());
+    CHECK(json == before);
+}
+
+TEST_CASE("the current format versions are 16 and 9", "[core][json][migrate]") {
+    REQUIRE(kPlanFormatVersion == 16);
     REQUIRE(kProjectFormatVersion == 9);
-    REQUIRE(planMigrations().size() == 14);
+    REQUIRE(planMigrations().size() == 15);
     REQUIRE(planMigrations()[0].fromVersion == 1);
     REQUIRE(planMigrations()[1].fromVersion == 2);
     REQUIRE(planMigrations()[2].fromVersion == 3);
@@ -435,6 +445,7 @@ TEST_CASE("the current format versions are 15 and 9", "[core][json][migrate]") {
     REQUIRE(planMigrations()[11].fromVersion == 12);
     REQUIRE(planMigrations()[12].fromVersion == 13);
     REQUIRE(planMigrations()[13].fromVersion == 14);
+    REQUIRE(planMigrations()[14].fromVersion == 15);
     REQUIRE(projectMigrations().size() == 8);
     REQUIRE(projectMigrations()[0].fromVersion == 1);
     REQUIRE(projectMigrations()[1].fromVersion == 2);
@@ -461,7 +472,7 @@ TEST_CASE("a version 4 plan reads with the new fields at their defaults", "[core
     REQUIRE(r.plan.roof == RoofSettings{});
     REQUIRE(r.plan.roofSections.empty());
     const Json written = planToJson(r.plan);
-    REQUIRE(written["version"] == 15);
+    REQUIRE(written["version"] == 16);
     REQUIRE(written["floors"][1]["slab_thickness"] == 0.2);
     REQUIRE(written["roof"]["type"] == "flat");
     REQUIRE(written["roof"]["direction"].is_null());
@@ -530,7 +541,7 @@ TEST_CASE("a version 2 plan upgrades with empty item lists", "[core][json][migra
     REQUIRE(r.migrated);
     for (const Floor& f : r.plan.floors) REQUIRE(f.items.empty());
     const Json written = planToJson(r.plan);
-    REQUIRE(written["version"] == 15);
+    REQUIRE(written["version"] == 16);
     REQUIRE(written["floors"][0]["items"].is_array());
     REQUIRE(written["floors"][0]["items"].empty());
     REQUIRE(written["floors"][1]["items"].empty());
@@ -605,7 +616,7 @@ TEST_CASE("a version 1 plan upgrades with hinge start and swing right", "[core][
         REQUIRE(o.swing == WallSide::Right);
     }
     const Json written = planToJson(r.plan);
-    REQUIRE(written["version"] == 15);
+    REQUIRE(written["version"] == 16);
     REQUIRE(written["floors"][0]["openings"][0]["hinge"] == "start");
     REQUIRE(written["floors"][0]["openings"][0]["swing"] == "right");
 }
@@ -794,7 +805,7 @@ TEST_CASE("a version 4 plan upgrades to 6 with no generators", "[core][json][mig
         for (const Floor& f : r.plan.floors) {
             for (const Item& it : f.items) REQUIRE_FALSE(it.generator.has_value());
         }
-        REQUIRE(planToJson(r.plan)["version"] == 15);
+        REQUIRE(planToJson(r.plan)["version"] == 16);
     }
 }
 

@@ -304,5 +304,126 @@ class CheckTest(unittest.TestCase):
             self.assertIn(switch, parameters.expected_parameters())
 
 
+# The engine's usage enum as its Python module names the values.
+USAGE_ENUM = types.SimpleNamespace(MATUSAGE_STATIC_MESH="static_mesh", MATUSAGE_NANITE="nanite",
+                                   MATUSAGE_INSTANCED_STATIC_MESHES="instanced", MATUSAGE_STATIC_LIGHTING="lighting",
+                                   MATUSAGE_SKELETAL_MESH="skeletal")
+
+
+class UsageLibrary:
+    # The usage calls of the material editing library, keeping the uses of each material by its name.
+    def __init__(self, deprecated_only=False, refuse=()):
+        self.uses = {}
+        self.refuse = set(refuse)
+        if deprecated_only:
+            self.set_material_usage = self.set_old
+        else:
+            self.set_base_material_usage = self.set_base
+
+    def set_base(self, material, usage, value=True):
+        if usage in self.refuse:
+            raise RuntimeError("refused")
+        self.uses.setdefault(material.get_name(), set()).add(usage)
+
+    def set_old(self, material, usage):
+        self.set_base(material, usage)
+        return True, True
+
+    def has_material_usage(self, material, usage):
+        return usage in self.uses.get(material.get_name(), set())
+
+
+class Named:
+    # A material with a name.
+    def __init__(self, name):
+        self.name = name
+
+    def get_name(self):
+        return self.name
+
+
+class UsageTest(unittest.TestCase):
+    # Runs a block with the usage library and enum on the stand-in module.
+    def with_library(self, library, call, enum=USAGE_ENUM):
+        unreal = sys.modules["unreal"]
+        with mock.patch.object(unreal, "MaterialEditingLibrary", library), \
+                mock.patch.object(unreal, "MaterialUsage", enum, create=True), \
+                mock.patch.object(master_graph.ue, "warn"):
+            return call()
+
+    # A master is marked for static meshes, Nanite, instanced components and baked lighting, and nothing else.
+    def test_every_use_is_set_and_then_none_is_missing(self):
+        library = UsageLibrary()
+        material = Named("M_Plynth_Master")
+        self.assertEqual(self.with_library(library, lambda: master_graph.missing_usages(material)), list(
+            master_graph.USAGES))
+        self.assertEqual(self.with_library(library, lambda: master_graph.set_usages(material)), [])
+        self.assertEqual(library.uses["M_Plynth_Master"], {"static_mesh", "nanite", "instanced", "lighting"})
+        self.assertEqual(self.with_library(library, lambda: master_graph.missing_usages(material)), [])
+
+    # An engine with only the older call still gets every use.
+    def test_the_older_call_is_used_when_the_new_one_is_missing(self):
+        library = UsageLibrary(deprecated_only=True)
+        material = Named("M_Far")
+        self.assertEqual(self.with_library(library, lambda: master_graph.set_usages(material)), [])
+        self.assertEqual(len(library.uses["M_Far"]), 4)
+
+    # A use the engine refuses is named, and a use this engine version does not have is left out.
+    def test_refused_and_unknown_uses(self):
+        library = UsageLibrary(refuse={"nanite"})
+        material = Named("M")
+        self.assertEqual(self.with_library(library, lambda: master_graph.set_usages(material)), ["MATUSAGE_Nanite"])
+        self.assertEqual(self.with_library(library, lambda: master_graph.missing_usages(material)), ["MATUSAGE_Nanite"])
+        older = types.SimpleNamespace(MATUSAGE_NANITE="nanite", MATUSAGE_INSTANCED_STATIC_MESHES="instanced",
+                                      MATUSAGE_STATIC_LIGHTING="lighting")
+        library = UsageLibrary()
+        self.assertEqual(self.with_library(library, lambda: master_graph.set_usages(material), older), [])
+        self.assertEqual(library.uses["M"], {"nanite", "instanced", "lighting"})
+        self.assertEqual(self.with_library(library, lambda: master_graph.missing_usages(material), older), [])
+
+    # An engine that cannot say which uses a material has finds none missing.
+    def test_an_engine_that_cannot_tell(self):
+        library = types.SimpleNamespace()
+        self.assertEqual(self.with_library(library, lambda: master_graph.missing_usages(Named("M"))), [])
+
+    # The check names the uses a master lacks.
+    def test_the_check_names_missing_uses(self):
+        material = Named("M_Plynth_Master")
+        with mock.patch.object(master_graph, "missing_usages", lambda found: ["MATUSAGE_Nanite"]):
+            problems = master_check.usage_problems(material, "M_Plynth_Master")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("M_Plynth_Master is not marked for use with Nanite", problems[0])
+        with mock.patch.object(master_graph, "missing_usages", lambda found: []):
+            self.assertEqual(master_check.usage_problems(material, "M_Plynth_Master"), [])
+
+    # The master step marks the master after it clears the old graph and before it builds and compiles the new one.
+    def test_the_master_step_sets_the_uses(self):
+        unreal = sys.modules["unreal"]
+        order = []
+        material_class = type("Material", (), {"get_name": lambda self: "M_Plynth_Master"})
+        made = material_class()
+        ctx = types.SimpleNamespace(master_folder="/Game/Plynth/Library/Master", unchanged=lambda asset, key: False)
+
+        def graph(material, defaults, mode):
+            order.append("graph")
+            return []
+        patches = [mock.patch.object(unreal, "Material", material_class, create=True),
+                   mock.patch.object(master_step.ue, "load", lambda path: made),
+                   mock.patch.object(master_step.ue, "set_tag", lambda asset, tag, value: None),
+                   mock.patch.object(master_step, "claim_shared", lambda *args: None),
+                   mock.patch.object(master_step, "clear_graph", lambda material: order.append("clear")),
+                   mock.patch.object(master_graph, "override_available", lambda: True),
+                   mock.patch.object(master_graph, "set_usages", lambda material: order.append("uses") or []),
+                   mock.patch.object(master_graph, "build_graph", graph)]
+        for patch in patches:
+            patch.start()
+        try:
+            self.assertIs(master_step.master_material(ctx, {}), made)
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+        self.assertEqual(order, ["clear", "uses", "graph"])
+
+
 if __name__ == "__main__":
     unittest.main()

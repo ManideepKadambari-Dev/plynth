@@ -221,10 +221,15 @@ ExportChoicesGroup::ExportChoicesGroup(QWidget* parent) : QWidget(parent)
     }
 
     section->addWide(headingLabel(tr("Far version of the building"), section));
-    farOn_ = new QCheckBox(tr("Make a far version"), section);
-    farOn_->setToolTip(tr("One small merged mesh with one baked texture, exported next to the full building. The full "
-                          "building is not changed"));
-    section->addWide(farOn_);
+    farMode_ = new QComboBox(section);
+    farMode_->addItem(tr("Unreal sends only"), 0);
+    farMode_->addItem(tr("Every export"), 1);
+    farMode_->addItem(tr("Never"), 2);
+    farMode_->setToolTip(tr("One small merged mesh with one baked texture, made next to the full building. The full "
+                            "building is not changed. Sends to Unreal Engine make it unless this is Never, and the "
+                            "build takes longer because it bakes it. Plain exports keep the full building only, unless "
+                            "this is Every export"));
+    section->addRow(tr("Make a far version"), farMode_);
     farTextureSize_ = new QComboBox(section);
     fillSizes(farTextureSize_, plynth::kMinFarTextureSize, plynth::kMaxFarTextureSize, {});
     section->addRow(tr("Far texture"), farTextureSize_);
@@ -269,9 +274,10 @@ ExportChoicesGroup::ExportChoicesGroup(QWidget* parent) : QWidget(parent)
     section->addWide(row);
 
     fillControls(shown_);
-    for (QCheckBox* box : {streaming_, lightsOn_, lightShadows_, lightFit_, cullOn_, farOn_})
+    for (QCheckBox* box : {streaming_, lightsOn_, lightShadows_, lightFit_, cullOn_})
         connect(box, &QCheckBox::toggled, this, &ExportChoicesGroup::readControls);
     connect(roomShadowLimit_, &QSpinBox::valueChanged, this, &ExportChoicesGroup::readControls);
+    connect(farMode_, &QComboBox::activated, this, &ExportChoicesGroup::readControls);
     connect(farTextureSize_, &QComboBox::activated, this, &ExportChoicesGroup::readControls);
     connect(farTriangles_, &QSpinBox::valueChanged, this, &ExportChoicesGroup::readControls);
     connect(farDistance_, &QDoubleSpinBox::valueChanged, this, &ExportChoicesGroup::readControls);
@@ -356,7 +362,7 @@ void ExportChoicesGroup::fillControls(const plynth::ExportBudget& budget)
     cullOn_->setChecked(budget.cull.enabled);
     for (const plynth::CullClass& cls : plynth::cullClasses(withDefaults))
         cullDistances_[cls.name]->setValue(cls.distance);
-    farOn_->setChecked(budget.farProxy.enabled);
+    farMode_->setCurrentIndex(!budget.farProxy.chosen ? 0 : (budget.farProxy.enabled ? 1 : 2));
     farTextureSize_->setCurrentIndex(farTextureSize_->findData(budget.farProxy.textureSize));
     farTriangles_->setValue(budget.farProxy.triangles);
     farDistance_->setValue(budget.farProxy.distance);
@@ -428,7 +434,9 @@ void ExportChoicesGroup::readControls()
             distances[cls.name] = value;
     }
     budget.cull.distances = distances;
-    budget.farProxy.enabled = farOn_->isChecked();
+    const int farChoice = farMode_->currentData().toInt();
+    budget.farProxy.chosen = farChoice != 0;
+    budget.farProxy.enabled = farChoice == 1;
     budget.farProxy.textureSize = farTextureSize_->currentData().toInt();
     budget.farProxy.triangles = farTriangles_->value();
     budget.farProxy.distance = farDistance_->value();

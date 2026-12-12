@@ -116,3 +116,56 @@ TEST_CASE("an unknown format or a bad --embed-textures word is refused", "[cli][
     const auto elsewhere = flat.sample.run({"export", "report", "--format", "glb"});
     CHECK(errorCode(elsewhere) == "bad_arguments");
 }
+
+TEST_CASE("export --lods turns the LOD groups on or off for one export and reports their triangles", "[cli][export][exportformat][lods]") {
+    FormatSample flat("export-format-lods");
+    const auto on = flat.exportWith();
+    REQUIRE(on.exitCode == kExitOk);
+    CHECK(on.answer.at("result").at("lod_meshes") == 2);
+    CHECK(on.answer.at("result").at("lod_triangles") == nlohmann::json::array({144, 72, 24}));
+
+    const auto off = flat.exportWith({"--lods", "off", "--no-reuse"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("lod_meshes") == 0);
+    CHECK_FALSE(off.answer.at("result").contains("lod_triangles"));
+
+    const auto alone = flat.exportWith({"--lods", "--no-reuse"});
+    REQUIRE(alone.exitCode == kExitOk);
+    CHECK(alone.answer.at("result").at("lod_meshes") == 2);
+}
+
+TEST_CASE("export format saves the LOD switch and the next export uses it", "[cli][export][exportformat][lods]") {
+    FormatSample flat("export-format-lods-saved");
+    const auto shown = flat.sample.run({"export", "format"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("result").at("lods") == true);
+
+    const auto saved = flat.sample.run({"export", "format", "--lods", "off"});
+    REQUIRE(saved.exitCode == kExitOk);
+    CHECK(saved.answer.at("result").at("lods") == false);
+    const nlohmann::json file = nlohmann::json::parse(readFile(flat.sample.folder / "export-options.json"));
+    CHECK(file.at("plain").at("lods") == false);
+
+    const auto outcome = flat.exportWith({"--no-reuse"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    CHECK(outcome.answer.at("result").at("lod_meshes") == 0);
+
+    const auto back = flat.sample.run({"export", "format", "--lods", "on"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK(back.answer.at("result").at("lods") == true);
+    // With every choice back at its default the options file may hold nothing or be gone.
+    const std::string againText = readFile(flat.sample.folder / "export-options.json");
+    if (!againText.empty()) {
+        CHECK_FALSE(nlohmann::json::parse(againText).contains("plain"));
+    }
+}
+
+TEST_CASE("a bad --lods word or a --lods on another command is refused", "[cli][export][exportformat][lods]") {
+    FormatSample flat("export-format-lods-bad");
+    const auto word = flat.exportWith({"--lods", "maybe"});
+    CHECK(errorCode(word) == "bad_arguments");
+    const auto saved = flat.sample.run({"export", "format", "--lods", "maybe"});
+    CHECK(errorCode(saved) == "bad_arguments");
+    const auto elsewhere = flat.sample.run({"export", "report", "--lods", "off"});
+    CHECK(errorCode(elsewhere) == "bad_arguments");
+}

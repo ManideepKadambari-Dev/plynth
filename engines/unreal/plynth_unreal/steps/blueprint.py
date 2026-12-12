@@ -7,7 +7,7 @@ from .. import blueprint_plan as bp
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
-from . import openings, upgrade
+from . import opening_holders, openings, upgrade
 
 PIECE_VERSION = "piece-blueprint-1"
 MAKING = "_Making_"
@@ -113,7 +113,8 @@ def load_or_make(ctx, folder, name, build):
     return ue.load(path) or blueprint, "created", built
 
 
-# Makes or updates BP_<Building>, the one Blueprint that holds the whole building, then places one copy in the open
+# Makes or updates BP_<Building>, the one Blueprint that holds the building (without its inside when the send set the
+# inside apart, which BP_<Building>_Interior holds), then places one copy in the open
 # level the first time. Only the components whose fingerprint changed are written again, a component the user
 # added is never touched, and the Blueprint is compiled once when anything changed, which updates every placed
 # copy in every loaded level. Later sends never move, add or remove placed copies.
@@ -121,6 +122,10 @@ def load_or_make(ctx, folder, name, build):
 def run(ctx):
     started = time.monotonic()
     path = blueprint_path(ctx)
+    ctx.components, ctx.interior_components = bp.split_interior(ctx.components)
+    ctx.components = opening_holders.convert(ctx, ctx.components, bp.blueprint_name(ctx.building))
+    ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
+                                                      bp.interior_blueprint_name(ctx.building))
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
     if action != "created":
@@ -139,18 +144,21 @@ def run(ctx):
     for item in plan["blocked"]:
         ctx.result.note("%s already has a component %s of its own, so Plynth left it and did not add its own."
                         % (bp.blueprint_name(ctx.building), item["name"]))
-    ctx.result.instances = sum(len(item["values"]["instances"]) for item in ctx.components
+    ctx.result.instances = sum(len(item["values"]["instances"]) for item in ctx.components + ctx.interior_components
                                if item["kind"] == "instanced")
     if ctx.job["level"]["place_actors"]:
         place(ctx, blueprint)
 
 
-# Brings the Blueprint's components in line with the plan (the building's components unless others are given).
-# Returns the diff it carried out.
-def update(ctx, blueprint, planned=None):
+# Brings the Blueprint's components in line with the plan (the building's components unless others are given). The
+# root is static when the project draws without baked lighting, unless static says otherwise. Returns the diff it
+# carried out.
+def update(ctx, blueprint, planned=None, static=None):
     actor_root, found = components.read(blueprint)
-    root = components.root(blueprint, actor_root, found)
+    static = getattr(ctx, "static_mobility", False) if static is None else static
+    root, moved = components.root(blueprint, actor_root, found, static)
     plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
+    plan["root"] = moved
     for name in plan["remove"]:
         if not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
@@ -158,7 +166,7 @@ def update(ctx, blueprint, planned=None):
     for item in plan["change"]:
         components.write(ctx, found_template(found, item["name"]), item)
     for item in plan["add"]:
-        parent = actor_root if item["kind"] == "switch" else root
+        parent = actor_root if item["kind"] in ("switch", "openings") else root
         _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
         components.write(ctx, template, item)
     return plan

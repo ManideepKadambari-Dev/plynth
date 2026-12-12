@@ -1,6 +1,6 @@
 {
   "format": "plynth-style",
-  "version": 1,
+  "version": 2,
   "id": "modern",
   "name": "Modern",
   "description": "Smooth light render outside, white walls and grey tile inside, steel frames, a flat roof with a low parapet, slim square trim and glass railings.",
@@ -56,5 +56,18 @@
     "casing": false,
     "sill": true,
     "casing_profile": "square"
+  },
+  "weathering": {
+    "amount": 0.15,
+    "dirt_height": 0.3,
+    "streaks": false,
+    "edge_wear": false,
+    "seed": 1
+  },
+  "decals": [],
+  "variation": {
+    "wear": 0.05,
+    "dirt": 0.05,
+    "random": 0.1
   }
 }

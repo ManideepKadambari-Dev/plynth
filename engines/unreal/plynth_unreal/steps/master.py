@@ -139,6 +139,7 @@ def master_material(ctx, defaults):
     if not isinstance(material, unreal.Material):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % path)
     clear_graph(material)
+    master.set_usages(material)
     problems = master.build_graph(material, defaults, mode)
     claim_shared(ctx, material, path, action, source_hash)
     ue.set_tag(material, master.TAG_MASTER_PROBLEMS, ",".join(problems))

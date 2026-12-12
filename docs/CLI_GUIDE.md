@@ -4923,7 +4923,7 @@ The answer has the shape of `trim show`. An unknown kind and a size out of range
 
 ### Style presets
 
-A style preset changes the look of the whole house with one choice: the default materials for walls, floors, ceilings, roofs and the rest, the trim profiles and sizes, the roof type and its shape, the style of every drawn railing and fence, and the frames of every window. Three ship with Plynth, `modern`, `cottage` and `industrial`, as files in `samples/styles/`. You can save the look of a project as your own style and apply it to other projects. A style is one file, `<id>.style.json`, described by `schema/style.schema.json`. Whatever a style leaves out stays as it is.
+A style preset changes the look of the whole house with one choice: the default materials for walls, floors, ceilings, roofs and the rest, the trim profiles and sizes, the roof type and its shape, the style of every drawn railing and fence, the frames of every window, the project's weathering, decals laid by rule on every floor and the wear, dirt and random values of the Unreal link. Three ship with Plynth, `modern`, `cottage` and `industrial`, as files in `samples/styles/`. You can save the look of a project as your own style and apply it to other projects. A style is one file, `<id>.style.json`, described by `schema/style.schema.json` (version 2; version 1 files still read). Whatever a style leaves out stays as it is.
 
 By default applying a style also clears the material set on single walls, rooms, roof sections, stairs, decks and railings for the surfaces the style sets, so the whole house follows it. `--keep-overrides` changes only the project defaults. The whole change is one undo step in the app.
 
@@ -4939,7 +4939,7 @@ plynth style list
 {"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.14,"depth":0.02}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
 ```
 
-`sample` is true for the styles that ship. `usable` is false and `problem` says why when the style names a roof type, railing style or trim profile this machine does not have. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`. `--library <folder>` names the library.
+A style that has them also lists `weathering` (an object with `amount`, `dirt_height`, `streaks`, `edge_wear` and `seed`, or null when the style turns weathering off), `decals` (a list of `{"rule", "decal", "seed"}`; an empty list only removes the decals an earlier style laid) and `variation` (`wear`, `dirt` and `random`, each 0 to 1). `sample` is true for the styles that ship. `usable` is false and `problem` says why when the style names a roof type, railing style or trim profile this machine does not have. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`. `--library <folder>` names the library.
 
 ### style show
 
@@ -4961,21 +4961,23 @@ plynth style apply cottage --keep-overrides
 ```
 
 ```json
-{"ok":true,"command":"style apply","result":{"style":"cottage","name":"Cottage","cleared_overrides":true,"materials_set":11,"trim_kinds_set":5,"roof_type":"gable","railing_style":"spindles","windows_changed":4,"railings_changed":2}}
+{"ok":true,"command":"style apply","result":{"style":"cottage","name":"Cottage","cleared_overrides":true,"materials_set":11,"trim_kinds_set":5,"roof_type":"gable","railing_style":"spindles","windows_changed":4,"railings_changed":2,"weathering":"set","decals_added":2,"decals_removed":0,"variation_applied":true}}
 ```
 
-`windows_changed` and `railings_changed` count the windows and drawn railings of the project the style reached. The style's roof type and numbers go on the default roof and on every roof section entry. A style that names a roof type, railing style or trim profile that is not registered is `not_found`, a value out of range is `invalid_value`, and the project is left as it was.
+`windows_changed` and `railings_changed` count the windows and drawn railings of the project the style reached. `weathering` is `"set"` when the style set the project's weathering, `"off"` when it turned it off and null when it left it alone. `decals_added` is how many decals the style laid (0 when the style has no `decals` key) and `decals_removed` how many decals an earlier style had laid that this style took away. `variation_applied` is true when the style changed the variation of the Unreal link in `export-options.json` (`links.unreal.variation`); the link's tint is kept.
+
+Decals laid by a style carry the id of the style (the `style` key of the decal in `plan.json`). Decals you add with `decal add` or `decal place` have none and stay when a style is applied. Editing a style's decal (`decal set`, or in the app) makes it yours: it loses the key and the next style keeps it. A style with `"decals": []` only removes the decals an earlier style laid. The style's roof type and numbers go on the default roof and on every roof section entry. A style that names a roof type, railing style or trim profile that is not registered is `not_found`, a value out of range is `invalid_value`, and the project is left as it was.
 
 ### style save
 
-Saves the look of the project as a style in the library: every default material, all five trim kinds, the default roof type with its pitch, overhang and parapet, the style of the first drawn railing and the frame settings of the first window that has any.
+Saves the look of the project as a style in the library: every default material, all five trim kinds, the default roof type with its pitch, overhang and parapet, the style of the first drawn railing, the frame settings of the first window that has any, the project's weathering and the Unreal link's wear, dirt and random values (when above 0). Decal rules are not saved, because placed decals cannot be turned back into rules.
 
 ```
 plynth style save my_house --name "My house" --description "Brick and slate, deep eaves."
 plynth style save my_house --overwrite
 ```
 
-The id is the positional argument: lower case letters, digits and `_`, starting with a letter. `--name` defaults to the id. The answer is the saved style, in the shape of `style show`, with the `file` that was written. An id that ships with Plynth, or one you saved before without `--overwrite`, is `already_exists`. It needs a library, so without one it is `no_library`.
+The id is the positional argument: lower case letters, digits and `_`, starting with a letter. `--name` defaults to the id. To write a style file by hand, use version 2, at most 16 decal rules, each rule an id from `plynth decal rules`, `decal` an optional library id and `seed` optional. The answer is the saved style, in the shape of `style show`, with the `file` that was written. An id that ships with Plynth, or one you saved before without `--overwrite`, is `already_exists`. It needs a library, so without one it is `no_library`.
 
 ### style remove
 
@@ -5388,6 +5390,7 @@ plynth export --force
 plynth export --project D:\Plans\MyApartment --quiet
 plynth export --format glb
 plynth export --embed-textures
+plynth export --lods off
 plynth export format
 plynth export format glb
 plynth export report
@@ -5404,7 +5407,7 @@ plynth export performance
 | `--library <folder>` | The library the Unreal Engine link's kit takes its material slot names from. Default: the library in the settings. A plain export does not use it. A folder you name here must be a library with a materials catalog, or the export is refused and `export\` is not changed. |
 | `--check` | Run the quality checks and write no FBX and no textures. The report is still written. |
 | `--force` | Write the files even when a check failed. The report records it. |
-| `--no-reuse` | Export everything again, even when nothing changed since the last export. Without it, an export of an unchanged building and unchanged settings reuses the files it wrote and gives the same result. |
+| `--no-reuse` | Export everything again, even when nothing changed since the last export. Without it, an export of an unchanged building and unchanged settings reuses the files it wrote and gives the same result, and an export after a small change copies each file and picture whose content did not change instead of writing it again. |
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
 | `--keep-hidden-faces` | Keep the faces nobody can see. Without it the export removes them. See "export --keep-hidden-faces". |
@@ -5415,8 +5418,9 @@ plynth export performance
 | `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
+| `--lods [on\|off]` | Write simpler distance versions of the meshes that are worth it into each file as an LOD group, for engines that do not draw with Nanite. Given alone it means `on`. On by default. See "export --lods". Default: the project's saved choice. |
 
-`--format` and `--embed-textures` belong to `export` itself, `export format` (`--embed-textures` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `fbx` or `glb` is `bad_arguments` and the answer names the choices. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
+`--format`, `--embed-textures` and `--lods` belong to `export` itself, `export format` (`--embed-textures` and `--lods` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `fbx` or `glb` is `bad_arguments` and the answer names the choices. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
 
 The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles`, `--draw-calls`, `--texture-memory-mb`, `--lights`, `--shadow-lights` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
@@ -5441,6 +5445,8 @@ The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangle
 - `budget.performance` holds the cost per building and per floor (see "export performance") and `budget.limits` the performance limits when the project sets any.
 - `budget_line` is one sentence that sums the measure up, for example "12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes". The part about instanced meshes is left out when there are none. It is `null` for a report written before the budget. `export report` and `link unreal send` have it too. It is in the answer only, not in `export_report.json`.
 - A blocked export replaces nothing. The files of the last good export stay, and the report says `exported` is false.
+- `reused_files` and `reused_textures` say how many files and pictures were copied from the last export instead of written. They are 0 for a first export, an export after a change that touches everything, and `--no-reuse`. The worker still opens the building and rebuilds every mesh, and a copied file is byte for byte what a full export writes. In `export_report.json` each file in `outputs.files` has `hash` and `reused`, each picture in `budget.textures` has `source_hash` and `reused`, and `reused_files` and `reused_textures` are at the top, each only when set. The kit file, the distance version files, the instances, openings and exterior files, the far version and the parts data are written every time. The FBX files are the same bytes for the same building every time, so the copying works for them too. The link (`link unreal send`, `link sync`) uses the same copying inside its own out folder.
+- `lod_meshes` is how many meshes got an LOD group and `lod_triangles` the triangles of the meshes that have each level, level 0 (the full meshes, never changed) first, for example `[144200, 72100, 36050]`. `lod_triangles` is written only when some mesh got levels. See "export --lods".
 - `outputs.files` has one entry for each FBX file, with the `group` id, the group's `name` as people see it, the `file`, and its `objects` and `triangles`. A single project has one entry, with the group `building`. The kit file is not in this list. It is under `kit`.
 - `groups` has two lists. `empty` holds the ids of groups that got no object, so no file was written for them. `notes` holds the group edits that no longer fit the plan and were skipped, the same sentences `export groups` shows.
 - `assembly_file` is the path of `<Name>_assembly.json`, the engine neutral description of the whole building (`schema/export-assembly.schema.json`). Only the Unreal Engine link's export writes it, so it is in the answer of `link unreal send` under `export`, and a plain export has none. Each entry of `outputs.files[].meshes` has the mesh's `hash` (40 hex digits, the same while its data does not change), its `slot_names` in slot order and its `collision` (`ucx`, `box`, `convex` or `none`).
@@ -5572,7 +5578,7 @@ The example is shortened and written by hand from the code and the tests. It was
 
 ### budget choices
 
-Four choices keep an engine export light. Every one is off by default and changes nothing then: no texture is made smaller, lights keep their shadows and range, nothing is culled and no far version is made. They are part of the game budget, saved in `project.json` under `budget` only when set, one undo step in the app, and refused with `locked` while the app has the project open without a session. `export budget` shows them when set, `export budget set --reset` clears them with the numbers, and picking a quality target keeps them. The commands below show the current values when given no option, and each changing command answers with the section now, `previous`, `defaults` and `is_default`.
+Four choices keep an engine export light. Every one is off by default and changes nothing then: no texture is made smaller, lights keep their shadows and range, nothing is culled and plain exports make no far version (a send to Unreal Engine does, see `budget far`). They are part of the game budget, saved in `project.json` under `budget` only when set, one undo step in the app, and refused with `locked` while the app has the project open without a session. `export budget` shows them when set, `export budget set --reset` clears them with the numbers, and picking a quality target keeps them. The commands below show the current values when given no option, and each changing command answers with the section now, `previous`, `defaults` and `is_default`.
 
 #### budget show
 
@@ -5660,7 +5666,9 @@ plynth budget cull --reset
 
 #### budget far
 
-The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Off by default.
+The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Only the outside is in it: the inside walls, floors and ceilings are left out. In Unreal, the door and window leaves hide beyond the swap distance, and with an HLOD layer the HLOD mesh is the far version alone. There is no option for this.
+
+Without a saved choice, a send to Unreal Engine makes the far version (swapping at 200 m, with the numbers below) and a plain FBX or GLB export does not, so a plain export keeps giving the full building only. `--enabled on` makes it for every export; `--enabled off` turns it off for the Unreal sends too and is kept in the project; `--reset` clears the choice, so Unreal sends make it again. A send takes longer with it, because the build bakes the far mesh and its picture. Nothing changes up close. In a test of 500 visible buildings in the Unreal 5.8 editor it took the fixed camera from 36 to 53 frames a second, draw calls from 23,000 to 12,800 and GPU time from 8.7 to 6.75 ms.
 
 ```
 plynth budget far
@@ -5671,11 +5679,13 @@ plynth budget far --reset
 
 | Option | Meaning |
 |---|---|
-| `--enabled on\|off` | Make the far version on every export. |
+| `--enabled on\|off` | `on` makes the far version on every export, plain exports too. `off` makes it on none, Unreal sends included. Without either, Unreal sends make it and plain exports do not. |
 | `--texture-size <pixels>` | Side of the baked picture, a power of two from 128 to 8192. Default 1024. |
 | `--triangles <n>` | The most triangles of the far mesh, 100 to 200000. Default 3000. |
 | `--distance <metres>` | Metres from where the engine swaps to it, 10 to 100000. Default 200. |
-| `--reset` | Put every choice back to its default first. |
+| `--reset` | Put every choice back to its default first, which also clears an `on` or `off`. |
+
+The answer has `enabled` (what a plain export does), `unreal_sends` (what a send to Unreal Engine does) and `chosen` (whether `on` or `off` is saved), beside the three numbers.
 
 ```json
 {"ok":true,"command":"budget cull","result":{"cull":{"enabled":true,"classes":[{"name":"tiny","max_side":0.15,"distance":5.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":0.0}]},"previous":{"enabled":true,"classes":[{"name":"tiny","max_side":0.15,"distance":10.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":60.0}]},"is_default":false,"defaults":{"enabled":false,"classes":[{"name":"tiny","max_side":0.15,"distance":10.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":60.0}]}}}
@@ -5700,7 +5710,7 @@ plynth quality targets
 
 `mobile` also gives every mesh distance versions. Run `quality targets` for every number.
 
-The answer has every number as JSON, and `default` names the target a project has when none was picked. A target writes its texture caps and counts into the game budget when you pick it. The sizes are the largest side of a texture in pixels. You can still change a number with `export budget set`. `export budget set --texture-size none` and `--small-texture-size none` go back to full size, which is also what an old project gets for the old automatic caps of 2048 and 1024.
+The answer has every number as JSON, and `default` names the target a project has when none was picked. A target writes its texture caps and counts into the game budget when you pick it. The sizes are the largest side of a texture in pixels. You can still change a number with `export budget set`. Decal pictures are never made smaller by any texture cap, and the sample decals are drawn at 2048 pixels on the longer side. `export budget set --texture-size none` and `--small-texture-size none` go back to full size, which is also what an old project gets for the old automatic caps of 2048 and 1024.
 
 ### check
 
@@ -5717,20 +5727,40 @@ The findings `material_albedo`, `material_metallic` and `material_roughness` are
 
 ### export format
 
-Shows or saves the file format of the plain export. With no word it shows the saved choice and every format. With `fbx` or `glb` it saves the format in `export-options.json` under `plain`. `--embed-textures on` or `off` saves whether an FBX holds its textures inside the file. The app's File format menu and Textures inside the file box are the same setting. A game engine link always writes FBX, whatever is saved here. The command does not need a build and does not run Blender.
+Shows or saves the file format of the plain export. With no word it shows the saved choice and every format. With `fbx` or `glb` it saves the format in `export-options.json` under `plain`. `--embed-textures on` or `off` saves whether an FBX holds its textures inside the file. `--lods on` or `off` saves whether the files carry LOD groups (see "export --lods"). The app's File format menu, Textures inside the file box and Distance versions box are the same settings. A game engine link always writes FBX, whatever is saved here. The command does not need a build and does not run Blender.
 
 ```
 plynth export format
 plynth export format glb
 plynth export format fbx --embed-textures on
 plynth export format --embed-textures off
+plynth export format --lods off
 ```
 
 ```json
-{"ok":true,"command":"export format","result":{"format":"glb","embed_textures":false,"embedded":true,"format_notes":["..."],"formats":[{"id":"fbx","name":"FBX","extension":".fbx","description":"...","always_embeds":false,"can_embed":true},{"id":"glb","name":"GLB (binary glTF)","extension":".glb","description":"...","always_embeds":true,"can_embed":false}]}}
+{"ok":true,"command":"export format","result":{"format":"glb","embed_textures":false,"lods":true,"embedded":true,"format_notes":["..."],"formats":[{"id":"fbx","name":"FBX","extension":".fbx","description":"...","always_embeds":false,"can_embed":true},{"id":"glb","name":"GLB (binary glTF)","extension":".glb","description":"...","always_embeds":true,"can_embed":false}]}}
 ```
 
 `embedded` is what the next export does: true for a GLB, and for an FBX with `embed_textures` on. The command refuses `--embed-textures on` for a format that cannot hold its textures (`invalid_value`), and an unknown format (`bad_arguments`). The edit is refused while an edit session of another tool is open, like other project changes.
+
+### export --lods
+
+`plynth export --lods off` leaves the LOD groups out of one export. They are on by default. For each mesh of the plain export that is worth it, the file also holds a half and a quarter version of its triangles, so an engine that does not draw with Nanite can switch to them by distance. The full mesh is never changed and the export without LODs holds exactly the same full meshes.
+
+```
+plynth export --lods off
+plynth export --lods
+plynth export format --lods off
+```
+
+- In an FBX each such mesh is an empty of the mesh's own name with the node type `LodGroup`, and under it the objects `<name>_LOD0` (the full mesh), `<name>_LOD1` (about 50 percent of the triangles) and `<name>_LOD2` (about 25 percent). Blender's FBX writer sets the node type, but it does not write the switching distances, so the engine uses its own defaults.
+- A GLB holds the same empty and objects as plain named nodes. Blender's glTF writer cannot write the `MSFT_lod` extension, so a viewer that does not know these names shows all levels.
+- The simpler levels are made with Blender's decimate and keep the UV maps and material slots. Points on the border of a face group (the rim of a door or window opening), on a seam, on a sharp edge and on the edge of a UV island are held in place, so openings and silhouettes keep their shape as far as the tool allows. A level is kept only when it has 85 percent of the triangles of the level before or fewer.
+- Meshes under 200 triangles, decals, glass panes, meshes that hold glass and solid faces together, collision and lights get none. Repeats that share a mesh share its levels.
+- `lod_meshes` and `lod_triangles` of the export report say what was made. A mesh with a very small triangle count or too many held points can end up with only one level or none.
+- The Unreal Engine link does not use this: a send keeps every mesh whole for Nanite.
+
+The switch is saved with `export format --lods on|off` in `export-options.json` under `plain`, and the app's export panel has the same box. A saved `off` is overridden by `--lods` and the other way round, for that export only.
 
 ### export --pack-orm
 
@@ -6023,7 +6053,7 @@ The file in the project folder that holds the group edits, the license report sw
 {
   "format": "plynth-export-options",
   "version": 6,
-  "plain": {"format": "glb", "embed_textures": false},
+  "plain": {"format": "glb", "embed_textures": false, "lods": false},
   "groups": {
     "added": [{"id": "group_1", "name": "Hero"}],
     "renames": [{"group": "furniture_r1", "name": "Lounge props"}],
@@ -6035,7 +6065,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6118,13 +6148,14 @@ The example is written by hand from the code and the tests. It was not run.
 
 - `export` is the report of the link's export, in the shape of `export` with `profile` `unreal`. Its `kit` and `gameplay` say what happened to the kit and the gameplay data, as described under `export`. A kit that was left out, for example with no library ("No library is set, so the kit was left out.") or with a broken one, does not stop the send, and `kit.skipped` says why. Switching the kit off removes the old kit files from `build\links\unreal\out\` at the next send.
 - `blueprint`, `changed_meshes`, `unchanged_meshes`, `removed`, `old_actors_elsewhere` and `used_elsewhere` (link report version 2) are there only when set. `blueprint` is the building's Blueprint in the editor, for example `/Game/Plynth/MyApartment/BP_MyApartment`. `changed_meshes` and `unchanged_meshes` count the meshes the run imported and the ones it left as they were. `removed` is `true` when the run took the building out of the editor (`link unreal remove`). `old_actors_elsewhere` lists the levels that are not open and still hold actors of an older send: the first send of 0.5.3 replaces the loose actors of a 0.5.2 send in the open level with one copy of the Blueprint where the old building stood, and keeps the old meshes these other levels still use. Open each one in Unreal and sync to replace its actors too. `used_elsewhere` lists, after a remove, the levels and assets that still use the building, so it and what it needs were kept. A report of version 1 still reads, with these left out. The older version 1 shape is in `schema/link-report.v1.schema.json`.
+- `interior` is there only when the send split the inside off (`link unreal set --split-interior on`): `{"blueprint", "data_layer"}`, the interior Blueprint `BP_<Name>_Interior` and the data layer its copies are on. `data_layer` is null when the open level has no World Partition. Each placed copy of the building gets one interior copy named like it plus `_Interior`, at the same place and not attached to it. In a World Partition level they are on the data layer `/Game/Plynth/DataLayers/DL_Plynth_Interiors`. Furniture and set dressing that the export did not mark as made for the outside, and the inside walls, floors, ceilings and the doors and windows in inside walls, sit in the interior Blueprint. Lights stay in the building Blueprint. A send moves an interior copy to its building copy when the building copy was moved. The interior copies carry the tags `Plynth:<Building>:Interior` and `Plynth.Interior`. The self check `interior` reports the Blueprint, the copies and the data layer.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance`, `blueprint` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the copies of the building's Blueprint in the open level with `spawned` (the first send) or `kept`. `notes` says how many components of `BP_<Name>` the send added, changed, removed and kept.
-- `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning`, `fail` or `error` (the check could not run; it never blocks and adds no `check_failed` warning). Each failed one also adds a `check_failed` warning. They do not make the command fail.
+- `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning`, `fail` or `error` (the check could not run; it never blocks and adds no `check_failed` warning). Each failed one also adds a `check_failed` warning. The check `light_budget` only warns: it reports a Blueprint that holds more lights, or more lights that cast shadows, than the project's budget allows (`export budget set --lights` and `--shadow-lights`). They do not make the command fail.
 - `export.materials_file` names the materials file (`export\<Name>_materials.json`) the editor made its materials from: the classes, every material with its textures, blend and settings, and every slot with its material. The job file names it in `materials_file`, which is `null` with `--pack-materials off`.
 - `user_slots` lists the slots that hold the user's own material in the editor: `mesh`, `slot`, `material` and `state`, `kept` when the slot is still in the building and keeps it, `gone` when its wall or part no longer exists. Each `gone` one also adds a `user_slot_gone` warning. Without a swap it is empty, and with `--swap-probe` it holds the probe slot.
 - `log_file` holds what the editor printed while it ran the script.
 - `notes` is a list of plain sentences about limits of the engine version, such as "The master material has no displacement output on Unreal Engine 5.8." Each limit is said once for a send, and it is not a warning. The key is written only when there is a note, so a send with no limit has no `notes`. With materials packed, `notes` also has one line such as "This send uses 4 shader permutations of M_Plynth_Master over 12 material instances."
-- `shader_permutations` is how many different combinations of switches, blend, shading model and two sided setting the material instances of the send use. Unreal Engine compiles one set of shaders for each, so a lower number loads and compiles faster. It is written only when above 0, so it is missing with `--pack-materials off`. With `--self-check`, the check `shader_budget` fails when the master has a static switch, or the send keeps a master material, that is not on Plynth's agreed list with a reason.
+- `shader_permutations` is how many different combinations of switches, blend, shading model and two sided setting the material instances of the send use. Unreal Engine compiles one set of shaders for each, so a lower number loads and compiles faster. It is written only when above 0, so it is missing with `--pack-materials off`. With `--self-check`, the check `shader_budget` fails when the master has a static switch, or the send keeps a master material, that is not on Plynth's agreed list with a reason. The check `master` fails when the master or a far version's material is not saved marked for static meshes, Nanite meshes, instanced components and baked lighting, naming the material and the missing uses, because a packaged game would show the engine's default material there; the far version's material is checked even with `--pack-materials off`.
 - `budget_line` is the one sentence about the link's export against the game budget, as under `export`, taken from the export report the send wrote, or `null` when that report holds no measure. Each finding of the check `budget` is also a warning with the code `over_budget`.
 
 | Code | When |
@@ -6179,7 +6210,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
 | `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
-| `--split-interior on\|off` | Off by default. On: the rooms of the building are meshes of their own, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. |
+| `--split-interior on\|off` | Off by default. On: the rooms of the building are meshes of their own, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
 | `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. |
 | `--sync on\|off` | The older form of `--auto-sync`, kept for one more release, with a `flag_renamed` warning. |
 | `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
@@ -6192,7 +6223,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--random <0..1>` | How much each placed copy varies by where it stands in the level, from 0 (not at all, the default) to 1, so copies placed by hand or by PCG differ without any setting of their own. With `--copy`, for that placed copy only. |
 | `--copy <label>` | The label of a placed copy in the open Unreal level that `--tint`, `--wear`, `--dirt` and `--random` change instead of the whole Blueprint. It starts from the defaults the first time. Saved under `links.unreal.copy_variations`; the next send or sync sets it on that copy while its level is open. Needs one of the four. |
 | `--copy-clear <label>` | Forgets the variation of that placed copy; `not_found` when it has none. The copy keeps the values the last send gave it until you change them in Unreal. |
-| `--far-glass <metres>\|on\|off` | From this distance on, window glass shows as a cheap opaque glass, and up close it stays see-through. `on` is 60 m, `off` (the default) keeps see-through glass at every distance. Saved as `links.unreal.far_glass_distance`. |
+| `--far-glass <metres>\|on\|off` | From this distance on, window glass shows as a cheap opaque glass, and up close it stays see-through. `on` is 60 m and is the default, `off` keeps see-through glass at every distance. Saved as `links.unreal.far_glass_distance`, only when it is not 60, so a saved `0` is an off that stays off and a project without it gets 60 m. `link unreal status` shows `far_glass_distance` and `far_version`, the far version a send makes (change it with `budget far --enabled`). |
 | `--fake-interiors on\|off` | The windows show pictures of rooms that move with the view instead of glass, for a building nobody enters. Off by default. The export renders the pictures; the real rooms are still sent. Saved as `links.unreal.fake_interiors`. |
 | `--interiors-folder <folder>\|rooms` | Where the room pictures of `--fake-interiors` come from: a folder of PNG or JPEG pictures of your library, or `rooms` (the default) for renders of the building's own largest rooms. A folder that does not exist is `not_found`. |
 
@@ -6216,10 +6247,10 @@ plynth link unreal set --building-type "Corner shop"
 
 #### Variation, far glass and fake interiors
 
-These shape how the building looks in Unreal without a mesh or material of its own, and all are off until you set them, so a send looks exactly as before.
+These shape how the building looks in Unreal without a mesh or material of its own, and all are off until you set them, except far glass, which is on at 60 m.
 
 - Variation: every placed copy of `BP_<Building>` shows the Blueprint's tint, wear and dirt, read by the one master material from each component's custom primitive data (six numbers: tint red, green, blue, wear, dirt, random). `--random` lets each copy differ by where it stands, which is how 500 copies placed by PCG stop looking the same. A copy you name with `--copy` gets its own values, kept in the level as that copy's settings; you can also change them by hand on any copy in Unreal, under Custom Primitive Data of its components.
-- Far glass: each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance. Up close nothing changes.
+- Far glass: on by default at 60 m. Each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance. Up close nothing changes. `--far-glass off` turns it off and keeps see-through glass at every distance. Together with the far version of the building (also on for Unreal sends) it took a test of 500 visible buildings from 36 to 53 frames a second.
 - Fake interiors: the export renders a picture of each of the building's largest rooms (at most eight, seen from outside their long wall) into one atlas, `Textures/T_<Building>_Interiors.png`, with `<Building>_interiors.json` beside it. The windows show those rooms with depth that follows the view, each window cell picking a room of its own. With fake interiors on, far glass has nothing left to do for that building.
 
 ```
@@ -6228,6 +6259,61 @@ plynth link unreal set --copy My_Flat_3 --tint 0.85,0.9,1 --dirt 0.8
 plynth link unreal set --far-glass 60
 plynth link unreal set --fake-interiors on --interiors-folder D:/Library/Rooms
 ```
+
+#### Many copies in one level: Nanite, distance versions and light distance
+
+A city of 500 copies of three buildings showed that each copy cost about 145 draw calls, most of them the visibility test the engine runs for every ordinary mesh. A send now keeps that cost low without changing how a building looks up close:
+
+- Every opaque or masked mesh uses Nanite, kit pieces, parts, door leaves and library items too, with all its triangles and a fallback built at full detail. Glass and other see-through meshes stay ordinary meshes.
+- Meshes that do not use Nanite (glass, or every mesh with `--nanite off`) get two distance versions Unreal Engine makes at half and a quarter of their triangles, shown from a quarter and half of the screen down. The mesh itself is never changed. A mesh under 1000 triangles, a mesh that has distance versions of its own and a mesh the export sent versions for are left as they are.
+- Components that show the same mesh with the same materials join into one instanced component.
+- In a project without baked lighting (Unreal 5.8's own templates), the parts that never move are static, so Unreal keeps their shadows cached. Door and window leaves and lights stay movable. A project that allows baked lighting keeps everything movable, so nothing needs a lighting build.
+- Small props in the rooms, up to 0.5 m on their longest side, cast no shadow. Walls, roofs, furniture and anything outside still do.
+- Props without a cull distance of their own get the one of their size class: the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m. Bigger props are never culled.
+- Every light fades out at the light distance, lights outside the rooms at twice that.
+- A building with a far version whose copies stream with World Partition and no HLOD layer goes into Plynth's own layer, `/Game/Plynth/Classes/HLOD_Plynth_Far`, which places each far version as it is, so copies beyond the loading range show their far version.
+
+| Option | Meaning |
+|---|---|
+| `--nanite on\|off` | On (the default): every opaque or masked mesh uses Nanite as above. Off: no mesh uses Nanite. A quality target without Nanite (`mobile`) turns it off too. Saved as `links.unreal.nanite`, written only when off. |
+| `--lods on\|off` | On (the default): meshes without Nanite get the distance versions above. Off: Plynth makes none and takes away the ones it made. Saved as `links.unreal.lods`, written only when off. |
+| `--light-distance <metres>\|off` | The distance at which each light fades out, from above 0 to 10000 metres; 40 by default. `off` (saved as 0): lights never fade out. Saved as `links.unreal.light_distance`, written only when not 40. |
+
+```
+plynth link unreal set --nanite off
+plynth link unreal set --lods on --light-distance 60
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"nanite":false,"lods":true,"light_distance":40.0,"target":null}}}
+```
+
+The answers of `link unreal status` and `link unreal set` carry `nanite`, `lods` and `light_distance` among the settings. The send's check `nanite` says how many meshes use Nanite, for example "Nanite is on for 182 of 190 meshes; the other 8 have a see-through slot." Nanite needs shader model 6: a project whose Windows shaders are SM5 only (Project Settings, Platforms, Windows, D3D12 Targeted Shader Formats) draws the full detail fallback of every Nanite mesh instead, and the send says so in its notes. Unreal 5.8's own templates have SM6.
+
+#### Doors and windows near the player
+
+A city of 500 copies held about 30,500 door and window actors, one for each leaf and sash, and the editor needed about 14 GB for them. A send now shows every door leaf and window sash as a still mesh of the building, closed, and makes the real door and window actors only around the player:
+
+- Each leaf is a still mesh component of the building's Blueprint, named `Static_<leaf>` and tagged `Plynth.StaticLeaf`, of the same kind as the real leaf, with the same mesh, materials, place, draw distance and shadows, so it looks the same.
+- The real doors and windows, the same classes with the same values and tags as before, move into `BP_<Building>_Openings` (and `BP_<Building>_Interior_Openings` or `BP_<Building>_Exterior_Openings` for those Blueprints). It is never placed in the level.
+- The building gets a child actor component `OpeningsHolder` and a component `Openings` of Plynth's class `BPC_PlynthOpenings`. Twice a second it measures how far the player's pawn is from the building. When any door or window is within the radius, the holder makes the real doors and windows; each takes the place of its still leaf, which hides and loses its collision. 5 m beyond the radius they go again, and each still leaf takes the place and the open or closed state of its door. The swap shows no change on screen.
+- A user's door or window class needs a static mesh component tagged `PlynthLeaf` that shows the leaf. A class without one stays a real actor everywhere, and the link report says so.
+
+| Option | Meaning |
+|---|---|
+| `--openings near\|always` | near (the default): doors and windows are still meshes and become real actors only near the player, as above. always: every door and window is a real actor everywhere, as before 0.5.4. Saved as `links.unreal.openings`, written only when always. |
+| `--openings-radius <metres>` | How near the player a door or window must be to become a real actor, from above 0 to 10000 metres; 30 by default. Saved as `links.unreal.openings_radius`, written only when not 30. |
+
+```
+plynth link unreal set --openings-radius 20
+plynth link unreal set --openings always
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"openings":"near","openings_radius":20.0,"target":null}}}
+```
+
+The answers of `link unreal status` and `link unreal set` carry `openings` and `openings_radius` among the settings. The send's check `near_openings` says how many doors and windows are still meshes, and fails when a still leaf, the holder Blueprint or the `Openings` component is missing.
 
 ### link unreal unlink
 
@@ -6823,7 +6909,7 @@ Options (give at least one):
 - `--projects <folder|none>`: where new projects go and where the built-in terminal starts. The folder must exist.
 - `--blender <file|none>`: the `blender.exe` to use. It must run and be version 4.2 or newer. `none` goes back to the newest one found.
 - `--keep-zips <true|false>`: keep a zip after its asset was imported instead of moving it to the Recycle Bin.
-- `--update-check <true|false>`: whether the app looks for a newer Plynth when it starts. The default is true. Asking by hand with `update --check` works either way.
+- `--update-check <true|false>`: whether the app looks for a newer Plynth when it starts. The default is true. The installer has a tick box that turns it off for the installing user; setup never turns it on, and an update leaves your choice alone. Asking by hand with `update --check` works either way.
 - `--triangle-warning <n>`: imports with more triangles than this get the `high_polycount` warning.
 
 The answer is the same as `settings show`. The checks and their sentences are the ones the app's setup check and Settings use, so both refuse the same values:

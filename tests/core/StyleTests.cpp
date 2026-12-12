@@ -2,8 +2,11 @@
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
+#include <plynth/core/Decals.h>
+#include <plynth/core/ExportGroups.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/Styles.h>
+#include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/StyleCommands.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -100,10 +103,10 @@ TEST_CASE("the sample styles pass the schema and only name things that are regis
 }
 
 TEST_CASE("the schema refuses a style with a field it does not know", "[core][styles]") {
-    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":1,"id":"a","name":"A","roof":{"type":"flat","colour":"red"}})") != "");
-    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":1,"id":"A","name":"A"})") != "");
-    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":1,"id":"a","name":"A","trim":{"skirting":{"height":2}}})") != "");
-    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":1,"id":"a","name":"A","materials":{"wall_inside":"white_paint"}})") == "");
+    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":2,"id":"a","name":"A","roof":{"type":"flat","colour":"red"}})") != "");
+    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":2,"id":"A","name":"A"})") != "");
+    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":2,"id":"a","name":"A","trim":{"skirting":{"height":2}}})") != "");
+    CHECK(schemaProblemForText("style.schema.json", R"({"format":"plynth-style","version":2,"id":"a","name":"A","materials":{"wall_inside":"white_paint"}})") == "");
 }
 
 TEST_CASE("applying a style changes the defaults, trim, roof, railings and windows together", "[core][styles]") {
@@ -263,7 +266,8 @@ TEST_CASE("a style file that breaks the format is refused with where", "[core][s
     const auto bad = [](const std::string& text) { return parseStyle(text); };
     CHECK(bad("not json").status.code == ErrorCode::BadFile);
     CHECK(bad(R"({"format":"other","version":1,"id":"a","name":"A"})").status.where == "/format");
-    CHECK(bad(R"({"format":"plynth-style","version":2,"id":"a","name":"A"})").status.where == "/version");
+    CHECK(bad(R"({"format":"plynth-style","version":3,"id":"a","name":"A"})").status.where == "/version");
+    CHECK(bad(R"({"format":"plynth-style","version":1,"id":"a","name":"A","weathering":null})").status.where == "/weathering");
     CHECK(bad(R"({"format":"plynth-style","version":1,"id":"a","name":"A","extra":1})").status.where == "/extra");
     CHECK(bad(R"({"format":"plynth-style","version":1,"id":"a","name":"A","materials":{"sky":"x"}})").status.where == "/materials/sky");
     CHECK(bad(R"({"format":"plynth-style","version":1,"id":"a","name":"A","trim":{"skirting":{"size":1}}})").status.where ==
@@ -313,4 +317,289 @@ TEST_CASE("the library styles folder is called styles and the samples folder is 
     CHECK(libraryStylesFolder("D:/Library").filename() == "styles");
     const ScopedEnv env("PLYNTH_SAMPLES", PLYNTH_SAMPLES_DIR);
     CHECK(sampleStylesFolder() == std::filesystem::path(PLYNTH_SAMPLES_DIR) / "styles");
+}
+
+namespace {
+
+// A style that only lays decals by the given rules.
+Style decalStyle(const std::string& id, std::vector<StyleDecalRule> rules)
+{
+    Style style;
+    style.id = id;
+    style.name = "Decals " + id;
+    style.decals = std::move(rules);
+    return style;
+}
+
+// A project with a house of four walls that has outside walls the decal rules can use, and one decal of the user.
+Project decalHouse()
+{
+    Project p = roomProject(6.0, 5.0);
+    Floor& f = p.plan.floors[0];
+    Decal own;
+    own.id = "dcu1";
+    own.decal = "decal_wall_crack";
+    own.surface = DecalSurface::Floor;
+    own.x = 2.0;
+    own.y = 2.0;
+    own.z = 0.0;
+    f.decals.push_back(own);
+    return p;
+}
+
+// How many decals of the plan name a style.
+std::size_t styleDecalCount(const Plan& plan, const std::string& id = {})
+{
+    std::size_t n = 0;
+    for (const Floor& floor : plan.floors) {
+        for (const Decal& d : floor.decals) n += d.style && (id.empty() || *d.style == id) ? 1 : 0;
+    }
+    return n;
+}
+
+}
+
+TEST_CASE("a version 1 style file reads with no weathering, decals or variation and is written as version 2", "[core][styles][styles2]") {
+    const std::string v1 = R"({"format":"plynth-style","version":1,"id":"old","name":"Old","materials":{"floor":"oak_planks"}})";
+    const StyleParse parsed = parseStyle(v1);
+    requireOk(parsed.status);
+    CHECK_FALSE(parsed.style.weathering.has_value());
+    CHECK_FALSE(parsed.style.decals.has_value());
+    CHECK_FALSE(parsed.style.variation.has_value());
+    const std::string written = styleToJson(parsed.style);
+    CHECK(written.find("\"version\": 2") != std::string::npos);
+    CHECK(written.find("weathering") == std::string::npos);
+    CHECK(schemaProblemForText("style.schema.json", written).empty());
+    CHECK(schemaProblemForText("style.v1.schema.json", v1).empty());
+    CHECK(parseStyle(written).style == parsed.style);
+}
+
+TEST_CASE("a version 2 style round trips weathering, decals and variation", "[core][styles][styles2]") {
+    Style style = oneMaterial("worn", Surface::Floor, "oak_planks");
+    StyleWeathering w;
+    w.weathering.amount = 0.8;
+    w.weathering.dirtHeight = 1.5;
+    w.weathering.streaks = false;
+    w.weathering.edgeWear = true;
+    w.weathering.seed = 7;
+    style.weathering = w;
+    style.decals = std::vector<StyleDecalRule>{{"near_ground", "decal_ground_dirt", 4}, {"under_sills", "", 1}};
+    StyleVariation v;
+    v.wear = 0.5;
+    v.random = 0.25;
+    style.variation = v;
+    requireOk(checkStyle(style));
+
+    const std::string text = styleToJson(style);
+    CHECK(schemaProblemForText("style.schema.json", text).empty());
+    const StyleParse again = parseStyle(text);
+    requireOk(again.status);
+    CHECK(again.style == style);
+
+    Style off = oneMaterial("clean", Surface::Floor, "oak_planks");
+    off.weathering = StyleWeathering{true, {}};
+    const std::string offText = styleToJson(off);
+    CHECK(offText.find("\"weathering\": null") != std::string::npos);
+    CHECK(schemaProblemForText("style.schema.json", offText).empty());
+    CHECK(parseStyle(offText).style == off);
+}
+
+TEST_CASE("the version 2 values of a style are checked", "[core][styles][styles2]") {
+    const auto with = [](auto change) {
+        Style s = oneMaterial("x", Surface::Floor, "oak_planks");
+        change(s);
+        return checkStyle(s).code;
+    };
+    CHECK(with([](Style& s) { s.weathering = StyleWeathering{false, {}}; s.weathering->weathering.amount = 0.0; }) == ErrorCode::InvalidValue);
+    CHECK(with([](Style& s) { s.weathering = StyleWeathering{false, {}}; s.weathering->weathering.dirtHeight = 4.0; }) == ErrorCode::InvalidValue);
+    CHECK(with([](Style& s) { s.decals = std::vector<StyleDecalRule>(kMaxStyleDecalRules + 1, StyleDecalRule{"near_ground", "", 1}); }) ==
+          ErrorCode::InvalidValue);
+    CHECK(with([](Style& s) { s.decals = std::vector<StyleDecalRule>{{"Near Ground", "", 1}}; }) == ErrorCode::InvalidValue);
+    CHECK(with([](Style& s) { s.variation = StyleVariation{1.5, {}, {}}; }) == ErrorCode::InvalidValue);
+    CHECK(with([](Style& s) { s.variation = StyleVariation{0.5, {}, {}}; }) == ErrorCode::None);
+
+    Style onlyDecals = decalStyle("only", {});
+    requireOk(checkStyle(onlyDecals));
+    Style unknownRule = decalStyle("unknown", {{"no_such_rule", "", 1}});
+    requireOk(checkStyle(unknownRule));
+    CHECK(checkStyleReferences(unknownRule).code == ErrorCode::NotFound);
+    CHECK(parseStyle(R"({"format":"plynth-style","version":2,"id":"a","name":"A","decals":[{"rule":"near_ground","size":1}]})").status.where ==
+          "/decals/0/size");
+    CHECK(parseStyle(R"({"format":"plynth-style","version":2,"id":"a","name":"A","variation":{"wear":"high"}})").status.where ==
+          "/variation/wear");
+    CHECK(parseStyle(R"({"format":"plynth-style","version":2,"id":"a","name":"A","weathering":{"colour":1}})").status.where ==
+          "/weathering/colour");
+}
+
+TEST_CASE("applying a style sets or clears the project's weathering", "[core][styles][styles2]") {
+    Project p = roomProject();
+    Style worn = oneMaterial("worn", Surface::Floor, "oak_planks");
+    StyleWeathering w;
+    w.weathering.amount = 0.9;
+    w.weathering.seed = 5;
+    worn.weathering = w;
+    requireOk(applyStyle(p, worn));
+    REQUIRE(p.settings.look.weathering.has_value());
+    CHECK(p.settings.look.weathering->amount == 0.9);
+    CHECK(p.settings.look.weathering->seed == 5);
+
+    Style plain = oneMaterial("plain", Surface::Floor, "oak_planks");
+    requireOk(applyStyle(p, plain));
+    CHECK(p.settings.look.weathering.has_value());
+
+    Style clean = oneMaterial("clean", Surface::Floor, "oak_planks");
+    clean.weathering = StyleWeathering{true, {}};
+    requireOk(applyStyle(p, clean));
+    CHECK_FALSE(p.settings.look.weathering.has_value());
+}
+
+TEST_CASE("applying a style lays its decals, then the next style replaces them and keeps the user's", "[core][styles][styles2]") {
+    Project p = decalHouse();
+    REQUIRE(findDecalRule("near_ground") != nullptr);
+    const Project before = p;
+
+    ApplyStyleCommand first(decalStyle("first", {{"near_ground", "decal_ground_dirt", 3}}));
+    requireOk(first.apply(p));
+    const std::size_t laid = styleDecalCount(p.plan, "first");
+    CHECK(laid > 0);
+    CHECK(p.plan.floors[0].decals.size() == laid + 1);
+    requirePlanValid(p.plan);
+    CHECK(p.plan.floors[0].decals[0].id == "dcu1");
+    CHECK_FALSE(p.plan.floors[0].decals[0].style.has_value());
+    const Project afterFirst = p;
+
+    ApplyStyleCommand second(decalStyle("second", {{"random_stains", "decal_damp_patch", 9}}));
+    requireOk(second.apply(p));
+    CHECK(styleDecalCount(p.plan, "first") == 0);
+    CHECK(styleDecalCount(p.plan, "second") == styleDecalCount(p.plan));
+    REQUIRE_FALSE(p.plan.floors[0].decals.empty());
+    CHECK(p.plan.floors[0].decals[0].id == "dcu1");
+    requirePlanValid(p.plan);
+
+    second.undo(p);
+    CHECK(p == afterFirst);
+    first.undo(p);
+    CHECK(p == before);
+    requireOk(first.apply(p));
+    CHECK(p == afterFirst);
+}
+
+TEST_CASE("a style with an empty decal list only takes away the decals an earlier style laid", "[core][styles][styles2]") {
+    Project p = decalHouse();
+    requireOk(applyStyle(p, decalStyle("first", {{"near_ground", "", 1}})));
+    REQUIRE(styleDecalCount(p.plan) > 0);
+    requireOk(applyStyle(p, decalStyle("bare", {})));
+    CHECK(styleDecalCount(p.plan) == 0);
+    REQUIRE(p.plan.floors[0].decals.size() == 1);
+    CHECK(p.plan.floors[0].decals[0].id == "dcu1");
+
+    Project untouched = decalHouse();
+    requireOk(applyStyle(untouched, decalStyle("first", {{"near_ground", "", 1}})));
+    const std::size_t count = untouched.plan.floors[0].decals.size();
+    requireOk(applyStyle(untouched, oneMaterial("other", Surface::Floor, "oak_planks")));
+    CHECK(untouched.plan.floors[0].decals.size() == count);
+}
+
+TEST_CASE("a style with an unknown decal rule is refused and the project stays as it was", "[core][styles][styles2]") {
+    Project p = decalHouse();
+    const Project before = p;
+    CHECK(applyStyle(p, decalStyle("bad", {{"no_such_rule", "", 1}})).code == ErrorCode::NotFound);
+    CHECK(p == before);
+}
+
+TEST_CASE("a decal edited after a style laid it stays when the next style is applied", "[core][styles][styles2]") {
+    Project p = decalHouse();
+    requireOk(applyStyle(p, decalStyle("first", {{"near_ground", "", 1}})));
+    Floor& floor = p.plan.floors[0];
+    REQUIRE(floor.decals.size() > 1);
+    Decal edited = floor.decals[1];
+    const std::string id = edited.id;
+    edited.width = 0.7;
+    SetDecalCommand set(id, edited);
+    requireOk(set.apply(p));
+    requireOk(applyStyle(p, decalStyle("second", {})));
+    REQUIRE(p.plan.floors[0].decals.size() == 2);
+    CHECK(p.plan.floors[0].decals[1].id == id);
+}
+
+TEST_CASE("a style saved from a project keeps its weathering and the link variation and reads back", "[core][styles][styles2]") {
+    Project p = houseProject();
+    Weathering w;
+    w.amount = 0.7;
+    w.seed = 9;
+    p.settings.look.weathering = w;
+    const Style saved = styleFromProject(p, "kept", "Kept", "");
+    REQUIRE(saved.weathering.has_value());
+    CHECK_FALSE(saved.weathering->off);
+    CHECK(saved.weathering->weathering == w);
+    CHECK_FALSE(saved.decals.has_value());
+
+    EngineVariation link;
+    link.wear = 0.4;
+    link.random = 0.1;
+    Style withVariation = saved;
+    withVariation.variation = styleVariationFrom(link);
+    REQUIRE(withVariation.variation.has_value());
+    CHECK(withVariation.variation->wear == 0.4);
+    CHECK(withVariation.variation->dirt == 0.0);
+    CHECK_FALSE(styleVariationFrom(EngineVariation{}).has_value());
+
+    const StyleParse again = parseStyle(styleToJson(withVariation));
+    requireOk(again.status);
+    CHECK(again.style == withVariation);
+    Project other = houseProject();
+    requireOk(applyStyle(other, again.style));
+    CHECK(other.settings.look.weathering == p.settings.look.weathering);
+
+    CHECK_FALSE(styleFromProject(houseProject(), "none", "None", "").weathering.has_value());
+}
+
+TEST_CASE("applyStyleVariation changes only the values the style sets and keeps the tint", "[core][styles][styles2]") {
+    EngineVariation variation;
+    variation.tint = {1.5, 1.0, 0.5};
+    variation.wear = 0.1;
+    variation.dirt = 0.2;
+    variation.random = 0.3;
+
+    Style none = oneMaterial("none", Surface::Floor, "oak_planks");
+    CHECK_FALSE(applyStyleVariation(none, variation));
+    CHECK(variation.wear == 0.1);
+
+    Style some = oneMaterial("some", Surface::Floor, "oak_planks");
+    some.variation = StyleVariation{0.6, {}, 0.0};
+    CHECK(applyStyleVariation(some, variation));
+    CHECK(variation.wear == 0.6);
+    CHECK(variation.dirt == 0.2);
+    CHECK(variation.random == 0.0);
+    CHECK(variation.tint[0] == 1.5);
+
+    some.variation = StyleVariation{};
+    CHECK_FALSE(applyStyleVariation(some, variation));
+}
+
+TEST_CASE("the sample styles carry weathering, decals and variation that apply to a house", "[core][styles][styles2]") {
+    const Style cottage = sample("cottage");
+    const Style industrial = sample("industrial");
+    const Style modern = sample("modern");
+    REQUIRE(cottage.weathering.has_value());
+    CHECK_FALSE(cottage.weathering->off);
+    REQUIRE(cottage.decals.has_value());
+    CHECK(cottage.decals->size() == 2);
+    REQUIRE(industrial.decals.has_value());
+    CHECK(industrial.decals->size() > cottage.decals->size());
+    CHECK(industrial.weathering->weathering.amount > cottage.weathering->weathering.amount);
+    REQUIRE(modern.decals.has_value());
+    CHECK(modern.decals->empty());
+    CHECK(modern.variation.has_value());
+
+    Project p = decalHouse();
+    requireOk(applyStyle(p, cottage));
+    CHECK(styleDecalCount(p.plan, "cottage") > 0);
+    requireOk(applyStyle(p, industrial));
+    CHECK(styleDecalCount(p.plan, "cottage") == 0);
+    CHECK(styleDecalCount(p.plan, "industrial") > 0);
+    requireOk(applyStyle(p, modern));
+    CHECK(styleDecalCount(p.plan, "industrial") == 0);
+    CHECK(p.plan.floors[0].decals[0].id == "dcu1");
+    requirePlanValid(p.plan);
 }

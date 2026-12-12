@@ -80,13 +80,17 @@ struct ExportRequest {
     // by the plain profile.
     bool kit = false;
     bool gameplay = false;
-    // Issue 170: an export whose job and building.blend equal the last one keeps its files. False exports everything
-    // again.
+    // Issue 170: an export whose job and building.blend equal the last one keeps its files. Issue 241: any other export
+    // copies the files and pictures whose hash did not change (ExportReuse). False exports everything again.
     bool reuse = true;
     // Issues 183 and 184, "plynth export --format" and "--embed-textures": the plain export's file format by its
     // ExportFormat id and its textures inside the file. Empty: the project's saved plain options (ExportGroups.h).
     std::optional<std::string> format;
     std::optional<bool> embedTextures;
+    // 0.5.4, "plynth export --lods": the plain export writes the simpler distance versions of the meshes that are worth
+    // it into each file as an LOD group (true) or not (false). Empty: the project's saved plain options. An engine
+    // link never uses it.
+    std::optional<bool> lods;
 };
 
 // What happened to the modular kit in one export.
@@ -189,6 +193,9 @@ struct ExportReport {
     long long lightmapMeshes = 0;          // meshes with a lightmap UV map for baked light
     long long lodMeshes = 0;               // meshes with simpler distance versions (unreal profile)
     long long lodFiles = 0;                // distance version files, in export/Textures/Lods
+    // Plain export with LOD groups: the triangles of the meshes that have each level, level 0 (the full meshes, never
+    // changed) first. Empty when no mesh got levels. Report key "lod_triangles", written only when not empty.
+    std::vector<long long> lodTriangles;
     std::filesystem::path materialsFile;   // export/<Stem>_materials.json, absolute; empty unless written
     ExportBudgetReport budget;             // measureExportBudget of this export
     std::filesystem::path instancesFile;   // export/<Stem>_Instances.fbx, absolute; empty unless written
@@ -206,6 +213,10 @@ struct ExportReport {
     long long partsPlacements = 0;         // library asset placements in partsData
     std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
     bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true
+    // Issue 241: the files and pictures the worker copied from the last export because their hash was unchanged
+    // ("reused_files", "reused_textures", only when above 0). Each file's own flag is in fileOutputs.
+    int reusedFiles = 0;
+    int reusedTextures = 0;
     // Issues 183 and 184: the file format by its ExportFormat id ("file_format", only when not "fbx", because
     // "format" names the report's own form), whether the
     // textures are inside the files ("embedded", only when true) and the format's reader notes ("format_notes",

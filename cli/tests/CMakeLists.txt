@@ -96,6 +96,7 @@ add_executable(plynth_cli_tests
     WallFinishCliTests.cpp
     InteriorCliTests.cpp
     InteriorStyleCliTests.cpp
+    StyleCliTests.cpp
     ExportFormatCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp

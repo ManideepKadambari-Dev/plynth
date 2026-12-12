@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-const std::array<HelpPageEntry, 10> kPages = {{
+const std::array<HelpPageEntry, 12> kPages = {{
     {"getting-started", "Getting started", "GETTING_STARTED.md", HelpPageKind::File, true},
     {"user-guide", "User guide", "USER_GUIDE.md", HelpPageKind::File, true},
     {"shortcuts", "Keyboard shortcuts", "SHORTCUTS.md", HelpPageKind::File, true},
@@ -24,6 +24,8 @@ const std::array<HelpPageEntry, 10> kPages = {{
     {"ai-guide", "AI integration guide", "AI_INTEGRATION.md", HelpPageKind::File, true},
     {"generators", "Writing generators", "GENERATORS.md", HelpPageKind::File, true},
     {"compatibility", "Opening old projects", "COMPATIBILITY.md", HelpPageKind::File, true},
+    {"code-signing", "Code signing policy", "CODE_SIGNING.md", HelpPageKind::File, true},
+    {"privacy", "Privacy", "PRIVACY.md", HelpPageKind::File, true},
     {"about", "About and licenses", "", HelpPageKind::About, true},
     {"setup-check", "Setup check", "", HelpPageKind::SetupCheck, true},
     {"setup", "Setup", "SETUP.md", HelpPageKind::File, false},

@@ -54,6 +54,8 @@ TEST_CASE("the budget choices are off by default and write nothing to project.js
     CHECK(result.at("cull").at("classes").size() == 3);
     CHECK(result.at("cull").at("classes").at(0).at("name") == "tiny");
     CHECK(result.at("far_proxy").at("enabled") == false);
+    CHECK(result.at("far_proxy").at("unreal_sends") == true);
+    CHECK(result.at("far_proxy").at("chosen") == false);
     CHECK(result.at("far_proxy").at("texture_size") == 1024);
     CHECK(result.at("last_export").is_null());
     for (const char* key : {"part_textures", "light_budget", "cull", "far_proxy"}) {
@@ -245,6 +247,8 @@ TEST_CASE("budget far sets the far version and refuses numbers out of range", "[
     CHECK(set.answer.at("command") == "budget far");
     const auto& farJson = set.answer.at("result").at("far_proxy");
     CHECK(farJson.at("enabled") == true);
+    CHECK(farJson.at("unreal_sends") == true);
+    CHECK(farJson.at("chosen") == true);
     CHECK(farJson.at("texture_size") == 2048);
     CHECK(farJson.at("triangles") == 5000);
     CHECK_THAT(farJson.at("distance").get<double>(), WithinAbs(300.0, 1e-9));
@@ -261,6 +265,18 @@ TEST_CASE("budget far sets the far version and refuses numbers out of range", "[
     const auto reset1 = sample.run({"budget", "far", "--reset"});
     REQUIRE(reset1.exitCode == kExitOk);
     CHECK_FALSE(savedBudget(sample).contains("far_proxy"));
+
+    const auto off = sample.run({"budget", "far", "--enabled", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("far_proxy").at("enabled") == false);
+    CHECK(off.answer.at("result").at("far_proxy").at("unreal_sends") == false);
+    CHECK(off.answer.at("result").at("far_proxy").at("chosen") == true);
+    CHECK(savedBudget(sample).at("far_proxy").at("enabled") == false);
+    const auto shown = sample.run({"budget", "far"});
+    CHECK(shown.answer.at("result").at("far_proxy").at("unreal_sends") == false);
+    REQUIRE(sample.run({"budget", "far", "--reset"}).exitCode == kExitOk);
+    CHECK_FALSE(savedBudget(sample).contains("far_proxy"));
+    CHECK(sample.run({"budget", "far"}).answer.at("result").at("far_proxy").at("unreal_sends") == true);
 }
 
 TEST_CASE("export budget shows the choices that are set and export budget set --reset clears them", "[cli][budget][choices]") {

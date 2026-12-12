@@ -9,7 +9,8 @@ from .errors import LinkError
 CLASS_NAMES = {"mesh": "StaticMeshComponent", "instanced": "InstancedStaticMeshComponent",
                "child": "ChildActorComponent", "light_point": "PointLightComponent",
                "light_spot": "SpotLightComponent", "light_rect": "RectLightComponent",
-               "spline": "SplineComponent", "marker": "ArrowComponent", "root": "SceneComponent"}
+               "spline": "SplineComponent", "marker": "ArrowComponent", "root": "SceneComponent",
+               "holder": "ChildActorComponent"}
 
 LIB = None
 
@@ -27,12 +28,14 @@ def subsystem():
     return unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
 
 
-# Returns the engine class of a class key. The light switch is Plynth's own component class.
+# Returns the engine class of a class key. The light switch and the near openings component are Plynth's own
+# component classes.
 def engine_class(key):
-    if key == "switch":
-        found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path("switch"))
+    if key in ("switch", "openings"):
+        found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path(key))
         if found is None:
-            raise LinkError("level_failed", "The light switch class %s is missing." % gc.class_path("switch"))
+            what = "light switch" if key == "switch" else "near openings"
+            raise LinkError("level_failed", "The %s class %s is missing." % (what, gc.class_path(key)))
         return found
     return getattr(unreal, CLASS_NAMES[key])
 
@@ -85,13 +88,24 @@ def remove(blueprint, context, handle):
     return subsystem().delete_subobject(context, handle, blueprint) >= 1
 
 
-# Returns the root scene component Plynth's components hang from, adding it the first time.
-def root(blueprint, actor_root, found):
+# Returns the root scene component Plynth's components hang from, adding it the first time, and whether its mobility
+# changed. The root is static when the parts that hang from it may be (a static part cannot hang from a movable
+# root); moving pieces and lights under it stay movable.
+def root(blueprint, actor_root, found, static=False):
     if bp.ROOT in found:
-        return found[bp.ROOT][0]
-    handle, template = add(blueprint, actor_root, "root", bp.ROOT)
-    ue.try_set(template, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.CLASS_PREFIX + "root")])
-    return handle
+        handle, template = found[bp.ROOT]
+    else:
+        handle, template = add(blueprint, actor_root, "root", bp.ROOT)
+        ue.try_set(template, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.CLASS_PREFIX + "root")])
+    return handle, set_mobility(template, "static" if static else "movable")
+
+
+# Sets the mobility of a template by name, static or movable. Returns True when it changed.
+def set_mobility(template, name):
+    wanted = ue.enum_value("ComponentMobility", name.upper())
+    if wanted is None or ue.try_get(template, "mobility") == wanted:
+        return False
+    return ue.try_set(template, "mobility", wanted)
 
 
 # Returns an engine transform of a blueprint_plan transform.
@@ -132,17 +146,23 @@ def write(ctx, template, item):
     kind = item["kind"]
     if kind == "mesh":
         write_mesh(ctx, template, item)
+        write_draw(template, values)
         write_looks(template, values, False)
+        write_hlod(template, values)
     elif kind == "instanced":
         write_mesh(ctx, template, item)
         write_instances(template, values["instances"], values.get("instance_data"))
+        write_draw(template, values)
         write_looks(template, values, True)
+        write_hlod(template, values)
     elif kind == "child":
-        write_child(template, item)
+        write_child(ctx, template, item)
     elif kind == "light":
         write_light(template, values)
     elif kind == "spline":
         write_spline(template, values)
+    elif kind == "openings":
+        write_openings(template, values.get("data") or {})
 
 
 # Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
@@ -155,6 +175,20 @@ def write_mesh(ctx, template, item):
     if names and mesh is not None:
         keys = keys_by_slot(mesh_slot_names(mesh), names, keys)
     ue.try_set(template, "override_materials", materials(ctx, keys))
+
+
+# Sets how a mesh template draws: static when the plan says the part never moves, and no shadow for a small prop. A
+# template the plan says nothing about is movable and casts shadows, as the engine makes it. Its shadow stays cached
+# until it moves (Rigid): no Plynth material moves its points, so nothing else can change it. A small glowing piece
+# such as a bulb lights its room in Lumen when the plan says so.
+def write_draw(template, values):
+    set_mobility(template, values.get("mobility") or "movable")
+    ue.try_set(template, "cast_shadow", bool(values.get("cast_shadow", True)))
+    rigid = ue.enum_value("ShadowCacheInvalidationBehavior", SHADOW_CACHE)
+    if rigid is not None:
+        ue.try_set(template, "shadow_cache_invalidation_behavior", rigid)
+    if "emissive_light_source" in values:
+        ue.try_set(template, "emissive_light_source", bool(values["emissive_light_source"]))
 
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
@@ -272,7 +306,7 @@ def custom_data_of(component):
 
 # Sets the class a child actor template makes. Only the property reaches placed copies at once: the engine's
 # set_child_actor_class call leaves placed copies on the old class (issue 237).
-def write_child(template, item):
+def write_child(ctx, template, item):
     path = item["values"]["actor_class"]
     actor_class = None
     try:
@@ -285,6 +319,90 @@ def write_child(template, item):
         raise LinkError("level_failed", "The class %s for %s could not be loaded." % (path, item["name"]))
     template.set_editor_property("child_actor_class", actor_class)
     write_child_data(template, item["values"].get("data") or {})
+    write_leaf_distance(ctx, template, item)
+    write_hlod(ue.try_get(template, "child_actor_template"), item["values"])
+
+
+# The property names the engine versions use for taking a component or actor into HLOD generation, newest first.
+HLOD_PROPERTIES = ("enable_auto_lod_generation", "include_in_hlod", "is_hlod_relevant")
+# The tag a user's own door or window class puts on the component that is its leaf.
+LEAF_TAG = gc.LEAF_TAG
+# How the shadow of every mesh component Plynth makes is kept: cached until the component moves.
+SHADOW_CACHE = "RIGID"
+
+
+# Sets the first of the names that the object has to the value. Returns True when one was set.
+def set_first(obj, names, value):
+    if obj is None:
+        return False
+    for name in names:
+        try:
+            obj.get_editor_property(name)
+        except Exception:
+            continue
+        return ue.try_set(obj, name, value)
+    return False
+
+
+# Says whether the template goes into the HLOD mesh: the far version does, every other component does not, so the
+# merged mesh is the far version alone. A spec without the value is left as it is.
+def write_hlod(template, values):
+    if "hlod" not in values or template is None:
+        return
+    if not set_first(template, HLOD_PROPERTIES, bool(values["hlod"])):
+        ue.warn("could not set whether %s goes into the HLOD mesh: this engine has none of %s"
+                % (template.get_name(), ", ".join(HLOD_PROPERTIES)))
+
+
+# Returns the leaf component of a door or window copy: the one tagged PlynthLeaf, or for Plynth's own class the one
+# named Leaf.
+def leaf_of(actor, own_class):
+    found = ue.try_call(actor, "get_components_by_class", unreal.StaticMeshComponent) or []
+    for component in found:
+        if any(str(tag) == LEAF_TAG for tag in ue.try_get(component, "component_tags", [])):
+            return component
+    if own_class:
+        for component in found:
+            if str(component.get_name()) == gc.LEAF:
+                return component
+    return None
+
+
+# Gives the leaf of a door or window the far version's swap distance, on the copy its child actor component makes and
+# never on the class the other copies share. A user's class without a tagged leaf gets a note instead.
+def write_leaf_distance(ctx, template, item):
+    values = item["values"]
+    if "leaf_max_draw_cm" not in values:
+        return
+    actor = ue.try_get(template, "child_actor_template")
+    own = values["actor_class"] in (gc.class_path("door"), gc.class_path("window"))
+    leaf = leaf_of(actor, own) if actor is not None else None
+    if leaf is None:
+        ctx.result.note("The leaf of %s has no %s component, so it keeps showing beyond the far swap distance. Tag the "
+                        "leaf component of your class %s to hide it there."
+                        % (item["name"], LEAF_TAG, values["actor_class"].rsplit("/", 1)[-1]))
+        return
+    ue.try_set(leaf, "ld_max_draw_distance", float(values["leaf_max_draw_cm"]))
+
+
+# Sets the values of the near openings component: its distances, how often it looks, the holder class and, for each
+# door and window, its holder component, its still leaf and its opening.
+def write_openings(template, data):
+    for name, value in sorted(data.items()):
+        if name == "HolderClass":
+            found = unreal.EditorAssetLibrary.load_blueprint_class(value)
+            if found is None:
+                raise LinkError("level_failed", "The Blueprint %s of the doors and windows near the player could not "
+                                "be loaded." % value)
+            value = found
+        elif name in ("Holders", "Leaves", "Openings"):
+            value = [unreal.Name(text) for text in value]
+        else:
+            value = float(value)
+        try:
+            template.set_editor_property(name, value)
+        except Exception as error:
+            raise LinkError("level_failed", "The near openings component could not take %s: %s" % (name, error))
 
 
 # Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the
@@ -314,8 +432,8 @@ def write_child_data(template, data):
             ue.warn("could not set %s on the child actor of %s: %s" % (name, template.get_name(), error))
 
 
-# Sets a light template's brightness in lumens, reach, colour, shadows, and its cone or size. Lights move, so the
-# building needs no light build.
+# Sets a light template's brightness in lumens, reach, colour, shadows, the distance it fades out at, and its cone or
+# size. Lights move, so the building needs no light build.
 def write_light(template, values):
     mobility = ue.enum_value("ComponentMobility", "MOVABLE")
     if mobility is not None:
@@ -326,6 +444,8 @@ def write_light(template, values):
     ue.try_set(template, "intensity", float(values["lumens"]))
     ue.try_set(template, "attenuation_radius", float(values["radius"]))
     ue.try_set(template, "cast_shadows", bool(values["shadows"]))
+    ue.try_set(template, "max_draw_distance", float(values.get("max_draw_cm") or 0.0))
+    ue.try_set(template, "max_distance_fade_range", float(values.get("fade_cm") or 0.0))
     red, green, blue = values["color"]
     try:
         template.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)

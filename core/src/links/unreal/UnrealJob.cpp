@@ -1,5 +1,6 @@
 #include "plynth/core/UnrealLink.h"
 
+#include "plynth/core/BudgetChoices.h"
 #include "plynth/core/EngineLibrary.h"
 #include "plynth/core/EngineSync.h"
 #include "plynth/core/Exporter.h"
@@ -262,7 +263,8 @@ Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<s
 
 // Makes the job file the script in the editor reads.
 // The job's "looks" (issues 245, 253 and 257) from the link's options, or null when every one of them is at its
-// default, so a job without them stays as it was.
+// default. Far glass is on by default, so a normal send carries looks with only the far glass distance; a link that
+// turned far glass off and set nothing else sends none.
 Json unrealLooksJson(const EngineLinkOptions& options)
 {
     const bool varied = options.variation != EngineVariation{};
@@ -400,9 +402,23 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                                         {"distance", farOut.distance}};
         }
     }
+    // Issue 258: the size classes of the project's cull budget, so the editor side gives props without a cull distance
+    // of their own the distance of their class. Without the budget the editor side uses Plynth's default classes.
+    if (const std::vector<CullClass> classes = cullClasses(exported.budget.budget.cull); !classes.empty()) {
+        Json list = Json::array();
+        for (const CullClass& c : classes) list.push_back(Json{{"name", c.name}, {"max_side", c.maxSide}, {"distance", c.distance}});
+        choices["cull_classes"] = std::move(list);
+    }
     if (!choices.empty()) job["export_choices"] = std::move(choices);
     if (Json looks = unrealLooksJson(delivery.options); !looks.is_null()) job["looks"] = std::move(looks);
     if (!delivery.reuse) job["reuse"] = false;
+    // The draw cost switches of the link, each written only when it is not the default.
+    if (!delivery.options.nanite) job["nanite"] = false;
+    if (!delivery.options.lods) job["lods"] = false;
+    if (delivery.options.lightDistance != kDefaultLightDistance) job["light_distance"] = delivery.options.lightDistance;
+    // How doors and windows reach the game, each written only when it is not the default: near the player, 30 m.
+    if (!delivery.options.openingsNear) job["openings"] = "always";
+    if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {
@@ -529,6 +545,15 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
                 throw std::string("/perf");
             }
             result.perf = UnrealResult::Perf{perf["frame_ms"].get<double>(), perf["memory_mb"].get<double>()};
+        }
+        if (json.contains("interior") && !json["interior"].is_null()) {
+            const Json& interior = json["interior"];
+            if (!interior.is_object() || !interior.contains("blueprint") || !interior["blueprint"].is_string() ||
+                !interior.contains("data_layer") || !(interior["data_layer"].is_null() || interior["data_layer"].is_string())) {
+                throw std::string("/interior");
+            }
+            result.interior = UnrealResult::Interior{interior["blueprint"].get<std::string>(),
+                                                     interior["data_layer"].is_null() ? std::string() : interior["data_layer"].get<std::string>()};
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

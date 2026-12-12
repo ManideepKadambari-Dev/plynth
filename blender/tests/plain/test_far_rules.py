@@ -53,6 +53,20 @@ class FarRuleTests(unittest.TestCase):
         self.assertEqual(rules.ray_distance(20.0), 0.4)
         self.assertEqual(rules.ray_distance(1000.0), 3.0)
 
+    # Inside objects and faces are dropped by the zone word and the face tags, and a mesh without tags keeps all.
+    def test_inside_rules(self):
+        self.assertTrue(rules.is_inside_object("inside"))
+        self.assertFalse(rules.is_inside_object("outside"))
+        self.assertFalse(rules.is_inside_object(None))
+        self.assertEqual(rules.inside_faces([0, 1, 1, 0]), [1, 2])
+        self.assertEqual(rules.inside_faces([0, 0]), [])
+        self.assertEqual(rules.inside_faces(None), [])
+        self.assertEqual(rules.INSIDE_ATTRIBUTE, "plynth_inside")
+
+    # The far step runs after the step that tells inside from outside (order 28), before the names are given (30).
+    def test_step_order(self):
+        self.assertEqual(rules.step_order(28), 28.5)
+
 
 if __name__ == "__main__":
     unittest.main()

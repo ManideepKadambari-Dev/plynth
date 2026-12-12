@@ -37,7 +37,8 @@ KIT_PATH = "/Game/Plynth/Kit"
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
-OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "looks")
+OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "looks",
+                 "nanite", "lods", "light_distance", "openings", "openings_radius")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -48,6 +49,12 @@ COPY_LABEL_LIMIT = 255
 QUALITY_KEYS = ("target", "nanite", "lod_count", "collision", "extras")
 TARGET = re.compile(r"^[a-z][a-z0-9_]*$")
 MAX_LOD_COUNT = 7
+# The farthest light distance a job may give, in metres (core ExportGroups.h, kMaxLightDistance).
+MAX_LIGHT_DISTANCE = 10000.0
+CULL_CLASS = re.compile(r"^[a-z][a-z0-9_]*$")
+# How doors and windows reach the game and the largest radius around the player, in metres (core ExportGroups.h).
+OPENINGS_MODES = ("near", "always")
+MAX_OPENINGS_RADIUS = 10000.0
 
 
 # Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not. A job of
@@ -195,6 +202,21 @@ def validate(job):
         validate_quality(job["quality"])
     if "reuse" in optional:
         boolean(job["reuse"], "reuse")
+    if "nanite" in optional:
+        boolean(job["nanite"], "nanite")
+    if "lods" in optional:
+        boolean(job["lods"], "lods")
+    if "light_distance" in optional:
+        distance = job["light_distance"]
+        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or \
+                not 0.0 <= distance <= MAX_LIGHT_DISTANCE:
+            fail("light_distance", "is not a number of metres from 0 to %d" % MAX_LIGHT_DISTANCE)
+    if "openings" in optional and job["openings"] not in OPENINGS_MODES:
+        fail("openings", "is not near or always")
+    if "openings_radius" in optional:
+        radius = job["openings_radius"]
+        if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not 0.0 < radius <= MAX_OPENINGS_RADIUS:
+            fail("openings_radius", "is not a number of metres above 0 and up to %d" % MAX_OPENINGS_RADIUS)
     if "export_choices" in optional:
         validate_export_choices(job["export_choices"])
     if "changed" in optional:
@@ -209,14 +231,16 @@ def validate(job):
         fail("source_folder", "is not a folder on this computer")
 
 
-# Checks the optional export_choices object (issues 249 and 124): the texture files to import with mipmaps and
-# streaming, and the far version of the building. Both parts are optional.
+# Checks the optional export_choices object (issues 249, 124 and 258): the texture files to import with mipmaps and
+# streaming, the far version of the building and the cull classes of the project's budget. Each part is optional.
 def validate_export_choices(choices):
     if not isinstance(choices, dict):
         fail("export_choices", "is not an object")
     for name in choices:
-        if name not in ("streaming_textures", "far_proxy"):
+        if name not in ("streaming_textures", "far_proxy", "cull_classes"):
             fail("export_choices", "has an unknown field %s" % name)
+    if "cull_classes" in choices:
+        validate_cull_classes(choices["cull_classes"])
     if "streaming_textures" in choices:
         files = choices["streaming_textures"]
         if not isinstance(files, list):
@@ -238,10 +262,34 @@ def validate_export_choices(choices):
             fail("export_choices.far_proxy.distance", "is not a number of at least 0")
 
 
+# Checks the cull classes of the budget: smallest first, each with a name, the largest side it holds and its distance
+# in metres, 0 for never.
+def validate_cull_classes(classes):
+    if not isinstance(classes, list):
+        fail("export_choices.cull_classes", "is not a list")
+    for index, found in enumerate(classes):
+        where = "export_choices.cull_classes[%d]" % index
+        keys(found, where, ("name", "max_side", "distance"))
+        text(found["name"], where + ".name", CULL_CLASS, 1, 32)
+        for name in ("max_side", "distance"):
+            value = found[name]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                fail(where + "." + name, "is not a number of at least 0")
+
+
+# Returns the cull classes the job's export_choices give, or None when the project's budget has none.
+def cull_classes(job):
+    choices = job.get("export_choices") if isinstance(job, dict) else None
+    found = choices.get("cull_classes") if isinstance(choices, dict) else None
+    return found if isinstance(found, list) else None
+
+
 # Returns the far version part of the job's export_choices, or None when the job has none.
 def far_proxy(job):
     choices = job.get("export_choices") if isinstance(job, dict) else None
     return choices.get("far_proxy") if isinstance(choices, dict) else None
+
+
 # Checks the remove object of a remove job (issue 242): whether the building's content folder goes too.
 def validate_remove(remove):
     keys(remove, "remove", ("folder",))

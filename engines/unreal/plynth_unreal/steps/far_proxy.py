@@ -2,7 +2,7 @@ import os
 
 import unreal
 
-from .. import importing, jobfile, texture_settings, ue
+from .. import importing, jobfile, master, mesh_settings, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -19,7 +19,8 @@ def asset_names(entry):
 
 # Brings the far version of the building into Meshes/Far (issue 124): one static mesh, one picture and one simple
 # material that shows it. It does not place anything in a level; the Blueprint that holds the building reads the swap
-# distance from the job and from ctx.far_proxy. Files that did not change are left as they are.
+# distance from the job and from ctx.far_proxy. Files that did not change are left as they are. The far mesh gets Nanite
+# like every opaque mesh unless the link or the quality target turns it off.
 @step("far_proxy", 37, "import_failed", applies=lambda ctx: jobfile.far_proxy(ctx.job) is not None)
 def run(ctx):
     entry = jobfile.far_proxy(ctx.job)
@@ -34,7 +35,7 @@ def run(ctx):
     mesh, mesh_changed = bring_in_mesh(ctx, mesh_file, folder, mesh_name)
     material_path = ctx.materials_folder + "/" + material_name
     material = ue.load(material_path)
-    if material is None or texture_changed:
+    if material is None or texture_changed or master.missing_usages(material):
         material = make_material(ctx, material_name, texture)
         mesh_changed = True
     else:
@@ -45,6 +46,7 @@ def run(ctx):
         except Exception as error:
             ue.warn("the far mesh %s could not be given its material: %s" % (mesh_name, error))
         ctx.touched(mesh, folder + "/" + mesh_name)
+    mesh_settings.apply_nanite(ctx, mesh, folder + "/" + mesh_name, mesh_settings.wants_nanite(ctx, mesh, False))
     distance_cm = float(entry["distance"]) * 100.0
     ctx.far_proxy = {"mesh": folder + "/" + mesh_name, "material": ctx.materials_folder + "/" + material_name,
                      "texture": ctx.textures_folder + "/" + texture_name, "distance_cm": distance_cm,
@@ -85,7 +87,8 @@ def bring_in_mesh(ctx, filename, folder, name):
     return asset, True
 
 
-# Makes or fills the far material: the picture on the base colour, rough, not metallic. Returns the material.
+# Makes or fills the far material: the picture on the base colour, rough, not metallic, saved with the uses every
+# Plynth master has. A far material made before those uses is made again. Returns the material.
 def make_material(ctx, name, texture):
     ue.make_folder(ctx.materials_folder)
     path = ctx.materials_folder + "/" + name
@@ -99,6 +102,7 @@ def make_material(ctx, name, texture):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % name)
     library = unreal.MaterialEditingLibrary
     library.delete_all_material_expressions(material)
+    master.set_usages(material)
     sample = library.create_material_expression(material, unreal.MaterialExpressionTextureSample, -400, 0)
     sample.set_editor_property("texture", texture)
     rough = library.create_material_expression(material, unreal.MaterialExpressionConstant, -400, 300)

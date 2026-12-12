@@ -145,6 +145,52 @@ TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal
     CHECK(job["reuse"] == false);
 }
 
+TEST_CASE("the Unreal job carries the Nanite, distance version and light distance switches only when changed", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    const nlohmann::json plain = f.job();
+    for (const char* key : {"nanite", "lods", "light_distance"}) CHECK_FALSE(plain.contains(key));
+    f.delivery.options.nanite = false;
+    f.delivery.options.lods = false;
+    f.delivery.options.lightDistance = 0.0;
+    const nlohmann::json job = f.job();
+    CHECK(job["nanite"] == false);
+    CHECK(job["lods"] == false);
+    CHECK(job["light_distance"] == 0.0);
+    f.delivery.options.lightDistance = 25.0;
+    CHECK(f.job()["light_distance"] == 25.0);
+}
+
+TEST_CASE("the Unreal job carries the openings settings only when changed", "[core][link][unreal][openings]")
+{
+    JobFixture f;
+    const nlohmann::json plain = f.job();
+    CHECK_FALSE(plain.contains("openings"));
+    CHECK_FALSE(plain.contains("openings_radius"));
+    f.delivery.options.openingsNear = false;
+    f.delivery.options.openingsRadius = 12.0;
+    const nlohmann::json job = f.job();
+    CHECK(job["openings"] == "always");
+    CHECK(job["openings_radius"] == 12.0);
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+}
+
+TEST_CASE("the Unreal job carries the cull classes of the project's budget only when the budget is on", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    const nlohmann::json plain = f.job();
+    CHECK_FALSE((plain.contains("export_choices") && plain["export_choices"].contains("cull_classes")));
+    f.exported.budget.budget.cull.enabled = true;
+    f.exported.budget.budget.cull.distances["tiny"] = 0.0;
+    const nlohmann::json job = f.job();
+    REQUIRE(job["export_choices"].contains("cull_classes"));
+    const nlohmann::json& classes = job["export_choices"]["cull_classes"];
+    REQUIRE(classes.size() == 3);
+    CHECK(classes[0] == nlohmann::json{{"name", "tiny"}, {"max_side", 0.15}, {"distance", 0.0}});
+    CHECK(classes[1] == nlohmann::json{{"name", "small"}, {"max_side", 0.5}, {"distance", 25.0}});
+    CHECK(classes[2]["name"] == "medium");
+}
+
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
 {
     JobFixture f;
@@ -660,6 +706,41 @@ TEST_CASE("a version 3 Unreal job still fits its own schema and not the current 
     CHECK_FALSE(schemaProblem("unreal-job.v3.schema.json", f.job()).empty());
 }
 
+TEST_CASE("the Unreal result reads the interior Blueprint and its data layer, and a result without one reads as none", "[core][link][unreal][contract]")
+{
+    nlohmann::json v2 = goodResult();
+    v2["version"] = 2;
+    v2["interior"] = {{"blueprint", "/Game/Plynth/My_Flat/BP_My_Flat_Interior"}, {"data_layer", "/Game/Plynth/DataLayers/DL_Plynth_Interiors"}};
+    INFO(schemaProblem("unreal-result.schema.json", v2));
+    REQUIRE(schemaProblem("unreal-result.schema.json", v2).empty());
+    const UnrealResult read = readUnrealResult(Json::parse(v2.dump()), "link-3f9a07c1");
+    requireOk(read.status);
+    REQUIRE(read.interior);
+    CHECK(read.interior->blueprint == "/Game/Plynth/My_Flat/BP_My_Flat_Interior");
+    CHECK(read.interior->dataLayer == std::string(kUnrealInteriorDataLayerPath));
+
+    nlohmann::json flat = v2;
+    flat["interior"]["data_layer"] = nullptr;
+    REQUIRE(schemaProblem("unreal-result.schema.json", flat).empty());
+    const UnrealResult noLayer = readUnrealResult(Json::parse(flat.dump()), "link-3f9a07c1");
+    requireOk(noLayer.status);
+    REQUIRE(noLayer.interior);
+    CHECK(noLayer.interior->dataLayer.empty());
+
+    const UnrealResult none = readUnrealResult(Json::parse(goodResult().dump()), "link-3f9a07c1");
+    requireOk(none.status);
+    CHECK_FALSE(none.interior);
+
+    nlohmann::json bad = v2;
+    bad["interior"] = {{"blueprint", 4}, {"data_layer", nullptr}};
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", bad).empty());
+    CHECK(readUnrealResult(Json::parse(bad.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+    nlohmann::json missing = v2;
+    missing["interior"].erase("data_layer");
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", missing).empty());
+    CHECK(readUnrealResult(Json::parse(missing.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts and perf, and version 1 still reads", "[core][link][unreal][contract]")
 {
     nlohmann::json v2 = goodResult();
@@ -711,11 +792,20 @@ TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts 
     CHECK(readUnrealResult(Json::parse(badVersion.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
 }
 
-TEST_CASE("the Unreal job carries the looks only when one of them is set", "[core][link][unreal][looks]")
+TEST_CASE("the Unreal job carries the looks when one of them is set, and far glass by default", "[core][link][unreal][looks]")
 {
     JobFixture f;
-    CHECK_FALSE(f.job().contains("looks"));
-    CHECK(unrealLooksJson(EngineLinkOptions{}).is_null());
+    const nlohmann::json standard = f.job();
+    REQUIRE(standard.contains("looks"));
+    CHECK(standard["looks"]["far_glass"]["distance"] == kDefaultFarGlassDistance);
+    CHECK(standard["looks"]["variation"].is_null());
+    CHECK(standard["looks"]["fake_interiors"] == false);
+    CHECK(schemaProblem("unreal-job.schema.json", standard).empty());
+
+    JobFixture off;
+    off.delivery.options.farGlassDistance = 0.0;
+    CHECK_FALSE(off.job().contains("looks"));
+    CHECK(unrealLooksJson(off.delivery.options).is_null());
 
     f.delivery.options.variation.tint = {0.9, 0.85, 0.8};
     f.delivery.options.variation.random = 0.5;
@@ -740,7 +830,7 @@ TEST_CASE("the Unreal job carries the looks only when one of them is set", "[cor
     shape.delivery.options.bakeWear = true;
     const nlohmann::json shaped = shape.job();
     CHECK(shaped["looks"]["variation"].is_null());
-    CHECK(shaped["looks"]["far_glass"].is_null());
+    CHECK(shaped["looks"]["far_glass"]["distance"] == kDefaultFarGlassDistance);
     CHECK(shaped["looks"]["shape_wear"] == true);
 
     nlohmann::json bad = job;

@@ -4,6 +4,7 @@ import json
 import unreal
 
 from .. import check_cache, texture_settings, ue
+from .. import master as master_graph
 from ..context import MAKER_VERSION
 from ..master import FEATURE_TEXTURES, TAG_MASTER_PROBLEMS, TAG_SHADING_MODE
 from ..parameters import (ALL_DEFAULT_ROLES, MAP_PARAMETERS, MASTER_NAME, SHADING_MODELS, default_for,
@@ -35,11 +36,15 @@ FEATURE_LOOKS["transmission"] = {"model": "standard", "blend": "translucent"}
 
 
 # Checks the master has every parameter of the tables, that no feature fell back to doing nothing, that each
-# switch turned on alone still compiles. What this engine cannot show at all is said once in the result's notes
-# (issue 189), so a correct master passes.
+# switch turned on alone still compiles, and that it and the far version's material are saved with every use the
+# sends need, so a packaged game never shows the default material on them. What this engine cannot show at all is
+# said once in the result's notes (issue 189), so a correct master passes.
 @check("master", 45)
 def run(ctx):
+    far = far_usage_problems(ctx)
     if not ctx.pack:
+        if far:
+            return "fail", "%d master problems: %s." % (len(far), "; ".join(far))
         return "pass", "Pack with materials is off, so there is no master material."
     material = ue.load(ctx.master_folder + "/" + MASTER_NAME)
     if not isinstance(material, unreal.Material):
@@ -53,6 +58,7 @@ def run(ctx):
             ctx.result.note(limit_note(item))
         else:
             problems.append("could not build %s" % item)
+    problems += usage_problems(material, MASTER_NAME) + far
     problems += default_texture_problems(ctx)
     if not missing:
         problems += cached_compile_problems(ctx, material)
@@ -60,6 +66,26 @@ def run(ctx):
         return "fail", "%d master problems: %s." % (len(problems), "; ".join(problems[:10]))
     return "pass", "The master has every parameter, each feature switch compiles on its own (shading model by %s)." % (
         ue.get_tag(material, TAG_SHADING_MODE) or "unknown")
+
+
+# Returns what uses of the agreed list a Plynth master lacks, as problems naming it.
+def usage_problems(material, name):
+    missing = master_graph.missing_usages(material)
+    if not missing:
+        return []
+    return ["%s is not marked for use with %s, so a packaged game shows the default material there" % (
+        name, ", ".join(item.replace("MATUSAGE_", "") for item in missing))]
+
+
+# Returns the use problems of the far version's material, when the send has a far version.
+def far_usage_problems(ctx):
+    far = getattr(ctx, "far_proxy", None)
+    if not far:
+        return []
+    material = ue.load(far["material"])
+    if not isinstance(material, unreal.Material):
+        return []
+    return usage_problems(material, far["material"].rsplit("/", 1)[-1])
 
 
 # Returns the texture parameters of the master with the default texture role and the channel each is read as.

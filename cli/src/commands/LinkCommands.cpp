@@ -67,6 +67,11 @@ struct LinkArgs {
     std::string farGlass;
     std::string fakeInteriors;
     std::string interiorsFolder;
+    std::string nanite;
+    std::string lods;
+    std::string lightDistance;
+    std::string openings;
+    std::string openingsRadius;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -155,8 +160,14 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     for (const auto& [label, variation] : options.copyVariations) copies[label] = engineVariationToJson(variation);
     json["copy_variations"] = std::move(copies);
     json["far_glass_distance"] = options.farGlassDistance;
+    json["far_version"] = project.settings.budget.farProxy.enabledFor(true);
     json["fake_interiors"] = options.fakeInteriors;
     json["interiors_folder"] = options.interiorsFolder.empty() ? Json(nullptr) : Json(options.interiorsFolder);
+    json["nanite"] = options.nanite;
+    json["lods"] = options.lods;
+    json["light_distance"] = options.lightDistance;
+    json["openings"] = options.openingsNear ? "near" : "always";
+    json["openings_radius"] = options.openingsRadius;
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -436,7 +447,7 @@ std::string applyVariation(const LinkArgs& args, EngineVariation& variation) {
 }
 
 // Changes a link's settings for the project: the switches, the send set, the variation of the Blueprint or of one
-// placed copy, the far glass and the fake interiors.
+// placed copy, the far glass, the fake interiors, the draw cost switches and how doors and windows reach the game.
 Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
@@ -446,12 +457,14 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
         args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
-        args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty()) {
+        args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
+        args.lods.empty() && args.lightDistance.empty() && args.openings.empty() && args.openingsRadius.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
-                            "--copy-clear, --far-glass, --fake-interiors or --interiors-folder.");
+                            "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
+                            "--light-distance, --openings or --openings-radius.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -482,6 +495,24 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         if (!farGlass || *farGlass <= 0.0 || *farGlass > 100000.0) {
             return badArguments(command, "bad_arguments",
                                 "--far-glass is a distance in metres above 0, or on (60 m) or off.");
+        }
+    }
+    std::optional<double> lightDistance;
+    if (args.lightDistance == "off") lightDistance = 0.0;
+    else if (!args.lightDistance.empty()) {
+        lightDistance = numberOf(args.lightDistance);
+        if (!lightDistance || *lightDistance <= 0.0 || *lightDistance > kMaxLightDistance) {
+            return badArguments(command, "bad_arguments",
+                                "--light-distance is a distance in metres above 0 and up to 10000, or off for lights that "
+                                "never fade out.");
+        }
+    }
+    std::optional<double> openingsRadius;
+    if (!args.openingsRadius.empty()) {
+        openingsRadius = numberOf(args.openingsRadius);
+        if (!openingsRadius || *openingsRadius <= 0.0 || *openingsRadius > kMaxOpeningsRadius) {
+            return badArguments(command, "bad_arguments",
+                                "--openings-radius is a distance in metres above 0 and up to 10000.");
         }
     }
     std::string interiorsFolder;
@@ -591,6 +622,21 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         options.interiorsFolder.clear();
     } else if (!interiorsFolder.empty()) {
         options.interiorsFolder = interiorsFolder;
+    }
+    if (const auto value = onOff(args.nanite)) {
+        options.nanite = *value;
+    }
+    if (const auto value = onOff(args.lods)) {
+        options.lods = *value;
+    }
+    if (lightDistance) {
+        options.lightDistance = *lightDistance;
+    }
+    if (!args.openings.empty()) {
+        options.openingsNear = args.openings == "near";
+    }
+    if (openingsRadius) {
+        options.openingsRadius = *openingsRadius;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -821,7 +867,7 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
         ->type_name("LABEL");
     sub.add_option("--far-glass", args.farGlass,
                    "From this many metres on, windows show a cheap opaque glass instead of see-through glass. on is "
-                   "60 m, off keeps see-through glass at every distance (the default).")
+                   "60 m (the default), off keeps see-through glass at every distance.")
         ->type_name("METRES|on|off");
     sub.add_option("--fake-interiors", args.fakeInteriors,
                    "on: the windows show pictures of rooms instead of glass, for a building nobody enters.")
@@ -830,6 +876,25 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "A folder of PNG or JPEG room pictures for the fake interiors, or rooms for pictures of the "
                    "building's own rooms (the default).")
         ->type_name("FOLDER|rooms");
+    sub.add_option("--nanite", args.nanite,
+                   "on (the default): every opaque or masked mesh uses Nanite, with all its triangles and a full detail "
+                   "fallback. off: no mesh gets Nanite.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--lods", args.lods,
+                   "on (the default): meshes without Nanite, such as glass, get distance versions Unreal Engine makes "
+                   "at half and a quarter of their triangles; the mesh itself is never changed. off: none.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--light-distance", args.lightDistance,
+                   "The distance in metres at which each light of the building fades out, twice that for lights "
+                   "outside the rooms. Default 40. off: lights never fade out.")
+        ->type_name("METRES|off");
+    sub.add_option("--openings", args.openings,
+                   "near (the default): doors and windows are still meshes of the building and become real door and "
+                   "window actors only near the player. always: every one is a real actor everywhere.")
+        ->check(CLI::IsMember({"near", "always"}));
+    sub.add_option("--openings-radius", args.openingsRadius,
+                   "The distance in metres from the player within which doors and windows are real actors. Default 30.")
+        ->type_name("METRES");
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")

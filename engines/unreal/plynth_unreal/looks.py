@@ -73,7 +73,8 @@ def is_kit(item):
 # pairs. looks is what read gave. keys_of(item) returns the materials file key of each slot of the component's mesh
 # in slot order, for a component that names no materials; is_glass(key) says a key is see-through; needs_kit(key)
 # says a key shows differently on a kit piece. Far glass adds a twin of each component with glass, named
-# <name>_Far, shown from the distance on where the component itself stops; fake interiors swap the glass, and the keys
+# <name>_Far, shown from the distance on where the component itself stops, and the glass itself stays out of the HLOD
+# mesh, which takes the opaque twin; fake interiors swap the glass, and the keys
 # is_interior names (the back plane of the exterior-only version), for the interior window instead and need no twin.
 def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
     is_interior = is_interior or is_glass
@@ -108,6 +109,7 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
             twin["values"]["min_distance"] = round(distance * 100.0, 2)
             twin["values"]["tags"] = list(twin["values"].get("tags") or []) + ["Plynth.FarGlass"]
             values["max_distance"] = round(distance * 100.0, 2)
+            values["hlod"] = False
             if changed:
                 set_materials(values, keys, named)
             out.append(item)

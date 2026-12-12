@@ -193,6 +193,18 @@ class TextureBudgetTests(ExportTest):
         self.assertEqual([e["source_width"] for e in cups.values()], [2048])
         self.assertEqual([e["width"] for e in chairs.values()], [2048])
 
+    # A picture only decals show is written at its own size, above the general cap, while a wall's picture of the same
+    # size is capped (issue 125). A decal picture a wall also shows is capped like the wall's.
+    def test_decal_picture_is_never_capped(self):
+        scenes.empty_scene()
+        crack = self.make_maps("crack", {"base_color": (4096, 4096)})
+        plaster = self.make_maps("plaster", {"base_color": (4096, 4096)}, {"base_color": 0.7})
+        scenes.add_box("decal_d1", (0, 0, 0), (0.5, 0.003, 1.2), "decal", material=self.make_material("Crack", crack))
+        scenes.add_box("Wall", (2, 0, 0), (4, 0.2, 3), "walls", material=self.make_material("Plaster", plaster))
+        output = self.run_scene([{"name": "Crack"}, {"name": "Plaster"}])
+        self.assertEqual([e["width"] for e in self.files_of(output, "Crack_").values()], [4096])
+        self.assertEqual([e["width"] for e in self.files_of(output, "Plaster_").values()], [2048])
+
     # A picture that a small item and a larger thing both show gets the general cap.
     def test_shared_with_large(self):
         scenes.empty_scene()

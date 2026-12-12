@@ -1,5 +1,8 @@
 # plynth.com: a console program that starts plynth.exe, placed next to it in the app build folder.
-add_executable(plynth_launcher main.cpp)
+# The version fields of plynth.com come from the project version.
+configure_file(plynth_launcher.rc.in ${CMAKE_CURRENT_BINARY_DIR}/plynth_launcher.rc @ONLY)
+
+add_executable(plynth_launcher main.cpp ${CMAKE_CURRENT_BINARY_DIR}/plynth_launcher.rc)
 target_link_libraries(plynth_launcher PRIVATE plynth::cli_words)
 target_include_directories(plynth_launcher PRIVATE ${PROJECT_SOURCE_DIR}/core/include)
 

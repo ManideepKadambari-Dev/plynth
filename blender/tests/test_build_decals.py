@@ -19,6 +19,10 @@ def sample_entry(decal_id, tile=(0.5, 1.2)):
     maps = {name: None for name in ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")}
     maps["base_color"] = "%s/%s_basecolor.png" % (folder, decal_id)
     maps["opacity"] = "%s/%s_opacity.png" % (folder, decal_id)
+    for channel in ("normal", "roughness"):
+        path = "%s/%s_%s.png" % (folder, decal_id, channel)
+        if os.path.isfile(path):
+            maps[channel] = path
     return {"id": decal_id, "tile_size": {"width": tile[0], "height": tile[1]}, "maps": maps}
 
 
@@ -61,6 +65,21 @@ class BuildDecalsTests(BuildTest):
         self.assertEqual(uvs[(round(x + WIDTH / 2, 3), round(z - HEIGHT / 2, 3))], (0.0, 0.0))
         self.assertEqual(uvs[(round(x - WIDTH / 2, 3), round(z + HEIGHT / 2, 3))], (1.0, 1.0))
         self.assertEqual(result["output"]["problems"], [])
+
+    # The normal and roughness pictures of a decal reach its material, so a crack reads as a groove under light.
+    def test_decal_uses_its_normal_and_roughness(self):
+        result = self.build(decal_params())
+        self.assertTrue(result["ok"], result.get("error"))
+        obj = bpy.data.objects[OBJECT]
+        images = set()
+        for material in obj.data.materials:
+            for node in material.node_tree.nodes:
+                if node.type == "TEX_IMAGE" and node.image is not None:
+                    images.add(os.path.basename(node.image.filepath))
+        self.assertIn("decal_wall_crack_normal.png", images)
+        self.assertIn("decal_wall_crack_roughness.png", images)
+        self.assertIn("decal_wall_crack_opacity.png", images)
+        self.assertTrue(any(node.type == "NORMAL_MAP" for material in obj.data.materials for node in material.node_tree.nodes))
 
     # A decal whose picture is not in the library is taken out with a warning, not left as an opaque patch.
     def test_missing_picture_is_dropped(self):
