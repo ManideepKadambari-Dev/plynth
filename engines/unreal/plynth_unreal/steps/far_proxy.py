@@ -2,19 +2,41 @@ import os
 
 import unreal
 
-from .. import importing, jobfile, master, mesh_settings, texture_settings, ue
+from .. import importing, jobfile, master, mesh_settings, night, parameters, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
 
 FAR_FOLDER = "Far"
 ROUGHNESS = 0.9
+# The window glow of the far version (issue 221): a second picture beside the far picture, named from it, holds the lit
+# value of each window in red and the window glass in green. The material glows lit windows at night only.
+GLOW_SUFFIX = "_Glow.png"
+GLOW_TAG = "PlynthFarGlow"
+GLOW_VERSION = "far-glow-1"
+# The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
+# values by it so a street of copies is lit differently.
+GLOW_CODE = """
+float3 seed = frac(Place * 0.00731);
+float shift = frac(dot(seed.yz, float2(7.31, 3.77)));
+float lit = frac(Mask.r + shift) < Share ? 1.0 : 0.0;
+return float3(%s) * (Mask.g * lit * saturate(Night));
+"""
 
 
 # Returns the asset names of the far version: its mesh, its picture and its material.
 def asset_names(entry):
     stem = entry["file"][:-len(".fbx")]
     return "SM_" + stem, "T_" + entry["texture"][:-len(".png")], "M_" + stem
+
+
+# Returns the file name of the glow picture that goes with a far picture: House_Far_BaseColor.png gives
+# House_Far_Glow.png. The Blender step names it the same way.
+def glow_file_name(texture):
+    stem = texture[:-len(".png")]
+    if stem.endswith("_BaseColor"):
+        stem = stem[:-len("_BaseColor")]
+    return stem + GLOW_SUFFIX
 
 
 # Brings the far version of the building into Meshes/Far (issue 124): one static mesh, one picture and one simple
@@ -32,11 +54,14 @@ def run(ctx):
             raise LinkError("import_failed", "The far version file %s is missing." % filename)
     folder = ctx.meshes_folder + "/" + FAR_FOLDER
     texture, texture_changed = bring_in_texture(ctx, texture_file, texture_name)
+    glow, glow_changed = bring_in_glow(ctx, entry)
     mesh, mesh_changed = bring_in_mesh(ctx, mesh_file, folder, mesh_name)
     material_path = ctx.materials_folder + "/" + material_name
     material = ue.load(material_path)
-    if material is None or texture_changed or master.missing_usages(material):
-        material = make_material(ctx, material_name, texture)
+    wanted_tag = GLOW_VERSION if glow is not None else ""
+    if (material is None or texture_changed or glow_changed or master.missing_usages(material)
+            or ue.get_tag(material, GLOW_TAG) != wanted_tag):
+        material = make_material(ctx, material_name, texture, glow)
         mesh_changed = True
     else:
         ctx.claim(material, material_path, "unchanged")
@@ -71,6 +96,27 @@ def bring_in_texture(ctx, filename, name):
     return asset, True
 
 
+# Imports the glow picture of the far version when the export wrote one, as a linear mask. Returns the texture, or None
+# when there is none, and whether it was imported.
+def bring_in_glow(ctx, entry):
+    name = glow_file_name(entry["texture"])
+    filename = ctx.source("Textures/" + name)
+    if not os.path.isfile(filename):
+        return None, False
+    asset_name = "T_" + name[:-len(".png")]
+    path = ctx.textures_folder + "/" + asset_name
+    source_hash = file_hash(filename, "far_glow")
+    asset = ue.load(path)
+    if ctx.unchanged(asset, source_hash):
+        ctx.claim(asset, path, "unchanged")
+        return asset, False
+    action = "created" if asset is None else "updated"
+    asset = importing.import_texture(filename, ctx.textures_folder, asset_name)
+    texture_settings.apply(asset, "roughness", False)
+    ctx.claim(asset, path, action, source_hash)
+    return asset, True
+
+
 # Imports the far mesh as one static mesh, unless the file did not change. Returns the mesh and whether it was
 # imported.
 def bring_in_mesh(ctx, filename, folder, name):
@@ -88,8 +134,9 @@ def bring_in_mesh(ctx, filename, folder, name):
 
 
 # Makes or fills the far material: the picture on the base colour, rough, not metallic, saved with the uses every
-# Plynth master has. A far material made before those uses is made again. Returns the material.
-def make_material(ctx, name, texture):
+# Plynth master has. A far material made before those uses is made again. With a glow picture the lit windows also glow
+# at night. Returns the material.
+def make_material(ctx, name, texture, glow=None):
     ue.make_folder(ctx.materials_folder)
     path = ctx.materials_folder + "/" + name
     material = ue.load(path)
@@ -113,6 +160,47 @@ def make_material(ctx, name, texture):
         raise LinkError("material_failed", "Unreal Engine could not connect the far picture to the material %s." % name)
     if roughness is not None:
         library.connect_material_property(rough, "", roughness)
+    lit = glow_at_night(ctx, material, glow) if glow is not None else False
     library.recompile_material(material)
+    ue.set_tag(material, GLOW_TAG, GLOW_VERSION if lit else "")
     ctx.claim(material, path, action, ue.get_tag(texture, ue.TAG_SOURCE) or None)
     return material
+
+
+# Gives the material the glow of the lit windows: the glow picture says which pixels are window glass and each
+# window's lit value, a window is lit when its value (shifted by the copy's place) is under LitShare, and the glow
+# shows only as much as NightAmount. At a night amount of 0 the emissive colour is 0, so the day look does not change.
+# Returns False, leaving the material as it was, when there is no night collection or a link could not be made.
+def glow_at_night(ctx, material, glow):
+    collection = night.ensure_mpc(ctx)
+    if collection is None:
+        ctx.result.note("The far version has window glow, but this project has no night collection, so it keeps its "
+                        "day look at night.")
+        return False
+    library = unreal.MaterialEditingLibrary
+    color = parameters.default_of("NightWindowColor")
+    strength = parameters.default_of("NightWindowStrength")
+    text = GLOW_CODE % ", ".join("%.4f" % (float(c) * float(strength)) for c in color[:3])
+    sample = library.create_material_expression(material, unreal.MaterialExpressionTextureSample, -700, 600)
+    place = library.create_material_expression(material, unreal.MaterialExpressionActorPositionWS, -700, 800)
+    amount = library.create_material_expression(material, unreal.MaterialExpressionCollectionParameter, -700, 1000)
+    share = library.create_material_expression(material, unreal.MaterialExpressionCollectionParameter, -700, 1100)
+    made = library.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 700)
+    if None in (sample, place, amount, share, made):
+        return False
+    sample.set_editor_property("texture", glow)
+    ue.try_set(sample, "sampler_type", ue.enum_value("MaterialSamplerType", "SAMPLERTYPE_MASKS"))
+    for node, parameter in ((amount, night.NIGHT_AMOUNT), (share, night.LIT_SHARE)):
+        if not (ue.try_set(node, "collection", collection) and ue.try_set(node, "parameter_name", parameter)):
+            return False
+    made.set_editor_property("code", text)
+    made.set_editor_property("description", "Plynth far glow")
+    made.set_editor_property("output_type", ue.enum_value("CustomMaterialOutputType", "CMOT_FLOAT3"))
+    names = ("Mask", "Place", "Night", "Share")
+    made.set_editor_property("inputs", [master.custom_input(name) for name in names])
+    for source, output, name in ((sample, "RGB", "Mask"), (place, "", "Place"), (amount, "", "Night"),
+                                 (share, "", "Share")):
+        if not library.connect_material_expressions(source, output, made, name):
+            return False
+    glow_property = ue.enum_value("MaterialProperty", "MP_EMISSIVE_COLOR")
+    return glow_property is not None and library.connect_material_property(made, "", glow_property)

@@ -9,7 +9,7 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import UNREAL, Store, StaticMesh, Texture  # noqa: E402
-from plynth_unreal import importing, jobfile, ue  # noqa: E402
+from plynth_unreal import importing, jobfile, night, ue  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import far_proxy  # noqa: E402
 
@@ -20,11 +20,12 @@ class MaterialLibrary:
     # A stand in for the material editing calls the far material uses; it records what is connected.
     made = []
     links = []
+    joins = []
     uses = {}
 
     @classmethod
     def reset(cls):
-        cls.made, cls.links, cls.uses = [], [], {}
+        cls.made, cls.links, cls.joins, cls.uses = [], [], [], {}
 
     @classmethod
     def set_base_material_usage(cls, material, usage, value=True):
@@ -50,6 +51,11 @@ class MaterialLibrary:
         cls.links.append((source, output, prop))
         return True
 
+    @classmethod
+    def connect_material_expressions(cls, source, output, target, target_input):
+        cls.joins.append((source, output, target, target_input))
+        return True
+
     @staticmethod
     def recompile_material(material):
         material.props["compiled"] = True
@@ -61,8 +67,15 @@ def far_engine(store):
         mock.patch.object(UNREAL, "MaterialFactoryNew", lambda: object(), create=True),
         mock.patch.object(UNREAL, "MaterialExpressionTextureSample", type("Sample", (), {}), create=True),
         mock.patch.object(UNREAL, "MaterialExpressionConstant", type("Constant", (), {}), create=True),
-        mock.patch.object(UNREAL, "MaterialProperty", types.SimpleNamespace(MP_BASE_COLOR="base", MP_ROUGHNESS="rough"),
+        mock.patch.object(UNREAL, "MaterialExpressionCustom", type("Custom", (fake_engine.Obj,), {}), create=True),
+        mock.patch.object(UNREAL, "MaterialExpressionActorPositionWS", type("Place", (fake_engine.Obj,), {}),
                           create=True),
+        mock.patch.object(UNREAL, "MaterialExpressionCollectionParameter", type("Param", (fake_engine.Obj,), {}),
+                          create=True),
+        mock.patch.object(UNREAL, "CustomInput", type("Input", (fake_engine.Obj,), {}), create=True),
+        mock.patch.object(UNREAL, "Name", lambda text: text, create=True),
+        mock.patch.object(UNREAL, "MaterialProperty", types.SimpleNamespace(
+            MP_BASE_COLOR="base", MP_ROUGHNESS="rough", MP_EMISSIVE_COLOR="glow"), create=True),
         mock.patch.object(UNREAL, "MaterialUsage", types.SimpleNamespace(
             MATUSAGE_STATIC_MESH="static_mesh", MATUSAGE_NANITE="nanite", MATUSAGE_INSTANCED_STATIC_MESHES="instanced",
             MATUSAGE_STATIC_LIGHTING="lighting"), create=True),
@@ -72,12 +85,13 @@ def far_engine(store):
 
 class FarProxyStepTests(unittest.TestCase):
     # Runs the step in a stand in project and returns the store, the context and the calls to the importer.
-    def run_step(self, folder, store=None, job_changes=None, write_files=True, keep_uses=False):
+    def run_step(self, folder, store=None, job_changes=None, write_files=True, keep_uses=False, glow=False,
+                 collection=object()):
         store = store or Store()
         calls = {"fbx": [], "texture": []}
         if write_files:
             os.makedirs(folder + "/Textures", exist_ok=True)
-            for name in (FAR["file"], "Textures/" + FAR["texture"]):
+            for name in (FAR["file"], "Textures/" + FAR["texture"]) + (("Textures/House_Far_Glow.png",) if glow else ()):
                 with open(folder + "/" + name, "wb") as handle:
                     handle.write(b"far")
         changes = {"export_choices": {"far_proxy": dict(FAR)}}
@@ -97,6 +111,7 @@ class FarProxyStepTests(unittest.TestCase):
             mock.patch.object(importing, "import_fbx", import_fbx),
             mock.patch.object(importing, "import_texture", import_texture),
             mock.patch.object(far_proxy.texture_settings, "apply", lambda *args: None),
+            mock.patch.object(far_proxy.night, "ensure_mpc", lambda ctx: collection),
             mock.patch.object(UNREAL, "MaterialEditingLibrary", MaterialLibrary),
         ]
         uses = dict(MaterialLibrary.uses)
@@ -159,6 +174,63 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual(ctx.result.asset_action(path), "updated")
             self.assertEqual(len(MaterialLibrary.uses[path]), 4)
             self.assertIn("/Game/Plynth/House/Meshes/Far/SM_House_Far", ctx.expected)
+
+    # A glow picture beside the far picture is imported as a linear mask and the material glows from it at night only.
+    def test_glow_picture_lights_the_material(self):
+        with fake_engine.temp_folder() as folder:
+            store, ctx, calls = self.run_step(folder, glow=True)
+            base = "/Game/Plynth/House"
+            self.assertEqual(calls["texture"][1], (folder + "/Textures/House_Far_Glow.png", base + "/Textures",
+                                                   "T_House_Far_Glow"))
+            self.assertIn(base + "/Textures/T_House_Far_Glow", ctx.expected)
+            material = store.assets[base + "/Materials/M_House_Far"]
+            self.assertEqual(material.tags[far_proxy.GLOW_TAG], far_proxy.GLOW_VERSION)
+            self.assertEqual([link[2] for link in MaterialLibrary.links], ["base", "rough", "glow"])
+            made = MaterialLibrary.links[2][0]
+            self.assertIn("saturate(Night)", made.props["code"])
+            self.assertIn("2.0000, 1.4400, 0.9000", made.props["code"])
+            self.assertEqual([j[3] for j in MaterialLibrary.joins], ["Mask", "Place", "Night", "Share"])
+            self.assertEqual([j[1] for j in MaterialLibrary.joins][:1], ["RGB"])
+            parameters = [j[0].props for j in MaterialLibrary.joins if j[3] in ("Night", "Share")]
+            self.assertEqual([p["parameter_name"] for p in parameters], [night.NIGHT_AMOUNT, night.LIT_SHARE])
+
+    # The glow code lights nothing at a night amount of 0, so the day look is the one of the picture alone.
+    def test_day_adds_no_glow(self):
+        code = far_proxy.GLOW_CODE
+        self.assertIn("Mask.g * lit * saturate(Night)", code)
+        self.assertIn("Mask.r + shift) < Share", code)
+
+    # Without the night collection the glow picture is imported but the material keeps its day look, with a note.
+    def test_glow_without_the_collection(self):
+        with fake_engine.temp_folder() as folder:
+            store, ctx, _ = self.run_step(folder, glow=True, collection=None)
+            material = store.assets["/Game/Plynth/House/Materials/M_House_Far"]
+            self.assertEqual(material.tags[far_proxy.GLOW_TAG], "")
+            self.assertEqual(len(MaterialLibrary.links), 2)
+            self.assertTrue(any("no night collection" in note for note in ctx.result.notes), ctx.result.notes)
+
+    # No glow picture: no glow links, no tag, and nothing about the day look changes.
+    def test_no_glow_picture(self):
+        with fake_engine.temp_folder() as folder:
+            store, _, calls = self.run_step(folder)
+            self.assertEqual(len(calls["texture"]), 1)
+            self.assertEqual(MaterialLibrary.joins, [])
+            self.assertEqual(store.assets["/Game/Plynth/House/Materials/M_House_Far"].tags.get(far_proxy.GLOW_TAG), "")
+
+    # A glow picture that arrives in a later send makes the material again with the glow; unchanged files are left.
+    def test_glow_added_later_and_then_unchanged(self):
+        with fake_engine.temp_folder() as folder:
+            store, _, _ = self.run_step(folder)
+            _, ctx, calls = self.run_step(folder, store=store, glow=True, keep_uses=True)
+            self.assertEqual(len(calls["texture"]), 1)
+            self.assertEqual(MaterialLibrary.links[-1][2], "glow")
+            self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Materials/M_House_Far"), "updated")
+            _, ctx, calls = self.run_step(folder, store=store, glow=True, keep_uses=True)
+            self.assertEqual(calls, {"fbx": [], "texture": []})
+            self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Materials/M_House_Far"), "unchanged")
+
+    def test_glow_file_name(self):
+        self.assertEqual(far_proxy.glow_file_name("House_Far_BaseColor.png"), "House_Far_Glow.png")
 
     # A changed picture is imported again and the mesh gets the new material.
     def test_a_changed_picture_updates_the_assets(self):
