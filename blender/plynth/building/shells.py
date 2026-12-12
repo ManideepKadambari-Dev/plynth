@@ -66,12 +66,22 @@ def make_shell(ctx, part, collection):
         for opening in recipe["openings"]:
             panes += cut_opening(ctx, obj, recipe, opening, temporary[FRAME])
         finish(ctx, obj, recipe, kind, panes, temporary)
+    except BaseException:
+        remove_half_built(obj, mesh)
+        raise
     finally:
         for material in temporary:
             if material.users == 0:
                 bpy.data.materials.remove(material)
     ctx.state.setdefault("shell_hulls", {})[part["object"]] = collision_hulls(obj, recipe)
     return obj
+
+
+# Takes a shell that failed part way out of the scene, so no half built object or mesh is left behind. The temporary
+# materials are removed by the caller once nothing uses them.
+def remove_half_built(obj, mesh):
+    bpy.data.objects.remove(obj)
+    bpy.data.meshes.remove(mesh)
 
 
 # Returns the point of a place on an opening's own frame: lateral u, height v above the sill and w along the
