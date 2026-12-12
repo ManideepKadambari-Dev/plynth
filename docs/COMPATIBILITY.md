@@ -20,6 +20,7 @@ The number is the format version the file had before the upgrade. The names abov
 
 ## Plynth 0.5.6
 
+- **Glass of the parts.** A send to Unreal Engine puts the glass of every part that never moves, library assets and placed kit pieces included, into the building's glass mesh `SM_<Building>_Glass`. The first send after updating imports the parts again without their glass; the glass mesh grows. Plain FBX and GLB exports are unchanged.
 - **Small components.** The first send after updating puts glass and small piece components marked by 0.5.5 back to the engine's defaults for `treat_as_background_for_occlusion` (off) and `use_as_occluder` (on). They did not stop Unreal's occlusion queries. The `pieces` check no longer counts them. Nothing changes on screen.
 
 ## Plynth 0.5.5
