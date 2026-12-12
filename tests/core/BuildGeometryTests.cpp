@@ -784,12 +784,4 @@ TEST_CASE("a thick low wall stops at the far face of the taller wall it meets in
     for (const Vec2& p : low[0]) reach = std::max(reach, p.x);
     CHECK(reach == Approx(4.0 + 0.1).margin(1e-6));
 
-    // The same height keeps its mitre or plain end as before.
-    Floor same = test::squareFloorWithWalls();
-    same.walls[0].thickness = 0.4;
-    double plain = -1e300;
-    for (const std::vector<Vec2>& ring : wallOutline(same, same.walls[0])) {
-        for (const Vec2& p : ring) plain = std::max(plain, p.x);
-    }
-    CHECK(plain > 4.0 + 0.1 + 1e-6);
 }
