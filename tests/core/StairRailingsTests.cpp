@@ -4,6 +4,7 @@
 #include <plynth/core/Collision.h>
 #include <plynth/core/StairRailings.h>
 #include <plynth/core/Stairs.h>
+#include <plynth/core/TrimProfiles.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -233,4 +234,93 @@ TEST_CASE("a turning stair's rails stay inside its footprint", "[railings]")
             CHECK(rails == 2);
         }
     }
+}
+
+TEST_CASE("stair posts stand on the tread they are over", "[railings]")
+{
+    const Plan plan = stairPlan("straight");
+    const std::vector<double> levels = floorElevations(plan);
+    const StairLayout layout = stairLayout(plan, plan.floors[0], plan.floors[0].stairs[0]);
+    const auto railings = ofKind(stairRailings(plan, TrimSettings{}, levels), "railing");
+    REQUIRE(railings.size() == 1);
+    int checked = 0;
+    for (const Sweep& s : railings[0].sweeps) {
+        if (!isPost(s)) continue;
+        const Vec3 foot = middle(s.sections[0]);
+        const Vec2 p = worldToPlan({foot.x, foot.y});
+        for (const StairStep& step : layout.steps) {
+            if (step.part != StairPart::Step || !insidePolygon(p, step.outline)) continue;
+            CHECK_THAT(foot.z, WithinAbs(levels[0] + layout.startLevel + stairStepTopAt(step, p), 1e-6));
+            ++checked;
+        }
+    }
+    CHECK(checked >= 5);
+}
+
+TEST_CASE("stair posts turn with a diagonal run", "[railings]")
+{
+    Plan plan = stairPlan("straight");
+    plan.floors[0].stairs[0].rotation = 33.0;
+    const StairLayout layout = stairLayout(plan, plan.floors[0], plan.floors[0].stairs[0]);
+    const Vec2 wa = planToWorld(layout.walkLine.front());
+    const Vec2 wb = planToWorld(layout.walkLine.back());
+    const double runLength = std::hypot(wb.x - wa.x, wb.y - wa.y);
+    const Vec2 d{(wb.x - wa.x) / runLength, (wb.y - wa.y) / runLength};
+    TrimSettings settings;
+    settings.railing.profile = kSquareProfileId;
+    const auto railings = ofKind(stairRailings(plan, settings, floorElevations(plan)), "railing");
+    REQUIRE(railings.size() == 1);
+    // A post's profile is square on the run: the section's horizontal extents along and across the run are
+    // measured in the run's own axes, so the sides line up with the rail instead of with the world axes.
+    int checked = 0;
+    for (const Sweep& s : railings[0].sweeps) {
+        if (!isPost(s)) continue;
+        const std::vector<Vec3>& sec = s.sections[0];
+        double minU = 1e9, maxU = -1e9, minV = 1e9, maxV = -1e9;
+        for (const Vec3& q : sec) {
+            const double u = q.x * d.x + q.y * d.y;
+            const double v = -q.x * d.y + q.y * d.x;
+            minU = std::min(minU, u);
+            maxU = std::max(maxU, u);
+            minV = std::min(minV, v);
+            maxV = std::max(maxV, v);
+        }
+        CHECK_THAT(maxU - minU, WithinAbs(settings.railing.depth, 1e-6));
+        CHECK_THAT(maxV - minV, WithinAbs(settings.railing.height, 1e-6));
+        ++checked;
+    }
+    CHECK(checked > 0);
+}
+
+TEST_CASE("a guard stands outside its stair hole", "[railings]")
+{
+    const Plan plan = stairPlan("straight");
+    const StairLayout layout = stairLayout(plan, plan.floors[0], plan.floors[0].stairs[0]);
+    const auto guards = ofKind(stairRailings(plan, TrimSettings{}, floorElevations(plan)), "guard");
+    REQUIRE(guards.size() == 1);
+    const double half = TrimSettings{}.railing.depth / 2.0;
+    for (const Sweep& s : guards[0].sweeps) {
+        if (isPost(s)) continue;
+        for (const std::vector<Vec3>& section : s.sections) {
+            const Vec3 c = middle(section);
+            const Vec2 p = worldToPlan({c.x, c.y});
+            CHECK_FALSE(insidePolygon(p, layout.footprint));
+            double nearest = 1e9;
+            for (std::size_t i = 0; i < layout.footprint.size(); ++i) {
+                nearest = std::min(nearest, projectOntoSegment(p, layout.footprint[i], layout.footprint[(i + 1) % layout.footprint.size()]).distance);
+            }
+            CHECK_THAT(nearest, WithinAbs(half, 1e-6));
+        }
+    }
+}
+
+TEST_CASE("a stair with no steps to rail gives an empty railing", "[railings]")
+{
+    const Plan plan = stairPlan("straight");
+    StairLayout layout = stairLayout(plan, plan.floors[0], plan.floors[0].stairs[0]);
+    for (StairStep& s : layout.steps) s.bottom = -1.0;
+    const StairRailing r = stairSideRailing(plan.floors[0], plan.floors[0].stairs[0], layout, 0.0, TrimSettings{});
+    CHECK(r.sweeps.empty());
+    layout.steps.clear();
+    CHECK(stairSideRailing(plan.floors[0], plan.floors[0].stairs[0], layout, 0.0, TrimSettings{}).sweeps.empty());
 }

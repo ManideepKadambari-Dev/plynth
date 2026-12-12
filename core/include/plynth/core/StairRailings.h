@@ -37,6 +37,11 @@ struct StairRailing {
     bool operator==(const StairRailing&) const = default;
 };
 
+// The side railings of one stair from a layout, at the given level of its start. Empty when the layout has no step
+// to rail.
+StairRailing stairSideRailing(const Floor& floor, const Stair& stair, const StairLayout& layout, double elevation,
+                              const TrimSettings& settings);
+
 // The object name of a railing: <floor>_<stair>_Railing or <floor>_<stair>_Guard.
 std::string railingObjectName(const StairRailing& railing);
 
