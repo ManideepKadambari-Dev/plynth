@@ -5,6 +5,7 @@
 #include <plynth/core/BayWindows.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
+#include <plynth/core/Roofs.h>
 #include <plynth/core/commands/BayWindowCommands.h>
 
 #include <catch2/catch_approx.hpp>
@@ -399,4 +400,36 @@ TEST_CASE("a plan with no bay window builds no bay part", "[core][bay][parts]")
     const Project p = test::squareProjectWithWalls();
     const BuildPlan plan = makeBuildPlan(p, {});
     for (const BuildPart& part : plan.floorParts.at(0)) CHECK(part.kind != "bay_window");
+}
+
+TEST_CASE("a bay window's roof that would reach into the main roof's eaves is built flat with a warning", "[core][bay][parts][roof246]")
+{
+    BayWindow b = bayOnW1();
+    b.roofType = "hip";
+    b.roofPitch = 60.0;
+    Id id;
+    Project p = projectWithBay(b, id);
+
+    // Under the default flat roof with a parapet nothing hangs out over the bay, so its roof keeps its pitch.
+    const BuildPlan free = makeBuildPlan(p, {});
+    const BuildPart* open = partFor(free, id);
+    REQUIRE(open);
+    const double pitchedTop = range(*open, &Vec3::z).second;
+    CHECK(pitchedTop > b.sill + b.height + kBayHeaderHeight + 0.5);
+    CHECK(std::none_of(free.problems.begin(), free.problems.end(), [&](const BuildProblem& q) { return q.object == id; }));
+
+    // Under a gable roof with a wide overhang the steep hip would run up into the eaves.
+    p.plan.roof.type = "gable";
+    p.plan.roof.pitch = 20.0;
+    p.plan.roof.overhang = 0.8;
+    const BuildPlan under = makeBuildPlan(p, {});
+    const BuildPart* flat = partFor(under, id);
+    REQUIRE(flat);
+    const double top = b.sill + b.height + kBayHeaderHeight;
+    CHECK(range(*flat, &Vec3::z).second == Approx(top + kRoofThickness).margin(1e-6));
+    const auto warned = std::find_if(under.problems.begin(), under.problems.end(), [&](const BuildProblem& q) {
+        return q.object == id && q.code == "bay_window_roof_flattened";
+    });
+    REQUIRE(warned != under.problems.end());
+    CHECK(warned->severity == BuildSeverity::Warning);
 }
