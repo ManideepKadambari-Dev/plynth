@@ -578,7 +578,8 @@ void UnrealLinkSection::addSwitches()
 }
 
 // Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
-// layer, the building type tag, the draw cost switches (Nanite, distance versions, the light fade distance) and how
+// layer, the building type tag, the draw cost switches (Nanite, distance versions, the light fade distance), how bright
+// the lights are (auto from the level's sun, or a fixed scale) and how
 // doors and windows reach the game (real actors only near the player, and that distance). A text is saved when its
 // field is left, and refused with a line saying why when it is not a path or a type Unreal can take.
 void UnrealLinkSection::addGameSettings(
@@ -669,6 +670,28 @@ void UnrealLinkSection::addGameSettings(
     });
     switches_.append(lightDistance);
     game->addRow(tr("Lights fade at"), lightDistance);
+    auto* lightScale = new QDoubleSpinBox(game);
+    lightScale->setDecimals(4);
+    lightScale->setRange(0.0, plynth::kMaxLightScale);
+    lightScale->setSingleStep(0.001);
+    lightScale->setValue(options_.lightScale.value_or(0.0));
+    lightScale->setPrefix(tr("x "));
+    lightScale->setSpecialValueText(tr("Auto, from the level's sun"));
+    lightScale->setFont(t.font(TextRole::Mono));
+    lightScale->setStyle(t.controlStyle());
+    lightScale->setToolTip(tr("How bright the building's lights are in Unreal Engine. Auto: they follow the level's "
+                              "sun, with real brightness beside a real sun of 2000 lux or more, less beside a dimmer "
+                              "sun, and set to the moon at night. A number multiplies the real lumens of every light "
+                              "instead, by day and night, for example 0.005 beside a sun of 10 lux. 0 is Auto"));
+    connect(lightScale, &QDoubleSpinBox::editingFinished, this, [this, lightScale] {
+        const double value = lightScale->value();
+        const std::optional<double> chosen = value > 0.0 ? std::optional<double>(value) : std::nullopt;
+        if (chosen == options_.lightScale)
+            return;
+        saveLink([chosen](plynth::EngineLinkOptions& link) { link.lightScale = chosen; });
+    });
+    switches_.append(lightScale);
+    game->addRow(tr("Light brightness"), lightScale);
     game->addWide(addBox(game, tr("Doors and windows open only near the player"), options_.openingsNear,
                          tr("On: doors and windows are still meshes of the building and become real door and window "
                             "actors that open and close only near the player, so a city of buildings holds few actors. "
@@ -704,7 +727,7 @@ void UnrealLinkSection::addGameSettings(
         options_.nanite != plain.nanite || options_.lods != plain.lods ||
         options_.cheapSmallProps != plain.cheapSmallProps || options_.lightDistance != plain.lightDistance ||
         options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius ||
-        options_.packedLevel != plain.packedLevel)
+        options_.packedLevel != plain.packedLevel || options_.lightScale != plain.lightScale)
         game->setFolded(false);
     column_->addWidget(game);
 }
