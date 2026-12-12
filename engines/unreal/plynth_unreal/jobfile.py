@@ -307,7 +307,17 @@ def validate_remove(remove):
 
 # Checks the clean object of a clean_shared job (issue 220): whether it only lists what it would delete.
 def validate_clean(clean):
-    keys(clean, "clean", ("dry_run",))
+    if not isinstance(clean, dict):
+        fail("clean", "is not an object")
+    if "only" in clean:
+        keys(clean, "clean", ("dry_run", "only"))
+        only = clean["only"]
+        if clean["dry_run"] is not False:
+            fail("clean.only", "goes only with dry_run false")
+        if not isinstance(only, list) or not all(isinstance(path, str) and path for path in only):
+            fail("clean.only", "is not a list of asset paths")
+    else:
+        keys(clean, "clean", ("dry_run",))
     boolean(clean["dry_run"], "clean.dry_run")
 
 

@@ -20,6 +20,11 @@ def run(ctx):
     unused = sorted(path for path in entries if path not in live)
     deleted = []
     if not dry_run:
+        # A list from a dry run limits the deletion to what the user confirmed. What is not on it stays, with what it
+        # needs, and an asset that was on it but is used by now stays too.
+        only = ctx.job["clean"].get("only")
+        if only is not None:
+            live = set(live) | (set(entries) - set(only))
         deleted = delete_unused(entries, users, live)
     for path in sorted(entries, key=lambda item: (PHASES.index(entries[item]), item)):
         kind = entries[path]

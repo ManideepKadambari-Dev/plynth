@@ -155,6 +155,7 @@ private:
     bool syncRefusal_ = false;
     bool locked_ = false;
     bool shownBusy_ = false;
+    std::string cleanEditor_;
     bool watching_ = false;
     bool searchedOnce_ = false;
     QTimer* pollTimer_ = nullptr;

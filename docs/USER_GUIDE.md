@@ -2552,7 +2552,7 @@ Buildings share material instances and textures in `Content/Plynth/Shared`. Plyn
 
 Always kept: an instance or texture that a building's Blueprint, a level or any other asset uses, and everything a kept instance needs, and anything in the folder that Plynth did not make. Buildings are not touched. The button works while an editor is open and no send is running.
 
-The command line is `plynth link unreal clean`, and `plynth link unreal clean --yes` to delete.
+The window deletes exactly the assets you saw in its list, and only if they are still unused and the same Unreal project is still the one chosen. When the editor now has another project open, or a listed asset has been used since, nothing of that is deleted and the window says so. The command line is `plynth link unreal clean`, and `plynth link unreal clean --yes` to delete everything unused at that moment. `--yes --only <paths>` deletes just the listed assets, the way the window does.
 
 ### The last report
 

@@ -113,8 +113,14 @@ public:
             const std::string shared = "/Game/Plynth/Shared/";
             result["assets"].push_back({{"path", shared + "Materials/MI_used_0a1b2c3d"}, {"kind", "material_instance"}, {"action", "unchanged"}});
             for (const std::string& path : {shared + "Materials/MI_free_1a2b3c4d", shared + "Textures/T_free_C_5f6a7b8c"}) {
+                // A confirmed list limits the delete to the assets on it.
+                bool confirmed = true;
+                if (job.at("clean").contains("only")) {
+                    confirmed = false;
+                    for (const auto& listed : job.at("clean").at("only")) confirmed = confirmed || listed == path;
+                }
                 result["assets"].push_back({{"path", path}, {"kind", path.find("Materials") != std::string::npos ? "material_instance" : "texture"},
-                                            {"action", dryRun ? "would_remove" : "removed"}});
+                                            {"action", dryRun ? "would_remove" : (confirmed ? "removed" : "unchanged")}});
             }
             std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
             return {{"Info", "plynth_link: ok"}};
@@ -1373,6 +1379,29 @@ TEST_CASE("link unreal clean lists what would go and deletes only with --yes", "
     const auto closed = flat.link({"clean"});
     CHECK(closed.exitCode == kExitFailed);
     CHECK(errorCode(closed) == "engine_not_found");
+}
+
+TEST_CASE("link unreal clean --only deletes just the listed assets and needs --yes", "[cli][link][clean]") {
+    LinkSample flat("link-clean-only", 7212);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+
+    const auto noYes = flat.link({"clean", "--only", "/Game/Plynth/Shared/Materials/MI_free_1a2b3c4d"});
+    CHECK(noYes.exitCode == kExitBadArguments);
+    CHECK(errorCode(noYes) == "bad_arguments");
+
+    const auto empty = flat.link({"clean", "--yes", "--only", ","});
+    CHECK(errorCode(empty) == "bad_arguments");
+
+    const auto limited = flat.link({"clean", "--yes", "--only", "/Game/Plynth/Shared/Materials/MI_free_1a2b3c4d"});
+    REQUIRE(limited.exitCode == kExitOk);
+    const auto& done = limited.answer.at("result");
+    requireSchema("link-report.schema.json", done);
+    CHECK(done.at("shared_clean") == "done");
+    CHECK(done.at("assets").at(1).at("action") == "removed");
+    CHECK(done.at("assets").at(2).at("action") == "unchanged");
+    CHECK(flat.script.job().at("clean").at("dry_run") == false);
+    REQUIRE(flat.script.job().at("clean").at("only").size() == 1);
 }
 
 TEST_CASE("the link commands never change plan.json or project.json", "[cli][link]") {

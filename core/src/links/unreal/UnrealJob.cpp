@@ -431,6 +431,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (delivery.action == EngineAction::CleanShared) {
         job.erase("meshes");
         job["clean"] = Json{{"dry_run", !delivery.cleanDelete}};
+        if (delivery.cleanDelete && !delivery.cleanOnly.empty()) job["clean"]["only"] = delivery.cleanOnly;
     }
 
     if (checks.enabled) {

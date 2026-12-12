@@ -174,7 +174,8 @@ struct UnrealJobChecks {
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),
 //    "clean": {"dry_run": true} (only with action "clean_shared", issue 220: true lists the unused shared material
-//             instances and textures, false deletes them),
+//             instances and textures, false deletes them; "only": ["/Game/Plynth/Shared/..."] is added only with
+//             dry_run false and limits the deletion to those assets, the ones still unused),
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
 // A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist. A
 // clean_shared job is the same: it touches no building, only /Game/Plynth/Shared. Each

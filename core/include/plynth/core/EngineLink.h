@@ -141,6 +141,7 @@ struct EngineDelivery {
     EngineAction action = EngineAction::Send;  // from the request
     bool removeFolder = false;                 // from the request: a remove also deletes the building's content folder
     bool cleanDelete = false;                  // from the request: a shared clean deletes; false only lists
+    std::vector<std::string> cleanOnly;        // from the request: with cleanDelete, only these assets may go
     EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
@@ -345,6 +346,13 @@ struct EngineLinkRequest {
     // Issue 220, with action CleanShared: false lists the shared material instances and textures no building uses and
     // deletes nothing (the dry run); true deletes them.
     bool cleanDelete = false;
+    // With cleanDelete: delete only these shared assets (package paths), and only the ones that are still unused when
+    // the editor looks again. This is how a front end deletes exactly what the user saw in a dry run and confirmed, not
+    // what a fresh look finds. Empty: everything unused goes, as before.
+    std::vector<std::string> cleanOnly;
+    // With cleanDelete: the project the confirmed list came from. The run is refused when the editor chosen now has
+    // another project open, so a list is never applied to a different project.
+    std::optional<EngineTarget> cleanTarget;
     bool reuse = true;                         // issue 170; false exports everything again
 };
 

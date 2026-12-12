@@ -669,6 +669,14 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     CHECK(cleanJob["clean"] == nlohmann::json{{"dry_run", false}});
     INFO(schemaProblem("unreal-job.schema.json", cleanJob));
     CHECK(schemaProblem("unreal-job.schema.json", cleanJob).empty());
+    f.delivery.cleanOnly = {"/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"};
+    const nlohmann::json onlyJob = f.job();
+    CHECK(onlyJob["clean"] == nlohmann::json{{"dry_run", false}, {"only", nlohmann::json::array({"/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"})}});
+    INFO(schemaProblem("unreal-job.schema.json", onlyJob));
+    CHECK(schemaProblem("unreal-job.schema.json", onlyJob).empty());
+    f.delivery.cleanDelete = false;
+    CHECK(f.job()["clean"] == nlohmann::json{{"dry_run", true}});
+    f.delivery.cleanDelete = true;
     f.delivery.action = EngineAction::Send;
     CHECK_FALSE(f.job().contains("remove"));
     CHECK_FALSE(f.job().contains("clean"));

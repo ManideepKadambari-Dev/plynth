@@ -6383,9 +6383,12 @@ Cleans the shared folder of the project open in Unreal. Buildings share material
 
 The editor's own reference lookup decides. An instance or texture is kept when anything outside the shared folder uses it (a building's Blueprint, a level, any other asset, or something the lookup could not answer for), and so is every shared asset a kept instance needs. Anything in the folder that Plynth did not make is left alone. No building is touched, the link is not changed, and `sent.json` stays. Nothing is built or exported, so it needs neither a build nor Blender. It is a link run like the others: it holds the project's build lock, so it is refused while a build, an export or a send of the project runs, and a sync never runs it. Use `--editor` when several editors are open.
 
+`--yes` deletes what the editor finds unused when it runs, which can be more than an earlier list showed. `--only <paths>` (with `--yes`) limits the delete to the package paths a dry run listed, separated by commas: an asset that is not on the list stays, and so does one on the list that something uses by now. A front end should list, let the user confirm, and delete with `--only` and the same `--editor`. `--only` without `--yes`, or with no path, is `bad_arguments`.
+
 ```
 plynth link unreal clean
 plynth link unreal clean --yes
+plynth link unreal clean --yes --only /Game/Plynth/Shared/Materials/MI_slate_1a2b3c4d,/Game/Plynth/Shared/Textures/T_slate_C_5f6a7b8c
 plynth link unreal clean --editor 2f6d0b14-a1b2 --quiet
 ```
 
