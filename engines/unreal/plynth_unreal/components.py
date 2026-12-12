@@ -277,9 +277,7 @@ def write_distances(template, values, instanced):
         ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))
     if values.get("far"):
         ue.try_set(template, "cast_shadow", False)
-        none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
-        if none is not None:
-            ue.try_set(template, "collision_enabled", none)
+        set_collision(template, False)
 
 
 # Returns the slot names of a mesh in its own order.

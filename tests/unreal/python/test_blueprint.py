@@ -51,6 +51,9 @@ class Template:
     def get_name(self):
         return self.class_name
 
+    def set_collision_enabled(self, value):
+        self.props["collision"] = value
+
     def clear_instances(self):
         self.instances = []
 
@@ -633,7 +636,8 @@ class StepTests(unittest.TestCase):
         ctx = self.context(job=job)
         ctx.instance_doc = {"meshes": [{"mesh": "SM_Square_Shell_f1", "cull_distance": 40.0}]}
         ctx.far_proxy = {"mesh": far_mesh, "distance_cm": 25000.0}
-        self.send(ctx)
+        with mock.patch.object(unreal, "CollisionEnabled", fake_unreal.EnumStandIn("CollisionEnabled"), create=True):
+            self.send(ctx)
         handles = dict((h.name, h.template) for h in self.blueprint().handles)
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 4000)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 4000.0)
@@ -642,6 +646,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual(far.props["min_draw_distance"], 25000.0)
         self.assertEqual(far.props["ld_max_draw_distance"], 0.0)
         self.assertFalse(far.props["cast_shadow"])
+        self.assertEqual(far.props["collision"], "CollisionEnabled.NO_COLLISION")
+        self.assertNotIn("collision_enabled", far.props)
         again = self.context(job=job)
         self.send(again)
         handles = dict((h.name, h.template) for h in self.blueprint().handles)
