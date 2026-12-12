@@ -62,7 +62,19 @@ struct Run {
     Vec2 from;
     Vec2 to;
     Vec2 out;
+    // The way out at each end, scaled so the runs on either side of a joint meet on the bisector: a step of d out
+    // from the wall moves the point by d times this vector, however sharp the bend.
+    Vec2 outFrom;
+    Vec2 outTo;
 };
+
+// The mitre vector at a joint between two runs whose outward directions are a and b.
+Vec2 mitreOf(Vec2 a, Vec2 b)
+{
+    constexpr double kLeast = 0.2; // a bend sharper than about 130 degrees is not followed any further
+    const double scale = std::max(1.0 + a.x * b.x + a.y * b.y, kLeast);
+    return {(a.x + b.x) / scale, (a.y + b.y) / scale};
+}
 
 // Makes the awning of one floor into one part each.
 class AwningParts final : public PartMaker {
@@ -148,7 +160,14 @@ private:
             const Vec2 tangent{(run.to.x - run.from.x) / length, (run.to.y - run.from.y) / length};
             const Vec2 right = rightOf(tangent);
             run.out = {right.x * side, right.y * side};
+            run.outFrom = run.out;
+            run.outTo = run.out;
             out.push_back(run);
+        }
+        for (std::size_t k = 0; k + 1 < out.size(); ++k) {
+            const Vec2 joint = mitreOf(out[k].out, out[k + 1].out);
+            out[k].outTo = joint;
+            out[k + 1].outFrom = joint;
         }
         return out;
     }
@@ -175,7 +194,7 @@ private:
         return out;
     }
 
-    // The world point of a plan point moved out by a distance and up to a height.
+    // The world point of a plan point moved along a vector by a distance and up to a height.
     static Vec3 world(Vec2 base, Vec2 out, double distance, double z)
     {
         const Vec2 w = planToWorld({base.x + out.x * distance, base.y + out.y * distance});
@@ -183,21 +202,21 @@ private:
     }
 
     // Adds the closed solid of one piece between two plan points, which lie on the wall's centre line.
-    static void extrude(BuildPart& part, const AwningPiece& piece, Vec2 from, Vec2 to, Vec2 out, double half, double elevation,
-                        const std::string& slot)
+    static void extrude(BuildPart& part, const AwningPiece& piece, Vec2 from, Vec2 to, Vec2 outFrom, Vec2 outTo, Vec2 out,
+                        double half, double elevation, const std::string& slot)
     {
         const std::size_t n = piece.section.size();
         if (n < 3) return;
-        const auto at = [&](Vec2 base, std::size_t i) {
-            return world(base, out, half + piece.section[i].first, elevation + piece.section[i].second);
+        const auto at = [&](Vec2 base, Vec2 way, std::size_t i) {
+            return world(base, way, half + piece.section[i].first, elevation + piece.section[i].second);
         };
         const Vec3 along = minus(world(to, out, 0.0, 0.0), world(from, out, 0.0, 0.0));
         const Vec3 away = minus(world({from.x + out.x, from.y + out.y}, out, 0.0, 0.0), world(from, out, 0.0, 0.0));
         std::vector<Vec3> start;
         std::vector<Vec3> end;
         for (std::size_t i = 0; i < n; ++i) {
-            start.push_back(at(from, i));
-            end.push_back(at(to, i));
+            start.push_back(at(from, outFrom, i));
+            end.push_back(at(to, outTo, i));
         }
         part.faces.push_back(faceToward(start, {-along.x, -along.y, -along.z}, slot));
         part.faces.push_back(faceToward(end, along, slot));
@@ -230,17 +249,19 @@ private:
             for (std::size_t k = 0; k < all.size(); ++k) {
                 const Run& run = all[k];
                 if (!piece.atEnds) {
-                    extrude(part, piece, run.from, run.to, run.out, half, elevation, slot);
+                    extrude(part, piece, run.from, run.to, run.outFrom, run.outTo, run.out, half, elevation, slot);
                     continue;
                 }
                 const double length = std::hypot(run.to.x - run.from.x, run.to.y - run.from.y);
                 const double thick = std::min(kAwningEndThickness, length / 2.0);
                 const Vec2 dir{(run.to.x - run.from.x) / length, (run.to.y - run.from.y) / length};
                 if (k == 0) {
-                    extrude(part, piece, run.from, {run.from.x + dir.x * thick, run.from.y + dir.y * thick}, run.out, half, elevation, slot);
+                    extrude(part, piece, run.from, {run.from.x + dir.x * thick, run.from.y + dir.y * thick}, run.outFrom, run.out, run.out, half,
+                            elevation, slot);
                 }
                 if (k + 1 == all.size()) {
-                    extrude(part, piece, {run.to.x - dir.x * thick, run.to.y - dir.y * thick}, run.to, run.out, half, elevation, slot);
+                    extrude(part, piece, {run.to.x - dir.x * thick, run.to.y - dir.y * thick}, run.to, run.out, run.outTo, run.out, half,
+                            elevation, slot);
                 }
             }
         }

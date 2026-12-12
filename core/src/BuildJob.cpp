@@ -2316,6 +2316,10 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.spotLights.emplace_back();
         plan.spotLights.back() = std::move(assetLights);
         applyRoofCuts(current, plan.roofCuts);
+        openSlabTopsUnderGlazing(current);
+        for (const RoofCut& cut : plan.roofCuts) {
+            if (cut.floor == current.id) openSlabTopsUnderCut(current, cut.index, {cut.cutter.outline, cut.cutter.holes});
+        }
         {
             std::vector<std::size_t> recut;
             for (const PartMaker* maker : makers) {
@@ -2330,7 +2334,9 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                                     &plan.spotLights.back()};
                 for (RoofCut& cut : takeMakerOutput(maker->floorParts(input), *maker, sink, partObjects, plan.problems)) {
                     for (std::size_t k = 0; k < plan.floors.size(); ++k) {
-                        if (plan.floors[k].id == cut.floor && applyRoofCuts(plan.floors[k], {cut}) && k < index) recut.push_back(k);
+                        if (plan.floors[k].id != cut.floor || !applyRoofCuts(plan.floors[k], {cut})) continue;
+                        openSlabTopsUnderCut(plan.floors[k], cut.index, {cut.cutter.outline, cut.cutter.holes});
+                        if (k < index) recut.push_back(k);
                     }
                     plan.roofCuts.push_back(std::move(cut));
                 }

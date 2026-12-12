@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "BuildFixtures.h"
 #include "CatalogSupport.h"
 #include "FakeBlender.h"
@@ -1178,6 +1179,7 @@ TEST_CASE("the hulls of a gable roof lie on the covering planes", "[core][build]
     REQUIRE(roof->pieces.empty());
     REQUIRE(roof->hulls.size() >= 2);
     for (const std::vector<Vec3>& hull : roof->hulls) {
+        if (isUprightHull(hull)) continue;
         const std::size_t half = hull.size() / 2;
         bool onSome = false;
         for (const RoofFace& face : f2.roofs[0].faces) {

@@ -1132,6 +1132,48 @@ TEST_CASE("an opening the plan cannot build leaves the kit out with a reason", "
     REQUIRE(reportProblem(f.reportFile()).empty());
 }
 
+TEST_CASE("a ruin leaves the kit out with a reason, since the kit's walls have no breaks", "[core][export][run][kit][roof246]") {
+    TestLibrary lib("export-kit-ruin");
+    ExportFixture f("run-kit-ruin");
+    f.request.library = lib.paths;
+    Ruin ruin;
+    ruin.seed = 3;
+    f.request.project.plan.ruin = ruin;
+    askKit(f, true);
+
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.kit.asked);
+    REQUIRE_FALSE(report.kit.written);
+    REQUIRE(report.kit.skipped.find("ruin") != std::string::npos);
+    REQUIRE(lastJob(f)["params"]["kit"].is_null());
+    REQUIRE(f.exportEntries().count("Square_Kit.fbx") == 0);
+}
+
+TEST_CASE("an opening in a curved wall leaves the kit out with a reason, since the kit would drop the curve", "[core][export][run][kit][roof246]") {
+    TestLibrary lib("export-kit-curved-opening");
+    ExportFixture f("run-kit-curved-opening");
+    f.request.library = lib.paths;
+    f.request.project.plan.floors[0].walls[0].bulge = 0.5;
+    Opening window;
+    window.id = "o1";
+    window.wall = "w1";
+    window.offset = 2.0;
+    window.type = OpeningType::Window;
+    window.width = 1.0;
+    window.height = 1.0;
+    window.sill = 0.9;
+    f.request.project.plan.floors[0].openings.push_back(window);
+    askKit(f, true);
+
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.kit.asked);
+    REQUIRE_FALSE(report.kit.written);
+    REQUIRE(report.kit.skipped.find("curved wall") != std::string::npos);
+    REQUIRE(lastJob(f)["params"]["kit"].is_null());
+}
+
 TEST_CASE("a plain export never makes the kit or the gameplay data, even when asked", "[core][export][run][kit][profile]") {
     TestLibrary lib("export-plain-kit");
     ExportFixture f("run-plain-kit");

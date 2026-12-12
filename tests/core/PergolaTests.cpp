@@ -538,3 +538,34 @@ TEST_CASE("the covering is written only when set and read back", "[core][pergola
     bad["floors"][0]["pergolas"][0]["covering"] = "thatch";
     CHECK_FALSE(planFromJson(bad).status.ok());
 }
+
+TEST_CASE("the beams of a pergola meet at its corners without overlapping", "[core][pergolas][roof246]")
+{
+    for (const bool lShape : {false, true}) {
+        Pergola pergola = freePergola();
+        if (lShape) pergola.outline = {{6.0, 0.0}, {10.0, 0.0}, {10.0, 1.5}, {8.0, 1.5}, {8.0, 3.0}, {6.0, 3.0}};
+        Id id;
+        Project p = projectWithPergola(pergola, id);
+        const BuildPlan plan = makeBuildPlan(p, {});
+        const BuildPart* part = partOf(plan, id);
+        REQUIRE(part);
+        const double w = pergola.beamWidth;
+        double beamArea = 0.0;
+        std::size_t beams = 0;
+        for (const PartPrism& prism : part->prisms) {
+            if (!(prism.bottom == Approx(pergola.height)) || !(prism.top == Approx(pergola.height + pergola.beamDepth))) continue;
+            beamArea += std::fabs(signedArea(prism.outline));
+            ++beams;
+        }
+        CHECK(beams == pergola.outline.size());
+        // Mitred beams make one band w wide along the outline's middle line; with a square end beyond each corner they
+        // would be larger by the overlap.
+        double perimeter = 0.0;
+        for (std::size_t i = 0; i < pergola.outline.size(); ++i) {
+            const PlanXY& a = pergola.outline[i];
+            const PlanXY& b = pergola.outline[(i + 1) % pergola.outline.size()];
+            perimeter += std::hypot(b.x - a.x, b.y - a.y);
+        }
+        CHECK(beamArea == Approx(perimeter * w).margin(1e-6));
+    }
+}

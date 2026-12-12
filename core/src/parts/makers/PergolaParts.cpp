@@ -45,6 +45,52 @@ std::vector<Vec2> boxRing(Vec2 a, Vec2 b, double width, double extend)
     return partgeometry::anticlockwise(std::move(ring));
 }
 
+// The beams of a closed outline as rings seen from above, each of the given width round its edge's line. At every
+// corner the two beams meet on the line that bisects the bend, so they share that edge and neither overlaps the
+// other. A bend sharper than about 137 degrees keeps square ends instead.
+std::vector<std::vector<Vec2>> beamRings(const std::vector<Vec2>& outline, double width)
+{
+    constexpr double kLeast = 0.15; // the least 1 + cos of the bend
+    const std::size_t n = outline.size();
+    std::vector<std::vector<Vec2>> out;
+    if (n < 3) return out;
+    const double h = width / 2.0;
+    std::vector<Vec2> normal(n);
+    std::vector<bool> usable(n, false);
+    for (std::size_t i = 0; i < n; ++i) {
+        const Vec2 a = outline[i];
+        const Vec2 b = outline[(i + 1) % n];
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        if (length < 1e-9) continue;
+        normal[i] = {-(b.y - a.y) / length, (b.x - a.x) / length};
+        usable[i] = true;
+    }
+    // The point on the left or the right of the corner at vertex k, where the beams of the edges before and after it
+    // meet; edge is the edge whose beam the point is for, which it falls back to a square end of.
+    const auto corner = [&](std::size_t k, bool left, std::size_t edge) {
+        const std::size_t before = (k + n - 1) % n;
+        const Vec2 p = outline[k];
+        const double side = left ? 1.0 : -1.0;
+        if (usable[before] && usable[k]) {
+            const Vec2 a = normal[before];
+            const Vec2 b = normal[k];
+            const double scale = 1.0 + a.x * b.x + a.y * b.y;
+            if (scale >= kLeast) return Vec2{p.x + side * h * (a.x + b.x) / scale, p.y + side * h * (a.y + b.y) / scale};
+        }
+        return Vec2{p.x + side * h * normal[edge].x, p.y + side * h * normal[edge].y};
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!usable[i]) continue;
+        const std::size_t next = (i + 1) % n;
+        std::vector<Vec2> ring;
+        for (const Vec2& p : {corner(i, true, i), corner(next, true, i), corner(next, false, i), corner(i, false, i)}) {
+            ring.push_back(planToWorld(p));
+        }
+        out.push_back(partgeometry::anticlockwise(std::move(ring)));
+    }
+    return out;
+}
+
 // Makes one part for each pergola of a floor, and gives the problems of the floor's pergolas.
 class PergolaParts final : public PartMaker {
 public:
@@ -190,9 +236,7 @@ private:
         for (const PlanXY& p : pergola.outline) outline.push_back({p.x, p.y});
         outline = partgeometry::withoutRepeatedPoints(outline);
         const std::size_t n = outline.size();
-        for (std::size_t i = 0; i < n; ++i) {
-            std::vector<Vec2> ring = boxRing(outline[i], outline[(i + 1) % n], pergola.beamWidth, pergola.beamWidth / 2.0);
-            if (ring.empty()) continue;
+        for (std::vector<Vec2>& ring : beamRings(outline, pergola.beamWidth)) {
             part.collision.push_back({ring, beamBottom, beamTop});
             part.prisms.push_back({std::move(ring), {}, beamBottom, beamTop, slot, std::string()});
         }

@@ -172,6 +172,31 @@ double Shape::roofUnder(Vec2 local) const
     return footZ + frontHeight + rise * (width / 2.0 - std::fabs(local.x));
 }
 
+std::vector<RoofBuild> shapingRoofs(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels,
+                                    const std::vector<RoofBuild>* built)
+{
+    const auto plainNeeded = [](const RoofBuild& roof) { return !roof.covering.empty() || roof.eavesLifted; };
+    bool needed = built == nullptr;
+    if (built) needed = std::any_of(built->begin(), built->end(), plainNeeded);
+    if (!needed) return *built;
+    Plan plain = plan;
+    plain.roof.covering.reset();
+    plain.roof.eaveLift = 0.0;
+    for (RoofSection& section : plain.roofSections) {
+        section.settings.covering.reset();
+        section.settings.eaveLift = 0.0;
+    }
+    std::vector<RoofBuild> roofs = floorRoofs(plain, floorIndex, levels).roofs;
+    if (!built) return roofs;
+    std::vector<RoofBuild> out = *built;
+    for (RoofBuild& roof : out) {
+        if (!plainNeeded(roof)) continue;
+        const auto match = std::find_if(roofs.begin(), roofs.end(), [&](const RoofBuild& r) { return r.index == roof.index; });
+        if (match != roofs.end()) roof = *match;
+    }
+    return out;
+}
+
 // Says whether Plynth builds a dormer of this type.
 bool knownType(std::string_view type)
 {

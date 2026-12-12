@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,9 @@
 namespace plynth {
 
 namespace {
+
+// How far a bay window's roof may stand into the roof above it before it is flattened, in metres.
+constexpr double kBayRoofClear = 1e-3;
 
 // How deep the frame rails are across the glass line, and how thick a pane is.
 constexpr double kRailDepth = 0.07;
@@ -61,6 +65,45 @@ Vec3 turning(const std::vector<Vec3>& ring)
         sum.z += (a.x - b.x) * (a.y + b.y);
     }
     return sum;
+}
+
+// The height of the underside of the roofs over a point seen from above, the lowest where several lie over it.
+// Empty where no roof is over the point.
+std::optional<double> undersideAt(const std::vector<RoofBuild>& roofs, double x, double y)
+{
+    std::optional<double> low;
+    for (const RoofBuild& roof : roofs) {
+        for (const RoofFace& face : roof.faces) {
+            if (face.part != RoofPart::Underside || face.outline.size() < 3) continue;
+            bool inside = false;
+            for (std::size_t i = 0, j = face.outline.size() - 1; i < face.outline.size(); j = i++) {
+                const Vec3& a = face.outline[i];
+                const Vec3& b = face.outline[j];
+                if (((a.y > y) != (b.y > y)) && (x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x)) inside = !inside;
+            }
+            if (!inside) continue;
+            const Vec3 n = turning(face.outline);
+            if (std::fabs(n.z) < 1e-12) continue;
+            const Vec3& o = face.outline.front();
+            const double z = o.z - (n.x * (x - o.x) + n.y * (y - o.y)) / n.z;
+            low = low ? std::min(*low, z) : z;
+        }
+    }
+    return low;
+}
+
+// How far the highest point of the faces that look up stands above the underside of the roofs over it; 0 or less
+// when they clear it.
+double reachIntoRoofs(const std::vector<RoofFace>& faces, const std::vector<RoofBuild>& roofs)
+{
+    double worst = -1e9;
+    for (const RoofFace& face : faces) {
+        if (face.part != RoofPart::Covering && face.part != RoofPart::Parapet) continue;
+        for (const Vec3& p : face.outline) {
+            if (const std::optional<double> under = undersideAt(roofs, p.x, p.y)) worst = std::max(worst, p.z - *under);
+        }
+    }
+    return worst;
 }
 
 // One face turned so that it looks the way wanted points.
@@ -412,6 +455,8 @@ private:
         const std::string soffitSlot = partSlot("Soffit", "Soffit", std::nullopt).slot;
         const bool flat = !findRoofType(bay.roofType) || bay.roofType == kFlatRoofId;
         const std::string coveringSlot = partSlot(project, flat ? Surface::FlatRoof : Surface::Roof, bay.roofMaterial).slot;
+        const std::string flatCoveringSlot = partSlot(project, Surface::FlatRoof, bay.roofMaterial).slot;
+        std::string usedCoveringSlot = coveringSlot;
 
         BuildPart part;
         part.object = plain(floor.id) + "_" + plain(bay.id) + "_Bay";
@@ -500,14 +545,36 @@ private:
             if (type) {
                 const Vec3 face = f.at({0.0, 0.0}, 0.0);
                 const Vec3 normal = f.dir({0.0, 1.0});
-                for (const RoofFace& rf : type->build(roof)) {
+                // The roofs over the bay's top storey, as they are built: the bay's roof must stay under them.
+                const std::size_t topFloor = storeys.back().floorIndex;
+                const std::vector<RoofBuild> above = floorRoofs(project.plan, topFloor, levels).roofs;
+                std::vector<RoofFace> roofFaces = type->build(roof);
+                const double reach = reachIntoRoofs(roofFaces, above);
+                if (reach > kBayRoofClear && type->id() != kFlatRoofId) {
+                    const RoofType* flatType = findRoofType(kFlatRoofId);
+                    if (flatType) {
+                        roof.settings.type = std::string(kFlatRoofId);
+                        roof.settings.pitch = 0.0;
+                        roofFaces = flatType->build(roof);
+                        usedCoveringSlot = flatCoveringSlot;
+                        out.problems.push_back(problem("bay_window_roof_flattened",
+                                                       "The roof of bay window " + bay.id + " would reach into the roof above it, so it is built flat.",
+                                                       floor, bay));
+                    }
+                }
+                if (reachIntoRoofs(roofFaces, above) > kBayRoofClear) {
+                    out.problems.push_back(problem("bay_window_roof_in_roof",
+                                                   "The roof of bay window " + bay.id + " reaches into the roof above it, even flat. Lower the bay window or its header.",
+                                                   floor, bay));
+                }
+                for (const RoofFace& rf : roofFaces) {
                     std::vector<Vec3> ring = clipRing(rf.outline, face, normal);
                     if (ring.size() < 3) continue;
                     const Vec3 area = turning(ring);
                     if (std::fabs(area.x) + std::fabs(area.y) + std::fabs(area.z) < 1e-9) continue;
                     PartFace pf;
                     pf.outline = std::move(ring);
-                    pf.slot = roofSlot(rf.part, coveringSlot, wallSlot, glassSlot);
+                    pf.slot = roofSlot(rf.part, usedCoveringSlot, wallSlot, glassSlot);
                     for (const std::vector<Vec3>& hole : rf.holes) {
                         if (clipRing(hole, face, normal).size() == hole.size()) pf.holes.push_back(hole);
                     }

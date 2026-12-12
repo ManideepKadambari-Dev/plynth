@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RoomFixtures.h"
+#include "UprightHull.h"
 
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Collision.h>
@@ -282,6 +283,7 @@ inline void checkHulls(const Plan& plan, std::size_t floorIndex, const std::vect
         ++roofs;
         CHECK_FALSE(shape.hulls.empty());
         for (const std::vector<Vec3>& hull : shape.hulls) {
+            if (isUprightHull(hull)) continue;
             REQUIRE(hull.size() >= 6);
             REQUIRE(hull.size() % 2 == 0);
             const std::size_t half = hull.size() / 2;

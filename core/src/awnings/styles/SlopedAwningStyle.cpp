@@ -33,13 +33,16 @@ public:
                             {a.projection, front - kFabric}, {x0, front - kFabric}},
                            AwningSurface::Fabric, false});
         }
-        out.push_back({{{0.0, top - kFabric - kRail}, {kRail, top - kFabric - kRail}, {kRail, top - kFabric}, {0.0, top - kFabric}},
+        // The rails lie under the sheet, so their tops follow its underside at the pitch.
+        const double fall = std::tan(a.pitch * std::numbers::pi / 180.0);
+        const auto under = [&](double x) { return top - kFabric - x * fall; };
+        out.push_back({{{0.0, under(0.0) - kRail}, {kRail, under(kRail) - kRail}, {kRail, under(kRail)}, {0.0, under(0.0)}},
                        AwningSurface::Frame, false});
         const double rail = std::min(kRail, a.projection / 2.0);
         // With a valance the front rail stops behind it, so their front faces never share a plane.
         const double railEnd = a.valance > 0.0 ? std::max(rail, a.projection - kFabric) : a.projection;
-        out.push_back({{{railEnd - rail, front - kFabric - rail}, {railEnd, front - kFabric - rail},
-                        {railEnd, front - kFabric}, {railEnd - rail, front - kFabric}},
+        out.push_back({{{railEnd - rail, under(railEnd - rail) - rail}, {railEnd, under(railEnd) - rail}, {railEnd, under(railEnd)},
+                        {railEnd - rail, under(railEnd - rail)}},
                        AwningSurface::Frame, false});
         const double wall = top - kFabric - 0.35 * std::max(drop, 0.2) - 0.1;
         const double tip = front - kFabric - rail;

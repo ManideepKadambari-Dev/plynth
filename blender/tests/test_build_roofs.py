@@ -261,7 +261,8 @@ class RoofFailureTests(RoofBuildTest):
         params = copy.deepcopy(load_params("roof_gable"))
         roof = params["floors"][0]["roofs"][0]
         roof["section"] = None
-        roof["faces"][0]["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
+        for face in roof["faces"]:
+            face["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
         result = self.build(params)
         self.assertTrue(result["ok"], result["error"])
         problems = result["output"]["problems"]
@@ -274,7 +275,8 @@ class RoofFailureTests(RoofBuildTest):
         good = params["floors"][0]["roofs"][0]
         bad = copy.deepcopy(good)
         bad["index"] = 1
-        bad["faces"][0]["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
+        for face in bad["faces"]:
+            face["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
         params["floors"][0]["roofs"].insert(0, bad)
         result = self.build(params)
         self.assertTrue(result["ok"], result["error"])
@@ -288,6 +290,25 @@ class RoofFailureTests(RoofBuildTest):
         bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
         self.assertIn("f1_Roof_00", bpy.data.objects)
         self.assertNotIn("f1_Roof_01", bpy.data.objects)
+
+    # One broken face does not cost the section: it is left out with a warning and the rest of the roof is built.
+    def test_bad_face_is_left_out(self):
+        params = copy.deepcopy(load_params("roof_gable"))
+        roof = params["floors"][0]["roofs"][0]
+        wanted = sum(roofs.face_area(f) for f in roof["faces"][1:])
+        roof["faces"][0]["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
+        result = self.build(params)
+        self.assertTrue(result["ok"], result["error"])
+        problems = result["output"]["problems"]
+        self.assertEqual([(p["code"], p["severity"], p["floor"], p["object"], p["step"]) for p in problems],
+                         [("roof_face_skipped", "warning", "f1", "rf1", "roofs")])
+        self.assertIn("face 0", problems[0]["message"])
+        self.assertEqual(result["output"]["counts"]["roofs"], 1)
+        bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+        obj = bpy.data.objects["f1_Roof_00"]
+        self.assertAlmostEqual(meshes.area(obj), wanted, delta=1e-4)
+        # Nothing of the broken face was left behind: no vertex without a face.
+        self.assertEqual([v.index for v in obj.data.vertices if not any(v.index in p.vertices for p in obj.data.polygons)], [])
 
     # A job without roofs builds as before and counts none.
     def test_no_roofs(self):

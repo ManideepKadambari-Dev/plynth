@@ -104,9 +104,19 @@ private:
         const Clipper2Lib::PathsD pit{parts::leftPath(parts::pointsOf(well.outline))};
         const Clipper2Lib::PathsD grown = offsetByTurning(pit, well.wallThickness);
         const std::vector<RingPiece> floorPieces = parts::piecesOf(pit);
-        const std::vector<RingPiece> wallPieces = parts::piecesOf(clipAndTidy(Clipper2Lib::ClipType::Difference, grown, pit));
+        // Where the well meets the house, the house's walls and floor are already there: the pit slab and the
+        // retaining walls stop at the house's footprint, wall bands included.
+        const Clipper2Lib::PathsD house = parts::pathsOf(floorFootprint(floor));
+        Clipper2Lib::PathsD ring = clipAndTidy(Clipper2Lib::ClipType::Difference, grown, pit);
+        Clipper2Lib::PathsD slab = pit;
+        if (!house.empty()) {
+            ring = clipAndTidy(Clipper2Lib::ClipType::Difference, ring, house);
+            slab = clipAndTidy(Clipper2Lib::ClipType::Difference, pit, house);
+        }
+        const std::vector<RingPiece> slabPieces = parts::piecesOf(slab);
+        const std::vector<RingPiece> wallPieces = parts::piecesOf(ring);
 
-        for (const RingPiece& piece : floorPieces) {
+        for (const RingPiece& piece : slabPieces) {
             const WorldPolygon polygon = parts::worldPolygon(piece);
             part.prisms.push_back({polygon.outline, polygon.holes, slabBottom, bottom, slot, std::string()});
             for (std::vector<Vec2>& convex : convexPieces(polygon)) part.collision.push_back({std::move(convex), slabBottom, bottom});

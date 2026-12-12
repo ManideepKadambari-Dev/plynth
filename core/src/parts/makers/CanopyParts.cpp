@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -27,6 +28,8 @@ namespace pg = partgeometry;
 constexpr double kLevelSlack = 1e-6;
 // Less than this many square metres left of a canopy is nothing.
 constexpr double kNothingLeft = 1e-4;
+// A canopy cut back by the roof by more than this many square metres is reported.
+constexpr double kCutReportArea = 0.01;
 
 // A storey as a canopy meets it: its footprint and the heights it fills, from the underside of the slab it
 // stands on (its own level for the canopy's floor) to the next floor's level.
@@ -36,11 +39,22 @@ struct Storey {
     double high = 0.0;
 };
 
-// A roof section of the canopy's floor: its eaves as seen from above and the heights it fills.
+// One face of a roof section's underside as a canopy meets it: where it lies seen from above and its height plane,
+// z = x * slopeX + y * slopeY + level.
+struct ReachFace {
+    Clipper2Lib::PathsD area;
+    double slopeX = 0.0;
+    double slopeY = 0.0;
+    double level = 0.0;
+};
+
+// The undersides of the roof sections of the canopy's floor, with the floor's footprint and the height the roof
+// stands on there. Over the footprint a roof is solid from that height up to its covering (the loft is shut in);
+// beyond it, in the eaves, only from its underside.
 struct RoofReach {
-    std::vector<WorldPolygon> eaves;
-    double low = 0.0;
-    double high = 0.0;
+    std::vector<ReachFace> faces;
+    Clipper2Lib::PathsD footprint;
+    double base = 0.0;
 };
 
 // The slot of each kind of canopy face. The triangle under a pitched covering is fascia too, so the side of a
@@ -98,40 +112,89 @@ std::vector<Storey> storeysFrom(const Plan& plan, std::size_t floorIndex, const 
     return out;
 }
 
-// The roof sections of the canopy's floor, with their eaves from the covering faces seen from above.
-std::vector<RoofReach> roofReaches(const FloorBuild* build)
+// The height plane of a face as slopes and a level. Empty for a face that stands upright.
+std::optional<ReachFace> planeOfFace(const RoofFace& face, double drop)
+{
+    if (face.outline.size() < 3) return std::nullopt;
+    double nx = 0.0;
+    double ny = 0.0;
+    double nz = 0.0;
+    for (std::size_t i = 0; i < face.outline.size(); ++i) {
+        const Vec3& a = face.outline[i];
+        const Vec3& b = face.outline[(i + 1) % face.outline.size()];
+        nx += (a.y - b.y) * (a.z + b.z);
+        ny += (a.z - b.z) * (a.x + b.x);
+        nz += (a.x - b.x) * (a.y + b.y);
+    }
+    const double length = std::sqrt(nx * nx + ny * ny + nz * nz);
+    if (length < 1e-12 || std::fabs(nz) < 1e-6 * length) return std::nullopt;
+    const Vec3& o = face.outline.front();
+    ReachFace reach;
+    reach.slopeX = -nx / nz;
+    reach.slopeY = -ny / nz;
+    reach.level = o.z - reach.slopeX * o.x - reach.slopeY * o.y - drop;
+    std::vector<Vec2> outline;
+    for (const Vec3& p : face.outline) outline.push_back({p.x, p.y});
+    reach.area.push_back(pg::pathOf(pg::anticlockwise(outline)));
+    for (const std::vector<Vec3>& hole : face.holes) {
+        std::vector<Vec2> ring;
+        for (const Vec3& p : hole) ring.push_back({p.x, p.y});
+        std::vector<Vec2> turned = pg::anticlockwise(ring);
+        std::reverse(turned.begin(), turned.end());
+        reach.area.push_back(pg::pathOf(turned));
+    }
+    return reach;
+}
+
+// The roof sections of the canopy's floor: the plane of every underside face with where it lies. A section whose
+// roof has no underside is read from its covering faces, lowered by the roof's thickness.
+std::vector<RoofReach> roofReaches(const FloorBuild* build, const Clipper2Lib::PathsD& footprint, double base)
 {
     std::vector<RoofReach> out;
     if (!build) return out;
     for (const RoofBuild& roof : build->roofs) {
         RoofReach reach;
-        reach.low = 1e300;
-        reach.high = -1e300;
-        Clipper2Lib::PathsD covering;
+        reach.footprint = footprint;
+        reach.base = base;
+        bool underside = false;
+        for (const RoofFace& face : roof.faces) underside = underside || face.part == RoofPart::Underside;
         for (const RoofFace& face : roof.faces) {
-            for (const Vec3& p : face.outline) {
-                reach.low = std::min(reach.low, p.z);
-                reach.high = std::max(reach.high, p.z);
-            }
-            if (face.part != RoofPart::Covering) continue;
-            std::vector<Vec2> outline;
-            for (const Vec3& p : face.outline) outline.push_back({p.x, p.y});
-            covering.push_back(pg::pathOf(outline));
-            for (const std::vector<Vec3>& hole : face.holes) {
-                std::vector<Vec2> ring;
-                for (const Vec3& p : hole) ring.push_back({p.x, p.y});
-                covering.push_back(pg::pathOf(ring));
+            if (face.part != (underside ? RoofPart::Underside : RoofPart::Covering)) continue;
+            if (std::optional<ReachFace> plane = planeOfFace(face, underside ? 0.0 : kRoofThickness)) {
+                reach.faces.push_back(std::move(*plane));
             }
         }
-        if (covering.empty()) continue;
-        reach.eaves = pg::polygonsOf(clipped(Clipper2Lib::ClipType::Union, covering, {}));
-        if (!reach.eaves.empty()) out.push_back(std::move(reach));
+        if (!reach.faces.empty()) out.push_back(std::move(reach));
     }
     return out;
 }
 
+// The part of a face's area where its plane is below (below true) or above the height. A flat plane is all or nothing.
+Clipper2Lib::PathsD whereHeight(const ReachFace& face, double height, bool below)
+{
+    const double length = std::hypot(face.slopeX, face.slopeY);
+    if (length < 1e-9) {
+        const bool keep = below ? face.level < height : face.level > height;
+        return keep ? face.area : Clipper2Lib::PathsD{};
+    }
+    constexpr double kFar = 1e5;
+    const Vec2 n{face.slopeX / length, face.slopeY / length};
+    const Vec2 t{-n.y, n.x};
+    const double d = (height - face.level) / length;
+    const double side = below ? 1.0 : -1.0;
+    const Vec2 p0{n.x * d, n.y * d};
+    const Vec2 a{p0.x + t.x * kFar, p0.y + t.y * kFar};
+    const Vec2 b{a.x - side * n.x * kFar, a.y - side * n.y * kFar};
+    const Vec2 d2{p0.x - t.x * kFar - side * n.x * kFar, p0.y - t.y * kFar - side * n.y * kFar};
+    const Vec2 c{p0.x - t.x * kFar, p0.y - t.y * kFar};
+    std::vector<Vec2> half{a, b, d2, c};
+    if (!below) std::reverse(half.begin(), half.end());
+    const Clipper2Lib::PathsD cutter{pg::pathOf(pg::anticlockwise(half))};
+    return clipped(Clipper2Lib::ClipType::Intersection, face.area, cutter);
+}
+
 // Everything that stops a canopy filling the heights from low to high: the storeys there and, on its own
-// floor, the eaves of the roof sections there, as one set.
+// floor, the parts of the roofs whose underside is below the canopy's top while their covering is above its bottom.
 std::vector<WorldPolygon> blockedBetween(const std::vector<Storey>& storeys, const std::vector<RoofReach>& roofs,
                                          double low, double high)
 {
@@ -140,7 +203,25 @@ std::vector<WorldPolygon> blockedBetween(const std::vector<Storey>& storeys, con
         if (overlaps(low, high, storey.low, storey.high)) all.insert(all.end(), storey.footprint.begin(), storey.footprint.end());
     }
     for (const RoofReach& roof : roofs) {
-        if (overlaps(low, high, roof.low, roof.high)) all.insert(all.end(), roof.eaves.begin(), roof.eaves.end());
+        for (const ReachFace& face : roof.faces) {
+            // The covering must reach above the canopy's bottom for the roof to meet it at all.
+            const Clipper2Lib::PathsD reached = whereHeight(face, low - kRoofThickness + kLevelSlack, false);
+            if (reached.empty()) continue;
+            Clipper2Lib::PathsD inside;
+            Clipper2Lib::PathsD outside = reached;
+            if (!roof.footprint.empty()) {
+                inside = clipped(Clipper2Lib::ClipType::Intersection, reached, roof.footprint);
+                outside = clipped(Clipper2Lib::ClipType::Difference, reached, roof.footprint);
+            }
+            if (roof.base < high - kLevelSlack) {
+                for (const WorldPolygon& polygon : pg::polygonsOf(inside)) all.push_back(polygon);
+            }
+            ReachFace beyond = face;
+            beyond.area = outside;
+            for (const WorldPolygon& polygon : pg::polygonsOf(whereHeight(beyond, high - kLevelSlack, true))) {
+                all.push_back(polygon);
+            }
+        }
     }
     if (all.empty()) return all;
     return roofparts::joined(all, {});
@@ -395,7 +476,17 @@ public:
         const FloorBuild* build = input.floors->empty() ? nullptr : &input.floors->back();
         if (build && build->id != floor.id) build = nullptr;
         const std::vector<Storey> storeys = storeysFrom(project.plan, input.floorIndex, *input.levels);
-        const std::vector<RoofReach> roofs = roofReaches(build);
+        Clipper2Lib::PathsD ownFootprint;
+        double ownHigh = level + floorRise(floor);
+        for (const PlanArea& area : floorFootprint(floor)) {
+            ownFootprint.push_back(pg::pathOf(pg::anticlockwise(area.outline)));
+            for (const std::vector<Vec2>& hole : area.holes) {
+                std::vector<Vec2> turned = pg::anticlockwise(hole);
+                std::reverse(turned.begin(), turned.end());
+                ownFootprint.push_back(pg::pathOf(turned));
+            }
+        }
+        const std::vector<RoofReach> roofs = roofReaches(build, ownFootprint, ownHigh);
 
         for (const Canopy& canopy : floor.canopies) {
             const auto problem = [&](const char* code, BuildSeverity severity, std::string message) {
@@ -435,6 +526,19 @@ public:
                 continue;
             }
             if (!shape.fallback.empty()) problem("canopy_type_fallback", BuildSeverity::Warning, shape.fallback);
+            if (!roofs.empty()) {
+                const std::vector<WorldPolygon> byStoreys =
+                    roofparts::without({outline}, blockedBetween(storeys, {}, bottom, shape.top));
+                const std::vector<WorldPolygon> byRoofs = roofparts::without(byStoreys, blockedBetween({}, roofs, bottom, shape.top));
+                const double lost = pg::areaOf(byStoreys) - pg::areaOf(byRoofs);
+                if (lost > kCutReportArea) {
+                    char area[32];
+                    std::snprintf(area, sizeof area, "%.2f", lost);
+                    problem("canopy_cut_by_roof", BuildSeverity::Warning,
+                            "Canopy " + canopy.id + " is cut back by " + area +
+                                " square metres where it would run into the roof, so it is shorter than its outline.");
+                }
+            }
             if (!supported(floor, canopy, planOutline)) {
                 problem("canopy_unsupported", BuildSeverity::Warning,
                         "Canopy " + canopy.id + " has no post, wall or deck under it, so it is built as a cantilever.");

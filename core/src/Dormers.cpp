@@ -11,7 +11,7 @@ DormerPlacement dormerPlacement(const Plan& plan, const Floor& floor, const Dorm
                                 const std::vector<double>& levels)
 {
     std::vector<RoofBuild> roofs;
-    if (const std::optional<std::size_t> index = floorIndex(plan, floor.id)) roofs = floorRoofs(plan, *index, levels).roofs;
+    if (const std::optional<std::size_t> index = floorIndex(plan, floor.id)) roofs = dormers::shapingRoofs(plan, *index, levels, nullptr);
     const dormers::Shape shape = dormers::shapeOf(dormer, floor.id, roofs, roofAreasOf(plan, floor.id));
 
     DormerPlacement out;
@@ -31,7 +31,7 @@ std::vector<BuildProblem> dormerProblems(const Plan& plan, const Floor& floor)
     if (floor.dormers.empty()) return out;
     std::vector<RoofBuild> roofs;
     if (const std::optional<std::size_t> index = floorIndex(plan, floor.id)) {
-        roofs = floorRoofs(plan, *index, floorElevations(plan)).roofs;
+        roofs = dormers::shapingRoofs(plan, *index, floorElevations(plan), nullptr);
     }
     const std::vector<dormers::Shape> shapes = dormers::floorShapes(floor, roofs, roofAreasOf(plan, floor.id));
     for (std::size_t i = 0; i < shapes.size(); ++i) {

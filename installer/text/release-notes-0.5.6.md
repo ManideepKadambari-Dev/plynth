@@ -64,6 +64,20 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 - **No black patches in Unreal Engine.** Mirrored copies of library assets and kit pieces kept their normals pointing into the surface and could render black; they now point out. Each send now always writes the two sided distance field that keeps ceilings and soffits lit by Lumen, also when the engine does not report the setting, and the ceilings check now covers soffits and kit ceilings.
 
+## Roofs and parts
+
+- **Thatch follows the roof.** Thatch used to be built from the whole uncut roof, so it spanned the holes of a ruin, a lift shaft's opening and the upper storey's overhang, and a ruin put no rim round a hole in a thatched roof. It is now built from the roof as the ruin and every cut left it, a thatched hole gets its rim, and a dormer can stand on a thatched roof or on one with lifted eaves (it was refused as "not on a roof").
+
+- **Canopies are cut back only where the roof is.** A canopy was cut back by the whole outline of the roof's eaves whenever the heights overlapped. It is now blocked only where the roof's underside is below the canopy's top and its covering above the canopy's bottom, face by face, and a canopy cut back by a roof says so (`canopy_cut_by_roof`).
+
+- **Roofs and slabs.** Sections that meet are joined before their eaves lift. An A-frame roof whose slopes would run into a wider storey below is built as a gable and says so. A bay window's roof that would reach into the main roof above it is built flat with a warning (`bay_window_roof_flattened`). The slab has a top under a sawtooth or clerestory roof's glass and under the holes a dormer or a lift shaft cuts. Exposed rafters are left out where lifted eaves curve the underside away from a straight rafter. Gable ends, the wall fills under lifted eaves and roof glazing have thin upright collision shapes (0.1 m deep), so they can be leaned on.
+
+- **Parts.** A light well's slab and retaining walls stop at the house's footprint instead of overlapping its walls. The beams of a pergola meet at the corners on the bend's bisector and no longer overlap. The runs of an awning on a curved wall meet on the bisector with no wedge gap or overlap, and a sloped awning's rails follow the pitch of its sheet.
+
+- **Kit.** The kit's `covers` list names the walls for sloped wall pieces. An export leaves the kit out, and says why, for a plan that is a ruin (its wall pieces have no breaks) and for a door or window in a curved wall (a kit piece keeps openings flat).
+
+- **One bad face no longer costs a roof section or a part.** Blender now leaves out a face of a roof section or a prism, face or sweep of a part that cannot be built, reports it (`roof_face_skipped`, `part_piece_skipped`, warnings) and builds the rest. Before, the whole section or part was lost and the cut it made in the roof stayed open.
+
 ## Building
 
 - **Blender build fixes.** Dome and cone textures no longer shear round the shell, and a shell window's glass fills its opening with an even gap. Slab corners and flush roof edges now round with the walls at every floor line. Wall solids that touch no longer break when a face gets two cuts, and rings given the wrong way round build correctly. Mirrored generator and bridge objects come out with their faces the right way round, generator meshes keep their hard edges, and a shell that fails part way leaves nothing behind. Faces on diagonal walls keep their true texture size, sweeps keep their path UVs, a ruin break that reaches no wall is reported, the preview FBX honours a collection's instance offset, slab side faces and level wall decals get correct UVs, and large cracks in a cut wall are healed in full.

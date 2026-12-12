@@ -135,4 +135,15 @@ SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<
 SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels,
                     const std::vector<WorldPolygon>& extraHoles);
 
+// The roofs hide the top of the slab under them, so it gets no top face there. Where a roof lets one see in, the
+// slab's top is needed: these add it to build.slab.tops, kept inside the slab and clear of the tops it already has.
+//
+// openSlabTopsUnderGlazing: under every roof section that has glazing (a sawtooth or clerestory roof), over the
+// section's whole underside area.
+void openSlabTopsUnderGlazing(FloorBuild& build);
+
+// openSlabTopsUnderCut: under a hole a part cut in the roof section with this index (a dormer, a lift shaft), over
+// the part of the cutter's area that lies under the section's underside. A ruin's holes are left as they are.
+void openSlabTopsUnderCut(FloorBuild& build, int roofIndex, const WorldPolygon& cutter);
+
 }
