@@ -196,6 +196,10 @@ class PartGlassRuleTests(unittest.TestCase):
     # Runs the glass step on a scene of parts and returns its context.
     def run_step(self, parts_made):
         sh.start_scene()
+        decal = sh.material("Decal_x")
+        shading.set_blend(decal, True)
+        shading.set_blend(sh.material("Cutout_y"), True)
+        sh.material("Marked_z")["plynth_glass"] = True
         meshes = []
         for number, (kind, materials) in enumerate(parts_made):
             obj = sh.add_box("part_%d" % number, (float(number), 0.0, 0.5), (0.2, 0.2, 0.2), materials)
@@ -214,12 +218,6 @@ class PartGlassRuleTests(unittest.TestCase):
     # translucent slots, and a blended material nobody marked as glass or listed stays in its part, while the glass the
     # job lists and a material marked as glass is taken out.
     def test_decals_and_cutouts_are_not_glass(self):
-        decal = sh.material("Decal_x")
-        shading.set_blend(decal, True)
-        cutout = sh.material("Cutout_y")
-        shading.set_blend(cutout, True)
-        marked = sh.material("Marked_z")
-        marked["plynth_glass"] = True
         ctx, meshes = self.run_step([("decal", ["Decal_x"]), ("item", ["Cutout_y", "Wood"]),
                                      ("window", ["Frame_a", "Glass_o1"]), ("item", ["Marked_z", "Wood"])])
         self.assertEqual(ctx.state["part_glass"], 2)
@@ -345,6 +343,10 @@ class PartGlassExportTests(ExportTest):
         add_window_asset("win_lib")
         sh.place("win_o3", "win_lib", "window", "o3", (10.0, 0.0, 1.0))
         if glass_items:
+            for name in ("Wall_A", "Pane"):
+                hull = sh.add_box(name + "_Collision_00", (0.0, 0.0, 0.0), (0.1, 0.1, 0.1))
+                hull["plynth_kind"] = "collision"
+                hull["plynth_collision_for"] = name
             for asset, kind, plan_id, x in (("lamp_lib", "item", "i1", 16.0), ("rail_lib", "railing", "r1", 18.0)):
                 add_glass_asset(asset)
                 sh.add_collision(sh.place("%s_%s" % (kind, plan_id), asset, kind, plan_id, (x, 0.0, 0.0)))
