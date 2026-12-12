@@ -126,7 +126,7 @@ class Leaf:
 class Actor:
     # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
     # piece, a small prop with no shadow, a still door leaf, the still copy of a sash of glass alone hidden for good,
-    # the far glass twin of the building's glass, a window child actor, the holder of the real doors and windows near
+    # the far glass twin of the building's glass, the merged small parts of a floor, a window child actor, the holder of the real doors and windows near
     # the player with the component that fills it, and two lights, one of them casting shadows.
     def __init__(self, cls, location, rotation):
         self.cls = cls
@@ -149,7 +149,10 @@ class Actor:
                      cast_shadow=True, visible=False, hidden_in_game=True, component_tags=[city_500.STATIC_LEAF_TAG],
                      **piece(materials=(GLASS,))),
                 Part(static_mesh=mesh("/Game/P/SM_House_Glass", False), mobility="ComponentMobility.STATIC",
-                     cast_shadow=True, component_tags=[city_500.FAR_GLASS_TAG], **piece(materials=(GLASS,)))],
+                     cast_shadow=True, component_tags=[city_500.FAR_GLASS_TAG], **piece(materials=(GLASS,))),
+                Part(static_mesh=mesh("/Game/P/Meshes/Parts/SM_House_Merged_f1", True),
+                     mobility="ComponentMobility.STATIC", cast_shadow=True,
+                     component_tags=[city_500.PART_TAG, city_500.MERGED_TAG, "Plynth.Outside"], **piece())],
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
             "BPC_PlynthNearOpenings": [Switch(self)],

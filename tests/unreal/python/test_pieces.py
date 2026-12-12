@@ -149,6 +149,21 @@ class PlanTests(Case):
                 jobfile.validate(fake_engine.job(folder, cheap_small_props="off"))
         self.assertIn("cheap_small_props", caught.exception.message)
 
+    # The merged small parts of a floor (0.6.0) are no prop, so they keep their shadow, distance fields and collision
+    # and draw static like the rest of the building, whatever the size of the pieces inside.
+    def test_merged_parts_keep_everything(self):
+        path = "/Game/Plynth/House/Meshes/Parts/SM_House_Merged_f1"
+        self.mesh(path, (1200.0, 900.0, 280.0), slots=("Wall",), nanite=True)
+        merged = bp.spec("Part_0a1b2c_0", "mesh", "props", mesh=path, materials=["Paint"], slots=["Wall"],
+                         tags=[bp.PART_TAG, "Part.Kind:merged", "Plynth.Outside"])
+        ctx = self.context()
+        self.assertFalse(assembly.is_prop(ctx, merged))
+        assembly.add_draw_settings(ctx, [merged])
+        values = merged["values"]
+        self.assertEqual(values["mobility"], "static")
+        for key in pieces.KEYS + ["cast_shadow", "emissive_light_source"]:
+            self.assertNotIn(key, values)
+
     # The size counts the component's scale: a 0.1 m bead shown at five times is a 0.5 m prop.
     def test_scale_counts(self):
         bead = self.prop("bead", 10.0)

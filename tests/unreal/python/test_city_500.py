@@ -131,14 +131,17 @@ class DryRunTests(unittest.TestCase):
             self.assertGreater(editor.reentered, 0)
             self.assertIs(result["saved_level"], True)
             cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
-            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (6, 4, 5, 1))
+            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (7, 5, 6, 1))
             self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (1, 40, 2))
+            # The merged small parts of a floor count as a part and as merged; the instanced wall as a kit piece.
+            self.assertEqual((cost["parts"], cost["merged"], cost["kit"]), (1, 1, 1))
+            self.assertEqual((cost["child_parts"], cost["child_merged"], cost["child_kit"]), (0, 0, 0))
             # The still copy of the sash of glass alone is hidden for good.
             self.assertEqual((cost["hidden"], cost["child_hidden"]), (1, 0))
             # The holder of the real doors near the player is not a door of its own.
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
-            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (7, 4))
+            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (8, 5))
             # The template's cloud, the flat ground and the PCG volume that scattered the copies are the three actors
             # beside them.
             self.assertEqual(result["level_counts"], {"actors": 503, "real_openings": 500})
@@ -247,7 +250,7 @@ class DryRunTests(unittest.TestCase):
             # each with its reason. The cup has no distance field lighting and no collision. Brick is shared between
             # the buildings, glass is the building's own, steel a plain material.
             census = result["census"]
-            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 3500, 1000))
+            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 4000, 1000))
             self.assertEqual((census["hidden"], census["hidden_not_nanite"]), (500, 500))
             self.assertEqual(census["not_nanite_by_reason"], {"far glass twin": 500, "other": 500})
             self.assertNotIn("no_occlusion_test", census)

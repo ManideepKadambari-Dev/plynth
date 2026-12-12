@@ -177,5 +177,21 @@ class LevelTests(unittest.TestCase):
             self.assertFalse(hasattr(module, gone))
 
 
+class MergedRecordTests(unittest.TestCase):
+    # A parts file with the merged small parts of a floor (0.6.0) reads: one placement at the building's frame with no
+    # plan id, the kind part and a merged entry naming the floor, the parts and their kinds.
+    def test_a_merged_record_reads(self):
+        identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        doc = {"format": placements_file.FORMAT, "version": placements_file.VERSION, "meshes": [
+            {"mesh": "SM_House_Merged_f1", "asset": "part_merged", "kind": "part", "mirrored": False, "slots": 3,
+             "triangles": 480, "model": {"kind": "merged", "hash": "0" * 40, "collision": "ucx"},
+             "merged": {"floor": "f1", "parts": ["c1", "t2"], "kinds": ["column", "trim"]},
+             "placements": [{"id": None, "group": "building", "matrix": identity}]}]}
+        placements_file.validate(doc)
+        location, rotation, scale = placements_file.to_unreal(identity)
+        self.assertEqual([round(v, 6) for v in location], [0.0, 0.0, 0.0])
+        self.assertEqual([round(v, 6) for v in scale], [1.0, 1.0, 1.0])
+
+
 if __name__ == "__main__":
     unittest.main()
