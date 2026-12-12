@@ -57,7 +57,8 @@ class FinishFromCoreTests(BuildTest):
         floor = self.params["floors"][0]
         self.assertEqual(counts.get("trim"), len(floor["trim"]))
         self.assertEqual(counts.get("lights"), len(floor["lights"]))
-        self.assertEqual(counts.get("dressing"), len(floor["dressing"]))
+        self.assertNotIn("dressing", counts)
+        self.assertNotIn("dressing", floor)
         self.assertEqual(counts.get("opening_assets"), 1)
         codes = [p["code"] for p in self.result["output"]["problems"]]
         self.assertNotIn("trim_failed", codes)
@@ -82,13 +83,8 @@ class FinishFromCoreTests(BuildTest):
                  and o.get("plynth_id") == opening["id"] and o.parent is None]
         self.assertEqual(fills, [])
 
-    def test_books_and_light_are_placed(self):
-        floor = self.params["floors"][0]
-        props = [o for o in bpy.data.objects if o.get("plynth_kind") == "dressing" and o.type == "EMPTY"]
-        self.assertEqual(len(props), len(floor["dressing"]))
-        self.assertEqual({o["plynth_asset"] for o in props}, {"books"})
-        parts = [o for o in bpy.data.objects if o.get("plynth_kind") == "dressing" and o.type == "MESH"]
-        self.assertTrue(parts and all(o.parent in props for o in parts))
+    def test_no_props_and_the_light_is_placed(self):
+        self.assertEqual([o for o in bpy.data.objects if o.get("plynth_kind") == "dressing"], [])
         light = bpy.data.objects["Light_f1_l1"]
         self.assertEqual(light.type, "LIGHT")
         self.assertAlmostEqual(light.location.z, 2.9, places=5)

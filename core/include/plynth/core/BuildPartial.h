@@ -25,7 +25,7 @@ using Json = nlohmann::ordered_json;
 // everything, and so does a partial build the worker refuses or that fails: runBuild then runs the build of
 // everything at once.
 //
-// A job that uses catalog assets, generators, a site, furniture, set dressing or light strips always builds
+// A job that uses catalog assets, generators, a site, furniture or light strips always builds
 // everything: those share data between floors that the worker does not track.
 
 inline constexpr std::string_view kBuildPrintsFileName = "build-prints.json";

@@ -196,7 +196,6 @@ TEST_CASE("the build copy has the walls, door and rooms of the core on each floo
     CHECK(built.plan.floors[0].rooms.size() == 3);
     CHECK(built.plan.floors[1].rooms.empty());
     CHECK(built.plan.floors[2].rooms.size() == 1);
-    CHECK_FALSE(built.plan.floors[2].rooms[0].dressing);
 }
 
 TEST_CASE("the door swings out of the core whichever way the outline turns", "[stair_cores]")

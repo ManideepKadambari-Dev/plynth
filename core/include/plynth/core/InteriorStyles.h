@@ -17,7 +17,7 @@ namespace plynth {
 
 // Interior styles (issues 156 and 157, plan 0.4.3): one choice that sets the inside look of a room or of the whole
 // building. A style writes concrete values into the rooms (floor, wall and ceiling materials, a false ceiling, fixture
-// sets made from its templates) and keeps its id in Room::interiorStyle, so dressing (Dressing.h, Furnish.h) picks
+// sets made from its templates) and keeps its id in Room::interiorStyle, so furnishing (Furnish.h) picks
 // assets tagged with that id first (assetsForStyle). Applied to the whole building it also sets the trim, the look
 // extras (weathering and ruin amount), the window fill and Plan::interiorStyle. ApplyInteriorStyleCommand
 // (commands/InteriorStyleCommands.h) does it as one undo step.
@@ -26,8 +26,8 @@ namespace plynth {
 //   {"format": "plynth-interior", "version": 1, "id": "luxury", "name": "Luxury", "description": "...",
 //    "materials": {"floor": "oak_planks", "wall": "white_paint", "ceiling": "white_paint"},
 //    "false_ceiling": {"style": "cove", "drop": 0.3}, "fixtures": [{"kind": "downlight", "layout": "grid",
-//    "spacing": 1.2}], "trim": {...}, "light_level": 1.0, "weathering": 0.0, "ruin": 0.0, "window_fill": null,
-//    "dressing_tags": ["luxury"]}
+//    "spacing": 1.2}], "trim": {...}, "light_level": 1.0, "weathering": 0.0, "ruin": 0.0, "window_fill": null}
+// A file may still carry "dressing_tags" from before 0.5.6, when set dressing was removed; it is read and ignored.
 // The presets that ship with Plynth are in samples/styles/interiors/, the user's own in the library's
 // styles/interiors/ folder.
 
@@ -59,7 +59,6 @@ struct InteriorStyle {
     std::optional<double> weathering;          // whole building only: the look's weathering amount
     std::optional<double> ruin;                // whole building only: the ruin amount, 0 none
     std::optional<std::string> windowFill;     // whole building only: an opening fill, for example "boarded"
-    std::vector<std::string> dressingTags;     // asset tags dressing prefers besides the style's id
 
     bool operator==(const InteriorStyle&) const = default;
 };
@@ -118,7 +117,7 @@ std::filesystem::path libraryInteriorStylesFolder(const std::filesystem::path& l
 Status saveUserInteriorStyle(const std::filesystem::path& userFolder, const std::filesystem::path& samplesFolder,
                              const InteriorStyle& style, bool overwrite = false);
 
-// The assets dressing may choose from for a style: the ones tagged with the style id first, in their order, then the
+// The assets furnishing may choose from for a style: the ones tagged with the style id first, in their order, then the
 // rest. All of them, in their order, when none is tagged with it or the style id is empty.
 std::vector<AssetChoice> assetsForStyle(const std::vector<AssetChoice>& choices, std::string_view styleId);
 

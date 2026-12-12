@@ -63,16 +63,13 @@ PackContents packContents(const Project& project, const LibraryPaths& library)
     Status materialStatus;
     const auto assets = AssetCatalog::open(library, assetStatus);
     const auto materials = MaterialCatalog::open(library, materialStatus);
-    // The same choices the build uses, so a seed's varied furniture, the picked doors and windows and the set
-    // dressing props are in the pack as well as what is marked.
+    // The same choices the build uses, so a seed's varied furniture and the picked doors and windows are in the pack
+    // as well as what is marked.
     const BuildChoices choices = buildChoicesFrom(assets.get(), materials.get());
     const ResolvedBuild resolved = resolveBuild(project, choices);
 
     c.plan(project.plan);
     c.plan(resolved.project.plan);
-    for (const FloorDressing& floor : resolved.dressing) {
-        for (const DressingPlacement& prop : floor.props) c.use(PackKind::Asset, prop.asset);
-    }
     const GeneratorLibrary generators = loadGeneratorFolder(library.generators);
     for (const std::string& material : materialsUsed(project, generators)) c.use(PackKind::Material, material);
     for (const std::string& material : materialsUsed(resolved.project, generators)) c.use(PackKind::Material, material);

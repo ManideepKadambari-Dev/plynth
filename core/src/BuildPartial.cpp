@@ -76,9 +76,9 @@ std::string unsuitableReason(const Json& params)
     }
     if (!params.contains("floors") || !params["floors"].is_array()) return "The job has no floors.";
     for (const Json& floor : params["floors"]) {
-        for (const char* key : {"items", "generator_items", "dressing", "strip_lights"}) {
+        for (const char* key : {"items", "generator_items", "strip_lights"}) {
             if (floor.contains(key) && floor[key].is_array() && !floor[key].empty()) {
-                return "A floor holds furniture, generator items, set dressing or light strips.";
+                return "A floor holds furniture, generator items or light strips.";
             }
         }
         if (floor.contains("openings") && floor["openings"].is_array()) {

@@ -153,7 +153,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "sizes": { "type": "object", "propertyNames": { "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] }, "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
+            "sizes": { "type": "object", "propertyNames": { "enum": ["item", "door", "window", "railing", "stair", "part"] }, "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
             "hero_materials": { "type": "array", "items": { "type": "string", "minLength": 1 } },
             "streaming": { "type": "boolean", "default": false }
           }

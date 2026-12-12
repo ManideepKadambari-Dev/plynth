@@ -323,7 +323,7 @@ TEST_CASE("FurnishRoomCommand refuses an empty list or an unknown floor and leav
     CHECK(p == before);
 }
 
-TEST_CASE("furnishing takes the assets tagged with the room's interior style first", "[core][furnish][dressing]") {
+TEST_CASE("furnishing takes the assets tagged with the room's interior style first", "[core][furnish][interiorstyle]") {
     Project p = bedroomWithOpenings();
     std::vector<AssetChoice> choices = furnitureChoices();
     AssetChoice worn = choice("bed_worn", "bed", 1.4, 1.9, 0.5);

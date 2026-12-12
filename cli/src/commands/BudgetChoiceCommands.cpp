@@ -230,15 +230,15 @@ Answer partsCommand(const ChoiceOptions& options, const RunContext& context) {
                                  return failed;
                              }
                              if (!isPartTextureKind(kind)) {
-                                 return refuse(command, "'" + kind + "' is not a kind of part. Use item, dressing, door, "
-                                                        "window, railing, stair or part.");
+                                 return refuse(command, "'" + kind + "' is not a kind of part. Use item, door, window, "
+                                                        "railing, stair or part.");
                              }
                              parts.sizes[kind] = static_cast<int>(std::clamp(size, 0LL, 1000000LL));
                          }
                          for (const std::string& kind : options.clear) {
                              if (!isPartTextureKind(kind)) {
-                                 return refuse(command, "'" + kind + "' is not a kind of part. Use item, dressing, door, "
-                                                        "window, railing, stair or part.");
+                                 return refuse(command, "'" + kind + "' is not a kind of part. Use item, door, window, "
+                                                        "railing, stair or part.");
                              }
                              parts.sizes.erase(kind);
                          }
@@ -513,8 +513,8 @@ std::vector<CommandSpec> budgetChoiceCommands() {
     CommandSpec parts;
     parts.words = {"budget", "parts"};
     parts.description =
-        "Show or set the largest texture size for the textures only one kind of part uses (item, dressing, door, window, "
-        "railing, stair, part), the hero materials that always keep their full size, and whether those textures import with "
+        "Show or set the largest texture size for the textures only one kind of part uses (item, door, window, railing, "
+        "stair, part), the hero materials that always keep their full size, and whether those textures import with "
         "mipmaps and streaming. Off by default: every texture keeps its size.";
     parts.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ChoiceOptions>();

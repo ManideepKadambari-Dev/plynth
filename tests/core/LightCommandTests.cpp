@@ -183,7 +183,7 @@ TEST_CASE("room changes, scale, image offset and delete carry the lights", "[com
     CHECK(findLight(p.plan.floors[0], id) == nullptr);
 }
 
-TEST_CASE("trim, variation, room dressing and opening frame commands", "[commands][finish]")
+TEST_CASE("trim, variation and opening frame commands", "[commands][finish]")
 {
     Project p = roomProject();
     Opening door = test::doorOn("w1", 2.0);
@@ -209,13 +209,6 @@ TEST_CASE("trim, variation, room dressing and opening frame commands", "[command
     applyUndoRedo(p, setVariation);
     CHECK(setVariation.changes() == Change::Settings);
     CHECK(p.settings.variation == variation);
-
-    SetRoomDressingCommand dressing("r1", false);
-    applyUndoRedo(p, dressing);
-    CHECK(dressing.changes() == Change::Rooms);
-    CHECK_FALSE(p.plan.floors[0].rooms[0].dressing);
-    SetRoomDressingCommand noRoom("r9", false);
-    refused(p, noRoom, ErrorCode::NotFound);
 
     SetOpeningFrameCommand named("o1", std::string("door_a"), true);
     applyUndoRedo(p, named);

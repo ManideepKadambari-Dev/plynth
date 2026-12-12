@@ -59,42 +59,6 @@ unsigned SetVariationCommand::changes() const
     return Change::Settings;
 }
 
-SetRoomDressingCommand::SetRoomDressingCommand(Id roomId, bool dressing) : roomId_(std::move(roomId)), dressing_(dressing) {}
-
-std::string SetRoomDressingCommand::name() const
-{
-    return dressing_ ? "Turn set dressing on" : "Turn set dressing off";
-}
-
-// Sets the room's dressing switch.
-Status SetRoomDressingCommand::apply(Project& project)
-{
-    Floor* floor = findFloorContaining(project.plan, roomId_);
-    Room* room = floor ? findRoom(*floor, roomId_) : nullptr;
-    if (!room) return fail(ErrorCode::NotFound, "There is no room " + roomId_ + ".");
-    floorId_ = floor->id;
-    previous_ = room->dressing;
-    room->dressing = dressing_;
-    return {};
-}
-
-// Puts the old switch back.
-void SetRoomDressingCommand::undo(Project& project)
-{
-    Floor* floor = findFloor(project.plan, floorId_);
-    if (Room* room = floor ? findRoom(*floor, roomId_) : nullptr) room->dressing = previous_;
-}
-
-unsigned SetRoomDressingCommand::changes() const
-{
-    return Change::Rooms;
-}
-
-Id SetRoomDressingCommand::floorId() const
-{
-    return floorId_;
-}
-
 SetOpeningFrameCommand::SetOpeningFrameCommand(Id openingId, std::optional<std::string> asset, bool autoPick)
     : openingId_(std::move(openingId)), asset_(std::move(asset)), autoPick_(autoPick)
 {

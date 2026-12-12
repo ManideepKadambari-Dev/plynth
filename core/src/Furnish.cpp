@@ -1,6 +1,5 @@
 #include "plynth/core/Furnish.h"
 
-#include "dressing/RuleSupport.h"
 #include "plynth/core/InteriorStyles.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Rooms.h"
@@ -51,6 +50,38 @@ constexpr double kMinOverlap = kItemOverlapArea;
 constexpr int kConfirmTries = 24;       // candidates asked of checkItem, best first
 
 using Polygon = std::vector<Vec2>;
+
+// Says whether a list of names holds one.
+bool holds(const std::vector<std::string>& names, std::string_view name)
+{
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+// The area two convex polygons share, by clipping one with the other.
+double overlapArea(const Polygon& a, const Polygon& b)
+{
+    const double orientation = signedArea(b) >= 0.0 ? 1.0 : -1.0;
+    Polygon clipped = a;
+    for (std::size_t i = 0; i < b.size() && !clipped.empty(); ++i) {
+        const Vec2 e0 = b[i];
+        const Vec2 e1 = b[(i + 1) % b.size()];
+        auto side = [&](Vec2 p) { return orientation * ((e1.x - e0.x) * (p.y - e0.y) - (e1.y - e0.y) * (p.x - e0.x)); };
+        Polygon next;
+        for (std::size_t j = 0; j < clipped.size(); ++j) {
+            const Vec2 p = clipped[j];
+            const Vec2 q = clipped[(j + 1) % clipped.size()];
+            const double sp = side(p);
+            const double sq = side(q);
+            if (sp >= 0.0) next.push_back(p);
+            if ((sp >= 0.0) != (sq >= 0.0)) {
+                const double t = sp / (sp - sq);
+                next.push_back({p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t});
+            }
+        }
+        clipped = std::move(next);
+    }
+    return clipped.size() < 3 ? 0.0 : std::fabs(signedArea(clipped));
+}
 
 // The floor of a room as outlines and holes.
 struct RoomArea {
@@ -164,7 +195,7 @@ struct Context {
 // Whether two polygons share more than a hair of area.
 bool overlaps(const Polygon& a, const Polygon& b)
 {
-    return dressing::overlapArea(a, b) > kMinOverlap;
+    return overlapArea(a, b) > kMinOverlap;
 }
 
 // Reads the room's floor area.
@@ -348,7 +379,7 @@ bool suits(const AssetChoice& asset, const FurnishSlot& slot)
     if (!(asset.size.width > 0.0 && asset.size.depth > 0.0 && asset.size.height > 0.0)) return false;
     if (slot.maxWidth > 0.0 && asset.size.width > slot.maxWidth) return false;
     for (const std::string& category : slot.categories) {
-        if (dressing::holds(asset.categories, category)) return true;
+        if (holds(asset.categories, category)) return true;
     }
     return false;
 }
@@ -473,7 +504,7 @@ FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPr
             std::vector<const AssetChoice*> order = fitting;
             // Another seed picks among the style's own assets when the slot has some, so they stay first.
             const auto styled = std::count_if(order.begin(), order.end(), [&](const AssetChoice* a) {
-                return !style.empty() && dressing::holds(a->tags, style);
+                return !style.empty() && holds(a->tags, style);
             });
             const auto turnEnd = styled > 0 ? order.begin() + styled : order.end();
             if (seed != 0) {

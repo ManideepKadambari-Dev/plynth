@@ -82,7 +82,7 @@ struct ExportShaping {
     std::string collision = "simple"; // "simple": collision meshes answer traces too; "detailed": traces hit the mesh
     std::vector<std::string> extras;  // further switches of the target, for the engine to read
     // Issue 169. Every part (everything but walls, floors, slabs, ceilings and roofs) leaves the shell's group
-    // files. A library asset placement (item, dressing, opening asset, stair, railing or part asset) goes into the
+    // files. A library asset placement (item, opening asset, stair, railing or part asset) goes into the
     // parts file as a slot with its library asset and variant; the Plynth-made parts go into one parts file per
     // group, <Stem>[_<Group>]_Parts.fbx. The Unreal link sets it; plain never does. Job shaping "parts_apart" and
     // "parts_file", written only when on.
@@ -257,7 +257,7 @@ struct ExportLightOutput {
 // One placement of an instanced mesh. matrix is the 4 by 4 transform, row by row, in the building's frame (metres,
 // Z up, as building.blend), always with a positive determinant: a mirrored placement uses the mirrored mesh.
 struct ExportPlacement {
-    std::string id;             // the plan id of the item, opening or railing; empty for set dressing
+    std::string id;             // the plan id of the item, opening or railing
     std::string group;          // the export group the placement belongs to
     std::array<double, 16> matrix{};
     std::string floor;          // the plan floor it was built on; empty when the result has none
@@ -269,7 +269,7 @@ struct ExportPlacement {
 struct ExportInstanceMesh {
     ExportMeshOutput mesh;
     std::string asset;          // the asset id
-    std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "dressing", "railing"
+    std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "railing"
     bool mirrored = false;      // the asset mirrored on its own X axis, for mirrored placements
     double cullDistance = 0.0;  // issue 258: metres beyond which the engine stops drawing it; 0 when the budget gives none
     std::vector<ExportPlacement> placements;

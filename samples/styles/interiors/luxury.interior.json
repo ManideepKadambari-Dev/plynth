@@ -47,8 +47,5 @@
   "light_level": 1.2,
   "weathering": 0.0,
   "ruin": 0.0,
-  "window_fill": null,
-  "dressing_tags": [
-    "luxury"
-  ]
+  "window_fill": null
 }

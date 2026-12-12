@@ -179,7 +179,6 @@ add_library(plynth_core STATIC
     src/LightBudgetPlan.cpp
     src/LightOutput.cpp
     src/OpeningAssets.cpp
-    src/dressing/Dressing.cpp
     src/trim/Trim.cpp
     src/Variation.cpp
     src/BuildFinish.cpp
@@ -542,7 +541,7 @@ if(PLYNTH_ENGINE_LINK_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_engine_links>)
 endif()
 
-# Trim profiles and set dressing rules register themselves the same way, so each set is an object library too.
+# Trim profiles register themselves the same way, so they are an object library too.
 file(GLOB PLYNTH_PROFILE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/trim/profiles/*.cpp)
 if(PLYNTH_PROFILE_SOURCES)
     add_library(plynth_trim_profiles OBJECT ${PLYNTH_PROFILE_SOURCES})
@@ -550,15 +549,6 @@ if(PLYNTH_PROFILE_SOURCES)
     target_compile_features(plynth_trim_profiles PUBLIC cxx_std_20)
     target_link_libraries(plynth_trim_profiles PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_trim_profiles>)
-endif()
-
-file(GLOB PLYNTH_DRESSING_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/dressing/rules/*.cpp)
-if(PLYNTH_DRESSING_SOURCES)
-    add_library(plynth_dressing_rules OBJECT ${PLYNTH_DRESSING_SOURCES})
-    target_include_directories(plynth_dressing_rules PRIVATE include src)
-    target_compile_features(plynth_dressing_rules PUBLIC cxx_std_20)
-    target_link_libraries(plynth_dressing_rules PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
-    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_dressing_rules>)
 endif()
 
 # Furnish presets (Furnish.h) register themselves the same way: one file each in src/furnish/presets/.

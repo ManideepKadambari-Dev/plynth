@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -18,6 +19,13 @@ inline std::string readTextFile(const std::filesystem::path& path)
     std::ostringstream out;
     out << in.rdbuf();
     return out.str();
+}
+
+// A saved plan text without the rooms' "dressing" lines, as plan format 17 (0.5.6, set dressing removed) saves it.
+inline std::string withoutRoomDressing(const std::string& text)
+{
+    const std::string last = std::regex_replace(text, std::regex(",(\r?\n)[ ]*\"dressing\": (true|false)(\r?\n)"), "$3");
+    return std::regex_replace(last, std::regex("(\r?\n)[ ]*\"dressing\": (true|false),(\r?\n)"), "$3");
 }
 
 // Checks JSON against one of the published schema files in schema/. Returns an empty string when it

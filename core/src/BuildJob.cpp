@@ -830,29 +830,6 @@ Json finishTrimJson(const FloorFinish& finish)
     return list;
 }
 
-// The set dressing props of a floor at its level as the worker reads them, numbered per room.
-Json finishDressingJson(const FloorFinish& finish, double elevation)
-{
-    Json list = Json::array();
-    std::map<Id, int> numbers;
-    for (const DressingPlacement& p : finish.dressing) {
-        const int number = ++numbers[p.room];
-        std::string id = p.room + "_d" + (number < 10 ? "0" : "") + std::to_string(number);
-        const Vec2 world = planToWorld(p.position);
-        Json entry = Json::object();
-        entry["id"] = std::move(id);
-        entry["room"] = p.room;
-        entry["rule"] = p.rule;
-        entry["host"] = p.host;
-        entry["asset"] = p.asset;
-        entry["location"] = xyz({world.x, world.y, elevation + p.z});
-        entry["rotation_z"] = -p.rotation * 3.14159265358979323846 / 180.0;
-        entry["size"] = Json{{"width", p.size.width}, {"depth", p.size.depth}, {"height", p.size.height}};
-        list.push_back(std::move(entry));
-    }
-    return list;
-}
-
 // The lights of a floor as the worker reads them.
 Json finishLightsJson(const FloorFinish& finish)
 {
@@ -951,7 +928,6 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
     json["collision"] = collisionJson(collision);
     json["generator_items"] = generators ? generatorJobItems(*generators, usable) : Json::array();
     if (finish && (!finish->trim.empty() || !finish->railings.empty())) json["trim"] = finishTrimJson(*finish);
-    if (finish && !finish->dressing.empty()) json["dressing"] = finishDressingJson(*finish, f.elevation);
     if (finish && !finish->lights.empty()) json["lights"] = finishLightsJson(*finish);
     if (parts && !parts->empty()) {
         Json list = Json::array();
@@ -2428,18 +2404,6 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             placement.repeats.assign(copies.begin() + 1, copies.end());
             finish.openingAssets.push_back(std::move(placement));
             used.emplace(*chosen, BuildAsset{*chosen, state->blendFile, state->materials});
-        }
-        if (choices && assets) {
-            for (const RoomBuild& built : current.rooms) {
-                const Room* room = findRoom(floor, built.id);
-                if (!room || !room->dressing) continue;
-                for (DressingPlacement& prop : dressRoom(floor, *room, choices->assets, seed)) {
-                    const std::optional<BuildAssetState> state = assets(prop.asset);
-                    if (!state || state->broken) continue;
-                    used.emplace(prop.asset, BuildAsset{prop.asset, state->blendFile, state->materials});
-                    finish.dressing.push_back(std::move(prop));
-                }
-            }
         }
         finish.lights = floorLights(floor, level);
         plan.finish.push_back(std::move(finish));

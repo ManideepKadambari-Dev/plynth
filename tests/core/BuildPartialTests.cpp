@@ -175,7 +175,7 @@ TEST_CASE("anything uncertain builds everything and says why", "[core][build][pa
         for (Json& floor : all["params"]["floors"]) floor["elevation"] = floor["elevation"].get<double>() + 1.0;
         REQUIRE_FALSE(decidePartialBuild(all, printsOf(all, "build-2"), before, true, false).partial);
     }
-    SECTION("the job uses an asset, a generator, a site, furniture, dressing or light strips") {
+    SECTION("the job uses an asset, a generator, a site, furniture or light strips") {
         const auto refused = [&](Json edited) {
             const BuildPrints p = printsOf(edited, "build-2");
             const BuildPrints b = printsOf(job, "build-1");
@@ -193,9 +193,6 @@ TEST_CASE("anything uncertain builds everything and says why", "[core][build][pa
         Json items = changed;
         items["params"]["floors"][0]["items"].push_back(Json{{"id", "i1"}});
         REQUIRE(refused(items));
-        Json dressing = changed;
-        dressing["params"]["floors"][0]["dressing"] = Json::array({Json{{"id", "d"}}});
-        REQUIRE(refused(dressing));
         Json strips = changed;
         strips["params"]["floors"][0]["strip_lights"] = Json::array({Json{{"id", "s"}}});
         REQUIRE(refused(strips));

@@ -62,7 +62,7 @@ using Json = nlohmann::ordered_json;
 //                "collision": [{"target": {"kind": "walls", "id": "f1"},
 //                               "pieces": [{"outline": [[x, y], ...], "bottom": 0.0, "top": 3.0}]}, ...],
 //                "generator_items": [generator item, ...],
-//                "trim": [trim, ...], "dressing": [prop, ...], "lights": [light, ...],
+//                "trim": [trim, ...], "lights": [light, ...],
 //                "parts": [part, ...], "strip_lights": [strip light, ...], "spot_lights": [spot light, ...]}],
 //    "site_parts": [part, ...], "lighting": lighting}
 //   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
@@ -73,11 +73,10 @@ using Json = nlohmann::ordered_json;
 //   spot light: {"id", "position": [x, y, z], "facing": [x, y, z], "power", "angle", "colour": [r, g, b]} (a spot
 //   lamp named Light_<id>_<NN>, shining along facing with a cone of angle degrees), left out when there is none.
 //   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
-//   each left out when empty. trim, dressing and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
+//   each left out when empty. trim and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
 //   fitted (schema/blender-job-finish.schema.json):
 //   trim: {"kind", "plan_id", "object": "<floor>_Skirting", "plynth_kind": "trim", "slot", "material",
 //          "sweeps": [{"closed", "sections": [[[x, y, z], ...], ...]}]}
-//   prop: {"id": "<room>_d01", "room", "rule", "host", "asset", "location": [x, y, z], "rotation_z", "size"}
 //   light: {"id", "kind", "location": [x, y, z], "power", "color": [r, g, b]}
 //   opening asset: {"id", "location": [x, y, z], "rotation_z", "scale": [x, y, z]}
 //   ring: {"points": [[x, y], ...],
@@ -498,7 +497,7 @@ struct BuildPlan {
     // the library counts as empty, so no item is dropped silently. Without an assets source there is no library:
     // no_library and no items of either kind.
     GeneratorBuildPlan generators;
-    // Trim, catalog doors and windows, set dressing and lights, one entry per entry of floors (BuildFinish.h).
+    // Trim, catalog doors and windows and lights, one entry per entry of floors (BuildFinish.h).
     std::vector<FloorFinish> finish;
     // What the part makers gave (BuildParts.h), with every slot field holding its final slot name: the parts of
     // each entry of floors (same order), the site's parts, the roof cuts (already made in floors[].roofs and in
@@ -553,8 +552,8 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets,
 // The same with the library's generators, and the add-on cache when it matches the build's Blender. Every floor
 // also gets its trim (Trim.h, skipped inside the stair footprints and holes), its lights, and the catalog door or
 // window an opening's frame names. With choices, rectangular doors and windows with autoFrame and no frame get a
-// fitting catalog asset (OpeningAssets.h) and every room with dressing on gets its props (Dressing.h), both by
-// the project's variation seed; the assets they use go into assets like the items'.
+// fitting catalog asset (OpeningAssets.h) by the project's variation seed; the assets they use go into assets like
+// the items'.
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials,
                         const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
                         const BuildChoices* choices = nullptr);

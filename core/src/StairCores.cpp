@@ -248,7 +248,6 @@ Project withStairCores(const Project& project)
             const std::string stem = core.id + "_" + floor.id;
             Room room;
             room.id = stem + "_r";
-            room.dressing = false;
             for (std::size_t i = 0; i < n; ++i) {
                 Point point;
                 point.id = stem + "_p" + std::to_string(i);

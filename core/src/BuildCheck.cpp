@@ -35,20 +35,6 @@ OpenedLibrary openLibraryCatalogs(const std::optional<LibraryPaths>& library)
     return opened;
 }
 
-// One prop of the preview: what it is, the rule that placed it, what it stands or hangs on and where.
-Json propJson(const DressingPlacement& prop)
-{
-    Json entry = Json::object();
-    entry["asset"] = prop.asset;
-    entry["rule"] = prop.rule;
-    entry["host"] = prop.host;
-    entry["x"] = prop.position.x;
-    entry["y"] = prop.position.y;
-    entry["z"] = prop.z;
-    entry["rotation"] = prop.rotation;
-    return entry;
-}
-
 }
 
 // Lists what a build would report, without Blender.
@@ -133,33 +119,8 @@ Json variationPreviewToJson(const VariationPreview& preview)
         entry["asset"] = frame.asset;
         frames.push_back(std::move(entry));
     }
-    Json rooms = Json::array();
-    int count = 0;
-    for (const Floor& floor : resolved.project.plan.floors) {
-        const FloorDressing* dressing = nullptr;
-        for (const FloorDressing& entry : resolved.dressing) {
-            if (entry.floor == floor.id) dressing = &entry;
-        }
-        for (const Room& room : floor.rooms) {
-            Json props = Json::array();
-            if (dressing != nullptr) {
-                for (const DressingPlacement& prop : dressing->props) {
-                    if (prop.room == room.id) props.push_back(propJson(prop));
-                }
-            }
-            count += static_cast<int>(props.size());
-            Json entry = Json::object();
-            entry["floor"] = floor.id;
-            entry["room"] = room.id;
-            entry["dressing"] = room.dressing;
-            entry["props"] = std::move(props);
-            rooms.push_back(std::move(entry));
-        }
-    }
     result["changes"] = std::move(changes);
     result["frames"] = std::move(frames);
-    result["rooms"] = std::move(rooms);
-    result["prop_count"] = count;
     return result;
 }
 

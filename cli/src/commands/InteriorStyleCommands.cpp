@@ -245,7 +245,7 @@ std::vector<CommandSpec> interiorStyleCommands() {
     CommandSpec show;
     show.words = {"interior", "show"};
     show.description = "Show one interior style: its materials, false ceiling, ceiling fixtures, trim, light level, "
-                       "weathering, ruin amount, window fill and dressing tags.";
+                       "weathering, ruin amount and window fill.";
     show.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ShowOptions>();
         addLibraryOption(sub, options->library);
@@ -257,7 +257,7 @@ std::vector<CommandSpec> interiorStyleCommands() {
     apply.words = {"interior", "apply"};
     apply.description = "Change the inside look of one room, or of every room and the building, to an interior style "
                         "in one undo step: floor, wall and ceiling materials, false ceiling and ceiling fixtures, and "
-                        "for the building also the trim, weathering, ruin amount and window fill. Dressing then "
+                        "for the building also the trim, weathering, ruin amount and window fill. Furnishing then "
                         "prefers library assets tagged with the style.";
     apply.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ApplyOptions>();

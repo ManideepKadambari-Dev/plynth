@@ -52,8 +52,7 @@ VariationPreview previewVariation(const Project& project, std::optional<std::uin
                                   const std::optional<LibraryPaths>& library);
 
 // The "plynth variation preview" result: the variation settings used, "library", "changes" [{"target",
-// "object", "from", "to"}], "frames" [{"opening", "asset"}], "rooms" [{"floor", "room", "dressing", "props":
-// [{"asset", "rule", "host", "x", "y", "z", "rotation"}]}] and "prop_count".
+// "object", "from", "to"}] and "frames" [{"opening", "asset"}].
 Json variationPreviewToJson(const VariationPreview& preview);
 
 }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "BuildGeometry.h"
-#include "Dressing.h"
 #include "FinishSettings.h"
 #include "OpeningAssets.h"
 #include "Plan.h"
@@ -13,8 +12,8 @@
 
 namespace plynth {
 
-// The finishing parts of a build (DESIGN.md sections 7.13 steps 6, 9 and 10, 7.13a and 7.14): trim, catalog doors
-// and windows, set dressing and lights. Kept beside FloorBuild (BuildGeometry.h), one FloorFinish per floor.
+// The finishing parts of a build (DESIGN.md sections 7.13 steps 6, 9 and 10, and 7.13a): trim, catalog doors
+// and windows and lights. Kept beside FloorBuild (BuildGeometry.h), one FloorFinish per floor.
 
 // The warm white colour of the point lights.
 inline constexpr Vec3 kLightColour{1.0, 0.9, 0.8};
@@ -53,7 +52,6 @@ struct FloorFinish {
     std::string trimMaterial;
     std::string trimSlot;
     std::vector<OpeningAssetPlacement> openingAssets;
-    std::vector<DressingPlacement> dressing;
     std::vector<LightBuild> lights;
     // The railings of stairs on this floor and the guards round holes of stairs arriving here, with their
     // material and slot.

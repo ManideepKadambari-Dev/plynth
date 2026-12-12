@@ -23,13 +23,6 @@ ResolvedBuild resolveBuild(const Project& project, const BuildChoices& choices)
             opening.autoFrame = false;
             out.frames.push_back({opening.id, *picked});
         }
-        FloorDressing dressing;
-        dressing.floor = floor.id;
-        for (const Room& room : floor.rooms) {
-            if (!room.dressing) continue;
-            for (DressingPlacement& prop : dressRoom(floor, room, choices.assets, seed)) dressing.props.push_back(std::move(prop));
-        }
-        out.dressing.push_back(std::move(dressing));
     }
     return out;
 }

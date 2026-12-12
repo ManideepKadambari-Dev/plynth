@@ -239,9 +239,6 @@ TEST_CASE("packContents holds what a seed picks as well as what is marked", "[ga
                 varied = varied || item.asset != "sofa_a";
             }
         }
-        for (const FloorDressing& floor : resolved.dressing) {
-            for (const DressingPlacement& prop : floor.props) CHECK(uses(contents, PackKind::Asset, prop.asset));
-        }
         if (seed == 0) {
             CHECK_FALSE(uses(contents, PackKind::Asset, "sofa_b"));
             CHECK_FALSE(uses(contents, PackKind::Asset, "sofa_c"));

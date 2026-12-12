@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 16,
+      "version": 17,
       "scale": {
         "pixels_per_metre": null
       },
@@ -113,8 +113,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             }
           ],
           "openings": [
@@ -244,12 +243,6 @@
       "fill_openings": true
     },
     "assets": [
-      {
-        "id": "books",
-        "blend_file": "@LIBRARY@/books/asset.blend",
-        "collection": "books",
-        "materials": []
-      },
       {
         "id": "door",
         "blend_file": "@LIBRARY@/door/asset.blend",
@@ -3196,152 +3189,6 @@
                 ]
               }
             ]
-          }
-        ],
-        "dressing": [
-          {
-            "id": "r1_d01",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              2.23,
-              -3.6,
-              0.02
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d02",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              1.93,
-              -3.6,
-              0.02
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d03",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              2.23,
-              -3.6,
-              0.47
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d04",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              1.93,
-              -3.6,
-              0.47
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d05",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              2.23,
-              -3.6,
-              0.92
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d06",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              1.93,
-              -3.6,
-              0.92
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d07",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              2.23,
-              -3.6,
-              1.37
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
-          },
-          {
-            "id": "r1_d08",
-            "room": "r1",
-            "rule": "books",
-            "host": "i1",
-            "asset": "books",
-            "location": [
-              1.93,
-              -3.6,
-              1.37
-            ],
-            "rotation_z": -3.141592653589793,
-            "size": {
-              "width": 0.3,
-              "depth": 0.2,
-              "height": 0.25
-            }
           }
         ],
         "lights": [
