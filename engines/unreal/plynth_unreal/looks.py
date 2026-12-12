@@ -2,7 +2,7 @@ import copy
 import re
 
 from . import blueprint_plan as bp
-from .parameters import CUSTOM_DATA_DEFAULT
+from .parameters import CUSTOM_DATA_DEFAULT, CUSTOM_DATA_FLOATS
 
 # The material versions a component can ask for, as a suffix on the materials file key: the opaque glass of a window
 # far away (issue 253), the interior window (issue 257) and a material on a shared kit piece.
@@ -36,6 +36,18 @@ def custom_data(variation):
     values = [tint[0], tint[1], tint[2], variation.get("wear", 0.0), variation.get("dirt", 0.0),
               variation.get("random", 0.0)]
     return [round(float(value), 4) + 0.0 for value in values]
+
+
+# Returns the whole custom data a placed copy with its own variation keeps: its six variation numbers, then the
+# Blueprint's own numbers from the seventh on (the copy values and the leaf glass switch) as this send planned them for
+# the component, then zeros, which the material reads as no change, up to the length the copy holds now, so no number
+# of an earlier send is left behind.
+def copy_custom_data(own, planned, current=()):
+    data = [float(value) for value in list(own)[:CUSTOM_DATA_FLOATS]]
+    data += list(CUSTOM_DATA_DEFAULT[len(data):])
+    data += [float(value) for value in list(planned or [])[CUSTOM_DATA_FLOATS:]]
+    data += [0.0] * (len(current or []) - len(data))
+    return data
 
 
 # True when custom data changes nothing.
