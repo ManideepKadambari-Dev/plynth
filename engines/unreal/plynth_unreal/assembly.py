@@ -656,7 +656,8 @@ def note_drawing(ctx):
 def note_occlusion(ctx, specs):
     if getattr(ctx, "result", None) is None or project_settings.hzb_occlusion() != 0:
         return
-    meshes = [item for item in specs if item["kind"] in ("mesh", "instanced") and item["values"].get("mesh")]
+    meshes = [item for item in specs if item["kind"] in ("mesh", "instanced") and item["values"].get("mesh")
+              and not item["values"].get("hidden")]
     without = [item for item in meshes if not is_nanite(ctx, item["values"]["mesh"])]
     if len(without) <= OCCLUSION_NOTE_MIN:
         return

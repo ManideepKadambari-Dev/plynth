@@ -69,8 +69,10 @@ def reach_cm(leaves):
 # Returns the still leaf that stands in for a door leaf or window sash: a mesh component of the building's Blueprint of
 # the same kind, materials, place, draw distance and HLOD choice as the leaf of the real door, closed, named after the
 # leaf and tagged with its own name. Its mesh is the leaf's still copy without its glass when still_of (leaf mesh path
-# to still copy path) has one, since the building's glass mesh then shows the leaf's panes; none when still_of maps
-# the leaf to None (a leaf of glass alone, whose panes are all it shows); else the leaf's own.
+# to still copy path) has one, since the building's glass mesh then shows the leaf's panes; else the leaf's own. A leaf
+# of glass alone (still_of maps it to None) has its panes in the building's glass, so its still leaf is the leaf's own
+# mesh hidden for good (hidden), without shadow, distance field or HLOD, kept only for its collision: a shut window far
+# from the player still stops shots, traces and bodies.
 def still_leaf(item, still_of=None):
     values = item["values"]
     name = bp.component_name(STATIC_PREFIX + item["name"])
@@ -78,12 +80,14 @@ def still_leaf(item, still_of=None):
     if bp.INSIDE_TAG in (values.get("tags") or []):
         tags.append(bp.INSIDE_TAG)
     mesh = values["data"]["LeafMesh"]
-    found = {"tags": tags, "materials": [], "mesh": (still_of or {}).get(mesh, mesh), "transform": values["transform"],
+    found = {"tags": tags, "materials": [], "mesh": (still_of or {}).get(mesh) or mesh, "transform": values["transform"],
              "mobility": "movable"}
     if values.get("leaf_max_draw_cm"):
         found["max_draw_cm"] = values["leaf_max_draw_cm"]
     if "hlod" in values:
         found["hlod"] = values["hlod"]
+    if glass_only(item, still_of):
+        found.update(hidden=True, cast_shadow=False, distance_field=False, hlod=False)
     return bp.spec(name, "mesh", item["group"], **found)
 
 

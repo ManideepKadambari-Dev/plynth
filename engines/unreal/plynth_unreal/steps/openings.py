@@ -80,7 +80,7 @@ def read_sidecar(path):
 # Imports the file of the door leaves and window sashes into Openings/, one mesh per piece and one for each still copy,
 # and remembers each piece with the package path of its mesh and of its still copy (still_path, None without one).
 # ctx.still_meshes maps a leaf's path to its still copy's, or to None for a leaf of glass alone (glass_only), whose
-# panes the building's glass mesh shows, so its still leaf shows no mesh. Skips the import when nothing in the file changed. A mesh
+# panes the building's glass mesh shows, so its still leaf is the leaf hidden for good, kept for its collision. Skips the import when nothing in the file changed. A mesh
 # gets Nanite when the materials file shows every slot is opaque or masked, as a still copy without its glass does; a
 # window sash with glass, or a piece whose materials the job does not carry, stays an ordinary mesh.
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())

@@ -185,12 +185,22 @@ def write_mesh(ctx, template, item):
 def write_draw(template, values):
     set_mobility(template, values.get("mobility") or "movable")
     ue.try_set(template, "cast_shadow", bool(values.get("cast_shadow", True)))
+    write_hidden(template, values)
     rigid = ue.enum_value("ShadowCacheInvalidationBehavior", SHADOW_CACHE)
     if rigid is not None:
         ue.try_set(template, "shadow_cache_invalidation_behavior", rigid)
     if "emissive_light_source" in values:
         ue.try_set(template, "emissive_light_source", bool(values["emissive_light_source"]))
     write_pieces(template, values)
+
+
+# Hides a mesh component for good when the plan says hidden, so it keeps only its collision: never drawn in the game
+# and not shown in the editor, whatever turns its visibility on later. A template hidden before is shown again.
+def write_hidden(template, values):
+    hidden = bool(values.get("hidden"))
+    if hidden or ue.try_get(template, "hidden_in_game", False):
+        ue.try_set(template, "hidden_in_game", hidden)
+        ue.try_set(template, "visible", not hidden)
 
 
 # The engine's switches of a mesh component that the plan's piece values set (issue 274), as (value key, property,

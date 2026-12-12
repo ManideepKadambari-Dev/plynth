@@ -28,7 +28,8 @@ def holder_problems(ctx, entry):
 
 
 # Returns what is wrong with the still doors of one Blueprint: its Openings component and holder, its lists of one
-# length per door, and each door's still leaf, a mesh component that shows a mesh unless the leaf is glass alone.
+# length per door, and each door's still leaf, a mesh component that shows a mesh; for a leaf of glass alone the mesh is
+# hidden for good and keeps its collision.
 def still_problems(ctx, entry):
     name = entry["blueprint"]
     found = read(ctx.content_path + "/" + name)
@@ -50,12 +51,18 @@ def still_problems(ctx, entry):
         return ["the lists of the %s component of %s do not have %d entries each" % (near.COMPONENT, name, count)]
     problems = []
     still_of = getattr(ctx, "still_meshes", None)
+    none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
     for leaf, item in zip(lists["Leaves"], entry["holders"]):
         template = found.get(str(leaf))
         if not isinstance(template, unreal.StaticMeshComponent):
             problems.append("%s is not a mesh component of %s" % (leaf, name))
-        elif ue.try_get(template, "static_mesh") is None and not near.glass_only(item, still_of):
+        elif ue.try_get(template, "static_mesh") is None:
             problems.append("%s shows no mesh" % leaf)
+        elif near.glass_only(item, still_of) and not (ue.try_get(template, "hidden_in_game", False)
+                                                      and not ue.try_get(template, "visible", True)):
+            problems.append("%s is drawn although its leaf is glass alone" % leaf)
+        elif near.glass_only(item, still_of) and none is not None and components.collision_of(template) == none:
+            problems.append("%s has no collision" % leaf)
     return problems
 
 

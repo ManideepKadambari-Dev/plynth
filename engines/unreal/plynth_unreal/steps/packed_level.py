@@ -109,7 +109,7 @@ def pieces(ctx):
     found = []
     for item in ctx.components:
         values = item["values"]
-        if item["kind"] not in STILL_KINDS or not values.get("mesh"):
+        if item["kind"] not in STILL_KINDS or not values.get("mesh") or values.get("hidden"):
             continue
         if item["kind"] == "mesh":
             found.append({"name": item["name"], "item": item, "transform": values["transform"]})
@@ -142,7 +142,7 @@ def find_class():
 def packed_specs(ctx):
     found = []
     for item in ctx.components:
-        if item["kind"] not in STILL_KINDS or not item["values"].get("mesh"):
+        if item["kind"] not in STILL_KINDS or not item["values"].get("mesh") or item["values"].get("hidden"):
             continue
         made = copy.deepcopy(item)
         made["values"]["tags"] = list(made["values"].get("tags", [])) + [PACKED_COMPONENT_TAG]

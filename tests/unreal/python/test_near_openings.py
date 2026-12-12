@@ -27,7 +27,7 @@ from plynth_unreal import parameters  # noqa: E402
 from plynth_unreal.checks import near_openings as near_check  # noqa: E402
 from plynth_unreal.checks import openings as openings_check  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
-from plynth_unreal.steps import classes  # noqa: E402
+from plynth_unreal.steps import classes, packed_level  # noqa: E402
 
 CONTENT = base.CONTENT
 HOLDER = CONTENT + "/BP_Square_Openings"
@@ -156,16 +156,21 @@ class SplitTests(unittest.TestCase):
         self.assertNotIn(near.LEAF_GLASS_TAG, named["Shell_f1_Walls"]["values"]["tags"])
         self.assertNotIn(near.LEAF_GLASS_TAG, glass["values"]["tags"])
 
-    # A sash of glass alone has no still copy: its still leaf shows no mesh, as the building's glass mesh shows its panes,
-    # while a door beside it keeps its own leaf mesh.
+    # A sash of glass alone has no still copy: its still leaf is the sash itself hidden for good, without shadow,
+    # distance field or HLOD, kept for its collision, while a door beside it is an ordinary still leaf.
     def test_glass_only_leaf(self):
         door = leaf("Door_o1")
         window = leaf("Window_o3", mesh="/Game/M/SM_Sash", x=0.0, tags=["Plynth.Window"])
         still_of = {"/Game/M/SM_Sash": None}
         out, holders = near.split([door, window], 30.0, "/Game/P/BP_X_Openings", still_of=still_of)
         named = dict((item["name"], item) for item in out)
-        self.assertIsNone(named["Static_Window_o3"]["values"]["mesh"])
+        sash = named["Static_Window_o3"]["values"]
+        self.assertEqual(sash["mesh"], "/Game/M/SM_Sash")
+        self.assertEqual((sash["hidden"], sash["cast_shadow"], sash["distance_field"], sash["hlod"]),
+                         (True, False, False, False))
+        self.assertNotIn("collision", sash)
         self.assertEqual(named["Static_Door_o1"]["values"]["mesh"], "/Game/M/SM_Leaf")
+        self.assertNotIn("hidden", named["Static_Door_o1"]["values"])
         self.assertEqual([near.glass_only(item, still_of) for item in holders], [False, True])
         self.assertFalse(near.glass_only(window, None))
         self.assertFalse(near.glass_only(window, {"/Game/M/SM_Sash": "/Game/M/SM_Sash_Still"}))
@@ -403,14 +408,28 @@ class NearStepTests(unittest.TestCase):
         del self.editor.assets[HOLDER]
         self.assertIn("BP_Square_Openings is missing", near_check.run(ctx)[1])
 
-    # A still leaf without a mesh passes the check when its leaf is glass alone, whose panes the building's glass shows.
-    def test_check_allows_glass_only_leaf(self):
-        ctx = self.send(self.context(job=self.job()))
-        self.parts()["Static_Window_o3"].props["static_mesh"] = None
-        self.assertIn("Static_Window_o3 shows no mesh", near_check.run(ctx)[1])
-        sash = next(item for item in ctx.near_openings[0]["holders"] if item["name"] == "Window_o3")
-        ctx.still_meshes = {sash["values"]["data"]["LeafMesh"]: None}
+    # The still leaf of a sash of glass alone shows the sash's mesh hidden for good with its collision, so a shut window
+    # far from the player still blocks, and is left out of the packed level; the check fails when it would draw or has
+    # no collision.
+    def test_glass_only_still_leaf_collides_unseen(self):
+        ctx = self.context(job=self.job())
+        sash = CONTENT + "/Openings/SM_Square_Sash"
+        ctx.still_meshes = {sash: None}
+        self.send(ctx)
+        template = self.parts()["Static_Window_o3"]
+        self.assertEqual(template.props["static_mesh"], "mesh Openings/SM_Square_Sash")
+        self.assertIs(template.props["hidden_in_game"], True)
+        self.assertIs(template.props["visible"], False)
+        self.assertIs(template.props["cast_shadow"], False)
+        self.assertNotIn("hidden_in_game", self.parts()["Static_Door_o1"].props)
         self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+        self.assertNotIn("Static_Window_o3", [entry["name"] for entry in packed_level.pieces(ctx)])
+        template.props["visible"] = True
+        self.assertIn("Static_Window_o3 is drawn although its leaf is glass alone", near_check.run(ctx)[1])
+        template.props["visible"] = False
+        with mock.patch.object(ue, "enum_value", return_value="off"), \
+                mock.patch.object(components, "collision_of", return_value="off"):
+            self.assertIn("Static_Window_o3 has no collision", near_check.run(ctx)[1])
 
     # The radius of the job moves the distances; openings always puts the real doors back in the building and takes the
     # still ones, the holder and the Openings component away.
