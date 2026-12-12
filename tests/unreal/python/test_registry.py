@@ -31,6 +31,8 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("strip_lights", ids)
         self.assertIn("spot_lights", ids)
         self.assertIn("light_budget", ids)
+        self.assertIn("pieces", ids)
+        self.assertLess(ids.index("blueprint"), ids.index("pieces"))
         self.assertIn("exterior", ids)
         self.assertIn("interior", ids)
 
