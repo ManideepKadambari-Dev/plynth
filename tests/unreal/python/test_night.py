@@ -193,6 +193,23 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(label(fed["Dark"]), "NightDarkGlow")
 
     # At night a lit room is tinted by the warm window colour of the far glass, by the night code's window share, so
+    # At night the room picture of an interior window takes no moonlight as a surface: its base colour fades with
+    # NightAmount behind the UseNightWindows switch, so unlit rooms read dim and lit ones keep their warm glow. With
+    # the switch off it takes the light as before.
+    def test_room_picture_takes_no_moonlight_at_night(self):
+        recorder = build()
+        base = recorder.outputs["MaterialProperty.MP_BASE_COLOR"]
+        self.assertEqual(label(base), "UseInteriorMapping")
+        found = reads(recorder, source(recorder, base, "True"))
+        self.assertIn("NightAmount", found)
+        self.assertIn("UseNightWindows", found)
+        self.assertIn("InteriorReflection", found)
+        day = [n for n in recorder.made if label(n) == "UseNightWindows" and
+               type(source(recorder, n, "False")).__name__ == "MaterialExpressionConstant" and
+               source(recorder, n, "False").properties["r"] == 1.0]
+        self.assertEqual(len(day), 1)
+        self.assertEqual(type(source(recorder, day[0], "True")).__name__, "MaterialExpressionOneMinus")
+
     # near and far windows match; each lit window glows 0.7 to 1.3 times NightLitGlow by its own hash.
     def test_lit_rooms_glow_warm_and_vary(self):
         recorder = build()
