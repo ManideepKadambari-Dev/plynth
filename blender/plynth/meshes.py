@@ -7,6 +7,12 @@ from mathutils.geometry import tessellate_polygon
 from . import surfaces
 
 UV_NAME = "UVMap"
+# An upright face whose normal is this close to a world axis (sine of the angle) is laid on that axis plane.
+AXIS_TOLERANCE = 0.01
+# The most passes heal_t_junctions makes; each pass splits every crack it can find.
+MAX_HEAL_PASSES = 1000
+# A face whose normal leans this little up or down (the z of the unit normal) counts as upright.
+UPRIGHT = 0.25
 
 
 # Returns triangles (index triples) that fill a polygon with holes, over the points of the outline followed by
@@ -116,15 +122,42 @@ def uv_layer(bm):
     return bm.loops.layers.uv.get(UV_NAME) or bm.loops.layers.uv.new(UV_NAME)
 
 
-# Gives the face UVs in metres on the world plane its normal is closest to: X and Y for faces that look up or
-# down, Y and Z for faces that look along X, X and Z for the rest.
-def project_face(face, layer):
+# Returns the level unit direction of u in a frame given as a function from (u, v, w) to world points, or None when u
+# does not run level.
+def frame_along(place):
+    a = Vector(place(0.0, 0.0, 0.0))
+    b = Vector(place(1.0, 0.0, 0.0))
+    flat = Vector((b.x - a.x, b.y - a.y, 0.0))
+    return flat.normalized() if flat.length > 1e-6 else None
+
+
+# Gives the face UVs in metres on the world plane its normal is closest to: X and Y for faces that look up or down,
+# Y and Z for faces that look along X, X and Z for the rest. A face on a diagonal wall would be squeezed that way, so
+# along (the level direction of the wall or frame the face belongs to, when known) turns the top and bottom faces to
+# it, and an upright face that is not square to an axis is laid on its own level direction (along itself when the face
+# runs the way along does) with v the height.
+def project_face(face, layer, along=None):
     normal = face.normal
     ax, ay, az = abs(normal.x), abs(normal.y), abs(normal.z)
+    turned = along is not None and min(abs(along.x), abs(along.y)) > AXIS_TOLERANCE
+    level = Vector((normal.x, normal.y, 0.0))
+    if az <= UPRIGHT:
+        if level.length > 1e-9 and min(abs(level.x), abs(level.y)) / level.length > AXIS_TOLERANCE:
+            tangent = Vector((-level.y, level.x, 0.0)).normalized()
+            if turned and abs(tangent.dot(along)) > 1.0 - 1e-4:
+                tangent = along
+            elif tangent.x < 0.0 or (abs(tangent.x) < 1e-9 and tangent.y < 0.0):
+                tangent = -tangent
+            for loop in face.loops:
+                loop[layer].uv = (loop.vert.co.dot(tangent), loop.vert.co.z)
+            return
     for loop in face.loops:
         co = loop.vert.co
         if az >= ax and az >= ay:
-            loop[layer].uv = (co.x, co.y)
+            if turned:
+                loop[layer].uv = (co.x * along.x + co.y * along.y, -co.x * along.y + co.y * along.x)
+            else:
+                loop[layer].uv = (co.x, co.y)
         elif ax >= ay:
             loop[layer].uv = (co.y, co.z)
         else:
@@ -212,9 +245,10 @@ def add_prism_uv(bm, outline, holes, w0, w1, place, slot):
             faces.append(bm.faces.new([ring_back[i], ring_back[j], ring_front[j], ring_front[i]]))
     bmesh.ops.recalc_face_normals(bm, faces=faces)
     layer = uv_layer(bm)
+    along = frame_along(place)
     for face in faces:
         face.material_index = slot
-        project_face(face, layer)
+        project_face(face, layer, along)
     return faces
 
 

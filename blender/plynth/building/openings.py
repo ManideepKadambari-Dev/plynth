@@ -101,8 +101,9 @@ def make_cutter(ctx, opening, walls):
         faces.append(bm.faces.new([right_verts[i], right_verts[j], left_verts[j], left_verts[i]]))
     bmesh.ops.recalc_face_normals(bm, faces=faces)
     uv = meshes.uv_layer(bm)
+    along = Vector((opening["tangent"][0], opening["tangent"][1], 0.0)).normalized() if opening.get("tangent") else None
     for face in faces:
-        meshes.project_face(face, uv)
+        meshes.project_face(face, uv, along)
         face[wall_layer] = wall_index
         face[room_layer] = -1
         face[side_layer] = CUT_SIDE
