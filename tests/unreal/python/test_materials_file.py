@@ -113,11 +113,14 @@ class ExtraChannelPlanTests(unittest.TestCase):
         self.assertEqual(wanted["scalars"]["DisplacementMagnitude"], 2.0)
         self.assertEqual(wanted["scalars"]["DisplacementCenter"], 0.3)
 
-    def test_glass_is_translucent_by_override_with_its_ior(self):
+    # Glass is translucent by override; its index of refraction is not sent, because Plynth glass bends no light
+    # (issue 273).
+    def test_glass_is_translucent_by_override_without_refraction(self):
         wanted = self.plan(self.entry(("transmission",), features=["transmission"], blend="translucent",
                                       surface={"ior": 1.45}))
         self.assertEqual(wanted["overrides"], {"blend": "translucent", "model": "standard", "two_sided": False})
-        self.assertEqual(wanted["scalars"]["RefractionIOR"], 1.45)
+        self.assertNotIn("RefractionIOR", wanted["scalars"])
+        self.assertEqual(wanted["not_exact"], [])
 
     def test_subsurface_on_glass_is_not_exact(self):
         wanted = self.plan(self.entry(("subsurface",), "subsurface", ["subsurface"], blend="translucent"))

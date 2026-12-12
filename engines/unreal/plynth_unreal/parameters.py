@@ -158,7 +158,6 @@ FEATURES = {
         Param("UseTransmissionMap", "switch", False),
         Param("TransmissionMap", "texture", None, "mask", "transmission"),
         Param("Transmission", "scalar", 1.0),
-        Param("RefractionIOR", "scalar", 1.5),
     ]),
     "subsurface": Feature("UseSubsurface", [
         Param("SubsurfaceColor", "vector", (1.0, 0.4, 0.3, 1.0)),
@@ -212,6 +211,16 @@ FEATURES = {
         Param("InteriorRoomSize", "vector", (400.0, 300.0, 400.0, 0.0)),
         Param("InteriorLight", "scalar", 1.0),
         Param("InteriorReflection", "vector", (0.03, 0.035, 0.04, 1.0)),
+    ]),
+    # Issue 270: interior windows and far glass light up at night. Each window cell is lit or dark by the copy's seed,
+    # its place and the collection's LitShare; with the collection's NightAmount at 0 nothing changes. A lit room glows
+    # NightLitGlow times its picture and a dark one NightDarkGlow times; lit far glass glows NightWindowColor times
+    # NightWindowStrength.
+    "night_windows": Feature("UseNightWindows", [
+        Param("NightLitGlow", "scalar", 1.5),
+        Param("NightDarkGlow", "scalar", 0.05),
+        Param("NightWindowColor", "vector", (1.0, 0.72, 0.45, 1.0)),
+        Param("NightWindowStrength", "scalar", 2.0),
     ]),
 }
 

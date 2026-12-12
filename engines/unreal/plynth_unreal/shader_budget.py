@@ -21,7 +21,7 @@ MASTERS = {
 BLENDS = {
     "opaque": "Walls, floors and most parts: the cheapest shaders and the master's own blend.",
     "masked": "Cut out surfaces such as leaves and gratings: opaque where the opacity map says so, nothing elsewhere.",
-    "translucent": "Glass and other see-through materials: lit and sorted apart, with refraction and reflections, so "
+    "translucent": "Glass and other see-through materials: lit and sorted apart, with reflections, so "
                    "they keep a shader set of their own.",
 }
 
@@ -43,7 +43,7 @@ STATIC_SWITCHES = {
     "UseDetailNormal": "Tiling breakup on large tiled surfaces adds a second normal read.",
     "UseMacroVariation": "Tiling breakup on large tiled surfaces adds a noise read.",
     "MacroInWorld": "The breakup noise read from the world position, so it does not repeat with the tiles.",
-    "UseTransmission": "Only glass lowers its opacity by transmission and bends light by refraction.",
+    "UseTransmission": "Only glass lowers its opacity by transmission.",
     "UseTransmissionMap": "Transmission from a picture reads a texture a plain value does not.",
     "UseSubsurface": "Leaves, wax and skin use the subsurface model and its extra outputs.",
     "UseSubsurfaceMap": "Subsurface strength from a picture reads a texture a plain value does not.",
@@ -59,6 +59,8 @@ STATIC_SWITCHES = {
                     "in real corners and its wear on real edges; the others spread it evenly without the read.",
     "UseInteriorMapping": "Only windows of a building sent with fake interiors follow the view into a room picture; "
                           "that ray and atlas read cost too much to run on every surface.",
+    "UseNightWindows": "Only interior windows and far glass light up at night; the lit or dark choice per window and "
+                       "the night collection reads cost too much to run on every surface.",
 }
 
 # Issue 245: the per copy variation (tint, wear, dirt and the random amount) is read from custom primitive data and

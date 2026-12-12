@@ -22,6 +22,9 @@ if not hasattr(virtual_textures, "key"):
 if not hasattr(virtual_textures, "sampler"):
     virtual_textures.sampler = lambda channel, virtual=True: None
 
+# Stands for MPC_Plynth in the graph tests.
+COLLECTION = object()
+
 KINDS = {
     "switch": ("MaterialExpressionStaticSwitchParameter",),
     "texture": ("MaterialExpressionTextureSampleParameter2D", "MaterialExpressionTextureObjectParameter"),
@@ -31,20 +34,23 @@ KINDS = {
 
 
 # Builds the master graph with the stand-in engine and returns the problems and the recorder.
-def build(mode=master_graph.MODE_OVERRIDE, functions_exist=True, refuse=()):
+def build(mode=master_graph.MODE_OVERRIDE, functions_exist=True, refuse=(), collection=COLLECTION):
     recorder = fake_unreal.RECORDER
     recorder.made, recorder.links, recorder.outputs = [], [], {}
     recorder.functions_exist = functions_exist
     recorder.refuse = set(refuse)
     defaults = dict((role, object()) for role in parameters.ALL_DEFAULT_ROLES)
-    problems = master_graph.build_graph(fake_unreal.Expression(), defaults, mode)
+    problems = master_graph.build_graph(fake_unreal.Expression(), defaults, mode, collection)
     return problems, recorder
 
 
-# Returns the made expressions that carry a parameter name, as name to list of expressions.
+# Returns the made expressions that carry a material parameter name, as name to list of expressions. The reads of
+# the night collection are not material parameters.
 def named(recorder):
     found = {}
     for made in recorder.made:
+        if type(made).__name__ == "MaterialExpressionCollectionParameter":
+            continue
         name = made.properties.get("parameter_name")
         if name is not None:
             found.setdefault(name, []).append(made)
@@ -71,7 +77,7 @@ class TablesTest(unittest.TestCase):
             "UseDetailNormal": {"DetailNormalMap", "DetailTiling", "DetailNormalStrength"},
             "UseMacroVariation": {"MacroVariationMap", "MacroScale", "MacroStrength", "MacroInWorld", "MacroWorldSize"},
             "UsePackedORM": {"ORMMap"},
-            "UseTransmission": {"UseTransmissionMap", "TransmissionMap", "Transmission", "RefractionIOR"},
+            "UseTransmission": {"UseTransmissionMap", "TransmissionMap", "Transmission"},
             "UseSubsurface": {"SubsurfaceColor", "SubsurfaceOpacity", "UseSubsurfaceMap", "SubsurfaceMap",
                               "SubsurfaceRadiusMap", "SubsurfaceScale"},
             "UseSheen": {"UseSheenMap", "SheenMap", "SheenTintMap", "SheenRoughnessMap", "Sheen", "SheenTint",
@@ -83,10 +89,11 @@ class TablesTest(unittest.TestCase):
             "UseShapeWear": set(),
             "UseInteriorMapping": {"InteriorAtlas", "InteriorGrid", "InteriorRoomSize", "InteriorLight",
                                    "InteriorReflection"},
+            "UseNightWindows": {"NightLitGlow", "NightDarkGlow", "NightWindowColor", "NightWindowStrength"},
         }
         found = dict((f.switch, set(p.name for p in f.params)) for f in parameters.FEATURES.values())
         self.assertEqual(found, wanted)
-        self.assertEqual(parameters.default_of("RefractionIOR"), 1.5)
+        self.assertIsNone(parameters.default_of("RefractionIOR"), "glass bends no light (issue 273)")
         for switch in wanted:
             self.assertIs(parameters.default_of(switch), False)
 
@@ -141,6 +148,9 @@ class TablesTest(unittest.TestCase):
             self.assertNotEqual(first, master_graph.master_key(value_hash, master_graph.MODE_OVERRIDE))
         finally:
             virtual_textures.key = saved
+        self.assertEqual(first, master_graph.master_key(value_hash, master_graph.MODE_OVERRIDE, True))
+        self.assertNotEqual(first, master_graph.master_key(value_hash, master_graph.MODE_OVERRIDE, False),
+                            "a master made without the night collection is made again once it is there")
 
     # Weathering is for the opaque and masked blends, not glass.
     def test_weathering_blends(self):
@@ -214,10 +224,30 @@ class GraphTest(unittest.TestCase):
     # The master feeds every output its features need.
     def test_outputs(self):
         _, recorder = build()
-        for prop in ("MP_EMISSIVE_COLOR", "MP_OPACITY_MASK", "MP_OPACITY", "MP_REFRACTION", "MP_SPECULAR",
+        for prop in ("MP_EMISSIVE_COLOR", "MP_OPACITY_MASK", "MP_OPACITY", "MP_SPECULAR",
                      "MP_SUBSURFACE_COLOR", "MP_CUSTOM_DATA_0", "MP_CUSTOM_DATA_1", "MP_DISPLACEMENT"):
             self.assertIn("MaterialProperty." + prop, recorder.outputs)
         self.assertNotIn("MaterialProperty.MP_SHADING_MODEL", recorder.outputs)
+
+    # Issue 273: glass bends no light, so the refraction output is left unconnected and the method is none, which
+    # keeps every Plynth glass out of the engine's refraction pass.
+    def test_no_refraction(self):
+        material = fake_unreal.Expression()
+        recorder = fake_unreal.RECORDER
+        recorder.made, recorder.links, recorder.outputs = [], [], {}
+        recorder.functions_exist, recorder.refuse = True, set()
+        defaults = dict((role, object()) for role in parameters.ALL_DEFAULT_ROLES)
+        master_graph.build_graph(material, defaults, master_graph.MODE_OVERRIDE, COLLECTION)
+        self.assertNotIn("MaterialProperty.MP_REFRACTION", recorder.outputs)
+        self.assertEqual(material.properties["refraction_method"], "RefractionMode.RM_NONE")
+
+    # Without the night collection the master still has every parameter and names night as its one problem.
+    def test_without_the_night_collection(self):
+        problems, recorder = build(collection=None)
+        self.assertEqual(problems, ["night"])
+        self.assertEqual(sorted(named(recorder)), sorted(parameters.expected_parameters()))
+        reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionCollectionParameter"]
+        self.assertEqual(reads, [])
 
     # In the expression mode the master picks the shading model itself, from its switches.
     def test_expression_mode_feeds_the_shading_model(self):
@@ -404,7 +434,7 @@ class UsageTest(unittest.TestCase):
         made = material_class()
         ctx = types.SimpleNamespace(master_folder="/Game/Plynth/Library/Master", unchanged=lambda asset, key: False)
 
-        def graph(material, defaults, mode):
+        def graph(material, defaults, mode, collection=None):
             order.append("graph")
             return []
         patches = [mock.patch.object(unreal, "Material", material_class, create=True),

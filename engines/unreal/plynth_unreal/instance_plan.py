@@ -157,8 +157,6 @@ def surface_plan(values, on, settings, scalars):
         strength = float(values["emission_strength"]) * EMISSIVE_STRENGTH_SCALE
         if not close(strength, default_of("EmissiveStrength")):
             scalars["EmissiveStrength"] = strength
-    if "transmission" in on and "ior" in values and not close(values["ior"], default_of("RefractionIOR")):
-        scalars["RefractionIOR"] = float(values["ior"])
     if "height" in on:
         if "height_scale" in values:
             scalars["HeightScale"] = float(values["height_scale"])
@@ -219,11 +217,12 @@ SEE_THROUGH_SWITCHES = ("UseTransmission", "UseTransmissionMap", "UseOpacityMap"
                         "UseDisplacement", "UseSpecularMap", "UseRoughnessMap", "UseMetallicMap", "UsePackedORM")
 SEE_THROUGH_TEXTURES = ("OpacityMap", "TransmissionMap", "BaseColorMap", "SpecularMap", "RoughnessMap",
                         "MetallicMap", "ORMMap")
-SEE_THROUGH_SCALARS = ("Opacity", "Transmission", "RefractionIOR")
+SEE_THROUGH_SCALARS = ("Opacity", "Transmission")
 
 
 # Returns the plan of the opaque version of a see-through material (issue 253): the same instance settings with the
-# see-through parts taken out, a dark glass colour, a smooth surface and a strong reflection.
+# see-through parts taken out, a dark glass colour, a smooth surface and a strong reflection. It lights up at night
+# (issue 270), as does the interior window made from it.
 def opaque_glass_plan(entry, wanted):
     found = copy.deepcopy(wanted)
     for name in SEE_THROUGH_SWITCHES:
@@ -238,6 +237,7 @@ def opaque_glass_plan(entry, wanted):
     found["scalars"]["Roughness"] = FAR_GLASS_ROUGHNESS
     found["switches"]["UseSpecular"] = True
     found["scalars"]["Specular"] = FAR_GLASS_SPECULAR
+    found["switches"]["UseNightWindows"] = True
     found["overrides"] = {"blend": "opaque", "model": "standard", "two_sided": found["two_sided"]}
     found["not_exact"] = []
     return found
