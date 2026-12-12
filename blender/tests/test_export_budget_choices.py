@@ -86,8 +86,10 @@ class ExportBudgetChoiceTests(ExportTest):
         self.assertTrue(result["ok"], result["error"])
         self.assertNotIn("culled_props", result["output"])
 
-    # A part cap makes the pictures only items show smaller, names their kind when streaming is asked, and leaves the
-    # pictures a wall shows at their size. A hero material keeps its picture's size.
+    # A part cap names the kind of the pictures only items show when streaming is asked, keeps them within the cap and
+    # never makes one larger, and leaves the pictures a wall shows at their size. A hero material names no kind. The
+    # sofa's pictures are one colour, which the export writes 4 by 4 (issue 182), so the cap has nothing to make
+    # smaller here; TextureBudgetTests.test_part_cap checks the cap on a large picture.
     def test_part_texture_cap_and_hero(self):
         plain = self.export(clean=True)
         self.assertTrue(plain["ok"], plain["error"])
@@ -95,7 +97,7 @@ class ExportBudgetChoiceTests(ExportTest):
         params = self.params(clean=True)
         params["texture_budget"]["max_size"] = None
         params["texture_budget"]["small_item_max_size"] = None
-        params["texture_budget"]["part_max_size"] = {"item": 64}
+        params["texture_budget"]["part_max_size"] = {"item": 128}
         params["texture_budget"]["part_streaming"] = True
         self.assert_job_valid(params)
         capped = self.export(params=params)
@@ -105,8 +107,10 @@ class ExportBudgetChoiceTests(ExportTest):
         self.assertIn("item", kinds.values())
         for name, entry in after.items():
             if entry.get("part_kind"):
-                self.assertLessEqual(max(entry["width"], entry["height"]), 64, name)
-                self.assertGreater(max(before[name]["width"], before[name]["height"]), 64, name)
+                self.assertLessEqual(max(entry["width"], entry["height"]), 128, name)
+                if max(before[name]["width"], before[name]["height"]) <= 128:
+                    self.assertEqual((entry["width"], entry["height"]), (before[name]["width"], before[name]["height"]),
+                                     name)
             elif name in before:
                 self.assertEqual((entry["width"], entry["height"]), (before[name]["width"], before[name]["height"]), name)
         # The same job with every material a hero keeps the sizes.
@@ -115,7 +119,7 @@ class ExportBudgetChoiceTests(ExportTest):
         params = self.params(clean=True)
         params["texture_budget"]["max_size"] = None
         params["texture_budget"]["small_item_max_size"] = None
-        params["texture_budget"]["part_max_size"] = {"item": 64}
+        params["texture_budget"]["part_max_size"] = {"item": 128}
         params["texture_budget"]["part_streaming"] = True
         params["texture_budget"]["hero_materials"] = heroes
         kept = self.export(params=params)
