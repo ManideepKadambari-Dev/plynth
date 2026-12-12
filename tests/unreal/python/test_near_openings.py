@@ -738,7 +738,7 @@ class Graph:
 # UFUNCTION of that name on that class. The 5.9 headers still need the same check.
 CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.GetComponentsByTag",
                "/Script/Engine.Actor.GetDistanceTo", "/Script/Engine.KismetSystemLibrary.IsValid",
-               "/Script/Engine.KismetSystemLibrary.K2_SetTimer", "/Script/Engine.GameplayStatics.GetPlayerPawn",
+               "/Script/Engine.KismetSystemLibrary.K2_SetTimer",
                "/Script/Engine.ChildActorComponent.SetChildActorClass",
                "/Script/Engine.SceneComponent.K2_SetWorldTransform",
                "/Script/Engine.SceneComponent.K2_GetComponentToWorld",
@@ -747,7 +747,11 @@ CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.G
                # 0.5.6, checked against the Unreal 5.9 headers: the leaf panes and the open leaf test.
                "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat",
                "/Script/Engine.SceneComponent.K2_GetComponentRotation",
-               "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator"}
+               "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator",
+               # 0.6.0, checked against the Unreal 5.9 headers: every player's pawn and the sliding leaf test.
+               "/Script/Engine.GameplayStatics.GetGameState", "/Script/Engine.PlayerState.GetPawn",
+               "/Script/Engine.SceneComponent.K2_GetComponentLocation",
+               "/Script/Engine.KismetMathLibrary.NotEqual_VectorVector"}
 
 
 class NearGraphTests(unittest.TestCase):
@@ -769,8 +773,29 @@ class NearGraphTests(unittest.TestCase):
         self.assertIn(("ChildActor", "/Script/Engine.ChildActorComponent"), record["reads"])
         self.assertEqual(record["macros"], {class_graphs.FOR_EACH})
         self.assertEqual(record["menus"], {class_graphs.ARRAY_GET, class_graphs.GREATER})
-        for path in (class_graphs.SET_CUSTOM_DATA, class_graphs.COMPONENT_ROTATION, class_graphs.NOT_EQUAL_ROTATORS):
+        for path in (class_graphs.SET_CUSTOM_DATA, class_graphs.COMPONENT_ROTATION, class_graphs.NOT_EQUAL_ROTATORS,
+                     class_graphs.COMPONENT_LOCATION, class_graphs.NOT_EQUAL_VECTORS, class_graphs.GAME_STATE,
+                     class_graphs.STATE_PAWN):
             self.assertIn(path, record["calls"])
+
+    # Every player's pawn is measured from, through the game state's list of players, not only the first player's; a
+    # leaf that slid open counts as open as well as one that turned.
+    def test_every_player_and_sliding_leaves(self):
+        record = {"calls": set(), "reads": set(), "macros": set(), "menus": set()}
+        library = mock.Mock()
+        library.list_member_variable_names.return_value = []
+        library.add_event_override.return_value = Node()
+        editor = mock.Mock()
+        editor.get_graph_editor.side_effect = lambda graph: Graph(record)
+        editor.create_and_edit_function_graph.side_effect = lambda blueprint, name: Graph(record)
+        with mock.patch.object(unreal, "BlueprintEditorLibrary", library, create=True), \
+                mock.patch.object(unreal, "BlueprintGraphEditor", editor, create=True):
+            class_graphs.build_near(object())
+        self.assertNotIn("/Script/Engine.GameplayStatics.GetPlayerPawn", record["calls"])
+        self.assertIn((class_graphs.PLAYER_ARRAY, class_graphs.GAME_STATE_CLASS), record["reads"])
+        names = [name for name, _kind, _edit in gc.NEAR_VARIABLES]
+        self.assertIn("Someone", names)
+        self.assertIn("Close", names)
 
 
 class FallbackTests(unittest.TestCase):
