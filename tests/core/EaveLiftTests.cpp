@@ -209,7 +209,7 @@ std::vector<std::vector<Vec3>> roofHulls(const Project& p)
     for (const CollisionShape& shape : plan.collision[0]) {
         if (shape.kind != CollisionTargetKind::Roof) continue;
         for (const std::vector<Vec3>& hull : shape.hulls) {
-            if (!isUprightHull(hull)) out.push_back(hull);
+            if (!test::isUprightHull(hull)) out.push_back(hull);
         }
     }
     return out;
