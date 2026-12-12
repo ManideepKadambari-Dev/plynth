@@ -853,3 +853,29 @@ TEST_CASE("a room's floor is the room less its walls as built, and an open wall 
     // The inner half of the open wall's band, 0.1 by 3.8 between the corner bands, is floor now.
     CHECK(shape.area == Approx(solid + 0.38).margin(1e-3));
 }
+
+TEST_CASE("an opening that reaches the wall top gets a head in the room's ceiling", "[core][build][rooms]") {
+    Floor f = squareWithRoom();
+    const auto area = [](const std::vector<WorldPolygon>& polygons) {
+        double total = 0.0;
+        for (const WorldPolygon& p : polygons) {
+            total += std::fabs(signedArea(p.outline));
+            for (const std::vector<Vec2>& h : p.holes) total -= std::fabs(signedArea(h));
+        }
+        return total;
+    };
+
+    Opening tall = door("w1", 2.0);
+    tall.height = wallHeight(f, f.walls[0]);
+    f.openings.push_back(tall);
+    const std::optional<RoomBuild> built = roomBuild(f, f.rooms[0], 0.0, {}, {});
+    REQUIRE(built);
+    // The wall is 0.2 m thick and the door 0.9 m wide, with no room on its far side.
+    CHECK(area(built->ceilingPolygons) == Approx(area(built->polygons) + 0.18).margin(1e-6));
+
+    Floor lower = squareWithRoom();
+    lower.openings.push_back(door("w1", 2.0));
+    const std::optional<RoomBuild> plain = roomBuild(lower, lower.rooms[0], 0.0, {}, {});
+    REQUIRE(plain);
+    CHECK(area(plain->ceilingPolygons) == Approx(area(plain->polygons)).margin(1e-9));
+}

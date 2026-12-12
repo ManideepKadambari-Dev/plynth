@@ -865,22 +865,11 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
     return out;
 }
 
-// The polygons with the holes cut out of them. Holes inside a polygon become its holes again.
-std::vector<WorldPolygon> withoutHoles(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& cuts)
-{
-    if (cuts.empty()) return polygons;
-    Clipper2Lib::PathsD subject;
-    for (const WorldPolygon& p : polygons) {
-        subject.push_back(toPath(p.outline));
-        for (const std::vector<Vec2>& h : p.holes) subject.push_back(toPath(h));
-    }
-    Clipper2Lib::PathsD clip;
-    for (const WorldPolygon& c : cuts) clip.push_back(toPath(c.outline));
-    // Overlapping cuts are joined first, so where two footprints overlap the material stays removed.
-    const Clipper2Lib::PathsD cutUnion = Clipper2Lib::Union(clip, Clipper2Lib::FillRule::NonZero, kPrecision);
-    const Clipper2Lib::PathsD result =
-        Clipper2Lib::Difference(subject, cutUnion, Clipper2Lib::FillRule::EvenOdd, kPrecision);
+namespace {
 
+// The polygons of a clip result: outer rings with the holes that lie inside them, in a fixed order.
+std::vector<WorldPolygon> polygonsOfPaths(const Clipper2Lib::PathsD& result)
+{
     std::vector<AreaRing> outers;
     std::vector<AreaRing> holes;
     for (const Clipper2Lib::PathD& path : result) {
@@ -907,6 +896,99 @@ std::vector<WorldPolygon> withoutHoles(const std::vector<WorldPolygon>& polygons
     return out;
 }
 
+// The rings of polygons as clip paths.
+Clipper2Lib::PathsD pathsOfPolygons(const std::vector<WorldPolygon>& polygons)
+{
+    Clipper2Lib::PathsD paths;
+    for (const WorldPolygon& p : polygons) {
+        paths.push_back(toPath(p.outline));
+        for (const std::vector<Vec2>& h : p.holes) paths.push_back(toPath(h));
+    }
+    return paths;
+}
+
+}
+
+// The polygons with the holes cut out of them. Holes inside a polygon become its holes again.
+std::vector<WorldPolygon> withoutHoles(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& cuts)
+{
+    if (cuts.empty()) return polygons;
+    const Clipper2Lib::PathsD subject = pathsOfPolygons(polygons);
+    Clipper2Lib::PathsD clip;
+    for (const WorldPolygon& c : cuts) clip.push_back(toPath(c.outline));
+    // Overlapping cuts are joined first, so where two footprints overlap the material stays removed.
+    const Clipper2Lib::PathsD cutUnion = Clipper2Lib::Union(clip, Clipper2Lib::FillRule::NonZero, kPrecision);
+    return polygonsOfPaths(Clipper2Lib::Difference(subject, cutUnion, Clipper2Lib::FillRule::EvenOdd, kPrecision));
+}
+
+namespace {
+
+// Whether an opening shape's top edge runs the whole width, so a head face can close it at the wall top.
+bool hasFlatTop(const std::vector<Vec2>& outline, double width)
+{
+    double top = -1e300;
+    for (const Vec2& p : outline) top = std::max(top, p.y);
+    double low = 1e300;
+    double high = -1e300;
+    for (const Vec2& p : outline) {
+        if (p.y < top - 1e-9) continue;
+        low = std::min(low, p.x);
+        high = std::max(high, p.x);
+    }
+    return high - low >= width - 1e-9;
+}
+
+// The head faces of the openings of a room's walls that reach the wall top, on the plan in world coordinates. The
+// wall is cut through at the top there, so the ceiling carries on across the opening: the whole width of the wall
+// where no other room is on its far side, else the half on this room's side.
+Clipper2Lib::PathsD openingHeads(const Floor& floor, const Room& room, const RoomShape& shape)
+{
+    Clipper2Lib::PathsD heads;
+    Clipper2Lib::PathsD rings;
+    const double ceiling = roomLevel(floor, room).ceiling;
+    for (const Opening& opening : floor.openings) {
+        const Wall* wall = findWall(floor, opening.wall);
+        if (!wall || !isSolidWall(*wall)) continue;
+        if (std::find(room.walls.begin(), room.walls.end(), wall->id) == room.walls.end()) continue;
+        const double wallTop = wallHeight(floor, *wall);
+        if (std::fabs(ceiling - wallTop) > 1e-6) continue;
+        if (openingLevel(floor, opening).base() + opening.sill + opening.height < wallTop - 1e-9) continue;
+        const OpeningShape* openingShape = findOpeningShape(opening.shape);
+        if (!openingShape || !hasFlatTop(openingShape->outline(opening.width, opening.height), opening.width)) continue;
+        const OpeningPlacement placement = openingPlacement(floor, opening);
+        if (!placement.valid || placement.footprint.size() < 3) continue;
+
+        const WallCurve curve = wallCurve(floor, *wall);
+        const Vec2 normal = rightOf(tangentAlong(curve, opening.offset));
+        const double reach = wall->thickness / 2.0 + 0.05;
+        const Vec2 right{placement.centre.x + normal.x * reach, placement.centre.y + normal.y * reach};
+        const Vec2 left{placement.centre.x - normal.x * reach, placement.centre.y - normal.y * reach};
+        const Id onRight = roomAt(floor, right);
+        const Id onLeft = roomAt(floor, left);
+        if (onRight != room.id && onLeft != room.id) continue;
+        std::vector<Vec2> footprint;
+        for (const Vec2& p : placement.footprint) footprint.push_back(planToWorld(p));
+        const Clipper2Lib::PathsD own{toPath(oriented(withoutRepeats(footprint), true))};
+        if (onRight.empty() || onLeft.empty() || onRight == onLeft) {
+            heads.push_back(own.front());
+            continue;
+        }
+        if (rings.empty()) {
+            for (std::size_t i = 0; i < shape.rings.size(); ++i) {
+                std::vector<Vec2> world;
+                for (const Vec2& p : shape.rings[i]) world.push_back(planToWorld(p));
+                rings.push_back(toPath(oriented(withoutRepeats(world), i == 0)));
+            }
+        }
+        for (const Clipper2Lib::PathD& path : Clipper2Lib::Intersect(own, rings, Clipper2Lib::FillRule::NonZero, kPrecision)) {
+            heads.push_back(path);
+        }
+    }
+    return heads;
+}
+
+}
+
 // Works out a room's floor and ceiling with stair holes cut out of them.
 std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double elevation,
                                    const std::vector<WorldPolygon>& floorHoles,
@@ -917,6 +999,14 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
     const std::vector<WorldPolygon> whole = out->polygons;
     out->polygons = withoutHoles(whole, floorHoles);
     out->ceilingPolygons = withoutHoles(whole, ceilingHoles);
+    Clipper2Lib::PathsD heads = openingHeads(floor, room, roomShape(floor, room));
+    if (!heads.empty()) {
+        // Heads over a stair well stay open like the rest of the ceiling.
+        Clipper2Lib::PathsD all = pathsOfPolygons(out->ceilingPolygons);
+        all.insert(all.end(), heads.begin(), heads.end());
+        std::vector<WorldPolygon> joined = polygonsOfPaths(Clipper2Lib::Union(all, Clipper2Lib::FillRule::NonZero, kPrecision));
+        out->ceilingPolygons = withoutHoles(joined, ceilingHoles);
+    }
     return out;
 }
 
