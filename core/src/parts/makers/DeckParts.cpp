@@ -59,7 +59,7 @@ public:
         // stops at its face instead of running into it.
         const Plan& plan = input.project->plan;
         const bool banded = plan.foundation.enabled && groundLevelFloor(plan).id == floor.id;
-        const Clipper2Lib::PathsD band = banded ? parts::foundationBandPaths(plan.foundation, floor, level) : Clipper2Lib::PathsD{};
+        const Clipper2Lib::PathsD band = banded ? parts::foundationBandPaths(plan.foundation, floor, level, &input.project->settings.trim) : Clipper2Lib::PathsD{};
         for (const Deck& deck : floor.decks) {
             if (refused.count(deck.id)) continue;
             std::vector<Vec2> outline;

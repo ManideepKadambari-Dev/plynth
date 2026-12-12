@@ -296,7 +296,7 @@ public:
         // What the building stands on: its footprint and the foundation band, where neither ground nor surface goes.
         Clipper2Lib::PathsD standing = footprint;
         if (plan.foundation.enabled) {
-            const Clipper2Lib::PathsD band = parts::foundationBandPaths(plan.foundation, ground, 0.0);
+            const Clipper2Lib::PathsD band = parts::foundationBandPaths(plan.foundation, ground, 0.0, &project.settings.trim);
             standing.insert(standing.end(), band.begin(), band.end());
         }
 

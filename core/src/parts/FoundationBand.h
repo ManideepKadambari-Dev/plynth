@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plynth/core/BuildGeometry.h"
+#include "plynth/core/FinishSettings.h"
 #include "plynth/core/Plan.h"
 #include "plynth/core/Storeys.h"
 
@@ -23,11 +24,12 @@ inline Clipper2Lib::PathsD outerOutlines(const Floor& floor)
 }
 
 // A box on the plan across the wall where a door or plain opening meets the ground, reaching reach past the
-// wall's centre line on each side.
-inline Clipper2Lib::PathD doorwayCut(const OpeningBuild& opening, double reach)
+// wall's centre line on each side and wider past each jamb by beside.
+inline Clipper2Lib::PathD doorwayCut(const OpeningBuild& opening, double reach, double beside = 0.0)
 {
     const Vec2 c = opening.centre;
-    const Vec2 t{opening.tangent.x * opening.width / 2.0, opening.tangent.y * opening.width / 2.0};
+    const double half = opening.width / 2.0 + beside;
+    const Vec2 t{opening.tangent.x * half, opening.tangent.y * half};
     const Vec2 r{opening.right.x * reach, opening.right.y * reach};
     const std::vector<Vec2> world{{c.x - t.x - r.x, c.y - t.y - r.y},
                                   {c.x + t.x - r.x, c.y + t.y - r.y},
@@ -45,8 +47,11 @@ inline double foundationStep(const Foundation& foundation)
 }
 
 // The foundation band of a floor on the plan: its footprint's outside grown by the step, less the footprint and
-// the doorways at floor level. Empty when the floor has no footprint.
-inline Clipper2Lib::PathsD foundationBandPaths(const Foundation& foundation, const Floor& floor, double level)
+// the doorways at floor level. With the project's trim given, a doorway whose door has a casing (Trim.h) is cut wider
+// by the casing's width on each side, so the casing reaches the ground beside the band instead of standing in it.
+// Empty when the floor has no footprint.
+inline Clipper2Lib::PathsD foundationBandPaths(const Foundation& foundation, const Floor& floor, double level,
+                                               const TrimSettings* trim = nullptr)
 {
     const Clipper2Lib::PathsD outlines = outerOutlines(floor);
     if (outlines.empty()) return {};
@@ -57,7 +62,9 @@ inline Clipper2Lib::PathsD foundationBandPaths(const Foundation& foundation, con
         if (opening.type == OpeningType::Window || opening.sill > 1e-6) continue;
         const OpeningBuildResult built = openingBuild(floor, opening, level);
         if (!built.status.ok()) continue;
-        cutters.push_back(doorwayCut(built.opening, built.opening.thickness / 2.0 + step + kDoorwayCutMargin));
+        const bool casing = trim && opening.type == OpeningType::Door && opening.trim.casing.value_or(trim->casing.enabled);
+        cutters.push_back(doorwayCut(built.opening, built.opening.thickness / 2.0 + step + kDoorwayCutMargin,
+                                     casing ? trim->casing.height : 0.0));
     }
     return clipAndTidy(Clipper2Lib::ClipType::Difference, grown, cutters);
 }

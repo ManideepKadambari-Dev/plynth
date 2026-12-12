@@ -474,8 +474,8 @@ TEST_CASE("the ground is cut where paths, skirted decks, the foundation band and
         const PartOutput out = siteParts(project);
         const BuildPart* ground = partNamed(out, "Site_Ground");
         REQUIRE(ground != nullptr);
-        // The hole is the footprint and the band; where the band is cut at the door the ground goes on.
-        CHECK(faceArea(*ground) == Approx(8.2 * 8.2 - 4.26 * 4.26 + 0.9 * 0.03).margin(1e-4));
+        // The hole is the footprint and the band; where the band is cut at the door and its casing the ground goes on.
+        CHECK(faceArea(*ground) == Approx(8.2 * 8.2 - 4.26 * 4.26 + (0.9 + 2.0 * 0.07) * 0.03).margin(1e-4));
     }
     SECTION("a floor below ground")
     {
@@ -863,8 +863,9 @@ TEST_CASE("the foundation band runs round the outer walls and is cut at the door
     CHECK(band.object == "Foundation");
     CHECK(band.kind == "foundation");
     CHECK(band.id == "foundation");
-    // The ring from 4.2 to 4.26 square, less the door's 0.9 m on w1.
-    CHECK(prismArea(band) == Approx(4.26 * 4.26 - 4.2 * 4.2 - 0.9 * 0.03).margin(1e-4));
+    // The ring from 4.2 to 4.26 square, less the door's 0.9 m on w1 and its 0.07 m casing on each side, so the casing
+    // reaches the ground beside the band and not inside it.
+    CHECK(prismArea(band) == Approx(4.26 * 4.26 - 4.2 * 4.2 - (0.9 + 2.0 * 0.07) * 0.03).margin(1e-4));
     for (const PartPrism& prism : band.prisms) {
         CHECK(prism.bottom == Approx(0.0));
         CHECK(prism.top == Approx(0.45));
@@ -881,6 +882,18 @@ TEST_CASE("the foundation band runs round the outer walls and is cut at the door
     }
     CHECK(collisionArea == Approx(prismArea(band)).margin(1e-4));
     requireClosedAndPlanar(band);
+}
+
+TEST_CASE("a door without a casing cuts the foundation band only at its width", "[site][parts]")
+{
+    Project project = buildProject();
+    project.plan.foundation.enabled = true;
+    project.plan.foundation.height = 0.45;
+    project.plan.foundation.stepOut = 0.03;
+    project.settings.trim.casing.enabled = false;
+    const PartOutput out = foundationParts(project);
+    REQUIRE(out.parts.size() == 1);
+    CHECK(prismArea(out.parts[0]) == Approx(4.26 * 4.26 - 4.2 * 4.2 - 0.9 * 0.03).margin(1e-4));
 }
 
 TEST_CASE("the foundation band stands a little out even with no step out", "[site][parts]")
