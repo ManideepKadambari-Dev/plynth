@@ -78,7 +78,7 @@ SIMULATE_WAIT_SECONDS = 120.0
 STREAM_FORMAT = "plynth-perf-stream"
 # The near openings of Plynth's buildings: the component class, the tag of the child actor component that makes the real
 # doors and windows, and the tag of the mesh components that show them still.
-OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthOpenings"
+OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;

@@ -2,6 +2,7 @@ import unreal
 
 from . import game_classes as gc
 from . import openings_near as near
+from .parameters import LEAF_GLASS_INDEX
 
 EASE_SECONDS = "0.6"
 MOVE = "/Script/Engine.KismetSystemLibrary.MoveComponentTo"
@@ -19,6 +20,11 @@ HAS_TAG = "/Script/Engine.ActorComponent.ComponentHasTag"
 SET_INTENSITY = "/Script/Engine.LightComponent.SetIntensity"
 SET_VISIBILITY = "/Script/Engine.SceneComponent.SetVisibility"
 SET_COLLISION = "/Script/Engine.PrimitiveComponent.SetCollisionEnabled"
+SET_CUSTOM_DATA = "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat"
+COMPONENT_ROTATION = "/Script/Engine.SceneComponent.K2_GetComponentRotation"
+NOT_EQUAL_ROTATORS = "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator"
+# How far in degrees a real leaf may stand from its still leaf and still count as shut.
+SHUT_DEGREES = "0.5"
 FOR_EACH = "/Engine/EditorBlueprintResources/StandardMacros.StandardMacros:ForEachLoop"
 LIGHT_BASE = "/Script/Engine.LightComponentBase"
 LIGHT_COMPONENT = "/Script/Engine.LightComponent"
@@ -297,9 +303,11 @@ def add_level_function(blueprint, name, fixed):
 # Makes the near openings component every building with still doors and windows holds. At the start of play it finds
 # the building's holder (a child actor component) and looks every Interval seconds, by its Check event, how far the
 # player's pawn or the Watcher actor is. Within NearDistance (or with KeepNear on) the holder makes the building's real
-# doors and windows: each takes the place of its still leaf, which hides without collision. Beyond FarDistance each
-# still leaf takes its door's place again, open as it was left, and the real ones go. OpeningActor gives game code the real door
-# or window of a component name while they are there.
+# doors and windows: each takes the place of its still leaf, which hides without collision, and the building's glass
+# components (tagged Plynth.LeafGlass) hide the still leaves' panes, as the real leaves carry their own glass. Beyond
+# FarDistance, when every real leaf is shut, each still leaf takes its door's place again, the panes show and the real
+# ones go; while any stands open they stay, so the glass is never shown shut beside an open leaf. OpeningActor gives
+# game code the real door or window of a component name while they are there.
 def build_near(blueprint):
     add_variables(blueprint, gc.NEAR_VARIABLES)
     library().compile_blueprint(blueprint)
@@ -493,18 +501,57 @@ def add_go_near(events, sources):
     loop = holders_loop(events, [make.find_then_pin()])
     still, leaf = loop_pins(events, loop)
     swap_leaf(events, loop.find_output_pin("LoopBody"), still, leaf, still, False)
+    set_leaf_glass(events, loop.find_output_pin("Completed"), "1.0")
 
 
-# Adds what takes the real doors away when the building is far and they are there: each still leaf goes where its door's
-# leaf is, open or shut, and shows with its collision, then the holder's class is cleared, which removes the doors.
+# Adds, after a flow pin, a loop that sets PlynthLeafGlass in the custom primitive data of each of the owner's glass
+# components tagged Plynth.LeafGlass to the value: 1 hides the still leaves' panes, 0 shows them.
+def set_leaf_glass(events, flow, value):
+    found = call(events, COMPONENTS_BY_TAG)
+    link(owner(events), found.find_self_pin(), "the glass components' actor")
+    literal(found, "ComponentClass", MESH_COMPONENT)
+    literal(found, "Tag", near.LEAF_GLASS_TAG)
+    loop = events.add_macro_node(FOR_EACH)
+    link(flow, loop.find_input_pin("Exec"), "the glass loop")
+    link(found.find_output_pin("ReturnValue"), loop.find_input_pin("Array"), "the glass components")
+    data = call(events, SET_CUSTOM_DATA)
+    link(loop.find_output_pin("LoopBody"), data.find_execute_pin(), "the glass panes")
+    link(loop.find_output_pin("Array Element"), data.find_self_pin(), "the glass component")
+    literal(data, "DataIndex", str(LEAF_GLASS_INDEX))
+    literal(data, "Value", value)
+    return loop.find_output_pin("Completed")
+
+
+# Adds what takes the real doors away when the building is far and they are there and all shut: each still leaf goes
+# where its door's leaf is and shows with its collision, the still leaves' panes show again in the building's glass, then
+# the holder's class is cleared, which removes the doors. A leaf is open when it stands turned from its still leaf, which
+# kept the shut place; while one is open the doors stay.
 def add_go_far(events, sources):
     there = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
                    sources, "the doors are there to take away")
-    loop = holders_loop(events, [there.find_then_pin()])
+    none_open = events.add_set_member_variable_node("AnyOpen")
+    literal(none_open, "AnyOpen", "false")
+    link(there.find_then_pin(), none_open.find_execute_pin(), "no leaf open yet")
+    looking = holders_loop(events, [none_open.find_then_pin()])
+    still, leaf = loop_pins(events, looking)
+    turned = call(events, NOT_EQUAL_ROTATORS)
+    for pin, component, what in (("A", leaf, "the real leaf"), ("B", still, "the still leaf")):
+        rotation = call(events, COMPONENT_ROTATION)
+        link(component, rotation.find_self_pin(), what + "'s turn")
+        link(rotation.find_output_pin("ReturnValue"), turned.find_input_pin(pin), what + "'s turn to compare")
+    literal(turned, "ErrorTolerance", SHUT_DEGREES)
+    is_open = branch(events, turned.find_output_pin("ReturnValue"), [looking.find_output_pin("LoopBody")],
+                     "an open leaf")
+    found_open = events.add_set_member_variable_node("AnyOpen")
+    literal(found_open, "AnyOpen", "true")
+    link(is_open.find_then_pin(), found_open.find_execute_pin(), "an open leaf is noted")
+    all_shut = branch(events, read(events, "AnyOpen"), [looking.find_output_pin("Completed")], "every leaf shut")
+    loop = holders_loop(events, [all_shut.find_else_pin()])
     still, leaf = loop_pins(events, loop)
     swap_leaf(events, loop.find_output_pin("LoopBody"), leaf, still, still, True)
+    shown = set_leaf_glass(events, loop.find_output_pin("Completed"), "0.0")
     drop = call(events, SET_CHILD_CLASS)
-    link(loop.find_output_pin("Completed"), drop.find_execute_pin(), "take the doors away")
+    link(shown, drop.find_execute_pin(), "take the doors away")
     link(read(events, "Holder"), drop.find_self_pin(), "the holder to empty")
 
 

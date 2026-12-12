@@ -23,6 +23,7 @@ from plynth_unreal import components, jobfile, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal import openings_near as near  # noqa: E402
+from plynth_unreal import parameters  # noqa: E402
 from plynth_unreal.checks import near_openings as near_check  # noqa: E402
 from plynth_unreal.checks import openings as openings_check  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
@@ -138,6 +139,37 @@ class SplitTests(unittest.TestCase):
         self.assertNotIn("Indexes", data)
         self.assertIs(near.component_of(out), named["Openings"])
 
+    # A leaf whose glass went into the building's glass mesh shows its still copy without glass, and the building's glass
+    # components, its far glass twin among them, get the tag the near openings component finds them by.
+    def test_still_copy_and_glass_tag(self):
+        glass = bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/M/SM_Square_Glass", materials=[])
+        inside = bp.spec("Shell_Glass_Inside", "mesh", "shell_inside", mesh="/Game/M/SM_Square_Glass_Inside_2",
+                         materials=[])
+        walls = bp.spec("Shell_f1_Walls", "mesh", "shell", mesh="/Game/M/SM_Square_f1_Walls", materials=[])
+        window = leaf("Window_o3", mesh="/Game/M/SM_Sash", x=0.0, tags=["Plynth.Window"])
+        out, _ = near.split([glass, inside, walls, window], 30.0, "/Game/P/BP_X_Openings",
+                            still_of={"/Game/M/SM_Sash": "/Game/M/SM_Sash_Still"})
+        named = dict((item["name"], item) for item in out)
+        self.assertEqual(named["Static_Window_o3"]["values"]["mesh"], "/Game/M/SM_Sash_Still")
+        self.assertIn(near.LEAF_GLASS_TAG, named["Shell_Glass"]["values"]["tags"])
+        self.assertIn(near.LEAF_GLASS_TAG, named["Shell_Glass_Inside"]["values"]["tags"])
+        self.assertNotIn(near.LEAF_GLASS_TAG, named["Shell_f1_Walls"]["values"]["tags"])
+        self.assertNotIn(near.LEAF_GLASS_TAG, glass["values"]["tags"])
+
+    # Doors that are real everywhere carry their own glass, so the glass components hide the leaves' panes for good:
+    # 1 at the leaf glass index of their custom data, after what they had.
+    def test_hide_for_good(self):
+        glass = bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/M/SM_Square_Glass", materials=[],
+                        custom_data=[0.9, 1.0, 1.0, 0.1, 0.0, 0.2])
+        walls = bp.spec("Shell_f1_Walls", "mesh", "shell", mesh="/Game/M/SM_Square_f1_Walls", materials=[])
+        out = near.hide_leaf_glass([glass, walls])
+        data = out[0]["values"]["custom_data"]
+        self.assertEqual(len(data), parameters.LEAF_GLASS_INDEX + 1)
+        self.assertEqual(data[:6], [0.9, 1.0, 1.0, 0.1, 0.0, 0.2])
+        self.assertEqual(data[parameters.LEAF_GLASS_INDEX], 1.0)
+        self.assertEqual(set(data[6:parameters.LEAF_GLASS_INDEX]), {0.0})
+        self.assertNotIn("custom_data", out[1]["values"])
+
     # The reach is the farthest leaf from the building's origin, so the radius counts from every door.
     def test_reach(self):
         self.assertEqual(near.reach_cm([leaf("Door_o1", x=300.0), leaf("Door_o2", x=-400.0)]), 447.21)
@@ -182,7 +214,7 @@ class SplitTests(unittest.TestCase):
         del ctx.components[0]["values"]["data"]["LeafMesh"]
         self.assertEqual(classes.wanted(ctx), {"door"})
         self.assertTrue(gc.uses_classes([bp.spec("Openings", "openings", "openings", data={})]))
-        self.assertEqual(gc.class_path("openings"), "/Game/Plynth/Classes/BPC_PlynthOpenings")
+        self.assertEqual(gc.class_path("openings"), "/Game/Plynth/Classes/BPC_PlynthNearOpenings")
 
 
 class WriteTests(unittest.TestCase):
@@ -555,7 +587,11 @@ CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.G
                "/Script/Engine.SceneComponent.K2_SetWorldTransform",
                "/Script/Engine.SceneComponent.K2_GetComponentToWorld",
                "/Script/Engine.SceneComponent.SetVisibility",
-               "/Script/Engine.PrimitiveComponent.SetCollisionEnabled"}
+               "/Script/Engine.PrimitiveComponent.SetCollisionEnabled",
+               # 0.5.6, checked against the Unreal 5.9 headers: the leaf panes and the open leaf test.
+               "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat",
+               "/Script/Engine.SceneComponent.K2_GetComponentRotation",
+               "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator"}
 
 
 class NearGraphTests(unittest.TestCase):
@@ -577,6 +613,8 @@ class NearGraphTests(unittest.TestCase):
         self.assertIn(("ChildActor", "/Script/Engine.ChildActorComponent"), record["reads"])
         self.assertEqual(record["macros"], {class_graphs.FOR_EACH})
         self.assertEqual(record["menus"], {class_graphs.ARRAY_GET, class_graphs.GREATER})
+        for path in (class_graphs.SET_CUSTOM_DATA, class_graphs.COMPONENT_ROTATION, class_graphs.NOT_EQUAL_ROTATORS):
+            self.assertIn(path, record["calls"])
 
 
 class FallbackTests(unittest.TestCase):

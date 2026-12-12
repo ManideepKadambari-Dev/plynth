@@ -125,10 +125,17 @@ VARIATION = Feature(None, [
     Param("PlynthDirt", "scalar", 0.0),
     Param("PlynthRandom", "scalar", 0.0),
     Param("CopyLane", "scalar", -1.0),
-] + [Param(name, "vector", (0.0, 0.0, 0.0, 0.0)) for name in COPY_VALUE_NAMES])
+] + [Param(name, "vector", (0.0, 0.0, 0.0, 0.0)) for name in COPY_VALUE_NAMES] + [
+    Param("PlynthLeafGlass", "scalar", 0.0),
+])
 CUSTOM_DATA_INDEX = {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5}
 CUSTOM_DATA_INDEX.update((name, CUSTOM_DATA_FLOATS + lane * COPY_LANE_FLOATS)
                          for lane, name in enumerate(COPY_VALUE_NAMES))
+# 0.5.6: 1 in the building glass component's custom primitive data while its real doors and windows stand in for the
+# still leaves, which hides the leaves' panes in the glass mesh (those marked with 1 in UV channel LEAF_GLASS_UV).
+LEAF_GLASS_INDEX = CUSTOM_DATA_FLOATS + COPY_LANES * COPY_LANE_FLOATS
+CUSTOM_DATA_INDEX["PlynthLeafGlass"] = LEAF_GLASS_INDEX
+LEAF_GLASS_UV = 1
 
 # The features, each behind one static switch that is off by default. Texture parameters name the default texture
 # role they start with and the channel they are read as.

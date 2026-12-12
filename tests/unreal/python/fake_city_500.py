@@ -111,7 +111,7 @@ class Switch(Part):
         self.owner.parts["ChildActorComponent"][1].props["child_actor"] = Doors() if value is self.owner else None
 
 
-OPENINGS = type("BPC_PlynthOpenings", (), {})
+OPENINGS = type("BPC_PlynthNearOpenings", (), {})
 
 
 class Leaf:
@@ -146,7 +146,7 @@ class Actor:
                      cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG], **piece())],
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
-            "BPC_PlynthOpenings": [Switch(self)],
+            "BPC_PlynthNearOpenings": [Switch(self)],
             "LightComponent": [Light(cast_shadows=True, max_draw_distance=4000.0, visible=True),
                                Light(cast_shadows=False, max_draw_distance=0.0, visible=True)]}
 

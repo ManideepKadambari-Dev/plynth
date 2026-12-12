@@ -31,7 +31,8 @@ def subsystem():
 # Returns the engine class of a class key. The light switch and the near openings component are Plynth's own
 # component classes.
 def engine_class(key):
-    if key in ("switch", "openings"):
+    if key in ("switch", "openings", bp.NEAR_OPENINGS_KEY):
+        key = "switch" if key == "switch" else "openings"
         found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path(key))
         if found is None:
             what = "light switch" if key == "switch" else "near openings"

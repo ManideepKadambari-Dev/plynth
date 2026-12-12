@@ -315,11 +315,11 @@ class GlassGuardTests(CheckCase):
         found["Part_abc123_0"] = Template("Part_abc123_0")
         self.assertEqual(pieces.glass_in_pieces(ctx), [])
 
-    # A window sash that swings keeps its glass on purpose.
-    def test_swinging_leaf_is_on_purpose(self):
+    # A still leaf that shows a whole sash with its glass is no exception: it should show the sash's still copy.
+    def test_still_leaf_with_glass_fails(self):
         ctx, found = self.planned()
         self.mixed(ctx, folder=ctx.openings_folder)
-        self.assertEqual(pieces.glass_in_pieces(ctx), [])
+        self.assertEqual(pieces.glass_in_pieces(ctx), ["Part_abc123_0"])
 
     # With Nanite off for the whole send nothing is asked.
     def test_nanite_off_asks_nothing(self):

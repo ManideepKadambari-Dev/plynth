@@ -2,8 +2,8 @@ import unreal
 
 from . import night, texture_settings, ue, virtual_textures
 from .errors import LinkError
-from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION,
-                         SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
+from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, LEAF_GLASS_UV, MAP_PARAMETERS,
+                         POM_FUNCTION, SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
@@ -12,8 +12,9 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # need (USAGES). 7: glass draws without the refraction pass (issue 273) and interior windows and far glass light up at
 # night from MPC_Plynth (issue 270). 8: an instance whose CopyLane names a lane reads its colour and roughness from
 # that lane of the component's custom primitive data, so building materials that differ only in those share one
-# instance (issue 268).
-GRAPH_VERSION = "master-graph-8"
+# instance (issue 268). 9: glass hides the panes of the still door leaves and window sashes while the real doors are
+# there (leaf_panes_hidden).
+GRAPH_VERSION = "master-graph-9"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -716,6 +717,16 @@ def glass_opacity(g, own, coordinates):
     return g.switch("UseTransmission", lowest, own)
 
 
+# Returns the opacity with the panes of the still door leaves and window sashes taken out while the building's real
+# doors are there (0.5.6): the building's glass mesh marks those panes with 1 in UV channel LEAF_GLASS_UV, and the near
+# openings component sets PlynthLeafGlass in the glass component's custom primitive data to 1 while the real doors,
+# which carry their own glass, stand in the leaves' place. Any other mesh or component reads 0 and keeps its opacity.
+def leaf_panes_hidden(g, opacity):
+    marks = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "r")
+    hidden = g.math(unreal.MaterialExpressionMultiply, marks, custom_primitive(g, "PlynthLeafGlass"))
+    return g.math(unreal.MaterialExpressionMultiply, opacity, g.single(unreal.MaterialExpressionOneMinus, hidden))
+
+
 # Makes the outputs of the surface models and the extra channels: subsurface, sheen (cloth), clear coat, specular,
 # transmission. The model itself is chosen by each instance's shading model override, or by this material's own
 # switches in the expression mode. Returns the names of the features this engine would not take.
@@ -736,8 +747,8 @@ def surface_outputs(g, material, coordinates, mode, opacity, problems):
                 material, problems, "custom_data")
     soft_output(g.switch("UseClearCoat", coat_rough, g.number(0.0)), "MP_CUSTOM_DATA_1", material, problems,
                 "custom_data")
-    soft_output(g.switch("UseSubsurface", strength, glass_opacity(g, opacity, coordinates)), "MP_OPACITY", material,
-                problems, "opacity")
+    soft_output(g.switch("UseSubsurface", strength, leaf_panes_hidden(g, glass_opacity(g, opacity, coordinates))),
+                "MP_OPACITY", material, problems, "opacity")
     plain = g.number(0.5)
     shown = g.switch("UseSpecularMap", read(g, "SpecularMap", coordinates), g.scalar("Specular"), on_output="R")
     soft_output(g.switch("UseSpecular", shown, plain), "MP_SPECULAR", material, problems, "specular")

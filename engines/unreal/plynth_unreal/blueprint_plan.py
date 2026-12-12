@@ -9,6 +9,8 @@ COMPONENT_MAKER = "plynth-blueprint-1"
 MADE_TAG = "PlynthMade"
 HASH_PREFIX = "PlynthHash:"
 CLASS_PREFIX = "PlynthClass:"
+# The class key of the near openings component since 0.5.6 (class_key).
+NEAR_OPENINGS_KEY = "near_openings"
 GROUP_PREFIX = "PlynthGroup:"
 
 # The component kinds and the send groups of the assembly file (plan 1.5).
@@ -133,11 +135,14 @@ def spec(name, kind, group, **values):
     return {"name": component_name(name), "kind": kind, "group": group, "values": values}
 
 
-# Returns what decides the engine class of a component: the kind, and for a light its type. Two specs with a
-# different class key cannot share a template.
+# Returns what decides the engine class of a component: the kind, for a light its type, and for the near openings
+# component the 0.5.6 class that also hides the still leaves' panes, so a building sent before gets the new component.
+# Two specs with a different class key cannot share a template.
 def class_key(item):
     if item["kind"] == "light":
         return "light_" + item["values"]["light"]
+    if item["kind"] == "openings":
+        return NEAR_OPENINGS_KEY
     return item["kind"]
 
 

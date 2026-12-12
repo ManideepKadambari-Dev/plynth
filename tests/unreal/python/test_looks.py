@@ -80,7 +80,8 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(parameters.CUSTOM_DATA_FLOATS, len(parameters.CUSTOM_DATA_DEFAULT))
         self.assertEqual(parameters.CUSTOM_DATA_INDEX, {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5,
                                                         "PlynthCopyValues0": 6, "PlynthCopyValues1": 10,
-                                                        "PlynthCopyValues2": 14, "PlynthCopyValues3": 18})
+                                                        "PlynthCopyValues2": 14, "PlynthCopyValues3": 18,
+                                                        "PlynthLeafGlass": 22})
         self.assertEqual(parameters.default_of("PlynthVariation"), (1.0, 1.0, 1.0, 0.0))
 
 
@@ -252,7 +253,8 @@ class GraphTests(unittest.TestCase):
         found = dict((made.properties.get("parameter_name"), made) for made in recorder.made
                      if made.properties.get("use_custom_primitive_data"))
         self.assertEqual(sorted(found), ["PlynthCopyValues0", "PlynthCopyValues1", "PlynthCopyValues2",
-                                         "PlynthCopyValues3", "PlynthDirt", "PlynthRandom", "PlynthVariation"])
+                                         "PlynthCopyValues3", "PlynthDirt", "PlynthLeafGlass", "PlynthRandom",
+                                         "PlynthVariation"])
         for name, index in parameters.CUSTOM_DATA_INDEX.items():
             self.assertEqual(found[name].properties["primitive_data_index"], index)
         reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionPerInstanceCustomData"]
@@ -281,7 +283,16 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-8")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-9")
+
+    # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
+    def test_leaf_panes(self):
+        recorder = self.build()
+        reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionTextureCoordinate"
+                 and made.properties.get("coordinate_index") == parameters.LEAF_GLASS_UV]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(parameters.LEAF_GLASS_UV, 1)
+        self.assertEqual(parameters.LEAF_GLASS_INDEX, 22)
 
     # A component without custom data reads a tint of 0, which must leave the colour as it is, never black.
     def test_zero_tint_is_no_tint(self):

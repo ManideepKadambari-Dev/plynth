@@ -44,7 +44,17 @@ def check_piece(piece, index):
     angle = piece.get("open_angle")
     if isinstance(angle, bool) or not isinstance(angle, (int, float)):
         raise LinkError("bad_job", "The %s has no open_angle." % where)
+    still = piece.get("still")
+    if still is not None and (not isinstance(still, dict) or not isinstance(still.get("mesh"), str)
+                              or not ASSET_NAME.match(still["mesh"])):
+        raise LinkError("bad_job", "The %s has a still copy without a mesh name that is allowed." % where)
     return piece
+
+
+# Returns the mesh names of the openings file: every piece's, then the still copy of each leaf whose glass went into
+# the building's glass mesh (0.5.6).
+def mesh_names(pieces):
+    return [piece["mesh"] for piece in pieces] + [piece["still"]["mesh"] for piece in pieces if piece.get("still")]
 
 
 # Reads the openings file and returns its description of the pieces. Raises bad_job when it is not valid.
@@ -65,17 +75,18 @@ def read_sidecar(path):
     return data
 
 
-# Imports the file of the door leaves and window sashes into Openings/, one mesh per piece, and remembers each
-# piece with the package path of its mesh. Skips the import when nothing in the file changed. A door leaf gets Nanite
-# when the materials file shows every slot is opaque or masked; a window sash with glass, or a piece whose materials
-# the job does not carry, stays an ordinary mesh.
+# Imports the file of the door leaves and window sashes into Openings/, one mesh per piece and one for each still copy,
+# and remembers each piece with the package path of its mesh and of its still copy (still_path, None without one).
+# ctx.still_meshes maps a leaf's path to its still copy's. Skips the import when nothing in the file changed. A mesh
+# gets Nanite when the materials file shows every slot is opaque or masked, as a still copy without its glass does; a
+# window sash with glass, or a piece whose materials the job does not carry, stays an ordinary mesh.
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
 def import_pieces(ctx):
     data = read_sidecar(ctx.source(sidecar_name(ctx)))
     filename = ctx.source(data["file"])
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The openings file %s is missing." % filename)
-    names = [piece["mesh"] for piece in data["pieces"]]
+    names = mesh_names(data["pieces"])
     if not names:
         return
     paths = [ctx.openings_folder + "/" + name for name in names]
@@ -88,7 +99,10 @@ def import_pieces(ctx):
         importing.import_fbx(filename, ctx.openings_folder, None, names)
         for old, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
-    ctx.pieces = [dict(piece, path=path) for piece, path in zip(data["pieces"], paths)]
+    ctx.pieces = [dict(piece, path=path, still_path=(ctx.openings_folder + "/" + piece["still"]["mesh"]
+                                                     if piece.get("still") else None))
+                  for piece, path in zip(data["pieces"], paths)]
+    ctx.still_meshes = dict((piece["path"], piece["still_path"]) for piece in ctx.pieces if piece["still_path"])
     for path in paths:
         mesh = ue.load(path)
         if mesh is not None:
