@@ -9,7 +9,7 @@
   "properties": {
     "format": { "const": "plynth-unreal-job" },
     "version": { "const": 4 },
-    "action": { "description": "send: make or update the building. remove: take it out of the editor (issue 242); the send, assembly and building sections are then ignored.", "enum": ["send", "remove"] },
+    "action": { "description": "send: make or update the building. remove: take it out of the editor (issue 242); the send, assembly and building sections are then ignored. clean_shared: delete or list the shared material instances and textures no asset uses (issue 220); same as remove for the other sections.", "enum": ["send", "remove", "clean_shared"] },
     "job_id": { "type": "string", "pattern": "^link-[0-9a-f]{8}$" },
     "plynth_version": { "type": "string" },
     "building": { "description": "The folder name under Content/Plynth.", "$ref": "#/definitions/assetName" },
@@ -80,6 +80,13 @@
       "required": ["folder"],
       "additionalProperties": false,
       "properties": { "folder": { "type": "boolean" } }
+    },
+    "clean": {
+      "description": "Only with action clean_shared (issue 220): dry_run true lists what would be deleted from /Game/Plynth/Shared and deletes nothing; false deletes it. A clean job has no meshes section and its source folder need not exist.",
+      "type": "object",
+      "required": ["dry_run"],
+      "additionalProperties": false,
+      "properties": { "dry_run": { "type": "boolean" } }
     },
     "looks": {
       "description": "Optional, written only when one of them is set. Issue 245: variation is the Blueprint's tint, wear, dirt and random amount, set as custom primitive data on every Plynth component; copies give placed copies in the open level, found by their label, their own. shape_wear: the meshes carry the baked Plynth_Shape vertex colours (bake_wear), which the master reads to place wear and dirt. Issue 253: far_glass shows window glass as an opaque twin from distance metres on. Issue 257: fake_interiors shows room pictures behind the windows from the export's interiors file.",

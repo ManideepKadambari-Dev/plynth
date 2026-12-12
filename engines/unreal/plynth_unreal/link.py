@@ -42,6 +42,8 @@ def deliver(job, result, result_file, started):
     ctx = Context(job, result)
     if job["action"] == "remove":
         return take_out(ctx, result, result_file, started)
+    if job["action"] == "clean_shared":
+        return clean_up(ctx, result, result_file, started)
     for entry in STEPS.ordered():
         if not entry.applies(ctx):
             continue
@@ -73,6 +75,19 @@ def take_out(ctx, result, result_file, started):
     if ctx.job["checks"] is not None and ctx.job["checks"]["screenshot"]:
         from . import screenshot
         result.screenshot = screenshot.take(ctx, ctx.job["checks"]["screenshot"])
+    return finish(result, result_file, started, None)
+
+
+# Deletes or lists the shared material instances and textures nothing uses, for a clean_shared job (issue 220).
+def clean_up(ctx, result, result_file, started):
+    from . import shared_clean, ue
+    try:
+        shared_clean.run(ctx)
+    except LinkError as error:
+        return finish(result, result_file, started, error)
+    except Exception as error:
+        ue.warn("cleaning the shared materials failed:\n%s" % traceback.format_exc())
+        return finish(result, result_file, started, LinkError("level_failed", "Cleaning the shared materials failed: %s" % error))
     return finish(result, result_file, started, None)
 
 

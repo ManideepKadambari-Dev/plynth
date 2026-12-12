@@ -657,8 +657,21 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     CHECK(removeJob["remove"] == nlohmann::json{{"folder", true}});
     INFO(schemaProblem("unreal-job.schema.json", removeJob));
     CHECK(schemaProblem("unreal-job.schema.json", removeJob).empty());
+    // A shared clean job (issue 220) names no meshes and says whether it only lists.
+    f.delivery.action = EngineAction::CleanShared;
+    f.delivery.removeFolder = false;
+    CHECK(f.job()["action"] == "clean_shared");
+    CHECK_FALSE(f.job().contains("meshes"));
+    CHECK_FALSE(f.job().contains("remove"));
+    CHECK(f.job()["clean"] == nlohmann::json{{"dry_run", true}});
+    f.delivery.cleanDelete = true;
+    const nlohmann::json cleanJob = f.job();
+    CHECK(cleanJob["clean"] == nlohmann::json{{"dry_run", false}});
+    INFO(schemaProblem("unreal-job.schema.json", cleanJob));
+    CHECK(schemaProblem("unreal-job.schema.json", cleanJob).empty());
     f.delivery.action = EngineAction::Send;
     CHECK_FALSE(f.job().contains("remove"));
+    CHECK_FALSE(f.job().contains("clean"));
 
     nlohmann::json bad = job;
     bad["blueprint"]["route"] = "level";

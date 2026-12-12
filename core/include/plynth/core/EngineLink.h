@@ -76,7 +76,7 @@ struct EngineEditorSearch {
 };
 
 // What happened to one asset in the editor. kind: "static_mesh", "texture", "material", "material_instance", "blueprint",
-// "file". action: "created", "updated", "unchanged", "removed".
+// "file". action: "created", "updated", "unchanged", "removed", and "would_remove" in the dry run of a shared clean.
 struct EngineAssetResult {
     std::string path; // the editor's path, for example "/Game/Plynth/My_Flat/Meshes/SM_My_Flat"
     std::string kind;
@@ -120,7 +120,7 @@ std::optional<EngineSendPart> engineSendPartFromName(std::string_view name);
 EngineSendSet sendSetOfPart(EngineSendPart part);
 
 // What a send is asked to do: put the building into the editor, or take it out again (issue 242).
-enum class EngineAction { Send, Remove }; // "send", "remove"
+enum class EngineAction { Send, Remove, CleanShared }; // "send", "remove", "clean_shared"
 
 std::string_view engineActionName(EngineAction action);
 
@@ -140,6 +140,7 @@ struct EngineDelivery {
     EngineSendSet send;                        // from the request, or the project's stored one: the parts to deliver (issue 241)
     EngineAction action = EngineAction::Send;  // from the request
     bool removeFolder = false;                 // from the request: a remove also deletes the building's content folder
+    bool cleanDelete = false;                  // from the request: a shared clean deletes; false only lists
     EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
@@ -226,6 +227,10 @@ struct EngineLinkReport {
     int changedMeshes = 0;                    // meshes imported because they changed, "changed_meshes"
     int unchangedMeshes = 0;                   // meshes left as they were, "unchanged_meshes"
     bool removed = false;                      // the run was a remove and it removed the building, "removed"
+    // Issue 220, after a shared clean: "dry_run" when it only listed what would go, "done" when it deleted. Empty for
+    // any other run. The assets list holds one entry for each shared instance and texture, "would_remove" or "removed"
+    // for those no building uses and "unchanged" for those kept. "shared_clean".
+    std::string sharedClean;
     std::vector<std::string> oldActorsElsewhere; // levels, not open, still holding old loose actors, "old_actors_elsewhere"
     // Issue 242: after a remove, the levels and assets that still use the building, so what they need was kept,
     // "used_elsewhere".
@@ -337,6 +342,9 @@ struct EngineLinkRequest {
     // Issue 242, with action Remove: also delete the building's content folder in the editor (its Blueprint, meshes,
     // materials and textures) and the shared kit pieces nothing else uses. Off: only the actors leave the open level.
     bool removeFolder = false;
+    // Issue 220, with action CleanShared: false lists the shared material instances and textures no building uses and
+    // deletes nothing (the dry run); true deletes them.
+    bool cleanDelete = false;
     bool reuse = true;                         // issue 170; false exports everything again
 };
 
@@ -364,6 +372,16 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base,
 // remove, removed is set, the target is forgotten (as unlinkEngine) and sent.json is deleted, so the next send places
 // the building again from scratch. Fills report and returns its status.
 Status removeFromEngine(const EngineLinkRequest& request, EngineLinkReport& report);
+
+// Issue 220. Cleans the shared folder of the editor's project: runEngineLink with the action set to CleanShared. The
+// shared material instances and textures (/Game/Plynth/Shared) are made once for every building and never deleted by a
+// send or a remove, so the ones no Plynth building Blueprint and no other asset uses any more pile up. The editor
+// asks its own reference lookup what uses each one and keeps whatever is used, with what it needs. Nothing is built or
+// exported and no building is touched, so a project that was never built can clean too. With cleanDelete false (the
+// default) it only lists what would go; with true it deletes. The report lists each shared asset in assets and sets
+// sharedClean. A clean never runs inside a send: both hold the project's build lock, and a sync is refused. Fills
+// report and returns its status.
+Status cleanSharedInEngine(const EngineLinkRequest& request, EngineLinkReport& report);
 
 // Reads build/links/<linkId>/sent.json, {"format": "plynth-link-sent", "version": 1, "target": "<project root>",
 // "assets": {"<package path>": "<hash>"}}: the hash of each asset the last good send put in the editor. Empty when

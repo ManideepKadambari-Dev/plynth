@@ -24,7 +24,7 @@ LIBRARY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_library\.json$")
 PARTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_parts\.json$")
 PARTS_MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+_Parts\.fbx$")
 SEND_KEYS = ("shell", "openings", "props")
-ACTIONS = ("send", "remove")
+ACTIONS = ("send", "remove", "clean_shared")
 ROUTES = ("blueprint", "level_instance")
 BLUEPRINT_NAME = re.compile(r"^BP_[A-Za-z0-9_-]+$")
 ASSEMBLY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_assembly\.json$")
@@ -37,7 +37,7 @@ KIT_PATH = "/Game/Plynth/Kit"
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
-OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "looks",
+OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "clean", "looks",
                  "nanite", "lods", "light_distance", "openings", "openings_radius",
                  "cheap_small_props", "packed_level")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
@@ -168,7 +168,7 @@ def validate(job):
     if isinstance(job["version"], bool) or job["version"] != JOB_VERSION:
         fail("version", "is not %d" % JOB_VERSION)
     if job["action"] not in ACTIONS:
-        fail("action", "is not send or remove")
+        fail("action", "is not send, remove or clean_shared")
     text(job["job_id"], "job_id", JOB_ID)
     text(job["plynth_version"], "plynth_version")
     asset_name(job["building"], "building")
@@ -190,7 +190,7 @@ def validate(job):
     if "parts" in optional:
         validate_parts(job["parts"])
     validate_kit(job["kit"])
-    removing = job["action"] == "remove"
+    removing = job["action"] in ("remove", "clean_shared")
     if not removing:
         validate_materials_file(job["materials_file"], job["pack_materials"])
     if not isinstance(job["data_files"], list):
@@ -228,6 +228,10 @@ def validate(job):
         validate_changed(job["changed"])
     if "remove" in optional:
         validate_remove(job["remove"])
+    if "clean" in optional:
+        validate_clean(job["clean"])
+    if job["action"] == "clean_shared" and "clean" not in optional:
+        fail("clean", "is missing from a clean_shared job")
     if "looks" in optional:
         validate_looks(job["looks"])
     validate_checks(job["checks"])
@@ -299,6 +303,12 @@ def far_proxy(job):
 def validate_remove(remove):
     keys(remove, "remove", ("folder",))
     boolean(remove["folder"], "remove.folder")
+
+
+# Checks the clean object of a clean_shared job (issue 220): whether it only lists what it would delete.
+def validate_clean(clean):
+    keys(clean, "clean", ("dry_run",))
+    boolean(clean["dry_run"], "clean.dry_run")
 
 
 # Checks the looks (issues 245, 253 and 257): the Blueprint's variation or null, the placed copies with their own, whether

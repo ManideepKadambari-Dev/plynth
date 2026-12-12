@@ -742,6 +742,33 @@ Answer linkRemove(const EngineLink& link, const RunContext& context, const LinkA
     return answer;
 }
 
+// Lists the shared material instances and textures no building uses, and with --yes deletes them (issue 220). The
+// answer is the link report: "shared_clean" is "dry_run" or "done" and each shared asset is in "assets".
+Answer linkClean(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    const std::string id(link.id());
+    const std::string command = "link " + id + " clean";
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    EngineLinkRequest request;
+    request.projectFolder = folder;
+    request.project = document.project();
+    request.link = id;
+    request.editor = args.editor;
+    request.action = EngineAction::CleanShared;
+    request.cleanDelete = args.yes;
+    const SessionKeeper keeper(folder);
+    const EngineLinkReport report =
+        runEngineLink(request, linkProgress(args.quiet ? nullptr : context.progress, ""), stopToken(context));
+    if (!report.status.ok()) {
+        return failure(command, report.status);
+    }
+    return success(command, engineLinkReportToJson(report));
+}
+
 // Answers with the last report of the link, read from build/links/<id>/link_report.json.
 Answer linkReport(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
@@ -832,6 +859,18 @@ void addRemoveOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_flag("--self-check", args.selfCheck, "With --screenshot, save a picture of the level afterwards. For tests.");
     sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
         ->type_name("file");
+    sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
+}
+
+// Adds the options of clean.
+void addCleanOptions(CLI::App& sub, LinkArgs& args) {
+    sub.add_option("--editor", args.editor,
+                   "The editor to clean, by the id 'link status' lists. Default: the linked project's editor, or the "
+                   "only one open.")
+        ->type_name("id");
+    sub.add_flag("--yes", args.yes,
+                 "Delete the shared material instances and textures nothing uses. Without it the command only lists "
+                 "what would go.");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
@@ -1038,6 +1077,11 @@ std::vector<CommandSpec> linkCommands() {
                                  "Take the building out of the level open in " + name + " and unlink it. With "
                                  "--with-folder --yes also delete its content folder there.",
                                  &linkRemove, &addRemoveOptions));
+        specs.push_back(linkSpec(link, "clean",
+                                 "List the shared material instances and textures in " + name + " that no building or "
+                                 "other asset uses (a dry run); with --yes delete them. Buildings share these, and "
+                                 "sends and removes never delete them.",
+                                 &linkClean, &addCleanOptions));
         specs.push_back(linkSpec(link, "report", "Show the last report of the " + name + " link.", &linkReport));
     }
     return specs;
