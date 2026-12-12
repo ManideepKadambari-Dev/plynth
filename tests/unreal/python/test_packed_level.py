@@ -24,6 +24,7 @@ from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 from plynth_unreal.steps import blueprint as step  # noqa: E402
 from plynth_unreal.steps import packed_level as packed  # noqa: E402
+from plynth_unreal.steps import upgrade  # noqa: E402
 
 CONTENT = base.CONTENT
 LEVEL = CONTENT + "/LV_Square_Packed"
@@ -161,6 +162,8 @@ class PackedTests(unittest.TestCase):
         copies = self.packed_copies()
         self.assertEqual(len(copies), 1)
         self.assertIn(packed.PACKED_TAG, copies[0].tags)
+        self.assertNotIn("Plynth:Square", copies[0].tags)
+        self.assertNotIn(copies[0], upgrade.old_actors(ctx, None))
         self.assertEqual(len([a for a in self.editor.actors if a.label == "Square"]), 1)
         self.assertEqual(packed_check.run(ctx)[0], "pass")
 

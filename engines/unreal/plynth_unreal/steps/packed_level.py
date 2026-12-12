@@ -227,6 +227,24 @@ class Engine:
 ENGINE = Engine()
 
 
+# Returns the actor tags of the packed copy: the building's, without the level tag, because the upgrade step takes every
+# loose actor with that tag for one of an older send and would remove the copy each time.
+def actor_tags(ctx):
+    level_tag = ctx.job["level"]["tag"]
+    return [tag for tag in blueprint.actor_tags(ctx) if tag != level_tag] + [PACKED_TAG]
+
+
+# Gives the packed Blueprint's default object its actor tags, so every placed copy carries them.
+def set_class_tags(ctx, asset):
+    try:
+        default = unreal.get_default_object(unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx)))
+        wanted = actor_tags(ctx)
+        if [str(tag) for tag in default.get_editor_property("tags")] != wanted:
+            default.set_editor_property("tags", [unreal.Name(tag) for tag in wanted])
+    except Exception as error:
+        ue.warn("could not give %s its actor tags: %s" % (asset.get_name(), error))
+
+
 # Returns the placed copies of the packed Blueprint in the open level.
 def placed_copies(ctx):
     if not ue.exists(blueprint_path(ctx)):
@@ -274,7 +292,7 @@ def place(ctx):
             ue.warn("Unreal Engine could not place the packed level actor of %s in the level" % ctx.building)
             return
         actor.set_actor_label(label)
-        tags = blueprint.actor_tags(ctx) + [PACKED_TAG]
+        tags = actor_tags(ctx)
         actor.set_editor_property("tags", [unreal.Name(tag) for tag in tags])
         folder = ue.try_call(house, "get_folder_path") if house is not None else None
         try:
@@ -333,7 +351,7 @@ def make(ctx):
         if held is not None:
             ctx.claim(held, level, action, stamp)
         ctx.claim(asset, path, action, stamp)
-        blueprint.set_class_tags(ctx, asset, path, (PACKED_TAG,))
+        set_class_tags(ctx, asset)
     ctx.result.packed = {"blueprint": path, "level": level}
     if ctx.job["level"]["place_actors"]:
         place(ctx)

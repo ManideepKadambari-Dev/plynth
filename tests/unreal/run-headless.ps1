@@ -928,7 +928,8 @@ try {
         $send = Invoke-Send $label $copy
         if (Get-AnswerProblem $send) { continue }
         $result = Get-Value $send.Answer 'result'
-        $made = @(Get-Assets $send @('texture', 'material', 'material_instance'))
+        # The far version keeps its own picture, glow picture and material, which no materials file can replace.
+        $made = @(Get-Assets $send @('texture', 'material', 'material_instance') | Where-Object { $_.path -notmatch '/(T_[^/]*_Far_(BaseColor|Glow)|M_[^/]*_Far)$' })
         $passed = (Get-Value $result 'pack_materials') -eq $false -and $made.Count -eq 0
         Add-Step "${label}: no texture or material asset" $passed "pack_materials $(Get-Value $result 'pack_materials'), $($made.Count) texture or material assets"
         # The building is one Blueprint; its check says every planned component is there as planned.
