@@ -173,7 +173,7 @@ std::vector<BuildProblem> slopedWallProblems(const Floor& floor)
         if (!opening.depth || *opening.depth == 0.0) continue;
         const Wall* wall = findWall(floor, opening.wall);
         if (!wall || !isSolidWall(*wall) || wall->batter == 0.0) continue;
-        const double half = thicknessAt(floor, *wall, opening.sill + opening.height) / 2.0;
+        const double half = thicknessAt(floor, *wall, openingLevel(floor, opening).base() + opening.sill + opening.height) / 2.0;
         if (std::fabs(*opening.depth) > half) {
             add("opening_outside_sloped_wall",
                 "Opening " + opening.id + " is set so far across wall " + wall->id +

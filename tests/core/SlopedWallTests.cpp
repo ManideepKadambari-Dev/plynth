@@ -199,6 +199,20 @@ TEST_CASE("an opening in a battered wall takes the thickness half way up it", "[
     CHECK(built.opening.thickness == Approx(0.2 - 2.0 * 0.05 * 1.5 / top));
 }
 
+TEST_CASE("an opening in a battered wall of a raised room measures its thickness from the storey level", "[slope]") {
+    Floor f = squareWith(0.0, 0.05);
+    f.rooms[0].levelOffset = 0.4;
+    Opening window = doorOn("w1", 2.0);
+    window.type = OpeningType::Window;
+    window.sill = 1.0;
+    window.height = 1.0;
+    const OpeningBuildResult built = openingBuild(f, window, 0.0);
+    REQUIRE(built.status.ok());
+    const double top = wallHeight(f, f.walls[0]);
+    CHECK(built.opening.sill == Approx(1.4));
+    CHECK(built.opening.thickness == Approx(0.2 - 2.0 * 0.05 * 1.9 / top));
+}
+
 TEST_CASE("the ceiling of a room follows the tops of a leaning wall", "[slope]") {
     Floor f = squareWith(-10.0, 0.0);
     const std::vector<WallSolid> solids = wallSolids(f);

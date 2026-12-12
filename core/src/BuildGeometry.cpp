@@ -727,7 +727,7 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.plynthFrame = plynthFrameOn(opening);
     out.cornerStart = openingCorner(floor, opening, HingeEnd::Start);
     out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
-    out.thickness = thicknessAt(floor, *wall, opening.sill + opening.height / 2.0);
+    out.thickness = thicknessAt(floor, *wall, base + opening.sill + opening.height / 2.0);
     out.shear = leanShiftAt(*wall, 1.0);
     out.curved = curve.curved;
     if (curve.curved) out.curve = OpeningCurve{planToWorld(curve.centre), curve.radius};
