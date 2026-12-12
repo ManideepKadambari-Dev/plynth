@@ -136,7 +136,7 @@
             "file": { "type": "string", "minLength": 1 },
             "texture": { "type": "string", "minLength": 1 },
             "triangles": { "type": "integer", "minimum": 0 },
-            "distance": { "type": "number", "minimum": 0 }
+            "distance": { "type": "number", "exclusiveMinimum": 0 }
           }
         },
         "cull_classes": {

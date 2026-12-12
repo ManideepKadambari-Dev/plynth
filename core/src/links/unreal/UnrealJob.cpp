@@ -394,12 +394,14 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (exported.budget.farOutput) {
         const ExportFarOutput& farOut = *exported.budget.farOutput;
         const std::string file = fileInside(source / pathFromUtf8(farOut.file), source);
+        // An export that gave no swap distance takes the project's: at 0 the far version would draw over the building.
+        const double distance = farOut.distance > 0.0 ? farOut.distance : exported.budget.budget.farProxy.distance;
         std::error_code farFound;
-        if (!file.empty() && fs::is_regular_file(source / pathFromUtf8(file), farFound)) {
+        if (!file.empty() && distance > 0.0 && fs::is_regular_file(source / pathFromUtf8(file), farFound)) {
             choices["far_proxy"] = Json{{"file", file},
                                         {"texture", farOut.texture},
                                         {"triangles", farOut.triangles},
-                                        {"distance", farOut.distance}};
+                                        {"distance", distance}};
         }
     }
     // Issue 258: the size classes of the project's cull budget, so the editor side gives props without a cull distance

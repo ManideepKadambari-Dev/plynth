@@ -267,8 +267,9 @@ def validate_export_choices(choices):
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             fail("export_choices.far_proxy.triangles", "is not a whole number of at least 0")
         distance = far["distance"]
-        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or distance < 0:
-            fail("export_choices.far_proxy.distance", "is not a number of at least 0")
+        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or not distance > 0:
+            fail("export_choices.far_proxy.distance", "is not a number above 0, so the far version would stand over "
+                 "the building")
 
 
 # Checks the cull classes of the budget: smallest first, each with a name, the largest side it holds and its distance

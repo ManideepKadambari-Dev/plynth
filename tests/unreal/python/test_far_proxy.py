@@ -332,6 +332,8 @@ class FarJobFileTests(unittest.TestCase):
         self.assertIn("wrong form", self.problem({"far_proxy": dict(FAR, texture="House.png")}))
         self.assertIn("triangles", self.problem({"far_proxy": dict(FAR, triangles=-1)}))
         self.assertIn("distance", self.problem({"far_proxy": dict(FAR, distance="far")}))
+        self.assertIn("stand over the building", self.problem({"far_proxy": dict(FAR, distance=0)}))
+        self.assertIn("distance", self.problem({"far_proxy": dict(FAR, distance=-5)}))
         self.assertIn("no field distance", self.problem({"far_proxy": {k: v for k, v in FAR.items() if k != "distance"}}))
         self.assertIn("unknown field", self.problem({"far_proxy": dict(FAR, extra=1)}))
 
