@@ -528,6 +528,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             });
             if (bad != plan.problems.end()) {
                 report.kit.skipped = "The kit was left out because opening " + bad->object + " cannot be built. " + bad->message;
+            } else if (std::any_of(plan.floors.begin(), plan.floors.end(), [](const FloorBuild& floor) {
+                           return std::any_of(floor.openings.begin(), floor.openings.end(),
+                                              [](const OpeningBuild& opening) { return opening.curve.has_value(); });
+                       })) {
+                // A kit piece keeps its openings flat, so a door or window in a curved wall would lose the curve.
+                report.kit.skipped = "The kit was left out because a door or window stands in a curved wall, and the kit's pieces keep their openings flat.";
             } else if (boundsSource.plan.ruin) {
                 // The kit's wall pieces are whole; they know nothing of the breaks and gaps a ruin cuts in the walls.
                 report.kit.skipped = "The kit was left out because the plan is a ruin, and the kit's walls have no breaks.";
