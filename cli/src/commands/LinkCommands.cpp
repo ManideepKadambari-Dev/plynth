@@ -72,6 +72,7 @@ struct LinkArgs {
     std::string lightDistance;
     std::string openings;
     std::string openingsRadius;
+    std::string packedLevel;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -168,6 +169,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["light_distance"] = options.lightDistance;
     json["openings"] = options.openingsNear ? "near" : "always";
     json["openings_radius"] = options.openingsRadius;
+    json["packed_level"] = options.packedLevel;
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -458,13 +460,14 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
-        args.lods.empty() && args.lightDistance.empty() && args.openings.empty() && args.openingsRadius.empty()) {
+        args.lods.empty() && args.lightDistance.empty() && args.openings.empty() && args.openingsRadius.empty() &&
+        args.packedLevel.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
-                            "--light-distance, --openings or --openings-radius.");
+                            "--light-distance, --openings, --openings-radius or --packed-level.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -637,6 +640,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (openingsRadius) {
         options.openingsRadius = *openingsRadius;
+    }
+    if (const auto value = onOff(args.packedLevel)) {
+        options.packedLevel = *value;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -895,6 +901,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--openings-radius", args.openingsRadius,
                    "The distance in metres from the player within which doors and windows are real actors. Default 30.")
         ->type_name("METRES");
+    sub.add_option("--packed-level", args.packedLevel,
+                   "on: also send the building as a packed level, a level of its still meshes (LV_<Building>_Packed) and "
+                   "the Packed Level Actor Blueprint made from it (BPP_<Building>), for static buildings nobody enters. "
+                   "It has no lights, real doors or windows or interior. Default off.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
@@ -1008,7 +1019,7 @@ std::vector<CommandSpec> linkCommands() {
                                  "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
                                  "the door, window and light classes, World Partition, the building type, the "
                                  "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
-                                 "--fake-interiors and --interiors-folder.",
+                                 "--fake-interiors, --interiors-folder and --packed-level.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "

@@ -615,7 +615,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                                   "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
                                   "split_interior", "exterior_version", "building_type",
                                   "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
-                                  "nanite", "lods", "light_distance", "openings", "openings_radius"},
+                                  "nanite", "lods", "light_distance", "openings", "openings_radius", "packed_level"},
                     where);
         !s.ok()) {
         return s;
@@ -700,6 +700,10 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
         }
         link.openingsRadius = radius->get<double>();
     }
+    if (const auto packed = json.find("packed_level"); packed != json.end()) {
+        if (!packed->is_boolean()) return fail(ErrorCode::BadFile, "\"packed_level\" must be true or false.", where + "/packed_level");
+        link.packedLevel = packed->get<bool>();
+    }
     if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
         if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
         link.interiorsFolder = folder->get<std::string>();
@@ -762,6 +766,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (link.lightDistance != kDefaultLightDistance) json["light_distance"] = link.lightDistance;
     if (!link.openingsNear) json["openings"] = "always";
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
+    if (link.packedLevel) json["packed_level"] = true;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;

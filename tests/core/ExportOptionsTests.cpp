@@ -850,3 +850,25 @@ TEST_CASE("bad looks settings are refused with the field named", "[core][exporto
     CHECK(where(R"({"fake_interiors": "yes"})") == "/links/unreal/fake_interiors");
     CHECK(where(R"({"interiors_folder": 4})") == "/links/unreal/interiors_folder");
 }
+
+TEST_CASE("the packed level switch stays in version 6, is written only when on and must be a boolean", "[core][exportoptions][packed]") {
+    CHECK_FALSE(EngineLinkOptions{}.packedLevel);
+    ExportOptions off;
+    off.links[std::string(kUnrealLinkId)].nanite = false;
+    CHECK_FALSE(exportOptionsToJson(off)["links"]["unreal"].contains("packed_level"));
+
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].packedLevel = true;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["packed_level"] == true);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    const auto bad = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"packed_level": "yes"}}})"));
+    CHECK(bad.status.code == ErrorCode::BadFile);
+    CHECK(bad.status.where == "/links/unreal/packed_level");
+}

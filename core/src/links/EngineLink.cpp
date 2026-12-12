@@ -769,6 +769,7 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
         json["interior"] = Json{{"blueprint", report.interior->blueprint},
                                 {"data_layer", report.interior->dataLayer.empty() ? Json(nullptr) : Json(report.interior->dataLayer)}};
     }
+    if (report.packed) json["packed"] = Json{{"blueprint", report.packed->blueprint}, {"level", report.packed->level}};
     if (report.changedMeshes > 0) json["changed_meshes"] = report.changedMeshes;
     if (report.unchangedMeshes > 0) json["unchanged_meshes"] = report.unchangedMeshes;
     if (report.removed) json["removed"] = true;
@@ -915,6 +916,14 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
             }
             report.interior = EngineLinkReport::Interior{interior["blueprint"].get<std::string>(),
                                                          interior["data_layer"].is_null() ? std::string() : interior["data_layer"].get<std::string>()};
+        }
+        if (json.contains("packed")) {
+            const Json& packed = json["packed"];
+            if (!packed.is_object() || !packed.contains("blueprint") || !packed["blueprint"].is_string() || !packed.contains("level") ||
+                !packed["level"].is_string()) {
+                throw std::string("/packed");
+            }
+            report.packed = EngineLinkReport::Packed{packed["blueprint"].get<std::string>(), packed["level"].get<std::string>()};
         }
         if (json.contains("removed")) report.removed = flag(json, "removed");
         if (json.contains("old_actors_elsewhere")) {

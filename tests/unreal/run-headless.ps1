@@ -14,6 +14,7 @@ param(
     [int]$StepMinutes = 40,
     [switch]$LookOnly,
     [switch]$InteriorLayers,
+    [switch]$PackedLevel,
     [switch]$FarProxy,
     [switch]$SaveLook,
     [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
@@ -805,6 +806,37 @@ try {
                         $moved = @(Get-Actors $again | Where-Object { $_.action -in @('spawned', 'moved', 'removed') })
                         Add-Step "${label}: a second send leaves the copies alone" ($moved.Count -eq 0) "$($moved.Count) copies spawned, moved or removed"
                     }
+                }
+            }
+        }
+    }
+
+    # With -PackedLevel the sample is sent with the packed level on: the result names BPP_<Building> and LV_<Building>_Packed,
+    # the self check's packed check passes, a packed copy stands beside the building's copy, and a second send changes nothing.
+    # An engine with no Python route for a Packed Level Actor makes the check fail with its plain sentence instead.
+    if ($PackedLevel -and $first.ContainsKey($ChangeSample)) {
+        $label = "$ChangeSample-packed"
+        $packedName = (Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name') + ' Packed'
+        $copy = Copy-Sample $ChangeSample $label $packedName
+        $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--packed-level', 'on', '--project', $copy) 5
+        $problem = Get-AnswerProblem $set
+        Add-Step "${label}: link unreal set --packed-level on" (-not $problem) $problem
+        $built = if ($problem) { $null } else { Invoke-Build $label $copy }
+        if ($built -and -not (Get-AnswerProblem $built)) {
+            $send = Invoke-Send $label $copy
+            if (-not (Get-AnswerProblem $send)) {
+                $result = Get-Value $send.Answer 'result'
+                $made = Get-Value $result 'packed'
+                $check = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'packed' })
+                $checkNote = if ($check.Count) { "check $($check[0].status): $($check[0].message)" } else { 'no packed check' }
+                $passed = $made -and $check.Count -gt 0 -and $check[0].status -eq 'pass'
+                Add-Step "${label}: the packed level and its Blueprint are made" $passed "packed $(Get-Value $made 'blueprint'), level $(Get-Value $made 'level'); $checkNote"
+                $beside = @(Get-Actors $send | Where-Object { $_.asset -like '*BPP_*' -and $_.action -in @('spawned', 'kept') })
+                Add-Step "${label}: a packed copy stands beside the building's copy" ($beside.Count -gt 0) "$($beside.Count) packed copies"
+                $again = Invoke-Send "$label-again" $copy
+                if (-not (Get-AnswerProblem $again)) {
+                    $moved = @(Get-Actors $again | Where-Object { $_.action -in @('spawned', 'moved', 'removed') })
+                    Add-Step "${label}: a second send leaves the copies alone" ($moved.Count -eq 0) "$($moved.Count) copies spawned, moved or removed"
                 }
             }
         }

@@ -684,13 +684,19 @@ void UnrealLinkSection::addGameSettings(
     });
     switches_.append(openingsRadius);
     game->addRow(tr("Doors open within"), openingsRadius);
+    game->addWide(addBox(game, tr("Also send a packed level"), options_.packedLevel,
+                         tr("On: also makes a level of the building's still meshes (LV_<Building>_Packed) and the Packed "
+                            "Level Actor made from it (BPP_<Building>), placed beside the building, for static buildings "
+                            "nobody enters. It has no lights, real doors or windows or interior"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.packedLevel = on; }); }));
     game->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
     if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
         options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
         options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
         options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance ||
-        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius)
+        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius ||
+        options_.packedLevel != plain.packedLevel)
         game->setFolded(false);
     column_->addWidget(game);
 }

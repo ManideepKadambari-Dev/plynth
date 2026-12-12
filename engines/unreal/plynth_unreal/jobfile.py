@@ -38,7 +38,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
             "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
             "materials_file", "world", "data_files", "level", "checks", "result_file")
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "looks",
-                 "nanite", "lods", "light_distance", "openings", "openings_radius")
+                 "nanite", "lods", "light_distance", "openings", "openings_radius", "packed_level")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -206,6 +206,8 @@ def validate(job):
         boolean(job["nanite"], "nanite")
     if "lods" in optional:
         boolean(job["lods"], "lods")
+    if "packed_level" in optional:
+        boolean(job["packed_level"], "packed_level")
     if "light_distance" in optional:
         distance = job["light_distance"]
         if isinstance(distance, bool) or not isinstance(distance, (int, float)) or \

@@ -149,6 +149,9 @@ public:
             }
         }
         if (interior_.is_object()) result["interior"] = interior_;
+        if (job.value("packed_level", false)) {
+            result["packed"] = {{"blueprint", content + "/BPP_Game"}, {"level", content + "/LV_Game_Packed"}};
+        }
         std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
         return {{"Info", "plynth_link: ok"}};
     }
@@ -1313,4 +1316,41 @@ TEST_CASE("a slot that is gone gives a warning and a swap probe needs the self c
         warned = warned || warning.at("code") == "user_slot_gone";
     }
     CHECK(warned);
+}
+
+TEST_CASE("link unreal set stores the packed level switch, shows it, and a send carries it and answers with packed", "[cli][link][packed]") {
+    LinkSample flat("link-packed", 7188);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("packed_level") == false);
+
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(flat.script.job().contains("packed_level"));
+    CHECK_FALSE(plain.answer.at("result").contains("packed"));
+
+    const auto on = flat.link({"set", "--packed-level", "on"});
+    REQUIRE(on.exitCode == kExitOk);
+    CHECK(on.answer.at("result").at("settings").at("packed_level") == true);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("packed_level") == true);
+
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("packed_level") == true);
+    requireSchema("link-report.schema.json", sent.answer.at("result"));
+    const std::string content = sent.answer.at("result").at("content_path").get<std::string>();
+    CHECK(sent.answer.at("result").at("packed").at("blueprint") == content + "/BPP_Game");
+    CHECK(sent.answer.at("result").at("packed").at("level") == content + "/LV_Game_Packed");
+    const auto again = flat.link({"report"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("packed") == sent.answer.at("result").at("packed"));
+
+    CHECK(flat.link({"set", "--packed-level", "maybe"}).exitCode != kExitOk);
+    REQUIRE(flat.link({"set", "--packed-level", "off"}).exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("packed_level"));
 }
