@@ -314,3 +314,45 @@ class KitMergeExportTests(ExportTest):
         result = self.export(params=self.kit_params(merge=False))
         self.assertTrue(result["ok"], result["error"])
         self.assertEqual(result["output"]["kit"].get("merged_pieces", []), [])
+
+
+# The floors of the house sample's build (from_core_house), as an Unreal send cuts its shell.
+HOUSE_FLOORS = [{"id": "f1", "bottom": 0.0, "top": 3.0}, {"id": "f2", "bottom": 3.2, "top": 6.2}]
+
+
+class HouseMergeTests(helpers.TempFolderTest):
+    # Exports the house sample (two floors, real Plynth doors and windows, trims and a stair) with the shaping of an
+    # Unreal send and merge_parts on: the export is written with no failing check, each floor's merged parts are a
+    # file of their own, no merged mesh holds more than four materials, and the stair stays a part model.
+    def test_house_send_with_merged_parts(self):
+        from test_export_from_core import fill, load_job, shared_house
+        job = fill(load_job("from_core_house_export"), *shared_house())
+        params = job["params"]
+        params["output_folder"] = self.path("export", ".staging")
+        params["write"] = True
+        params["force"] = True
+        params["shaping"] = dict(params["shaping"], split_by_floor=True, floors=HOUSE_FLOORS, translucent_apart=True,
+                                 translucent_slots=["Glass"], glass_together=True, surfaces_apart=True,
+                                 parts_apart=True, parts_file="m12c_parts.json", merge_parts=True)
+        result = self.run_task("export", params, job_id=job["job_id"])
+        self.assertTrue(result["ok"], result["error"])
+        self.assertTrue(result["output"]["written"], [c for c in result["output"]["checks"] if c["status"] == "fail"])
+        parts_files = [f for f in result["output"]["files"] if f.get("role") == "parts"]
+        merged_files = sorted(f["file"] for f in parts_files if "_Parts_" in f["file"])
+        self.assertTrue(merged_files, sorted(f["file"] for f in parts_files))
+        for entry in parts_files:
+            for summary in entry["meshes"]:
+                if "_Merged_" in summary["name"]:
+                    self.assertLessEqual(summary["slots"], rules.MAX_SLOTS, summary["name"])
+                    self.assertFalse(summary["translucent"], summary["name"])
+        with open(os.path.join(params["output_folder"], "m12c_parts.json"), "r", encoding="utf-8") as handle:
+            records = json.load(handle)["meshes"]
+        merged = [r for r in records if "merged" in r]
+        self.assertTrue(merged)
+        for record in merged:
+            self.assertNotIn("stair", record["merged"]["kinds"])
+            self.assertNotIn("item", record["merged"]["kinds"])
+        kinds = {r["model"]["kind"] for r in records if "model" in r and "merged" not in r}
+        self.assertNotIn("trim", kinds)
+        checks = {c["id"]: c for c in result["output"]["checks"]}
+        self.assertNotEqual(checks["part_collision"]["status"], "fail", checks["part_collision"])
