@@ -3095,13 +3095,17 @@ void MainWindow::renameFloor(const QString& floorId)
             floor = &candidate;
     if (floor == nullptr || doc_.isReadOnly() || screenshotMode_)
         return;
+    // The dialog lets the plan change underneath, so only copies are kept across it.
+    const std::string id = floor->id;
+    const std::string oldName = floor->name;
     bool ok = false;
     const QString name = QInputDialog::getText(dialogParent(), tr("Rename floor"), tr("Name of the floor"), QLineEdit::Normal,
-                                               fromCore(floor->name), &ok)
+                                               fromCore(oldName), &ok)
                              .trimmed();
-    if (!ok || name.isEmpty() || name.toStdString() == floor->name)
+    if (!ok || name.isEmpty() || name.toStdString() == oldName || doc_.isReadOnly() ||
+        plynth::findFloor(doc_.plan(), id) == nullptr)
         return;
-    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(floor->id, name.toStdString()));
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(id, name.toStdString()));
     if (!status.ok())
         statusBar_->showMessage(fromCore(status.message));
 }
@@ -3177,6 +3181,8 @@ void MainWindow::removeFloor(const QString& floorId)
             floor = &candidate;
     if (floor == nullptr || doc_.isReadOnly() || doc_.plan().floors.size() < 2)
         return;
+    // The dialog lets the plan change underneath, so only copies are kept across it.
+    const std::string id = floor->id;
     if (!screenshotMode_) {
         const QString name = floor->name.empty() ? floorId : fromCore(floor->name);
         QMessageBox box(dialogParent());
@@ -3194,7 +3200,9 @@ void MainWindow::removeFloor(const QString& floorId)
         if (box.clickedButton() != remove)
             return;
     }
-    const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveFloorCommand>(floor->id));
+    if (doc_.isReadOnly() || doc_.plan().floors.size() < 2 || plynth::findFloor(doc_.plan(), id) == nullptr)
+        return;
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveFloorCommand>(id));
     if (!status.ok())
         statusBar_->showMessage(fromCore(status.message));
 }
