@@ -24,7 +24,8 @@ def real_mesh(obj):
 
 
 # Joins the meshes of the objects into one bmesh in the item's own space. Returns it with the list of materials
-# its faces use: the ones the generator took from gen.material, and the default for any other.
+# its faces use: the ones the generator took from gen.material, and the default for any other. A mirrored object has
+# its faces turned back out.
 def join(gen, objects, default):
     bm = bmesh.new()
     layer = meshes.uv_layer(bm)
@@ -32,10 +33,16 @@ def join(gen, objects, default):
     for obj in objects:
         mesh = real_mesh(obj)
         source = mesh.uv_layers.get("UVMap") or (mesh.uv_layers[0] if mesh.uv_layers else None)
+        mirrored = obj.matrix_world.determinant() < 0
         verts = [bm.verts.new(v.co) for v in mesh.vertices]
         for polygon in mesh.polygons:
+            order = list(polygon.vertices)
+            loops = list(polygon.loop_indices)
+            if mirrored:
+                order.reverse()
+                loops.reverse()
             try:
-                face = bm.faces.new([verts[i] for i in polygon.vertices])
+                face = bm.faces.new([verts[i] for i in order])
             except ValueError:
                 continue
             mat = mesh.materials[polygon.material_index] if polygon.material_index < len(mesh.materials) else None
@@ -43,7 +50,7 @@ def join(gen, objects, default):
             face.smooth = polygon.use_smooth
             face.normal_update()
             if gen.keep_uvs and source is not None:
-                for loop, index in zip(face.loops, polygon.loop_indices):
+                for loop, index in zip(face.loops, loops):
                     loop[layer].uv = source.data[index].uv
             else:
                 meshes.project_face(face, layer)
