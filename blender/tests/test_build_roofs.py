@@ -98,12 +98,15 @@ class RoofFixtureTests(RoofBuildTest):
         names = sorted(m.name for m in bpy.data.objects["f1_Roof_00"].data.materials)
         self.assertEqual(names, ["Exterior_Wall", "Flat_Roof", "Soffit"])
 
-    # The mesh area equals the area of the job faces.
+    # The mesh area equals the area of the job faces. The bevel is off: it rounds the upright corners of edges that lie
+    # flat on the walls and takes a little area from them.
     def test_area(self):
         for name in ("roof_flat", "roof_gable"):
             with self.subTest(fixture=name):
                 self.setUp()
-                self.build_open(name)
+                params = load_params(name)
+                params["settings"] = dict(params["settings"], bevel_width=0.0)
+                self.build_open(name, params)
                 wanted = sum(roofs.face_area(f) for f in load_params(name)["floors"][0]["roofs"][0]["faces"])
                 self.assertAlmostEqual(meshes.area(bpy.data.objects["f1_Roof_00"]), wanted, delta=1e-4)
 
