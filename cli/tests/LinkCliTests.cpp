@@ -446,7 +446,7 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     CHECK(flat.link({"status"}).answer.at("result").at("settings").at("far_glass_distance") == 0.0);
     REQUIRE(flat.link({"set", "--far-glass", "on"}).exitCode == kExitOk);
     const nlohmann::json on = flat.options();
-    CHECK_FALSE(on.contains("links") && on.at("links").contains("unreal") && on.at("links").at("unreal").contains("far_glass_distance"));
+    CHECK_FALSE((on.contains("links") && on.at("links").contains("unreal") && on.at("links").at("unreal").contains("far_glass_distance")));
     CHECK(flat.link({"status"}).answer.at("result").at("settings").at("far_glass_distance") == kDefaultFarGlassDistance);
 }
 
