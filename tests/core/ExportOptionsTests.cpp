@@ -156,11 +156,15 @@ TEST_CASE("a failed write leaves the old options file", "[core][exportoptions]")
     plynth::test::requireOk(writeExportOptions(dir.path(), busyOptions()));
     const std::string before = readTextFile(dir.path() / "export-options.json");
 
-    // A folder where the temporary file goes makes the write fail before the rename.
-    fs::create_directory(dir.path() / "export-options.json.tmp");
+    // Another program holding the file open makes the replacing step fail.
+    const HANDLE holder = CreateFileW((dir.path() / "export-options.json").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(holder != INVALID_HANDLE_VALUE);
     ExportOptions other;
     other.links[std::string(kUnrealLinkId)].gameplay = true;
-    REQUIRE_FALSE(writeExportOptions(dir.path(), other).ok());
+    const bool written = writeExportOptions(dir.path(), other).ok();
+    CloseHandle(holder);
+    REQUIRE_FALSE(written);
     REQUIRE(readTextFile(dir.path() / "export-options.json") == before);
 }
 

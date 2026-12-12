@@ -287,6 +287,7 @@ add_executable(plynth_core_tests
     core/ImportSearchFoldersTests.cpp
     core/CrashReportTests.cpp
     core/FolderSafetyTests.cpp
+    core/ProjectLockTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core
@@ -294,6 +295,7 @@ target_link_libraries(plynth_core_tests PRIVATE
     Clipper2::Clipper2
     unofficial::sqlite3::sqlite3
     nlohmann_json_schema_validator::validator)
+target_include_directories(plynth_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
 plynth_use_pch(plynth_core_tests PchTests.h)
 target_compile_definitions(plynth_core_tests PRIVATE
     PLYNTH_EXPECTED_VERSION="${PROJECT_VERSION}"
