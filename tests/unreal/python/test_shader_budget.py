@@ -107,8 +107,8 @@ class SendTests(unittest.TestCase):
 
     # Runs the instance step and the count for three plain materials and a glass one.
     def send(self):
-        entries = [material("RedBrick"), material("OakPlanks"), material("Plaster"),
-                   material("Glass", blend="translucent")]
+        entries = [material("RedBrick", values={"roughness": 0.9}), material("OakPlanks", values={"roughness": 0.4}),
+                   material("Plaster", values={"roughness": 0.7}), material("Glass", blend="translucent")]
         ctx = fake_engine.context(self.folder, document(entries, []))
         ctx.parents = {"master": self.master}
         instances.run(ctx)

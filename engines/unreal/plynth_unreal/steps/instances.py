@@ -46,8 +46,8 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
         if kept is not None:
             return kept
         source_hash = shared_hash(ctx, wanted, mode, stamps)
-        name = shared_content.instance_name(entry["key"], source_hash)
         folder, tag = shared_content.MATERIALS_FOLDER, shared_content.TAG
+        name = shared_name(ctx, entry, source_hash)
     else:
         name = instance_plan.instance_name(entry)
         folder, tag = ctx.materials_folder, None
@@ -72,6 +72,8 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
     if instance is None:
         ue.make_folder(folder)
         instance = make(entry, name, folder)
+        if folder == shared_content.MATERIALS_FOLDER:
+            shared_content.remember(ctx, folder, path)
     fill(ctx, instance, wanted, parent, mode)
     claim(instance, path, action, source_hash)
     instance_state.record(instance)
@@ -82,6 +84,17 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
 # building's folder.
 def shareable(ctx, wanted):
     return shared_content.can_share(ctx.content_path, [texture_path(ctx, name) for name in wanted["textures"].values()])
+
+
+# Returns the asset name of a building material's shared instance: MI_<key>_<hash start>, or the name of an instance
+# of the same content another key made, so equal materials of other names are one instance too.
+def shared_name(ctx, entry, source_hash):
+    name = shared_content.instance_name(entry["key"], source_hash)
+    folder = shared_content.MATERIALS_FOLDER
+    if ue.exists(folder + "/" + name):
+        return name
+    found = shared_content.find_by_content(ctx, folder, source_hash)
+    return found.rsplit("/", 1)[-1] if found else name
 
 
 # Returns the content hash of a shared instance: everything it sets, with the full path and source fingerprint of
