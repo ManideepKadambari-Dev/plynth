@@ -217,31 +217,34 @@ class TextureBudgetTests(ExportTest):
 
     # A part cap writes a picture only an item shows at the cap and, when streaming is asked, names its kind. A wall's
     # picture of the same size keeps its size and names no kind. With the item's catalog material a hero, its picture
-    # keeps its size and names no kind.
+    # keeps its size and names no kind. Each run starts from a fresh scene, since an export renames the materials of
+    # the scene it leaves open and points its images at the written files.
     def test_part_cap(self):
-        scenes.empty_scene()
         seat = self.make_maps("seat", {"base_color": (512, 512)})
         plaster = self.make_maps("plaster", {"base_color": (512, 512)}, {"base_color": 0.7})
-        scenes.add_box("chair_i1", (0, 0, 0), (0.9, 0.9, 1.0), "item", asset="chair",
-                       material=self.make_material("Seat", seat))
-        scenes.add_box("Wall", (2, 0, 0), (4, 0.2, 3), "walls", material=self.make_material("Plaster", plaster))
-        params = self.scene_params([{"name": "Seat", "asset": "chair"}, {"name": "Plaster"}])
-        params["texture_budget"]["part_max_size"] = {"item": 128}
-        params["texture_budget"]["part_streaming"] = True
-        result = self.export(params=params)
-        self.assertTrue(result["ok"], result["error"])
-        chairs = list(self.files_of(result["output"], "Chair_").values())
-        walls = list(self.files_of(result["output"], "Plaster_").values())
+
+        def run(seat_entry, heroes=None):
+            scenes.empty_scene()
+            scenes.add_box("chair_i1", (0, 0, 0), (0.9, 0.9, 1.0), "item", asset="chair",
+                           material=self.make_material("Seat", seat))
+            scenes.add_box("Wall", (2, 0, 0), (4, 0.2, 3), "walls", material=self.make_material("Plaster", plaster))
+            params = self.scene_params([seat_entry, {"name": "Plaster"}])
+            params["texture_budget"]["part_max_size"] = {"item": 128}
+            params["texture_budget"]["part_streaming"] = True
+            if heroes:
+                params["texture_budget"]["hero_materials"] = heroes
+            result = self.export(params=params)
+            self.assertTrue(result["ok"], result["error"])
+            return result["output"]
+
+        output = run({"name": "Seat", "asset": "chair"})
+        chairs = list(self.files_of(output, "Chair_").values())
+        walls = list(self.files_of(output, "Plaster_").values())
         self.assertEqual([(e["width"], e["source_width"], e.get("part_kind")) for e in chairs], [(128, 512, "item")])
         self.assertEqual([(e["width"], e.get("part_kind")) for e in walls], [(512, None)])
-        params = self.scene_params([{"name": "Seat", "asset": "chair", "material": "seat_cloth"}, {"name": "Plaster"}])
-        params["texture_budget"]["part_max_size"] = {"item": 128}
-        params["texture_budget"]["part_streaming"] = True
-        params["texture_budget"]["hero_materials"] = ["seat_cloth"]
-        result = self.export(params=params)
-        self.assertTrue(result["ok"], result["error"])
-        chairs = list(self.files_of(result["output"], "Chair_").values())
-        self.assertEqual([(e["width"], e.get("part_kind")) for e in chairs], [(512, None)])
+        output = run({"name": "Seat", "asset": "chair", "material": "seat_cloth"}, ["seat_cloth"])
+        chairs = list(self.files_of(output, "Chair_").values())
+        self.assertEqual([(e["width"], e["source_width"], e.get("part_kind")) for e in chairs], [(512, 512, None)])
 
     # Two assets that use one picture, copied to two paths, give one file that both materials point at.
     def test_same_content_once(self):
