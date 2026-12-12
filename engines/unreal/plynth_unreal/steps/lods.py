@@ -73,7 +73,8 @@ def set_sizes(tools, mesh):
     wanted = [round(size, 4) for size in lod_screen_sizes(count)]
     reader = getattr(tools, "get_lod_screen_sizes", None)
     current = [round(float(size), 4) for size in reader(mesh)] if reader else []
-    if current == wanted and not ue.try_get(mesh, "auto_compute_lod_screen_size", True):
+    # Unreal Engine 5.9 has no auto_compute_lod_screen_size property; without it only the sizes say whether to change.
+    if current == wanted and not ue.try_get(mesh, "auto_compute_lod_screen_size", False):
         return False
     ue.try_set(mesh, "auto_compute_lod_screen_size", False)
     if not tools.set_lod_screen_sizes(mesh, wanted):

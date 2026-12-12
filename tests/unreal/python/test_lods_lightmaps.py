@@ -252,6 +252,17 @@ class LodStepTests(unittest.TestCase):
         self.assertFalse(lods.bring_in(tools, mesh, files))
         self.assertFalse(lods.set_sizes(tools, mesh))
 
+    # On an engine without the automatic sizing property (5.9) sizes that are already right are no change, so the
+    # mesh is not marked updated on every send.
+    def test_sizes_without_auto_property(self):
+        mesh = Mesh(levels=3)
+        del mesh.properties["auto_compute_lod_screen_size"]
+        tools = Tools(mesh)
+        tools.sizes = [1.0, 0.5, 0.25]
+        self.assertFalse(lods.set_sizes(tools, mesh))
+        tools.sizes = [1.0, 0.4, 0.25]
+        self.assertTrue(lods.set_sizes(tools, mesh))
+
     # A mesh whose version files went away loses its levels.
     def test_levels_removed(self):
         mesh = Mesh(levels=3)
