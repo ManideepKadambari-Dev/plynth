@@ -1834,19 +1834,6 @@ void PropertiesPanel::buildRoomPage()
     connect(roomGallery_, &QCheckBox::clicked, this, [setGallery](bool) { setGallery(); });
     connect(roomGalleryStyle_, &QComboBox::activated, this, [setGallery](int) { setGallery(); });
 
-    roomDressing_ = new QCheckBox(tr("Set dressing"), grid->parentWidget());
-    t.setText(roomDressing_, TextRole::Body);
-    roomDressing_->setToolTip(tr("Let the build add small props to this room: books on shelves, things on tables and "
-                                 "pictures on the walls, from assets tagged for it"));
-    grid->addWidget(roomDressing_, grid->rowCount(), 1);
-    editors_.push_back(roomDressing_);
-    connect(roomDressing_, &QCheckBox::clicked, this, [this](bool on) {
-        if (refreshing_ || selection_.kind() != SelectionKind::Room)
-            return;
-        if (!controller_.run(std::make_unique<plynth::SetRoomDressingCommand>(selection_.id().toStdString(), on)).ok())
-            refresh();
-    });
-
     grid = addSection(grid, tr("Materials"));
     plynth::MaterialTarget floor;
     floor.kind = plynth::MaterialTarget::Kind::Room;
@@ -2096,10 +2083,6 @@ void PropertiesPanel::refreshRoom()
     const plynth::RoomShape shape = plynth::roomShape(*floor, *room);
     roomArea_->setText(QStringLiteral("%1 m\u00B2").arg(shape.area, 0, 'f', 2));
     roomWalls_->setText(QString::number(room->walls.size()));
-    {
-        const QSignalBlocker blocker(roomDressing_);
-        roomDressing_->setChecked(room->dressing);
-    }
     setSpin(roomLevel_, room->levelOffset);
     {
         const QSignalBlocker blocker(roomOwnCeiling_);

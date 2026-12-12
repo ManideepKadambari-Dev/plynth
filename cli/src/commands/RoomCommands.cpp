@@ -75,11 +75,16 @@ Answer roomAdd(const RunContext& context, const AddOptions& options) {
     });
 }
 
-// Sets or clears the type of a room and turns its set dressing on or off, as one step. What is left out stays.
+// Sets or clears the type of a room. --dressing is refused with a clear message, since set dressing was removed.
 Answer roomSet(const RunContext& context, const SetOptions& options) {
     const std::string name = "room set";
-    if (options.type.empty() && options.dressing.empty()) {
-        return badArguments(name, "bad_arguments", "Give at least one of --type and --dressing.");
+    if (!options.dressing.empty()) {
+        return badArguments(name, "bad_arguments",
+                            "Set dressing was removed in 0.5.6: Plynth no longer adds props. Place furniture with place "
+                            "or item add.");
+    }
+    if (options.type.empty()) {
+        return badArguments(name, "bad_arguments", "Give --type.");
     }
     useSettingsRoomTypes();
     return editProject(name, context, options.project, [&](Document& document) {
@@ -94,9 +99,6 @@ Answer roomSet(const RunContext& context, const SetOptions& options) {
                 type = options.type;
             }
             group->add(std::make_unique<SetRoomTypeCommand>(options.id, type));
-        }
-        if (!options.dressing.empty()) {
-            group->add(std::make_unique<SetRoomDressingCommand>(options.id, options.dressing == "on"));
         }
         Answer failed;
         if (!runCommand(name, document, std::move(group), failed)) {
@@ -209,7 +211,6 @@ Json roomEntry(const Floor& floor, const Room& room) {
     entry["closed"] = shape.closed;
     entry["area"] = roundedArea(shape.area);
     entry["label"] = std::move(label);
-    entry["dressing"] = room.dressing;
     if (room.levelOffset != 0.0) {
         entry["level_offset"] = room.levelOffset;
     }
@@ -245,15 +246,14 @@ std::vector<CommandSpec> roomCommands() {
 
     CommandSpec set;
     set.words = {"room", "set"};
-    set.description = "Change the type of a room, or turn its set dressing on or off.";
+    set.description = "Change the type of a room.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addProjectOption(sub, options->project);
         sub.add_option("id", options->id, "Id of the room.")->type_name("id")->required();
         sub.add_option("--type", options->type, "Room type id, or none to clear it.")->type_name("id|none");
-        sub.add_option("--dressing", options->dressing, "Whether the build adds small props to the room.")
-            ->type_name("on|off")
-            ->check(CLI::IsMember({"on", "off"}));
+        sub.add_option("--dressing", options->dressing, "Removed in 0.5.6 with set dressing; refused.")
+            ->type_name("on|off");
         return [options](const RunContext& context) { return roomSet(context, *options); };
     };
 

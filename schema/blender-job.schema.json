@@ -586,7 +586,7 @@
                   "max_size": { "description": "null: full size, no picture is made smaller.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
                   "small_item_max_size": { "description": "null: small items get max_size.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
                   "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 },
-                  "part_max_size": { "description": "Issue 249, written only when the user set it. Kind of part (item, dressing, door, window, railing, stair, part) to the largest side of the pictures only that kind uses. A picture a wall or another uncapped kind also shows keeps its size.", "type": "object", "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
+                  "part_max_size": { "description": "Issue 249, written only when the user set it. Kind of part (item, door, window, railing, stair, part) to the largest side of the pictures only that kind uses. A picture a wall or another uncapped kind also shows keeps its size.", "type": "object", "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
                   "hero_materials": { "description": "Issue 249, written only when the user set it. Catalog material ids whose pictures never get part_max_size or small_item_max_size.", "type": "array", "items": { "type": "string" } },
                   "part_streaming": { "description": "Issue 249, written only when true. Report each picture a part cap applied to with its part_kind so the engine can import it with mipmaps and streaming.", "const": true }
                 }
@@ -898,48 +898,6 @@
         "height": {
           "type": "number",
           "exclusiveMinimum": 0
-        }
-      }
-    },
-    "finishDressing": {
-      "type": "object",
-      "required": [
-        "id",
-        "room",
-        "rule",
-        "host",
-        "asset",
-        "location",
-        "rotation_z",
-        "size"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
-        },
-        "room": {
-          "$ref": "#/definitions/planId"
-        },
-        "rule": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9_]*$"
-        },
-        "host": {
-          "$ref": "#/definitions/planId"
-        },
-        "asset": {
-          "$ref": "#/definitions/catalogId"
-        },
-        "location": {
-          "$ref": "#/definitions/finishVec3"
-        },
-        "rotation_z": {
-          "type": "number"
-        },
-        "size": {
-          "$ref": "#/definitions/finishSize"
         }
       }
     },
@@ -1804,7 +1762,6 @@
           "items": { "$ref": "#/definitions/collisionShape" }
         },
         "trim": { "description": "Skirting boards, cornices, casings, sills, railings and guards, as sweeps. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/finishTrim" } },
-        "dressing": { "description": "Set dressing props, instances of assets of the assets list. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/finishDressing" } },
         "lights": { "description": "Point lights at the light markers. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/finishLight" } },
         "parts": { "description": "The floor's build parts. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/buildPart" } },
         "strip_lights": { "description": "The floor's strip lights. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/stripLight" } },

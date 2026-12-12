@@ -391,7 +391,7 @@ TEST_CASE("an interior style file that breaks the format is refused with where",
     CHECK(parse("{" + head + R"(,"fixtures":[{"layout":"grid"}]})").status.where == "/fixtures/0/kind");
     CHECK(parse("{" + head + R"(,"trim":{"dado":{}}})").status.where == "/trim/dado");
     CHECK(parse("{" + head + R"(,"window_fill":3})").status.where == "/window_fill");
-    CHECK(parse("{" + head + R"(,"dressing_tags":[1]})").status.where == "/dressing_tags/0");
+    CHECK(parse("{" + head + R"(,"dressing_tags":["luxury"]})").status.ok());
     CHECK(parse("{" + head + R"(,"light_level":9})").status.code == ErrorCode::BadFile);
     CHECK(parse(R"({"format":"plynth-interior","version":1,"id":"Bad","name":"A"})").status.code == ErrorCode::BadFile);
 

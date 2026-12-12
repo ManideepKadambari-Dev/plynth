@@ -257,12 +257,12 @@ private:
     }
 };
 
-// The collision a library asset of a kind has in the library: its own hull for furniture and set dressing, a box for the
+// The collision a library asset of a kind has in the library: its own hull for furniture, a box for the
 // kinds that are solid, nothing for doors and windows, which are walked through.
 AssemblyCollision libraryCollision(std::string_view kind)
 {
     if (kind == "door" || kind == "window") return AssemblyCollision::None;
-    if (kind == "item" || kind == "dressing") return AssemblyCollision::Ucx;
+    if (kind == "item") return AssemblyCollision::Ucx;
     return AssemblyCollision::Box;
 }
 
@@ -299,11 +299,11 @@ std::string shellGroup(const std::string& zone)
     return "shell";
 }
 
-// True for a part or library kind that is made for the outside: everything but furniture and set dressing. The
+// True for a part or library kind that is made for the outside: everything but furniture. The
 // outside only Blueprint takes the parts it tags so.
 bool outsideKind(std::string_view kind)
 {
-    return kind != "item" && kind != "dressing";
+    return kind != "item";
 }
 
 // The shell meshes: every mesh of every group file that is not a file of parts, one assembly mesh and one component

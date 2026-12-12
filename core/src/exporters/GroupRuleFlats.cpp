@@ -35,8 +35,7 @@ std::string groupName(const Flat& flat)
     return prefix + name;
 }
 
-// One group for each flat: its rooms' floors and ceilings, the items in those rooms, their set dressing and the
-// front door. It comes before the other rules so its members are not taken by them.
+// One group for each flat: its rooms' floors and ceilings, the items in those rooms and the front door. It comes before the other rules so its members are not taken by them.
 class FlatsRule final : public ExportGroupRule {
 public:
     std::string_view id() const override { return "flats"; }
@@ -63,7 +62,6 @@ public:
                             group.members.push_back({std::string(isGeneratorItem(item) ? kKindGenerator : kKindItem), item.id});
                         }
                     }
-                    if (room->dressing) group.members.push_back({std::string(kKindDressing), room->id});
                 }
                 if (flat.frontDoor && findOpening(floor, *flat.frontDoor)) group.members.push_back({std::string(kKindDoor), *flat.frontDoor});
                 out.push_back(std::move(group));

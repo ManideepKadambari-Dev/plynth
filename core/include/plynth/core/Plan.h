@@ -282,7 +282,6 @@ struct Room {
     std::optional<std::string> floorMaterial;
     std::optional<std::string> wallMaterial;
     std::optional<std::string> ceilingMaterial;
-    bool dressing = true; // set dressing rules add props to this room (plan format 7)
     // Plan 0.4.3, optional, written only when set.
     std::optional<FalseCeiling> falseCeiling;   // "false_ceiling"
     std::optional<std::string> interiorStyle;   // "interior_style" (issue 156), the id of the style last applied

@@ -1,7 +1,7 @@
 """Makes the sample projects samples/projects/apartment and samples/projects/house with plynth commands.
 
 It works in a scratch folder: a library with the sample items, then each project from the sample plans (scale,
-detection, room types, furniture, materials, a catalog door, lights, set dressing, the license report, and for
+detection, room types, furniture, materials, a catalog door, lights, the license report, and for
 the house the upper floor, a stair and roofs). Only the project files are copied into samples/projects, and samples.json lists both.
 Run it in a shell whose PLYNTH_CONFIG_DIR and Blender variables keep it away from your own settings:
 

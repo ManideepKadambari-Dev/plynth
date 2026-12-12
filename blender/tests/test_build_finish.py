@@ -9,7 +9,7 @@ import bpy
 
 from build_helpers import BuildTest, load_params
 from plynth import meshes
-from plynth.building import dressing, lights, opening_assets, trim
+from plynth.building import lights, opening_assets, trim
 
 BOX = [(0.0, 0.0), (0.02, 0.0), (0.02, 0.1), (0.0, 0.1)]
 
@@ -134,23 +134,6 @@ class FinishBuildTests(BuildTest):
         self.assertEqual(problems[0]["object"], "o2")
         self.assertEqual(ctx.state["counts"]["opening_assets"], 1)
 
-    def test_dressing_shares_asset_collections(self):
-        books = self.cube_asset("books")
-        prop = {"room": "r1", "rule": "books", "host": "i4", "asset": "books", "rotation_z": 0.0,
-                "size": {"width": 0.3, "depth": 0.2, "height": 0.25}}
-        floors = [{"id": "f1", "dressing": [dict(prop, id="r1_d01", location=[1.0, -1.0, 0.4]),
-                                            dict(prop, id="r1_d02", location=[1.3, -1.0, 0.4]),
-                                            dict(prop, id="r1_d03", asset="vase", location=[2.0, -1.0, 0.8])]}]
-        ctx = FakeContext(floors, {"books": books})
-        dressing.run(ctx)
-        first = bpy.data.objects["books_r1_D01"]
-        second = bpy.data.objects["books_r1_D02"]
-        self.assertIs(first.instance_collection, second.instance_collection)
-        self.assertEqual(first["plynth_kind"], "dressing")
-        self.assertEqual(first["plynth_id"], "r1")
-        self.assertEqual(ctx.state["counts"]["dressing"], 2)
-        self.assertEqual([p["code"] for p in ctx.state["problems"]], ["dressing_failed"])
-
     def test_trim_gets_its_material_after_the_materials_step(self):
         params = copy.deepcopy(load_params("square_room"))
         entry = trim_entry("skirting", "f1_Skirting", [square_ring(0.1, 3.9, 0.0)])
@@ -173,7 +156,7 @@ class FinishBuildTests(BuildTest):
 
     def test_steps_skip_floors_without_their_fields(self):
         ctx = FakeContext([{"id": "f1"}], {})
-        for module in (trim, dressing, lights, opening_assets):
+        for module in (trim, lights, opening_assets):
             module.run(ctx)
         self.assertNotIn("problems", ctx.state)
 

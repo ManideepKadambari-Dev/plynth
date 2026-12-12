@@ -248,11 +248,6 @@ std::string exportMemberLabel(const Plan& plan, const ExportMember& member)
     if (member.kind == kKindRailing || member.kind == kKindGuard) {
         return std::string(member.kind == kKindRailing ? "Railing of stair " : "Guard of stair ") + member.id;
     }
-    if (member.kind == kKindDressing) {
-        const Room* room = findRoomAnywhere(plan, member.id);
-        if (!room) return pair;
-        return "Set dressing of " + roomLabelWithId(*room);
-    }
     if (member.kind == kKindFloor || member.kind == kKindCeiling) {
         const Room* room = findRoomAnywhere(plan, member.id);
         if (!room) return pair;

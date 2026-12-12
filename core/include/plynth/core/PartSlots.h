@@ -20,7 +20,7 @@ using Json = nlohmann::ordered_json;
 // export (both profiles) gives every wall face and every other building part its own slot, named after plan ids
 // so the name stays the same from one build to the next. Each part slot shows the material of the shared slot
 // it came from (its base), so nothing looks different until a user puts their own material on it in the engine.
-// Items, generator items, set dressing, lights and kit pieces keep their own slots.
+// Items, generator items, lights and kit pieces keep their own slots.
 //
 // Names (letters, digits and "_"; ids with other characters get "_" for them):
 //   a wall face, one per wall and side            Wall_<wall>_Left, Wall_<wall>_Right

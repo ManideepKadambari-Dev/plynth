@@ -158,7 +158,7 @@ using Json = nlohmann::ordered_json;
 //                   nothing was written
 // The steps below were added for the game budget and the engine links (ExportBudget.h):
 //   instances       (order 15) only with shaping.instances: every collection instance of an asset (items, door and
-//                   window assets, set dressing, railing assets) that two or more placements use is taken out of
+//                   window assets, railing assets) that two or more placements use is taken out of
 //                   the scene before prepare and joined once, at the asset's own origin, into one mesh of
 //                   plynth_kind "instance"; a placement that turns the asset inside out uses a second, mirrored
 //                   mesh, so every placement matrix has a positive determinant. An asset used once stays where it
@@ -168,7 +168,7 @@ using Json = nlohmann::ordered_json;
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
 //                   stays whole. Counts the faces it removed
-//   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item and dressing meshes only,
+//   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item meshes only,
 //                   a face goes when it is part of a closed object with its normals out and every triangle of
 //                   it lies completely against an opaque building face that faces it (within 1 mm), found by
 //                   cutting the triangle out of the touching building triangles exactly. The underside of a
@@ -193,7 +193,7 @@ using Json = nlohmann::ordered_json;
 //                   building mesh inside (1) or outside (0) in the integer face attribute plynth_inside. Wall faces
 //                   by the room they look into (a wall that looks into a room on both sides is an inside wall and is
 //                   inside whole; on any other wall the faces that look into a room are inside, and its cut faces,
-//                   tops and ends that look into no room are outside), items and set dressing are
+//                   tops and ends that look into no room are outside), items are
 //                   inside, floors, ceilings, slabs, roofs and stairs by what a ray from a face can reach (outside when any ray from
 //                   any of its sample points gets out of the building), doors and windows by the wall they stand in,
 //                   every other part is outside. With split_interior each mesh with faces of both kinds is cut in two:

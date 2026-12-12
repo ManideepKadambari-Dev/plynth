@@ -109,7 +109,7 @@ TEST_CASE("a plan that uses no shape field writes none of the plan 15 keys", "[c
 {
     Project p = squareHouse();
     const nlohmann::ordered_json json = planToJson(p.plan);
-    CHECK(json["version"] == 16);
+    CHECK(json["version"] == 17);
     const std::string text = json.dump();
     for (const char* key : {"level_offset", "steps_at_doors", "\"jali\"", "\"lean\"", "\"batter\"", "\"shells\"", "\"decals\""}) {
         INFO(key);
@@ -180,7 +180,7 @@ TEST_CASE("a plan 14 file opens as plan 15 with every shape field at its default
         for (const Room& r : floor.rooms) CHECK(r.levelOffset == 0.0);
         for (const Opening& o : floor.openings) CHECK_FALSE(o.jali);
     }
-    CHECK(savedText(planToJson(read.plan)) == withVersion(text, 14, 16));
+    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(withVersion(text, 14, 17)));
 }
 
 TEST_CASE("the plan 15 fixture keeps its shape fields and saves with only its version changed", "[core][plan][json][shapes15]")
@@ -212,24 +212,26 @@ TEST_CASE("the plan 15 fixture keeps its shape fields and saves with only its ve
     CHECK(floor.shells[0].openings.size() == 1);
     test::requirePlanValid(read.plan);
     for (const Decal& decal : floor.decals) CHECK_FALSE(decal.style.has_value());
-    CHECK(savedText(planToJson(read.plan)) == withVersion(text, 15, 16));
+    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(withVersion(text, 15, 17)));
 }
 
-TEST_CASE("the plan 16 fixture keeps the style of a decal and saves unchanged", "[core][plan][json][styles16]")
+TEST_CASE("the plan 16 fixture keeps the style of a decal and saves as plan 17 without the dressing switch", "[core][plan][json][styles16]")
 {
     const std::string text = fixture("plan.v16.json");
     const PlanRead read = planFromJson(nlohmann::ordered_json::parse(text));
     test::requireOk(read.status);
-    CHECK_FALSE(read.migrated);
+    CHECK(read.migrated);
     CHECK(read.fileVersion == 16);
     const Floor& floor = read.plan.floors[0];
     REQUIRE(floor.decals.size() == 2);
     CHECK(floor.decals[0].style == std::optional<std::string>("cottage"));
     CHECK_FALSE(floor.decals[1].style.has_value());
     test::requirePlanValid(read.plan);
-    CHECK(savedText(planToJson(read.plan)) == text);
-    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(text)) == "");
+    CHECK(savedText(planToJson(read.plan)) == fixture("plan.v17.json"));
+    CHECK(plynth::test::schemaProblem("plan.v16.schema.json", nlohmann::json::parse(text)) == "");
     CHECK(plynth::test::schemaProblem("plan.v15.schema.json", nlohmann::json::parse(text)) != "");
+    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(fixture("plan.v17.json"))) == "");
+    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(text)) != "");
 }
 
 TEST_CASE("a decal writes its style only when it has one and refuses a bad style name", "[core][plan][json][styles16]")

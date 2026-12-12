@@ -4,6 +4,10 @@ Plynth turns a 2D floor plan image into a game-ready 3D building for Unreal Engi
 
 This is the second alpha. The version number stays plain 0.5.6, and the app, the installer and the update dialog say "alpha". It works end to end, but expect rough edges and keep a copy of projects you care about. It is free and open source.
 
+## Rooms
+
+- **Set dressing is removed:** Plynth no longer adds books, table props or pictures; furnish rooms yourself from the app, the command line or the library. Old projects open as before.
+
 ## Lights
 
 - **Realistic brightness that stays in its room.** Every Plynth light now has a real brightness in lumens, by the same rules in Blender, the FBX and Unreal Engine: a ceiling light gives 800 to 1600 lumens by its room's area (always 800 before), a wall light 400, a standing lamp 800, light strips at most 300 lumens a metre (100 for step lights; the modern villa's upper soffit strip went from 13,600 to 2,550 lumens) and downlights share their room at about 150 lumens a square metre. In Unreal Engine each light reaches no further than the far corner of its room, and cove, soffit and edge strips now cast shadows, so lights inside no longer shine through walls onto the facade. Plans are unchanged: a strip's power and a fixture's watts keep their values and count as LED watts. Blender renders change too: ceiling lights in large rooms and cove strips are brighter there than before, step lights a little dimmer.

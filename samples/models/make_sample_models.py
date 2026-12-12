@@ -201,7 +201,7 @@ WINDOW_BOXES = [
     ("Glass", (0.06, 1.14), (0.035, 0.045), (0.06, 1.14), "Glass"),
 ]
 
-# Shelf 0.80 x 0.30 x 1.80: two sides, a back and four boards below the top, so set dressing finds supports.
+# Shelf 0.80 x 0.30 x 1.80: two sides, a back and four boards below the top.
 SHELF_BOXES = [
     ("Side_L", (0.00, 0.02), (0.00, 0.30), (0.00, 1.80), "Wood"),
     ("Side_R", (0.78, 0.80), (0.00, 0.30), (0.00, 1.80), "Wood"),

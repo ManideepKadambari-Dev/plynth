@@ -149,7 +149,7 @@ TEST_CASE("plan 0.4.3 objects round trip through the plan file and fit the schem
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 16);
+    CHECK(json["version"] == 17);
     CHECK(json["floors"][0]["walls"][1]["kind"] == "log");
     CHECK(json["floors"][0]["walls"][1]["log"].contains("corner_asset"));
     CHECK(json["floors"][0]["walls"][0]["half_timber"]["side"] == "right");
@@ -266,8 +266,8 @@ TEST_CASE("a plan 12 file saved by 0.4.2 opens as plan 13 and saves with only it
     const std::size_t at = text.find(oldVersion);
     REQUIRE(at != std::string::npos);
     std::string expected = text;
-    expected.replace(at, oldVersion.size(), "\"version\": 16,");
-    CHECK(savedText(planToJson(read.plan)) == expected);
+    expected.replace(at, oldVersion.size(), "\"version\": 17,");
+    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(expected));
 }
 
 TEST_CASE("the build job of every sample is untouched by the plan 0.4.3 hooks", "[core][build][json][contract433]")

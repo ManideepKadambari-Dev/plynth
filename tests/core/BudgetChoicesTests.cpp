@@ -45,7 +45,7 @@ Status checkChanged(const std::function<void(ExportBudget&)>& change)
 ExportBudget everyChoice()
 {
     ExportBudget b;
-    b.partTextures.sizes = {{"item", 1024}, {"dressing", 512}};
+    b.partTextures.sizes = {{"item", 1024}, {"stair", 512}};
     b.partTextures.heroMaterials = {"brick_red"};
     b.partTextures.streaming = true;
     b.lightBudget.enabled = true;
@@ -446,7 +446,7 @@ TEST_CASE("an export job carries each choice only when it is on", "[core][export
     CHECK(schemaProblem("blender-job.schema.json", plain(job)) == "");
     const Json& params = job["params"];
     CHECK(params["texture_budget"]["part_max_size"]["item"] == 1024);
-    CHECK(params["texture_budget"]["part_max_size"]["dressing"] == 512);
+    CHECK(params["texture_budget"]["part_max_size"]["stair"] == 512);
     CHECK(params["texture_budget"]["hero_materials"][0] == "brick_red");
     CHECK(params["texture_budget"]["part_streaming"] == true);
     CHECK(params["light_budget"]["lights"]["l1"]["shadow"] == true);
@@ -570,4 +570,13 @@ TEST_CASE("picking a quality target keeps the budget choices", "[core][budget][c
     CHECK(project.settings.budget.textureSize == 4096);
     command.undo(project);
     CHECK(project.settings.budget == choices);
+}
+
+TEST_CASE("a saved texture size for set dressing, removed in 0.5.6, is dropped when read", "[core][budget][choices]")
+{
+    PartTextureBudget read;
+    const Json saved = Json::parse(R"({"sizes": {"item": 1024, "dressing": 512}})");
+    test::requireOk(partTextureBudgetFromJson(saved, read));
+    CHECK(read.sizes == std::map<std::string, int>{{"item", 1024}});
+    CHECK_FALSE(isPartTextureKind("dressing"));
 }

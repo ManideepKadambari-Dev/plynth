@@ -43,7 +43,6 @@ inline constexpr std::string_view kKindKit = "kit";               // kit pieces 
 inline constexpr std::string_view kKindTrim = "trim";             // id: the floor (Trim.h)
 inline constexpr std::string_view kKindRailing = "railing";       // id: the stair, or a drawn railing (Railings.h)
 inline constexpr std::string_view kKindGuard = "guard";           // id: the stair
-inline constexpr std::string_view kKindDressing = "dressing";     // id: the room (Dressing.h)
 
 // The built-in rules and the groups they make, in this order (one file each in core/src/exporters/, named
 // GroupRule<Name>.cpp, so the existing exporters glob picks them up):
@@ -59,8 +58,7 @@ inline constexpr std::string_view kKindDressing = "dressing";     // id: the roo
 //                        characters other than a to z, 0 to 9 and "_" as "_"), name "Furniture <Label>" where
 //                        Label is roomSlotLabel (MaterialSlots.h), with " <room id>" added when two rooms share
 //                        the label; one member for each of its items, as below. Items with no room go to
-//                        group "furniture", name "Furniture" (DESIGN.md: "furniture, one FBX per room"); a room
-//                        group also takes the room's set dressing (kind "dressing", the room id) when it is on
+//                        group "furniture", name "Furniture" (DESIGN.md: "furniture, one FBX per room")
 // Exact members only for objects the plan says the build makes: walls for a floor with walls, thresholds for
 // a floor with a door or plain opening at sill 0, floor and ceiling for each room, door or window for each
 // opening of that type, and one member for each item. An item is an asset or a generator, never both:
@@ -107,7 +105,7 @@ void nameExportGroupFiles(std::vector<ExportGroup>& groups, std::string_view pro
 // A plain label for a member, for the review list, from the plan that was built: "Walls, Floor 1",
 // "Thresholds, Floor 1", "Floor of Kitchen r3", "Ceiling of Kitchen r3", "Door o3", "Window o5",
 // "<asset> i4" for an item member (the item's asset id), "<generator> i4" for a generator member (the
-// generator's name), "Trim, Floor 1", "Railing of stair s1", "Guard of stair s1", "Set dressing of Kitchen r3",
+// generator's name), "Trim, Floor 1", "Railing of stair s1", "Guard of stair s1",
 // "Every <kind>" for an empty id, and "<kind> <id>" for anything else.
 std::string exportMemberLabel(const Plan& plan, const ExportMember& member);
 

@@ -548,7 +548,7 @@ int BuildReport::warningCount() const
 
 namespace {
 
-// True when the job has furniture, set dressing or catalog assets, the work a step cache saves.
+// True when the job has furniture or catalog assets, the work a step cache saves.
 bool jobHasItemsOrAssets(const Json& params)
 {
     if (params.contains("assets") && params["assets"].is_array() && !params["assets"].empty()) return true;

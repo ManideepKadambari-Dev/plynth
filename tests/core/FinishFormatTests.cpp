@@ -29,7 +29,6 @@ Plan litPlan()
     Room r;
     r.id = "r1";
     r.walls = {"w1", "w2", "w3", "w4"};
-    r.dressing = false;
     f.rooms = {r};
     Opening door = test::doorOn("w1", 2.0);
     door.id = "o1";
@@ -76,16 +75,16 @@ void dropFromEach(Json& list, const char* key)
 
 }
 
-TEST_CASE("plan 7 keeps lights, dressing and automatic frames", "[core][json][finish]")
+TEST_CASE("plan 7 keeps lights and automatic frames, and a room has no dressing switch since plan 17", "[core][json][finish]")
 {
     const Plan plan = litPlan();
     test::requirePlanValid(plan);
     const Json json = planToJson(plan);
-    CHECK(json["version"] == 16);
+    CHECK(json["version"] == 17);
     CHECK(json["floors"][0]["lights"].size() == 2);
     CHECK(json["floors"][0]["lights"][1]["kind"] == "standing");
     CHECK(json["floors"][0]["lights"][1]["room"].is_null());
-    CHECK(json["floors"][0]["rooms"][0]["dressing"] == false);
+    CHECK_FALSE(json["floors"][0]["rooms"][0].contains("dressing"));
     CHECK(json["floors"][0]["openings"][0]["auto_frame"] == false);
     CHECK(schemaProblem("plan.schema.json", plain(json)) == "");
     CHECK(schemaProblem("plan.v6.schema.json", plain(json)) != "");
@@ -110,12 +109,11 @@ TEST_CASE("a version 6 plan opens at 7 with the finishing defaults", "[core][jso
     CHECK(read.fileVersion == 6);
     CHECK(read.migrated);
     CHECK(read.plan.floors[0].lights.empty());
-    CHECK(read.plan.floors[0].rooms[0].dressing);
     CHECK(read.plan.floors[0].openings[0].autoFrame);
-    CHECK(planToJson(read.plan)["version"] == 16);
+    CHECK(planToJson(read.plan)["version"] == 17);
 
     Json newer = planToJson(litPlan());
-    newer["version"] = 17;
+    newer["version"] = 18;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 
@@ -154,7 +152,7 @@ TEST_CASE("every light rule of the plan check", "[core][json][finish]")
     noZ["floors"][0]["lights"][0].erase("z");
     CHECK(planFromJson(noZ).status.code == ErrorCode::BadFile);
     Json flag = planToJson(litPlan());
-    flag["floors"][0]["rooms"][0]["dressing"] = "no";
+    flag["floors"][0]["rooms"][0]["dressing"] = true;
     CHECK(planFromJson(flag).status.code == ErrorCode::BadFile);
 }
 

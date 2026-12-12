@@ -1,7 +1,6 @@
 #include "SchemaSupport.h"
 
 #include <plynth/core/Choices.h>
-#include <plynth/core/Dressing.h>
 #include <plynth/core/GameplayData.h>
 #include <plynth/core/OpeningAssets.h>
 #include <plynth/core/Trim.h>
@@ -19,11 +18,9 @@ TEST_CASE("The finishing types start empty and compare by value", "[choice]")
     const OpeningAssetBuild placed{};
     CHECK(placed.scale == Vec3{1.0, 1.0, 1.0});
     CHECK(BuildChoices{} == BuildChoices{});
-    CHECK(DressingPlacement{} == DressingPlacement{});
     CHECK(VariationChange{}.target == VariationTarget::Item);
     CHECK(GameplayData{} == GameplayData{});
     CHECK(kGameplayVersion == 1);
-    CHECK(kMaxDressingPerRoom == 40);
     CHECK(VariationSettings{}.seed == 0u);
 }
 
@@ -35,8 +32,6 @@ TEST_CASE("The finishing fields of a build job floor match their schema", "[choi
                 "slot": "Trim", "material": "painted_wood",
                 "sweeps": [{"closed": false, "sections": [[[0, 0, 0], [0.01, 0, 0], [0, 0, 0.1]],
                                                           [[1, 0, 0], [1.01, 0, 0], [1, 0, 0.1]]]}]}],
-      "dressing": [{"id": "r1_d01", "room": "r1", "rule": "books", "host": "i4", "asset": "books",
-                    "location": [0, 0, 0], "rotation_z": 0.0, "size": {"width": 0.3, "depth": 0.2, "height": 0.25}}],
       "lights": [{"id": "l1", "kind": "ceiling", "location": [0, 0, 2.9], "power": 60, "color": [1.0, 0.9, 0.8]}]
     })";
     CHECK(plynth::test::schemaProblemForText("blender-job-finish.schema.json", text) == "");

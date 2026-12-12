@@ -35,7 +35,7 @@ void addWall(Project& p, const std::string& id, const std::string& from, const s
 }
 
 // A 6 by 4 rectangle p1 (0, 0), p2 (6, 0), p3 (6, 4), p4 (0, 4) with walls w1..w4 0.3 thick and a room r1 on
-// them: a kitchen with materials and no dressing, a window o1 on w1 centred 4.5 m along it, an item i1 at (1, 2)
+// them: a kitchen with materials, a window o1 on w1 centred 4.5 m along it, an item i1 at (1, 2)
 // and i2 at (5, 2), and a light l1 at (1, 1), all in r1.
 Project roomProject()
 {
@@ -53,7 +53,6 @@ Project roomProject()
     r.floorMaterial = "oak";
     r.wallMaterial = "plaster";
     r.ceilingMaterial = "white";
-    r.dressing = false;
     f.rooms = {r};
     Opening o;
     o.id = "o1";
@@ -151,13 +150,12 @@ TEST_CASE("a wall drawn across a room splits it in one undo step", "[core][comma
         REQUIRE(wallSet(f, "r1").count(c.wallId()) == 1);
         REQUIRE(wallSet(f, made).count(c.wallId()) == 1);
     }
-    SECTION("the new part copies the type, materials and dressing") {
+    SECTION("the new part copies the type and materials") {
         const Room& part = f.rooms[1];
         REQUIRE(part.type == std::optional<std::string>("kitchen"));
         REQUIRE(part.floorMaterial == std::optional<std::string>("oak"));
         REQUIRE(part.wallMaterial == std::optional<std::string>("plaster"));
         REQUIRE(part.ceilingMaterial == std::optional<std::string>("white"));
-        REQUIRE_FALSE(part.dressing);
     }
     SECTION("items and lights in the new part move to it, the rest stay") {
         REQUIRE(findItem(f, "i1")->room == made);

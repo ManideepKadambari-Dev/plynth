@@ -347,7 +347,6 @@ TEST_CASE("a project unpacked into a library with the same candidates resolves t
         const ResolvedBuild there = resolveBuild(project, choicesB);
         CHECK(here.project == there.project);
         CHECK(here.changes == there.changes);
-        CHECK(here.dressing == there.dressing);
         CHECK(here.frames == there.frames);
     }
 }

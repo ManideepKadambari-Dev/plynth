@@ -148,7 +148,7 @@ TEST_CASE("the grouped export also writes gameplay data", "[core][export][gamepl
     CHECK(fs::is_regular_file(f.gameplayFile()));
 }
 
-TEST_CASE("trim, railings, guards and set dressing have their export groups", "[core][exportgroups][finish]")
+TEST_CASE("trim, railings and guards have their export groups", "[core][exportgroups][finish]")
 {
     Project p = litSquare();
     p.settings.exportMode = ExportMode::Grouped;
@@ -163,15 +163,13 @@ TEST_CASE("trim, railings, guards and set dressing have their export groups", "[
     CHECK(holds(*surfaces, "railing", ""));
     CHECK(holds(*surfaces, "guard", ""));
     CHECK(holds(*surfaces, "light", ""));
-    CHECK(holds(*furniture, "dressing", "r1"));
+    CHECK_FALSE(holds(*furniture, "dressing", "r1"));
 
-    p.plan.floors[0].rooms[0].dressing = false;
     for (TrimKind kind : {TrimKind::Skirting, TrimKind::Cornice, TrimKind::Casing, TrimKind::Sill}) {
         trimStyle(p.settings.trim, kind).enabled = false;
     }
     groups = automaticExportGroups(p);
     CHECK_FALSE(holds(*groupOf(groups, "structure"), "trim", "f1"));
-    CHECK_FALSE(holds(*groupOf(groups, "furniture_r1"), "dressing", "r1"));
 }
 
 TEST_CASE("the plain export leaves the gameplay data out and removes an old file", "[core][export][gameplay][profile]")
