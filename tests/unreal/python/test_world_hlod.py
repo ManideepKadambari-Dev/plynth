@@ -106,6 +106,8 @@ class WorldHlodTests(unittest.TestCase):
         self.night.start()
 
     def tearDown(self):
+        for patch in reversed(getattr(self, "modifier_patches", [])):
+            patch.stop()
         self.night.stop()
         self.names.stop()
         self.engine.__exit__(None, None, None)
@@ -181,43 +183,76 @@ class WorldHlodTests(unittest.TestCase):
         self.assertNotIn(hlod_material.PATH, self.store.assets)
         self.assertIsNone(self.store.assets[FAR1].props["hlod_builder_settings"].props["hlod_material"])
 
-    # With the engine's modifier the parent layer bakes with NightAmount at 1, once, and the send says nothing about it.
-    def test_night_is_baked(self):
+    # Puts the engine's modifier and Plynth's Blueprint calls on the stand-in module for one test. Returns the engine's
+    # modifier class, the class Plynth's modifier Blueprint makes and its default object.
+    def modifier_engine(self):
         class Modifier(fake_engine.Obj):
+            pass
+
+        class Blueprint(fake_engine.Asset):
             pass
 
         # The engine's struct and class carry only the properties its headers give them: ParameterName and
         # OverrideValue, MPC and ScalarParameters.
+        made_class = fake_engine.Asset(world.MODIFIER_PATH + "_C")
         default = Modifier(mpc=None, scalar_parameters=[])
+        assets = type("Assets", (), {"duplicate_asset": staticmethod(self.duplicate),
+                                     "load_blueprint_class": staticmethod(
+                                         lambda path: made_class if path in self.store.assets else None)})
         patches = [mock.patch.object(UNREAL, "MaterialParameterCollectionHLODModifier", Modifier, create=True),
                    mock.patch.object(UNREAL, "HLODModifierScalarParameter",
                                      lambda: fake_engine.Obj(parameter_name="None", override_value=0.0), create=True),
-                   mock.patch.object(UNREAL, "get_default_object", lambda cls: default, create=True)]
+                   mock.patch.object(UNREAL, "get_default_object",
+                                     lambda cls: default if cls is made_class else None, create=True),
+                   mock.patch.object(UNREAL, "Blueprint", Blueprint, create=True),
+                   mock.patch.object(UNREAL, "BlueprintFactory", lambda: fake_engine.Obj(parent_class=None),
+                                     create=True),
+                   mock.patch.object(UNREAL, "BlueprintEditorLibrary", mock.Mock(), create=True),
+                   mock.patch.object(UNREAL, "EditorAssetLibrary", assets, create=True)]
         for patch in patches:
             patch.start()
-        try:
-            def layer_with_modifier(path):
-                made = HLODLayer(path)
-                made.props["hlod_modifier_class"] = None
-                return made
+        self.modifier_patches = patches
+        return Modifier, made_class, default
 
-            self.store.add(layer_with_modifier(FAR1))
-            ctx = self.context()
-            self.send(ctx)
-            parent = self.store.assets[FAR1]
-            self.assertIs(parent.props["hlod_modifier_class"], Modifier)
-            made = default.props["scalar_parameters"][0]
-            self.assertEqual(default.props, {"mpc": "MPC_Plynth", "scalar_parameters": [made]})
-            self.assertEqual(made.props, {"parameter_name": "NightAmount", "override_value": 1.0})
-            self.assertEqual(parent.tags[world.NIGHT_TAG], world.NIGHT_VERSION)
-            self.assertIs(ctx.hlod_chain["night_bake"], True)
-            self.assertFalse(any("bake the night" in note for note in ctx.result.notes), ctx.result.notes)
-            again = self.context()
-            world.apply(again)
-            self.assertIs(again.hlod_chain["night_bake"], True)
-        finally:
-            for patch in reversed(patches):
-                patch.stop()
+    # Adds Plynth's parent layer of an engine whose layers take a modifier class.
+    def layer_with_modifier(self, modifier_class=None):
+        made = HLODLayer(FAR1)
+        made.props["hlod_modifier_class"] = modifier_class
+        return self.store.add(made)
+
+    # With the engine's modifier the parent layer bakes with NightAmount at 1, once, and the send says nothing about it.
+    # The layer takes Plynth's Blueprint child of the modifier, whose saved defaults name the collection and the value,
+    # since the engine class's own defaults last only for the editor session.
+    def test_night_is_baked(self):
+        _, made_class, default = self.modifier_engine()
+        self.layer_with_modifier()
+        ctx = self.context()
+        self.send(ctx)
+        parent = self.store.assets[FAR1]
+        self.assertIn(world.MODIFIER_PATH, self.store.assets)
+        self.assertIs(parent.props["hlod_modifier_class"], made_class)
+        made = default.props["scalar_parameters"][0]
+        self.assertEqual(default.props, {"mpc": "MPC_Plynth", "scalar_parameters": [made]})
+        self.assertEqual(made.props, {"parameter_name": "NightAmount", "override_value": 1.0})
+        self.assertEqual(parent.tags[world.NIGHT_TAG], world.NIGHT_VERSION)
+        self.assertEqual(ctx.result.asset_action(world.MODIFIER_PATH), "created")
+        self.assertIs(ctx.hlod_chain["night_bake"], True)
+        self.assertFalse(any("bake the night" in note for note in ctx.result.notes), ctx.result.notes)
+        again = self.context()
+        world.apply(again)
+        self.assertIs(again.hlod_chain["night_bake"], True)
+        self.assertEqual(again.result.asset_action(world.MODIFIER_PATH), "unchanged")
+
+    # A layer an earlier version tagged while it set the engine's own class gets Plynth's Blueprint on the next send.
+    def test_night_bake_moves_to_the_blueprint(self):
+        modifier, made_class, default = self.modifier_engine()
+        parent = self.layer_with_modifier(modifier)
+        parent.tags[world.NIGHT_TAG] = world.NIGHT_VERSION
+        ctx = self.context()
+        self.send(ctx)
+        self.assertIs(parent.props["hlod_modifier_class"], made_class)
+        self.assertEqual(default.props["mpc"], "MPC_Plynth")
+        self.assertIs(ctx.hlod_chain["night_bake"], True)
 
     # An engine without the modifier gets a note, and the chain is still made and passes its check.
     def test_night_bake_missing(self):
