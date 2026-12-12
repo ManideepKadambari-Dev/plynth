@@ -5,6 +5,7 @@ import bpy
 
 from . import Step, clean_faces, report
 from . import materials as materials_step
+from . import roofs
 from .. import meshes, partial
 from ..registry import BUILD_STEPS
 
@@ -299,9 +300,10 @@ def finish(obj):
 
 
 # Applies one bevel and keeps it when it is sound: closed when it was closed and the volume moved no more than the
-# bevel's width can explain (volume_allowance). Otherwise the mesh is put back as it was and False is returned. With
-# tidy a modifier left behind by a failed apply is removed too, so the next try starts clean. With keep_skipped the mark
-# of the edges left sharp stays for a second pass; skipped_only makes that pass round exactly those edges.
+# bevel's width can explain (volume_allowance). Otherwise the mesh is put back as it was, a modifier left behind by a
+# failed apply is removed, and False is returned (tidy is kept for callers and no longer changes this). With
+# keep_skipped the mark of the edges left sharp stays for a second pass; skipped_only makes that pass round exactly
+# those edges.
 def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep_skipped=False, skipped_only=False):
     backup = walls.data.copy()
     before = meshes.volume(walls)
@@ -328,9 +330,8 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
     except Exception:
         ok = False
     if not ok:
-        if tidy:
-            for left in [m for m in walls.modifiers if m.name.startswith("plynth_bevel")]:
-                walls.modifiers.remove(left)
+        for left in [m for m in walls.modifiers if m.name.startswith("plynth_bevel")]:
+            walls.modifiers.remove(left)
         stale = walls.data
         name = stale.name
         walls.data = backup
@@ -341,12 +342,67 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
     return True
 
 
+# Marks the upright corner edges of a slab or a roof for the bevel: an edge between two upright faces that meet at a
+# corner. On a roof only the faces that lie flat on the outside wall count, so an eave stands as it is. Returns how
+# many edges were marked.
+def mark_corner_edges(obj):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    flush = bm.faces.layers.int.get(roofs.FLUSH_LAYER) if obj.get("plynth_kind") == "roof" else None
+    weights = bm.edges.layers.float.get(WEIGHT) or bm.edges.layers.float.new(WEIGHT)
+    marked = 0
+    for edge in bm.edges:
+        faces = edge.link_faces
+        if len(faces) != 2 or edge.calc_length() < 1e-9:
+            continue
+        a, b = edge.verts
+        if abs(a.co.z - b.co.z) < 0.99 * edge.calc_length():
+            continue
+        if any(abs(face.normal.z) > 1e-3 for face in faces) or edge.calc_face_angle(0.0) < ANGLE:
+            continue
+        if obj.get("plynth_kind") == "roof" and (flush is None or not all(face[flush] for face in faces)):
+            continue
+        edge[weights] = 1.0
+        marked += 1
+    bm.to_mesh(obj.data)
+    bm.free()
+    return marked
+
+
+# Rounds the upright corners of slabs and flush roof edges with the walls' width and segments, so a wall corner and the
+# slab and roof edge at the floor line round together. Slabs the project's own width already rounds are left to
+# look_bevel.
+def match_wall_corners(ctx, width, segments, own):
+    found = [o for o in bpy.data.objects if o.type == "MESH" and "plynth_asset" not in o
+             and (o.get("plynth_kind") == "roof" or (not own and o.get("plynth_kind") == "slab"))]
+    for obj in sorted(partial.own_objects(ctx, found), key=lambda o: o.name):
+        if obj.data.users > 1 or not obj.data.polygons:
+            continue
+        if not mark_corner_edges(obj):
+            continue
+        floor_id = obj.users_collection[0].name if obj.users_collection else None
+        done = try_bevel(obj, width, segments, True, 0.0, False, True)
+        if WEIGHT in obj.data.attributes:
+            obj.data.attributes.remove(obj.data.attributes[WEIGHT])
+        if roofs.FLUSH_LAYER in obj.data.attributes:
+            obj.data.attributes.remove(obj.data.attributes[roofs.FLUSH_LAYER])
+        if done:
+            finish(obj)
+        else:
+            report(ctx, "bevel_failed", "warning", "The corners of %s could not be rounded, so they stay sharp."
+                   % obj.name, floor_id, obj.get("plynth_id"))
+
+
 # With the project's own bevel width, also rounds the edges of slabs and of Plynth's doors and windows (frames,
 # leaves and sills), the same way as the walls but without the clamped try. Before the materials step, so the
 # UVs are still in metres.
 def look_bevel(ctx):
     width, segments, own = bevel_settings(ctx)
-    if not own or width <= 0:
+    if width <= 0:
+        return
+    match_wall_corners(ctx, width, segments, own)
+    if not own:
         return
     found = [o for o in bpy.data.objects if o.type == "MESH" and o.get("plynth_kind") in LOOK_KINDS
              and "plynth_asset" not in o]

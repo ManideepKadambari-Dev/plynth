@@ -56,6 +56,10 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 - **Stair railings.** Posts now stand on the tread they are over instead of floating or sinking, and they turn with the run of a diagonal stair. The guard round a stair well sits on the floor beside the well, half a rail's depth outside its edge. A stair with no steps to rail no longer crashes the railing step.
 
+## Building
+
+- **Blender build fixes.** Dome and cone textures no longer shear round the shell, and a shell window's glass fills its opening with an even gap. Slab corners and flush roof edges now round with the walls at every floor line. Wall solids that touch no longer break when a face gets two cuts, and rings given the wrong way round build correctly. Mirrored generator and bridge objects come out with their faces the right way round, generator meshes keep their hard edges, and a shell that fails part way leaves nothing behind. Faces on diagonal walls keep their true texture size, sweeps keep their path UVs, a ruin break that reaches no wall is reported, the preview FBX honours a collection's instance offset, slab side faces and level wall decals get correct UVs, and large cracks in a cut wall are healed in full.
+
 ## App fixes
 
 - **Crash recovery for every way of opening a project.** A project opened from the home screen or as a sample now offers the unsaved changes an earlier session left, as File, Open already did, and the terminal moves to the new project instead of staying in the old one.

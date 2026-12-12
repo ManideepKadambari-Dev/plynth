@@ -85,7 +85,7 @@ def build_mesh(ctx, floor, join):
     sides = []
     elevation = floor["elevation"]
     for solid in floor["wall_solids"]:
-        rings = [solid["outline"]] + list(solid["holes"])
+        rings = oriented_rings(solid)
         points = [ring["points"] for ring in rings]
         edges = [edge for ring in rings for edge in ring["edges"]]
         distances = ring_distances(rings)
@@ -103,9 +103,9 @@ def build_mesh(ctx, floor, join):
                 face[side_layer] = SIDE_CODES[edge["side"]]
                 name = slot_name(ctx, edge["slot"])
                 along, length = distances[edge_index]
+                first, second = (along + length, along) if edge.get("down") else (along, along + length)
                 for k, loop in enumerate(face.loops):
-                    u = along if k in (0, 3) else along + length
-                    loop[uv].uv = (u, loop.vert.co.z)
+                    loop[uv].uv = (first if k in (0, 3) else second, loop.vert.co.z)
             else:
                 face[wall_layer] = -1
                 face[room_layer] = -1
@@ -117,6 +117,31 @@ def build_mesh(ctx, floor, join):
         sides.append(own)
     joined = join and join_touching(bm, sides, uv)
     return bm, walls, rooms, slots, joined
+
+
+# Returns the rings of a solid (outline, then holes) with the outline running anticlockwise and the holes clockwise
+# seen from above, as the faces of add_prism need to look outward, whatever order the job gave the points in. A ring
+# turned round gets its edges in the order of its points (as slabs.sides_for does; a wall's left and right are its own,
+# so they stay), the slope turned with it and its edges marked "down": the faces run against the u the job gave
+# them, so u counts down.
+def oriented_rings(solid):
+    result = []
+    for k, ring in enumerate([solid["outline"]] + list(solid["holes"])):
+        points = ring["points"]
+        edges = ring["edges"]
+        area = meshes.polygon_area([(float(p[0]), float(p[1])) for p in points]) if len(points) >= 3 else 0.0
+        if area == 0.0 or (area > 0.0) == (k == 0) or len(edges) != len(points):
+            result.append(ring)
+            continue
+        count = len(points)
+        turned = []
+        for i in range(count):
+            edge = dict(edges[(count - 2 - i) % count])
+            edge["down"] = True
+            turned.append(edge)
+        slope = ring.get("slope")
+        result.append({"points": points[::-1], "edges": turned, "slope": slope[::-1] if slope else None})
+    return result
 
 
 # Returns the sideways move per metre of height of every ring of a solid, or None when none of its walls is sloped.
@@ -146,13 +171,16 @@ def side_frame(face):
     return Vector((start.x, start.y, 0.0)), direction, length, start.z, face.loops[3].vert.co.z
 
 
-# Returns the part of the rectangle (s0, s1, z0, z1) that lies outside the cut, as up to four rectangles.
+# Returns the part of the rectangle (s0, s1, z0, z1) that lies outside the cut, as up to four rectangles. A cut that
+# does not reach the rectangle leaves it whole.
 def subtract_rect(rect, cut):
     s0, s1, z0, z1 = rect
     c0 = max(cut[0], s0)
     c1 = min(cut[1], s1)
     d0 = max(cut[2], z0)
     d1 = min(cut[3], z1)
+    if c1 - c0 <= JOIN_TOLERANCE or d1 - d0 <= JOIN_TOLERANCE:
+        return [rect]
     result = []
     if c0 > s0 + JOIN_TOLERANCE:
         result.append((s0, c0, z0, z1))

@@ -9,6 +9,8 @@ ORDER = 50
 WELD_DISTANCE = 1e-6
 FLAT_LIMIT = 1e-9
 ON_LINE = 1e-4
+# The face attribute that marks an edge face lying flat on the outside wall below: 1 for a flush face.
+FLUSH_LAYER = "plynth_roof_flush"
 
 
 # Makes one mesh object for every roof section of every floor, in the floor's collection. A section that cannot
@@ -135,6 +137,7 @@ def make_roof(ctx, floor, roof, collection):
     bm = bmesh.new()
     layer = meshes.uv_layer(bm)
     face_layer = bm.faces.layers.int.new("plynth_roof_face")
+    flush_layer = bm.faces.layers.int.new(FLUSH_LAYER)
     lines = outer_lines(floor)
     names = []
     made = []
@@ -152,6 +155,7 @@ def make_roof(ctx, floor, roof, collection):
             face = bm.faces.new([verts[a], verts[b], verts[c]])
             face.material_index = names.index(name)
             face[face_layer] = source_index
+            face[flush_layer] = 1 if flush is not None else 0
             made.append((face, source, normal, flush is not None))
     bm.normal_update()
     for face, source, normal, flush in made:
