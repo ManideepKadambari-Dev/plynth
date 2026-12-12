@@ -125,8 +125,9 @@ class Leaf:
 
 class Actor:
     # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
-    # piece, a small prop with no shadow, a still door leaf, a window child actor, the holder of the real doors and
-    # windows near the player with the component that fills it, and two lights, one of them casting shadows.
+    # piece, a small prop with no shadow, a still door leaf, the still copy of a sash of glass alone hidden for good,
+    # the far glass twin of the building's glass, a window child actor, the holder of the real doors and windows near
+    # the player with the component that fills it, and two lights, one of them casting shadows.
     def __init__(self, cls, location, rotation):
         self.cls = cls
         self.location = location
@@ -143,7 +144,12 @@ class Actor:
                 Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False,
                      **piece(distance=False, collision="CollisionEnabled.NO_COLLISION", materials=(STEEL,))),
                 Part(static_mesh=mesh("/Game/P/SM_Leaf", True), mobility="ComponentMobility.MOVABLE",
-                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG], **piece())],
+                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG], **piece()),
+                Part(static_mesh=mesh("/Game/P/Openings/SM_Glass_Sash", False), mobility="ComponentMobility.STATIC",
+                     cast_shadow=True, visible=False, hidden_in_game=True, component_tags=[city_500.STATIC_LEAF_TAG],
+                     **piece(materials=(GLASS,))),
+                Part(static_mesh=mesh("/Game/P/SM_House_Glass", False), mobility="ComponentMobility.STATIC",
+                     cast_shadow=True, component_tags=[city_500.FAR_GLASS_TAG], **piece(materials=(GLASS,)))],
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
             "BPC_PlynthNearOpenings": [Switch(self)],
@@ -397,9 +403,10 @@ class PcgGraph:
         return target
 
 
-class PcgComponent:
-    # The PCG component of a volume. Asked to generate, it hands its graph's spawns to the editor, which makes them a
-    # batch at a time, as PCG does over several frames. short spawns only half of them.
+class PcgComponentNoGenerate:
+    # The PCG component of a volume as Unreal Engine 5.9 gives it to scripts: without generate or generate_local, so the
+    # PCG editor subsystem generates it. Generating hands the graph's spawns to the editor, which makes them a batch at
+    # a time, as PCG does over several frames. short spawns only half of them.
     def __init__(self, editor):
         self.editor = editor
         self.props = {}
@@ -412,7 +419,7 @@ class PcgComponent:
     def set_graph(self, graph):
         self.graph = graph
 
-    def generate(self, force):
+    def spawn(self):
         spawns = []
         for source, _, target, _ in self.graph.edges:
             points = self.graph.nodes[source].values["points_to_create"]
@@ -428,13 +435,34 @@ class PcgComponent:
         self.cleaned += 1
 
 
+class PcgComponent(PcgComponentNoGenerate):
+    # The PCG component of a volume as Unreal Engine 5.4 to 5.8 give it to scripts, with generate.
+    def generate(self, force):
+        self.spawn()
+
+
+class PcgEditor:
+    # The PCG editor subsystem of Unreal Engine 5.9: it generates a component and gives a record of the generation,
+    # finished at once, with the error the editor's pcg_error holds.
+    def __init__(self, editor):
+        self.editor = editor
+        self.runs = 0
+
+    def execute_graph_instance(self, source):
+        self.runs += 1
+        if not self.editor.pcg_error:
+            source.spawn()
+        return Part(is_complete=True, error=self.editor.pcg_error)
+
+
 class PcgVolume:
     # A PCG volume with its component.
     def __init__(self, editor, location):
         self.location = location
         self.label = ""
         self.folder = ""
-        self.props = {"tags": [], "pcg_component": PcgComponent(editor)}
+        kind = PcgComponentNoGenerate if editor.pcg_api == "subsystem" else PcgComponent
+        self.props = {"tags": [], "pcg_component": kind(editor)}
 
     def get_class(self):
         return PcgVolume
@@ -486,6 +514,9 @@ class Editor:
         self.properties = {}
         self.csv = None
         self.pcg = "works"
+        self.pcg_api = "component"
+        self.pcg_error = ""
+        self.pcg_editor = PcgEditor(self)
         self.pcg_spawns = []
         self.graphs = []
         self.sequences = []
@@ -655,6 +686,8 @@ def stand_in(folder):
     for name in ("LevelEditorSubsystem", "EditorActorSubsystem", "UnrealEditorSubsystem"):
         names[name] = type(name, (), {})
         subsystems[names[name]] = editor
+    names["PCGEditorSubsystem"] = type("PCGEditorSubsystem", (), {})
+    subsystems[names["PCGEditorSubsystem"]] = editor.pcg_editor
     # As in 5.8, the editor performance settings are only found by their path, not by a class of the module.
     defaults = type("Defaults", (), {"set_editor_property": lambda self, name, value: editor.properties.__setitem__(name, value),
                                      "get_editor_property": lambda self, name: editor.properties[name]})()

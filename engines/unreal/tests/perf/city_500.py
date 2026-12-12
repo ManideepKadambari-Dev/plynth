@@ -10,8 +10,8 @@ loaded it also writes one ProfileGPU tree of the fixed camera to the editor log,
 the copies' own lights hidden, so the cost of Plynth's lights shows on its own, and once more with the template's
 volumetric cloud hidden, so the buildings' own cost reads apart from the sky, and once more with r.HZBOcclusion 1, so
 the pieces without Nanite are tested in one pass instead of one hardware occlusion query each (issue 278). Once the
-copies are placed it counts their mesh components (without Nanite, without distance field lighting, without
-collision) and the unique materials they draw with.
+copies are placed it counts their mesh components (hidden for good, drawn without Nanite and why, without distance
+field lighting, without collision) and the unique materials they draw with.
 
 package() runs in the editor session of the packaged game run (tests/unreal/run-packaged-perf.ps1): it builds the same
 level with the same copies, keeps every copy loaded, adds a level sequence that flies the cameras of run() once to warm
@@ -37,6 +37,7 @@ import json
 import math
 import os
 import random
+import re
 import time
 import traceback
 
@@ -81,6 +82,14 @@ STREAM_FORMAT = "plynth-perf-stream"
 OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
+# What tells why a mesh component draws without Nanite: the tags of a far glass twin and of the far version, the shared
+# kit and library folders, and the name of the building's glass mesh (SM_<Building>_Glass, with _Inside for the rooms'
+# side of a split building).
+FAR_GLASS_TAG = "Plynth.FarGlass"
+FAR_TAG = "Plynth.Far"
+KIT_FOLDER = "/Game/Plynth/Kit/"
+LIBRARY_FOLDER = "/Game/Plynth/Library/"
+GLASS_NAME = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
 # both would spoil the numbers of an editor without a window. The settings class is not in the Python module
 # in 5.8 (its header is unchanged in 5.9), so its default object is found by its path, and its properties may only answer to
@@ -490,14 +499,52 @@ def mesh_nanite(component):
     return mesh, bool(settings.get_editor_property("enabled"))
 
 
+# Says whether a mesh component is hidden for good, as Plynth hides the still copy of a leaf of glass alone, which only
+# keeps its collision: its visible flag is off and it casts no hidden shadow and lights nothing while hidden. The
+# engine then makes no scene proxy for it (UPrimitiveComponent::ShouldComponentAddToScene), so it is never drawn and
+# never costs an occlusion query, in the editor or in the game.
+def is_hidden(component):
+    def read(name, default):
+        try:
+            return component.get_editor_property(name)
+        except Exception:
+            return default
+    return read("visible", True) is False and not read("cast_hidden_shadow", False) and \
+        not read("affect_indirect_lighting_while_hidden", False)
+
+
+# Says why a mesh component draws without Nanite, by its tags and its mesh: the far glass twin of the building's glass,
+# a still door or window, a kit piece, a library asset, the building's glass, the far version, or other.
+def without_nanite_reason(component, mesh):
+    tags = tags_of(component)
+    path = mesh.get_path_name() if mesh is not None else ""
+    name = path.rsplit("/", 1)[-1].split(".")[0]
+    if FAR_GLASS_TAG in tags:
+        return "far glass twin"
+    if STATIC_LEAF_TAG in tags or "/Openings/" in path:
+        return "still door or window"
+    if path.startswith(KIT_FOLDER):
+        return "kit piece"
+    if path.startswith(LIBRARY_FOLDER):
+        return "library asset"
+    if GLASS_NAME.search(name):
+        return "building glass"
+    if FAR_TAG in tags or "/Meshes/Far/" in path:
+        return "far version"
+    return "other"
+
+
 # Adds the mesh components of an actor to a cost: how many there are, use Nanite, are static, cast no shadow, are
-# instanced and hold how many instances, and the mesh assets they show with how many of those use Nanite.
+# instanced and hold how many instances, are hidden for good, and the mesh assets they show with how many of those use
+# Nanite.
 def add_meshes(cost, actor, prefix, assets):
     for component in actor.get_components_by_class(unreal.StaticMeshComponent):
         cost[prefix + "meshes"] += 1
         mesh, nanite = mesh_nanite(component)
         if nanite:
             cost[prefix + "nanite"] += 1
+        if is_hidden(component):
+            cost[prefix + "hidden"] += 1
         if mesh is not None:
             assets[mesh.get_path_name()] = nanite
         if "STATIC" in str(component.get_editor_property("mobility")).upper():
@@ -547,9 +594,10 @@ def real_openings(actor):
 # distance.
 def building_cost(actor):
     cost = dict((name, 0) for name in ("meshes", "nanite", "static", "no_shadow", "instanced", "instances",
-                                       "still_openings", "child_actors", "child_meshes", "child_nanite",
+                                       "still_openings", "hidden", "child_actors", "child_meshes", "child_nanite",
                                        "child_static", "child_no_shadow", "child_instanced", "child_instances",
-                                       "child_still_openings", "lights", "shadowed_lights", "faded_lights"))
+                                       "child_still_openings", "child_hidden", "lights", "shadowed_lights",
+                                       "faded_lights"))
     assets = {}
     add_meshes(cost, actor, "", assets)
     for holder in door_holders(actor):
@@ -667,6 +715,44 @@ def spot_number(spots, actor):
     return min(range(len(spots)), key=lambda number: math.hypot(spots[number][1] - where.x, spots[number][2] - where.y))
 
 
+# Asks a PCG component to generate even when it has before, and gives the editor's record of the generation to wait on,
+# or None when the component was asked itself. Unreal Engine 5.4 to 5.8 give scripts the component's generate; 5.9
+# hides generate and generate_local from scripts (ScriptNoExport in PCGComponent.h), so there the PCG editor subsystem
+# runs it (execute_graph_instance, PCGEditorSubsystem.h), which schedules the component's own generation and returns at
+# once. Raises when the engine gives neither.
+def start_generation(component):
+    for name in ("generate", "generate_local"):
+        call = getattr(component, name, None)
+        if call is not None:
+            call(True)
+            return None
+    kind = getattr(unreal, "PCGEditorSubsystem", None)
+    system = unreal.get_editor_subsystem(kind) if kind is not None else None
+    run = getattr(system, "execute_graph_instance", None)
+    if run is None:
+        raise RuntimeError("this Unreal Engine gives scripts no way to generate a PCG component")
+    waiting = run(component)
+    if waiting is None:
+        raise RuntimeError("the PCG editor subsystem did not start the generation")
+    return waiting
+
+
+# Reads one value of the editor's record of a generation, by its script name, or None when it has none.
+def record_value(record, name):
+    try:
+        return record.get_editor_property(name)
+    except Exception:
+        return getattr(record, name, None)
+
+
+# Gives (finished, error) of the editor's record of a generation: whether it finished, and the error it ended with,
+# empty when none. A component asked itself has no record, so it counts as running without an error.
+def generation_state(record):
+    if record is None:
+        return False, ""
+    return bool(record_value(record, "is_complete")), str(record_value(record, "error") or "")
+
+
 class PcgScatter:
     # Scatters the copies with a PCG graph on a PCG volume that only generates when asked, and waits for them.
     def __init__(self, classes, spots, now):
@@ -675,6 +761,7 @@ class PcgScatter:
         self.started = now
         self.volume = None
         self.component = None
+        self.waiting = None
 
     # Makes the graph, places the volume and asks it to generate. Raises when any of it is missing or fails.
     def start(self):
@@ -690,11 +777,14 @@ class PcgScatter:
         self.component.set_editor_property("is_component_partitioned", False)
         self.component.set_editor_property("generation_trigger", unreal.PCGComponentGenerationTrigger.GENERATE_ON_DEMAND)
         self.component.set_graph(graph)
-        self.component.generate(True)
+        self.waiting = start_generation(self.component)
 
     # Gives the copies once PCG has spawned one for every spot, None while it is still at work. Raises when it takes
-    # longer than PCG_WAIT_SECONDS or spawns more than asked.
+    # longer than PCG_WAIT_SECONDS, spawns more than asked or the editor says the generation failed.
     def check(self, now):
+        complete, error = generation_state(self.waiting)
+        if complete and error:
+            raise RuntimeError("PCG did not generate: %s" % error)
         copies = class_copies(self.classes)
         if len(copies) > len(self.spots):
             raise RuntimeError("PCG spawned %d copies for %d spots" % (len(copies), len(self.spots)))
@@ -847,12 +937,16 @@ def copy_and_children(actor):
     return found
 
 
-# Counts over every placed copy: the mesh components, those without Nanite (each one costs a hardware occlusion query
-# while r.HZBOcclusion is 0), the components without distance field lighting and without collision, and the unique
-# materials they draw with, with how many are material instances and shared ones.
+# Counts over every placed copy: the mesh components, those hidden for good (no scene proxy, so never drawn and never
+# tested), those drawn without Nanite (each one costs a hardware occlusion query while r.HZBOcclusion is 0) with how
+# many for each reason (without_nanite_reason) and how many of the hidden ones lack Nanite, the components without
+# distance field lighting and without collision, and the unique materials they draw with, with how many are material
+# instances and shared ones.
 def census():
     tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    found = dict((name, 0) for name in ("copies", "components", "not_nanite", "no_distance_field", "no_collision"))
+    found = dict((name, 0) for name in ("copies", "components", "hidden", "not_nanite", "hidden_not_nanite",
+                                        "no_distance_field", "no_collision"))
+    reasons = {}
     unknown = set()
     materials = {}
     for actor in tools.get_all_level_actors():
@@ -863,11 +957,17 @@ def census():
             for component in owner.get_components_by_class(unreal.StaticMeshComponent):
                 found["components"] += 1
                 try:
-                    nanite = mesh_nanite(component)[1]
+                    mesh, nanite = mesh_nanite(component)
                 except Exception:
-                    nanite = None
-                if nanite is not True:
+                    mesh, nanite = None, None
+                hidden = is_hidden(component)
+                found["hidden"] += 1 if hidden else 0
+                if nanite is not True and hidden:
+                    found["hidden_not_nanite"] += 1
+                elif nanite is not True:
                     found["not_nanite"] += 1
+                    reason = without_nanite_reason(component, mesh)
+                    reasons[reason] = reasons.get(reason, 0) + 1
                 distance = first_setting(component, DISTANCE_FIELD_SETTINGS)
                 if distance is None:
                     unknown.add("distance field lighting")
@@ -881,6 +981,7 @@ def census():
                         materials[material.get_path_name()] = type(material).__name__
                 except Exception:
                     unknown.add("materials")
+    found["not_nanite_by_reason"] = dict(sorted(reasons.items()))
     found["materials"] = len(materials)
     found["material_instances"] = sum(1 for kind in materials.values() if "MaterialInstance" in kind)
     found["shared_material_instances"] = sum(1 for path in materials if path.startswith(SHARED_PREFIX))
