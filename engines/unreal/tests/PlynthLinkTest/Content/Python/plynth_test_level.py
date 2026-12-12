@@ -341,20 +341,60 @@ def real_doors(actor):
     return found
 
 
-# Returns the leaf panes setting of each glass component, or None for one whose custom data this engine does not read.
+# Returns the leaf panes setting of each glass component, as the Openings component's LeafGlass variable holds it, since
+# this engine's Python cannot read custom primitive data (5.9); an engine that can is read directly. None where neither
+# is readable.
 def leaf_glass_values(actor):
+    mirror = None
+    openings = openings_component(actor)
+    if openings is not None:
+        try:
+            mirror = float(openings.get_editor_property("LeafGlass"))
+        except Exception:
+            mirror = None
     found = []
     for component in tagged_components(actor, unreal.StaticMeshComponent, LEAF_GLASS_TAG):
-        value = None
-        for name in ("custom_primitive_data_internal", "custom_primitive_data"):
-            try:
-                data = list(component.get_editor_property(name).get_editor_property("data") or [])
-                if name == "custom_primitive_data_internal" or len(data) > LEAF_GLASS_INDEX:
-                    value = float(data[LEAF_GLASS_INDEX]) if len(data) > LEAF_GLASS_INDEX else 0.0
-                    break
-            except Exception:
-                continue
+        value = mirror
+        try:
+            data = list(component.get_editor_property("custom_primitive_data_internal").get_editor_property("data") or [])
+            value = float(data[LEAF_GLASS_INDEX]) if len(data) > LEAF_GLASS_INDEX else 0.0
+        except Exception:
+            pass
         found.append(value)
+    return found
+
+
+# Returns the still leaves that must show away from the player: all but those hidden for good (a sash of glass alone,
+# kept only for its collision).
+def shown_stills(actor):
+    return [c for c in tagged_components(actor, unreal.StaticMeshComponent, STILL_TAG)
+            if not c.get_editor_property("hidden_in_game")]
+
+
+# Returns what the Openings component and the opened door hold now, for the report of a failed step: the switch, the
+# distances, the working values and how far the opened door's leaf stands from its still leaf.
+def leaf_state(actor):
+    found = {}
+    openings = openings_component(actor) if actor is not None else None
+    for name in ("KeepNear", "NearDistance", "FarDistance", "Limit", "AnyOpen", "LeafGlass", "Watcher", "Seen"):
+        try:
+            value = openings.get_editor_property(name)
+            found[name] = value.get_name() if isinstance(value, unreal.Object) else value
+        except Exception:
+            found[name] = "unreadable"
+    doors = real_doors(actor) if actor is not None else []
+    door = next((d for d in doors if d.get_name() == LEAF_TEST.get("door")), None)
+    leaves = tagged_components(door, unreal.StaticMeshComponent, LEAF_TAG) if door else []
+    if leaves:
+        turn = leaves[0].get_editor_property("relative_rotation")
+        found["leaf relative"] = [round(turn.roll, 2), round(turn.pitch, 2), round(turn.yaw, 2)]
+        name = door.get_name().split("_GEN_VARIABLE")[0]
+        stills = [c for c in tagged_components(actor, unreal.StaticMeshComponent, STILL_TAG)
+                  if any(tag.endswith(name) for tag in tags_of(c))]
+        if stills:
+            a, b = leaves[0].get_world_rotation(), stills[0].get_world_rotation()
+            found["leaf world"] = [round(a.roll, 2), round(a.pitch, 2), round(a.yaw, 2)]
+            found["still world"] = [round(b.roll, 2), round(b.pitch, 2), round(b.yaw, 2)]
     return found
 
 
@@ -438,15 +478,23 @@ def leaf_glass_still_open():
         door.call_method("Close")
 
 
-# Checks the building after a far check with every door shut: the real doors went, every still leaf shows and every
-# glass component shows the leaves' panes again. Then ends the play session.
+# Checks the building after a far check with every door shut: the real doors went, every still leaf that is not hidden
+# for good shows and every glass component shows the leaves' panes again. A check is run at once first, so the result
+# does not hang on the timer. A failure notes what the Openings component holds. Then ends the play session.
 def leaf_glass_end():
     actor = played_building(LEAF_TEST["tag"])
+    openings = openings_component(actor) if actor else None
+    if openings is not None:
+        openings.call_method("Check")
     doors = real_doors(actor) if actor else []
-    stills = tagged_components(actor, unreal.StaticMeshComponent, STILL_TAG) if actor else []
-    hidden = [c.get_name() for c in stills if not c.is_visible()]
+    hidden = [c.get_name() for c in shown_stills(actor) if not c.is_visible()] if actor else []
     values = leaf_glass_values(actor) if actor else []
-    leaf_note("far and shut", actor is not None and not doors and not hidden and all(v is None or v < 0.5
-                                                                                    for v in values),
-              "%d real doors, %d still leaves hidden, leaf glass %s" % (len(doors), len(hidden), values))
+    passed = actor is not None and not doors and not hidden and all(v is None or v < 0.5 for v in values)
+    note = "%d real doors, %d still leaves hidden, leaf glass %s" % (len(doors), len(hidden), values)
+    if not passed and actor is not None:
+        try:
+            note += "; %s" % leaf_state(actor)
+        except Exception as error:
+            note += "; the state could not be read: %s" % error
+    leaf_note("far and shut", passed, note)
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_request_end_play()

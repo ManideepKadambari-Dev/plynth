@@ -505,8 +505,13 @@ def add_go_near(events, sources):
 
 
 # Adds, after a flow pin, a loop that sets PlynthLeafGlass in the custom primitive data of each of the owner's glass
-# components tagged Plynth.LeafGlass to the value: 1 hides the still leaves' panes, 0 shows them.
+# components tagged Plynth.LeafGlass to the value: 1 hides the still leaves' panes, 0 shows them. The LeafGlass variable
+# keeps the value first, so it can be read back. Returns the flow pin after the loop.
 def set_leaf_glass(events, flow, value):
+    mirror = events.add_set_member_variable_node("LeafGlass")
+    literal(mirror, "LeafGlass", value)
+    link(flow, mirror.find_execute_pin(), "the leaf glass value")
+    flow = mirror.find_then_pin()
     found = call(events, COMPONENTS_BY_TAG)
     link(owner(events), found.find_self_pin(), "the glass components' actor")
     literal(found, "ComponentClass", MESH_COMPONENT)

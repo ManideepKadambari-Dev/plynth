@@ -26,11 +26,14 @@ SWITCH_CALLS = ("TurnOn", "TurnOff", "SetLevel")
 # windows become real actors and go again, how often it looks, a switch and an actor game code may set, the holder
 # class, and for each door or window its holder component, its still leaf and its opening.
 # Holder is the building's child actor component that makes the holder; Seen, Limit and AnyOpen are working values.
+# LeafGlass holds the PlynthLeafGlass value last given to the building's glass, which game code and tests can read
+# where the engine's Python cannot read custom primitive data (5.9).
 NEAR_VARIABLES = (("NearDistance", "real", True), ("FarDistance", "real", True), ("Interval", "real", True),
                   ("KeepNear", "bool", True), ("Watcher", "object:Actor", True), ("HolderClass", "class:Actor", True),
                   ("Holders", "name[]", True), ("Leaves", "name[]", True), ("Openings", "name[]", True),
                   ("Holder", "object:ChildActorComponent", False),
-                  ("Seen", "object:Actor", False), ("Limit", "real", False), ("AnyOpen", "bool", False))
+                  ("Seen", "object:Actor", False), ("Limit", "real", False), ("AnyOpen", "bool", False),
+                  ("LeafGlass", "real", False))
 NEAR_CALLS = ("Check", "OpeningActor")
 # The variables a user's light class gets when it has them, with the light's values.
 LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "Room")
