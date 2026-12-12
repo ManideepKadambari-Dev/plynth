@@ -396,3 +396,27 @@ TEST_CASE("an A-frame roof whose slopes would run into a wider storey below is b
     CHECK(kept.roofs[0].type == "a_frame");
     CHECK(kept.problems.empty());
 }
+
+TEST_CASE("a dormer stands on a thatched roof and on a roof with lifted eaves", "[core][roof246][dormers]")
+{
+    for (const bool thatched : {false, true}) {
+        for (const double lift : {0.0, 0.5}) {
+            INFO("thatched " << thatched << " lift " << lift);
+            Project project = gableHouse();
+            if (thatched) {
+                RoofCovering covering;
+                covering.type = "thatch";
+                project.plan.roof.covering = covering;
+            }
+            project.plan.roof.eaveLift = lift;
+            project.plan.floors[0].dormers.push_back(gableDormer());
+            const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+            for (const BuildProblem& problem : plan.problems) CHECK(problem.code.rfind("dormer_", 0) != 0);
+            CHECK(plan.roofCuts.size() == 1);
+            const Dormer dormer = project.plan.floors[0].dormers[0];
+            const DormerPlacement placed =
+                dormerPlacement(project.plan, project.plan.floors[0], dormer, floorElevations(project.plan));
+            CHECK(placed.status.ok());
+        }
+    }
+}

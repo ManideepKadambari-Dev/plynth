@@ -40,7 +40,7 @@ Status checkFit(const Plan& plan, const Floor& floor, const Dormer& dormer, cons
 {
     const std::optional<std::size_t> index = floorIndex(plan, floor.id);
     if (!index) return fail(ErrorCode::NotFound, "There is no floor " + floor.id + ".");
-    const std::vector<RoofBuild> roofs = floorRoofs(plan, *index, floorElevations(plan)).roofs;
+    const std::vector<RoofBuild> roofs = dormers::shapingRoofs(plan, *index, floorElevations(plan), nullptr);
     const std::vector<RoofArea> areas = roofAreasOf(plan, floor.id);
     const dormers::Shape shape = dormers::shapeOf(dormer, floor.id, roofs, areas);
     if (!shape.code.empty()) return shape.status;
