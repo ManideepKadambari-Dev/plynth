@@ -420,6 +420,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     // How doors and windows reach the game, each written only when it is not the default: near the player, 30 m.
     if (!delivery.options.openingsNear) job["openings"] = "always";
     if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
+    if (delivery.options.packedLevel) job["packed_level"] = true;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {
@@ -555,6 +556,14 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             }
             result.interior = UnrealResult::Interior{interior["blueprint"].get<std::string>(),
                                                      interior["data_layer"].is_null() ? std::string() : interior["data_layer"].get<std::string>()};
+        }
+        if (json.contains("packed") && !json["packed"].is_null()) {
+            const Json& packed = json["packed"];
+            if (!packed.is_object() || !packed.contains("blueprint") || !packed["blueprint"].is_string() || !packed.contains("level") ||
+                !packed["level"].is_string()) {
+                throw std::string("/packed");
+            }
+            result.packed = UnrealResult::Packed{packed["blueprint"].get<std::string>(), packed["level"].get<std::string>()};
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

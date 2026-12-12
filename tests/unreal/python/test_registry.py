@@ -19,7 +19,7 @@ class RegistryTests(unittest.TestCase):
                    "openings", "library_textures", "textures", "library_meshes", "master", "instances", "library_instances",
                    "old_parents", "lod_reduction", "slots", "assembly", "piece_blueprints", "classes", "looks", "shader_budget",
                    "data_files", "starter_level", "upgrade", "blueprint", "copy_looks", "exterior_blueprint", "interior_blueprint", "world", "interior_copies",
-                   "data_layers", "cleanup", "save"]
+                   "data_layers", "packed_level", "cleanup", "save"]
         self.assertEqual(names, planned)
         ids = [entry.id for entry in CHECKS.ordered()]
         self.assertIn("library", ids)
@@ -35,6 +35,7 @@ class RegistryTests(unittest.TestCase):
         self.assertLess(ids.index("blueprint"), ids.index("pieces"))
         self.assertIn("exterior", ids)
         self.assertIn("interior", ids)
+        self.assertIn("packed", ids)
 
 
 if __name__ == "__main__":

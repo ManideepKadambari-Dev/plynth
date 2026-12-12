@@ -755,3 +755,26 @@ TEST_CASE("the import request and outcome carry the missing image switch and lis
     CHECK(outcome.missingImages.empty());
     CHECK(outcome.comparePicture.empty());
 }
+
+TEST_CASE("the link report writes the packed entry only when the send made a packed level, and reads it back", "[core][link][packed][json]")
+{
+    EngineLinkReport report;
+    report.link = "unreal";
+    report.jobId = "link-3f9a07c1";
+    CHECK_FALSE(engineLinkReportToJson(report).contains("packed"));
+
+    report.packed = EngineLinkReport::Packed{"/Game/Plynth/My_Flat/BPP_My_Flat", "/Game/Plynth/My_Flat/LV_My_Flat_Packed"};
+    const Json json = engineLinkReportToJson(report);
+    CHECK(schemaProblem("link-report.schema.json", json).empty());
+    plynth::test::TempDir tmp("link-report-packed");
+    const fs::path file = linkFolder(tmp.path(), "unreal") / pathFromUtf8(kLinkReportFileName);
+    writeText(file, json.dump(2));
+    const EngineLinkReportRead read = readEngineLinkReport(tmp.path(), "unreal");
+    requireOk(read.status);
+    CHECK(read.report.packed == report.packed);
+
+    Json bad = json;
+    bad["packed"] = Json{{"blueprint", 7}, {"level", "x"}};
+    writeText(file, bad.dump(2));
+    CHECK(readEngineLinkReport(tmp.path(), "unreal").status.code == ErrorCode::BadFile);
+}
