@@ -32,6 +32,7 @@ def run(ctx):
     ctx.state["kit_output"] = {"file": kit["file"], "pieces": len(pieces), "objects": len(objects),
                                "triangles": scene.triangle_count(pieces),
                                "covers": list(ctx.state.get("kit_covers") or ()),
+                               "merged_pieces": list(ctx.state.get("kit_merged") or ()),
                                "meshes": [split_meshes.performance_summary(o, translucent) for o in pieces]}
 
 

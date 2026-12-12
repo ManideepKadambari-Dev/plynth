@@ -5,7 +5,8 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import glass_rules, part_glass, part_kinds, part_models, split_meshes, zone_rules
+from .. import glass_rules, kit_merge, part_glass, part_kinds, part_merge, part_merge_rules, part_models, split_meshes
+from .. import zone_rules
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -99,7 +100,8 @@ def bucket_by_surface(parts, shaping):
     return [(word, found[word]) for word in rules.SURFACE_ORDER if word in found]
 
 
-# Sorts the parts of a group into floors by the height of the middle of each one's box. Returns a list of
+# Sorts the parts of a group into floors by the height of the middle of each one's box; a copy of a placed kit piece
+# goes to the floor its placement names, since a floor tile lies in the slab below its floor. Returns a list of
 # (floor id, parts) in plan order, leaving out a floor with no part. With no floors every part is in one entry with
 # no floor id.
 def bucket_by_floor(parts, floors):
@@ -107,6 +109,10 @@ def bucket_by_floor(parts, floors):
         return [(None, parts)]
     found = {floor["id"]: [] for floor in floors}
     for obj in parts:
+        named = obj.get("plynth_floor") if obj.get(part_merge_rules.KIT_COPY_MARK) else None
+        if named in found:
+            found[named].append(obj)
+            continue
         found[rules.floor_of(split_meshes.centre_height(obj), floors)].append(obj)
     return [(floor["id"], found[floor["id"]]) for floor in floors if found[floor["id"]]]
 
@@ -287,7 +293,9 @@ def place_hulls(hulls, pieces, home, taken):
 # glass_together one SM_<Stem>_Glass for the whole group); with surfaces_apart each floor is cut into _Walls, _Floors
 # and _Ceilings meshes; with max_mesh_slots no mesh has more slots than that (_2, _3 hold the rest). A collision mesh goes with the first mesh
 # that holds faces of its object and becomes UCX_<that mesh>_<NN>. A group's lights stay as they are. A group's
-# collision without any mesh is left out. Kit pieces and instance meshes stay apart. Runs only when the files will
+# collision without any mesh is left out. Kit pieces and instance meshes stay apart. With merge_parts the placed kit
+# pieces join the shell as copies (kit_merge) and the small parts of each floor join one merged mesh in a parts file of
+# that floor (part_merge), while the other parts become part models. Runs only when the files will
 # be written. Keeps the bounds the walls had in each joined mesh for the file check.
 def finish_objects(ctx):
     if not will_write(ctx):
@@ -296,6 +304,10 @@ def finish_objects(ctx):
     shaping = params.get("shaping") or {}
     shaped = (bool(floors_of(shaping)) or bool(shaping.get("translucent_apart"))
               or int(shaping.get("max_mesh_slots") or 0) > 0 or bool(shaping.get("surfaces_apart")))
+    kit_copies, kit_hulls, kit_merged = kit_merge.make_copies(ctx)
+    ctx.state["meshes"] += kit_copies
+    ctx.state["collision"] += kit_hulls
+    ctx.state["kit_merged"] = kit_merged
     standalone = [o for o in ctx.state["meshes"] if is_standalone(o)]
     standalone_collision = [o for o in ctx.state["collision"] if is_standalone(o)]
     found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"],
@@ -307,6 +319,8 @@ def finish_objects(ctx):
     taken = {o.name.lower() for o in bpy.data.objects if o not in moving}
     meshes, collision, by_group, wall_bounds, parts_by_group = [], [], {}, {}, {}
     apart = bool(shaping.get("parts_apart"))
+    merging = apart and bool(shaping.get("merge_parts"))
+    merged_files = {}
     small_size = float((params.get("texture_budget") or {}).get("small_item_size", DEFAULT_SMALL_SIZE))
     model_records, no_collision = [], []
 
@@ -348,6 +362,12 @@ def finish_objects(ctx):
         collision += placed
         by_group[group["id"]] = pieces + placed + written
         if apart:
+            joining = []
+            if merging:
+                joining, part_parts = part_merge.pick(part_parts)
+            joining_names = {names[o] for o in joining}
+            joining_hulls = [h for h in part_hulls if h.get("plynth_collision_for") in joining_names]
+            part_hulls = [h for h in part_hulls if h.get("plynth_collision_for") not in joining_names]
             part_pieces, part_placed, records, bare = part_models.make(part_parts, part_hulls, names, stem,
                                                                       group["id"], small_size, taken)
             meshes += part_pieces
@@ -355,10 +375,19 @@ def finish_objects(ctx):
             model_records += records
             no_collision += bare
             parts_by_group[group["id"]] = part_pieces + part_placed
+            if joining:
+                merged, merged_hulls, merged_records, by_floor = part_merge.make(
+                    joining, joining_hulls, names, stem, group["id"], small_size, taken, shaping.get("floors") or [],
+                    join_parts)
+                meshes += merged
+                collision += merged_hulls
+                model_records += merged_records
+                merged_files[group["id"]] = by_floor
     ctx.state["meshes"] = meshes + standalone
     ctx.state["collision"] = collision + standalone_collision
     ctx.state["group_objects"] = by_group
     ctx.state["parts_group_objects"] = parts_by_group
+    ctx.state["merged_part_files"] = merged_files
     ctx.state["part_model_records"] = model_records
     ctx.state["no_collision"] = no_collision
     ctx.state["joined_wall_bounds"] = wall_bounds

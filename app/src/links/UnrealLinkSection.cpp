@@ -569,9 +569,14 @@ void UnrealLinkSection::addSwitches()
                          [this](bool on) {
                              saveLink([on](plynth::EngineLinkOptions& link) { link.exteriorVersion = on; });
                          }));
+    more->addWide(addBox(more, tr("Merge small parts per floor"), options_.mergeParts,
+                         tr("Join the trims, frames, rails, posts and placed kit pieces of each floor into a few meshes, "
+                            "so many buildings cost less and look the same. Turn it off for games that look up trims or "
+                            "kit pieces one by one. On by default"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.mergeParts = on; }); }));
     more->setAdvanced(true);
     if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear || options_.send != plynth::EngineSendSet{} ||
-        options_.splitInterior || options_.exteriorVersion)
+        options_.splitInterior || options_.exteriorVersion || !options_.mergeParts)
         more->setFolded(false);
     column_->addWidget(more);
     addGameSettings(addBox);

@@ -101,6 +101,11 @@ FAR_TAG = "Plynth.Far"
 KIT_FOLDER = "/Game/Plynth/Kit/"
 LIBRARY_FOLDER = "/Game/Plynth/Library/"
 GLASS_NAME = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
+# What tells the kinds of mesh component of a copy apart in the count of what it draws (0.5.6): the tag of a Plynth-made
+# part, the tag of one that joins the small parts of a floor, and the name start of a shared kit piece's mesh.
+PART_TAG = "Plynth.Part"
+MERGED_TAG = "Part.Kind:merged"
+KIT_MESH = "/SM_Kit_"
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
 # both would spoil the numbers of an editor without a window. The settings class is not in the Python module
 # in 5.8 (its header is unchanged in 5.9), so its default object is found by its path, and its properties may only answer to
@@ -553,8 +558,8 @@ def without_nanite_reason(component, mesh):
 
 
 # Adds the mesh components of an actor to a cost: how many there are, use Nanite, are static, cast no shadow, are
-# instanced and hold how many instances, are hidden for good, and the mesh assets they show with how many of those use
-# Nanite.
+# instanced and hold how many instances, are hidden for good, show Plynth-made parts (and of those, the merged small
+# parts of a floor) or shared kit pieces, and the mesh assets they show with how many of those use Nanite.
 def add_meshes(cost, actor, prefix, assets):
     for component in actor.get_components_by_class(unreal.StaticMeshComponent):
         cost[prefix + "meshes"] += 1
@@ -573,8 +578,15 @@ def add_meshes(cost, actor, prefix, assets):
         if count is not None:
             cost[prefix + "instanced"] += 1
             cost[prefix + "instances"] += int(count())
-        if STATIC_LEAF_TAG in tags_of(component):
+        tags = tags_of(component)
+        if STATIC_LEAF_TAG in tags:
             cost[prefix + "still_openings"] += int(count()) if count is not None else 1
+        if PART_TAG in tags:
+            cost[prefix + "parts"] += 1
+        if MERGED_TAG in tags:
+            cost[prefix + "merged"] += 1
+        if mesh is not None and KIT_MESH in mesh.get_path_name():
+            cost[prefix + "kit"] += 1
 
 
 # Returns the component tags of a component as text, empty when it has none.
@@ -607,14 +619,16 @@ def real_openings(actor):
 
 
 # Counts what one copy of a building draws: its mesh components, how many use Nanite, are static or cast no shadow,
-# its instances, the doors and windows that are still meshes away from the player, the meshes of its door
+# its instances, the doors and windows that are still meshes away from the player, the components of parts, merged
+# parts and kit pieces, the meshes of its door
 # and window child actors, the mesh assets that use Nanite, and its lights with how many cast shadows and fade out at a
 # distance.
 def building_cost(actor):
     cost = dict((name, 0) for name in ("meshes", "nanite", "static", "no_shadow", "instanced", "instances",
-                                       "still_openings", "hidden", "child_actors", "child_meshes", "child_nanite",
-                                       "child_static", "child_no_shadow", "child_instanced", "child_instances",
-                                       "child_still_openings", "child_hidden", "lights", "shadowed_lights",
+                                       "still_openings", "hidden", "parts", "merged", "kit", "child_actors",
+                                       "child_meshes", "child_nanite", "child_static", "child_no_shadow",
+                                       "child_instanced", "child_instances", "child_still_openings", "child_hidden",
+                                       "child_parts", "child_merged", "child_kit", "lights", "shadowed_lights",
                                        "faded_lights"))
     assets = {}
     add_meshes(cost, actor, "", assets)

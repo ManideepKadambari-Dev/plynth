@@ -59,7 +59,8 @@ public:
     ExportProfile profile() const override { return ExportProfile::Unreal; }
 
     // What Unreal Engine takes best: repeated assets once, each floor cut into walls, floors and ceilings meshes, one
-    // glass mesh for the building and at most kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
+    // glass mesh for the building and at most kUnrealMaxMeshSlots slots, occlusion, roughness and metallic in one image,
+    // and the small parts and kit pieces of each floor joined into a few meshes.
     ExportShaping shaping() const override
     {
         ExportShaping shaping;
@@ -72,6 +73,7 @@ public:
         shaping.maxMeshSlots = kUnrealMaxMeshSlots;
         shaping.packOrm = true;
         shaping.partsApart = true;
+        shaping.mergeParts = true;
         return shaping;
     }
 

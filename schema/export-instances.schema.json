@@ -52,6 +52,17 @@
               "collision": { "enum": ["ucx", "box", "convex", "none"] }
             }
           },
+          "merged": {
+            "description": "0.5.6: set on a mesh that joins the small parts of one floor (the job's shaping merge_parts), with model.kind merged and one placement at the building's frame. floor is the floor id, parts the plan ids of the parts it holds, kinds their part kinds.",
+            "type": "object",
+            "required": ["floor", "parts", "kinds"],
+            "additionalProperties": false,
+            "properties": {
+              "floor": { "type": "string" },
+              "parts": { "type": "array", "items": { "type": "string" } },
+              "kinds": { "type": "array", "items": { "type": "string" } }
+            }
+          },
           "mirrored": { "description": "The asset mirrored on its own X axis, used by mirrored placements.", "type": "boolean" },
           "cull_distance": { "description": "Issue 258, only when the project turned culling on and the asset is a small prop. Metres beyond which the engine stops drawing every placement of the mesh.", "type": "number", "exclusiveMinimum": 0 },
           "slots": { "type": "integer", "minimum": 0 },

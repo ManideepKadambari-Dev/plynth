@@ -335,6 +335,26 @@ class SendTests(unittest.TestCase):
             self.assert_same_look(ctx)
         self.assertEqual(self.counts(sends), (14, 10))
 
+    # The merged small parts of a floor (0.5.6) hold at most four materials, one slot each, so every slot of the one
+    # component takes a lane (slots with equal numbers share one) and shows the shared instance with the same colour and
+    # roughness as before.
+    def test_merged_parts_keep_a_lane_for_every_material(self):
+        materials = styled_samples()["Modern_Villa"]
+        opaque = [item["key"] for item in materials if item["blend"] != "translucent"][:4]
+        merged = bp.spec("Part_0a1b2c_0", "mesh", "props", mesh="/Game/Plynth/Modern_Villa/Meshes/Parts/"
+                         "SM_Modern_Villa_Merged_f1", materials=opaque, slots=[], hlod=False,
+                         tags=[bp.PART_TAG, "Part.Kind:merged", "Plynth.Outside"])
+        ctx = self.send("Modern_Villa", materials, specs=shell_components(materials) + [merged])
+        self.assert_same_look(ctx)
+        shown = ctx.components[-1]["values"]
+        self.assertEqual(len(shown["materials"]), 4)
+        self.assertTrue(all("@copy" in key for key in shown["materials"]), shown["materials"])
+        lanes = {int(key.rsplit("@copy", 1)[1]) for key in shown["materials"]}
+        self.assertLessEqual(len(shown["custom_data"]), parameters.CUSTOM_DATA_FLOATS +
+                             parameters.COPY_LANES * parameters.COPY_LANE_FLOATS)
+        self.assertEqual(len(shown["custom_data"]), parameters.CUSTOM_DATA_FLOATS +
+                         (max(lanes) + 1) * parameters.COPY_LANE_FLOATS)
+
     # The plain samples already share every equal material, so they keep their 8 instances: the plaster and the
     # concrete, which differ only in roughness, now share one plan in two lanes.
     def test_the_plain_samples_draw_no_more_instances_and_look_the_same(self):

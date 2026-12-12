@@ -612,7 +612,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                                   "split_interior", "exterior_version", "building_type",
                                   "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
                                   "nanite", "lods", "light_distance", "openings", "openings_radius",
-                                  "cheap_small_props", "packed_level", "light_scale"},
+                                  "cheap_small_props", "packed_level", "light_scale", "merge_parts"},
                     where);
         !s.ok()) {
         return s;
@@ -679,6 +679,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "nanite", where, link.nanite); !s.ok()) return s;
     if (Status s = readFlag(json, "lods", where, link.lods); !s.ok()) return s;
     if (Status s = readFlag(json, "cheap_small_props", where, link.cheapSmallProps); !s.ok()) return s;
+    if (Status s = readFlag(json, "merge_parts", where, link.mergeParts); !s.ok()) return s;
     if (const auto lightDistance = json.find("light_distance"); lightDistance != json.end()) {
         if (!lightDistance->is_number() || lightDistance->get<double>() < 0.0 || lightDistance->get<double>() > kMaxLightDistance) {
             return fail(ErrorCode::BadFile, "\"light_distance\" must be a distance in metres from 0 to 10000.", where + "/light_distance");
@@ -771,6 +772,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.nanite) json["nanite"] = false;
     if (!link.lods) json["lods"] = false;
     if (!link.cheapSmallProps) json["cheap_small_props"] = false;
+    if (!link.mergeParts) json["merge_parts"] = false;
     if (link.lightDistance != kDefaultLightDistance) json["light_distance"] = link.lightDistance;
     if (!link.openingsNear) json["openings"] = "always";
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;

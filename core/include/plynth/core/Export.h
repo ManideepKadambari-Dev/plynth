@@ -106,6 +106,9 @@ struct ExportKitReport {
     // The shell files no longer hold the walls the kit covers, so the assembly places the kit pieces (ExportAssembly.h).
     // False for every export until the shell is made without those walls.
     bool replacesWalls = false;
+    // The pieces whose placements are in the shell's own meshes (ExportShaping mergeParts), by id: the assembly lists
+    // them but places none of them.
+    std::vector<std::string> mergedPieces;
 };
 
 // The gameplay data file of an export (GameplayData.h), written by core when the export options switch it on:

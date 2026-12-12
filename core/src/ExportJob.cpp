@@ -440,7 +440,11 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         // glass mesh (the Unreal link's glassTogether).
         Json placements = Json::array();
         for (const KitPlacement& placed : kit->placements) {
-            placements.push_back(Json{{"piece", placed.piece}, {"floor", placed.floor}, {"wall", placed.wall}, {"location", xyz(placed.location)}, {"rotation_z", placed.rotationZ}});
+            Json entry = Json{{"piece", placed.piece}, {"floor", placed.floor}, {"wall", placed.wall}, {"location", xyz(placed.location)}, {"rotation_z", placed.rotationZ}};
+            // The build slot on each generic slot of the piece, so the worker can join the placed pieces into the shell
+            // with the materials they show (the Unreal link's mergeParts).
+            if (!placed.slotNames.empty()) entry["slots"] = placed.slotNames;
+            placements.push_back(std::move(entry));
         }
         kitJson["placements"] = std::move(placements);
         params["kit"] = std::move(kitJson);
@@ -521,6 +525,7 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (shaping.splitInterior) params["shaping"]["split_interior"] = true;
     if (shaping.glassTogether) params["shaping"]["glass_together"] = true;
     if (shaping.surfacesApart) params["shaping"]["surfaces_apart"] = true;
+    if (shaping.mergeParts) params["shaping"]["merge_parts"] = true;
     if (shaping.exteriorOnly) params["shaping"]["exterior_only"] = true;
     if (shaping.fakeInteriors) {
         const bool folder = !shaping.fakeInteriorsFolder.empty();
@@ -653,6 +658,11 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             if (kit.contains("covers") && kit["covers"].is_array()) {
                 for (const Json& item : kit["covers"]) {
                     if (item.is_string()) wroteKit.covers.push_back(item.get<std::string>());
+                }
+            }
+            if (kit.contains("merged_pieces") && kit["merged_pieces"].is_array()) {
+                for (const Json& item : kit["merged_pieces"]) {
+                    if (item.is_string()) wroteKit.merged.push_back(item.get<std::string>());
                 }
             }
             out.kit = std::move(wroteKit);

@@ -35,7 +35,9 @@ using Json = nlohmann::ordered_json;
 //   Meshes/Shell/              per floor the walls, floors and ceilings as meshes of their own (0.5.5, ExportShaping
 //                              surfacesApart), what the kit does not cover, and one glass mesh for the whole building
 //                              (glassTogether)
-//   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
+//   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part that stays apart,
+//                              and SM_<Building>_Merged_<floor>[_<n>], the small parts of each floor joined (0.5.6,
+//                              ExportShaping mergeParts)
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
 //   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
 //   Materials/  Textures/      what the Plynth module makes from the materials file, only with Pack with materials
@@ -163,6 +165,8 @@ struct UnrealJobChecks {
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
 //              fields and tiny ones keep their collision),
+//    "merge_parts": false (0.5.6, only when the link turns it off: every small part and placed kit piece keeps a
+//              component of its own),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and

@@ -694,6 +694,27 @@ TEST_CASE("the small props switch stays in version 6 and is written only when of
     CHECK(bad.status.where == "/links/unreal/cheap_small_props");
 }
 
+TEST_CASE("the merge parts switch stays in version 6 and is written only when off", "[core][exportoptions][draw]") {
+    CHECK(EngineLinkOptions{}.mergeParts);
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].mergeParts = false;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["merge_parts"] == false);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+    ExportOptions plainOptions;
+    plainOptions.links[std::string(kUnrealLinkId)].lightDistance = 25.0;
+    CHECK_FALSE(exportOptionsToJson(plainOptions)["links"]["unreal"].contains("merge_parts"));
+
+    const std::string text = R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"merge_parts": "off"}}})";
+    const ExportOptionsRead bad = exportOptionsFromJson(Json::parse(text));
+    CHECK(bad.status.code == ErrorCode::BadFile);
+    CHECK(bad.status.where == "/links/unreal/merge_parts");
+}
+
 TEST_CASE("the openings settings stay in version 6 and are written only when changed", "[core][exportoptions][openings]") {
     CHECK(EngineLinkOptions{}.openingsNear);
     CHECK(EngineLinkOptions{}.openingsRadius == kDefaultOpeningsRadius);

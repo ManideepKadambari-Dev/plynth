@@ -685,6 +685,12 @@ TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds
     const AssemblyMesh& placedMesh = meshWithId(placed, "kit:Wall_300x300x20_a1b2c3d4e5f6");
     CHECK(placedMesh.hash.size() == 40);
     CHECK(placedMesh.hash != mesh.hash);
+
+    // A piece the worker joined into the shell's meshes (mergeParts) is still listed, but placed nowhere.
+    report.kit.mergedPieces = {piece.id};
+    const ExportAssembly merged = makeExportAssembly(report, &kit, houseProject());
+    CHECK(meshWithId(merged, "kit:Wall_300x300x20_a1b2c3d4e5f6").hash == placedMesh.hash);
+    for (const AssemblyComponent& c : merged.components) CHECK(c.name.rfind("Kit_", 0) != 0);
 }
 
 TEST_CASE("a building with its inside apart and an outside only version gives the shell halves, the exterior mesh and the tags the Blueprint reads", "[core][assembly]")

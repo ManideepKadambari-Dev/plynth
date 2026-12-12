@@ -572,6 +572,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.settings = request.settings;
     prepare.settings.profile = link->profile();
     prepare.settings.shaping = link->shaping();
+    prepare.settings.shaping.mergeParts = prepare.settings.shaping.mergeParts && options.mergeParts;
     prepare.settings.shaping.atlas = options.atlas;
     prepare.settings.shaping.trimSheet = options.trimSheets;
     prepare.settings.shaping.bakeWear = options.bakeWear;
