@@ -10,7 +10,7 @@ from . import interior_blueprint, upgrade
 LAYER_PATH = "/Game/Plynth/DataLayers/DL_Plynth_Interiors"
 # The library tag of a data layer Plynth made, so no building counts it as its own.
 TAG = "Plynth.DataLayers"
-# The engine names the data layer calls need, in the editor of Unreal 5.8 (not yet checked on 5.9).
+# The engine names the data layer calls need, in the editor of Unreal 5.8 and 5.9.
 CLASSES = ("DataLayerEditorSubsystem", "DataLayerAsset", "DataLayerFactory", "DataLayerCreationParameters")
 CALLS = ("get_data_layer_instance", "create_data_layer_instance", "add_actors_to_data_layer",
          "get_actors_from_data_layer")

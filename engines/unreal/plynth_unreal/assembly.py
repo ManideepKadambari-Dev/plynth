@@ -510,8 +510,8 @@ def joined(members):
 
 # Returns True when the project draws without baked lighting, so building parts that never move can be static.
 # Projects that allow baked lighting keep everything movable, so nothing ever needs a lighting build; Unreal 5.8 caches
-# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold). Not yet checked
-# on 5.9.
+# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold), and 5.9
+# does the same.
 def static_lighting_off():
     return not project_settings.static_lighting_allowed()
 

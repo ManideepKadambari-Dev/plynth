@@ -82,7 +82,7 @@ HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
 # both would spoil the numbers of an editor without a window. The settings class is not in the Python module
-# in 5.8 (not yet checked on 5.9), so its default object is found by its path, and its properties may only answer to
+# in 5.8 (its header is unchanged in 5.9), so its default object is found by its path, and its properties may only answer to
 # their engine names.
 # The runner also sets the first one on the command line.
 EDITOR_SETTINGS = (("throttle_cpu_when_not_foreground", "bThrottleCPUWhenNotForeground", False),
