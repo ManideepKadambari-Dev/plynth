@@ -41,7 +41,8 @@ def quoted(text):
 class FindEngineTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
-        self.root = self.folder.name
+        # The long form of the folder, so a runner whose temp path holds a short 8.3 name compares equal.
+        self.root = os.path.realpath(self.folder.name)
         self.v58 = make_install(self.root, "UE_5.8", 5, 8, 1)
         self.v59 = make_install(self.root, "UE_5.9", 5, 9, 0)
         make_install(self.root, "UE_4.27", 4, 27, 2)
