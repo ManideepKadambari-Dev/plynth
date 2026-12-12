@@ -592,6 +592,7 @@ private:
     QAction* panelAction_ = nullptr;
     QAction* ownExportWindowAction_ = nullptr;
     bool exportAfterBuild_ = false;
+    bool exportAfterLink_ = false;
     bool outsideShown_ = false;
     QString lastLogStep_;
     int buildStepIndex_ = 0;

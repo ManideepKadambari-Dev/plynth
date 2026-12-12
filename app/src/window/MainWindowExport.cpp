@@ -109,8 +109,11 @@ QString MainWindow::exportNotice(bool* offerBuild) const
 // Starts an export of the last build, or only its checks when write is false.
 void MainWindow::startExport(bool write, bool force)
 {
-    if (workRunning())
+    if (workRunning()) {
+        if (exportPanel_->linkBusy())
+            statusBar_->showMessage(tr("The Unreal Engine update is running. Export when it ends."), false);
         return;
+    }
     const QString notice = exportNotice(nullptr);
     if (!notice.isEmpty()) {
         statusBar_->showMessage(notice);
@@ -292,6 +295,8 @@ void MainWindow::cancelWork()
 {
     builder_->cancel();
     exporter_->cancel();
+    exportAfterLink_ = false;
+    exportPanel_->cancelLink();
     if (outsideJob_->active() && !outsideJob_->cancel())
         statusBar_->showMessage(tr("The work from the command line could not be asked to stop."));
 }

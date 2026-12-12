@@ -420,6 +420,13 @@ MainWindow::MainWindow(QWidget* parent)
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
     connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
     connect(buildPanel_, &BuildPanel::checkRequested, this, &MainWindow::checkBuild);
+    connect(exportPanel_, &ExportPanel::linkBusyChanged, this, [this]() {
+        updateBuildUi();
+        if (exportAfterLink_ && !workRunning()) {
+            exportAfterLink_ = false;
+            startExport(true, false);
+        }
+    });
     connect(exportPanel_, &ExportPanel::exportRequested, this, [this]() { startExport(true, false); });
     connect(exportPanel_, &ExportPanel::checkRequested, this, [this]() { startExport(false, false); });
     connect(exportPanel_, &ExportPanel::exportAnywayRequested, this, &MainWindow::exportAnyway);

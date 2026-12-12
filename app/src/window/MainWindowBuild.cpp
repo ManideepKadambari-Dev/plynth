@@ -202,8 +202,11 @@ void MainWindow::startScratchBuild()
 // earlier builds when reuse is false.
 void MainWindow::beginBuild(bool full, bool reuse)
 {
-    if (workRunning())
+    if (workRunning()) {
+        if (exportPanel_->linkBusy())
+            statusBar_->showMessage(tr("The Unreal Engine update is running. Build when it ends."), false);
         return;
+    }
     forgetSetupCheck();
     QString reason;
     if (buildBlocked(&reason)) {
@@ -323,7 +326,10 @@ void MainWindow::buildFinished(const plynth::BuildReport& report)
     }
     // A build refused because another program holds the lock leaves that job to be followed.
     outsideJob_->recheck();
-    if (exportNext)
+    // The sync after the build holds the project's build lock, so the export waits for it to end.
+    if (exportNext && exportPanel_->linkBusy())
+        exportAfterLink_ = true;
+    else if (exportNext)
         startExport(true, false);
 }
 
@@ -331,7 +337,7 @@ void MainWindow::buildFinished(const plynth::BuildReport& report)
 bool MainWindow::workRunning() const
 {
     return (builder_ != nullptr && builder_->running()) || (exporter_ != nullptr && exporter_->running()) ||
-           (outsideJob_ != nullptr && outsideJob_->active());
+           (outsideJob_ != nullptr && outsideJob_->active()) || (exportPanel_ != nullptr && exportPanel_->linkBusy());
 }
 
 // Takes the end of a build or an export another program ran: reads its report and shows it like the app's own.
@@ -494,8 +500,9 @@ void MainWindow::updateBuildUi()
     state.canCancel = running || outside;
     if (outside || running) {
         state.kind = TopBar::BuildState::Kind::Building;
-        state.percent = outside ? outsideJob_->percent() : buildProgressPercent_;
-        state.step = outside ? outsideJob_->message() : buildProgressText_;
+        const bool linkOnly = !outside && !builder_->running() && !exporter_->running();
+        state.percent = outside ? outsideJob_->percent() : (linkOnly ? -1 : buildProgressPercent_);
+        state.step = outside ? outsideJob_->message() : (linkOnly ? tr("Updating Unreal Engine") : buildProgressText_);
         state.index = outside ? 0 : buildStepIndex_;
         state.count = outside ? 0 : buildStepCount_;
     } else if (!report_) {

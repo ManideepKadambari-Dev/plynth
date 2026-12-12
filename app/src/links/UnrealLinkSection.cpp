@@ -1230,6 +1230,10 @@ void UnrealLinkSection::addRow(QWidget* host, const QString& name, const QString
 void UnrealLinkSection::updateEnabled()
 {
     const bool running = runner_->running();
+    if (running != shownBusy_) {
+        shownBusy_ = running;
+        emit busyChanged();
+    }
     const bool usable = !locked_ && !state_.projectFolder.empty() && optionsProblem_.isEmpty();
     for (const QPointer<QWidget>& widget : switches_)
         if (widget)
@@ -1589,6 +1593,18 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     lookForEditors();
     if (cleanStage == 1 && report.status.ok())
         QTimer::singleShot(0, this, [this, report]() { askToDeleteShared(report); });
+}
+
+// True while a send, a clean or the sync after a build runs.
+bool UnrealLinkSection::busy() const
+{
+    return runner_->running();
+}
+
+// Asks the running send or sync to stop.
+void UnrealLinkSection::cancelRun()
+{
+    runner_->cancel();
 }
 
 // Starts the update of the linked project after a good build. Nothing runs when the building was never sent.
