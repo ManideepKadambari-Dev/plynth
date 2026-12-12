@@ -9,8 +9,9 @@ from ..registry import step
 # already there with the same fingerprint is left alone, a piece that is missing is imported, and a piece that is there
 # with another fingerprint stops the send, because a shared piece is never overwritten. Nothing is ever deleted
 # here: a piece another building uses stays whatever this building holds. Every piece then gets Nanite, unless the
-# link or the quality target turns it off or a component of this building shows a translucent material on a slot the
-# piece has.
+# link or the quality target turns it off or a component of any building sent shows a translucent material on a slot
+# the piece has: that is kept on the piece as a tag, so a building without glass does not turn Nanite back on for the
+# one with it.
 @step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
 def run(ctx):
     layout = ctx.read_kit_layout()
@@ -48,7 +49,10 @@ def run(ctx):
     for piece, path, action in planned:
         asset = ue.load(path)
         shown = assembly.keys_on_slots(keys.get(piece["mesh"]), components.mesh_slot_names(asset))
-        wanted = mesh_settings.wants_nanite(ctx, asset, False, shown)
+        if "translucent" in mesh_settings.key_blends(ctx, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT):
+            ue.set_tag(asset, kit_shared.TAG_TRANSLUCENT, "1")
+            ctx.touched(asset, path)
+        wanted = mesh_settings.wants_nanite(ctx, asset, False, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT)
         mesh_settings.apply_nanite(ctx, asset, path, wanted)
 
 
