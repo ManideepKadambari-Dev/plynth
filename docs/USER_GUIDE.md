@@ -2641,6 +2641,14 @@ Plynth gives every light a real brightness in lumens, by the same rules in Blend
 
 In Unreal Engine each light reaches only as far as the far corner of its room (by its brightness outside the rooms), and light markers, downlights and cove, soffit and edge strips cast shadows, so indoor light stays in its room and does not show through walls. Step lights cast none; they are small and reach about a metre.
 
+Real lumens only look right beside a real sun of about 100,000 lux. Unreal Engine's template levels, Plynth's starter level and most game levels light the day with a sun of about 10 lux, where a real 800 lumen lamp would outshine the sun and burn walls and ground to white. So every Unreal Engine send scales the lights to the sun of the level that is open:
+
+- A sun of 2000 lux or more counts as physically scaled, and the lights keep their real lumens. Use automatic exposure in such a level, as in real life.
+- A dimmer sun gives every light sun/2000 of its lumens: half a percent with a 10 lux sun, so an 800 lumen bulb gets 4. A lit room then gets about a twentieth of the sun's light. By day the lights barely show; at night, with a dim moon and the exposure raised for it, rooms, soffits and windows read lit and warm without glare.
+- A level whose sun is below 3 lux is taken as night and scaled like a 10 lux day, so a night send gives the same lights as a day send. A level with no sun is scaled the same way.
+
+The sun is the brightest directional light that lights the sky (Atmosphere Sun Light), else the brightest directional light. The send notes say the factor, and your own light class gets the scaled value in `Intensity`. Send again after you change the level's sun. Blender, the FBX and the gameplay file keep the real lumens.
+
 ## Collision
 
 The build makes simple shapes that stop the player walking through things. Each is a closed convex mesh named `<object name>_Collision_<NN>`, for example `f1_Walls_Collision_00`. They are in `building.blend`. The plain export leaves them out, because most tools have no use for them. The Unreal Engine link sends them with the `UCX_` names Unreal reads.

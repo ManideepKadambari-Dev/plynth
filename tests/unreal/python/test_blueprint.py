@@ -644,7 +644,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 0)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 0.0)
 
-    # A light component gets lumens, its cone and colour, moves, and is counted by its check.
+    # A light component gets lumens, scaled to the level's sun (the stand-in level has none, so a 10 lux template
+    # day: half a percent), its cone and colour, moves, and is counted by its check.
     def test_lights(self):
         ctx = self.context()
         spot = {"label": "Square_Spot_cf1_00", "id": "cf1", "location": [10.0, 20.0, 290.0], "rotation": (-90.0, 0.0, 0.0),
@@ -654,7 +655,8 @@ class StepTests(unittest.TestCase):
             self.send(ctx)
         lamp = [h for h in self.blueprint().handles if h.name == "Spot_cf1_00"][0].template
         self.assertEqual(lamp.class_name, "SpotLightComponent")
-        self.assertEqual(lamp.props["intensity"], 80.0)
+        self.assertAlmostEqual(lamp.props["intensity"], 0.4)
+        self.assertEqual(ctx.light_scale, 0.005)
         self.assertEqual(lamp.props["outer_cone_angle"], 30.0)
         self.assertEqual(lamp.props["intensity_units"], "LightUnits.LUMENS")
         self.assertEqual(lamp.color, (1.0, 0.9, 0.8, 1.0))

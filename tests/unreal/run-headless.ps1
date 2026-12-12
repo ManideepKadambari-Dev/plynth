@@ -414,8 +414,12 @@ function Start-Editor {
     return $proc
 }
 
+# At night the strips and lit windows burn out to white, but lights that wash the walls make far more: the 0.5.6 run
+# with real lumens had 15 percent of the night street picture white, the fake interiors night picture 1 percent.
+$script:NightWhiteLimit = 4.0
+
 # Measures a night picture. The sky (top fifth) must be dark, which a daylight picture never is, and the picture
-# as a whole must be neither black nor washed out. The strips are checked on their own by Measure-StripReading,
+# as a whole must be neither black nor washed out, with few pixels burnt out to white. The strips are checked on their own by Measure-StripReading,
 # because in this wide view they are only a few pixels.
 function Measure-NightPicture([string]$path) {
     if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
@@ -427,6 +431,7 @@ function Measure-NightPicture([string]$path) {
         $count = 0
         $skySum = 0.0
         $skyCount = 0
+        $white = 0
         for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
             for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
                 $pixel = $bitmap.GetPixel($x, $y)
@@ -434,12 +439,14 @@ function Measure-NightPicture([string]$path) {
                 $sum += $value
                 $count++
                 if ($y -lt $skyEnd) { $skySum += $value; $skyCount++ }
+                if ($value -ge 250) { $white++ }
             }
         }
         $mean = $sum / [Math]::Max(1, $count)
         $sky = $skySum / [Math]::Max(1, $skyCount)
-        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120
-        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}' -f $sky, $mean) }
+        $whitePercent = 100.0 * $white / [Math]::Max(1, $count)
+        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120 -and $whitePercent -le $script:NightWhiteLimit
+        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}, white {2:N2}% (at most {3})' -f $sky, $mean, $whitePercent, $script:NightWhiteLimit) }
     } finally { $bitmap.Dispose() }
 }
 
@@ -554,6 +561,50 @@ function Measure-Look([string]$picture, [string]$reference) {
     $worst = $sorted[[int][Math]::Floor($sorted.Count * 0.9)]
     $passed = $mean -le $script:LookMeanLimit -and $worst -le $script:LookWorstLimit
     return @{ Passed = $passed; Note = ('colour distance {0:N1} on average (at most {1}), {2:N1} at the worst tenth (at most {3})' -f $mean, $script:LookMeanLimit, $worst, $script:LookWorstLimit) }
+}
+
+# The glare check fails when the building's own lights wash out its front by day: the brightest tenth of the look box
+# of the street picture with the lights on may be at most GlareTopLimit brighter than the same box with them off, and
+# at most GlareClipLimit percent more of its pixels may burn out to white. In the 0.5.6 run with real lumens beside a
+# 12 lux sun the modern villa scored 19.4 brighter and 7.0 percent more white; a run without glare differs by about 1.
+$script:GlareTopLimit = 8.0
+$script:GlareClipLimit = 1.0
+
+# Returns the brightness of the brightest tenth of a box of a picture and the percent of it burnt out to white.
+function Get-Highlights([string]$path, $box) {
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $values = New-Object System.Collections.Generic.List[double]
+        $left = [int]($box[0] * $bitmap.Width); $top = [int]($box[1] * $bitmap.Height)
+        $right = [int]($box[2] * $bitmap.Width); $bottom = [int]($box[3] * $bitmap.Height)
+        for ($y = $top; $y -lt $bottom; $y += 2) {
+            for ($x = $left; $x -lt $right; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $values.Add(0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B)
+            }
+        }
+        $values.Sort()
+        $n = [Math]::Max(1, $values.Count)
+        $start = [int][Math]::Floor($n * 0.9)
+        $sum = 0.0; $white = 0
+        for ($i = $start; $i -lt $values.Count; $i++) { $sum += $values[$i] }
+        foreach ($value in $values) { if ($value -ge 250) { $white++ } }
+        return @{ Top = $sum / [Math]::Max(1, $values.Count - $start); White = 100.0 * $white / $n }
+    } finally { $bitmap.Dispose() }
+}
+
+# Compares a street picture with the building's lights on against the same view with them off (see the limits above).
+function Measure-Glare([string]$lit, [string]$off, [string]$sample) {
+    if (-not (Test-Path $lit)) { return @{ Passed = $false; Note = "no picture at $lit" } }
+    if (-not (Test-Path $off)) { return @{ Passed = $false; Note = "no picture at $off" } }
+    $box = if ($script:lookBoxes.ContainsKey($sample)) { $script:lookBoxes[$sample] } else { $script:lookDefaultBox }
+    $on = Get-Highlights $lit $box
+    $without = Get-Highlights $off $box
+    $top = $on.Top - $without.Top
+    $white = $on.White - $without.White
+    $passed = $top -le $script:GlareTopLimit -and $white -le $script:GlareClipLimit
+    return @{ Passed = $passed; Note = ('brightest tenth {0:N1} with the lights on, {1:N1} off ({2:N1} more, at most {3}); white {4:N2}% on, {5:N2}% off ({6:N2} more, at most {7})' -f $on.Top, $without.Top, $top, $script:GlareTopLimit, $on.White, $without.White, $white, $script:GlareClipLimit) }
 }
 
 # Plays a sent sample in the editor with its real doors kept near (0.5.6): the still leaves hide and the building's
@@ -749,6 +800,10 @@ try {
         } elseif (Test-Path $reference) {
             $look = Measure-Look $picture $reference
             Add-Step "${sample}: the street picture looks like the reference" $look.Passed $look.Note
+        }
+        if (-not $SaveLook) {
+            $glare = Measure-Glare (Join-Path $script:shots "$sample-street.png") $picture $sample
+            Add-Step "${sample}: the lights do not glare on the street picture" $glare.Passed $glare.Note
         }
     }
     # With -LeafGlass the first sample is played with its real doors (Invoke-LeafGlass); with -NightInteriors too it is

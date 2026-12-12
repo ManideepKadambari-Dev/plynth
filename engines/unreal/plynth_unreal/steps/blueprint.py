@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import assembly, components, ue
+from .. import assembly, components, light_scale, ue
 from .. import blueprint_plan as bp
 from ..context import value_hash
 from ..errors import LinkError
@@ -21,7 +21,7 @@ def blueprint_path(ctx):
 
 
 # Works out what the building's Blueprint holds this send, before anything is made: the components and the moving
-# pieces. Refuses a route this version does not make.
+# pieces, with the lights scaled to the level's sun. Refuses a route this version does not make.
 @step("assembly", 84, "bad_job")
 def gather(ctx):
     route = assembly.route_of(ctx.job)
@@ -29,6 +29,7 @@ def gather(ctx):
         raise LinkError("bad_job", "The job asks for the %s route, but this version makes each building as one "
                         "Blueprint only. Choose the Blueprint route in Plynth." % route)
     specs, ctx.piece_specs = assembly.plan(ctx)
+    light_scale.apply(ctx, specs)
     ctx.components = bp.full_specs(specs)
     ctx.exterior_components = bp.exterior_specs(specs)
     ctx.groups = assembly.groups_of(ctx.job)

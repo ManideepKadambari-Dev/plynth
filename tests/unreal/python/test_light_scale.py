@@ -1,0 +1,117 @@
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
+
+import fake_unreal  # noqa: E402
+
+unreal = fake_unreal.install()
+# The stand-in makes a new class on every lookup, so the sun's class is fixed once for isinstance to work.
+if "DirectionalLight" not in vars(unreal):
+    unreal.DirectionalLight = type("DirectionalLight", (fake_unreal.Plain,), {})
+
+from plynth_unreal import game_classes as gc  # noqa: E402
+from plynth_unreal import blueprint_plan as bp  # noqa: E402
+from plynth_unreal import light_scale  # noqa: E402
+from plynth_unreal.result import Result  # noqa: E402
+
+
+class Ctx:
+    # Holds the result a send writes its notes to.
+    def __init__(self):
+        self.result = Result("job")
+
+
+class Light:
+    # Stands in for a directional light component with an intensity and the sky sun switch.
+    def __init__(self, lux, sky):
+        self.values = {"intensity": lux, "atmosphere_sun_light": sky}
+
+    # Returns a remembered property.
+    def get_editor_property(self, name):
+        return self.values[name]
+
+
+# Makes a directional light actor of the stand-in engine with so many lux.
+def sun_actor(lux, sky=True):
+    actor = unreal.DirectionalLight()
+    actor.set_editor_property("directional_light_component", Light(lux, sky))
+    return actor
+
+
+# Returns a stand-in actor subsystem that lists the given actors.
+def level_with(*actors):
+    tools = mock.Mock()
+    tools.get_all_level_actors.return_value = list(actors)
+    return tools
+
+
+# Returns a point light spec of so many lumens.
+def lamp(lumens):
+    return bp.spec("Lamp", "light", "props", light="point", lumens=lumens, color=[1.0, 0.9, 0.8], radius=600.0,
+                   shadows=True)
+
+
+class ScaleTests(unittest.TestCase):
+    # A 10 lux template sun gives lights half a percent of their lumens; a physical sun keeps real lumens.
+    def test_scale_follows_the_sun(self):
+        self.assertAlmostEqual(light_scale.scale_for(10.0), 0.005)
+        self.assertAlmostEqual(light_scale.scale_for(12.0), 0.006)
+        self.assertEqual(light_scale.scale_for(2000.0), 1.0)
+        self.assertEqual(light_scale.scale_for(100000.0), 1.0)
+
+    # A night level (moon dimmer than 3 lux) and a level with no sun are scaled like a template day, so a night send
+    # gives the same lights as a day send.
+    def test_night_and_no_sun_use_the_day_sun(self):
+        self.assertAlmostEqual(light_scale.scale_for(0.4), 0.005)
+        self.assertAlmostEqual(light_scale.scale_for(None), 0.005)
+
+    # The sun is the brightest directional light that lights the sky; a light that does not wins only when no
+    # light does.
+    def test_level_sun_prefers_the_sky_sun(self):
+        level = level_with(sun_actor(500.0, sky=False), sun_actor(12.0), object())
+        with mock.patch.object(light_scale.ue, "actors", return_value=level):
+            self.assertEqual(light_scale.level_sun_lux(), 12.0)
+        level = level_with(sun_actor(0.4, sky=False))
+        with mock.patch.object(light_scale.ue, "actors", return_value=level):
+            self.assertEqual(light_scale.level_sun_lux(), 0.4)
+        with mock.patch.object(light_scale.ue, "actors", return_value=level_with()):
+            self.assertIsNone(light_scale.level_sun_lux())
+
+    # Plynth's lights and the user's light class are scaled, other parts are not, and the result says by how much.
+    def test_apply_scales_every_light(self):
+        user = gc.user_light_spec(lamp(800.0), "/Game/MyLight.MyLight_C")
+        door = bp.spec("Door", "child", "openings", actor_class="/Game/Door", data={"OpenAngle": 90.0})
+        specs = [lamp(800.0), user, door, bp.spec("Wall", "mesh", "shell", mesh="/Game/SM_Wall")]
+        ctx = Ctx()
+        with mock.patch.object(light_scale.ue, "actors", return_value=level_with(sun_actor(12.0))):
+            self.assertAlmostEqual(light_scale.apply(ctx, specs), 0.006)
+        self.assertAlmostEqual(specs[0]["values"]["lumens"], 4.8)
+        self.assertAlmostEqual(specs[1]["values"]["data"]["Intensity"], 4.8)
+        self.assertEqual(specs[2]["values"]["data"], {"OpenAngle": 90.0})
+        self.assertEqual(ctx.light_scale, 0.006)
+        self.assertTrue(any("0.6% of their real lumens" in note and "12 lux" in note for note in ctx.result.notes))
+
+    # With a physically scaled sun the lumens stay real and no note is written.
+    def test_physical_sun_keeps_real_lumens(self):
+        specs = [lamp(800.0)]
+        ctx = Ctx()
+        with mock.patch.object(light_scale.ue, "actors", return_value=level_with(sun_actor(100000.0))):
+            light_scale.apply(ctx, specs)
+        self.assertEqual(specs[0]["values"]["lumens"], 800.0)
+        self.assertEqual(ctx.result.notes, [])
+
+    # A level the engine cannot list counts as having no sun.
+    def test_unreadable_level_counts_as_no_sun(self):
+        broken = mock.Mock()
+        broken.get_all_level_actors.side_effect = RuntimeError("no world")
+        with mock.patch.object(light_scale.ue, "actors", return_value=broken):
+            self.assertIsNone(light_scale.level_sun_lux())
+
+
+if __name__ == "__main__":
+    unittest.main()
