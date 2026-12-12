@@ -8,6 +8,9 @@ import math
 MARK = "plynth_glass_from"
 # The mark on the building's joined glass mesh. It gets no distance versions: decimating its panes together breaks them.
 BUILDING_MARK = "plynth_building_glass"
+# The kinds of part that never give glass to the building's glass mesh, whatever their material: a decal is a blended
+# picture on a wall, not a pane.
+NOT_GLASS_KINDS = ("decal",)
 # The end of the name of an object of glass taken out of a part.
 GLASS_WORD = "_Glass"
 # The kind of the glass a kit piece gives the building: shell, so it joins the shell's glass and no kit covers it.

@@ -192,6 +192,45 @@ class CollisionSkipTests(unittest.TestCase):
         self.assertEqual([f["object"] for f in found["findings"]], ["bare"])
 
 
+class PartGlassRuleTests(unittest.TestCase):
+    # Runs the glass step on a scene of parts and returns its context.
+    def run_step(self, parts_made):
+        sh.start_scene()
+        meshes = []
+        for number, (kind, materials) in enumerate(parts_made):
+            obj = sh.add_box("part_%d" % number, (float(number), 0.0, 0.5), (0.2, 0.2, 0.2), materials)
+            obj["plynth_kind"] = kind
+            obj["plynth_id"] = "p%d" % number
+            meshes.append(obj)
+        params = {"shaping": sh.shaping(translucent_apart=True, glass_together=True,
+                                        translucent_slots=GLASS + ["Decal_x"]),
+                  "write": True, "force": False}
+        ctx = types.SimpleNamespace(params=params, state={"meshes": list(meshes), "check_results": []})
+        from plynth.exporting import part_glass
+        part_glass.run(ctx)
+        return ctx, meshes
+
+    # A decal is a blended picture, so it stays out of the building's glass even when its slot is on the job's list of
+    # translucent slots, and a blended material nobody marked as glass or listed stays in its part, while the glass the
+    # job lists and a material marked as glass is taken out.
+    def test_decals_and_cutouts_are_not_glass(self):
+        decal = sh.material("Decal_x")
+        shading.set_blend(decal, True)
+        cutout = sh.material("Cutout_y")
+        shading.set_blend(cutout, True)
+        marked = sh.material("Marked_z")
+        marked["plynth_glass"] = True
+        ctx, meshes = self.run_step([("decal", ["Decal_x"]), ("item", ["Cutout_y", "Wood"]),
+                                     ("window", ["Frame_a", "Glass_o1"]), ("item", ["Marked_z", "Wood"])])
+        self.assertEqual(ctx.state["part_glass"], 2)
+        self.assertEqual(len(meshes[0].data.polygons), 6)
+        self.assertEqual(len(meshes[1].data.polygons), 6)
+        self.assertEqual(len(meshes[2].data.polygons), 3)
+        self.assertEqual(len(meshes[3].data.polygons), 3)
+        taken = sorted(o[glass_rules.MARK] for o in bpy.data.objects if o.get(glass_rules.MARK) is not None)
+        self.assertEqual(taken, ["part_2", "part_3"])
+
+
 class RulesTests(unittest.TestCase):
     # The merge needs the shell's glass apart and together and a glass slot.
     def test_merges(self):
