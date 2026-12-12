@@ -87,7 +87,7 @@ class ExportBudgetChoiceTests(ExportTest):
         self.assertNotIn("culled_props", result["output"])
 
     # A part cap names the kind of the pictures only items show when streaming is asked, keeps them within the cap and
-    # never makes one larger, and leaves the pictures a wall shows at their size. A hero material names no kind. The
+    # never makes one larger, and leaves the pictures a wall shows at their size. The
     # sofa's pictures are one colour, which the export writes 4 by 4 (issue 182), so the cap has nothing to make
     # smaller here; TextureBudgetTests.test_part_cap checks the cap on a large picture.
     def test_part_texture_cap_and_hero(self):
@@ -113,7 +113,9 @@ class ExportBudgetChoiceTests(ExportTest):
                                      name)
             elif name in before:
                 self.assertEqual((entry["width"], entry["height"]), (before[name]["width"], before[name]["height"]), name)
-        # The same job with every material a hero keeps the sizes.
+        # The same job with every catalog material a hero changes nothing for the sofa: its materials came with the
+        # asset and have no catalog id, so they cannot be heroes and keep their kind. The catalog paint only shows on
+        # the shell and names no kind. TextureBudgetTests.test_part_cap checks a hero item picture.
         from export_helpers import _clean_fixture
         heroes = sorted({m["material"] for m in _clean_fixture["materials"] if m.get("material")})
         params = self.params(clean=True)
@@ -124,8 +126,7 @@ class ExportBudgetChoiceTests(ExportTest):
         params["texture_budget"]["hero_materials"] = heroes
         kept = self.export(params=params)
         self.assertTrue(kept["ok"], kept["error"])
-        for name, entry in self.pictures(kept).items():
-            self.assertNotIn("part_kind", entry, name)
+        self.assertEqual({name: entry.get("part_kind") for name, entry in self.pictures(kept).items()}, kinds)
 
 
 if __name__ == "__main__":

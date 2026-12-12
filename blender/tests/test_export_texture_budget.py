@@ -216,7 +216,8 @@ class TextureBudgetTests(ExportTest):
         self.assertEqual([e["width"] for e in output["texture_files"]], [2048])
 
     # A part cap writes a picture only an item shows at the cap and, when streaming is asked, names its kind. A wall's
-    # picture of the same size keeps its size and names no kind.
+    # picture of the same size keeps its size and names no kind. With the item's catalog material a hero, its picture
+    # keeps its size and names no kind.
     def test_part_cap(self):
         scenes.empty_scene()
         seat = self.make_maps("seat", {"base_color": (512, 512)})
@@ -233,6 +234,14 @@ class TextureBudgetTests(ExportTest):
         walls = list(self.files_of(result["output"], "Plaster_").values())
         self.assertEqual([(e["width"], e["source_width"], e.get("part_kind")) for e in chairs], [(128, 512, "item")])
         self.assertEqual([(e["width"], e.get("part_kind")) for e in walls], [(512, None)])
+        params = self.scene_params([{"name": "Seat", "asset": "chair", "material": "seat_cloth"}, {"name": "Plaster"}])
+        params["texture_budget"]["part_max_size"] = {"item": 128}
+        params["texture_budget"]["part_streaming"] = True
+        params["texture_budget"]["hero_materials"] = ["seat_cloth"]
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        chairs = list(self.files_of(result["output"], "Chair_").values())
+        self.assertEqual([(e["width"], e.get("part_kind")) for e in chairs], [(512, None)])
 
     # Two assets that use one picture, copied to two paths, give one file that both materials point at.
     def test_same_content_once(self):
