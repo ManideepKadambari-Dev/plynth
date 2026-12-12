@@ -335,7 +335,7 @@ class SendTests(unittest.TestCase):
             self.assert_same_look(ctx)
         self.assertEqual(self.counts(sends), (14, 10))
 
-    # The merged small parts of a floor (0.6.0) hold at most four materials, one slot each, so every slot of the one
+    # The merged small parts of a floor (0.5.6) hold at most four materials, one slot each, so every slot of the one
     # component takes a lane (slots with equal numbers share one) and shows the shared instance with the same colour and
     # roughness as before.
     def test_merged_parts_keep_a_lane_for_every_material(self):

@@ -36,7 +36,7 @@ using Json = nlohmann::ordered_json;
 //                              surfacesApart), what the kit does not cover, and one glass mesh for the whole building
 //                              (glassTogether)
 //   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part that stays apart,
-//                              and SM_<Building>_Merged_<floor>[_<n>], the small parts of each floor joined (0.6.0,
+//                              and SM_<Building>_Merged_<floor>[_<n>], the small parts of each floor joined (0.5.6,
 //                              ExportShaping mergeParts)
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
 //   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off

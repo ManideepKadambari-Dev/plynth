@@ -133,7 +133,7 @@ struct ExportShaping {
     // floor id and before _Inside and the part number (shape_rules.floor_mesh_name), so the engine's lighting sees each surface as its own mesh. No face
     // changes. The Unreal link sets it; plain never does. Job shaping "surfaces_apart", written only when true.
     bool surfacesApart = false;
-    // 0.6.0. The small parts that never move (trims, frames, bands, rails, posts and the like) are joined into one mesh
+    // 0.5.6. The small parts that never move (trims, frames, bands, rails, posts and the like) are joined into one mesh
     // for each floor of a group, at most four materials each so every material keeps its own colour lane, written into
     // a parts file of their own for each floor, <Stem>[_<Group>]_Parts_<floor>.fbx, so a change to one part imports
     // its floor's file again and no other. With a kit that replaces the walls, every wall, corner, opening, floor and

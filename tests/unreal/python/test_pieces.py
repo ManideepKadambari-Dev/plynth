@@ -149,7 +149,7 @@ class PlanTests(Case):
                 jobfile.validate(fake_engine.job(folder, cheap_small_props="off"))
         self.assertIn("cheap_small_props", caught.exception.message)
 
-    # The merged small parts of a floor (0.6.0) are no prop, so they keep their shadow, distance fields and collision
+    # The merged small parts of a floor (0.5.6) are no prop, so they keep their shadow, distance fields and collision
     # and draw static like the rest of the building, whatever the size of the pieces inside.
     def test_merged_parts_keep_everything(self):
         path = "/Game/Plynth/House/Meshes/Parts/SM_House_Merged_f1"
