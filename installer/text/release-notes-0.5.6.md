@@ -16,6 +16,14 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 - **Warm night windows.** Fake interior windows and far glass burnt out to white at night. A lit room now glows in a warm lamp colour of about 2800 K, the same colour as the far glass glow, each window a little brighter or dimmer than the next, the brightest just under white at night, and dark rooms read dark (`NightLitGlow` 0.1 from 1.5, `NightDarkGlow` 0.01 from 0.05, `NightWindowStrength` 0.1 from 2.0, `NightWindowColor` warmer). The day look is unchanged. Materials are made again on the next send. The headless test now fails when the lit windows of the fake interiors night picture are near white or not warm. Known in this alpha: through clear glass, rooms with no light still show their white inside walls lit by the moon, so those windows read pale blue rather than dark at night. The user guide says how to keep a game's sky light right at night.
 
+## Geometry
+
+- **No more flickering or buried parts.** Built buildings had faces lying in each other, which flicker in a game engine, and parts standing inside other parts. A door casing now narrows where a wall meets the face beside the door (a face with under 2 cm free gets none), sills and casings on clad walls sit on the cladding, cladding over the roof of the floor below starts on top of that roof, railing rails run between the posts instead of through them, a low deck stops at the foundation band, and on the site boundary walls and fences stop at the wall they meet, gates stand on the paving, and paving and the ground are cut round boundary walls and low decks. The sample sofa, bed and shelf no longer have overlapping parts.
+
+- **A wall raised above its storey under a floor above** is now built to the ceiling, where the slab starts, and the build says so with the warning `wall_above_storey`; before, it ran up through the floor above. A double height room keeps its own rules.
+
+- **No black patches in Unreal Engine.** Mirrored copies of library assets and kit pieces kept their normals pointing into the surface and could render black; they now point out. Each send now always writes the two sided distance field that keeps ceilings and soffits lit by Lumen, also when the engine does not report the setting, and the ceilings check now covers soffits and kit ceilings.
+
 ## Performance
 
 - **Occlusion tests.** The 0.5.5 marks on glass and small pieces did not stop Unreal's occlusion queries (about 9,900 a frame in the 500 building test), so sends no longer set them and the first send puts them back to the engine's defaults. Each mesh without Nanite, such as glass, costs Unreal one query a frame. A send to a project with Unreal's default `r.HZBOcclusion 0` now says how many the building has, and `r.HZBOcclusion=1` under `[SystemSettings]` in the project's `Config/DefaultEngine.ini` tests them all in one pass with the same picture. Plynth changes no project setting.
