@@ -30,7 +30,7 @@ class Bounds:
 class Settings:
     # One level's build settings, with the lightmap switch.
     def __init__(self):
-        self.properties = {"generate_lightmap_u_vs": True}
+        self.properties = {"generate_lightmap_u_vs": True, "generate_distance_field_as_if_two_sided": True}
 
     # Returns a property.
     def get_editor_property(self, name):
@@ -208,6 +208,14 @@ class DistanceFieldTests(unittest.TestCase):
         self.assertTrue(lightmaps.apply(mesh, Tools(mesh), None))
         self.assertTrue(mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD])
         self.assertTrue(mesh.settings[0].properties["generate_lightmap_u_vs"])
+
+
+    # A setting the engine does not read back is written anyway, not taken as already on.
+    def test_an_unread_setting_is_written(self):
+        mesh = Mesh(channels=1)
+        del mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD]
+        self.assertTrue(lightmaps.apply(mesh, Tools(mesh), None))
+        self.assertTrue(mesh.settings[0].properties[lightmaps.TWO_SIDED_FIELD])
 
 
 class LodStepTests(unittest.TestCase):
