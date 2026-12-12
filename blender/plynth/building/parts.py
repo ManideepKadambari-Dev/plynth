@@ -129,7 +129,7 @@ def make_part(ctx, part, collection):
             for face in plain + swept:
                 grain_uv(face, uv)
         else:
-            for face in plain + swept:
+            for face in plain:
                 meshes.project_face(face, uv)
         obj = meshes.make_object(part["object"], bm, collection, part["plynth_id"], part["plynth_kind"])
     except Exception:
