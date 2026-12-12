@@ -4181,13 +4181,20 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
     event->ignore();
 }
 
-// Sets the first dropped file that has a plan image extension as the plan image.
+// Sets the first dropped file that has a plan image extension as the plan image, or starts a project from it on
+// the home screen.
 void MainWindow::dropEvent(QDropEvent* event)
 {
     for (const QUrl& url : event->mimeData()->urls()) {
         const QString file = url.toLocalFile();
         if (url.isLocalFile() && plynth::hasPlanImageExtension(toPath(file))) {
             event->acceptProposedAction();
+            // On the home screen the project behind it is not shown, so the image starts a new project.
+            if (pages_->currentWidget() == home_) {
+                if (!screenshotMode_)
+                    QTimer::singleShot(0, this, [this, file]() { startNewProject(file); });
+                return;
+            }
             QString error;
             if (!setPlanImage(file, &error))
                 showError(tr("Cannot open image"), error);
