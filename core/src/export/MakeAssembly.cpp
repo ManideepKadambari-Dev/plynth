@@ -420,9 +420,11 @@ void addKit(const ExportReport& report, const ModularKit& kit, const MaterialFac
 
     // One component for each material set of each piece (kitMaterialSets): the slot names go through the materials
     // file's slot table, else the catalog material through its key, else the slot keeps the neutral look.
+    // A piece the worker joined into the shell's meshes (mergeParts) is drawn there and placed nowhere else.
+    const std::set<std::string> merged(report.kit.mergedPieces.begin(), report.kit.mergedPieces.end());
     for (const KitMaterialSet& set : kitMaterialSets(kit)) {
         const auto piece = pieceById.find(set.piece);
-        if (piece == pieceById.end() || set.placements.empty()) continue;
+        if (piece == pieceById.end() || set.placements.empty() || merged.count(set.piece)) continue;
         AssemblyComponent c;
         c.name = names.component("Kit_" + plain(set.piece) + "_" + std::to_string(set.index));
         c.kind = AssemblyComponentKind::Instanced;

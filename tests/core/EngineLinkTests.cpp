@@ -671,6 +671,7 @@ TEST_CASE("a send exports with the Unreal shaping and lists the meshes and insta
     CHECK(shaping.translucentApart);
     CHECK(shaping.glassTogether);
     CHECK(shaping.surfacesApart);
+    CHECK(shaping.mergeParts);
     CHECK(shaping.maxMeshSlots == kUnrealMaxMeshSlots);
     CHECK(shaping.packOrm);
 
@@ -684,6 +685,7 @@ TEST_CASE("a send exports with the Unreal shaping and lists the meshes and insta
     CHECK(sent["shaping"]["translucent_apart"] == true);
     CHECK(sent["shaping"]["glass_together"] == true);
     CHECK(sent["shaping"]["surfaces_apart"] == true);
+    CHECK(sent["shaping"]["merge_parts"] == true);
     CHECK(sent["shaping"]["max_mesh_slots"] == 64);
     CHECK(sent["shaping"]["pack_orm"] == true);
     CHECK(sent["shaping"]["instances_file"] == "Square_Instances.fbx");
