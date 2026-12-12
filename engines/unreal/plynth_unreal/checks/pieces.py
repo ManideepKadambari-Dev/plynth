@@ -1,5 +1,5 @@
+from .. import assembly, components, mesh_settings, ue
 from .. import blueprint_plan as bp
-from .. import components, ue
 from ..registry import check
 from ..steps import interior_blueprint
 from . import blueprint
@@ -28,6 +28,47 @@ def planned(ctx):
             and bp.send_group(item["group"]) in ctx.groups and any(key in item["values"] for key in KEYS)]
 
 
+# Says whether a mesh draws without Nanite on purpose although it shows an opaque surface: a door leaf or window sash
+# that swings (a mesh of the Openings folder), whose glass moves with it near the player, so it stays one mesh with its
+# frame. The building's glass meshes, their far glass twins and decals show no opaque slot of their own, so the glass
+# rule passes them without being listed here.
+def non_nanite_on_purpose(ctx, path):
+    folder = getattr(ctx, "openings_folder", None)
+    return bool(folder) and path.startswith(folder + "/")
+
+
+# Returns True when a mesh shows a surface Nanite draws: an opaque slot, or a masked one on an engine that draws those
+# with Nanite. Slots the materials file does not know are not counted.
+def shows_opaque(ctx, mesh):
+    blends = mesh_settings.mesh_blends(ctx, mesh)
+    if "opaque" in blends:
+        return True
+    version = mesh_settings.engine_numbers()
+    return "masked" in blends and (version is None or version >= mesh_settings.MASKED_NANITE_VERSION)
+
+
+# Returns the names of the mesh components of the send whose mesh draws without Nanite while it shows an opaque
+# surface: glass left in an opaque piece, which costs the piece Nanite and an occlusion query each frame. The export
+# puts the glass of every part that never moves into the building's glass mesh (0.5.6), so this finds none unless
+# that went wrong. Empty when the quality target or the link turns Nanite off for everything.
+def glass_in_pieces(ctx):
+    if not mesh_settings.quality(ctx)["nanite"]:
+        return []
+    items = [item for name in ("components", "interior_components", "exterior_components")
+             for item in getattr(ctx, name, None) or []]
+    found = set()
+    for item in items:
+        path = item["values"].get("mesh")
+        if item["kind"] not in ("mesh", "instanced") or not path or bp.send_group(item["group"]) not in ctx.groups:
+            continue
+        if non_nanite_on_purpose(ctx, path) or assembly.is_nanite(ctx, path):
+            continue
+        mesh = ue.load(path)
+        if mesh is not None and shows_opaque(ctx, mesh):
+            found.add(item["name"])
+    return sorted(found)
+
+
 # Returns (holds, lacks) for one piece value of a template: whether it holds what the plan set, and whether this engine
 # lacks the setting.
 def reads(template, key):
@@ -43,10 +84,17 @@ def reads(template, key):
     return bool(found) == wanted, False
 
 
-# Counts the props out of Lumen's distance fields and the tiny props without collision (issue 274), and warns, in plain
-# words, when this engine lacks a setting or a component does not hold what was planned. It changes nothing.
+# Fails when a mesh component draws without Nanite while its mesh shows an opaque surface (glass_in_pieces), other than
+# the swinging leaves non_nanite_on_purpose lists. Otherwise counts the props out of Lumen's distance fields and the
+# tiny props without collision (issue 274), and warns, in plain words, when this engine lacks a setting or a component
+# does not hold what was planned. It changes nothing.
 @check("pieces", 62)
 def run(ctx):
+    mixed = glass_in_pieces(ctx)
+    if mixed:
+        return "fail", ("%d mesh components draw without Nanite although they show opaque surfaces, so each costs an "
+                        "occlusion query every frame: %s. Export the building again so their glass joins the "
+                        "building's glass mesh." % (len(mixed), ", ".join(mixed[:5])))
     items = planned(ctx)
     if not items:
         return "pass", "No small prop in this send needs a cheaper setting."

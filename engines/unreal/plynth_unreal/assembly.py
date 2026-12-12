@@ -562,6 +562,14 @@ def cheap_small_props(ctx):
     return (getattr(ctx, "job", None) or {}).get("cheap_small_props", True) is not False
 
 
+# The most mesh components without Nanite a building has before the send notes the project's occlusion setting. Since
+# 0.5.6 the glass of every part that never moves is in the building's glass mesh, so what still draws without Nanite is
+# that glass (one mesh, two with the inside apart), its far glass twins and the window sashes and glass doors that swing,
+# which keep their glass: the samples have 6 to 18 (house). Their hardware queries cost less than the switch is worth,
+# so only a building with many more, such as one exported before 0.5.6, gets the note.
+OCCLUSION_NOTE_MIN = 32
+
+
 # True when the mesh draws with Nanite: as an earlier step of this send chose, else as the mesh is set.
 def is_nanite(ctx, path):
     for found in (getattr(ctx, "nanite_wanted", None), getattr(ctx, "library_nanite", None)):
@@ -641,15 +649,16 @@ def note_drawing(ctx):
 
 
 # Notes in the result, when the project tests hidden pieces with one hardware occlusion query each (r.HZBOcclusion 0,
-# Unreal's default on Windows), how many mesh components of the building draw without Nanite and so cost a query each
-# frame they are in view, and the project setting that tests them all in one pass (issue 278). Nanite pieces never
-# take a query. Plynth never changes the project's settings files, so it only says so.
+# Unreal's default on Windows) and the building has more than OCCLUSION_NOTE_MIN mesh components that draw without
+# Nanite, how many there are, as each costs a query every frame it is in view, and the project setting that tests them
+# all in one pass (issue 278). Nanite pieces never take a query. Plynth never changes the project's settings files, so
+# it only says so.
 def note_occlusion(ctx, specs):
     if getattr(ctx, "result", None) is None or project_settings.hzb_occlusion() != 0:
         return
     meshes = [item for item in specs if item["kind"] in ("mesh", "instanced") and item["values"].get("mesh")]
     without = [item for item in meshes if not is_nanite(ctx, item["values"]["mesh"])]
-    if not without:
+    if len(without) <= OCCLUSION_NOTE_MIN:
         return
     ctx.result.note("%d of the building's %d mesh components draw without Nanite, such as glass, and the project tests "
                     "each one with its own hardware occlusion query every frame it is in view (r.HZBOcclusion 0). "

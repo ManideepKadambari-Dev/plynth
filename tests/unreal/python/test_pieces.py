@@ -229,12 +229,13 @@ class WriteTests(unittest.TestCase):
         self.assertIn("set_collision_enabled", text)
 
 
-class CheckTests(Case):
+class CheckCase(Case):
     # Plans the shell and three props, and gives the Blueprint templates that hold what write_draw wrote.
     def planned(self, template_class=Template):
         ctx = self.context()
         glass, wall = self.shell()
-        specs = [glass, wall, self.prop("bead", 10.0), self.prop("vase", 40.0), self.prop("sofa", 200.0)]
+        specs = [glass, wall, self.prop("bead", 10.0, nanite=True), self.prop("vase", 40.0, nanite=True),
+                 self.prop("sofa", 200.0, nanite=True)]
         assembly.add_draw_settings(ctx, specs)
         ctx.components = specs
         ctx.groups = set(bp.SEND_GROUPS)
@@ -251,6 +252,8 @@ class CheckTests(Case):
                 mock.patch.object(components.ue, "enum_value", enum_text):
             return pieces.run(ctx)
 
+
+class CheckTests(CheckCase):
     # The check counts the props out of the distance fields and the props without collision.
     def test_the_check_counts(self):
         ctx, found = self.planned()
@@ -286,28 +289,79 @@ class CheckTests(Case):
         self.assertIn("No small prop", message)
 
 
+class GlassGuardTests(CheckCase):
+    # Adds a component of a mesh with a frame and a glass slot, with Nanite on or off, under a folder of the send.
+    def mixed(self, ctx, folder="/Game/Plynth/House/Meshes", nanite=False):
+        path = folder + "/SM_House_Window"
+        self.mesh(path, (100.0, 10.0, 100.0), slots=("Wall", "Glass"), nanite=nanite)
+        item = bp.spec("Part_abc123_0", "mesh", "props", mesh=path, tags=[], materials=["Paint", "Glass"],
+                       slots=["Wall", "Glass"])
+        ctx.components = list(ctx.components) + [item]
+        return item
+
+    # A piece that kept its glass draws without Nanite while it shows an opaque frame: the check fails and names it.
+    def test_glass_left_in_a_piece_fails(self):
+        ctx, found = self.planned()
+        self.mixed(ctx)
+        status, message = self.run_check(ctx, found)
+        self.assertEqual(status, "fail")
+        self.assertIn("Part_abc123_0", message)
+        self.assertIn("draw without Nanite although they show opaque surfaces", message)
+
+    # The building's glass mesh draws without Nanite and shows no opaque slot, so it passes, and a Nanite piece passes.
+    def test_glass_mesh_and_nanite_piece_pass(self):
+        ctx, found = self.planned()
+        self.mixed(ctx, nanite=True)
+        found["Part_abc123_0"] = Template("Part_abc123_0")
+        self.assertEqual(pieces.glass_in_pieces(ctx), [])
+
+    # A window sash that swings keeps its glass on purpose.
+    def test_swinging_leaf_is_on_purpose(self):
+        ctx, found = self.planned()
+        self.mixed(ctx, folder=ctx.openings_folder)
+        self.assertEqual(pieces.glass_in_pieces(ctx), [])
+
+    # With Nanite off for the whole send nothing is asked.
+    def test_nanite_off_asks_nothing(self):
+        ctx, found = self.planned()
+        self.mixed(ctx)
+        ctx.quality = dict(mesh_settings.quality(ctx), nanite=False)
+        self.assertEqual(pieces.glass_in_pieces(ctx), [])
+
+
 class OcclusionNoteTests(Case):
-    # Plans the shell and a Nanite prop with the project's r.HZBOcclusion given, and gives the send's notes.
-    def notes(self, hzb):
+    # Plans the shell, a Nanite prop and the given number of window sashes without Nanite with the project's
+    # r.HZBOcclusion given, and gives the send's notes.
+    def notes(self, hzb, sashes=0):
         ctx = self.context()
         glass, wall = self.shell()
         specs = [glass, wall, self.prop("sofa", 200.0, nanite=True)]
+        for number in range(sashes):
+            path = "%s/SM_House_Sash_%d" % (ctx.openings_folder, number)
+            self.mesh(path, (100.0, 10.0, 100.0), slots=("Wall", "Glass"))
+            specs.append(bp.spec("Sash_%d" % number, "mesh", "openings", mesh=path, tags=[], materials=[], slots=[]))
         assembly.add_draw_settings(ctx, specs)
         with mock.patch.object(project_settings, "hzb_occlusion", lambda: hzb):
             assembly.note_occlusion(ctx, specs)
         return [note for note in ctx.result.notes if "occlusion" in note]
 
-    # With hardware queries the send says how many components draw without Nanite and names the setting.
+    # With hardware queries and many components without Nanite the send says how many and names the setting.
     def test_hardware_queries_are_noted(self):
-        found = self.notes(0)
+        found = self.notes(0, sashes=assembly.OCCLUSION_NOTE_MIN)
         self.assertEqual(len(found), 1)
-        self.assertIn("1 of the building's 3 mesh components draw without Nanite", found[0])
+        count = assembly.OCCLUSION_NOTE_MIN + 1
+        self.assertIn("%d of the building's %d mesh components draw without Nanite" % (count, count + 2), found[0])
         self.assertIn("r.HZBOcclusion=1 under [SystemSettings] in Config/DefaultEngine.ini", found[0])
+
+    # A building whose only components without Nanite are its glass and a few swinging sashes gets no note.
+    def test_few_queries_need_no_note(self):
+        self.assertEqual(self.notes(0), [])
+        self.assertEqual(self.notes(0, sashes=assembly.OCCLUSION_NOTE_MIN - 1), [])
 
     # A project that already tests in one pass gets no note.
     def test_hzb_occlusion_needs_no_note(self):
-        self.assertEqual(self.notes(1), [])
-        self.assertEqual(self.notes(2), [])
+        self.assertEqual(self.notes(1, sashes=assembly.OCCLUSION_NOTE_MIN), [])
+        self.assertEqual(self.notes(2, sashes=assembly.OCCLUSION_NOTE_MIN), [])
 
     # The project's ini says the setting in the renderer settings or in [SystemSettings], which wins; without it the
     # editor's own value counts, else the engine's default 0.
