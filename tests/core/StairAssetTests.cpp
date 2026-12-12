@@ -707,6 +707,9 @@ TEST_CASE("the saved version 9 file with an asset stair opens and writes back th
     CHECK(asset.hiddenParts == std::vector<std::string>{"stair_rail"});
     requireOk(checkPlan(read.plan));
     Json expected = Json::parse(text);
-    expected["version"] = 16;
+    expected["version"] = kPlanFormatVersion;
+    for (Json& floor : expected["floors"])
+        if (floor.contains("rooms"))
+            for (Json& room : floor["rooms"]) room.erase("dressing");
     CHECK(planToJson(read.plan) == expected);
 }

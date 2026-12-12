@@ -155,7 +155,7 @@ TEST_CASE("a version 8 plan opens at 9 with the new defaults", "[core][json][for
     CHECK(schemaProblem("plan.schema.json", plain(again)) == "");
 
     Json newer = planToJson(everyFieldPlan());
-    newer["version"] = 17;
+    newer["version"] = 18;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 

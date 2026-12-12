@@ -225,10 +225,10 @@ TEST_CASE("the first edit of plan 6 and project 5 files saves plan 12 and projec
     CHECK(project.contains("variation"));
 }
 
-TEST_CASE("a plan of version 17 is refused with unsupported_version and its reason", "[cli][format]") {
+TEST_CASE("a plan of version 18 is refused with unsupported_version and its reason", "[cli][format]") {
     Sample sample("format-newer-plan");
     nlohmann::json plan = readJson(sample.folder / "plan.json");
-    plan["version"] = 17;
+    plan["version"] = 18;
     writeJson(sample.folder / "plan.json", plan);
     const std::string before = readFile(sample.folder / "plan.json");
 

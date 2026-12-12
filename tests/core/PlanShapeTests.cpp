@@ -384,10 +384,10 @@ TEST_CASE("every shape value out of range is refused by checkPlan with a clear m
     }
 }
 
-TEST_CASE("a plan with a newer version than 16 is refused", "[core][plan][json][shapes15]")
+TEST_CASE("a plan with a newer version than 17 is refused", "[core][plan][json][shapes15]")
 {
     nlohmann::ordered_json json = planToJson(squareHouse().plan);
-    json["version"] = 17;
+    json["version"] = 18;
     CHECK(planFromJson(json).status.code == ErrorCode::UnsupportedVersion);
 }
 

@@ -30,7 +30,7 @@ inline constexpr int kGameplayVersion = 1;
 inline constexpr double kSpawnClearance = 0.35;
 
 // A straight piece of a light strip (LightStrips.h): from start to end, shining the unit direction facing,
-// width across, power the watts of this piece.
+// width across, power the Blender watts of this piece (LightOutput.h, 60 W for 800 lm).
 struct GameplayStrip {
     Vec3 start;
     Vec3 end;

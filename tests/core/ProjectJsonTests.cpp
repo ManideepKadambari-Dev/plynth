@@ -198,10 +198,10 @@ TEST_CASE("the reader refuses what breaks the format", "[core][json]") {
     }
     SECTION("a newer version") {
         Json j = minimalPlanJson();
-        j["version"] = 17;
+        j["version"] = 18;
         const PlanRead r = planFromJson(j);
         REQUIRE(r.status.code == ErrorCode::UnsupportedVersion);
-        REQUIRE(r.fileVersion == 17);
+        REQUIRE(r.fileVersion == 18);
     }
     SECTION("a bad opening type, hinge or swing") {
         Json j = planToJson(fullPlan());

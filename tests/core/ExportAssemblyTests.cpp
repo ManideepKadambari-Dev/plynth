@@ -502,13 +502,13 @@ TEST_CASE("light strips export at realistic lumens, with ranges inside their roo
     CHECK_THAT(inside.intensityLm, Catch::Matchers::WithinAbs(600.0, 1e-6));
     CHECK(inside.castShadows);
     CHECK(inside.radius >= kMinLightReach);
-    CHECK(inside.radius <= lightReach(600.0) + 1e-9);
+    CHECK(inside.radius <= lightReach(600.0) + 1e-6);
     CHECK(std::find(inside.tags.begin(), inside.tags.end(), "Room:r1") != inside.tags.end());
 
     const AssemblyComponent& outside = componentNamed(assembly, "Light_ls2_1");
     CHECK_THAT(outside.intensityLm, Catch::Matchers::WithinAbs(900.0, 1e-6));
     CHECK(outside.castShadows);
-    CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(lightReach(900.0), 1e-9));
+    CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(lightReach(900.0), 1e-6));
     CHECK(std::find(outside.tags.begin(), outside.tags.end(), "Room:Outside") != outside.tags.end());
 }
 

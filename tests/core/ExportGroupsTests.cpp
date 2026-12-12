@@ -685,7 +685,7 @@ TEST_CASE("an item is one member, never an asset and a generator", "[core][expor
     for (const ExportGroup& g : groups) {
         for (const ExportMember& m : g.members) CHECK(m.kind != "generator");
     }
-    CHECK(group(groups, "furniture_r1")->members.size() == 2);
+    CHECK(group(groups, "furniture_r1")->members == std::vector<ExportMember>{{"item", "i1"}});
 }
 
 TEST_CASE("the kit file name is never given to a group", "[core][exportgroups]") {

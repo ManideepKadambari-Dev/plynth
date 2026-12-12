@@ -521,7 +521,8 @@ TEST_CASE("strip lights go into the gameplay data with their ends and room", "[l
     REQUIRE(lights[0].strip.has_value());
     CHECK_THAT(lights[0].position.x, WithinAbs(2.0, 1e-9));
     CHECK_THAT(lights[0].position.y, WithinAbs(-0.5, 1e-9));
-    CHECK_THAT(lights[0].strip->power, WithinAbs(30.0, 1e-9));
+    // The gameplay file carries the Blender watts of the piece: 900 lm for 3 m of cove is 67.5 W.
+    CHECK_THAT(lights[0].strip->power, WithinAbs(67.5, 1e-9));
     CHECK(lights[0].strip->facing == Vec3{0.0, 0.0, 1.0});
 
     const GameplayData data = gameplayData("Flat", project.plan, plan.floors, lights);

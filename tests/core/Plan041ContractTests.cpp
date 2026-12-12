@@ -255,7 +255,10 @@ TEST_CASE("every sample plan reads and writes without a plan 0.4.1 key", "[core]
         }
         if (read.fileVersion == 11) {
             Json expected = original;
-            expected["version"] = 16;
+            expected["version"] = kPlanFormatVersion;
+            for (Json& floor : expected["floors"])
+                if (floor.contains("rooms"))
+                    for (Json& room : floor["rooms"]) room.erase("dressing");
             CHECK(written == expected);
         }
         ++seen;

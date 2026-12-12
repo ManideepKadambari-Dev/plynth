@@ -99,7 +99,7 @@ TEST_CASE("a version 9 plan opens with no cores and no flats and is written as t
     CHECK(schemaProblem("plan.schema.json", plain(again)) == "");
 
     Json newer = planToJson(test::fullPlan());
-    newer["version"] = 17;
+    newer["version"] = 18;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 
