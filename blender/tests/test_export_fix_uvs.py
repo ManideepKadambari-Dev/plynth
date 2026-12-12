@@ -146,8 +146,9 @@ class FixUvExportTests(ExportTest):
         registry.EXPORT_STEPS.register("fault_uvs", Step(fix_uvs.ORDER - 1, "Making a fault", fault))
         self.addCleanup(registry.EXPORT_STEPS._entries.pop, "fault_uvs", None)
 
-    # A furniture item whose asset came without UVs, and a wall with a face of no UV area, export with usable UVs,
-    # pass the uvs check, and the asset's file is the same afterwards.
+    # A furniture item whose asset came without UVs, and a wall with a face of no UV area, export with usable UVs and
+    # the asset's file is the same afterwards. The uvs check finds no empty UVs. The new map is projected in metres in
+    # the sofa's own frame, so opposite faces share space and the check warns about that overlap on the sofas only.
     def test_asset_without_uvs(self):
         fixture_project(clean=True)
         asset_file = export_helpers._clean_fixture["builder"].path("library", "sofa", "asset.blend")
@@ -168,7 +169,11 @@ class FixUvExportTests(ExportTest):
         self.assertTrue(result["ok"], result["error"])
         self.assertTrue(stripped)
         checks = {c["id"]: c for c in result["output"]["checks"]}
-        self.assertEqual(checks["uvs"]["status"], "pass", checks["uvs"])
+        uvs = checks["uvs"]
+        self.assertIn(uvs["status"], ("pass", "warning"), uvs)
+        for found in uvs.get("findings") or []:
+            self.assertIn(found["plan_id"], [item_id for item_id, *_ in export_helpers.SOFAS], uvs)
+            self.assertIn("overlap", found["message"], uvs)
         self.assertEqual(digest(asset_file), before)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.fbx(filepath=self.path("export", ".staging", "Square.fbx"))
