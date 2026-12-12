@@ -182,6 +182,7 @@ add_executable(plynth_core_tests
     core/BuildFinishTests.cpp
     core/LightCommandTests.cpp
     core/CanopyTests.cpp
+    core/RoofReviewTests.cpp
     core/CanopyCommandTests.cpp
     core/SlatScreenTests.cpp
     core/FlatTests.cpp

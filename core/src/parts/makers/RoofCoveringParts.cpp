@@ -52,9 +52,25 @@ Plan withoutCoverings(const Plan& plan)
     return bare;
 }
 
+// The faces a covering is built over: the covering faces of the section as the build left it (after the ruin and every
+// roof cut), read from its undersides because the covering took the plain ones, and the fascia the plain roof had
+// plus any rim a ruin or cut added since.
+std::vector<RoofFace> facesFor(const RoofBuild& built, const RoofBuild& bare)
+{
+    std::vector<RoofFace> faces = coveringFacesOf(built);
+    for (const RoofFace& face : bare.faces) {
+        if (face.part == RoofPart::Edge) faces.push_back(face);
+    }
+    if (&built == &bare) return faces;
+    for (const RoofFace& face : built.faces) {
+        if (face.part == RoofPart::Edge) faces.push_back(face);
+    }
+    return faces;
+}
+
 // Makes the roof coverings (RoofCoverings.h) of every roof section that has one: the covering's parts over the faces
-// the section's type builds, worked out from the plan with its coverings taken off, so a covering sees the plain
-// covering and fascia it replaces. One part per section, <floor>_Roof_<NN>_<Covering>. A covering without a
+// the section ended with, so a hole a ruin, a lift shaft or a dormer cut in the roof is cut in the covering too. The
+// plain roof (the plan with its coverings taken off) only tells where the fascia was. One part per section, <floor>_Roof_<NN>_<Covering>. A covering without a
 // material of its own takes the section entry's material.
 class RoofCoveringParts final : public PartMaker {
 public:
@@ -101,11 +117,20 @@ public:
                 out.problems.push_back(std::move(problem));
                 continue;
             }
-            const RoofBuild* built = nullptr;
+            const RoofBuild* plain = nullptr;
             for (const RoofBuild& roof : bare.roofs) {
-                if (roof.index == area.index) built = &roof;
+                if (roof.index == area.index) plain = &roof;
             }
-            if (!built || built->faces.empty()) continue;
+            const RoofBuild* built = nullptr;
+            if (input.floors && input.floorIndex < input.floors->size()) {
+                for (const RoofBuild& roof : (*input.floors)[input.floorIndex].roofs) {
+                    if (roof.index == area.index) built = &roof;
+                }
+            }
+            if (!built) built = plain;
+            if (!plain || !built || built->faces.empty()) continue;
+            const std::vector<RoofFace> faces = facesFor(*built, *plain);
+            if (faces.empty()) continue;
 
             RoofInput roofInput;
             roofInput.settings = area.settings;
@@ -114,7 +139,7 @@ public:
             char number[16];
             std::snprintf(number, sizeof number, "%02d", area.index);
             const std::string object = plain(floor.id) + "_Roof_" + number + "_" + namePart(type->name());
-            for (BuildPart& part : type->parts(roofInput, built->faces, object)) {
+            for (BuildPart& part : type->parts(roofInput, faces, object)) {
                 part.id = area.section.empty() ? Id(kDefaultRoofId) : area.section;
                 out.parts.push_back(std::move(part));
             }

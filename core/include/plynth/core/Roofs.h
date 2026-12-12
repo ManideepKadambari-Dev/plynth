@@ -197,4 +197,13 @@ struct FloorRoofs {
 
 FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels);
 
+// The covering face an underside face lies under: raised kRoofThickness, every ring turned back. A roof whose
+// covering (RoofCoverings.h) replaced the plain one has no covering faces, so what needs them reads them from the
+// undersides with this.
+RoofFace coveringOver(const RoofFace& underside);
+
+// The faces of a section's covering: its own covering faces, or, when a covering replaced them, the ones over its
+// undersides.
+std::vector<RoofFace> coveringFacesOf(const RoofBuild& roof);
+
 }

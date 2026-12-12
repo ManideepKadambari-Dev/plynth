@@ -873,4 +873,32 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
     return out;
 }
 
+RoofFace coveringOver(const RoofFace& underside)
+{
+    RoofFace face;
+    face.part = RoofPart::Covering;
+    for (auto it = underside.outline.rbegin(); it != underside.outline.rend(); ++it) {
+        face.outline.push_back({it->x, it->y, it->z + kRoofThickness});
+    }
+    for (const std::vector<Vec3>& hole : underside.holes) {
+        std::vector<Vec3> ring;
+        for (auto it = hole.rbegin(); it != hole.rend(); ++it) ring.push_back({it->x, it->y, it->z + kRoofThickness});
+        face.holes.push_back(std::move(ring));
+    }
+    return face;
+}
+
+std::vector<RoofFace> coveringFacesOf(const RoofBuild& roof)
+{
+    std::vector<RoofFace> out;
+    for (const RoofFace& face : roof.faces) {
+        if (face.part == RoofPart::Covering) out.push_back(face);
+    }
+    if (!out.empty() || roof.covering.empty()) return out;
+    for (const RoofFace& face : roof.faces) {
+        if (face.part == RoofPart::Underside) out.push_back(coveringOver(face));
+    }
+    return out;
+}
+
 }

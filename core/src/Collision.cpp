@@ -419,23 +419,6 @@ void roofFaceCollision(CollisionShape& shape, const RoofFace& face, double parap
     }
 }
 
-// The covering face an underside face lies under: raised kRoofThickness, every ring turned back. A roof with a
-// covering such as thatch (RoofCoverings.h) has no covering faces of its own, so its collision comes from these.
-RoofFace coveringOver(const RoofFace& underside)
-{
-    RoofFace face;
-    face.part = RoofPart::Covering;
-    for (auto it = underside.outline.rbegin(); it != underside.outline.rend(); ++it) {
-        face.outline.push_back({it->x, it->y, it->z + kRoofThickness});
-    }
-    for (const std::vector<Vec3>& hole : underside.holes) {
-        std::vector<Vec3> ring;
-        for (auto it = hole.rbegin(); it != hole.rend(); ++it) ring.push_back({it->x, it->y, it->z + kRoofThickness});
-        face.holes.push_back(std::move(ring));
-    }
-    return face;
-}
-
 // How far the top of a hull shared by lifted eave pieces may stand off the plane through their points, in metres.
 // The hull then stands at most twice this above or below the pieces.
 constexpr double kSharedHullTolerance = 0.03;

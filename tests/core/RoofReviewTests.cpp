@@ -1,0 +1,142 @@
+#include "RoofShapeChecks.h"
+
+#include <plynth/core/BuildJob.h>
+#include <plynth/core/BuildParts.h>
+#include <plynth/core/Canopies.h>
+#include <plynth/core/Roofs.h>
+#include <plynth/core/Ruins.h>
+#include <plynth/core/Storeys.h>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+using namespace plynth;
+using namespace plynth::test;
+using namespace plynth::test::roofshape;
+using Catch::Approx;
+
+namespace {
+
+// The area seen from above of a ring, positive when it turns left.
+double fromAbove(const std::vector<Vec3>& ring)
+{
+    double twice = 0.0;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Vec3& a = ring[i];
+        const Vec3& b = ring[(i + 1) % ring.size()];
+        twice += a.x * b.y - b.x * a.y;
+    }
+    return 0.5 * twice;
+}
+
+// The part of a floor with this kind. Null when there is none.
+const BuildPart* partOfKind(const BuildPlan& plan, std::size_t floor, const std::string& kind)
+{
+    if (floor >= plan.floorParts.size()) return nullptr;
+    for (const BuildPart& part : plan.floorParts[floor]) {
+        if (part.kind == kind) return &part;
+    }
+    return nullptr;
+}
+
+// The area seen from above of the faces of a part that look up, holes taken off.
+double upwardArea(const BuildPart& part)
+{
+    double area = 0.0;
+    for (const PartFace& face : part.faces) {
+        double size = fromAbove(face.outline);
+        if (size <= 1e-9) continue;
+        for (const auto& hole : face.holes) size += fromAbove(hole);
+        area += size;
+    }
+    return area;
+}
+
+// The area seen from above of every face of a part in a slot, holes taken off.
+double areaInSlot(const BuildPart& part, const std::string& slot)
+{
+    double area = 0.0;
+    for (const PartFace& face : part.faces) {
+        if (face.slot != slot) continue;
+        double size = fromAbove(face.outline);
+        for (const auto& hole : face.holes) size += fromAbove(hole);
+        area += std::abs(size);
+    }
+    return area;
+}
+
+// The codes of the problems about one object.
+std::vector<std::string> codesFor(const BuildPlan& plan, const std::string& object)
+{
+    std::vector<std::string> out;
+    for (const BuildProblem& p : plan.problems) {
+        if (p.object == object) out.push_back(p.code);
+    }
+    return out;
+}
+
+// A 10 by 8 m house with a gable roof of the type's overhang, thatched when thatched is true.
+Project thatchedHouse(bool thatched)
+{
+    Project project = makeNewProject();
+    addBoxRoom(project.plan.floors[0], 1, 0.0, 0.0, 10.0, 8.0);
+    project.plan.roof.type = "gable";
+    project.plan.roof.pitch = 35.0;
+    project.plan.roof.overhang = 0.4;
+    if (thatched) {
+        RoofCovering covering;
+        covering.type = "thatch";
+        covering.thickness = 0.35;
+        covering.rounding = 0.15;
+        project.plan.roof.covering = covering;
+    }
+    return project;
+}
+
+}
+
+TEST_CASE("a ruin cuts the thatch where it cuts the roof, with a rim round the hole", "[core][roof246][thatch]")
+{
+    std::size_t tested = 0;
+    for (int seed = 1; seed <= 8; ++seed) {
+        Project whole = thatchedHouse(true);
+        Project ruined = thatchedHouse(true);
+        Ruin ruin;
+        ruin.seed = seed;
+        ruin.amount = 1.0;
+        ruined.plan.ruin = ruin;
+        const std::vector<double> levels = floorElevations(ruined.plan);
+        if (ruinFloor(ruined, 0, levels).roofCuts.empty()) continue;
+
+        const BuildPlan plan = makeBuildPlan(ruined, BuildAssetSource{});
+        const BuildPlan uncut = makeBuildPlan(whole, BuildAssetSource{});
+        const BuildPart* thatch = partOfKind(plan, 0, "roof_thatch");
+        const BuildPart* all = partOfKind(uncut, 0, "roof_thatch");
+        REQUIRE(all);
+        REQUIRE(thatch);
+        // The thatch no longer spans the hole.
+        CHECK(upwardArea(*thatch) < upwardArea(*all) - 0.1);
+
+        // The hole has a rim of the roof's thickness, which the thatch had no rim for before.
+        REQUIRE_FALSE(plan.floors[0].roofs.empty());
+        const auto edges = facesOf(plan.floors[0].roofs, RoofPart::Edge);
+        CHECK_FALSE(edges.empty());
+        ++tested;
+    }
+    CHECK(tested > 0);
+}
+
+TEST_CASE("a thatched roof the ruin leaves whole keeps its thatch whole", "[core][roof246][thatch]")
+{
+    const Project whole = thatchedHouse(true);
+    const BuildPlan plan = makeBuildPlan(whole, BuildAssetSource{});
+    const BuildPart* thatch = partOfKind(plan, 0, "roof_thatch");
+    REQUIRE(thatch);
+    // 10 by 8 outside the walls, grown by the overhang on all sides, as seen from above.
+    CHECK(upwardArea(*thatch) > (10.0 + 0.8) * (8.0 + 0.8) - 0.5);
+}
