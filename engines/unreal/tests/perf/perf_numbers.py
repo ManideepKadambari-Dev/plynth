@@ -97,14 +97,21 @@ def parse_csv(text):
     return column_stats(header, rows)
 
 
-# Returns the events written in one frame row, by the EVENTS column; the engine joins several with a semicolon.
+# Returns the events written in one frame row, by the EVENTS column. The engine joins several with a semicolon, puts
+# the category before an event of any category but the global one ("Category/Event") and the time after it
+# ("Event##0.004512"); both are taken off.
 def row_events(header, row):
     if EVENTS_COLUMN not in header:
         return []
     at = header.index(EVENTS_COLUMN)
     if at >= len(row):
         return []
-    return [part.strip() for part in row[at].split(";") if part.strip()]
+    events = []
+    for part in row[at].split(";"):
+        text = part.split("##", 1)[0].strip()
+        if text:
+            events.append(text.rsplit("/", 1)[-1])
+    return events
 
 
 # Splits a CSV profile at the frames whose events name one of the marks, and returns the stats of each part by its

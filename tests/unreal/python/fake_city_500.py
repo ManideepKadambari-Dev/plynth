@@ -792,7 +792,7 @@ def write_game_csv(path, sequence, cost=1.0, rate=60.0):
         frames = max(1, int(round((shot["end_s"] - shot["start_s"]) * rate)))
         warm = shot["name"].startswith("PlynthWarm")
         for number in range(frames):
-            event = shot["name"] if number == 0 else ""
+            event = "%s##%.6f" % (shot["name"], 0.0021) if number == 0 else ""
             frame = (9.0 if warm else 7.0) * cost + (number % 3) * 0.1
             rows.append("%.2f,4.00,3.50,%.2f,%d,%d,4200.0,%.2f,%.2f,%s" % (
                 frame, frame - 1.0, 6000, 900, 1.5 * cost, 2.5 * cost, event))
