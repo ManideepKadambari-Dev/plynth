@@ -391,7 +391,7 @@ TEST_CASE("cladding follows a leaning wall's face", "[slope][cladding]") {
     const CladdingFaces made = claddingFaces(f, f.walls[0], zone, 0.0);
     REQUIRE_FALSE(made.faces.empty());
     double low = 1e300;
-    double high = -1e300;
+    double high = 1e300;
     for (const PartFace& face : made.faces) {
         for (const Vec3& p : face.outline) {
             if (std::fabs(p.z) < 1e-9) low = std::min(low, p.y);
