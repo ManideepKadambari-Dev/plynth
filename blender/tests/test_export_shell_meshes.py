@@ -25,6 +25,7 @@ class ShellMeshesTests(helpers.TempFolderTest):
     # over the second a roof. Saves it and returns the path.
     def make_blend(self):
         sh.start_scene()
+        bpy.data.objects.remove(bpy.data.objects["f1_Slab"], do_unlink=True)
         add_part("f1_Slab", "slab", (0.0, 0.0, -0.2), (3.0, 3.0, 0.1), ["Floor_a"])
         add_part("f1_Floor", "floor", (0.0, 0.0, 0.05), (3.0, 3.0, 0.05), ["Floor_a"])
         add_part("f1_Walls", "walls", (0.0, 0.0, 1.5), (3.0, 0.1, 1.5), ["Wall_a", "Glass_o1"])
