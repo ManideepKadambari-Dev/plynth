@@ -75,7 +75,7 @@ The plan is kept in metres in a plain JSON project. You install Blender once. Pl
 | **Assets and materials** | A catalog of your own models with thumbnails, in a library folder you control. Materials with different looks for the inside and outside of a wall. Optional imports from BlenderKit and Fab with your own account, and from Poly Haven and ambientCG. |
 | **3D view** | A real-time view of the build with sun, sky and time of day. Orbit it, or fly through it with W, A, S, D. Rebuilds redo only what changed. |
 | **Export** | One file, grouped files or a modular kit. One named material slot for every wall side and part. A game budget, quality targets and optional gameplay data as JSON. |
-| **Unreal Engine link** | `SM_` names, `UCX_` collision, adjustable material instances, lightmap UVs, doors and windows that swing, and a starter level. Your moves in Unreal are kept on later sends. Tested headless against Unreal Engine 5.8. |
+| **Unreal Engine link** | `SM_` names, `UCX_` collision, adjustable material instances, lightmap UVs, doors and windows that swing, and a starter level. Your moves in Unreal are kept on later sends. Works with Unreal Engine 5.8 or newer, tested headless against 5.8. |
 
 | | |
 |:---:|:---:|
@@ -108,7 +108,7 @@ You need:
 - Windows 10 or 11, 64-bit.
 - [Blender](https://www.blender.org/download/) 4.2 or newer. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
 - The Microsoft Visual C++ runtime (x64), if your PC does not have it yet. The installer links to Microsoft's page.
-- Unreal Engine 5.x with the Python Editor Script Plugin, only if you use the Unreal Engine link.
+- Unreal Engine 5.8 or newer with the Python Editor Script Plugin, only if you use the Unreal Engine link.
 
 [Setting up Plynth](docs/SETUP.md) explains the setup check, Blender and the library folder.
 
