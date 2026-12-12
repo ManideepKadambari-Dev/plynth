@@ -465,21 +465,6 @@ class PartGlassExportTests(ExportTest):
         glass.uv_layers[glass_rules.LEAF_UV_INDEX].data.foreach_get("uv", marks)
         self.assertGreater(sum(1 for value in marks[0::2] if value > 0.5), 0)
 
-    # A library lamp and a library railing with glass leave an object of glass behind that has no collision of its own:
-    # the collision check skips it, so a send that is not forced still writes.
-    def test_glass_of_items_and_railings_passes_the_collision_check(self):
-        params = self.scene_params(glass_items=True, force=False)
-        result = self.export(params=params)
-        self.assertTrue(result["ok"], result["error"])
-        output = result["output"]
-        collision = next(c for c in output["checks"] if c["id"] == "collision")
-        self.assertNotEqual(collision["status"], "fail", collision)
-        self.assertEqual(collision["status"], "pass", collision)
-        # The scene's wall is a bare box with no plan behind it, so the scale and material checks fail on it; no other
-        # check does.
-        failed = sorted(c["id"] for c in output["checks"] if c["status"] == "fail")
-        self.assertEqual(failed, ["materials", "scale"])
-
     # The building's glass mesh gets no distance versions however many triangles it has: simplifying the panes together
     # would break them.
     def test_building_glass_gets_no_distance_versions(self):
@@ -539,6 +524,75 @@ class HouseSendTests(helpers.TempFolderTest):
                 self.assertNotIn("Glass", door["still"]["slots"])
         openings = read_meshes(os.path.join(params["output_folder"], "m12c_Openings.fbx"))
         self.assertTrue(all(triangles for triangles in openings.values()), sorted(openings))
+
+    # Opens the house sample's built blend, adds a library lamp and a library railing that each have a glass slot (placed
+    # with their collision, in the materials the house already has, with UVs in metres), saves it as a copy and returns
+    # its path.
+    def with_glass_assets(self, source):
+        from plynth import meshes
+        import bmesh
+        bpy.ops.wm.open_mainfile(filepath=source)
+        solid = next(m for m in bpy.data.materials if m.name not in ("Glass",) and not is_translucent(m, ()))
+        pane = bpy.data.materials.get("Glass") or sh.material("Glass")
+        shading.set_blend(pane, True)
+        for asset, kind, plan_id, x in (("lamp_lib", "item", "i9", 1.0), ("rail_lib", "railing", "r9", 2.0)):
+            collection = bpy.data.collections.new(asset)
+            for suffix, z, material in (("body", 0.2, solid), ("glass", 0.6, pane)):
+                bm = bmesh.new()
+                bmesh.ops.create_cube(bm, size=2.0)
+                for vert in bm.verts:
+                    vert.co = (vert.co.x * 0.15, vert.co.y * 0.15, vert.co.z * 0.2 + z)
+                layer = meshes.uv_layer(bm)
+                bm.faces.ensure_lookup_table()
+                for face in bm.faces:
+                    meshes.project_face(face, layer)
+                mesh = bpy.data.meshes.new("%s_%s" % (asset, suffix))
+                bm.to_mesh(mesh)
+                bm.free()
+                mesh.materials.append(material)
+                collection.objects.link(bpy.data.objects.new(mesh.name, mesh))
+            empty = sh.place("%s_%s" % (kind, plan_id), asset, kind, plan_id, (x, 1.0, 0.0))
+            sh.add_collision(empty)
+        target = self.path("with_assets", "building.blend")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=target, copy=True)
+        return target
+
+    # The send that failed: a library lamp and railing with glass in an Unreal send that is not forced. Every scene check
+    # passes, the files are written, the lamp and the railing keep no glass in their parts, and their glass is in the
+    # building's glass mesh (more triangles than the same house has without them).
+    def test_glass_of_library_items_and_railings_is_written_without_force(self):
+        from test_export_from_core import fill, load_job, shared_house
+        plain, extra = {}, {}
+        for label, with_assets in (("plain", False), ("extra", True)):
+            job = fill(load_job("from_core_house_export"), *shared_house())
+            params = job["params"]
+            params["output_folder"] = self.path(label, ".staging")
+            params["write"] = True
+            params["force"] = False
+            params["shaping"] = dict(params["shaping"], split_by_floor=True, floors=HOUSE_FLOORS, translucent_apart=True,
+                                     translucent_slots=["Glass"], glass_together=True, parts_apart=True,
+                                     parts_file="m12c_parts.json")
+            if with_assets:
+                params["blend_file"] = self.with_glass_assets(params["blend_file"])
+            result = self.run_task("export", params, job_id=job["job_id"])
+            self.assertTrue(result["ok"], result["error"])
+            output = result["output"]
+            self.assertEqual([c["id"] for c in output["checks"] if c["status"] == "fail"], [], label)
+            self.assertTrue(output["written"], label)
+            names = sorted(os.listdir(params["output_folder"]))
+            self.assertTrue([n for n in names if n.endswith(".fbx")], names)
+            self.assertIn("m12c_parts.json", names)
+            meshes_of = {}
+            for group in params["groups"]:
+                meshes_of.update(read_meshes(os.path.join(params["output_folder"], group["file"])))
+            glass = [m for n, m in meshes_of.items() if n.endswith("_Glass")]
+            self.assertEqual(len(glass), 1, sorted(meshes_of))
+            (plain if label == "plain" else extra)["glass"] = len(glass[0])
+            (plain if label == "plain" else extra)["folder"] = params["output_folder"]
+        self.assertGreaterEqual(extra["glass"], plain["glass"] + 24)
+        for name, materials in read_meshes(os.path.join(extra["folder"], "m12c_Parts.fbx")).items():
+            self.assertFalse(any(m.split(".")[0] == "Glass" for m in materials), name)
 
 
 if __name__ == "__main__":
