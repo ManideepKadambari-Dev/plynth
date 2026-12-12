@@ -903,7 +903,8 @@ try {
         $label = "$ChangeSample-changed"
         $copy = $first[$ChangeSample]
         $plan = [System.IO.File]::ReadAllText((Join-Path $copy 'plan.json')) | ConvertFrom-Json
-        $floor = @($plan.floors)[0]
+        # The top floor's wall: a wall raised under a floor above is held to its storey by the build (wall_above_storey).
+        $floor = @($plan.floors)[-1]
         $wall = @($floor.walls)[0]
         $ceiling = Get-Value $floor 'ceiling_height'
         if (-not $ceiling) { $ceiling = 2.8 }

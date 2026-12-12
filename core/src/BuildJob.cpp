@@ -35,6 +35,7 @@
 #include <variant>
 #include "plynth/core/Columns.h"
 #include "plynth/core/DoubleHeight.h"
+#include "plynth/core/WallCap.h"
 #include "plynth/core/FloorVoids.h"
 
 namespace plynth {
@@ -1994,7 +1995,14 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         levelled = afterBays;
         levelled->plan = std::move(*limitedPlan);
     }
-    const Project& afterLevels = levelled ? *levelled : afterBays;
+    const Project& afterLevelsRaw = levelled ? *levelled : afterBays;
+    // Walls set taller than their storey under a floor above are held to it (WallCap.h).
+    std::optional<Project> capped;
+    if (std::optional<Plan> cappedPlan = withCappedWalls(afterLevelsRaw.plan)) {
+        capped = afterLevelsRaw;
+        capped->plan = std::move(*cappedPlan);
+    }
+    const Project& afterLevels = capped ? *capped : afterLevelsRaw;
     // Double height rooms (DoubleHeight.h): the floor above is opened over them and their walls rise to their ceiling.
     std::optional<Project> tall;
     if (std::optional<Plan> tallPlan = withDoubleHeight(afterLevels.plan)) {
@@ -2026,6 +2034,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
 
     for (BuildProblem& problem : levelProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
     for (BuildProblem& problem : doubleHeightProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
+    for (BuildProblem& problem : cappedWallProblems(afterLevelsRaw.plan)) plan.problems.push_back(std::move(problem));
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
