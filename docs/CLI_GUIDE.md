@@ -2558,6 +2558,7 @@ A frame entry looks like this:
 | `frame_floor_missing` | warning | A floor of the frame is not in the plan, or the floors are the wrong way round. The frame is left out. |
 | `frame_wall_missing` | warning | The wall is not on the lowest floor. The frame is left out. |
 | `frame_outside_wall` | warning | The span reaches past the wall, so the frame is cut to fit, or nothing is left and it is left out. |
+| `frame_on_sloped_wall` | warning | The wall leans or has a batter. The frame is left out. |
 
 ### frame add
 
@@ -5317,6 +5318,12 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `cladding_outside_wall` | warning | The cladding zone reaches past the end or top of its wall, so it is cut to fit, or it lies wholly off the wall and is left out. The `object` is the zone. |
 | `fill_unknown` | warning | The opening's fill is not registered or does not fit its type, so the type's own fill is built. The `object` is the opening. |
 | `corner_glass_mismatch` | warning | Two glass walls would meet as corner glass, but their sills or heights differ, so the corner post stays. Reported once for the pair, on the opening with the lower id. |
+| `wall_above_storey` | warning | A wall set taller than its storey has the floor above over it, so it is built only up to the floor's ceiling. |
+| `roof_face_skipped` | warning | Some faces of a roof section could not be built, so the roof is built without them. The message names them. |
+| `part_piece_skipped` | warning | Some pieces of a part could not be built, so the part is built without them. The message names them. |
+| `canopy_cut_by_roof` | warning | The canopy would run into a roof, so it is cut back there and is shorter than its outline. |
+| `bay_window_roof_flattened` | warning | The bay window's roof would reach into the roof above it, so it is built flat. |
+| `bay_window_roof_in_roof` | warning | The bay window's roof reaches into the roof above it even when flat. Lower the bay window or its header. |
 
 If an asset's folder was removed or renamed by hand, the code depends on what the catalog says. While the catalog still lists the asset, it is `asset_broken`. When the catalog does not know the asset at all, it is `missing_asset`.
 

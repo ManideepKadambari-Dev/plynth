@@ -2673,7 +2673,7 @@ The build makes simple shapes that stop the player walking through things. Each 
 - **Door thresholds** get a slab too.
 - **Slabs** between the floors get closed convex pieces from the bottom of the slab to its top. The hole for a stair stays open.
 - **Stairs** get one piece for each step, landing and column.
-- **Roofs** get sloped convex shapes under the covering, so you can walk on a roof. A flat roof's parapet gets a piece for each face that looks up. Gables and glazing get none.
+- **Roofs** get sloped convex shapes under the covering, so you can walk on a roof. A flat roof's parapet gets a piece for each face that looks up. Gables and glazing get a thin upright shape 0.1 m deep.
 - **Door leaves and window fills** get none.
 - **Furniture** gets one convex hull around each item.
 
