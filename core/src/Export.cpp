@@ -528,6 +528,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             });
             if (bad != plan.problems.end()) {
                 report.kit.skipped = "The kit was left out because opening " + bad->object + " cannot be built. " + bad->message;
+            } else if (boundsSource.plan.ruin) {
+                // The kit's wall pieces are whole; they know nothing of the breaks and gaps a ruin cuts in the walls.
+                report.kit.skipped = "The kit was left out because the plan is a ruin, and the kit's walls have no breaks.";
             } else {
                 kit = modularKit(boundsSource, plan, KitKinds{true, true});
                 kitInJob = !kit.pieces.empty();

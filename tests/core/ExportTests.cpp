@@ -1072,6 +1072,24 @@ TEST_CASE("an opening the plan cannot build leaves the kit out with a reason", "
     REQUIRE(reportProblem(f.reportFile()).empty());
 }
 
+TEST_CASE("a ruin leaves the kit out with a reason, since the kit's walls have no breaks", "[core][export][run][kit][roof246]") {
+    TestLibrary lib("export-kit-ruin");
+    ExportFixture f("run-kit-ruin");
+    f.request.library = lib.paths;
+    Ruin ruin;
+    ruin.seed = 3;
+    f.request.project.plan.ruin = ruin;
+    askKit(f, true);
+
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.kit.asked);
+    REQUIRE_FALSE(report.kit.written);
+    REQUIRE(report.kit.skipped.find("ruin") != std::string::npos);
+    REQUIRE(lastJob(f)["params"]["kit"].is_null());
+    REQUIRE(f.exportEntries().count("Square_Kit.fbx") == 0);
+}
+
 TEST_CASE("a plain export never makes the kit or the gameplay data, even when asked", "[core][export][run][kit][profile]") {
     TestLibrary lib("export-plain-kit");
     ExportFixture f("run-plain-kit");
