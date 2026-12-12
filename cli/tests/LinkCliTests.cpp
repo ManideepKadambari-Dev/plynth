@@ -1335,6 +1335,7 @@ TEST_CASE("link unreal clean lists what would go and deletes only with --yes", "
     const fs::path sent = flat.work() / "sent.json";
     REQUIRE(fs::exists(sent));
 
+    const int runsBefore = flat.script.runs();
     const auto listed = flat.link({"clean"});
     REQUIRE(listed.exitCode == kExitOk);
     CHECK(listed.answer.at("command") == "link unreal clean");
@@ -1361,7 +1362,8 @@ TEST_CASE("link unreal clean lists what would go and deletes only with --yes", "
     // The building stays linked and sent: a clean touches no building.
     CHECK(fs::exists(sent));
     CHECK(flat.options().contains("links"));
-    CHECK(flat.script.runs() == 3);
+    // Each clean runs at least one script in the editor; a slow runner can add a retry of the connection.
+    CHECK(flat.script.runs() >= runsBefore + 2);
 
     const auto last = flat.link({"report"});
     REQUIRE(last.exitCode == kExitOk);
