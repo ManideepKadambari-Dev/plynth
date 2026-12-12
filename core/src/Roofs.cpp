@@ -301,9 +301,11 @@ Vec2 resolveDirection(const RoofSettings& settings, const WorldPolygon& section)
 }
 
 // Works out what a type is given: the section, its eaves outline, the base height and the direction.
-RoofInput makeInput(const RoofArea& area, const RoofType& type, double base, const std::vector<WorldPolygon>& above)
+RoofInput makeInput(const RoofArea& area, const RoofType& type, double base, const std::vector<WorldPolygon>& above,
+                    const std::vector<RoofStorey>& below)
 {
     RoofInput input;
+    input.below = below;
     input.section = worldPolygon(area.area);
     input.settings = area.settings;
     input.base = base;
@@ -817,6 +819,7 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
     std::vector<WorldPolygon> above;
     if (floorIndex + 1 < plan.floors.size()) above = worldPolygons(floorFootprint(plan.floors[floorIndex + 1]));
 
+    const std::vector<RoofStorey> below = roofStoreysBelow(plan, floorIndex, levels);
     std::vector<roofparts::JoinSection> sections;
     for (const RoofArea& area : areasOfFloor(plan, floorIndex)) {
         const RoofType* type = findRoofType(area.settings.type);
@@ -826,7 +829,7 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
                                         "\" is not known, so this roof section is built flat."});
             type = findRoofType(kFlatRoofId);
         } else {
-            const Status fits = type->fits(makeInput(area, *type, base, above));
+            const Status fits = type->fits(makeInput(area, *type, base, above, below));
             if (!fits.ok()) {
                 out.problems.push_back({floor.id, area.section, "roof_type_fallback", fits.message});
                 const RoofType* fallback = findRoofType(type->fallback());
@@ -842,7 +845,7 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
         if (type) {
             build.type = std::string(type->id());
             section.pitched = type->usesPitch();
-            section.input = makeInput(area, *type, base, above);
+            section.input = makeInput(area, *type, base, above, below);
             section.faces = type->build(section.input);
             build.eavesLifted = type->usesEaveLift() && section.input.settings.eaveLift > 1e-9;
             if (section.input.settings.covering) build.covering = section.input.settings.covering->type;
@@ -873,6 +876,18 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
         if (!entry || entry->floor != floor.id) continue;
         out.problems.push_back({floor.id, id, "roof_section_unused",
                                 "The roof entry " + id + " is not in any roof section, so it has no effect."});
+    }
+    return out;
+}
+
+std::vector<RoofStorey> roofStoreysBelow(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels)
+{
+    std::vector<RoofStorey> out;
+    for (std::size_t j = 0; j < floorIndex && j < plan.floors.size() && j < levels.size(); ++j) {
+        RoofStorey storey;
+        storey.footprint = worldPolygons(floorFootprint(plan.floors[j]));
+        storey.top = levels[j] + floorRise(plan.floors[j]);
+        if (!storey.footprint.empty()) out.push_back(std::move(storey));
     }
     return out;
 }

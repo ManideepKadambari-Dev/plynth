@@ -336,3 +336,63 @@ TEST_CASE("sections that meet are joined before their eaves lift, so a lifted va
     CHECK(facesOf(lifted.roofs, RoofPart::Covering).size() > facesOf(plain.roofs, RoofPart::Covering).size());
     CHECK(together.united == Approx(coveringOf(plain.roofs).united).epsilon(0.02));
 }
+
+namespace {
+
+// A floor whose 0.2 m walls run round the box whose outer faces lie at x0, y0, x1, y1, with the floor's id in every id.
+Floor boxedFloor(const std::string& id, double x0, double y0, double x1, double y1)
+{
+    Floor f;
+    f.id = id;
+    f.name = id;
+    const double a = 0.1;
+    f.points = {{id + "p1", x0 + a, y0 + a, 0.0}, {id + "p2", x1 - a, y0 + a, 0.0}, {id + "p3", x1 - a, y1 - a, 0.0},
+                {id + "p4", x0 + a, y1 - a, 0.0}};
+    Room room;
+    room.id = id + "r1";
+    for (int i = 0; i < 4; ++i) {
+        Wall w;
+        w.id = id + "w" + std::to_string(i + 1);
+        w.from = id + "p" + std::to_string(i + 1);
+        w.to = id + "p" + std::to_string(i == 3 ? 1 : i + 2);
+        w.thickness = 0.2;
+        f.walls.push_back(w);
+        room.walls.push_back(w.id);
+    }
+    f.rooms = {room};
+    return f;
+}
+
+// Two storeys: a 12 by 8 m ground floor under a 6 by 4 m upper floor with an A-frame roof (and the same size for
+// the upper floor when it is not narrower).
+Project aFrameOnStoreys(bool narrower)
+{
+    Project project = makeNewProject();
+    project.plan.floors = {boxedFloor("f1", 0.0, 0.0, 12.0, 8.0),
+                           narrower ? boxedFloor("f2", 3.0, 2.0, 9.0, 6.0) : boxedFloor("f2", 0.0, 0.0, 12.0, 8.0)};
+    project.plan.roof.type = "a_frame";
+    project.plan.roof.pitch = 65.0;
+    project.plan.roof.overhang = 0.3;
+    return project;
+}
+
+}
+
+TEST_CASE("an A-frame roof whose slopes would run into a wider storey below is built as a gable and says so", "[core][roof246][aframe]")
+{
+    const Project narrow = aFrameOnStoreys(true);
+    const std::vector<double> levels = floorElevations(narrow.plan);
+    const FloorRoofs top = floorRoofs(narrow.plan, 1, levels);
+    REQUIRE(top.roofs.size() == 1);
+    CHECK(top.roofs[0].type == "gable");
+    REQUIRE_FALSE(top.problems.empty());
+    CHECK(top.problems[0].code == "roof_type_fallback");
+    CHECK(top.problems[0].message.find("storey") != std::string::npos);
+
+    // The same roof on a storey of the same size keeps its slopes: nothing under them to run into.
+    const Project same = aFrameOnStoreys(false);
+    const FloorRoofs kept = floorRoofs(same.plan, 1, floorElevations(same.plan));
+    REQUIRE(kept.roofs.size() == 1);
+    CHECK(kept.roofs[0].type == "a_frame");
+    CHECK(kept.problems.empty());
+}
