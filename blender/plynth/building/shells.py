@@ -19,6 +19,11 @@ BELOW = 0.1
 # The gap between a window pane and its frame, and the thickness of a pane, in metres.
 GAP = 0.01
 PANE = 0.02
+# The smallest cosine between a pane's ray and the shell's surface normal, the farthest a pane point may slide along its
+# ray (metres) and the shortest a corner mitre may be as a share of the inset.
+MIN_SLANT = 0.1
+MAX_ALONG = 50.0
+MITRE_LIMIT = 0.3
 # Collision: about this many metres across each piece, at most this many sectors and bands.
 CELL = 1.0
 MAX_SECTORS = 48
@@ -246,6 +251,45 @@ def on_outline(frame, point):
     return False
 
 
+# Returns a ring moved inward by the same distance on every edge (corners are mitred, with the mitre kept short), so a
+# pane keeps an even gap to its frame whatever the shape. A ring too small to inset is returned unchanged.
+def inset_ring(ring, distance):
+    count = len(ring)
+    if count < 3:
+        return list(ring)
+    area = sum(ring[i][0] * ring[(i + 1) % count][1] - ring[(i + 1) % count][0] * ring[i][1] for i in range(count))
+    side = 1.0 if area > 0.0 else -1.0
+    normals = []
+    for i in range(count):
+        a, b = ring[i], ring[(i + 1) % count]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < 1e-9:
+            normals.append(None)
+            continue
+        normals.append((-(b[1] - a[1]) / length * side, (b[0] - a[0]) / length * side))
+    result = []
+    for i in range(count):
+        before = next((normals[(i - k) % count] for k in range(1, count + 1) if normals[(i - k) % count]), None)
+        after = next((normals[(i + k - 1) % count] for k in range(1, count + 1) if normals[(i + k - 1) % count]), None)
+        if before is None or after is None:
+            return list(ring)
+        mx, my = before[0] + after[0], before[1] + after[1]
+        length = math.hypot(mx, my)
+        if length < 1e-9:
+            result.append(ring[i])
+            continue
+        mx, my = mx / length, my / length
+        cosine = max(MITRE_LIMIT, mx * after[0] + my * after[1])
+        result.append((ring[i][0] + mx * distance / cosine, ring[i][1] + my * distance / cosine))
+    for i in range(count):
+        j = (i + 1) % count
+        before = (ring[j][0] - ring[i][0]) * (result[j][0] - result[i][0]) + (ring[j][1] - ring[i][1]) * (
+            result[j][1] - result[i][1])
+        if before <= 0.0:
+            return list(ring)
+    return result
+
+
 # Adds the glass of a window: a thin slab the shape of the opening, a little smaller, lying in the surface at the middle
 # of the shell's thickness (the opening's outline carried along its direction onto that plane).
 def add_pane(bm, recipe, opening, pane):
@@ -256,16 +300,15 @@ def add_pane(bm, recipe, opening, pane):
     normal = normal.normalized()
     if normal.dot(direction) < 0.0:
         normal = -normal
-    ring = [tuple(p) for p in opening["outline"]]
-    cu = sum(p[0] for p in ring) / len(ring)
-    cv = sum(p[1] for p in ring) / len(ring)
-    small = min(opening["width"], opening["height"])
-    k = max(0.5, 1.0 - 2.0 * GAP / max(small, 1e-6))
-    ring = [(cu + (u - cu) * k, cv + (v - cv) * k) for u, v in ring]
+    ring = inset_ring([tuple(p) for p in opening["outline"]], GAP)
     points = []
     for u, v in ring:
         start = Vector(place(u, v, 0.0))
-        along = (middle - start).dot(normal) / direction.dot(normal)
+        slant = direction.dot(normal)
+        if abs(slant) < MIN_SLANT:
+            slant = math.copysign(MIN_SLANT, slant if slant != 0.0 else 1.0)
+        along = (middle - start).dot(normal) / slant
+        along = max(-MAX_ALONG, min(MAX_ALONG, along))
         points.append(start + direction * along)
     front = [bm.verts.new(p + normal * (PANE * 0.5)) for p in points]
     back = [bm.verts.new(p - normal * (PANE * 0.5)) for p in points]
