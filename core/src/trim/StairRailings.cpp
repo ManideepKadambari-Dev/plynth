@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace plynth {
 
@@ -171,9 +172,53 @@ void addRail(StairRailing& out, const std::vector<Vec3>& path, const std::vector
     }
 }
 
+// Says whether a point of a stair rail would run into a guard: within the profile's depth and a centimetre of the
+// hole's edge the guard stands on, and above the floor the guard stands on less half the profile's height. The guard's
+// paths run half the profile's depth outside that edge, so the reach counts from there.
+bool intoGuard(Vec3 p, const std::vector<std::vector<Vec3>>& guards, const TrimStyle& style, double railHeight)
+{
+    for (const std::vector<Vec3>& guard : guards) {
+        for (std::size_t i = 0; i + 1 < guard.size(); ++i) {
+            const double floorLevel = guard[i].z - railHeight;
+            if (p.z + style.height / 2.0 <= floorLevel) continue;
+            const SegmentProjection s = projectOntoSegment({p.x, p.y}, {guard[i].x, guard[i].y}, {guard[i + 1].x, guard[i + 1].y});
+            if (s.distance < style.depth * 1.5 + 0.01) return true;
+        }
+    }
+    return false;
+}
+
+// A stair rail's path up to where it would first run into a guard; the whole path when it never does.
+std::vector<Vec3> beforeGuard(const std::vector<Vec3>& path, const std::vector<std::vector<Vec3>>& guards,
+                              const TrimStyle& style, double railHeight)
+{
+    if (guards.empty() || path.empty() || intoGuard(path.front(), guards, style, railHeight)) {
+        return guards.empty() ? path : std::vector<Vec3>{};
+    }
+    std::vector<Vec3> out{path.front()};
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const Vec3 a = path[i - 1];
+        const Vec3 b = path[i];
+        if (!intoGuard(b, guards, style, railHeight)) {
+            out.push_back(b);
+            continue;
+        }
+        double low = 0.0, high = 1.0;
+        for (int k = 0; k < 30; ++k) {
+            const double t = (low + high) / 2.0;
+            const Vec3 m{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+            (intoGuard(m, guards, style, railHeight) ? high : low) = t;
+        }
+        out.push_back({a.x + (b.x - a.x) * low, a.y + (b.y - a.y) * low, a.z + (b.z - a.z) * low});
+        break;
+    }
+    return out;
+}
+
 // The railings of one stair along its open sides.
 StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayout& layout, double elevation,
-                        const TrimSettings& settings, const std::vector<Vec2>& profile)
+                        const TrimSettings& settings, const std::vector<Vec2>& profile,
+                        const std::vector<std::vector<Vec3>>& guards)
 {
     StairRailing out;
     out.stair = stair.id;
@@ -241,7 +286,10 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
     }
     for (std::size_t i = 0; i < sides.size(); ++i) {
         if (hasColumn && fromColumn[i] < fromColumn[1 - i]) continue;
-        addRail(out, sides[i], profile, settings.railing, settings.railingHeight, true);
+        // Near the top the rail would run along the guard round the hole above, a few centimetres from it at its
+        // height; it stops there and the guard carries on.
+        addRail(out, beforeGuard(sides[i], guards, settings.railing, settings.railingHeight), profile, settings.railing,
+                settings.railingHeight, true);
     }
     return out;
 }
@@ -268,7 +316,7 @@ std::vector<Vec2> outsetRing(const std::vector<Vec2>& ring, double amount)
 
 // The guard round a stair's hole on the floor above, open at the edge nearest the arrival point.
 StairRailing stairGuard(const Floor& above, const Stair& stair, const StairLayout& layout, double elevation,
-                        const TrimSettings& settings, const std::vector<Vec2>& profile)
+                        const TrimSettings& settings, const std::vector<Vec2>& profile, std::vector<std::vector<Vec3>>& paths)
 {
     StairRailing out;
     out.stair = stair.id;
@@ -289,6 +337,7 @@ StairRailing stairGuard(const Floor& above, const Stair& stair, const StairLayou
     const std::vector<Vec2> railLine = outsetRing(hole, std::max(settings.railing.depth, 0.0) / 2.0);
     std::vector<Vec3> path;
     auto flush = [&]() {
+        if (path.size() >= 2) paths.push_back(path);
         addRail(out, path, profile, settings.railing, settings.railingHeight);
         path.clear();
     };
@@ -319,7 +368,7 @@ StairRailing stairSideRailing(const Floor& floor, const Stair& stair, const Stai
 {
     bool missing = false;
     const std::vector<Vec2> profile = railProfile(settings.railing, missing);
-    StairRailing out = stairSides(floor, stair, layout, elevation, settings, profile);
+    StairRailing out = stairSides(floor, stair, layout, elevation, settings, profile, {});
     out.profileMissing = missing;
     return out;
 }
@@ -344,17 +393,22 @@ std::vector<StairRailing> stairRailings(const Plan& plan, const TrimSettings& se
             if (!stair.railing) continue;
             const StairLayout layout = stairLayout(plan, floor, stair);
             if (!layout.status.ok()) continue;
+            // The guard is worked out first, so the stair's own rails can stop where they would run into it.
+            const Floor* above = findFloor(plan, layout.toFloor);
+            const auto upper = floorIndex(plan, layout.toFloor);
+            std::vector<std::vector<Vec3>> guardPaths;
+            std::optional<StairRailing> guard;
+            if (above && upper && *upper < elevations.size()) {
+                guard = stairGuard(*above, stair, layout, elevations[*upper], settings, profile, guardPaths);
+                guard->profileMissing = missing;
+            }
             if (!stair.asset) {
-                StairRailing sides = stairSides(floor, stair, layout, elevations[i] + layout.startLevel, settings, profile);
+                StairRailing sides =
+                    stairSides(floor, stair, layout, elevations[i] + layout.startLevel, settings, profile, guardPaths);
                 sides.profileMissing = missing;
                 if (!sides.sweeps.empty()) out.push_back(std::move(sides));
             }
-            const Floor* above = findFloor(plan, layout.toFloor);
-            const auto upper = floorIndex(plan, layout.toFloor);
-            if (!above || !upper || *upper >= elevations.size()) continue;
-            StairRailing guard = stairGuard(*above, stair, layout, elevations[*upper], settings, profile);
-            guard.profileMissing = missing;
-            if (!guard.sweeps.empty()) out.push_back(std::move(guard));
+            if (guard && !guard->sweeps.empty()) out.push_back(std::move(*guard));
         }
     }
     return out;

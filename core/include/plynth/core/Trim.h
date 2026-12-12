@@ -20,7 +20,9 @@ namespace plynth {
 //   cornice   along the same faces where the wall reaches the ceiling, at the ceiling. Broken where an opening
 //             reaches higher than the cornice's bottom, at half walls and inside skipAtCeiling.
 //   casing    round both faces of every door, along the outline without its bottom, following the shape and
-//             the wall's curve.
+//             the wall's curve. On each face it is only as wide as the free face beside both jambs and above the
+//             head, so it never runs into a wall meeting the face or past its own wall's end; a face with less
+//             than 2 cm free gets none.
 //   sill      on both faces of every window whose outline has a straight bottom of at least kMinSillWidth,
 //             reaching kSillOverhang past each jamb. Not under a window at floor level (sill 0) or one with
 //             corner glass (Facade.h), except a corner window (Opening::corner): the windows a corner window
@@ -29,6 +31,7 @@ namespace plynth {
 // Per opening (plan format 9): an opening's trim.casing and trim.sill, when set, turn its casing or sill on or
 // off whatever the project's style says, and trim.casingProfile gives its casing another registered profile at
 // the project's casing height and depth (an unregistered one gives the square profile and trim_profile_missing).
+// A casing or sill on a face with cladding (Facade.h) sits on the cladding's front, not on the wall face under it.
 // A path is broken into separate sweeps where it is cut, never bridged.
 
 inline constexpr double kMinSillWidth = 0.3;

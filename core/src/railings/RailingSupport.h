@@ -31,4 +31,10 @@ RailingPiece squarePosts(const RailingRunInput& input, double size);
 // A straight piece along the whole run, width wide and centred on the line, from z0 to z1.
 RailingPiece alongRun(const RailingRunInput& input, RailingPiece::Role role, double width, double z0, double z1);
 
+// A rail width wide and centred on the line, from z0 to z1, in pieces between the posts of size postSize at every bay
+// end (the next run's post standing at the far end), so it never runs through a post where its faces would lie in
+// the post's faces and flicker. At the start it begins at 0 when the run has no post there.
+RailingPiece railBetweenPosts(const RailingRunInput& input, RailingPiece::Role role, double width, double z0, double z1,
+                              double postSize);
+
 }

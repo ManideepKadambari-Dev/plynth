@@ -36,9 +36,13 @@ def apply(mesh, tools, index):
         if bool(ue.try_get(settings, "generate_lightmap_u_vs", True)) != generate:
             settings.set_editor_property("generate_lightmap_u_vs", generate)
             edited = True
-        if lod == 0 and not bool(ue.try_get(settings, TWO_SIDED_FIELD, True)):
-            settings.set_editor_property(TWO_SIDED_FIELD, True)
-            edited = True
+        # A setting this engine does not read back is still written: assuming it was on left ceilings black.
+        if lod == 0 and ue.try_get(settings, TWO_SIDED_FIELD, None) is not True:
+            try:
+                settings.set_editor_property(TWO_SIDED_FIELD, True)
+                edited = True
+            except Exception as error:
+                ue.warn("could not build %s's distance field as two sided: %s" % (mesh.get_name(), error))
         if edited:
             tools.set_lod_build_settings(mesh, lod, settings)
             changed = True

@@ -8,6 +8,7 @@ from . import split_meshes
 from .groups import INSTANCE_HULL, INSTANCE_KIND, group_of
 from .prepare import world_matrix
 from .. import scene
+from ..meshes import transform_mesh
 from ..building import collision as build_collision
 from ..registry import EXPORT_STEPS
 
@@ -135,9 +136,7 @@ def make_asset_mesh(collection, meshes, name, mirrored, target):
     for source in meshes:
         data = source.data.copy()
         matrix = flip @ asset_matrix(collection, source)
-        data.transform(matrix)
-        if matrix.determinant() < 0:
-            data.flip_normals()
+        transform_mesh(data, matrix)
         part = bpy.data.objects.new(source.name, data)
         target.objects.link(part)
         parts.append(part)

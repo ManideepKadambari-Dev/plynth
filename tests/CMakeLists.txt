@@ -272,6 +272,7 @@ add_executable(plynth_core_tests
     core/ShellTests.cpp
     core/SlopedWallTests.cpp
     core/DoubleHeightTests.cpp
+    core/WallCapTests.cpp
     core/AssetLightTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp

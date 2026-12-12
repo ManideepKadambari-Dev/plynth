@@ -5,6 +5,7 @@
 #include "plynth/core/WallGeometry.h"
 
 #include "parts/DeckShape.h"
+#include "parts/FoundationBand.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,11 +55,24 @@ public:
             out.problems.push_back({problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
                                     problem.message, floor.id, problem.deck, std::string(kCheckStep)});
         }
+        // On the ground floor the foundation band stands out of the outer walls; a deck that reaches down beside it
+        // stops at its face instead of running into it.
+        const Plan& plan = input.project->plan;
+        const bool banded = plan.foundation.enabled && groundLevelFloor(plan).id == floor.id;
+        const Clipper2Lib::PathsD band = banded ? parts::foundationBandPaths(plan.foundation, floor, level, &input.project->settings.trim) : Clipper2Lib::PathsD{};
         for (const Deck& deck : floor.decks) {
             if (refused.count(deck.id)) continue;
             std::vector<Vec2> outline;
             for (const PlanXY& p : deck.outline) outline.push_back({p.x, p.y});
-            const std::vector<RingPiece> pieces = cutByWalls(floor, outline);
+            std::vector<RingPiece> pieces = cutByWalls(floor, outline);
+            if (!band.empty() && deck.top - deck.thickness < plan.foundation.height - 1e-9) {
+                Clipper2Lib::PathsD subject;
+                for (const RingPiece& piece : pieces) {
+                    const Clipper2Lib::PathsD paths = pathsOf(piece);
+                    subject.insert(subject.end(), paths.begin(), paths.end());
+                }
+                pieces = piecesOf(clipAndTidy(Clipper2Lib::ClipType::Difference, subject, band));
+            }
             if (!pieces.empty()) out.parts.push_back(deckPart(*input.project, floor, deck, pieces, level));
         }
         return out;

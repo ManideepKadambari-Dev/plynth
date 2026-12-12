@@ -33,8 +33,8 @@ public:
                                                    kBarDepth / 2.0, kBottomRailTo, h - kTopRailHeight));
             }
         }
-        return {railing::squarePosts(input, kPost), railing::alongRun(input, Role::Rail, kPost, h - kTopRailHeight, h),
-                railing::alongRun(input, Role::Rail, kBarDepth, kBottomRailFrom, kBottomRailTo), std::move(bars)};
+        return {railing::squarePosts(input, kPost), railing::railBetweenPosts(input, Role::Rail, kPost, h - kTopRailHeight, h, kPost),
+                railing::railBetweenPosts(input, Role::Rail, kBarDepth, kBottomRailFrom, kBottomRailTo, kPost), std::move(bars)};
     }
 };
 

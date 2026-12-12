@@ -613,6 +613,8 @@ Changes a wall. Give at least one option. Options you leave out keep their value
 | `--kind <solid, open, curtain or log>` | What the wall is built as. An open wall bounds rooms and carries the slab and roof but is not built. See Columns and open walls. `curtain` and `log` are described below. |
 | `--beam <metres\|none>` | Depth of a beam along the top of an open wall, 0.05 to 2, or `none`. Only for an open wall, and not deeper than the wall is high. |
 
+A wall's own height above the floor's ceiling height is built only where no floor above stands over the wall: on the top floor, past the edge of the floor above, or in a double height room. Elsewhere the build holds the wall to the floor's ceiling height, where the slab starts, and warns with `wall_above_storey` (the `object` is the wall). The plan keeps the height you set. Lower the wall, or make its room double height.
+
 ```
 plynth wall set w3 --bulge 0.5
 plynth wall set w1 --kind open --beam 0.3
@@ -6294,7 +6296,7 @@ Every Plynth light carries real lumens. By default a send scales them to the sun
 
 | Option | Meaning |
 |---|---|
-| `--light-scale auto\|<number>` | `auto` (the default): the lights follow the level's sun, sun/2000 of their lumens below a 2000 lux sun, and moon/20 at night. A number above 0 and up to 100 multiplies the real lumens of every light, Plynth's own and your light class's `Intensity`, by day and by night, and the level's sun is not read. 1 keeps real lumens. Saved as `links.unreal.light_scale`, written only when it is a number. Anything else is refused with `bad_arguments`. |
+| `--light-scale auto\|<number>` | `auto` (the default): the lights follow the level's sun, sun/2000 of their lumens below a 2000 lux sun, and moon/2.5 at night. A number above 0 and up to 100 multiplies the real lumens of every light, Plynth's own and your light class's `Intensity`, by day and by night, and the level's sun is not read. 1 keeps real lumens. Saved as `links.unreal.light_scale`, written only when it is a number. Anything else is refused with `bad_arguments`. |
 
 ```
 plynth link unreal set --light-scale 0.005

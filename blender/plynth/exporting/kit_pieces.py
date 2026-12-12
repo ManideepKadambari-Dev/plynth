@@ -278,9 +278,7 @@ def asset_parts(asset, collection):
             continue
         copy = bpy.data.objects.new(part.name + "_kit", part.data.copy())
         matrix = placement @ part.matrix_world
-        copy.data.transform(matrix)
-        if matrix.determinant() < 0:
-            copy.data.flip_normals()
+        meshes.transform_mesh(copy.data, matrix)
         collection.objects.link(copy)
         parts.append(copy)
     return parts

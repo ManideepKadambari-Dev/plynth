@@ -207,6 +207,33 @@ TEST_CASE("a deck without a skirt has one prism and collision from its bottom", 
     for (const CollisionPiece& piece : out.parts[0].collision) CHECK(piece.bottom == Approx(0.4));
 }
 
+TEST_CASE("a low deck stops at the face of the foundation band instead of running into it", "[decks][parts]")
+{
+    // w2's outer face is at x = 4.1; the 0.45 m band stands 0.05 m out of it. A deck reaching below the band's top
+    // starts at the band's face, one reaching no lower than its top still starts at the wall.
+    Project low = deckProject(deckOf("dk1", rectangle(4.0, 0.0, 7.0, 2.0), 0.1, 0.15));
+    low.plan.foundation.enabled = true;
+    low.plan.foundation.height = 0.45;
+    low.plan.foundation.stepOut = 0.05;
+    const PartOutput out = deckParts(low);
+    REQUIRE(out.parts.size() == 1);
+    double lowest = 1e9;
+    for (const PartPrism& prism : out.parts[0].prisms) {
+        for (const Vec2& p : prism.outline) lowest = std::min(lowest, p.x);
+    }
+    CHECK(lowest == Approx(4.15).margin(1e-4));
+
+    Project high = deckProject(deckOf("dk1", rectangle(4.0, 0.0, 7.0, 2.0), 0.6, 0.15));
+    high.plan.foundation.enabled = true;
+    high.plan.foundation.height = 0.45;
+    high.plan.foundation.stepOut = 0.05;
+    const PartOutput above = deckParts(high);
+    REQUIRE(above.parts.size() == 1);
+    double from = 1e9;
+    for (const Vec2& p : above.parts[0].prisms[0].outline) from = std::min(from, p.x);
+    CHECK(from == Approx(4.1).margin(1e-4));
+}
+
 TEST_CASE("a deck at ground height has no skirt and stands in the ground", "[decks][parts]")
 {
     const PartOutput out = deckParts(deckProject(deckOf("dk1", rectangle(5.0, 0.0, 8.0, 2.0), 0.1, 0.15)));

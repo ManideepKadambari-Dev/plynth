@@ -153,6 +153,37 @@ TEST_CASE("every stair type gets railings, posts and a guard", "[railings]")
     }
 }
 
+TEST_CASE("a stair's rails stop where they would run along the guard above", "[railings]")
+{
+    const TrimSettings settings;
+    for (const char* type : {"straight", "l_shape", "u_shape", "spiral"}) {
+        INFO(type);
+        const Plan plan = stairPlan(type);
+        const std::vector<double> levels = floorElevations(plan);
+        const std::vector<StairRailing> all = stairRailings(plan, settings, levels);
+        const auto railings = ofKind(all, "railing");
+        const auto guards = ofKind(all, "guard");
+        REQUIRE(railings.size() == 1);
+        REQUIRE(guards.size() == 1);
+        // No rail of the stair comes up past the upper floor within the guard's width of a guard rail.
+        for (const Sweep& rail : railings[0].sweeps) {
+            if (isPost(rail)) continue;
+            for (const auto& section : rail.sections) {
+                const Vec3 c = middle(section);
+                if (c.z + settings.railing.height / 2.0 <= levels[1] + 1e-6) continue;
+                for (const Sweep& guard : guards[0].sweeps) {
+                    if (isPost(guard)) continue;
+                    for (std::size_t k = 0; k + 1 < guard.sections.size(); ++k) {
+                        const Vec3 a = middle(guard.sections[k]);
+                        const Vec3 b = middle(guard.sections[k + 1]);
+                        CHECK(projectOntoSegment({c.x, c.y}, {a.x, a.y}, {b.x, b.y}).distance >= settings.railing.depth - 1e-6);
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("the guard leaves the arrival edge open", "[railings]")
 {
     const Plan plan = stairPlan("straight");

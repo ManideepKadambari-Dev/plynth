@@ -209,9 +209,7 @@ def copy_asset(ctx, floor, asset_id, collection, name, hidden_parts, entries):
             continue
         mesh = source.data.copy()
         matrix = shift @ source.matrix_world
-        mesh.transform(matrix)
-        if matrix.determinant() < 0:
-            mesh.flip_normals()
+        meshes.transform_mesh(mesh, matrix)
         for index, mat in enumerate(mesh.materials):
             if mat is not None and overrides.get(plain_name(mat.name)) is not None:
                 mesh.materials[index] = overrides[plain_name(mat.name)]

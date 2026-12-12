@@ -7,8 +7,11 @@ from ..check_cache import settings_of
 from ..registry import check
 from ..steps.lightmaps import TWO_SIDED_FIELD
 
-# A material slot whose name has the word Ceiling in it, such as Ceiling_r3aszkjhe or Living_Ceiling.
-CEILING_SLOT = re.compile(r"(^|_)ceiling(_|$)", re.IGNORECASE)
+# A material slot whose name has the word Ceiling or ends a word in Soffit, such as Ceiling_r3aszkjhe,
+# Living_Ceiling, RoofSoffit_f1_00 or Soffit_f2_cn1_Canopy: faces seen from below.
+CEILING_SLOT = re.compile(r"(^|_)(ceiling|[a-z]*soffit)(_|$)", re.IGNORECASE)
+# A kit ceiling piece (Kit.h): a thin closed box, so it faces every way; only its distance field is checked.
+KIT_CEILING = re.compile(r"(^|_)Kit_Ceiling_", re.IGNORECASE)
 # A ceiling triangle whose normal points up more than this (as the z of a normal of length one) faces away from
 # the room below it.
 UP_LIMIT = 0.5
@@ -24,15 +27,24 @@ FRONT_SIGN = -1.0
 def run(ctx):
     problems = []
     unread = []
+    unknown = []
     checked = 0
     for path in ctx.all_mesh_paths():
         mesh = ue.load(path)
         if mesh is None:
             continue
-        found = ceiling_triangles(mesh, unread)
-        if found and not two_sided_field(mesh):
-            problems.append("%s builds a one sided distance field, so Lumen gives its ceilings no bounced light" %
-                            path.rsplit("/", 1)[-1])
+        name = path.rsplit("/", 1)[-1]
+        kit = bool(KIT_CEILING.search(name))
+        found = [] if kit else ceiling_triangles(mesh, unread)
+        if kit:
+            checked += 1
+        if found or kit:
+            field = two_sided_field(mesh)
+            if field is False:
+                problems.append("%s builds a one sided distance field, so Lumen gives its ceilings no bounced light" %
+                                name)
+            elif field is None:
+                unknown.append(name)
         for slot, triangles in found:
             checked += 1
             up, backwards = faults(triangles)
@@ -47,16 +59,20 @@ def run(ctx):
         return "fail", "%d ceiling problems: %s." % (len(problems), "; ".join(problems[:10]))
     if unread:
         return "warning", "The triangles of %s could not be read in this engine." % ", ".join(unread[:5])
-    return "pass", "All %d ceiling slots face down into their rooms." % checked
+    if unknown:
+        return "warning", "This engine does not say whether %s build a two sided distance field." % ", ".join(unknown[:5])
+    return "pass", "All %d ceiling and soffit slots face down into their rooms." % checked
 
 
-# Returns True when the mesh's first level builds its distance field as if two sided, or when this engine does not say.
+# Returns True when the mesh's first level builds its distance field as if two sided, False when it does not, and
+# None when this engine does not say.
 def two_sided_field(mesh):
     try:
         settings = ue.mesh_tools().get_lod_build_settings(mesh, 0)
     except Exception:
-        return True
-    return bool(ue.try_get(settings, TWO_SIDED_FIELD, True))
+        return None
+    value = ue.try_get(settings, TWO_SIDED_FIELD, None)
+    return None if value is None else bool(value)
 
 
 # Returns how many triangles face up and how many are drawn from the wrong side, of a list of (edge cross product,

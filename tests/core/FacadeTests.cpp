@@ -4,6 +4,7 @@
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Facade.h>
+#include <plynth/core/Roofs.h>
 #include <plynth/core/OpeningAssets.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/DeleteCommands.h>
@@ -401,6 +402,49 @@ TEST_CASE("the cladding maker makes one part per zone with the cladding slot", "
     const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
     INFO(problem);
     CHECK(problem.empty());
+}
+
+TEST_CASE("cladding over the roof of the floor below starts on top of that roof", "[core][facade]")
+{
+    // An 8 m square floor with the 4 m square on top: the upper walls stand on the lower floor's roof at x 4.
+    Project project = facadeProject();
+    Floor lower = squareFloorWithWalls();
+    lower.id = "f0";
+    lower.name = "Floor 0";
+    for (Point& point : lower.points) {
+        point.id = "f0" + point.id;
+        point.x *= 2.0;
+        point.y *= 2.0;
+    }
+    for (Wall& wall : lower.walls) {
+        wall.id = "f0" + wall.id;
+        wall.from = "f0" + wall.from;
+        wall.to = "f0" + wall.to;
+    }
+    project.plan.floors.insert(project.plan.floors.begin(), lower);
+    Floor& upper = project.plan.floors[1];
+    CladdingZone outside = zoneOf(WallSide::Left, 0.0, 4.0, 0.0, 2.0);
+    outside.id = "cz1";
+    CladdingZone inside = zoneOf(WallSide::Right, 0.5, 3.5, 0.0, 2.0);
+    inside.id = "cz2";
+    upper.walls[1].cladding = {outside, inside};
+    requirePlanValid(project.plan);
+
+    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
+    const double level = floorElevations(project.plan)[1];
+    REQUIRE(plan.floorParts.size() == 2);
+    int lifted = 0, flat = 0;
+    for (const BuildPart& part : plan.floorParts[1]) {
+        if (part.kind != "cladding") continue;
+        double low = std::numeric_limits<double>::infinity();
+        for (const PartFace& face : part.faces) {
+            for (const Vec3& q : face.outline) low = std::min(low, q.z);
+        }
+        if (std::fabs(low - (level + kRoofThickness)) < 1e-9) ++lifted;
+        if (std::fabs(low - level) < 1e-9) ++flat;
+    }
+    CHECK(lifted == 1);
+    CHECK(flat == 1);
 }
 
 TEST_CASE("fills go into the job and unknown fills are reported", "[core][facade]")
