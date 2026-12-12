@@ -70,8 +70,8 @@ std::vector<RoofFace> facesFor(const RoofBuild& built, const RoofBuild& bare)
 
 // Makes the roof coverings (RoofCoverings.h) of every roof section that has one: the covering's parts over the faces
 // the section ended with, so a hole a ruin, a lift shaft or a dormer cut in the roof is cut in the covering too. The
-// plain roof (the plan with its coverings taken off) only tells where the fascia was. One part per section, <floor>_Roof_<NN>_<Covering>. A covering without a
-// material of its own takes the section entry's material.
+// plain roof (the plan with its coverings taken off) only tells where the fascia was. One part per section,
+// <floor>_Roof_<NN>_<Covering>. A covering without a material of its own takes the section entry's material.
 class RoofCoveringParts final : public PartMaker {
 public:
     std::string_view id() const override { return "roof_coverings"; }
@@ -117,9 +117,9 @@ public:
                 out.problems.push_back(std::move(problem));
                 continue;
             }
-            const RoofBuild* plain = nullptr;
+            const RoofBuild* uncovered = nullptr;
             for (const RoofBuild& roof : bare.roofs) {
-                if (roof.index == area.index) plain = &roof;
+                if (roof.index == area.index) uncovered = &roof;
             }
             const RoofBuild* built = nullptr;
             if (input.floors && input.floorIndex < input.floors->size()) {
@@ -127,9 +127,9 @@ public:
                     if (roof.index == area.index) built = &roof;
                 }
             }
-            if (!built) built = plain;
-            if (!plain || !built || built->faces.empty()) continue;
-            const std::vector<RoofFace> faces = facesFor(*built, *plain);
+            if (!built) built = uncovered;
+            if (!uncovered || !built || built->faces.empty()) continue;
+            const std::vector<RoofFace> faces = facesFor(*built, *uncovered);
             if (faces.empty()) continue;
 
             RoofInput roofInput;

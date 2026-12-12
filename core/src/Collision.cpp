@@ -463,7 +463,8 @@ void uprightCollision(CollisionShape& shape, const std::vector<const RoofFace*>&
 {
     std::map<std::tuple<long long, long long, long long>, UprightGroup> groups;
     for (const RoofFace* face : faces) addUprightFace(groups, *face);
-    for (auto& [key, group] : groups) {
+    for (auto& entry : groups) {
+        const UprightGroup& group = entry.second;
         const Clipper2Lib::PathsD joined = Clipper2Lib::Union(group.regions, Clipper2Lib::FillRule::NonZero, kPrecision);
         for (const Clipper2Lib::PathD& path : joined) {
             if (Clipper2Lib::Area(path) <= 1e-9) continue;

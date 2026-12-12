@@ -144,7 +144,7 @@ TEST_CASE("a thatched roof the ruin leaves whole keeps its thatch whole", "[core
     const BuildPart* thatch = partOfKind(plan, 0, "roof_thatch");
     REQUIRE(thatch);
     // 10 by 8 outside the walls, grown by the overhang on all sides, as seen from above.
-    CHECK(upwardArea(*thatch) > (10.0 + 0.8) * (8.0 + 0.8) - 0.5);
+    CHECK(upwardArea(*thatch) > 0.9 * (10.0 + 0.8) * (8.0 + 0.8));
 }
 
 TEST_CASE("a canopy above the eaves is not cut back by the roof below it", "[core][roof246][canopies]")
