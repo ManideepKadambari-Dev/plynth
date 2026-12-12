@@ -25,7 +25,9 @@ class MaterialCatalog;
 // Cladding: the part maker "cladding" (order 10, kind "cladding", group "structure"),
 // core/src/parts/makers/CladdingParts.cpp. Each zone gives one part, object <floor>_<zone>_Cladding, plynth_id the
 // zone, no bevel, no collision (the wall's covers it): claddingFaces below, every face in the slot
-// partSlot("Cladding", "Wall_Outside", material). The wall face under it keeps its own material. Problems:
+// partSlot("Cladding", "Wall_Outside", material). The wall face under it keeps its own material. A zone that starts
+// below kRoofThickness over a roof section of the floor below (roofSectionAreas) starts at kRoofThickness, on top of
+// that roof, so it is not buried in the roof with its bottom in the roof's underside. Problems:
 // cladding_outside_wall (warning: the zone reaches past the wall's ends or top, or lies wholly off it; it is cut
 // to fit or left out).
 //
