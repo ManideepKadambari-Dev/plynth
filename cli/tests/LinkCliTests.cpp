@@ -527,6 +527,35 @@ TEST_CASE("link unreal set stores the Nanite, distance version and light distanc
     for (const char* key : {"nanite", "lods", "light_distance"}) CHECK_FALSE(back.contains(key));
 }
 
+TEST_CASE("link unreal set stores the small props switch and a send carries it only when off", "[cli][link][draw]") {
+    LinkSample flat("link-small-props", 7211);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("cheap_small_props") == true);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "unreal_job.json")).contains("cheap_small_props"));
+
+    const auto off = flat.link({"set", "--cheap-small-props", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("settings").at("cheap_small_props") == false);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("cheap_small_props") == false);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("cheap_small_props") == false);
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--cheap-small-props", "maybe"}).exitCode != kExitOk);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+    REQUIRE(flat.link({"set", "--cheap-small-props", "on"}).exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("cheap_small_props"));
+}
+
 TEST_CASE("link unreal set stores how doors and windows reach the game and a send carries it", "[cli][link][openings]") {
     LinkSample flat("link-openings", 7187);
     const auto before = flat.link({"status"});

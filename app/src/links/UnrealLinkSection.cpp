@@ -643,6 +643,12 @@ void UnrealLinkSection::addGameSettings(
                          tr("On: meshes that do not use Nanite, such as glass, get distance versions Unreal Engine makes at "
                             "half and a quarter of their triangles. The mesh itself is never changed"),
                          [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.lods = on; }); }));
+    game->addWide(addBox(game, tr("Lighter small props"), options_.cheapSmallProps,
+                         tr("On: props up to 0.5 m stay out of Lumen's distance fields and props up to 0.15 m have no "
+                            "collision, so many buildings cost less. Off: every prop keeps both"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.cheapSmallProps = on; });
+                         }));
     auto* lightDistance = new QDoubleSpinBox(game);
     lightDistance->setDecimals(0);
     lightDistance->setRange(0.0, plynth::kMaxLightDistance);
@@ -689,7 +695,8 @@ void UnrealLinkSection::addGameSettings(
     if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
         options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
         options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
-        options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance ||
+        options_.nanite != plain.nanite || options_.lods != plain.lods ||
+        options_.cheapSmallProps != plain.cheapSmallProps || options_.lightDistance != plain.lightDistance ||
         options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius)
         game->setFolded(false);
     column_->addWidget(game);

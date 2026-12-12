@@ -7,11 +7,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
-from plynth_unreal import assembly, components, mesh_settings  # noqa: E402
+from plynth_unreal import assembly, components, jobfile, mesh_settings  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal.steps import opening_holders  # noqa: E402
 from plynth_unreal.checks import pieces  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
 from test_draw_cost import Mesh, Tools, enum_text  # noqa: E402
 
 LIBRARY = "/Game/Plynth/Library/Assets/%s/SM_%s"
@@ -61,10 +62,10 @@ class Case(unittest.TestCase):
             patch.stop()
 
     # Returns a context with a wall paint and a clear glass, that knows the library assets of the parts file.
-    def context(self):
+    def context(self, **changes):
         doc = fake_engine.document([fake_engine.material("Paint"), fake_engine.material("Glass", blend="translucent")],
                                    [("Wall", "Paint"), ("Glass", "Glass")])
-        ctx = fake_engine.context("x", doc)
+        ctx = fake_engine.context("x", doc, **changes)
         ctx.static_mobility = True
         ctx.parts_doc = {"meshes": [{"library": {"asset": name, "variant": ""}, "kind": kind}
                                     for name, kind in (("bead", "item"), ("vase", "item"), ("sofa", "item"),
@@ -137,6 +138,22 @@ class PlanTests(Case):
         for key in pieces.KEYS:
             self.assertNotIn(key, sofa["values"])
             self.assertNotIn(key, knob["values"])
+
+    # With the link's switch off, small props keep the distance fields and collision but still skip the test.
+    def test_switch_off(self):
+        bead = self.prop("bead", 10.0)
+        assembly.add_draw_settings(self.context(cheap_small_props=False), [bead])
+        self.assertIs(bead["values"]["skip_occlusion"], True)
+        self.assertNotIn("distance_field", bead["values"])
+        self.assertNotIn("collision", bead["values"])
+
+    # The job key is optional and only true or false.
+    def test_job_key(self):
+        with fake_engine.temp_folder() as folder:
+            jobfile.validate(fake_engine.job(folder, cheap_small_props=False))
+            with self.assertRaises(LinkError) as caught:
+                jobfile.validate(fake_engine.job(folder, cheap_small_props="off"))
+        self.assertIn("cheap_small_props", caught.exception.message)
 
     # The size counts the component's scale: a 0.1 m bead shown at five times is a 0.5 m prop.
     def test_scale_counts(self):

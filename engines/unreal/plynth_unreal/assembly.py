@@ -543,7 +543,7 @@ def add_draw_settings(ctx, specs):
 
 # Marks what a mesh component may skip to cost less (issues 272 and 274), with no change to the picture: glass and small
 # pieces without Nanite skip the occlusion test and glass never hides what is behind it; small props stay out of
-# Lumen's distance fields and tiny ones have no collision. Walls, floors, ceilings, roofs, stairs, railings, doors and
+# Lumen's distance fields and tiny ones have no collision, unless the job turns that off. Walls, floors, ceilings, roofs, stairs, railings, doors and
 # windows keep everything but the glass rule.
 def add_piece_settings(ctx, item):
     values = item["values"]
@@ -555,13 +555,18 @@ def add_piece_settings(ctx, item):
         side = largest_side(item)
         if side is not None and side <= SMALL_SHADOW_SIDE_M:
             values["skip_occlusion"] = True
-    if not is_prop(ctx, item):
+    if not is_prop(ctx, item) or not cheap_small_props(ctx):
         return
     side = largest_side(item) if side is None else side
     if side is not None and side <= DISTANCE_FIELD_SIDE_M:
         values["distance_field"] = False
     if side is not None and side <= NO_COLLISION_SIDE_M:
         values["collision"] = False
+
+
+# True unless the job turns off the lighter settings of small props (plynth link unreal set --cheap-small-props off).
+def cheap_small_props(ctx):
+    return (getattr(ctx, "job", None) or {}).get("cheap_small_props", True) is not False
 
 
 # Marks a mesh component that shows glass to skip the occlusion test and never hide what is behind it. Returns True

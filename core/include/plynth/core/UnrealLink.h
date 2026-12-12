@@ -161,6 +161,8 @@ struct UnrealJobChecks {
 //             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
 //    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
+//    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
+//              fields and tiny ones keep their collision),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
