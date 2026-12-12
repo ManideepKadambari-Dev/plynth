@@ -51,6 +51,7 @@ def setup():
     settings.set_editor_property("override_auto_exposure_apply_physical_camera_exposure", True)
     settings.set_editor_property("auto_exposure_apply_physical_camera_exposure", False)
     volume.set_editor_property("settings", settings)
+    set_night_amount(0.0)
     # A scene capture in an editor started without a window gets no sky light until the light settings are
     # applied again once, so Lumen is switched off here and back on by finish, in a later frame.
     console("r.DynamicGlobalIlluminationMethod 0")
@@ -62,8 +63,8 @@ def finish():
     actor_of(unreal.SkyLight).get_editor_property("light_component").recapture_sky()
 
 
-# Turns the scene into a night: a faint cool moon that is not the sky's sun, a faint sky captured again in the dark and
-# a higher exposure, so emissive light strips show. Run finish after it, as after setup, and setup again to get back
+# Turns the scene into a night: a faint cool moon that is not the sky's sun, a faint sky captured again in the dark,
+# a higher exposure, so emissive light strips show, and MPC_Plynth's NightAmount at 1. Run finish after it, as after setup, and setup again to get back
 # to golden hour.
 def night():
     name = shown_level()
@@ -86,6 +87,7 @@ def night():
     settings = volume.get_editor_property("settings")
     settings.set_editor_property("auto_exposure_bias", NIGHT_EXPOSURE_BIAS)
     volume.set_editor_property("settings", settings)
+    set_night_amount(1.0)
     console("r.DynamicGlobalIlluminationMethod 0")
 
 
@@ -243,6 +245,13 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
     report["hlod"]["actors"] = found
     with open(json_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
+
+
+# Sets MPC_Plynth's NightAmount when a send has made it, so every picture of a night level is taken at night as a game
+# would show it; before the first send there is nothing to set.
+def set_night_amount(value):
+    if unreal.load_asset("/Game/Plynth/Classes/MPC_Plynth") is not None:
+        night_amount(value)
 
 
 # Sets MPC_Plynth's NightAmount (issue 270): 0 is day, 1 is night. Python names the engine's material library

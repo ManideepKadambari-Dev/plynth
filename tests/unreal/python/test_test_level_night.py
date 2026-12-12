@@ -39,7 +39,7 @@ class Holder(fake_unreal.Plain):
 
 class NightTests(unittest.TestCase):
     # The night turns the sky light's real time capture off and captures the dark sky once, after its intensity is
-    # set, so glass does not mirror the golden hour sky.
+    # set, so glass does not mirror the golden hour sky, and sets NightAmount to 1 so night pictures show the night.
     def test_night_captures_the_dark_sky(self):
         moon, sky = Component(), Component()
         sky.values["real_time_capture"] = True
@@ -49,6 +49,7 @@ class NightTests(unittest.TestCase):
                   "PostProcessVolume": Holder("settings", settings)}
         with mock.patch.object(plynth_test_level, "shown_level", return_value="Untitled"), \
                 mock.patch.object(plynth_test_level, "console"), \
+                mock.patch.object(plynth_test_level, "set_night_amount") as amount, \
                 mock.patch.object(plynth_test_level, "actor_of",
                                   side_effect=lambda cls, *rest: actors[cls.__name__]):
             plynth_test_level.night()
@@ -56,6 +57,7 @@ class NightTests(unittest.TestCase):
         self.assertEqual(sky.calls, [("recapture", False)])
         self.assertIn(("intensity", plynth_test_level.MOON_LUX), moon.calls)
         self.assertFalse(moon.values["atmosphere_sun_light"])
+        amount.assert_called_once_with(1.0)
 
 
 if __name__ == "__main__":
