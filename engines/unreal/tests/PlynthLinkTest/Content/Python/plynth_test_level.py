@@ -376,10 +376,15 @@ def leaf_glass_start(tag, report_path):
 
 
 # Checks the building with its real doors there: the holder made them, every still leaf hides, every glass component
-# hides the leaves' panes. Then opens the first real door with its Open event.
+# hides the leaves' panes. Then opens the first real door with its Open event. The first call that finds no played
+# copy only notes it, as the play session may still be starting.
 def leaf_glass_near():
     actor = played_building(LEAF_TEST["tag"])
     if actor is None:
+        if not LEAF_TEST.get("waited"):
+            LEAF_TEST["waited"] = True
+            leaf_note("wait", True, "no played copy of the building yet")
+            return
         leaf_note("near", False, "no played copy of the building")
         return
     openings = openings_component(actor)

@@ -559,9 +559,15 @@ function Measure-Look([string]$picture, [string]$reference) {
 # Plays a sent sample in the editor with its real doors kept near (0.5.6): the still leaves hide and the building's
 # glass hides their panes, a door opens and turns, the building stays near while it is open, and once it is shut and the
 # building far the real doors go, the still leaves show and the panes show again, so the glass is never doubled or
-# missing. Each check is read from the report the editor writes and recorded as a step.
-function Invoke-LeafGlass([string]$label, [string]$project) {
+# missing. Each check is read from the report the editor writes and recorded as a step. Without a building to play (its
+# send failed or gave no tag) one failed step says so.
+function Invoke-LeafGlass([string]$label, [string]$project, $sent) {
     $tag = $script:buildingTags[$project]
+    $problem = if ($sent) { Get-AnswerProblem $sent } else { 'no send' }
+    if ($problem -or -not $tag) {
+        Add-Step "${label}: the play session ran every step" $false "no building to play: $(if ($problem) { $problem } else { 'the send gave no tag' })"
+        return
+    }
     $report = Join-Path $script:run "$label.json"
     $calls = @("plynth_test_level.leaf_glass_start(r'$tag', r'$report')", 'plynth_test_level.leaf_glass_near()',
         'plynth_test_level.leaf_glass_near()', 'plynth_test_level.leaf_glass_far_while_open()',
@@ -747,7 +753,7 @@ try {
     }
     # With -LeafGlass the first sample is played with its real doors (Invoke-LeafGlass); with -NightInteriors too it is
     # played again after its send with fake interiors, below.
-    if ($LeafGlass -and $firstSends.ContainsKey($Samples[0])) { Invoke-LeafGlass "$($Samples[0])-leaf-glass" $first[$Samples[0]] }
+    if ($LeafGlass -and $firstSends.ContainsKey($Samples[0])) { Invoke-LeafGlass "$($Samples[0])-leaf-glass" $first[$Samples[0]] $firstSends[$Samples[0]] }
     # With -NightInteriors the first sample is sent again with fake interiors, then pictured by day and at night with
     # MPC_Plynth's NightAmount at 0 and 1 (issue 270). The send's shader permutation count is noted.
     if ($NightInteriors -and $firstSends.ContainsKey($Samples[0])) {
@@ -773,7 +779,7 @@ try {
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
             Add-Step "${label}: the test level is back at golden hour" $back ''
             # The interior windows are masked so they hide the still leaves' panes too; the same play checks them.
-            if ($LeafGlass) { Invoke-LeafGlass "$label-leaf-glass" $first[$sample] }
+            if ($LeafGlass) { Invoke-LeafGlass "$label-leaf-glass" $first[$sample] $sent }
         }
     }
     # With -LookOnly the run ends after the first sends and their pictures.
