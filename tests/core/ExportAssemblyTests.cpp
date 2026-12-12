@@ -681,6 +681,10 @@ TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds
     const AssemblyComponent& one = componentNamed(placed, "Kit_Wall_300x300x20_a1b2c3d4e5f6_1");
     CHECK(one.materials == std::vector<std::string>{"Plaster", "Plaster"});
     CHECK(one.instances.size() == 1);
+    // Placed pieces give their glass to the building's glass mesh, so their hash differs from the listed kit's.
+    const AssemblyMesh& placedMesh = meshWithId(placed, "kit:Wall_300x300x20_a1b2c3d4e5f6");
+    CHECK(placedMesh.hash.size() == 40);
+    CHECK(placedMesh.hash != mesh.hash);
 }
 
 TEST_CASE("a building with its inside apart and an outside only version gives the shell halves, the exterior mesh and the tags the Blueprint reads", "[core][assembly]")

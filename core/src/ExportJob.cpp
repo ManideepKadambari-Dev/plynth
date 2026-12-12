@@ -436,6 +436,13 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         kitJson["covers"] = kitCovers(*kit);
         // Of the stairs, only those the pieces hold.
         if (!kit->coveredStairs.empty()) kitJson["covers_ids"] = Json{{"stair", kit->coveredStairs}};
+        // Where each piece goes, so the worker can put the glass of the pieces the building places into the building's
+        // glass mesh (the Unreal link's glassTogether).
+        Json placements = Json::array();
+        for (const KitPlacement& placed : kit->placements) {
+            placements.push_back(Json{{"piece", placed.piece}, {"floor", placed.floor}, {"wall", placed.wall}, {"location", xyz(placed.location)}, {"rotation_z", placed.rotationZ}});
+        }
+        kitJson["placements"] = std::move(placements);
         params["kit"] = std::move(kitJson);
     } else {
         params["kit"] = nullptr;

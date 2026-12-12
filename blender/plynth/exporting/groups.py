@@ -1,3 +1,5 @@
+from . import glass_rules
+
 KIT_KIND = "kit"
 INSTANCE_KIND = "instance"
 INSTANCE_HULL = "plynth_instance_hull"
@@ -15,10 +17,10 @@ def _takes_everything(group):
     return not group.get("members") and not group.get("kinds") and not group.get("ids")
 
 
-# Says whether the kit replaces an object: its kind is in covers, it is not made from a catalog asset and, when
-# covers_ids limits the kind, its plan id is one of them.
+# Says whether the kit replaces an object: its kind is in covers, it is not made from a catalog asset or the glass a
+# kit piece gave the building and, when covers_ids limits the kind, its plan id is one of them.
 def is_covered(obj, kind, covers, covers_ids):
-    if kind not in covers or obj.get("plynth_asset"):
+    if kind not in covers or obj.get("plynth_asset") or obj.get(glass_rules.MARK) is not None:
         return False
     limit = (covers_ids or {}).get(kind)
     return limit is None or obj.get("plynth_id") in limit

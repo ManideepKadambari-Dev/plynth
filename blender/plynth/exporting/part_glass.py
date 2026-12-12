@@ -1,0 +1,161 @@
+import bmesh
+import bpy
+from mathutils import Matrix
+
+from . import Step, part_kinds, split_meshes, will_write
+from . import glass_rules as rules
+from .hidden_faces import is_translucent
+from .instances import asset_matrix, asset_meshes
+from ..registry import EXPORT_STEPS
+
+# After the checks and the wear bake, before finish_objects joins the shell, so the glass joins the shell's glass.
+ORDER = 54.8
+# The mark of a door leaf or window sash that swings (opening_pieces.PIECE): it keeps its glass, which moves with it.
+PIECE = "plynth_piece"
+
+
+# Returns the job's translucent slot names.
+def translucent_names(ctx):
+    return set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
+
+
+# Returns the names of the slots of a mesh that show glass, by the rule the export uses for see-through faces: a slot
+# the job lists as translucent, or a blended material.
+def glass_slots(mesh, names):
+    return {m.name for m in mesh.materials if m is not None and is_translucent(m, names)}
+
+
+# Returns the names of the glass slots an object's faces use.
+def used_glass(obj, names):
+    return glass_slots(obj.data, names) & set(split_meshes.used_slots(obj))
+
+
+# Makes an object of the glass faces of a mesh, moved by matrix (faces turned back out when it mirrors), linked into
+# the collections, holding only its glass slots. Returns None when the mesh shows no glass.
+def glass_copy(mesh, names, matrix, name, collections):
+    glass = glass_slots(mesh, names)
+    if not glass:
+        return None
+    slots = [m.name if m is not None else "" for m in mesh.materials]
+    data = mesh.copy()
+    data.name = name
+    bm = bmesh.new()
+    bm.from_mesh(data)
+    gone = [f for f in bm.faces if not (0 <= f.material_index < len(slots) and slots[f.material_index] in glass)]
+    if len(gone) == len(bm.faces):
+        bm.free()
+        bpy.data.meshes.remove(data)
+        return None
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bm.to_mesh(data)
+    bm.free()
+    data.transform(matrix)
+    if matrix.determinant() < 0:
+        data.flip_normals()
+    data.update()
+    obj = bpy.data.objects.new(name, data)
+    for collection in collections:
+        collection.objects.link(obj)
+    split_meshes.tidy_slots(obj)
+    return obj
+
+
+# Copies the glass of every library placement into objects of glass in the building, placed as the asset is, before
+# the placements leave the scene (parts.run). The library mesh the engine places is the asset without its glass (the
+# library export cuts it off by the same kind of rule), so the glass is drawn once, in the building's glass mesh.
+# placed is the list parts.library_placements returns. Returns the objects made; none unless the job merges glass.
+def library_glass(ctx, placed):
+    if not rules.merges(ctx.params.get("shaping") or {}):
+        return []
+    names = translucent_names(ctx)
+    made = []
+    for entry in placed:
+        obj = entry["object"]
+        if obj.type == "EMPTY":
+            sources = [(m.data, obj.matrix_world @ asset_matrix(obj.instance_collection, m))
+                       for m in asset_meshes(obj.instance_collection)]
+        else:
+            sources = [(obj.data, obj.matrix_world.copy())]
+        collections = list(obj.users_collection) or [bpy.context.scene.collection]
+        for mesh, matrix in sources:
+            glass = glass_copy(mesh, names, matrix, obj.name + rules.GLASS_WORD, collections)
+            if glass is None:
+                continue
+            glass["plynth_kind"] = entry["kind"]
+            glass["plynth_id"] = obj.get("plynth_id") or ""
+            glass["plynth_asset"] = entry["asset"]
+            glass[rules.MARK] = entry["asset"]
+            made.append(glass)
+    return made
+
+
+# Takes the glass faces out of a Plynth-made part into an object of their own, marked for the building's glass mesh.
+# A part of glass alone is marked itself. Returns the object of glass, or None when the part has no glass.
+def take_glass(obj, names):
+    glass = used_glass(obj, names)
+    if not glass:
+        return None
+    taken = split_meshes.take_faces(obj, glass, obj.name + rules.GLASS_WORD)
+    target = taken if taken is not None else obj
+    target[rules.MARK] = obj.name
+    return target
+
+
+# Takes the glass out of every kit piece the building places (the kit replaces its walls) and puts a copy of it at
+# each placement of the piece, so the kit piece is opaque and its glass joins the building's glass mesh. A kit that
+# is only listed keeps its glass, since nothing places it. Returns the copies.
+def kit_glass(ctx, names):
+    placements = rules.kit_placements(ctx.params.get("kit"))
+    pieces = ctx.state.get("kit_pieces") or {}
+    made = []
+    for mesh_name in sorted(pieces):
+        obj = bpy.data.objects.get(mesh_name)
+        spots = placements.get(pieces[mesh_name]["id"])
+        if obj is None or not spots or not used_glass(obj, names):
+            continue
+        taken = split_meshes.take_faces(obj, used_glass(obj, names), mesh_name + rules.GLASS_WORD)
+        if taken is None:
+            continue
+        for number, spot in enumerate(spots):
+            matrix = Matrix(rules.kit_matrix(spot["location"], float(spot.get("rotation_z") or 0.0)))
+            copy = glass_copy(taken.data, names, matrix, "%s_%d" % (taken.name, number),
+                              [bpy.context.scene.collection])
+            if copy is None:
+                continue
+            if spot.get("floor"):
+                copy["plynth_floor"] = str(spot["floor"])
+            copy["plynth_kind"] = rules.KIT_GLASS_KIND
+            copy["plynth_id"] = spot.get("wall") or ""
+            copy[rules.MARK] = mesh_name
+            made.append(copy)
+        data = taken.data
+        bpy.data.objects.remove(taken, do_unlink=True)
+        if not data.users:
+            bpy.data.meshes.remove(data)
+    return made
+
+
+# With the building glass on (an Unreal send), takes the glass out of every part that never moves and of every kit
+# piece the building places, marked so finish_objects joins it into the building's glass mesh, which leaves every
+# other mesh opaque and so Nanite. Any kind of part gets this, a new one too. Door leaves and window sashes that swing
+# keep their glass. Keeps the number of objects of glass made in ctx.state["part_glass"].
+def run(ctx):
+    ctx.state["part_glass"] = 0
+    if not rules.merges(ctx.params.get("shaping") or {}) or not will_write(ctx):
+        return
+    names = translucent_names(ctx)
+    made = []
+    for obj in list(ctx.state["meshes"]):
+        if obj.type != "MESH" or obj.get(rules.MARK) is not None or obj.get(PIECE):
+            continue
+        if not part_kinds.is_part(obj.get("plynth_kind")):
+            continue
+        glass = take_glass(obj, names)
+        if glass is not None and glass is not obj:
+            made.append(glass)
+    made += kit_glass(ctx, names)
+    ctx.state["meshes"] += made
+    ctx.state["part_glass"] = len(made)
+
+
+EXPORT_STEPS.register("part_glass", Step(ORDER, "Putting the glass of the parts into the building's glass", run))

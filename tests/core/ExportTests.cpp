@@ -857,6 +857,14 @@ TEST_CASE("the kit is written with its layout when the options switch it on", "[
     REQUIRE(report.kit.layoutFile == f.exportDir() / "Square_Kit_layout.json");
     REQUIRE(report.kit.pieces == static_cast<int>(layout["pieces"].size()));
     REQUIRE(report.kit.placements == static_cast<int>(layout["placements"].size()));
+    // The job carries every placement, so the worker can put the glass of the placed pieces into the building's glass.
+    REQUIRE(kitJob["placements"].size() == layout["placements"].size());
+    for (const Json& placed : kitJob["placements"]) {
+        CHECK(placed["location"].size() == 3);
+        CHECK(placed["rotation_z"].is_number());
+        const std::string piece = placed["piece"].get<std::string>();
+        CHECK(std::any_of(kitJob["pieces"].begin(), kitJob["pieces"].end(), [&](const Json& p) { return p["id"] == piece; }));
+    }
     REQUIRE(report.kit.triangles == 100 * report.kit.pieces);
     REQUIRE(reportProblem(f.reportFile()).empty());
     const ExportReportRead read = readExportReport(f.projectFolder);

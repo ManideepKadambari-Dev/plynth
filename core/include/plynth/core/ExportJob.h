@@ -92,7 +92,9 @@ using Json = nlohmann::ordered_json;
 //                    "bevel": {"width": 0.01, "segments": 2},
 //                    "pieces": [{"id": "Wall_50x300x20_3f9a07", "mesh": "SM_Kit_Wall_50x300x20_3f9a07",
 //                                "kind": "wall", "wall_solids": [wallSolid with kit rings], "openings": [opening],
-//                                "fills": ["o3"], "collision": [{"outline", "bottom", "top"}]}]}}
+//                                "fills": ["o3"], "collision": [{"outline", "bottom", "top"}]}],
+//                    "placements": [{"piece": "Wall_50x300x20_3f9a07", "floor": "f1", "wall": "w2",
+//                                    "location": [x, y, z], "rotation_z": radians}]}}
 //   (kit is optional in the schema: missing means null. Each piece is in its own frame, Kit.h; wall_solids and
 //    openings have the build job's form (BuildJob.h), and ring edges may have "kit_cut": true. fills lists the
 //    openings whose door or window this piece gets.)

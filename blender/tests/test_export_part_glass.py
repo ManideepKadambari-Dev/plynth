@@ -1,0 +1,202 @@
+import copy
+import json
+import math
+import os
+import types
+import unittest
+
+import bpy
+
+import budget_helpers as scenes
+import helpers
+import shape_helpers as sh
+from export_helpers import ExportTest
+from plynth.exporting import glass_rules, parts
+
+GLASS = ["Glass_o1"]
+ONE_GROUP = [{"id": "building", "file": "Square.fbx", "kinds": [], "ids": []}]
+# A box with two materials has three faces of each, six triangles; a box of glass alone has twelve.
+HALF_GLASS = 6
+ALL_GLASS = 12
+
+
+# Says whether a material name is glass, without the number Blender adds to a name it already has.
+def is_glass(name):
+    return name.split(".")[0] in GLASS
+
+
+# Reads an FBX file into an empty scene and returns {mesh name: [material names of its triangles]}, collision left out.
+def read_meshes(path):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=path)
+    found = {}
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or obj.name.startswith("UCX_"):
+            continue
+        obj.data.calc_loop_triangles()
+        names = [m.name if m is not None else "" for m in obj.data.materials]
+        found[obj.name] = [names[t.material_index] for t in obj.data.loop_triangles]
+    return found
+
+
+# Adds a library window asset: a frame box and a box of glass, in a collection that is not part of the scene.
+def add_window_asset(name):
+    collection = bpy.data.collections.new(name)
+    sh.add_box(name + "_frame", (0.0, 0.0, 0.5), (0.5, 0.05, 0.5), ["Frame_a"], [collection])
+    sh.add_box(name + "_glass", (0.0, 0.0, 0.5), (0.4, 0.01, 0.4), ["Glass_o1"], [collection])
+    return collection
+
+
+class LibraryGlassTests(helpers.TempFolderTest):
+    # Runs the parts step on a scene with one placed library window and returns its context.
+    def run_step(self, merge=True):
+        sh.start_scene()
+        add_window_asset("win_a")
+        sh.place("win_o3", "win_a", "window", "o3", (2.0, 1.0, 0.0), math.radians(90))
+        bpy.context.view_layer.update()
+        words = {"parts_apart": True, "parts_file": "Square_parts.json"}
+        if merge:
+            words.update(translucent_apart=True, glass_together=True, translucent_slots=GLASS)
+        params = {"groups": ONE_GROUP, "shaping": sh.shaping(**words), "texture_budget": dict(sh.TEXTURE_BUDGET),
+                  "output_folder": self.folder, "write": True, "force": False}
+        ctx = types.SimpleNamespace(params=params, state={})
+        parts.run(ctx)
+        return ctx
+
+    # The glass of a library placement stays in the building as an object of glass where the asset stood, marked for
+    # the building's glass mesh, while the placement itself leaves for the parts file.
+    def test_library_glass_stays_where_the_asset_stood(self):
+        ctx = self.run_step()
+        self.assertEqual(ctx.state["library_glass"], 1)
+        kept = [o for o in bpy.data.objects if o.get(glass_rules.MARK) is not None]
+        self.assertEqual(len(kept), 1)
+        glass = kept[0]
+        self.assertEqual(glass[glass_rules.MARK], "win_a")
+        self.assertEqual(glass["plynth_kind"], "window")
+        self.assertEqual(glass["plynth_id"], "o3")
+        self.assertEqual([m.name for m in glass.data.materials], ["Glass_o1"])
+        self.assertEqual(len(glass.data.polygons), 6)
+        points = [glass.matrix_world @ v.co for v in glass.data.vertices]
+        self.assertAlmostEqual(sum(p.x for p in points) / len(points), 2.0, places=4)
+        self.assertAlmostEqual(sum(p.y for p in points) / len(points), 1.0, places=4)
+        self.assertAlmostEqual(max(p.x for p in points) - min(p.x for p in points), 0.02, places=4)
+        self.assertEqual([o for o in bpy.data.objects if o.type == "EMPTY"], [])
+
+    # Without the building glass nothing is kept.
+    def test_off_keeps_nothing(self):
+        ctx = self.run_step(merge=False)
+        self.assertEqual(ctx.state["library_glass"], 0)
+        self.assertEqual([o for o in bpy.data.objects if o.get(glass_rules.MARK) is not None], [])
+
+
+class RulesTests(unittest.TestCase):
+    # The merge needs the shell's glass apart and together and a glass slot.
+    def test_merges(self):
+        self.assertTrue(glass_rules.merges({"glass_together": True, "translucent_apart": True,
+                                            "translucent_slots": GLASS}))
+        self.assertFalse(glass_rules.merges({"glass_together": True, "translucent_apart": True,
+                                             "translucent_slots": []}))
+        self.assertFalse(glass_rules.merges({"translucent_apart": True, "translucent_slots": GLASS}))
+
+    # Only a mesh with glass and something else mixes.
+    def test_mixed(self):
+        self.assertTrue(glass_rules.mixed([True, False]))
+        self.assertFalse(glass_rules.mixed([True, True]))
+        self.assertFalse(glass_rules.mixed([False]))
+        self.assertFalse(glass_rules.mixed([]))
+
+    # A kit placement turns the piece about Z, then moves it.
+    def test_kit_matrix(self):
+        rows = glass_rules.kit_matrix([1.0, 2.0, 3.0], math.pi / 2)
+        point = [sum(rows[r][c] * v for c, v in enumerate((1.0, 0.0, 0.0, 1.0))) for r in range(3)]
+        self.assertAlmostEqual(point[0], 1.0)
+        self.assertAlmostEqual(point[1], 3.0)
+        self.assertAlmostEqual(point[2], 3.0)
+
+    # A kit that does not replace the walls is only listed, so its pieces keep their glass.
+    def test_kit_placements(self):
+        kit = {"covers": ["walls"], "placements": [{"piece": "A", "location": [0, 0, 0], "rotation_z": 0.0},
+                                                   {"piece": "A", "location": [1, 0, 0], "rotation_z": 0.0}]}
+        self.assertEqual(len(glass_rules.kit_placements(kit)["A"]), 2)
+        self.assertEqual(glass_rules.kit_placements(dict(kit, covers=["floor"])), {})
+        self.assertEqual(glass_rules.kit_placements(None), {})
+
+
+class PartGlassExportTests(ExportTest):
+    profile = "unreal"
+
+    # Saves a building with a wall, a pane of shell glass, two Plynth windows of frame and glass and one library window,
+    # and returns the export job params of an Unreal send with the parts apart and the building glass on.
+    def scene_params(self, merge=True):
+        scenes.empty_scene()
+        scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
+        pane = sh.add_box("Pane", (2.0, 0.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
+        pane["plynth_kind"] = "walls"
+        for name, x in (("win1", 6.0), ("win2", 8.0)):
+            window = sh.add_box(name, (x, 0.0, 1.5), (0.5, 0.05, 0.5), ["Frame_a", "Glass_o1"])
+            window["plynth_kind"] = "window"
+            window["plynth_id"] = name
+        add_window_asset("win_lib")
+        sh.place("win_o3", "win_lib", "window", "o3", (10.0, 0.0, 1.0))
+        path = self.path("scene", "building.blend")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+        params = self.params(blend_file=path, force=True)
+        params["materials"] = []
+        words = dict(remove_hidden_faces=False, parts_apart=True, parts_file="Square_parts.json",
+                     translucent_apart=True, translucent_slots=GLASS)
+        if merge:
+            words["glass_together"] = True
+        params["shaping"] = dict(copy.deepcopy(scenes.SHAPING), **words)
+        return params
+
+    # Returns {file name: {mesh name: triangle materials}} of every FBX file the export wrote.
+    def written(self, params):
+        folder = params["output_folder"]
+        return {name: read_meshes(os.path.join(folder, name)) for name in sorted(os.listdir(folder))
+                if name.endswith(".fbx")}
+
+    # No written mesh mixes glass with an opaque surface, so every opaque mesh can be Nanite: the guard against the
+    # glass coming back into a part. The building's one glass mesh holds the shell's pane, the glass of both Plynth
+    # windows and the glass of the library window, and the parts hold only their frames.
+    def test_glass_of_the_parts_joins_the_building_glass(self):
+        params = self.scene_params()
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        self.assert_result_valid(result)
+        files = self.written(params)
+        self.assertIn("Square.fbx", files)
+        self.assertIn("Square_Parts.fbx", files)
+        for file_name, meshes in files.items():
+            for mesh_name, materials in meshes.items():
+                flags = [is_glass(name) for name in set(materials)]
+                self.assertFalse(glass_rules.mixed(flags),
+                                 "%s in %s mixes glass and opaque faces" % (mesh_name, file_name))
+        glass = files["Square.fbx"]["SM_Square_Glass"]
+        self.assertTrue(all(is_glass(name) for name in glass))
+        self.assertEqual(len(glass), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS)
+        for mesh_name, materials in files["Square_Parts.fbx"].items():
+            self.assertFalse(any(is_glass(name) for name in materials), mesh_name)
+        with open(os.path.join(params["output_folder"], "Square_parts.json"), "r", encoding="utf-8") as handle:
+            records = json.load(handle)["meshes"]
+        models = [r for r in records if "model" in r]
+        self.assertEqual(len(models), 1)
+        self.assertEqual(len(models[0]["placements"]), 2)
+        library = [r for r in records if r.get("library")]
+        self.assertEqual([r["library"]["asset"] for r in library], ["win_lib"])
+        parts_file = next(f for f in result["output"]["files"] if f.get("role") == "parts")
+        for summary in parts_file["meshes"]:
+            self.assertFalse(summary["translucent"], summary["name"])
+            self.assertEqual(summary["slot_names"], ["Frame_a"])
+
+    # Without the building glass (a plain export) a Plynth window keeps its glass, as before.
+    def test_plain_export_keeps_the_glass_in_the_part(self):
+        params = self.scene_params(merge=False)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        parts_file = next(f for f in result["output"]["files"] if f.get("role") == "parts")
+        self.assertTrue(any(summary["translucent"] for summary in parts_file["meshes"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

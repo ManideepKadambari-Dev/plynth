@@ -5,7 +5,7 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import part_kinds, part_models, split_meshes, zone_rules
+from .. import glass_rules, part_kinds, part_models, split_meshes, zone_rules
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -162,7 +162,8 @@ def floor_sum(pieces):
 # Joins the glass meshes of the floors of one zone into the one glass mesh of the building named name. Faces, UVs and
 # materials are as they were; the mesh keeps the floors' triangle counts for the performance report. Returns it.
 def join_glass(pieces, name, group_id, zone):
-    kinds = sorted({str(kind) for piece in pieces for kind in (piece.get("plynth_part_kinds") or [])})
+    kinds = sorted({str(kind) for piece in pieces
+                    for kind in (piece.get("plynth_part_kinds") or [piece.get("plynth_kind")]) if kind})
     counts = floor_sum(pieces)
     if len(pieces) == 1:
         glass = pieces[0]
@@ -172,6 +173,8 @@ def join_glass(pieces, name, group_id, zone):
         glass = join_parts(pieces, name, group_id, counts)
         split_meshes.tidy_slots(glass)
     glass["plynth_part_kinds"] = kinds
+    if glass_rules.MARK in glass.keys():
+        del glass[glass_rules.MARK]
     if zone:
         glass[zone_rules.ZONE_PROPERTY] = zone
     return glass
@@ -207,13 +210,13 @@ def make_glass(shaping, base, entries, group_id, taken):
 # Makes the meshes of one group by the job's shaping: one set per floor, in plan order. Returns (the meshes in file
 # order, {the name a part had before joining: the first mesh holding faces of it}) and keeps the bounds the walls
 # of each floor had in wall_bounds for every mesh of that floor. With glass_together the translucent faces of all
-# floors are one mesh at the end, one more for the rooms' side of a split building.
+# floors are one mesh at the end, one more for the rooms' side of a split building, and the glass the part_glass step
+# took out of the parts joins it as it is.
 def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
     split_meshes.mark_parts(parts, range(len(parts)))
     number_of = {obj: number for number, obj in enumerate(parts)}
     owners = {number: names[obj] for obj, number in number_of.items()}
-    together = bool(shaping.get("glass_together") and shaping.get("translucent_apart")
-                    and shaping.get("translucent_slots"))
+    together = glass_rules.merges(shaping)
     pool, entries = [], []
     pieces = []
     home = {}
@@ -222,7 +225,12 @@ def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
         bounds = scene.world_bounds(walls) if walls else None
         box = (list(bounds[0]), list(bounds[1])) if bounds is not None else None
         for zone, zone_parts in bucket_by_zone(floor_parts, shaping):
+            if together:
+                entries += [(o, zone, box) for o in zone_parts if o.get(glass_rules.MARK) is not None]
+                zone_parts = [o for o in zone_parts if o.get(glass_rules.MARK) is None]
             for surface, surface_parts in bucket_by_surface(zone_parts, shaping):
+                if not surface_parts:
+                    continue
                 before = len(pool)
                 made = make_floor_meshes(shaping, base, floor_id, surface_parts, group_id, taken, zone, surface,
                                          pool if together else None)
@@ -316,8 +324,10 @@ def finish_objects(ctx):
         written = [o for o in objects if o.type == "LIGHT"]
         part_parts, part_hulls = [], []
         if apart:
-            part_parts = [o for o in parts if not part_kinds.is_shell(o.get("plynth_kind"))]
-            parts = [o for o in parts if part_kinds.is_shell(o.get("plynth_kind"))]
+            part_parts = [o for o in parts if not part_kinds.is_shell(o.get("plynth_kind"))
+                          and o.get(glass_rules.MARK) is None]
+            parts = [o for o in parts if part_kinds.is_shell(o.get("plynth_kind"))
+                     or o.get(glass_rules.MARK) is not None]
             part_names = {names[o] for o in part_parts}
             part_hulls = [h for h in hulls if h.get("plynth_collision_for") in part_names]
             hulls = [h for h in hulls if h.get("plynth_collision_for") not in part_names]

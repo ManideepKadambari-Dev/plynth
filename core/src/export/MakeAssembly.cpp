@@ -408,7 +408,9 @@ void addKit(const ExportReport& report, const ModularKit& kit, const MaterialFac
         m.file = kitFile;
         m.asset = piece.mesh.empty() ? std::string(kKitMeshPrefix) + piece.id : piece.mesh;
         m.folder = "Kit/" + capital(std::string(kitPieceKindName(piece.kind)));
-        m.hash = sha1Hex("kit|" + piece.id + "|" + piece.hash);
+        // A kit that replaces the walls gives the glass of its pieces to the building's glass mesh (0.5.6), so its pieces
+        // differ from those of a kit that is only listed, and from those of an older send.
+        m.hash = sha1Hex("kit|" + piece.id + "|" + piece.hash + (report.kit.replacesWalls ? "|glass_apart" : ""));
         m.slotNames = piece.slotNames;
         m.collision = piece.collision.empty() ? AssemblyCollision::None : AssemblyCollision::Ucx;
         meshOfPiece[piece.id] = m.id;

@@ -404,6 +404,22 @@
                       "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                       "fill_openings": { "description": "Put the door or window into the pieces listed in their fills.", "type": "boolean" },
                       "covers": { "description": "The kinds of build object the pieces replace (walls, floor, ceiling): the group files are written without them. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } },
+                      "placements": {
+                        "description": "Where each piece goes in the building's frame. With covers holding walls and the shaping's glass_together, the worker puts the glass of a placed piece into the building's glass mesh. Missing means none.",
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["piece", "location", "rotation_z"],
+                          "additionalProperties": false,
+                          "properties": {
+                            "piece": { "type": "string" },
+                            "floor": { "type": "string" },
+                            "wall": { "type": "string" },
+                            "location": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                            "rotation_z": { "description": "Radians, anticlockwise seen from above.", "type": "number" }
+                          }
+                        }
+                      },
                       "covers_ids": { "description": "For a kind in covers, the plan ids it is limited to; a kind not listed here covers every object of it. Stairs are always listed: only the stairs made of steps are in the pieces.", "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
                       "bevel": {
                         "description": "The build's bevel. Edges of faces with kit_cut are not bevelled.",

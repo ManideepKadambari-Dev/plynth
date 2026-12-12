@@ -1,0 +1,43 @@
+import math
+
+# The rules of the building glass (0.5.6): in an Unreal send the glass of every part that never moves, Plynth-made or a
+# library asset, and of the kit pieces placed in the building goes into the building's one glass mesh, so every
+# opaque mesh can be Nanite and only the glass and the leaves that swing draw without it. Plain Python with no Blender.
+
+# The mark on an object that holds glass taken out of a part; its value names where the glass came from.
+MARK = "plynth_glass_from"
+# The end of the name of an object of glass taken out of a part.
+GLASS_WORD = "_Glass"
+# The kind of the glass a kit piece gives the building: shell, so it joins the shell's glass and no kit covers it.
+KIT_GLASS_KIND = "walls"
+
+
+# Says whether the job puts the glass of every part into the building's glass mesh: when the shell's translucent
+# faces are apart and joined into one mesh for the building (glass_together), as the Unreal link asks.
+def merges(shaping):
+    return bool(shaping.get("glass_together") and shaping.get("translucent_apart") and shaping.get("translucent_slots"))
+
+
+# Says whether a mesh mixes glass with other surfaces: flags says for each of its used slots whether it is glass.
+def mixed(flags):
+    flags = list(flags)
+    return any(flags) and not all(flags)
+
+
+# Returns the rows of the matrix that puts a kit piece at a placement: turned by rotation_z radians about Z
+# (anticlockwise seen from above), then moved to location.
+def kit_matrix(location, rotation_z):
+    c, s = math.cos(rotation_z), math.sin(rotation_z)
+    x, y, z = (float(v) for v in location)
+    return [[c, -s, 0.0, x], [s, c, 0.0, y], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]]
+
+
+# Returns the placements of a job's kit by piece id, in the order the job lists them. Empty when the kit does not
+# replace the walls (its pieces are then only listed, not placed, so they keep their glass) or has no placements.
+def kit_placements(kit):
+    if not kit or "walls" not in (kit.get("covers") or ()):
+        return {}
+    found = {}
+    for placement in kit.get("placements") or []:
+        found.setdefault(placement["piece"], []).append(placement)
+    return found

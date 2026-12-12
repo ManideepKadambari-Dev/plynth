@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import Step, far_rules
+from . import Step, far_rules, glass_rules
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..registry import EXPORT_STEPS
@@ -37,10 +37,12 @@ def run(ctx):
         ctx.state["far_warning"] = "The far version could not be made: %s." % error
 
 
-# Returns the objects that make the far mesh. The inside pieces of a split are left out.
+# Returns the objects that make the far mesh. The inside pieces of a split are left out, and so is the glass the parts
+# step kept of the library assets, whose frames are not in the far mesh either.
 def source_objects(ctx):
     return [o for o in ctx.state["meshes"] if far_rules.is_source_kind(o.get("plynth_kind")) and o.type == "MESH"
-            and len(o.data.polygons) > 0 and not far_rules.is_inside_object(o.get("plynth_zone"))]
+            and len(o.data.polygons) > 0 and not far_rules.is_inside_object(o.get("plynth_zone"))
+            and o.get(glass_rules.MARK) is None]
 
 
 # Removes the faces the inside step tagged as inside from a mesh. The tags are there whether or not the send splits
