@@ -21,10 +21,13 @@ def plan_decals(ctx):
 
 
 # Returns the two directions in the plane of a decal and its rotation: right and up, as core lays them out. A wall
-# decal stands up along the world's z, a floor or ceiling decal along y, then both are turned about the face's normal by
+# decal stands up along the world's z, a floor or ceiling decal along y (a wall decal on a level face takes the floor
+# axes, and a floor decal on an upright face the wall ones), then both are turned about the face's normal by
 # the decal's rotation, anticlockwise seen from the front.
 def plane_axes(normal, surface, rotation):
     up = Vector((0.0, 0.0, 1.0)) if surface == "wall" else Vector((0.0, 1.0, 0.0))
+    if up.cross(normal).length < 1e-6:
+        up = Vector((0.0, 1.0, 0.0)) if surface == "wall" else Vector((0.0, 0.0, 1.0))
     right = up.cross(normal).normalized()
     angle = math.radians(rotation)
     cos, sin = math.cos(angle), math.sin(angle)
