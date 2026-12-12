@@ -5,6 +5,7 @@ import traceback
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Vector
 
 from . import Step, far_rules
 from .. import exporters, scene
@@ -15,6 +16,7 @@ ORDER = far_rules.step_order(28)
 WELD_DISTANCE = 0.001
 BAKE_MARGIN = 4
 CAGE_EXTRUSION = 0.1
+GLOW_ATTRIBUTE = "FarGlow"
 
 
 # Makes the far version of the building when the job asks for it (issue 124): copies of the shell, the doors and the
@@ -60,8 +62,38 @@ def drop_inside(mesh):
     mesh.update()
 
 
-# Makes one joined copy of the source objects in world space. Returns the new object.
-def joined_copy(sources):
+# Paints the window glow into a mesh in world space (issue 221): a colour on every corner, the lit value of the window
+# in red and 1 in green on the faces of a glass material, 0 on every other face. The faces of one window touch, so each
+# group of glass faces that touch gets one value, from its middle and the way it faces.
+def paint_glow(mesh, middle):
+    glass = [far_rules.is_glass_material(m.name if m else "", bool(m and m.get("plynth_glass")))
+             for m in mesh.materials]
+    editor = bmesh.new()
+    editor.from_mesh(mesh)
+    faces = [f for f in editor.faces if f.material_index < len(glass) and glass[f.material_index]]
+    values = {}
+    for group in far_rules.face_groups([[v.index for v in f.verts] for f in faces]):
+        members = [faces[i] for i in group]
+        points = [v.co for f in members for v in f.verts]
+        centre = sum(points, Vector()) / len(points)
+        biggest = max(members, key=lambda f: f.calc_area())
+        normal = far_rules.outward(tuple(biggest.normal), tuple(centre), middle)
+        value = far_rules.window_value(tuple(centre), normal)
+        for face in members:
+            values[face.index] = value
+    layer = editor.loops.layers.float_color.get(GLOW_ATTRIBUTE) or editor.loops.layers.float_color.new(GLOW_ATTRIBUTE)
+    for face in editor.faces:
+        colour = far_rules.glow_colour(values.get(face.index)) + (1.0,)
+        for loop in face.loops:
+            loop[layer] = colour
+    editor.to_mesh(mesh)
+    editor.free()
+    mesh.update()
+
+
+# Makes one joined copy of the source objects in world space. Returns the new object. With a middle of the building it
+# also carries the window glow colours, and nothing else about it changes.
+def joined_copy(sources, middle=None):
     copies = []
     for source in sources:
         mesh = source.data.copy()
@@ -70,6 +102,8 @@ def joined_copy(sources):
             bpy.data.meshes.remove(mesh)
             continue
         mesh.transform(source.matrix_world)
+        if middle is not None:
+            paint_glow(mesh, middle)
         copy = bpy.data.objects.new("far_source_%d" % len(copies), mesh)
         bpy.context.scene.collection.objects.link(copy)
         copies.append(copy)
@@ -197,6 +231,65 @@ def flat_colour_materials(obj):
     return copies
 
 
+# Returns whether any face of the sources is glass.
+def has_glass(sources):
+    for source in sources:
+        for material in source.data.materials:
+            if material is not None and far_rules.is_glass_material(material.name, bool(material.get("plynth_glass"))):
+                return True
+    return False
+
+
+# Gives the glow copy one material that shows its glow colours as an emission, so a bake reads them as they are.
+def glow_source_material(high):
+    material = bpy.data.materials.new("far_glow_source")
+    material.use_nodes = True
+    tree = material.node_tree
+    tree.nodes.clear()
+    attribute = tree.nodes.new("ShaderNodeAttribute")
+    attribute.attribute_name = GLOW_ATTRIBUTE
+    emission = tree.nodes.new("ShaderNodeEmission")
+    output = tree.nodes.new("ShaderNodeOutputMaterial")
+    tree.links.new(attribute.outputs["Color"], emission.inputs["Color"])
+    tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+    high.data.materials.clear()
+    high.data.materials.append(material)
+    index = [0] * len(high.data.polygons)
+    high.data.polygons.foreach_set("material_index", index)
+    high.data.update()
+    return material
+
+
+# Bakes the window glow of the sources into a second picture of the far mesh and saves it beside the far picture.
+# The picture holds raw numbers, not a colour, so it is not colour managed. Returns the picture's file name.
+def bake_glow(ctx, far, sources, proxy, size, reach, middle):
+    glow = joined_copy(sources, middle)
+    material = image = glow_material = None
+    try:
+        glow_material = glow_source_material(glow)
+        name = far_rules.glow_texture_name(far["texture"])
+        image = bpy.data.images.new(os.path.splitext(name)[0], size, size, alpha=False)
+        image.colorspace_settings.name = "Non-Color"
+        material = far_material(far_rules.material_name(far["file"]) + "_Glow", image)
+        proxy.data.materials.clear()
+        proxy.data.materials.append(material)
+        bake(glow, proxy, size, reach)
+        folder = os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"])
+        image.filepath_raw = os.path.join(folder, name)
+        image.file_format = "PNG"
+        image.save()
+        return name
+    finally:
+        data = glow.data
+        bpy.data.objects.remove(glow, do_unlink=True)
+        if data.users == 0:
+            bpy.data.meshes.remove(data)
+        for datablock, store in ((material, bpy.data.materials), (glow_material, bpy.data.materials),
+                                 (image, bpy.data.images)):
+            if datablock is not None:
+                store.remove(datablock)
+
+
 # Bakes the base colour of the high object into the far object's picture.
 def bake(high, low, size, reach):
     scene_now = bpy.context.scene
@@ -233,6 +326,11 @@ def fill_empty(image):
     pixels[:, 3] = 1.0
     image.pixels.foreach_set(pixels.ravel())
     image.update()
+
+
+# Returns the middle of a pair of corners.
+def glow_middle(bounds):
+    return tuple((a + b) / 2.0 for a, b in zip(bounds[0], bounds[1]))
 
 
 # Makes the far version and writes it. Returns the entry of the result's far_proxy.
@@ -280,6 +378,10 @@ def make(ctx, far):
         image.filepath_raw = picture
         image.file_format = "PNG"
         image.save()
+        if has_glass(sources):
+            bake_glow(ctx, far, sources, proxy, size, far_rules.ray_distance(largest), glow_middle(bounds))
+            proxy.data.materials.clear()
+            proxy.data.materials.append(material)
         triangles = scene.triangle_count([proxy])
         target = os.path.join(ctx.params["output_folder"], far["file"])
         exporters.write_file("fbx", [proxy], target, "RELATIVE")

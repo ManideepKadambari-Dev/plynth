@@ -1,3 +1,5 @@
+import math
+
 # The rules behind the far version of a building (issue 124). Plain Python with no Blender, so they are tested on
 # their own (tests/plain/test_far_rules.py). exporting/far_proxy.py reads and changes the scene and applies them.
 
@@ -86,3 +88,95 @@ def island_margin(texture_size):
 # off the full surface. A tenth of a metre at least, three metres at most.
 def ray_distance(largest_side):
     return min(max(largest_side * 0.02, 0.1), 3.0)
+
+
+# The window glow of the far version (issue 221). A second picture holds, for each pixel, the window's lit value in red
+# and whether the pixel is window glass in green. The engine lights a window when its value is under the share of lit
+# windows, the same rule the night windows of the master use near the building (master.py NIGHT_CODE), so a window is
+# lit up close and far away alike. These match the master's InteriorRoomSize and the collection's LitShare defaults.
+GLOW_SUFFIX = "_Glow.png"
+ROOM_WIDTH = 4.0
+ROOM_HEIGHT = 3.0
+LIT_SHARE = 0.6
+# A face pointing less sideways than this (the length of its normal without the height) is a roof or a floor, which
+# has no lit windows.
+MIN_SIDEWAYS = 0.3
+HASH_DOT = (41.27, 19.93)
+HASH_SCALE = 24634.6345
+SEED_SCALE = 131.0
+FACING_SCALE = 17.0
+FACING_DOT = (1.7, 3.1)
+
+
+# Returns the name of the glow picture that goes with a far picture: Name_Far_BaseColor.png gives Name_Far_Glow.png.
+def glow_texture_name(texture):
+    stem = texture[:-4] if texture.lower().endswith(".png") else texture
+    if stem.endswith("_BaseColor"):
+        stem = stem[:-len("_BaseColor")]
+    return stem + GLOW_SUFFIX
+
+
+# Says whether a material is glass: marked as glass on import, or named so.
+def is_glass_material(name, marked=False):
+    return bool(marked) or "glass" in str(name or "").lower()
+
+
+# Returns the lit value of a window, from 0 up to but not including 1, or None when its face is no wall (no lit window
+# there). The position is the middle of the window in metres and the normal points out of the building, both in the
+# building's own axes as Blender has them; the engine's Y runs the other way, so both are turned over first. The value
+# is the one the master gives a room cell of the same place for a copy with no seed.
+def window_value(position, normal, room_width=ROOM_WIDTH, room_height=ROOM_HEIGHT):
+    nx, ny = float(normal[0]), -float(normal[1])
+    length = math.hypot(nx, ny)
+    if length < MIN_SIDEWAYS:
+        return None
+    nx, ny = nx / length, ny / length
+    px, py, pz = float(position[0]), -float(position[1]), float(position[2])
+    along = px * ny + py * -nx
+    cell_x = math.floor(along / room_width)
+    cell_y = math.floor(pz / room_height)
+    facing = nx * FACING_DOT[0] + ny * FACING_DOT[1]
+    shift = facing * FACING_SCALE
+    value = math.sin((cell_x + shift) * HASH_DOT[0] + (cell_y + shift) * HASH_DOT[1]) * HASH_SCALE
+    return value - math.floor(value)
+
+
+# Says whether a window of this value is lit when the share of lit windows is as given.
+def is_lit(value, share=LIT_SHARE):
+    return value is not None and value < share
+
+
+# Returns the colour of a glow pixel: the lit value, 1 for window glass, 0 for the rest.
+def glow_colour(value):
+    return (0.0, 0.0, 0.0) if value is None else (float(value), 1.0, 0.0)
+
+
+# Returns the groups of faces that touch each other, from the points of each face: one list of face numbers per window.
+def face_groups(face_points):
+    parent = list(range(len(face_points)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    owner = {}
+    for index, points in enumerate(face_points):
+        for point in points:
+            if point in owner:
+                a, b = find(index), find(owner[point])
+                if a != b:
+                    parent[a] = b
+            else:
+                owner[point] = index
+    groups = {}
+    for index in range(len(face_points)):
+        groups.setdefault(find(index), []).append(index)
+    return sorted(groups.values())
+
+
+# Returns the normal turned to point away from the middle of the building, looking only at the sideways part.
+def outward(normal, position, middle):
+    away = (position[0] - middle[0]) * normal[0] + (position[1] - middle[1]) * normal[1]
+    return tuple(normal) if away >= 0.0 else tuple(-c for c in normal)

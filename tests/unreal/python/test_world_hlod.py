@@ -181,6 +181,50 @@ class WorldHlodTests(unittest.TestCase):
         self.assertNotIn(hlod_material.PATH, self.store.assets)
         self.assertIsNone(self.store.assets[FAR1].props["hlod_builder_settings"].props["hlod_material"])
 
+    # With the engine's modifier the parent layer bakes with NightAmount at 1, once, and the send says nothing about it.
+    def test_night_is_baked(self):
+        class Modifier(fake_engine.Obj):
+            pass
+
+        default = Modifier()
+        patches = [mock.patch.object(UNREAL, "MaterialParameterCollectionHLODModifier", Modifier, create=True),
+                   mock.patch.object(UNREAL, "HLODModifierScalarParameter", fake_engine.Obj, create=True),
+                   mock.patch.object(UNREAL, "get_default_object", lambda cls: default, create=True)]
+        for patch in patches:
+            patch.start()
+        try:
+            def layer_with_modifier(path):
+                made = HLODLayer(path)
+                made.props["hlod_modifier_class"] = None
+                return made
+
+            self.store.add(layer_with_modifier(FAR1))
+            ctx = self.context()
+            self.send(ctx)
+            parent = self.store.assets[FAR1]
+            self.assertIs(parent.props["hlod_modifier_class"], Modifier)
+            self.assertEqual(default.props["material_parameter_collection"], "MPC_Plynth")
+            made = default.props["scalar_parameters"][0]
+            self.assertEqual(made.props, {"parameter_name": "NightAmount", "parameter_value": 1.0})
+            self.assertEqual(parent.tags[world.NIGHT_TAG], world.NIGHT_VERSION)
+            self.assertIs(ctx.hlod_chain["night_bake"], True)
+            self.assertFalse(any("bake the night" in note for note in ctx.result.notes), ctx.result.notes)
+            again = self.context()
+            world.apply(again)
+            self.assertIs(again.hlod_chain["night_bake"], True)
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
+    # An engine without the modifier gets a note, and the chain is still made and passes its check.
+    def test_night_bake_missing(self):
+        ctx = self.context()
+        status, message = self.send(ctx)
+        self.assertEqual(status, "pass", message)
+        self.assertIs(ctx.hlod_chain["night_bake"], False)
+        self.assertTrue(any("bake the night" in note for note in ctx.result.notes), ctx.result.notes)
+        self.assertNotIn(world.NIGHT_TAG, self.store.assets[FAR1].tags)
+
     # A layer the job names is the user's: no parent is set and no parent layer is made.
     def test_user_layer_left_alone(self):
         mine = self.store.add(HLODLayer("/Game/Mine/HLOD_City"))

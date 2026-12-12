@@ -1,6 +1,6 @@
 import unreal
 
-from .. import assembly, ue
+from .. import assembly, night, ue
 from ..errors import LinkError
 from ..registry import step
 from . import blueprint, hlod_material
@@ -22,6 +22,12 @@ PARENT_SETTINGS = (("is_spatially_loaded", True), ("cell_size", 102400), ("loadi
 # Puts the parent layer's meshes in Lumen's far field although they stream.
 FAR_FIELD = "force_ray_tracing_far_field"
 MISSING = object()
+# Written on the parent layer once the night bake (issue 221) is on it, apart from the chain version so layers made
+# earlier get it without their other settings being set again.
+NIGHT_TAG = "PlynthHlodNight"
+NIGHT_VERSION = "hlod-night-1"
+# The engine's modifier that sets a parameter of a material parameter collection while the layer's meshes are baked.
+NIGHT_MODIFIER = "MaterialParameterCollectionHLODModifier"
 
 
 # Returns the job's World Partition settings: (spatially loaded, HLOD layer path or None).
@@ -76,7 +82,7 @@ def uses_chain(ctx):
 # versions beyond the far layer's loading range. Settings go on once per chain version. Records on ctx.hlod_chain what
 # was set and which settings this engine does not have, for the hlod check and the result notes.
 def chain(ctx, layer):
-    report = {"parent": None, "set": False, "missing": [], "material": None, "note": None}
+    report = {"parent": None, "set": False, "missing": [], "material": None, "note": None, "night_bake": None}
     ctx.hlod_chain = report
     if ue.try_get(layer, "parent_layer", MISSING) is MISSING:
         report["missing"].append("parent_layer")
@@ -98,6 +104,7 @@ def chain(ctx, layer):
         ue.set_tag(layer, CHAIN_TAG, CHAIN_VERSION)
         report["set"] = True
         ctx.touched(layer, assembly.FAR_HLOD_LAYER)
+    night_bake(ctx, parent, report)
     if report["note"]:
         ctx.result.note(report["note"])
     ctx.result.note("HLOD chain: %s places the far versions up to %d m; beyond, %s draws one simplified mesh per %d "
@@ -131,6 +138,41 @@ def parent_settings(ctx, parent, report):
     material, report["note"] = hlod_material.ensure(ctx, base_material(settings))
     if material is not None and ue.try_set(settings, "hlod_material", material):
         report["material"] = hlod_material.PATH
+
+
+# Makes the parent layer bake its meshes with NightAmount at 1, so the lit windows of the far version are in the baked
+# glow picture; the HLOD material then multiplies that glow by the real night amount (issue 221). Done once per night
+# version. Records on the report whether it is on; an engine without the modifier keeps the far cells dark at night, which
+# is said once in the send's notes.
+def night_bake(ctx, parent, report):
+    if ue.get_tag(parent, NIGHT_TAG) == NIGHT_VERSION:
+        report["night_bake"] = True
+        return
+    collection = hlod_material.night_collection(ctx)
+    report["night_bake"] = collection is not None and set_night_modifier(parent, collection)
+    if report["night_bake"]:
+        ue.set_tag(parent, NIGHT_TAG, NIGHT_VERSION)
+        ctx.touched(parent, assembly.FAR_HLOD_PARENT_LAYER)
+    else:
+        ctx.result.note("This Unreal Engine cannot bake the night into the simplified far mesh, so lit windows show "
+                        "there by day only up to the far layer's range.")
+
+
+# Gives the layer the modifier class that sets NightAmount to 1 while baking. Returns False when the engine has no such
+# modifier or one of its settings.
+def set_night_modifier(parent, collection):
+    modifier = getattr(unreal, NIGHT_MODIFIER, None)
+    parameter = getattr(unreal, "HLODModifierScalarParameter", None)
+    if modifier is None or parameter is None:
+        return False
+    if ue.try_get(parent, "hlod_modifier_class", MISSING) is MISSING:
+        return False
+    default = unreal.get_default_object(modifier)
+    made = parameter()
+    if not (ue.try_set(made, "parameter_name", night.NIGHT_AMOUNT) and ue.try_set(made, "parameter_value", 1.0)):
+        return False
+    return (ue.try_set(default, "material_parameter_collection", collection)
+            and ue.try_set(default, "scalar_parameters", [made]) and ue.try_set(parent, "hlod_modifier_class", modifier))
 
 
 # Returns the class name of an engine object.
