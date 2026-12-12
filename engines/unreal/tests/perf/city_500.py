@@ -7,7 +7,9 @@ mixed buildings and random turns, waits for shaders and textures, measures again
 level and writes what it found to city.json. Each measure records the frame times of a fixed camera and of a fly path
 over the grid, a CSV profile of each with the GPU time of every render pass, and one memory report. With every copy
 loaded it also writes one ProfileGPU tree of the fixed camera to the editor log, and measures the city once more with
-the copies' own lights hidden, so the cost of Plynth's lights shows on its own, and once more with the template's
+the copies' own lights hidden, so the cost of Plynth's lights shows on its own, once more with the lights each copy's
+near lights component would keep in the scene (an editor world does not run it, so the run stands in for it with the
+same rule and counts the lights in the scene at the fixed camera and along the fly path), and once more with the template's
 volumetric cloud hidden, so the buildings' own cost reads apart from the sky, and once more with r.HZBOcclusion 1, so
 the pieces without Nanite are tested in one pass instead of one hardware occlusion query each (issue 278). Once the
 copies are placed it counts their mesh components (hidden for good, drawn without Nanite and why, without distance
@@ -21,7 +23,8 @@ stream() runs in a second editor session, after the runner built the level's HLO
 simulates it so World Partition streams the copies around the camera with its normal loading range and shows the
 HLODs beyond it, and measures a camera at street level and the same cameras above the roofs as run(). Before each
 measure it makes the copy nearest the camera the one every building's doors and windows watch, as a player standing
-there would be, and counts the actors and the real doors and windows. Its result goes to stream.json.
+there would be, and counts the actors, the real doors and windows and the lights in the scene, which the near lights
+components decide there. Its result goes to stream.json.
 
 The copies are scattered by a PCG graph the run makes (one Create Points and one Spawn Actor node for each building,
 on the same grid spots and turns), then labelled and tagged like before. When PCG is missing, fails or does not spawn
@@ -82,6 +85,14 @@ STREAM_FORMAT = "plynth-perf-stream"
 OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
+# The near lights of Plynth's buildings (0.5.6): the component class that hides a copy's lights in the game while the
+# camera is too far for them to show, the measure that stands in for it in the editor and the engine setting that
+# scales every light's max draw distance.
+NEAR_LIGHTS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearLights"
+NEAR_LIGHTS_LABEL = "city_near_lights"
+DRAW_SCALE = "r.LightMaxDrawDistanceScale"
+# How many places along the fly path the count of the lights that would be in the scene is taken at.
+FLY_SAMPLES = 21
 # What tells why a mesh component draws without Nanite: the tags of a far glass twin and of the far version, the shared
 # kit and library folders, and the name of the building's glass mesh (SM_<Building>_Glass, with _Inside for the rooms'
 # side of a split building).
@@ -178,7 +189,8 @@ def read_settings(path):
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
                 "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
-                "save_level": True, "lights_off": True, "clouds_off": True, "hzb": True, "settle_seconds": 5.0, "placement": "pcg",
+                "save_level": True, "lights_off": True, "near_lights": True, "clouds_off": True, "hzb": True, "settle_seconds": 5.0,
+                "placement": "pcg",
                 "sequence": "/Game/PlynthPerf/LS_PlynthPerf_Packaged"}
     for key, value in defaults.items():
         settings.setdefault(key, value)
@@ -336,7 +348,11 @@ def console(command):
              lambda: unreal.SystemLibrary.execute_console_command(editor_world(), command))
 
 
-# Moves the level editor's camera.
+# What follows the camera each time it moves: the stand-in of the near lights while it measures.
+CAMERA_FOLLOWERS = []
+
+
+# Moves the level editor's camera, and tells what follows the camera where it is now.
 def set_camera(location, rotation):
     def move():
         editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -344,6 +360,8 @@ def set_camera(location, rotation):
         pitch, yaw = rotation
         editor.set_level_viewport_camera_info(unreal.Vector(*location), unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw), key)
     optional("moving the viewport camera", move)
+    for follower in list(CAMERA_FOLLOWERS):
+        follower.camera_at(location)
 
 
 # Returns the default object of the editor performance settings, found by its path, or None.
@@ -832,8 +850,9 @@ def save_city(level):
     return bool(mapped) and bool(copies)
 
 
-# Counts the building copies and the HLOD actors the simulated world has loaded, every actor in it, and the copies
-# whose doors and windows are real now with how many real doors and windows there are, or None when it cannot tell.
+# Counts the building copies and the HLOD actors the simulated world has loaded, every actor in it, the copies whose
+# doors and windows are real now with how many real doors and windows there are, and the copies' lights with how many
+# of them are in the scene now (the near lights components run in the simulated world), or None when it cannot tell.
 def loaded_counts():
     def count():
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -843,11 +862,14 @@ def loaded_counts():
         hlods = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.WorldPartitionHLOD)
         found = {"copies": len(copies), "hlod_actors": len(hlods),
                  "actors": len(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor)),
-                 "near_copies": 0, "real_openings": 0}
+                 "near_copies": 0, "real_openings": 0, "lights": 0, "registered_lights": 0}
         for actor in copies:
             real, near = real_openings(actor)
             found["real_openings"] += real
             found["near_copies"] += 1 if near else 0
+            for light in actor.get_components_by_class(unreal.LightComponent):
+                found["lights"] += 1
+                found["registered_lights"] += 1 if registered(light) else 0
         return found
     return optional("counting the loaded copies", count)
 
@@ -884,6 +906,128 @@ def show_copy_lights(visible):
             light.set_visibility(visible, False)
             changed += 1
     return changed
+
+
+# Says whether a light is in the scene: shown, not hidden in the game, and with some brightness, as the engine decides
+# when it adds a light to the scene (ULightComponent::CreateRenderState_Concurrent).
+def registered(light):
+    try:
+        return bool(light.is_visible()) and float(light.get_editor_property("intensity")) > 0.0
+    except Exception:
+        return bool(light.get_editor_property("visible"))
+
+
+# Returns the near lights component of a building copy, or None when it has none.
+def near_lights_of(actor, near_class):
+    if near_class is None:
+        return None
+    found = list(actor.get_components_by_class(near_class))
+    return found[0] if found else None
+
+
+# Gives the engine's max draw distance scale of lights, 1 when it cannot be read.
+def draw_scale():
+    return optional("reading %s" % DRAW_SCALE,
+                    lambda: float(unreal.SystemLibrary.get_console_variable_float_value(DRAW_SCALE)), 1.0) or 1.0
+
+
+# Says whether a copy's lights show with the camera at a distance in centimetres, as its near lights component decides:
+# within NearDistance while hidden, within FarDistance while shown, both scaled up by a draw distance scale above 1.
+def lights_show(near, far, distance, lit, scale):
+    limit = far if lit else near
+    if scale > 1.0:
+        limit *= scale
+    return limit > distance
+
+
+class NearLightsStandIn:
+    # Does in the editor what each copy's near lights component does in the game, which an editor world never runs:
+    # every half second of the measure it hides the lights of each copy whose origin is beyond its distances from the
+    # camera and shows them again within them, with the same rule. The editor ignores the hidden in game flag, so it
+    # hides them with their visible flag, as the lights off measure does; the picture is the same, since a light that
+    # far has faded out. Holds every copy with the component: (location, NearDistance, FarDistance, lights, lit).
+    def __init__(self):
+        near_class = optional("loading the near lights class",
+                              lambda: unreal.EditorAssetLibrary.load_blueprint_class(NEAR_LIGHTS_CLASS))
+        self.scale = draw_scale()
+        self.copies = []
+        self.lights = 0
+        self.last = None
+        tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for actor in tools.get_all_level_actors():
+            if COPY_TAG not in [str(tag) for tag in actor.get_editor_property("tags")]:
+                continue
+            lights = list(actor.get_components_by_class(unreal.LightComponent))
+            self.lights += len(lights)
+            component = near_lights_of(actor, near_class)
+            if component is None or not lights:
+                continue
+            spot = actor.get_actor_location()
+            self.copies.append({"at": (spot.x, spot.y, spot.z), "lights": lights, "lit": True,
+                                "near": float(component.get_editor_property("NearDistance")),
+                                "far": float(component.get_editor_property("FarDistance"))})
+
+    # Gives how many lights of the copies would show at each of the camera's locations in turn, every light shown at
+    # the start as at the start of play, without changing anything.
+    def counts_along(self, locations):
+        lit = [True] * len(self.copies)
+        counts = []
+        for location in locations:
+            for index, entry in enumerate(self.copies):
+                lit[index] = lights_show(entry["near"], entry["far"], math.dist(entry["at"], location), lit[index],
+                                         self.scale)
+            counts.append(sum(len(entry["lights"]) for index, entry in enumerate(self.copies) if lit[index]))
+        return counts
+
+    # Applies the rule with the camera at a location: hides or shows the lights of each copy whose state changes.
+    def apply(self, location):
+        for entry in self.copies:
+            lit = lights_show(entry["near"], entry["far"], math.dist(entry["at"], location), entry["lit"], self.scale)
+            if lit != entry["lit"]:
+                for light in entry["lights"]:
+                    light.set_visibility(lit, False)
+                entry["lit"] = lit
+        self.last = clock()
+
+    # Follows the camera: looks again when half a second has gone since the last look, as the component's timer does.
+    def camera_at(self, location):
+        if self.last is None or clock() - self.last >= 0.5:
+            self.apply(tuple(location))
+
+    # Gives how many lights of the placed copies are in the scene now, as the engine holds them.
+    def registered_now(self):
+        return sum(1 for entry in self.copies for light in entry["lights"] if registered(light))
+
+    # Shows every light it hid.
+    def undo(self):
+        for entry in self.copies:
+            if not entry["lit"]:
+                for light in entry["lights"]:
+                    light.set_visibility(True, False)
+                entry["lit"] = True
+
+
+# Starts the near lights stand-in at the fixed camera and gives what it found: the copies with the component, their
+# lights, how many lights are in the scene at the fixed camera as the engine holds them after the first look and as the
+# rule counts them, the fewest, the mean and the most along the fly path, and the draw distance scale.
+def start_near_lights(half):
+    stand_in = NearLightsStandIn()
+    location, _ = fixed_camera(half)
+    rule = stand_in.counts_along([location])[0]
+    fly = stand_in.counts_along([fly_camera(half, index / float(FLY_SAMPLES - 1))[0] for index in range(FLY_SAMPLES)])
+    stand_in.apply(location)
+    found = {"copies": len(stand_in.copies), "lights": stand_in.lights, "registered_fixed": stand_in.registered_now(),
+             "rule_fixed": rule, "draw_scale": stand_in.scale,
+             "fly": {"fewest": min(fly), "mean": round(sum(fly) / float(len(fly)), 1), "most": max(fly)}}
+    CAMERA_FOLLOWERS.append(stand_in)
+    return stand_in, found
+
+
+# Stops the near lights stand-in and shows every light again.
+def stop_near_lights(stand_in):
+    if stand_in in CAMERA_FOLLOWERS:
+        CAMERA_FOLLOWERS.remove(stand_in)
+    stand_in.undo()
 
 
 # Shows or hides the open world template's volumetric cloud. Gives how many cloud components it changed.
@@ -992,8 +1136,9 @@ def census():
     return found
 
 
-# Makes the copy nearest a point the actor every loaded copy's doors and windows measure their distance from, as the
-# player would be there, since a simulated world has no player. Gives the copy's label and how many copies watch it.
+# Makes the copy nearest a point the actor every loaded copy's doors and windows and its near lights measure their
+# distance from, as the player would be there, since a simulated world has no player or camera of its own. Gives the
+# copy's label and how many copies watch it for their doors and for their lights.
 def watch_from(point):
     def watch():
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -1008,13 +1153,15 @@ def watch_from(point):
             spot = actor.get_actor_location()
             return math.hypot(spot.x - point[0], spot.y - point[1])
         nearest = min(copies, key=away)
-        switch = unreal.EditorAssetLibrary.load_blueprint_class(OPENINGS_CLASS)
-        watching = 0
-        for actor in copies if switch is not None else []:
-            for component in actor.get_components_by_class(switch):
-                component.set_editor_property("Watcher", nearest)
-                watching += 1
-        return {"watcher": nearest.get_actor_label(), "copies": watching}
+        watching = {}
+        for key, path in (("copies", OPENINGS_CLASS), ("light_copies", NEAR_LIGHTS_CLASS)):
+            switch = unreal.EditorAssetLibrary.load_blueprint_class(path)
+            watching[key] = 0
+            for actor in copies if switch is not None else []:
+                for component in actor.get_components_by_class(switch):
+                    component.set_editor_property("Watcher", nearest)
+                    watching[key] += 1
+        return dict(watcher=nearest.get_actor_label(), **watching)
     return optional("setting the actor the doors and windows watch", watch)
 
 
@@ -1075,6 +1222,9 @@ class Run:
         self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None), ("measure", "city")]
         if self.settings["lights_off"]:
             self.stages += [("lights", "off"), ("settle", None), ("measure", LIGHTS_OFF_LABEL), ("lights", "on")]
+        if self.settings["near_lights"]:
+            self.stages += [("near_lights", "on"), ("settle", None), ("measure", NEAR_LIGHTS_LABEL),
+                            ("near_lights", "off")]
         if self.settings["clouds_off"]:
             self.stages += [("clouds", "off"), ("settle", None), ("measure", CLOUDS_OFF_LABEL), ("clouds", "on")]
         if self.settings["hzb"]:
@@ -1110,7 +1260,7 @@ class Run:
     def do(self, kind, label, now):
         if kind == "measure":
             self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"],
-                                   memory=label not in (LIGHTS_OFF_LABEL, CLOUDS_OFF_LABEL, HZB_LABEL),
+                                   memory=label not in (LIGHTS_OFF_LABEL, NEAR_LIGHTS_LABEL, CLOUDS_OFF_LABEL, HZB_LABEL),
                                    profile_gpu=label == "city")
         elif kind == "occlusion":
             self.switch_occlusion(label == "hzb")
@@ -1122,6 +1272,8 @@ class Run:
             key = "lights_hidden" if label == "off" else "lights_shown"
             self.result[key] = optional("showing or hiding the lights of the copies",
                                         lambda: show_copy_lights(label == "on"))
+        elif kind == "near_lights":
+            self.near_lights(label == "on")
         elif kind == "settle":
             self.until = clock() + float(self.settings["settle_seconds"])
         elif kind == "place":
@@ -1149,6 +1301,16 @@ class Run:
             self.result["picture"] = take_picture(os.path.join(self.out, "city.png"), location, (0.0, 0.0, 0.0))
         elif kind == "save" and self.settings["save_level"]:
             self.result["saved_level"] = save_city(self.settings["level"])
+
+    # Starts the stand-in of the copies' near lights components at the fixed camera, noting how many lights are in the
+    # scene, or stops it and shows every light again.
+    def near_lights(self, on):
+        if on:
+            started = optional("starting the near lights", lambda: start_near_lights(self.half))
+            self.near_stand_in, self.result["near_lights"] = started if started else (None, None)
+        elif getattr(self, "near_stand_in", None) is not None:
+            optional("stopping the near lights", lambda: stop_near_lights(self.near_stand_in))
+            self.near_stand_in = None
 
     # Tests the pieces without Nanite in one pass (r.HZBOcclusion 1), noting the value the editor had, or puts that
     # value back.

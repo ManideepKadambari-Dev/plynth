@@ -28,14 +28,14 @@ def subsystem():
     return unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
 
 
-# Returns the engine class of a class key. The light switch and the near openings component are Plynth's own
-# component classes.
+# Returns the engine class of a class key. The light switch, the near openings and the near lights components are
+# Plynth's own component classes.
 def engine_class(key):
-    if key in ("switch", "openings", bp.NEAR_OPENINGS_KEY):
-        key = "switch" if key == "switch" else "openings"
+    if key in ("switch", "openings", bp.NEAR_OPENINGS_KEY, "near_lights"):
+        key = "openings" if key == bp.NEAR_OPENINGS_KEY else key
         found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path(key))
         if found is None:
-            what = "light switch" if key == "switch" else "near openings"
+            what = {"switch": "light switch", "openings": "near openings", "near_lights": "near lights"}[key]
             raise LinkError("level_failed", "The %s class %s is missing." % (what, gc.class_path(key)))
         return found
     return getattr(unreal, CLASS_NAMES[key])
@@ -164,6 +164,8 @@ def write(ctx, template, item):
         write_spline(template, values)
     elif kind == "openings":
         write_openings(template, values.get("data") or {})
+    elif kind == "near_lights":
+        write_near_lights(template, values.get("data") or {})
 
 
 # Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
@@ -478,6 +480,16 @@ def write_openings(template, data):
             template.set_editor_property(name, value)
         except Exception as error:
             raise LinkError("level_failed", "The near openings component could not take %s: %s" % (name, error))
+
+
+# Sets the values of the near lights component: the distances at which the building's lights show and hide, and how
+# often it looks.
+def write_near_lights(template, data):
+    for name, value in sorted(data.items()):
+        try:
+            template.set_editor_property(name, float(value))
+        except Exception as error:
+            raise LinkError("level_failed", "The near lights component could not take %s: %s" % (name, error))
 
 
 # Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the

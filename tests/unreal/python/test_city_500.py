@@ -201,21 +201,23 @@ class DryRunTests(unittest.TestCase):
             self.assertNotIn(city_500.COPY_TAG, ground.props["tags"])
             widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
             self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
-            # Empty, every copy loaded, every copy loaded with the copies' lights hidden, with the template's cloud
-            # hidden and with the pieces tested in one pass; the last three need no memory report. The GPU stats go to
-            # the profile, and one ProfileGPU tree of the full city's fixed camera to the log.
-            self.assertEqual(editor.commands.count("csvprofile start"), 10)
-            self.assertEqual(editor.commands.count("csvprofile stop"), 10)
+            # Empty, every copy loaded, every copy loaded with the copies' lights hidden, with only the lights the near
+            # lights would keep, with the template's cloud hidden and with the pieces tested in one pass; the last four
+            # need no memory report. The GPU stats go to the profile, and one ProfileGPU tree of the full city's fixed
+            # camera to the log.
+            self.assertEqual(editor.commands.count("csvprofile start"), 12)
+            self.assertEqual(editor.commands.count("csvprofile stop"), 12)
             self.assertEqual(editor.commands.count("memreport -full"), 2)
             self.assertIn("r.GPUCsvStatsEnabled 1", editor.commands)
             self.assertEqual(editor.commands.count(city_500.PROFILE_GPU), 1)
-            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL, city_500.HZB_LABEL):
+            quiet = (city_500.LIGHTS_OFF_LABEL, city_500.NEAR_LIGHTS_LABEL, city_500.CLOUDS_OFF_LABEL, city_500.HZB_LABEL)
+            for label in ("empty", "city") + quiet:
                 measure = result["measures"][label]
                 for phase in ("fixed", "fly"):
                     self.assertGreaterEqual(measure[phase]["frames"], 590)
                     self.assertEqual(measure[phase]["csv"]["frames"], 600)
                     self.assertEqual(set(measure[phase]["csv"]["gpu_passes"]), {"Basepass", "Lights"})
-                if label not in (city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL, city_500.HZB_LABEL):
+                if label not in quiet:
                     self.assertIn("process_physical_mb", measure["memory"])
                 else:
                     self.assertNotIn("memory", measure)
@@ -227,7 +229,8 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.camera_at_command[at], editor.camera_at_command[at - 1])
             self.assertGreaterEqual(editor.command_times[at + 1] - editor.command_times[at],
                                     city_500.PROFILE_GPU_HOLD_SECONDS)
-            # Every light of the copies is hidden for the third measure and shown again before the picture and the save.
+            # Every light of the copies is hidden for the third measure and shown again before the picture and the save,
+            # as after the fourth.
             self.assertEqual((result["lights_hidden"], result["lights_shown"]), (1000, 1000))
             self.assertEqual(editor.shown_lights(), 1000)
             # The template's cloud is hidden for the fourth measure and shown again after it.
@@ -257,6 +260,21 @@ class DryRunTests(unittest.TestCase):
             lit = result["measures"]["city"]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
             dark = result["measures"][city_500.LIGHTS_OFF_LABEL]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
             self.assertEqual((lit, dark), (10.0, 0.0))
+            # The near lights measure keeps only the lights of the copies near the fixed camera, as their components
+            # would in the game, counts them as the engine holds them and as the rule gives them, and along the fly
+            # path, and shows every light again after it.
+            near = result["near_lights"]
+            self.assertEqual((near["copies"], near["lights"], near["draw_scale"]), (500, 1000, 1.0))
+            self.assertEqual(near["registered_fixed"], near["rule_fixed"])
+            self.assertGreater(near["registered_fixed"], 0)
+            self.assertLess(near["registered_fixed"], 100)
+            self.assertLessEqual(near["fly"]["fewest"], near["fly"]["mean"])
+            self.assertLessEqual(near["fly"]["mean"], near["fly"]["most"])
+            self.assertLess(near["fly"]["most"], 1000)
+            some = result["measures"][city_500.NEAR_LIGHTS_LABEL]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
+            self.assertGreater(some, dark)
+            self.assertLess(some, lit)
+            self.assertEqual(city_500.CAMERA_FOLLOWERS, [])
             empty, city = result["measures"]["empty"], result["measures"]["city"]
             self.assertGreater(city["fixed"]["csv"]["draw_calls"]["avg"], empty["fixed"]["csv"]["draw_calls"]["avg"])
             self.assertGreater(city["memory"]["process_physical_mb"], empty["memory"]["process_physical_mb"])
@@ -359,10 +377,12 @@ class DryRunTests(unittest.TestCase):
                 for phase in ("fixed", "fly"):
                     self.assertGreater(measure[phase]["frames"], 0)
                     self.assertTrue(measure[phase]["csv"])
-                # One copy stands for the player, so its doors and windows are real and every other copy's are still.
+                # One copy stands for the player, so its doors and windows are real and every other copy's are still,
+                # and only its two lights are in the scene.
                 self.assertEqual(result["counts"][label], {"copies": 30, "hlod_actors": 16, "actors": 16,
-                                                           "near_copies": 1, "real_openings": 32})
-                self.assertEqual(result["watch"][label]["copies"], 30)
+                                                           "near_copies": 1, "real_openings": 32, "lights": 60,
+                                                           "registered_lights": 2})
+                self.assertEqual((result["watch"][label]["copies"], result["watch"][label]["light_copies"]), (30, 30))
             # The street camera stands at eye height in a street, never inside a building column.
             street = [camera for camera in editor.cameras if round(camera[2]) == round(city_500.STREET_HEIGHT_CM)]
             self.assertTrue(street)

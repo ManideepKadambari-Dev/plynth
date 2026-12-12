@@ -76,9 +76,13 @@ def piece(distance=True, collision="CollisionEnabled.QUERY_AND_PHYSICS", materia
 
 
 class Light(Part):
-    # A light component that can be hidden.
+    # A light component that can be hidden, by its visible flag or in the game. It is in the scene when it is both
+    # visible and not hidden in the game.
     def set_visibility(self, visible, propagate):
         self.props["visible"] = visible
+
+    def is_visible(self):
+        return self.props["visible"] and not self.props.get("hidden_in_game", False)
 
 
 class Instanced(Part):
@@ -114,6 +118,22 @@ class Switch(Part):
 OPENINGS = type("BPC_PlynthNearOpenings", (), {})
 
 
+class NearLights(Part):
+    # The near lights component of a copy: watching the copy itself shows its lights in the game, watching another
+    # hides them, as when the copy is far from the watcher.
+    def __init__(self, owner):
+        super().__init__(NearDistance=9000.0, FarDistance=9500.0)
+        self.owner = owner
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+        for light in self.owner.parts["LightComponent"]:
+            light.props["hidden_in_game"] = value is not self.owner
+
+
+NEAR_LIGHTS = type("BPC_PlynthNearLights", (), {})
+
+
 class Leaf:
     # The child actor of a window: one glass leaf without Nanite.
     def get_components_by_class(self, cls):
@@ -127,7 +147,8 @@ class Actor:
     # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
     # piece, a small prop with no shadow, a still door leaf, the still copy of a sash of glass alone hidden for good,
     # the far glass twin of the building's glass, a window child actor, the holder of the real doors and windows near
-    # the player with the component that fills it, and two lights, one of them casting shadows.
+    # the player with the component that fills it, and two lights, one of them casting shadows, with the near lights
+    # component that hides them in the game.
     def __init__(self, cls, location, rotation):
         self.cls = cls
         self.location = location
@@ -153,8 +174,9 @@ class Actor:
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
             "BPC_PlynthNearOpenings": [Switch(self)],
-            "LightComponent": [Light(cast_shadows=True, max_draw_distance=4000.0, visible=True),
-                               Light(cast_shadows=False, max_draw_distance=0.0, visible=True)]}
+            "BPC_PlynthNearLights": [NearLights(self)],
+            "LightComponent": [Light(cast_shadows=True, max_draw_distance=4000.0, visible=True, intensity=800.0),
+                               Light(cast_shadows=False, max_draw_distance=0.0, visible=True, intensity=400.0)]}
 
     def get_components_by_class(self, cls):
         return list(self.parts.get(cls.__name__, []))
@@ -527,6 +549,7 @@ class Editor:
         self.classes = {path: BlueprintClass(path.rsplit("_", 1)[-1], (600.0 + 300.0 * number, 500.0, 400.0))
                         for number, path in enumerate(BLUEPRINTS)}
         self.classes[city_500.OPENINGS_CLASS] = OPENINGS
+        self.classes[city_500.NEAR_LIGHTS_CLASS] = NEAR_LIGHTS
 
     # Places an actor.
     def spawn_actor_from_class(self, cls, location, rotation):
@@ -740,7 +763,8 @@ def stand_in(folder):
                                     "convert_relative_path_to_full": staticmethod(lambda path: path)}),
         "SystemLibrary": type("SystemLibrary", (), {
             "execute_console_command": staticmethod(editor.execute_console_command),
-            "get_console_variable_int_value": staticmethod(lambda name: editor.variables[name])}),
+            "get_console_variable_int_value": staticmethod(lambda name: editor.variables[name]),
+            "get_console_variable_float_value": staticmethod(lambda name: float(editor.variables.get(name, 1.0)))}),
         "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get),
                                                               "load_asset": staticmethod(lambda path: path)}),
         "AutomationLibrary": type("AutomationLibrary", (), {"finish_loading_before_screenshot": staticmethod(lambda: None)}),

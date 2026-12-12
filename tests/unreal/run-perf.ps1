@@ -25,6 +25,7 @@ param(
     [ValidateSet('on', 'off')][string]$Far = 'on',
     [string]$FarGlass = 'on',
     [ValidateSet('on', 'off')][string]$LightsOff = 'on',
+    [ValidateSet('on', 'off')][string]$NearLights = 'on',
     [ValidateSet('on', 'off')][string]$CloudsOff = 'on',
     [ValidateSet('on', 'off')][string]$Hzb = 'on',
     [ValidateSet('pcg', 'python')][string]$Placement = 'pcg',
@@ -47,7 +48,11 @@ param(
 # link's far glass distance: on, off or metres) are both on by default, as in a new project, so the Unreal sends make
 # the far version at its default swap distance and the far glass at 60 m; -Far off and -FarGlass off measure without. The CSV profiles hold the GPU time of every render pass, the fixed camera over the full city
 # writes one ProfileGPU tree to the editor log, and with -LightsOff on (the default) the city is measured once more
-# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. With -CloudsOff on (the default)
+# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. With -NearLights on (the
+# default) it is measured once more with only the lights each copy's near lights component keeps in the scene in the
+# game, those of the copies near the camera, and the lights in the scene are counted at the fixed camera (the editor does
+# not run the component, so the level script stands in for it with the same rule); the streaming session, which does run
+# it, counts them too. With -CloudsOff on (the default)
 # it is measured once more with the template's volumetric cloud hidden, so the buildings' own cost reads apart from the
 # sky. With -Hzb on (the default) it is measured once more with r.HZBOcclusion 1, which tests the pieces without Nanite
 # in one pass instead of one hardware occlusion query each, and the editor's own value is put back after it. Each
@@ -266,12 +271,20 @@ function Get-CensusLines($census) {
     return $lines
 }
 
+# Gives the line of perf.md that counts the lights the near lights keep in the scene: at the fixed camera as the engine
+# holds them and as the rule gives them, and the fewest, mean and most along the fly path.
+function Get-NearLightsLine($near) {
+    if (-not $near) { return '- near lights: not counted' }
+    $fly = Get-Value $near 'fly'
+    return "- near lights: $(Get-Value $near 'registered_fixed') of $(Get-Value $near 'lights') lights in the scene at the fixed camera ($(Get-Value $near 'rule_fixed') by the rule), $(Get-Value $fly 'fewest') to $(Get-Value $fly 'most') along the fly path (mean $(Get-Value $fly 'mean')), $(Get-Value $near 'copies') copies with the component, max draw distance scale $(Get-Value $near 'draw_scale')"
+}
+
 # Writes perf.json and perf.md in the run folder from the level script's result, the sends and the memory notes,
 # copies the profiles and memory reports beside them, records the steps and gives the lines of perf.md.
 function Write-PerfReport($city, [string]$out) {
     $files = New-Folder (Join-Path $out 'files')
     $measures = Get-Value $city 'measures'
-    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_no_clouds', 'city_hzb') {
+    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_near_lights', 'city_no_clouds', 'city_hzb') {
         $measure = Get-Value $measures $label
         foreach ($phase in 'fixed', 'fly') {
             $file = Get-Value (Get-Value $measure $phase) 'csv_file'
@@ -290,13 +303,14 @@ function Write-PerfReport($city, [string]$out) {
         "Unreal $($script:engineVersion), editor viewport without a window, every copy loaded (no streaming, no HLOD). $(Get-Value $city 'count') Blueprint copies of $mix on a grid $(Format-Number (Get-Value $city 'grid_m') 0) m across, $(Format-Number (Get-Value $city 'spacing_m') 1) m apart, random turns (seed $(Get-Value $city 'seed')).",
         "The open world template's landscape is taken out ($(Get-Value $city 'landscape_removed') landscape actors), so no copy stands inside its hills, and a flat ground $(Format-Number (Get-Value $city 'ground_m') 0) m across lies under the grid.",
         "Each state measured for $MeasureSeconds s from a fixed camera over a corner and $MeasureSeconds s on a fly path across the roofs; memory from memreport -full and the editor process.", '')
-    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_no_clouds', 'city_hzb') {
+    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_near_lights', 'city_no_clouds', 'city_hzb') {
         $measure = Get-Value $measures $label
         if ($label -ne 'empty' -and $label -ne 'city' -and -not $measure) { continue }
         $title = switch ($label) {
             'empty' { 'Empty level' }
             'city' { "$(Get-Value $city 'placed') buildings" }
             'city_lights_off' { "$(Get-Value $city 'placed') buildings with their $(Get-Value $city 'lights_hidden') lights hidden" }
+            'city_near_lights' { "$(Get-Value $city 'placed') buildings with only the lights their near lights keep in the scene" }
             'city_hzb' { "$(Get-Value $city 'placed') buildings with r.HZBOcclusion 1 (one occlusion pass instead of a query for each piece without Nanite)" }
             default { "$(Get-Value $city 'placed') buildings with the template's volumetric cloud hidden ($(Get-Value $city 'clouds_hidden') cloud components)" }
         }
@@ -308,6 +322,7 @@ function Write-PerfReport($city, [string]$out) {
             if ($gpu) { $lines += "  - $gpu" }
         }
         if (Get-Value (Get-Value $measure 'fixed') 'profile_gpu') { $lines += '- a ProfileGPU tree of one frame of the fixed camera is in logs/editor.log' }
+        if ($label -eq 'city_near_lights') { $lines += Get-NearLightsLine (Get-Value $city 'near_lights') }
         if ($label -ne 'empty') { $lines += Get-CensusLines (Get-Value $city 'census') }
         if ($label -eq 'empty' -or $label -eq 'city') {
             $memory = Get-Value $measure 'memory'
@@ -387,6 +402,16 @@ function Write-PerfReport($city, [string]$out) {
         $gpuDark = Get-Value (Get-Value (Get-Value (Get-Value $dark 'fixed') 'csv') 'gpu_ms') 'avg'
         Add-Step "city with the copies' lights hidden: frame times and profile are measured" ([bool]$measured -and $hidden -gt 0) "$hidden lights hidden and $(Get-Value $city 'lights_shown') shown again, fixed camera GPU $(Format-Number $gpuLit 2) ms with them, $(Format-Number $gpuDark 2) ms without"
     }
+    if ($NearLights -eq 'on') {
+        $few = Get-Value $measures 'city_near_lights'
+        $measured = $few -and (Get-Value (Get-Value $few 'fixed') 'csv') -and (Get-Value (Get-Value $few 'fly') 'csv')
+        $near = Get-Value $city 'near_lights'
+        $inScene = Get-Value $near 'registered_fixed'
+        $all = Get-Value $near 'lights'
+        $counted = $null -ne $inScene -and $inScene -eq (Get-Value $near 'rule_fixed') -and $inScene -lt $all
+        $gpuFew = Get-Value (Get-Value (Get-Value (Get-Value $few 'fixed') 'csv') 'gpu_ms') 'avg'
+        Add-Step "city with the near lights: frame times are measured and only the lights near the camera stay in the scene" ([bool]$measured -and $counted) "$inScene of $all lights in the scene at the fixed camera, $(Get-Value $near 'copies') copies with the component, fixed camera GPU $(Format-Number $gpuFew 2) ms"
+    }
     if ($CloudsOff -eq 'on') {
         $clear = Get-Value $measures 'city_no_clouds'
         $measured = $clear -and (Get-Value (Get-Value $clear 'fixed') 'csv') -and (Get-Value (Get-Value $clear 'fly') 'csv')
@@ -441,7 +466,7 @@ function Write-StreamReport($stream, [string]$out) {
         $measure = Get-Value $measures $label
         $count = Get-Value $counts $label
         $title = if ($label -eq 'street') { 'street' } else { 'above the roofs' }
-        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded, $(Get-Value $count 'actors') actors in all; $(Get-Value $count 'near_copies') copies near the watched copy $(Get-Value (Get-Value (Get-Value $stream 'watch') $label) 'watcher') with $(Get-Value $count 'real_openings') real door and window actors"
+        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded, $(Get-Value $count 'actors') actors in all; $(Get-Value $count 'near_copies') copies near the watched copy $(Get-Value (Get-Value (Get-Value $stream 'watch') $label) 'watcher') with $(Get-Value $count 'real_openings') real door and window actors; $(Get-Value $count 'registered_lights') of their $(Get-Value $count 'lights') lights in the scene"
         $lines += '  - ' + (Get-PhaseLine 'standing' (Get-Value $measure 'fixed'))
         $lines += '  - ' + (Get-PhaseLine 'moving' (Get-Value $measure 'fly'))
     }
@@ -459,6 +484,12 @@ function Write-StreamReport($stream, [string]$out) {
             $nearCopies = Get-Value $count 'near_copies'
             $realDoors = Get-Value $count 'real_openings'
             Add-Step "streaming ${label}: only the copies near the watched one have real doors and windows" ($nearCopies -ge 1 -and $nearCopies -lt (Get-Value $count 'copies') -and $realDoors -gt 0) "$nearCopies of $(Get-Value $count 'copies') copies near, $realDoors real door and window actors"
+        }
+        if ($NearLights -eq 'on') {
+            $count = Get-Value $counts $label
+            $inScene = Get-Value $count 'registered_lights'
+            $loaded = Get-Value $count 'lights'
+            Add-Step "streaming ${label}: the near lights keep only the lights near the watched copy in the scene" ($null -ne $inScene -and $inScene -lt $loaded) "$inScene of $loaded loaded lights in the scene"
         }
     }
     return $lines
@@ -619,7 +650,7 @@ try {
 
     $settings = [ordered]@{ blueprints = $blueprints; out = ($out -replace '\\', '/'); count = $Count; seed = $Seed
         warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds; lights_off = ($LightsOff -eq 'on')
-        clouds_off = ($CloudsOff -eq 'on'); hzb = ($Hzb -eq 'on'); placement = $Placement }
+        near_lights = ($NearLights -eq 'on'); clouds_off = ($CloudsOff -eq 'on'); hzb = ($Hzb -eq 'on'); placement = $Placement }
     $settingsFile = Join-Path $script:run 'perf-settings.json'
     [System.IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8)
     $folder = $scripts -replace '\\', '/'
