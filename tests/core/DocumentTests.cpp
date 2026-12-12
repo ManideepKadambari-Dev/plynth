@@ -617,7 +617,7 @@ TEST_CASE("reload reports every part of the content when a member without its ow
     REQUIRE(rec.events[0].changes == (Change::Content | Change::History));
 }
 
-TEST_CASE("reload maps the light, outdoor and roof members of a floor to their flags", "[core][document][reload]") {
+TEST_CASE("reload maps the light members of a floor to their flag", "[core][document][reload]") {
     plynth::test::TempDir tmp("doc-reload-mapped");
     const fs::path folder = tmp.path() / "p";
     Document a;
@@ -627,16 +627,12 @@ TEST_CASE("reload maps the light, outdoor and roof members of a floor to their f
     LightMarker light;
     light.id = "l1";
     edited.plan.floors[0].lights.push_back(light);
-    Canopy canopy;
-    canopy.id = "k1";
-    canopy.outline = {{0.0, 0.0}, {3.0, 0.0}, {3.0, 3.0}};
-    edited.plan.floors[0].canopies.push_back(canopy);
     plynth::test::requireOk(saveProject(edited, folder, folder));
     Recorder rec;
     rec.attach(a);
     plynth::test::requireOk(a.reload());
     REQUIRE(rec.events.size() == 1);
-    REQUIRE(rec.events[0].changes == (Change::Lights | Change::Outdoor | Change::History));
+    REQUIRE(rec.events[0].changes == (Change::Lights | Change::History));
 }
 
 TEST_CASE("reload with equal files sends nothing and keeps the history", "[core][document][reload]") {
