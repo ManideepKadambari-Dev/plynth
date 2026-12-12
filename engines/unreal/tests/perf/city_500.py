@@ -7,7 +7,14 @@ mixed buildings and random turns, waits for shaders and textures, measures again
 level and writes what it found to city.json. Each measure records the frame times of a fixed camera and of a fly path
 over the grid, a CSV profile of each with the GPU time of every render pass, and one memory report. With every copy
 loaded it also writes one ProfileGPU tree of the fixed camera to the editor log, and measures the city once more with
-the copies' own lights hidden, so the cost of Plynth's lights shows on its own.
+the copies' own lights hidden, so the cost of Plynth's lights shows on its own, and once more with the template's
+volumetric cloud hidden, so the buildings' own cost reads apart from the sky. Once the copies are placed it counts
+their mesh components (without Nanite, kept out of occlusion tests, without distance field lighting, without
+collision) and the unique materials they draw with.
+
+package() runs in the editor session of the packaged game run (tests/unreal/run-packaged-perf.ps1): it builds the same
+level with the same copies, keeps every copy loaded, adds a level sequence that flies the cameras of run() once to warm
+up and once to measure, and saves it for the cook. Its result goes to package.json.
 
 stream() runs in a second editor session, after the runner built the level's HLODs: it opens the saved level,
 simulates it so World Partition streams the copies around the camera with its normal loading range and shows the
@@ -33,6 +40,9 @@ import time
 import traceback
 
 import unreal
+
+from perf_numbers import (CSV_COLUMNS, GPU_PREFIX, csv_segments, frame_summary, numbers_in,  # noqa: F401
+                          parse_csv, parse_memreport, stats)
 
 FORMAT = "plynth-perf-city"
 VERSION = 1
@@ -70,24 +80,6 @@ STREAM_FORMAT = "plynth-perf-stream"
 OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
-# The CSV columns written to the result, by the name used there and the column names the engine may give them.
-CSV_COLUMNS = {
-    "frame_ms": ("FrameTime",),
-    "game_thread_ms": ("GameThreadTime", "GameThread"),
-    "render_thread_ms": ("RenderThreadTime", "RenderThread"),
-    "rhi_thread_ms": ("RHIThreadTime", "RHIThread"),
-    "gpu_ms": ("GPUTime", "GPU/Total", "GPU/total"),
-    "draw_calls": ("RHI/DrawCalls",),
-    "primitives": ("RHI/PrimitivesDrawn",),
-    "physical_used_mb": ("PhysicalUsedMB",),
-    "virtual_used_mb": ("VirtualUsedMB",),
-    "occlusion_draw_calls": ("DrawCall/BeginOcclusionTests",),
-    "base_pass_draw_calls": ("DrawCall/Basepass",),
-    "shadow_draw_calls": ("DrawCall/ShadowDepths",),
-    "translucency_draw_calls": ("DrawCall/Translucency",),
-    "lights": ("LightCount/All",),
-    "shadow_map_updates": ("LightCount/UpdatedShadowMaps",),
-}
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
 # both would spoil the numbers of an editor without a window. The settings class is not in the Python module
 # in 5.8, so its default object is found by its path, and its properties may only answer to their engine names.
@@ -99,7 +91,7 @@ SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
 # The engine's own frame rate smoothing caps the editor at the upper end of its range, 62 frames a second by default,
 # whatever t.MaxFPS and the vsync commands say, which is why an empty level kept measuring about 60 fps. It is turned
 # off on the running editor, found by its path or by its default object, and on the command line of the runner
-# (tests/unreal/run-perf.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which is the one
+# (Start-Editor in tests/unreal/perf-editor.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which is the one
 # that holds from the first frame.
 ENGINE_SETTINGS = (("smooth_frame_rate", "bSmoothFrameRate", False),)
 ENGINE_OBJECTS = ("/Engine/Transient.UnrealEdEngine_0", "/Script/Engine.Default__Engine")
@@ -109,9 +101,34 @@ FALLBACK_EXTENT_CM = 2000.0
 # the log only, without opening a window.
 CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0", "r.GPUCsvStatsEnabled 1",
                  "r.ProfileGPU.ShowUI 0")
-GPU_PREFIX = "GPU/"
 PROFILE_GPU = "ProfileGPU"
 LIGHTS_OFF_LABEL = "city_lights_off"
+# The measure with the open world template's volumetric cloud hidden, so the cost of the buildings reads apart from the
+# template's sky.
+CLOUDS_OFF_LABEL = "city_no_clouds"
+CLOUD_CLASSES = ("VolumetricCloud",)
+# Where the material instances that several buildings share are kept, and the mesh component settings that keep a
+# piece out of occlusion tests and out of distance field lighting, by the names the engine may give them.
+SHARED_PREFIX = "/Game/Plynth/Shared/"
+OCCLUSION_SETTINGS = ("treat_as_background_for_occlusion", "bTreatAsBackgroundForOcclusion")
+DISTANCE_FIELD_SETTINGS = ("affect_distance_field_lighting", "bAffectDistanceFieldLighting")
+# The packaged game run: the level sequence that flies the camera, its shots (each shot's name is written to the CSV
+# profile as an event when the shot starts), the camera it moves and the actor that plays it when the game starts.
+PACKAGE_FORMAT = "plynth-perf-package"
+SHOT_FOLDER = "/Game/PlynthPerf/Shots"
+CAMERA_LABEL = "PlynthPerf_Camera"
+SEQUENCE_ACTOR_LABEL = "PlynthPerf_Sequence"
+SEQUENCE_RATE = 30
+# The level editor's camera sees 90 degrees across, so the game camera does too.
+CAMERA_FIELD_OF_VIEW = 90.0
+# Each shot: its name, its camera and how long it lasts ("hold" the warm up hold, "measure" one measure, "end" a short
+# shot whose start stops the profile). The game plays the fixed camera and the fly path once to warm up, then again to
+# be measured.
+SHOTS = (("PlynthWarmHold", "fixed", "hold"), ("PlynthWarmFixed", "fixed", "measure"), ("PlynthWarmFly", "fly", "measure"),
+         ("PlynthMeasureFixed", "fixed", "measure"), ("PlynthMeasureFly", "fly", "measure"), ("PlynthEnd", "fixed", "end"))
+MEASURE_SHOTS = {"fixed": "PlynthMeasureFixed", "fly": "PlynthMeasureFly"}
+STOP_SHOT = "PlynthEnd"
+END_SHOT_SECONDS = 2.0
 # How long the camera stays still after ProfileGPU, so the frame it profiles is one of the fixed camera.
 PROFILE_GPU_HOLD_SECONDS = 1.0
 
@@ -139,7 +156,8 @@ def read_settings(path):
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
                 "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
-                "save_level": True, "lights_off": True, "settle_seconds": 5.0, "placement": "pcg"}
+                "save_level": True, "lights_off": True, "clouds_off": True, "settle_seconds": 5.0, "placement": "pcg",
+                "sequence": "/Game/PlynthPerf/LS_PlynthPerf_Packaged"}
     for key, value in defaults.items():
         settings.setdefault(key, value)
     if not settings.get("blueprints"):
@@ -224,92 +242,6 @@ def roof_views(half):
 # Returns the cameras of the streaming measure in the street: standing still, then travelling along the street.
 def street_views(x):
     return {"fixed": lambda share: street_camera(x, 0.0), "fly": lambda share: street_camera(x, share)}
-
-
-# Returns the average, middle, 95th and 99th percentile and largest value of a list of numbers, or None.
-def stats(values):
-    values = sorted(float(value) for value in values)
-    if not values:
-        return None
-
-    def percentile(share):
-        return values[min(len(values) - 1, int(math.ceil(share * len(values))) - 1)]
-
-    return {"avg": round(sum(values) / len(values), 3), "p50": round(percentile(0.5), 3),
-            "p95": round(percentile(0.95), 3), "p99": round(percentile(0.99), 3), "max": round(values[-1], 3)}
-
-
-# Returns what a list of frame times in seconds says: frame count, seconds, frame milliseconds and frames a second.
-def frame_summary(deltas):
-    milliseconds = [delta * 1000.0 for delta in deltas if delta > 0.0]
-    total = sum(deltas)
-    return {"frames": len(milliseconds), "seconds": round(total, 3), "frame_ms": stats(milliseconds),
-            "fps": round(len(milliseconds) / total, 2) if total > 0.0 else None}
-
-
-# Reads a CSV profile and returns the stats of the columns in CSV_COLUMNS that it has, with the frame count, and the
-# average and 95th percentile milliseconds of each GPU pass column under gpu_passes, by pass name.
-# The engine ends the file with a row of capture details and may repeat the header; both are left out.
-def parse_csv(text):
-    rows = [line.split(",") for line in text.splitlines() if line.strip()]
-    if not rows:
-        return {"frames": 0}
-    header = [name.strip() for name in rows[0]]
-    columns = dict((name, []) for name in header)
-    frames = 0
-    for row in rows[1:]:
-        first = row[0].strip()
-        if first.startswith("[") or [cell.strip() for cell in row] == header:
-            break
-        frames += 1
-        for name, cell in zip(header, row):
-            try:
-                columns[name].append(float(cell))
-            except ValueError:
-                pass
-    found = {"frames": frames}
-    for key, names in CSV_COLUMNS.items():
-        for name in names:
-            if columns.get(name):
-                found[key] = stats(columns[name])
-                break
-    passes = {}
-    for name, values in columns.items():
-        if name.startswith(GPU_PREFIX) and values:
-            found_stats = stats(values)
-            passes[name[len(GPU_PREFIX):]] = {"avg": found_stats["avg"], "p95": found_stats["p95"]}
-    if passes:
-        found["gpu_passes"] = passes
-    return found
-
-
-# Reads a memory report and returns the process memory and the texture memory in megabytes, where it has them.
-def parse_memreport(text):
-    found = {}
-    for line in text.splitlines():
-        line = line.strip()
-        for prefix, key in (("Process Physical Memory:", "process_physical"), ("Process Virtual Memory:", "process_virtual")):
-            if line.startswith(prefix) and key + "_mb" not in found:
-                numbers = numbers_in(line[len(prefix):])
-                if len(numbers) >= 2:
-                    found[key + "_mb"] = numbers[0]
-                    found[key + "_peak_mb"] = numbers[1]
-        if line.startswith("Total size: InMem=") and "textures_mb" not in found:
-            numbers = numbers_in(line[len("Total size: InMem="):])
-            if numbers:
-                found["textures_mb"] = numbers[0]
-    return found
-
-
-# Returns the numbers in a piece of text, in order.
-def numbers_in(text):
-    numbers = []
-    for word in text.replace(",", " ").split():
-        try:
-            numbers.append(float(word))
-        except ValueError:
-            pass
-    return numbers
 
 
 # Returns the files below a folder that match one of the patterns.
@@ -850,6 +782,106 @@ def show_copy_lights(visible):
     return changed
 
 
+# Shows or hides the open world template's volumetric cloud. Gives how many cloud components it changed.
+def show_clouds(visible):
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    changed = 0
+    for actor in tools.get_all_level_actors():
+        if type(actor).__name__ not in CLOUD_CLASSES:
+            continue
+        for cloud in actor.get_components_by_class(unreal.VolumetricCloudComponent):
+            cloud.set_visibility(visible, False)
+            changed += 1
+    return changed
+
+
+# Reads the first of a component's settings that it answers to, or None when it answers to none of them.
+def first_setting(component, names):
+    for name in names:
+        try:
+            return component.get_editor_property(name)
+        except Exception:
+            continue
+    return None
+
+
+# Says whether a component has no collision, or None when the engine does not tell.
+def without_collision(component):
+    try:
+        value = component.get_collision_enabled()
+    except Exception:
+        return None
+    return str(value).upper().endswith("NO_COLLISION")
+
+
+# Returns the materials a mesh component draws with.
+def component_materials(component):
+    reader = getattr(component, "get_materials", None)
+    if reader is not None:
+        return [material for material in reader() if material is not None]
+    count = component.get_num_materials()
+    return [material for material in (component.get_material(index) for index in range(count)) if material is not None]
+
+
+# Returns a building copy and the actors its child actor components made, such as its doors and windows.
+def copy_and_children(actor):
+    found = [actor]
+    for holder in actor.get_components_by_class(unreal.ChildActorComponent):
+        child = holder.get_editor_property("child_actor")
+        if child is not None:
+            found.append(child)
+    return found
+
+
+# Counts over every placed copy: the mesh components, those without Nanite (each one costs an occlusion test) and
+# how many of them are kept out of occlusion tests, the components without distance field lighting and without
+# collision, and the unique materials they draw with, with how many are material instances and shared ones.
+def census():
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    found = dict((name, 0) for name in ("copies", "components", "not_nanite", "no_occlusion_test", "no_distance_field",
+                                        "no_collision"))
+    unknown = set()
+    materials = {}
+    for actor in tools.get_all_level_actors():
+        if COPY_TAG not in [str(tag) for tag in actor.get_editor_property("tags")]:
+            continue
+        found["copies"] += 1
+        for owner in copy_and_children(actor):
+            for component in owner.get_components_by_class(unreal.StaticMeshComponent):
+                found["components"] += 1
+                try:
+                    nanite = mesh_nanite(component)[1]
+                except Exception:
+                    nanite = None
+                occlusion = first_setting(component, OCCLUSION_SETTINGS)
+                if occlusion is None:
+                    unknown.add("occlusion")
+                if nanite is not True:
+                    found["not_nanite"] += 1
+                    found["no_occlusion_test"] += 1 if occlusion is True else 0
+                distance = first_setting(component, DISTANCE_FIELD_SETTINGS)
+                if distance is None:
+                    unknown.add("distance field lighting")
+                found["no_distance_field"] += 1 if distance is False else 0
+                collision = without_collision(component)
+                if collision is None:
+                    unknown.add("collision")
+                found["no_collision"] += 1 if collision else 0
+                try:
+                    for material in component_materials(component):
+                        materials[material.get_path_name()] = type(material).__name__
+                except Exception:
+                    unknown.add("materials")
+    found["materials"] = len(materials)
+    found["material_instances"] = sum(1 for kind in materials.values() if "MaterialInstance" in kind)
+    found["shared_material_instances"] = sum(1 for path in materials if path.startswith(SHARED_PREFIX))
+    for what in sorted(unknown):
+        note = "the census found no %s setting on some mesh components" % what
+        if note not in NOTES:
+            NOTES.append(note)
+    return found
+
+
 # Makes the copy nearest a point the actor every loaded copy's doors and windows measure their distance from, as the
 # player would be there, since a simulated world has no player. Gives the copy's label and how many copies watch it.
 def watch_from(point):
@@ -933,6 +965,8 @@ class Run:
         self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None), ("measure", "city")]
         if self.settings["lights_off"]:
             self.stages += [("lights", "off"), ("settle", None), ("measure", LIGHTS_OFF_LABEL), ("lights", "on")]
+        if self.settings["clouds_off"]:
+            self.stages += [("clouds", "off"), ("settle", None), ("measure", CLOUDS_OFF_LABEL), ("clouds", "on")]
         self.stages += [("picture", None), ("save", None)]
         self.placed = 0
         self.progress("started")
@@ -959,12 +993,16 @@ class Run:
         self.progress(kind if label is None else "%s-%s" % (kind, label))
         self.do(kind, label, now)
 
-    # Does one stage of the all loaded session. The city with every copy loaded gets the ProfileGPU tree; the measure with
-    # the lights hidden skips the memory report, which the lights do not change.
+    # Does one stage of the all loaded session. The city with every copy loaded gets the ProfileGPU tree; the measures with
+    # the lights or the cloud hidden skip the memory report, which neither changes.
     def do(self, kind, label, now):
         if kind == "measure":
             self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"],
-                                   memory=label != LIGHTS_OFF_LABEL, profile_gpu=label == "city")
+                                   memory=label not in (LIGHTS_OFF_LABEL, CLOUDS_OFF_LABEL), profile_gpu=label == "city")
+        elif kind == "clouds":
+            key = "clouds_hidden" if label == "off" else "clouds_shown"
+            self.result[key] = optional("showing or hiding the template's volumetric cloud",
+                                        lambda: show_clouds(label == "on"))
         elif kind == "lights":
             key = "lights_hidden" if label == "off" else "lights_shown"
             self.result[key] = optional("showing or hiding the lights of the copies",
@@ -988,6 +1026,7 @@ class Run:
             self.result["placed"] = self.placed
             self.result["wait_for_rendering_seconds"] = wait_for_rendering()
             self.result["level_counts"] = level_counts()
+            self.result["census"] = optional("counting the components and materials of the copies", census)
         elif kind == "warmup":
             self.until = clock() + float(self.settings["warmup_seconds"])
         elif kind == "picture" and self.settings["picture"]:
@@ -1100,6 +1139,180 @@ class StreamRun(Run):
         elif kind == "end":
             editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
             optional("ending the simulation", lambda: editor.editor_request_end_play())
+
+
+# Returns the shots of the packaged sequence in order, each with its name, its camera ("fixed" or "fly") and its first
+# and end frame at rate frames a second: a warm up hold, the fixed camera and the fly path to warm up, the same two to
+# measure, and a short end shot.
+def shot_plan(hold_seconds, measure_seconds, rate=SEQUENCE_RATE):
+    lengths = {"hold": float(hold_seconds), "measure": float(measure_seconds), "end": END_SHOT_SECONDS}
+    plan = []
+    start = 0
+    for name, view, length in SHOTS:
+        frames = max(1, int(round(lengths[length] * rate)))
+        plan.append({"name": name, "view": view, "start": start, "end": start + frames})
+        start += frames
+    return plan
+
+
+# Returns the camera keys of the packaged sequence: (frame, location, (pitch, yaw), interpolation). A fixed shot holds
+# the fixed camera from its first frame; a fly shot moves in a straight line from the start of the fly path at its first
+# frame to the end of it at its last frame, as the editor's fly path does.
+def sequence_keys(half, plan):
+    keys = []
+    for shot in plan:
+        if shot["view"] == "fixed":
+            location, rotation = fixed_camera(half)
+            keys.append((shot["start"], location, rotation, "CONSTANT"))
+            continue
+        location, rotation = fly_camera(half, 0.0)
+        keys.append((shot["start"], location, rotation, "LINEAR"))
+        location, rotation = fly_camera(half, 1.0)
+        keys.append((shot["end"] - 1, location, rotation, "CONSTANT"))
+    return keys
+
+
+# Makes a level sequence asset that plays frames frames at SEQUENCE_RATE. Raises when it cannot be made.
+def new_sequence(folder, name, frames):
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    sequence = tools.create_asset(name, folder, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
+    if sequence is None:
+        raise RuntimeError("the level sequence %s/%s could not be made" % (folder, name))
+    sequence.set_display_rate(unreal.FrameRate(SEQUENCE_RATE, 1))
+    sequence.set_playback_start(0)
+    sequence.set_playback_end(frames)
+    return sequence
+
+
+# Places the camera the sequence moves, at the fixed camera, seeing as wide as the level editor's camera, always loaded.
+def place_camera(half):
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    location, (pitch, yaw) = fixed_camera(half)
+    camera = tools.spawn_actor_from_class(unreal.CameraActor, unreal.Vector(*location),
+                                          unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw))
+    if camera is None:
+        raise RuntimeError("the camera of the sequence could not be placed")
+    optional("labelling the camera", lambda: camera.set_actor_label(CAMERA_LABEL))
+    optional("putting the camera in the outliner folder", lambda: camera.set_folder_path(FOLDER))
+    lens = camera.get_editor_property("camera_component")
+    lens.set_editor_property("field_of_view", CAMERA_FIELD_OF_VIEW)
+    optional("letting the camera fill the screen", lambda: lens.set_editor_property("constrain_aspect_ratio", False))
+    optional("keeping the camera loaded", lambda: camera.set_editor_property("is_spatially_loaded", False))
+    return camera
+
+
+# Keys the location and turn of the camera on a transform section: Location.X, Y, Z and Rotation.X (roll), Y (pitch)
+# and Z (yaw), found by their channel names, else in that order.
+def key_transform(section, keys):
+    channels = list(section.get_all_channels())
+    named = {}
+    for channel in channels:
+        name = optional("reading a channel name", lambda: str(channel.get_editor_property("channel_name")), "")
+        named[name] = channel
+    order = ("Location.X", "Location.Y", "Location.Z", "Rotation.X", "Rotation.Y", "Rotation.Z")
+    wanted = [named.get(name) for name in order]
+    if None in wanted:
+        if len(channels) < len(order):
+            raise RuntimeError("the camera's transform section has %d channels, not 6 or more" % len(channels))
+        wanted = channels[:len(order)]
+    for frame, location, (pitch, yaw), interpolation in keys:
+        mode = getattr(unreal.MovieSceneKeyInterpolation, interpolation)
+        for channel, value in zip(wanted, (location[0], location[1], location[2], 0.0, pitch, yaw)):
+            channel.add_key(unreal.FrameNumber(frame), float(value), 0.0, unreal.SequenceTimeUnit.DISPLAY_RATE, mode)
+
+
+# Returns the id the camera cut track uses to find a binding of the sequence.
+def binding_id(sequence, binding):
+    try:
+        return sequence.get_portable_binding_id(sequence, binding)
+    except Exception:
+        return sequence.get_binding_id(binding)
+
+
+# Places the actor that plays the sequence once as soon as the game starts, with the player hidden and still, always
+# loaded.
+def place_sequence_actor(sequence):
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = tools.spawn_actor_from_class(unreal.LevelSequenceActor, unreal.Vector(0.0, 0.0, 0.0),
+                                         unreal.Rotator(0.0, 0.0, 0.0))
+    if actor is None:
+        raise RuntimeError("the actor that plays the sequence could not be placed")
+    actor.set_sequence(sequence)
+    playback = actor.get_editor_property("playback_settings")
+    playback.set_editor_property("auto_play", True)
+    for name in ("disable_movement_input", "disable_look_at_input", "hide_player", "hide_hud"):
+        optional("the sequence setting %s" % name, lambda: playback.set_editor_property(name, True))
+    actor.set_editor_property("playback_settings", playback)
+    optional("labelling the sequence actor", lambda: actor.set_actor_label(SEQUENCE_ACTOR_LABEL))
+    optional("putting the sequence actor in the outliner folder", lambda: actor.set_folder_path(FOLDER))
+    optional("keeping the sequence actor loaded", lambda: actor.set_editor_property("is_spatially_loaded", False))
+    return actor
+
+
+# Makes the level sequence the packaged game plays: a camera keyed along the shots, a camera cut to it for the whole
+# sequence, a shot track whose shots carry the names the CSV profile gets as events, and the actor that plays it.
+# Gives what the runner needs to know of it.
+def build_sequence(settings, half):
+    plan = shot_plan(settings["warmup_seconds"], settings["measure_seconds"])
+    end = plan[-1]["end"]
+    folder, name = settings["sequence"].rsplit("/", 1)
+    sequence = new_sequence(folder, name, end)
+    camera = place_camera(half)
+    binding = sequence.add_possessable(camera)
+    moves = binding.add_track(unreal.MovieScene3DTransformTrack).add_section()
+    moves.set_range(0, end)
+    key_transform(moves, sequence_keys(half, plan))
+    cut = sequence.add_track(unreal.MovieSceneCameraCutTrack).add_section()
+    cut.set_range(0, end)
+    cut.set_camera_binding_id(binding_id(sequence, binding))
+    shots = sequence.add_track(unreal.MovieSceneCinematicShotTrack)
+    for shot in plan:
+        section = shots.add_section()
+        section.set_sequence(new_sequence(SHOT_FOLDER, shot["name"], shot["end"] - shot["start"]))
+        section.set_range(shot["start"], shot["end"])
+        optional("naming the shot %s" % shot["name"], lambda: section.set_shot_display_name(shot["name"]))
+    place_sequence_actor(sequence)
+    return {"path": settings["sequence"], "rate": SEQUENCE_RATE, "frames": end, "seconds": round(end / float(SEQUENCE_RATE), 2),
+            "shots": [{"name": shot["name"], "view": shot["view"], "start_s": round(shot["start"] / float(SEQUENCE_RATE), 2),
+                       "end_s": round(shot["end"] / float(SEQUENCE_RATE), 2)} for shot in plan],
+            "measure_shots": dict(MEASURE_SHOTS), "stop_shot": STOP_SHOT, "camera": CAMERA_LABEL,
+            "field_of_view": CAMERA_FIELD_OF_VIEW}
+
+
+# Keeps the copies and the PCG volume that scattered them loaded at all times, as the copies are in the editor run, so
+# World Partition does not stream them in the game. Gives how many actors it changed.
+def keep_loaded():
+    tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    changed = 0
+    for actor in tools.get_all_level_actors():
+        copy = COPY_TAG in [str(tag) for tag in actor.get_editor_property("tags")]
+        if copy or isinstance(actor, unreal.PCGVolume):
+            actor.set_editor_property("is_spatially_loaded", False)
+            changed += 1
+    return changed
+
+
+class PackageRun(Run):
+    # Builds the level the packaged game measures: the same copies on the same grid as the editor run, every copy
+    # always loaded, and the level sequence that flies the editor run's cameras. Saves it and writes package.json.
+    def __init__(self, settings):
+        super().__init__(settings)
+        self.result["format"] = PACKAGE_FORMAT
+        self.result_name = "package.json"
+
+    # Plans the stages after the level and the grid are made as in the editor run.
+    def start(self):
+        super().start()
+        self.stages = [("place", None), ("ready", None), ("keep", None), ("sequence", None), ("save", None)]
+
+    # Does one stage of the package session.
+    def do(self, kind, label, now):
+        if kind == "keep":
+            self.result["kept_loaded"] = keep_loaded()
+        elif kind == "sequence":
+            self.result["sequence"] = build_sequence(self.settings, self.half)
+        else:
+            super().do(kind, label, now)
 
 
 class Measure:
@@ -1218,6 +1431,12 @@ def run(settings_path):
 # HLODs. Returns at once and writes stream.json when it ends.
 def stream(settings_path):
     begin(StreamRun, settings_path)
+
+
+# Builds and saves the level of the packaged game run from the same settings file, with the copies placed as in run()
+# and the level sequence the game plays. Returns at once and writes package.json when it ends.
+def package(settings_path):
+    begin(PackageRun, settings_path)
 
 
 # Starts a run of the class given from a settings file.
