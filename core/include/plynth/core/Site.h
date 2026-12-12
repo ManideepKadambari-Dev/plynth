@@ -21,17 +21,21 @@ namespace plynth {
 //   ground     Site_Ground (plynth_id "ground"): one face at Z 0 over the bounds of everything built plus margin,
 //              with holes where the ground floor's footprint (grown by the foundation band when it is on), the
 //              outline of every floor below ground with its courtyards (so a basement shows its cut and a light
-//              well stays open), the stairs and ramps on those floors, the site surfaces and the skirts of the
-//              ground floor's decks stand; ground slot (or its material). Collision: kGroundDepth deep under it, cut into
+//              well stays open), the stairs and ramps on those floors, the site surfaces, the skirts of the
+//              ground floor's skirted decks and the outlines of its unskirted decks that reach down to the ground
+//              stand; ground slot (or its material). Collision: kGroundDepth deep under it, cut into
 //              convex pieces round the holes.
 //   surfaces   <surface>_Surface: a prism of its outline from 0 to thickness, or one face at Z 0 when thinner than
-//              0.1 mm; paving slot, ground slot for a lawn. Cut back where the ground floor's footprint stands, and
-//              where a later surface overlaps it, so the later one wins. Collision from kGroundDepth under the
+//              0.1 mm; paving slot, ground slot for a lawn. Cut back where the ground floor's footprint stands,
+//              where a later surface overlaps it, so the later one wins, round the boundary walls standing through
+//              it (their gates left open) and round the ground floor's decks whose bottom is below its top. Collision from kGroundDepth under the
 //              ground to its top.
 //   fences     <boundary>_Fence: the boundary's line in its railing style (Railings.h) on the ground, the gates'
 //              widths left open, each gate <gate>_Gate a frame and bars in the gate's width, a sliding leaf
-//              beside the line on a track, shown closed, with one collision box; fence slot (the gate's material,
-//              else the fence's).
+//              beside the line on a track, shown closed, with one collision box, standing on the top of the site
+//              surface under its middle; fence slot (the gate's material, else the fence's). Where boundaries meet,
+//              a wall cuts every fence (which stops 5 cm clear of the wall's face) and of two walls the taller, then
+//              the thicker, then the lower id cuts the other, so none stands in another; a gate leaf stops there too.
 //   walls      <boundary>_Wall: a solid wall along the line thickness wide and height tall, with a wider coping on
 //              top; the boundary_wall slot; gates as for fences, in the fence slot.
 // The part maker "foundation" (order 60, kind "foundation", group "structure"), core/src/parts/makers/

@@ -731,6 +731,96 @@ TEST_CASE("a boundary wall is a solid wall with a wider coping in its slot", "[s
     requireClosedAndPlanar(*built);
 }
 
+TEST_CASE("boundaries that meet stop at the stronger one instead of standing in it", "[site][parts]")
+{
+    // A 1.6 m wall along y = -2 from x 5 to 15, a 2 m pier 0.5 thick on it at x 9.8 to 10.2, and a fence that
+    // starts at the wall's end and runs away from it.
+    Project project = buildProject();
+    SiteBoundary wall = fenceOf("sb1", {{5.0, -2.0}, {15.0, -2.0}});
+    wall.kind = BoundaryKind::Wall;
+    wall.height = 1.6;
+    wall.thickness = 0.2;
+    SiteBoundary pier = fenceOf("sb2", {{9.8, -2.0}, {10.2, -2.0}});
+    pier.kind = BoundaryKind::Wall;
+    pier.height = 2.0;
+    pier.thickness = 0.5;
+    SiteBoundary fence = fenceOf("sb3", {{15.0, -2.0}, {15.0, -6.0}});
+    project.plan.site.boundaries = {wall, pier, fence};
+    const PartOutput out = siteParts(project);
+    const BuildPart* low = partNamed(out, "sb1_Wall");
+    const BuildPart* high = partNamed(out, "sb2_Wall");
+    const BuildPart* bars = partNamed(out, "sb3_Fence");
+    REQUIRE(low != nullptr);
+    REQUIRE(high != nullptr);
+    REQUIRE(bars != nullptr);
+    // Nothing of the lower wall stands in the pier, which keeps its whole length.
+    for (const PartPrism& prism : low->prisms) {
+        double from = 1e9, to = -1e9;
+        for (const Vec2& p : prism.outline) {
+            from = std::min(from, p.x);
+            to = std::max(to, p.x);
+        }
+        CHECK((to <= 9.8 + 1e-6 || from >= 10.2 - 1e-6));
+    }
+    CHECK(xRange(*high).first == Approx(9.8).margin(1e-6));
+    CHECK(xRange(*high).second == Approx(10.2).margin(1e-6));
+    // The fence stops clear of the wall: world y is the plan's turned round, so the fence runs from the wall's face at
+    // y = 2.1 towards y = 6, starting kFenceClearance past it.
+    for (const PartPrism& prism : bars->prisms) {
+        for (const Vec2& p : prism.outline) CHECK(p.y >= 2.1 - 1e-6);
+    }
+    requireClosedAndPlanar(*low);
+}
+
+TEST_CASE("surfaces are cut round boundary walls and low decks, and a gate stands on the surface", "[site][parts]")
+{
+    Project project = buildProject();
+    SiteBoundary wall = fenceOf("sb1", {{5.0, -2.0}, {15.0, -2.0}});
+    wall.kind = BoundaryKind::Wall;
+    wall.height = 1.6;
+    wall.thickness = 0.2;
+    Gate gate = gateOf("g1", 5.0, 3.0);
+    gate.sliding = true;
+    wall.gates = {gate};
+    project.plan.site.boundaries = {wall};
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(6.0, -3.0, 14.0, 1.0), SiteSurfaceKind::Driveway, 0.03)};
+    Deck deck;
+    deck.id = "dk1";
+    deck.outline = rectangle(12.0, 0.0, 14.0, 1.0);
+    deck.top = 0.02;
+    deck.thickness = 0.1;
+    deck.skirt = false;
+    project.plan.floors[0].decks.push_back(deck);
+    const PartOutput out = siteParts(project);
+    const BuildPart* drive = partNamed(out, "ss1_Surface");
+    REQUIRE(drive != nullptr);
+    // The driveway loses the wall's band on both sides of the 3 m gate (2.5 m and 2.5 m by 0.2 m) and the deck.
+    CHECK(prismArea(*drive) == Approx(8.0 * 4.0 - 2.0 * 2.5 * 0.2 - 2.0 * 1.0).margin(1e-4));
+    requireClosedAndPlanar(*drive);
+    // The sliding gate's track sits on the driveway's top.
+    const BuildPart* leaf = partNamed(out, "g1_Gate");
+    REQUIRE(leaf != nullptr);
+    double lowest = 1e9;
+    for (const PartPrism& prism : leaf->prisms) lowest = std::min(lowest, prism.bottom);
+    CHECK(lowest == Approx(0.03));
+}
+
+TEST_CASE("the ground stops at a deck that reaches into it", "[site][parts]")
+{
+    Project project = groundProject(2.0);
+    Deck deck;
+    deck.id = "dk1";
+    deck.outline = rectangle(4.1, 0.0, 7.0, 2.0);
+    deck.top = 0.05;
+    deck.thickness = 0.12;
+    deck.skirt = false;
+    project.plan.floors[0].decks.push_back(deck);
+    const PartOutput out = siteParts(project);
+    const BuildPart* ground = partNamed(out, "Site_Ground");
+    REQUIRE(ground != nullptr);
+    CHECK(faceArea(*ground) == Approx(11.1 * 8.2 - 4.2 * 4.2 - 2.9 * 2.0).margin(1e-4));
+}
+
 TEST_CASE("a boundary that crosses the building is built with a warning", "[site][parts]")
 {
     Project project = buildProject();

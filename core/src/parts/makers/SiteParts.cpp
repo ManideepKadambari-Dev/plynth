@@ -41,6 +41,7 @@ constexpr double kTrackHeight = 0.03;      // metres; the rail a sliding leaf ru
 constexpr double kSlideOffset = 0.08;      // metres; a sliding leaf runs beside the line, not on it
 constexpr double kBuildingSlack = 0.05;    // metres a boundary may reach into the building before it counts
 constexpr double kSampleStep = 0.05;       // metres between the points of a boundary tested against the building
+constexpr double kFenceClearance = 0.05;   // metres a fence stops short of a wall face, clear of its end post
 
 // A boundary wall as a style: a solid wall thickness wide with a coping on top, no posts. It is not registered,
 // so it is no railing style.
@@ -128,7 +129,7 @@ std::vector<RailingPiece> gatePieces(double width, double top, bool sliding)
     return out;
 }
 
-// A box on the ground along a run, half wide on each side, from 0 to top, anticlockwise.
+// A box along a run, half wide on each side, from the run's foot to top above it, anticlockwise.
 CollisionPiece runBox(const RailingRun& run, double half, double top)
 {
     const double dx = run.end.x - run.start.x;
@@ -141,8 +142,8 @@ CollisionPiece runBox(const RailingRun& run, double half, double top)
                    {run.end.x + right.x, run.end.y + right.y},
                    {run.start.x + right.x, run.start.y + right.y}};
     if (signedArea(box.outline) < 0.0) std::reverse(box.outline.begin(), box.outline.end());
-    box.bottom = 0.0;
-    box.top = top;
+    box.bottom = run.start.z;
+    box.top = run.start.z + top;
     return box;
 }
 
@@ -186,6 +187,88 @@ void widen(double& x0, double& y0, double& x1, double& y1, Vec2 p)
     y1 = std::max(y1, p.y);
 }
 
+// The plan band a boundary stands on: its stretches (its gates left open) widened by half on each side.
+Clipper2Lib::PathsD stretchBand(const BoundaryLayout& layout, double half)
+{
+    Clipper2Lib::PathsD lines;
+    for (const std::vector<Vec2>& stretch : layout.stretches) {
+        Clipper2Lib::PathD path;
+        for (const Vec2& p : stretch) path.emplace_back(p.x, p.y);
+        if (path.size() >= 2) lines.push_back(std::move(path));
+    }
+    if (lines.empty() || !(half > 0.0)) return {};
+    return Clipper2Lib::InflatePaths(lines, half, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Butt, 4.0, kRingDigits);
+}
+
+// The parts of the lines that lie outside the areas, each at least kSamePoint long.
+std::vector<std::vector<Vec2>> outsideOf(const std::vector<std::vector<Vec2>>& lines, const Clipper2Lib::PathsD& areas)
+{
+    if (areas.empty()) return lines;
+    Clipper2Lib::ClipperD clipper(kRingDigits);
+    Clipper2Lib::PathsD subject;
+    for (const std::vector<Vec2>& line : lines) {
+        Clipper2Lib::PathD path;
+        for (const Vec2& p : line) path.emplace_back(p.x, p.y);
+        if (path.size() >= 2) subject.push_back(std::move(path));
+    }
+    clipper.AddOpenSubject(subject);
+    clipper.AddClip(areas);
+    Clipper2Lib::PathsD closed;
+    Clipper2Lib::PathsD open;
+    clipper.Execute(Clipper2Lib::ClipType::Difference, Clipper2Lib::FillRule::NonZero, closed, open);
+    std::vector<std::vector<Vec2>> out;
+    for (const Clipper2Lib::PathD& path : open) {
+        std::vector<Vec2> line;
+        double length = 0.0;
+        for (const Clipper2Lib::PointD& p : path) {
+            if (!line.empty()) length += distance(line.back(), {p.x, p.y});
+            line.push_back({p.x, p.y});
+        }
+        if (line.size() >= 2 && length >= site::kSamePoint) out.push_back(std::move(line));
+    }
+    return out;
+}
+
+// Says whether boundary a cuts boundary b where they meet: a wall cuts every fence, and of two walls the taller,
+// then the thicker, then the one listed by the lower id cuts the other, so the two never stand in each other.
+bool cuts(const SiteBoundary& a, const SiteBoundary& b)
+{
+    if (a.kind != BoundaryKind::Wall || a.id == b.id) return false;
+    if (b.kind != BoundaryKind::Wall) return true;
+    if (std::fabs(a.height - b.height) > 1e-9) return a.height > b.height;
+    if (std::fabs(a.thickness - b.thickness) > 1e-9) return a.thickness > b.thickness;
+    return a.id < b.id;
+}
+
+// The areas a boundary stops at: the bands of the walls that cut it. Where two walls are nearly as high the band
+// takes in the coping's overhang too, so the copings do not overlap; a fence stops clear of its end post.
+Clipper2Lib::PathsD stopsFor(const SiteBoundary& boundary, const std::vector<SiteBoundary>& all,
+                             const std::vector<BoundaryLayout>& layouts)
+{
+    Clipper2Lib::PathsD out;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (!cuts(all[i], boundary)) continue;
+        double half = all[i].thickness / 2.0;
+        if (boundary.kind != BoundaryKind::Wall) half += kFenceClearance;
+        else if (std::fabs(all[i].height - boundary.height) < kCopingHeight) half += kCopingOverhang;
+        const Clipper2Lib::PathsD band = stretchBand(layouts[i], half);
+        out.insert(out.end(), band.begin(), band.end());
+    }
+    return out;
+}
+
+// The height of the top of the site surface under a plan point, 0 where there is none.
+double surfaceTopAt(const std::vector<SiteSurface>& surfaces, Vec2 p)
+{
+    double top = 0.0;
+    for (const SiteSurface& surface : surfaces) {
+        if (surface.thickness < kFlatSurface) continue;
+        const std::vector<Vec2> ring = parts::pointsOf(surface.outline);
+        if (ring.size() >= 3 && insidePolygon(p, ring)) top = std::max(top, surface.thickness);
+    }
+    return top;
+}
+
 // Makes the site round the building: the ground, the surfaces, the fences and walls and their gates.
 class SiteMaker final : public PartMaker {
 public:
@@ -217,10 +300,24 @@ public:
             standing.insert(standing.end(), band.begin(), band.end());
         }
 
+        std::vector<BoundaryLayout> layouts;
+        for (const SiteBoundary& boundary : plan.site.boundaries) layouts.push_back(boundaryLayout(boundary));
+        // What a surface is cut round besides the building: the boundary walls standing through it and the decks of
+        // the ground floor that reach down into it.
+        Clipper2Lib::PathsD wallBands;
+        for (std::size_t i = 0; i < layouts.size(); ++i) {
+            if (plan.site.boundaries[i].kind != BoundaryKind::Wall) continue;
+            const Clipper2Lib::PathsD band = stretchBand(layouts[i], plan.site.boundaries[i].thickness / 2.0);
+            wallBands.insert(wallBands.end(), band.begin(), band.end());
+        }
+
         Clipper2Lib::PathsD surfaceOutlines;
-        surfaceParts(project, ground, footprint, standing, out, surfaceOutlines);
+        surfaceParts(project, ground, footprint, standing, wallBands, out, surfaceOutlines);
         const std::vector<RingPiece> inside = buildingInside(footprint);
-        for (const SiteBoundary& boundary : plan.site.boundaries) boundaryParts(project, ground, boundary, inside, out);
+        for (std::size_t i = 0; i < plan.site.boundaries.size(); ++i) {
+            const SiteBoundary& boundary = plan.site.boundaries[i];
+            boundaryParts(project, ground, boundary, layouts[i], stopsFor(boundary, plan.site.boundaries, layouts), inside, out);
+        }
         if (plan.site.ground.enabled) groundPart(project, ground, standing, surfaceOutlines, out);
         return out;
     }
@@ -229,7 +326,8 @@ private:
     // One part per site surface, cut back where the building or a later surface stands. Only a reach into the
     // footprint itself is a warning. Adds the outline of every surface that is built to outlines.
     static void surfaceParts(const Project& project, const Floor& ground, const Clipper2Lib::PathsD& footprint,
-                             const Clipper2Lib::PathsD& standing, PartOutput& out, Clipper2Lib::PathsD& outlines)
+                             const Clipper2Lib::PathsD& standing, const Clipper2Lib::PathsD& wallBands, PartOutput& out,
+                             Clipper2Lib::PathsD& outlines)
     {
         const std::vector<SiteSurface>& surfaces = project.plan.site.surfaces;
         std::vector<std::optional<Clipper2Lib::PathD>> paths(surfaces.size());
@@ -250,6 +348,13 @@ private:
             Clipper2Lib::PathsD cutters = standing;
             for (std::size_t j = i + 1; j < surfaces.size(); ++j) {
                 if (paths[j]) cutters.push_back(*paths[j]);
+            }
+            cutters.insert(cutters.end(), wallBands.begin(), wallBands.end());
+            for (const Deck& deck : ground.decks) {
+                const std::vector<Vec2> points = parts::pointsOf(deck.outline);
+                if (deck.top - deck.thickness < std::max(surface.thickness, 0.0) - 1e-9 && parts::simpleOutline(points)) {
+                    cutters.push_back(leftPath(detail::withoutRepeats(points)));
+                }
             }
             if (!footprint.empty() && parts::areaOf(clipped(Clipper2Lib::ClipType::Intersection, subject, footprint)) > 1e-6) {
                 out.problems.push_back(siteProblem(surface.id, "site_overlaps_building", BuildSeverity::Warning,
@@ -290,11 +395,11 @@ private:
 
     // The fence or wall of one boundary with the gates left open, and one part per gate.
     static void boundaryParts(const Project& project, const Floor& ground, const SiteBoundary& boundary,
+                              const BoundaryLayout& layout, const Clipper2Lib::PathsD& stops,
                               const std::vector<RingPiece>& inside, PartOutput& out)
     {
         const bool wall = boundary.kind == BoundaryKind::Wall;
         const std::string word = wall ? "Boundary wall " : "Fence ";
-        const BoundaryLayout layout = boundaryLayout(boundary);
         const BoundaryLine& line = layout.line;
         if (line.starts.empty() || line.length <= 0.0) {
             out.problems.push_back(siteProblem(boundary.id, "site_outline_invalid", BuildSeverity::Error,
@@ -340,7 +445,7 @@ private:
         part.kind = "site";
         part.id = boundary.id;
         part.bevel = wall;
-        for (const std::vector<Vec2>& stretch : layout.stretches) {
+        for (const std::vector<Vec2>& stretch : outsideOf(layout.stretches, stops)) {
             railing::addRuns(part, groundRuns(stretch), used, boundary.height, slot, glassSlot);
         }
         if (!part.prisms.empty() || !part.sweeps.empty()) out.parts.push_back(std::move(part));
@@ -350,13 +455,25 @@ private:
             const Gate& gate = boundary.gates[placed.index];
             const std::optional<std::string> material = gate.material ? gate.material : (wall ? std::nullopt : boundary.material);
             const std::string gateSlot = partSlot(project, Surface::Fence, material).slot;
-            const RailingRun run = groundRun(linePointAt(line, placed.from), linePointAt(line, placed.to));
+            // A leaf stops at a wall that cuts this boundary and stands on the surface under it, not in it.
+            const std::vector<Vec2> span{linePointAt(line, placed.from), linePointAt(line, placed.to)};
+            const std::vector<std::vector<Vec2>> spans = outsideOf(std::vector<std::vector<Vec2>>{span}, stops);
+            if (spans.empty()) continue;
+            const auto longest = std::max_element(spans.begin(), spans.end(), [](const auto& a, const auto& b) {
+                return distance(a.front(), a.back()) < distance(b.front(), b.back());
+            });
+            const Vec2 from = longest->front();
+            const Vec2 to = longest->back();
+            RailingRun run = groundRun(from, to);
+            const double lift = surfaceTopAt(project.plan.site.surfaces, {(from.x + to.x) / 2.0, (from.y + to.y) / 2.0});
+            run.start.z += lift;
+            run.end.z += lift;
             BuildPart leaf;
             leaf.object = gate.id + "_Gate";
             leaf.kind = "gate";
             leaf.id = gate.id;
             leaf.bevel = false;
-            railing::addPieces(leaf, run, gatePieces(placed.to - placed.from, leafTop, gate.sliding), gateSlot, gateSlot);
+            railing::addPieces(leaf, run, gatePieces(distance(from, to), leafTop, gate.sliding), gateSlot, gateSlot);
             leaf.collision.push_back(runBox(run, gate.sliding ? kSlideOffset + kGateMember : kGateMember, leafTop));
             if (!leaf.prisms.empty()) out.parts.push_back(std::move(leaf));
         }
@@ -470,11 +587,17 @@ private:
         holes.insert(holes.end(), sunken.begin(), sunken.end());
         holes.insert(holes.end(), surfaceOutlines.begin(), surfaceOutlines.end());
         for (const Deck& deck : ground.decks) {
-            if (!deck.skirt || !(deck.top - deck.thickness > 1e-6)) continue;
             const std::vector<Vec2> points = parts::pointsOf(deck.outline);
             if (!parts::simpleOutline(points)) continue;
-            const Clipper2Lib::PathsD skirt = offsetByTurning({leftPath(detail::withoutRepeats(points))}, -kSkirtInset);
-            holes.insert(holes.end(), skirt.begin(), skirt.end());
+            const Clipper2Lib::PathsD outline{leftPath(detail::withoutRepeats(points))};
+            if (deck.skirt && deck.top - deck.thickness > 1e-6) {
+                const Clipper2Lib::PathsD skirt = offsetByTurning(outline, -kSkirtInset);
+                holes.insert(holes.end(), skirt.begin(), skirt.end());
+            } else if (deck.top - deck.thickness < 1e-6) {
+                // A deck that reaches the ground stands in it: the ground stops at its edge instead of running
+                // through it.
+                holes.insert(holes.end(), outline.begin(), outline.end());
+            }
         }
 
         const std::vector<RingPiece> pieces = piecesOf(clipAndTidy(Clipper2Lib::ClipType::Difference, rectangle, holes));
