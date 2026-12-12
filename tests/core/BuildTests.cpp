@@ -316,6 +316,23 @@ TEST_CASE("readBuildReport gives back an equal report", "[core][build][run]") {
     REQUIRE(buildReportToJson(badRead.report) == buildReportToJson(bad));
 }
 
+TEST_CASE("readBuildReport knows every error code, the newest ones too", "[core][build][run]") {
+    BuildFixture f("run-read-codes");
+    fs::create_directories(f.projectFolder / "build");
+    for (const ErrorCode code : allErrorCodes()) {
+        if (code == ErrorCode::None) continue;
+        BuildReport report;
+        report.jobId = "build-00000001";
+        report.startedAt = sessionNow();
+        report.status = fail(code, "It failed.");
+        std::ofstream(f.reportFile(), std::ios::binary | std::ios::trunc) << buildReportToJson(report).dump(2);
+        const BuildReportRead read = readBuildReport(f.projectFolder);
+        INFO(errorCodeName(code));
+        plynth::test::requireOk(read.status);
+        CHECK(read.report.status.code == code);
+    }
+}
+
 TEST_CASE("readBuildReport says not_found and bad_file", "[core][build][run]") {
     plynth::test::TempDir tmp("build-read-bad");
     REQUIRE(readBuildReport(tmp.path()).status.code == ErrorCode::NotFound);

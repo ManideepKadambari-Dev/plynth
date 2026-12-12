@@ -125,8 +125,7 @@ Json pathOrNull(const fs::path& path)
 // The error code with this stable name. None when unknown.
 ErrorCode errorCodeFromName(std::string_view name)
 {
-    for (int i = 0; i <= static_cast<int>(ErrorCode::QualityFailed); ++i) {
-        const ErrorCode code = static_cast<ErrorCode>(i);
+    for (const ErrorCode code : allErrorCodes()) {
         if (errorCodeName(code) == name) return code;
     }
     return ErrorCode::None;

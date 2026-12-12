@@ -616,6 +616,23 @@ TEST_CASE("readExportReport gives back the report that was written", "[core][exp
     REQUIRE(exportReportToJson(readBlocked.report) == exportReportToJson(blocked));
 }
 
+TEST_CASE("readExportReport knows every error code, the newest ones too", "[core][export][run]") {
+    ExportFixture f("run-read-codes");
+    fs::create_directories(f.exportDir());
+    for (const ErrorCode code : allErrorCodes()) {
+        if (code == ErrorCode::None) continue;
+        ExportReport report;
+        report.jobId = "export-00000001";
+        report.startedAt = sessionNow();
+        report.status = fail(code, "It failed.");
+        std::ofstream(f.reportFile(), std::ios::binary | std::ios::trunc) << exportReportToJson(report).dump(2);
+        const ExportReportRead read = readExportReport(f.projectFolder);
+        INFO(errorCodeName(code));
+        plynth::test::requireOk(read.status);
+        CHECK(read.report.status.code == code);
+    }
+}
+
 TEST_CASE("readExportReport refuses a file that is not a report", "[core][export][run]") {
     ExportFixture f("run-read-bad");
     fs::create_directories(f.exportDir());
