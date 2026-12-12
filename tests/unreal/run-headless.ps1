@@ -663,7 +663,7 @@ function Invoke-LeafGlass([string]$label, [string]$project, $sent) {
     if (Test-Path $report) {
         $found = [System.IO.File]::ReadAllText($report) | ConvertFrom-Json
         foreach ($entry in @(Get-List $found.steps)) {
-            if ($entry.step -in @('near', 'open', 'far while open', 'far and shut')) {
+            if ($entry.step -in @('near', 'open', 'far setup', 'far while open', 'far and shut')) {
                 Add-Step "${label}: $($entry.step)" ([bool]$entry.passed) $entry.note
             }
         }

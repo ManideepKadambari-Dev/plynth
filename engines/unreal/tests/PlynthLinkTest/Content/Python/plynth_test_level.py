@@ -398,6 +398,37 @@ def leaf_state(actor):
     return found
 
 
+# Sets variables of the building's Openings component in the play session and gives the names whose value did not take.
+# Each is set without the editor's change notice, as that notice can make the editor build the component again so a
+# later set lands on the old one, and each is read back from the component the building holds now.
+def set_openings(actor, values):
+    missed = []
+    for name, value in values:
+        openings = openings_component(actor)
+        if openings is None:
+            return [name for name, _ in values]
+        try:
+            openings.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
+        except Exception:
+            openings.set_editor_property(name, value)
+    for name, value in values:
+        now = openings_component(actor)
+        try:
+            held = now.get_editor_property(name)
+        except Exception:
+            missed.append(name)
+            continue
+        if isinstance(value, unreal.Object):
+            same = held is not None and held.get_name() == value.get_name()
+        elif isinstance(value, bool):
+            same = bool(held) == value
+        else:
+            same = abs(float(held) - float(value)) < 1e-3
+        if not same:
+            missed.append(name)
+    return missed
+
+
 # Notes one step of the leaf glass test and writes the report so far.
 def leaf_note(step, passed, note):
     import json
@@ -429,9 +460,10 @@ def leaf_glass_near():
         return
     openings = openings_component(actor)
     if openings is not None and not LEAF_TEST.get("kept"):
-        openings.set_editor_property("KeepNear", True)
+        missed = set_openings(actor, [("KeepNear", True)])
         LEAF_TEST["kept"] = True
-        leaf_note("keep near", True, "KeepNear set, waiting for the next check")
+        leaf_note("keep near", not missed, "KeepNear set, waiting for the next check" if not missed
+                  else "KeepNear did not take")
         return
     doors = real_doors(actor)
     stills = tagged_components(actor, unreal.StaticMeshComponent, STILL_TAG)
@@ -459,10 +491,12 @@ def leaf_glass_far_while_open():
     if openings is None:
         leaf_note("far while open", False, "no Openings component")
         return
-    openings.set_editor_property("Watcher", actor)
-    openings.set_editor_property("NearDistance", -1.0)
-    openings.set_editor_property("FarDistance", -1.0)
-    openings.set_editor_property("KeepNear", False)
+    missed = set_openings(actor, [("Watcher", actor), ("NearDistance", -1.0), ("FarDistance", -1.0),
+                                  ("KeepNear", False)])
+    if missed:
+        leaf_note("far setup", False, "these did not take on the Openings component: %s" % ", ".join(missed))
+        return
+    openings_component(actor).call_method("Check")
 
 
 # Checks the building after a far check with a door open: the real doors are still there and the panes still hidden.
