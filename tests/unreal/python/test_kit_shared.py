@@ -8,7 +8,8 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import importing, kit_shared, ue  # noqa: E402
+from plynth_unreal import assembly, importing, kit_shared, ue  # noqa: E402
+from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import cleanup, kit  # noqa: E402
 
@@ -19,6 +20,22 @@ CORNER = {"id": "Corner_20x300x20_0f1e2d3c4b5a", "mesh": "SM_Kit_Corner_20x300x2
           "hash": "0f1e2d3c4b5a6978", "slots": ["S0", "S1", "S2", "S3", "S4"]}
 OPENING = {"id": "Opening_100x300x20_99aa88bb77cc", "mesh": "SM_Kit_Opening_100x300x20_99aa88bb77cc",
            "kind": "opening", "hash": "99aa88bb77cc6655", "slots": ["S0", "S1"]}
+
+
+# The materials file of a building with paint and glass.
+GLASS_DOC = {"materials": [{"key": "Paint", "blend": "opaque", "textures": {}},
+                           {"key": "ClearGlass", "blend": "translucent", "textures": {}}], "slots": []}
+
+
+# Returns an assembly whose two components put paint on S0 and glass on S1 of the opening piece.
+def glass_assembly():
+    return {"format": "plynth-export-assembly", "version": 1, "building": "House",
+            "meshes": [{"id": "kit:" + OPENING["id"], "role": "kit", "asset": OPENING["mesh"], "folder": "Kit/Opening",
+                        "slots": ["S0", "S1"]}],
+            "components": [{"name": "Kit_Opening_0", "kind": "instanced", "mesh": "kit:" + OPENING["id"],
+                            "materials": ["Paint", "ClearGlass"]},
+                           {"name": "Kit_Opening_1", "kind": "instanced", "mesh": "kit:" + OPENING["id"],
+                            "materials": ["Paint", ""]}]}
 
 
 # Returns a kit layout of version 2 with the given pieces.
@@ -191,7 +208,65 @@ class SharedKitTests(unittest.TestCase):
         self.assertEqual(ctx.old_kit_folder, "/Game/Plynth/House/Kit")
 
 
+    # Returns the context of a building with the opening piece, its assembly and a materials file with glass.
+    def glass_building(self):
+        ctx = self.building("House", OPENING)
+        write_json(self.folder, "House_assembly.json", glass_assembly())
+        ctx.job["assembly_file"] = "House_assembly.json"
+        ctx.doc = GLASS_DOC
+        return ctx
+
+    # The assembly gives the keys of each mesh by the slot they go on.
+    def test_keys_by_asset_are_by_slot(self):
+        found = assembly.keys_by_asset(self.glass_building())
+        self.assertEqual(found, {OPENING["mesh"]: {"S0": {"Paint"}, "S1": {"ClearGlass"}}})
+
+    # A piece whose glass went to the building's glass mesh lacks the glass slot, so the glass the components name for
+    # it shows nowhere and the piece gets Nanite.
+    def test_a_piece_without_its_glass_slot_gets_nanite(self):
+        ctx = self.glass_building()
+        kit.run(ctx)
+        self.assertIs(ctx.nanite_wanted[KIT + "/Opening/" + OPENING["mesh"]], True)
+        self.assertFalse(any("still hold their glass" in note for note in ctx.result.notes))
+
+    # A piece an older send made with its glass keeps it, draws without Nanite and is noted for deleting.
+    def test_an_old_piece_with_its_glass_is_noted(self):
+        path = KIT + "/Opening/" + OPENING["mesh"]
+        old = self.store.add(StaticMesh(path, ["S0", "S1"]))
+        old.tags[ue.TAG_SOURCE] = OPENING["hash"]
+        ctx = self.glass_building()
+        kit.run(ctx)
+        self.assertIs(ctx.nanite_wanted[path], False)
+        notes = [note for note in ctx.result.notes if "still hold their glass" in note]
+        self.assertEqual(len(notes), 1)
+        self.assertIn(path, notes[0])
+
+    # A component keeps only the materials of the slots its mesh has, so the glass a kit piece's placements still name
+    # is not glass the piece shows and gives it no far glass twin. A mesh with every slot, or none known, is left alone.
+    def test_components_drop_the_materials_of_slots_their_mesh_lacks(self):
+        path = KIT + "/Opening/" + OPENING["mesh"]
+        self.store.add(StaticMesh(path, ["S0", "S1"]))
+        lacking = bp.spec("Kit_Opening_0", "instanced", "shell", mesh=path, slots=["S0", "S1", "S7"],
+                          materials=["Paint", "Paint", "ClearGlass"], instances=[])
+        whole = bp.spec("Kit_Opening_1", "instanced", "shell", mesh=path, slots=["S0", "S1"],
+                        materials=["Paint", "Brick"], instances=[])
+        unknown = bp.spec("Part_0", "mesh", "props", mesh="/Game/Plynth/House/Meshes/SM_Missing", slots=["Glass"],
+                          materials=["ClearGlass"])
+        assembly.drop_missing_slots([lacking, whole, unknown])
+        self.assertEqual(lacking["values"]["slots"], ["S0", "S1"])
+        self.assertEqual(lacking["values"]["materials"], ["Paint", "Paint"])
+        self.assertEqual((whole["values"]["slots"], whole["values"]["materials"]), (["S0", "S1"], ["Paint", "Brick"]))
+        self.assertEqual(unknown["values"]["materials"], ["ClearGlass"])
+
+
 class PlanTests(unittest.TestCase):
+    # Keys for a slot the mesh lacks show nowhere; keys past the listed slots always count.
+    def test_keys_on_slots(self):
+        by_slot = {"S0": {"Paint"}, "S7": {"ClearGlass"}, None: {"Brick"}}
+        self.assertEqual(assembly.keys_on_slots(by_slot, ["S0", "S1"]), {"Paint", "Brick"})
+        self.assertEqual(assembly.keys_on_slots(by_slot, ["S0", "S7"]), {"Paint", "ClearGlass", "Brick"})
+        self.assertEqual(assembly.keys_on_slots(None, ["S0"]), set())
+
     def test_every_action(self):
         wanted = layout(WALL, CORNER, OPENING)
         existing = {kit_shared.piece_path(KIT, WALL): WALL["hash"], kit_shared.piece_path(KIT, CORNER): "other"}
