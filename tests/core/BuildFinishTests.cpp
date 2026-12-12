@@ -3,6 +3,8 @@
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Kit.h>
+#include <plynth/core/LightOutput.h>
+#include <plynth/core/Rooms.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -142,18 +144,20 @@ TEST_CASE("lights stand at their floor's level with their power", "[buildjob][fi
     const BuildPlan plan = makeBuildPlan(p, test::sampleAssetSource());
     REQUIRE(plan.finish.size() == 2);
     REQUIRE(plan.finish[0].lights.size() == 1);
-    CHECK(plan.finish[0].lights[0].power == kCeilingLightPower);
+    // The 4 m square room is below 16 square metres, so its ceiling light is an 800 lm bulb: 60 Blender watts.
+    CHECK(plan.finish[0].lights[0].power == 60.0);
+    CHECK(plan.finish[0].lights[0].power == lightPower(LightKind::Ceiling, roomShape(p.plan.floors[0], p.plan.floors[0].rooms[0]).area));
     CHECK_THAT(plan.finish[0].lights[0].location.z, WithinAbs(2.9, 1e-12));
     CHECK_THAT(plan.finish[0].lights[0].location.y, WithinAbs(-2.0, 1e-12));
     REQUIRE(plan.finish[1].lights.size() == 1);
-    CHECK(plan.finish[1].lights[0].power == kStandingLightPower);
+    CHECK(plan.finish[1].lights[0].power == blenderWatts(kStandingLumens));
     CHECK_THAT(plan.finish[1].lights[0].location.z, WithinAbs(3.2 + 1.4, 1e-12));
 
     const Json job = checkedJob(p, plan);
     const Json& light = job["params"]["floors"][1]["lights"][0];
     CHECK(light["id"] == "l2");
     CHECK(light["kind"] == "standing");
-    CHECK(light["power"] == 30.0);
+    CHECK(light["power"] == 60.0);
     CHECK(light["color"].size() == 3);
 }
 

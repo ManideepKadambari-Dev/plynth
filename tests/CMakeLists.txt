@@ -202,6 +202,7 @@ add_executable(plynth_core_tests
     core/FacadeTrimTests.cpp
     core/BelowGroundTests.cpp
     core/LightStripTests.cpp
+    core/LightOutputTests.cpp
     core/GameplayExportTests.cpp
     core/LicenseExportTests.cpp
     core/SampleItemsTests.cpp

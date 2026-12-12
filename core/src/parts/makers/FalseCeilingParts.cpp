@@ -1,6 +1,7 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/FalseCeilings.h"
 #include "plynth/core/Items.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/PartAssets.h"
 #include "plynth/core/SplitLevels.h"
 
@@ -120,7 +121,7 @@ void addCoveLights(const Paths& middle, const Id& room, double z, PartOutput& ou
             light.end = {b.x, b.y, z};
             light.facing = {in.x / std::sqrt(2.0), in.y / std::sqrt(2.0), 1.0 / std::sqrt(2.0)};
             light.width = ceilings::kCoveLightWidth;
-            light.power = ceilings::kCovePowerPerMetre * length;
+            light.power = blenderWatts(stripLumensPerMetre(LightStripKind::Cove, ceilings::kCovePowerPerMetre) * length);
             out.lights.push_back(light);
         }
     }

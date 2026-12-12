@@ -5,6 +5,7 @@
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/GameplayData.h>
+#include <plynth/core/LightOutput.h>
 #include <plynth/core/LightStrips.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/DeleteCommands.h>
@@ -350,7 +351,9 @@ TEST_CASE("a cove strip gives an upward light per piece and one housing", "[ligh
     CHECK_THAT(first.start.y, WithinAbs(-0.5, 1e-9));
     CHECK_THAT(first.start.z, WithinAbs(2.9 + kStripGap, 1e-9));
     CHECK_THAT(first.end.x, WithinAbs(3.5, 1e-9));
-    CHECK_THAT(first.power, WithinAbs(30.0, 1e-9));
+    // 10 W a metre would be 1000 lm a metre; a cove gives at most 300, so 3 m give 900 lm, 67.5 Blender watts.
+    CHECK_THAT(first.power, WithinAbs(67.5, 1e-9));
+    CHECK_THAT(first.power, WithinAbs(blenderWatts(stripLumensPerMetre(LightStripKind::Cove, 10.0) * 3.0), 1e-9));
     CHECK_THAT(plan.stripLights[0][1].end.y, WithinAbs(-3.5, 1e-9));
 
     const auto part = std::find_if(plan.floorParts[0].begin(), plan.floorParts[0].end(),
@@ -404,7 +407,7 @@ TEST_CASE("soffit strips shine down and edge strips shine to the right of their 
     const StripLight& down = out.lights[0];
     CHECK(down.facing == Vec3{0.0, 0.0, -1.0});
     CHECK_THAT(down.start.z, WithinAbs(2.4 - kStripDepth - kStripGap, 1e-9));
-    CHECK_THAT(down.power, WithinAbs(15.0, 1e-9));
+    CHECK_THAT(down.power, WithinAbs(blenderWatts(kSoffitLumensPerMetre * 3.0), 1e-9));
     CHECK_THAT(out.parts[0].prisms[0].bottom, WithinAbs(2.4 - kStripDepth, 1e-9));
     CHECK_THAT(out.parts[0].prisms[0].top, WithinAbs(2.4, 1e-9));
 
@@ -450,7 +453,7 @@ TEST_CASE("a step strip lights the nose of every step of a straight stair", "[li
     CHECK_THAT(first.facing.x, WithinAbs(0.0, 1e-9));
     CHECK_THAT(first.facing.y, WithinAbs(std::sqrt(0.5), 1e-9));
     CHECK_THAT(first.facing.z, WithinAbs(-std::sqrt(0.5), 1e-9));
-    CHECK_THAT(first.power, WithinAbs(step.power * (width - 2.0 * kStepStripInset), 1e-9));
+    CHECK_THAT(first.power, WithinAbs(blenderWatts(stripLumensPerMetre(LightStripKind::Step, step.power) * (width - 2.0 * kStepStripInset)), 1e-9));
 
     // Each light sits under the nose of the next step up, one going further along the climb.
     for (std::size_t i = 1; i < out.lights.size(); ++i) {
