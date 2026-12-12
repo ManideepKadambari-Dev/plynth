@@ -49,6 +49,14 @@ def add_window_asset(name):
     return collection
 
 
+# Adds a library asset of a wooden body and a box of glass, in a collection that is not part of the scene.
+def add_glass_asset(name):
+    collection = bpy.data.collections.new(name)
+    sh.add_box(name + "_body", (0.0, 0.0, 0.2), (0.2, 0.2, 0.2), ["Wood"], [collection])
+    sh.add_box(name + "_glass", (0.0, 0.0, 0.6), (0.15, 0.15, 0.2), ["Glass_o1"], [collection])
+    return collection
+
+
 # Adds a Plynth window with a sash that swings: a frame box and a sash box of frame and glass in one mesh, the sash's
 # faces marked as the leaf, and the hinge on the object. With glass_only the sash is all glass, as the build makes it.
 def add_opening_window(name, x, glass_only=False):
@@ -121,6 +129,21 @@ class LibraryGlassTests(helpers.TempFolderTest):
         self.assertEqual([o for o in bpy.data.objects if o.get(glass_rules.MARK) is not None], [])
 
 
+class CollisionSkipTests(unittest.TestCase):
+    # The collision check passes a marked object of glass of an item and still fails an item with no hull.
+    def test_marked_glass_needs_no_collision(self):
+        from plynth.quality import collision
+        sh.start_scene()
+        glass = sh.add_box("lamp_Glass", (0.0, 0.0, 0.5), (0.1, 0.1, 0.1), ["Glass_o1"])
+        glass["plynth_kind"] = "item"
+        glass[glass_rules.MARK] = "lamp"
+        bare = sh.add_box("bare", (1.0, 0.0, 0.5), (0.1, 0.1, 0.1), ["Wood"])
+        bare["plynth_kind"] = "item"
+        ctx = types.SimpleNamespace(state={"meshes": [glass, bare], "collision": []})
+        found = collision.run(ctx)
+        self.assertEqual([f["object"] for f in found["findings"]], ["bare"])
+
+
 class RulesTests(unittest.TestCase):
     # The merge needs the shell's glass apart and together and a glass slot.
     def test_merges(self):
@@ -173,7 +196,7 @@ class PartGlassExportTests(ExportTest):
 
     # Saves a building with a wall, a pane of shell glass, two Plynth windows of frame and glass and one library window,
     # and returns the export job params of an Unreal send with the parts apart and the building glass on.
-    def scene_params(self, merge=True, sash=False, glass_sash=False):
+    def scene_params(self, merge=True, sash=False, glass_sash=False, glass_items=False, force=True):
         scenes.empty_scene()
         scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
         pane = sh.add_box("Pane", (2.0, 1.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
@@ -184,6 +207,10 @@ class PartGlassExportTests(ExportTest):
             window["plynth_id"] = name
         add_window_asset("win_lib")
         sh.place("win_o3", "win_lib", "window", "o3", (10.0, 0.0, 1.0))
+        if glass_items:
+            for asset, kind, plan_id, x in (("lamp_lib", "item", "i1", 16.0), ("rail_lib", "railing", "r1", 18.0)):
+                add_glass_asset(asset)
+                sh.add_collision(sh.place("%s_%s" % (kind, plan_id), asset, kind, plan_id, (x, 0.0, 0.0)))
         if sash:
             add_opening_window("o4", 12.0)
         if glass_sash:
@@ -191,7 +218,7 @@ class PartGlassExportTests(ExportTest):
         path = self.path("scene", "building.blend")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
-        params = self.params(blend_file=path, force=True)
+        params = self.params(blend_file=path, force=force)
         params["materials"] = []
         words = dict(remove_hidden_faces=False, parts_apart=True, parts_file="Square_parts.json",
                      translucent_apart=True, translucent_slots=GLASS, split_by_floor=True, floors=ONE_FLOOR)
@@ -298,6 +325,19 @@ class PartGlassExportTests(ExportTest):
         marks = [0.0] * (2 * len(glass.loops))
         glass.uv_layers[glass_rules.LEAF_UV_INDEX].data.foreach_get("uv", marks)
         self.assertGreater(sum(1 for value in marks[0::2] if value > 0.5), 0)
+
+    # A library lamp and a library railing with glass leave an object of glass behind that has no collision of its own:
+    # the collision check skips it, so a send that is not forced still writes.
+    def test_glass_of_items_and_railings_passes_the_collision_check(self):
+        params = self.scene_params(glass_items=True, force=False)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        output = result["output"]
+        collision = next(c for c in output["checks"] if c["id"] == "collision")
+        self.assertNotEqual(collision["status"], "fail", collision)
+        self.assertTrue(output["written"], [c for c in output["checks"] if c["status"] == "fail"])
+        glass = self.written(params)["Square.fbx"]["SM_Square_Glass"]
+        self.assertEqual(len(glass), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS + 2 * ALL_GLASS)
 
     # Without the building glass (a plain export) a Plynth window keeps its glass, as before.
     def test_plain_export_keeps_the_glass_in_the_part(self):
