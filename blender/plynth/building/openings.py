@@ -54,7 +54,7 @@ def cut_breaks(ctx, floor, walls):
         slot = break_rules.break_slot(faces, index, (TOP_SIDE, CUT_SIDE), BREAK_FALLBACK_SLOT)
         opening = break_rules.break_opening(wall_break, slot)
         cut(ctx, floor, walls, opening, partial=True, counted="wall_breaks_cut",
-            failed="The ruin's break could not be cut into its wall.")
+            failed="The ruin's break could not be cut into its wall.", must_reach=True)
 
 
 # Returns (wall index, room index, side code, slot name) for every face of the walls mesh.
@@ -168,12 +168,17 @@ def restore(walls, backup):
 # fallback. A cut counts when every solid stays closed and together they lost at least half the volume the
 # outline should remove; otherwise the walls are put back as they were and cut_failed is reported. With partial
 # true the walls only hold part of the opening (a kit piece), so any volume up to the opening's own counts. counted
-# names the count a cut adds to and failed the message of cut_failed.
+# names the count a cut adds to and failed the message of cut_failed. With must_reach a cutter that touches no wall
+# at all fails instead of counting as a cut that took nothing away.
 def cut(ctx, floor, walls, opening, partial=False, counted="openings_cut",
-        failed="The opening could not be cut into its wall."):
+        failed="The opening could not be cut into its wall.", must_reach=False):
     expected = abs(meshes.polygon_area(opening["outline"])) * opening["thickness"]
     cutter = make_cutter(ctx, opening, walls)
     reached, total = reached_pieces(walls, cutter)
+    if must_reach and not reached:
+        remove_object(cutter)
+        report(ctx, "cut_failed", "error", failed, floor["id"], opening["id"])
+        return False
     alone = total == 1 and len(reached) == 1
     targets = [walls] if alone else [piece_object(walls, keep) for keep in reached]
     least = 0.0 if partial else expected * MINIMUM_SHARE
