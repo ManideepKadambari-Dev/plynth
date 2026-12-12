@@ -167,6 +167,8 @@ struct UnrealJobChecks {
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
 //              BPP_<Building> in the building's folder),
+//    "light_scale": 0.005 (0.5.6, only when the link sets one: every light gets that share of its real lumens instead
+//              of the share the editor side takes from the level's sun or moon),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
 //                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
 //                       project's cull budget on),
