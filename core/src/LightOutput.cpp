@@ -51,6 +51,11 @@ double fixtureLumens(double watts, double roomArea, std::size_t count)
     return std::clamp(watts * kLumensPerWatt, 0.0, most);
 }
 
+double assetLightLumens(double ledWatts)
+{
+    return ledWatts * kLumensPerWatt;
+}
+
 double blenderWatts(double lumens)
 {
     return lumens * kBlenderWattsAt / kBlenderLumensAt;

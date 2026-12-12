@@ -9,7 +9,10 @@
 #include <plynth/core/detection/GrayImage.h>
 #include <plynth/core/detection/PlanSymbols.h>
 
+#include <plynth/core/ProjectLock.h>
+
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -256,6 +259,11 @@ Answer detectSymbolsCommand(const RunContext& context, const SymbolDetectOptions
     }
 
     const std::filesystem::path folder = resolveProjectFolder(context, options.project);
+    std::optional<ProjectWriteLock> writeLock;
+    if (options.apply) {
+        writeLock.emplace(folder);
+        if (!writeLock->status().ok()) return failure(name, writeLock->status());
+    }
     Document document;
     Answer failed;
     if (!openProject(name, folder, document, failed, !options.apply)) {

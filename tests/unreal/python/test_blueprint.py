@@ -334,7 +334,7 @@ class AssemblyTests(unittest.TestCase):
         named = dict((item["name"], item) for item in specs)
         self.assertEqual(named["Shell_f1"]["values"]["mesh"], CONTENT + "/Meshes/Shell/SM_Square_Shell_f1")
         kit = named["Kit_Wall_0"]["values"]
-        self.assertEqual(kit["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6")
+        self.assertEqual(kit["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2")
         self.assertEqual(kit["instances"][0]["location"], [100.0, -200.0, 0.0])
         self.assertAlmostEqual(kit["instances"][0]["rotation"][1], -90.0)
         self.assertEqual(kit["materials"], ["brick"])
@@ -862,7 +862,7 @@ class KitTests(unittest.TestCase):
         self.assertEqual([item["name"] for item in specs],
                          ["Kit_Wall_300x300x20_a1b2c3d4e5f6_0", "Kit_Wall_300x300x20_a1b2c3d4e5f6_1"])
         first = specs[0]["values"]
-        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6")
+        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2")
         self.assertEqual((first["materials"], first["slots"]), (["brick", "plaster"], ["S0", "S1"]))
         self.assertEqual(len(first["instances"]), 2)
         self.assertEqual(first["instances"][0]["location"], [100.0, 200.0, 0.0])

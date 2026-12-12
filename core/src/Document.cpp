@@ -56,34 +56,44 @@ Status readOnlyStatus(const std::string& reason)
     return fail(ErrorCode::Locked, reason.empty() ? std::string("The project is read only.") : reason);
 }
 
-// Which content flags say how two versions of one floor differ.
+// Which content flags say how two versions of one floor differ. Every member of a floor maps to a flag; the floor is
+// then compared whole, with the mapped members made equal, and anything left that still differs is a member without a
+// flag, which counts as every part of the content. A member added to Floor later is therefore never missed.
 unsigned floorDifference(const Floor& a, const Floor& b)
 {
     unsigned flags = 0;
+    if (a.id != b.id || a.name != b.name || a.ceilingHeight != b.ceilingHeight || a.slabThickness != b.slabThickness) flags |= Change::Floors;
     if (a.image != b.image || a.imageOffset != b.imageOffset) flags |= Change::FloorImage;
-    if (a.slabThickness != b.slabThickness) flags |= Change::Floors;
     if (a.stairs != b.stairs) flags |= Change::Stairs;
     if (a.points != b.points) flags |= Change::Points;
     if (a.walls != b.walls) flags |= Change::Walls;
     if (a.rooms != b.rooms) flags |= Change::Rooms;
     if (a.openings != b.openings) flags |= Change::Openings;
     if (a.items != b.items) flags |= Change::Items;
-    if (a.decks != b.decks) flags |= Change::Outdoor;
-    return flags;
-}
+    if (a.lights != b.lights || a.lightStrips != b.lightStrips) flags |= Change::Lights;
+    if (a.decks != b.decks || a.railings != b.railings || a.canopies != b.canopies) flags |= Change::Outdoor;
+    if (a.dormers != b.dormers) flags |= Change::Roofs;
 
-// Which parts of the content of a floor exist at all, as content flags. Used for floors that were added or removed.
-unsigned floorContent(const Floor& f)
-{
-    unsigned flags = 0;
-    if (f.image || f.imageOffset != ImageOffset{}) flags |= Change::FloorImage;
-    if (!f.stairs.empty()) flags |= Change::Stairs;
-    if (!f.points.empty()) flags |= Change::Points;
-    if (!f.walls.empty()) flags |= Change::Walls;
-    if (!f.rooms.empty()) flags |= Change::Rooms;
-    if (!f.openings.empty()) flags |= Change::Openings;
-    if (!f.items.empty()) flags |= Change::Items;
-    if (!f.decks.empty()) flags |= Change::Outdoor;
+    Floor rest = a;
+    rest.id = b.id;
+    rest.name = b.name;
+    rest.ceilingHeight = b.ceilingHeight;
+    rest.slabThickness = b.slabThickness;
+    rest.image = b.image;
+    rest.imageOffset = b.imageOffset;
+    rest.stairs = b.stairs;
+    rest.points = b.points;
+    rest.walls = b.walls;
+    rest.rooms = b.rooms;
+    rest.openings = b.openings;
+    rest.items = b.items;
+    rest.lights = b.lights;
+    rest.lightStrips = b.lightStrips;
+    rest.decks = b.decks;
+    rest.railings = b.railings;
+    rest.canopies = b.canopies;
+    rest.dormers = b.dormers;
+    if (rest != b) flags |= Change::Content;
     return flags;
 }
 
@@ -98,6 +108,22 @@ unsigned projectDifference(const Project& before, const Project& after, Id& only
         before.plan.ruin != after.plan.ruin) {
         flags |= Change::Roofs;
     }
+    if (before.plan.site != after.plan.site || before.plan.foundation != after.plan.foundation) flags |= Change::Outdoor;
+    if (before.plan.stairCores != after.plan.stairCores) flags |= Change::Stairs;
+    if (before.plan.groundFloor != after.plan.groundFloor) flags |= Change::Floors;
+    {
+        Plan rest = before.plan;
+        rest.scale = after.plan.scale;
+        rest.floors = after.plan.floors;
+        rest.roof = after.plan.roof;
+        rest.roofSections = after.plan.roofSections;
+        rest.ruin = after.plan.ruin;
+        rest.site = after.plan.site;
+        rest.foundation = after.plan.foundation;
+        rest.stairCores = after.plan.stairCores;
+        rest.groundFloor = after.plan.groundFloor;
+        if (rest != after.plan) flags |= Change::Content;
+    }
 
     const auto& a = before.plan.floors;
     const auto& b = after.plan.floors;
@@ -108,11 +134,12 @@ unsigned projectDifference(const Project& before, const Project& after, Id& only
     }
     if (!sameFloors) flags |= Change::Floors;
 
+    const Floor none;
     int changedFloors = 0;
     Id changedId;
     for (const Floor& old : a) {
         const Floor* now = findFloor(after.plan, old.id);
-        const unsigned diff = now ? floorDifference(old, *now) : floorContent(old);
+        const unsigned diff = floorDifference(old, now ? *now : none);
         if (diff != 0 || !now) {
             flags |= diff;
             ++changedFloors;
@@ -121,7 +148,7 @@ unsigned projectDifference(const Project& before, const Project& after, Id& only
     }
     for (const Floor& added : b) {
         if (findFloor(before.plan, added.id)) continue;
-        flags |= floorContent(added);
+        flags |= floorDifference(none, added);
         ++changedFloors;
         changedId = added.id;
     }

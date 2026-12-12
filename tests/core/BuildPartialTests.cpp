@@ -361,3 +361,42 @@ TEST_CASE("a build that fails leaves no prints, so the next one builds everythin
     REQUIRE_FALSE(report.status.ok());
     REQUIRE_FALSE(readBuildPrints(f.buildFolder()));
 }
+
+TEST_CASE("a changed worker script changes the shared print so the build is made again", "[core][build][partial][worker]") {
+    TempDir tmp("partial-worker");
+    const fs::path scripts = tmp.path() / "blender";
+    fs::create_directories(scripts / "plynth" / "building");
+    fs::create_directories(scripts / "tests");
+    std::ofstream(scripts / "plynth_worker.py") << "run()\n";
+    std::ofstream(scripts / "plynth" / "building" / "walls.py") << "def walls(): pass\n";
+    const std::string first = workerCodeHash(scripts);
+    REQUIRE(first.size() == 16);
+    REQUIRE(workerCodeHash(scripts) == first);
+
+    // Files that are not worker code change nothing.
+    std::ofstream(scripts / "tests" / "test_walls.py") << "x = 1\n";
+    std::ofstream(scripts / "plynth" / "notes.txt") << "x\n";
+    REQUIRE(workerCodeHash(scripts) == first);
+
+    const Json job = sampleJob();
+    const BuildPrints before = buildPrintsOf(job, "5.2.0", first);
+    std::ofstream(scripts / "plynth" / "building" / "walls.py", std::ios::trunc) << "def walls(): return 1\n";
+    const std::string second = workerCodeHash(scripts);
+    REQUIRE(second != first);
+    const BuildPrints after = buildPrintsOf(job, "5.2.0", second);
+    REQUIRE(after.shared != before.shared);
+    REQUIRE(after.floors == before.floors);
+
+    // A new worker file counts too, and no folder gives no hash.
+    std::ofstream(scripts / "plynth" / "building" / "roofs.py") << "pass\n";
+    REQUIRE(workerCodeHash(scripts) != second);
+    REQUIRE(workerCodeHash({}).empty());
+    REQUIRE(workerCodeHash(tmp.path() / "missing").empty());
+}
+
+TEST_CASE("prints left by 0.5.5, with the old version, are not read", "[core][build][partial][worker]") {
+    TempDir tmp("partial-055");
+    std::ofstream(tmp.path() / "build-prints.json")
+        << R"({"format":"plynth-build-prints","version":2,"job_id":"a","blender_version":"","shared":"x","floors":[]})";
+    REQUIRE_FALSE(readBuildPrints(tmp.path()));
+}

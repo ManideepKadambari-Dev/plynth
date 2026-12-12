@@ -149,11 +149,11 @@
         "lights": { "description": "Optional, written only when set. The most lights an export may hold before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
         "shadow_lights": { "description": "Optional, written only when set. The most lights that cast shadows, not above lights when both are set. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
         "part_textures": {
-          "description": "Optional, written only when set (issue 249). A largest texture size for the textures only one kind of part uses, hero materials that never get it, and mipmaps and streaming on import. Missing: every texture keeps its size.",
+          "description": "Optional, written only when set (issue 249). A largest texture size for the textures only one kind of part uses, hero materials that never get it, and mipmaps and streaming on import. Missing: every texture keeps its size. The kind "dressing" is read and ignored: set dressing, removed in 0.5.6, wrote it, and a project saved by 0.5.5 still validates.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "sizes": { "type": "object", "propertyNames": { "enum": ["item", "door", "window", "railing", "stair", "part"] }, "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
+            "sizes": { "type": "object", "propertyNames": { "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] }, "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
             "hero_materials": { "type": "array", "items": { "type": "string", "minLength": 1 } },
             "streaming": { "type": "boolean", "default": false }
           }

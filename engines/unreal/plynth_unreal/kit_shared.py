@@ -14,17 +14,19 @@ LAYOUT_FORMAT = "plynth-kit-layout"
 LAYOUT_VERSION = 2
 LAYOUT_SUFFIX = "_Kit_layout.json"
 
-# The tag that holds the version of what a placed piece holds besides its walls. Version 2 (Plynth 0.5.6): a piece the
-# building places holds no door, window or glass, as the building sends those itself and puts the glass in its glass
-# mesh. A piece without the tag was made before, with them. A piece's fingerprint is that of its shape alone, so this
-# tag tells an older piece of Plynth's own, which a send makes again in place, from one the user changed.
+# The tag that holds the content version of a piece. Version 2 (Plynth 0.5.6): a piece the building places holds no door,
+# window or glass, as the building sends those itself and puts the glass in its glass mesh. A piece made before has them.
+# Pieces of the two versions never share an asset: every piece of this version is made under a name that ends with
+# CONTENT_SUFFIX, so a building sent before keeps the older piece with its doors, windows and glass, and a building
+# sent now gets its own. Nothing is ever made again in place. The older pieces are removed by "link unreal clean" once
+# no building uses them.
 TAG_CONTENT = "PlynthKitContent"
 CONTENT_VERSION = "2"
+CONTENT_SUFFIX = "_c" + CONTENT_VERSION
 
 ACTION_IMPORT = "import"
 ACTION_SKIP = "skip"
 ACTION_CONFLICT = "conflict"
-ACTION_UPGRADE = "upgrade"
 
 
 # Returns the file name of the kit layout among the job's data files, or None.
@@ -55,9 +57,14 @@ def kind_folder(kind):
     return str(kind)[:1].upper() + str(kind)[1:]
 
 
-# Returns the package path of a piece in the shared kit folder: <kit>/<Kind>/<mesh>.
+# Returns the asset name a piece has in Unreal: its mesh name and the content suffix.
+def asset_name(mesh):
+    return mesh + CONTENT_SUFFIX
+
+
+# Returns the package path of a piece in the shared kit folder: <kit>/<Kind>/<mesh><content suffix>.
 def piece_path(kit_path, piece):
-    return "%s/%s/%s" % (kit_path.rstrip("/"), kind_folder(piece["kind"]), piece["mesh"])
+    return "%s/%s/%s" % (kit_path.rstrip("/"), kind_folder(piece["kind"]), asset_name(piece["mesh"]))
 
 
 # Returns the staging folder of a kit folder.
@@ -66,34 +73,21 @@ def staging_folder(kit_path):
 
 
 # Decides what a send does with each piece of a layout. existing maps a package path to the full hash stored on the
-# asset there (an empty text when it has none), and has no entry for a path with no asset. versions maps a package path
-# to the TAG_CONTENT value of the asset there, and placed holds the mesh names of the pieces the building places.
-# Returns a list of (piece, path, action) in layout order. A piece that is not there is imported. One that is there with
-# its hash is skipped, or made again in place when the building places it and it was made with an older content version,
-# since Plynth made it and only what it holds besides its shape changed. One that is there with another hash, or with
-# none, is a conflict: it is never overwritten.
-def plan_pieces(layout, kit_path, existing, versions=None, placed=()):
+# asset there (an empty text when it has none), and has no entry for a path with no asset. Returns a list of
+# (piece, path, action) in layout order. A piece that is not there is imported. One that is there with its hash is
+# skipped. One that is there with another hash, or with none, is a conflict: it is never overwritten.
+def plan_pieces(layout, kit_path, existing):
     planned = []
     for piece in layout["pieces"]:
         path = piece_path(kit_path, piece)
         if path not in existing:
             action = ACTION_IMPORT
         elif existing[path] and existing[path] == piece["hash"]:
-            old = piece["mesh"] in placed and (versions or {}).get(path) != CONTENT_VERSION
-            action = ACTION_UPGRADE if old else ACTION_SKIP
+            action = ACTION_SKIP
         else:
             action = ACTION_CONFLICT
         planned.append((piece, path, action))
     return planned
-
-
-# Returns the pieces of a plan to make again in place, grouped by the folder they are in, folders in order.
-def upgrades_by_folder(planned):
-    found = {}
-    for piece, path, action in planned:
-        if action == ACTION_UPGRADE:
-            found.setdefault(path.rsplit("/", 1)[0], []).append(piece["mesh"])
-    return sorted(found.items())
 
 
 # Returns the sentence that says why a send stopped on a piece that is already in the shared folder with another shape.

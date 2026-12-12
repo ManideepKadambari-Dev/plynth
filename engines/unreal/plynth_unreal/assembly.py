@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, jobfile, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, jobfile, kit_shared, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -155,7 +155,8 @@ def mesh_path(job, meshes, mesh_id, places=None, tags=()):
     folder = mesh["folder"].strip("/")
     if mesh["role"] == "kit" and folder.startswith("Kit/"):
         folder = folder[len("Kit/"):]
-    return "/".join(part for part in (base, folder, mesh["asset"]) if part)
+    asset = kit_shared.asset_name(mesh["asset"]) if mesh["role"] == "kit" else mesh["asset"]
+    return "/".join(part for part in (base, folder, asset) if part)
 
 
 # Returns the 4x4 matrix, row by row, of an assembly transform: location in metres, a turn about Z in degrees or

@@ -40,6 +40,7 @@ add_library(plynth_core STATIC
     src/Document.cpp
     src/EditSession.cpp
     src/FileIo.cpp
+    src/ProjectLock.cpp
     src/Geometry.cpp
     src/Snapping.cpp
     src/Items.cpp

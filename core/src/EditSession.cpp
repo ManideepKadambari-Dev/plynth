@@ -3,6 +3,7 @@
 #include "FileIo.h"
 
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/ProjectLock.h"
 #include "plynth/core/ProjectJson.h"
 
 #include <nlohmann/json.hpp>
@@ -262,6 +263,8 @@ SessionRead readSession(const fs::path& folder, SessionTime now)
 // Writes folder/session.lock through a temporary file and a rename.
 Status writeSession(const fs::path& folder, const SessionLock& lock)
 {
+    const ProjectWriteLock hold(folder);
+    if (!hold.status().ok()) return hold.status();
     Json json = Json::object();
     json["format"] = std::string(kSessionFormat);
     json["version"] = kSessionFormatVersion;
@@ -275,6 +278,8 @@ Status writeSession(const fs::path& folder, const SessionLock& lock)
 // Deletes folder/session.lock.
 Status removeSession(const fs::path& folder)
 {
+    const ProjectWriteLock hold(folder);
+    if (!hold.status().ok()) return hold.status();
     return removeFile(folder / pathFromUtf8(kSessionFileName));
 }
 
@@ -345,6 +350,8 @@ Status beginSession(const fs::path& folder, std::string_view tool, long long pid
                     "The project has unsaved changes in the Plynth app. Save or discard them in the app first.");
     }
 
+    const ProjectWriteLock hold(folder);
+    if (!hold.status().ok()) return hold.status();
     const SessionRead current = readSession(folder, now);
     SessionLock lock;
     const bool active = current.state == SessionState::Active;
@@ -366,6 +373,8 @@ Status beginSession(const fs::path& folder, std::string_view tool, long long pid
 // Ends the session for "plynth session end".
 Status endSession(const fs::path& folder, SessionTime now, bool* wasActive)
 {
+    const ProjectWriteLock hold(folder);
+    if (!hold.status().ok()) return hold.status();
     const SessionRead current = readSession(folder, now);
     if (wasActive) *wasActive = current.state == SessionState::Active;
     return removeSession(folder);
@@ -374,11 +383,21 @@ Status endSession(const fs::path& folder, SessionTime now, bool* wasActive)
 // Called by every CLI command that opens a project, before it changes anything.
 Status allowCliCommand(const fs::path& folder, SessionTime now, bool readOnly)
 {
-    const SessionRead current = readSession(folder, now);
+    SessionRead current = readSession(folder, now);
     if (current.state == SessionState::Active) {
-        SessionLock lock = current.lock;
-        lock.lastActivity = now;
-        return writeSession(folder, lock);
+        // The refresh is a read and a write, so it runs under the project lock and only touches the file when
+        // it still holds the same session. A session that ended or was replaced in between is left alone, and
+        // a file that is gone is never made again.
+        const ProjectWriteLock hold(folder);
+        if (!hold.status().ok()) return hold.status();
+        const SessionRead again = readSession(folder, now);
+        if (again.state == SessionState::Active) {
+            if (again.lock.pid != current.lock.pid || again.lock.started != current.lock.started) return {};
+            SessionLock lock = again.lock;
+            lock.lastActivity = now;
+            return writeSession(folder, lock);
+        }
+        current = again;
     }
     if (readOnly) return {};
     if (!readAppState(folder).open) return {};

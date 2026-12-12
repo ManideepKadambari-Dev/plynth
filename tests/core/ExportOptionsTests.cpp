@@ -156,11 +156,15 @@ TEST_CASE("a failed write leaves the old options file", "[core][exportoptions]")
     plynth::test::requireOk(writeExportOptions(dir.path(), busyOptions()));
     const std::string before = readTextFile(dir.path() / "export-options.json");
 
-    // A folder where the temporary file goes makes the write fail before the rename.
-    fs::create_directory(dir.path() / "export-options.json.tmp");
+    // Another program holding the file open makes the replacing step fail.
+    const HANDLE holder = CreateFileW((dir.path() / "export-options.json").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(holder != INVALID_HANDLE_VALUE);
     ExportOptions other;
     other.links[std::string(kUnrealLinkId)].gameplay = true;
-    REQUIRE_FALSE(writeExportOptions(dir.path(), other).ok());
+    const bool written = writeExportOptions(dir.path(), other).ok();
+    CloseHandle(holder);
+    REQUIRE_FALSE(written);
     REQUIRE(readTextFile(dir.path() / "export-options.json") == before);
 }
 
@@ -922,4 +926,16 @@ TEST_CASE("the light scale stays in version 6, is written only when set and must
         CHECK(bad.status.code == ErrorCode::BadFile);
         CHECK(bad.status.where == "/links/unreal/light_scale");
     }
+}
+
+TEST_CASE("a saved move of the removed dressing members is dropped when read", "[core][exportoptions]") {
+    Json json = Json::parse(R"({"format": "plynth-export-options", "groups": {
+        "added": [{"id": "group_1", "name": "Extras"}],
+        "moves": [{"kind": "dressing", "id": "r1", "to": "group_1"}, {"kind": "slab", "id": null, "to": "group_1"}]}})");
+    json["version"] = kExportOptionsVersion;
+    const ExportOptionsRead read = exportOptionsFromJson(json);
+    REQUIRE(read.status.ok());
+    REQUIRE(read.options.groups.moves.size() == 1);
+    CHECK(read.options.groups.moves[0].member.kind == "slab");
+    CHECK(read.options.groups.moves[0].to == "group_1");
 }
