@@ -1201,7 +1201,7 @@ jobs:
           title="Plynth $version"
           if [[ "$version" == 0.* || "$TAG" == *-* ]]; then
             prerelease=(--prerelease)
-            title="Plynth $version early preview"
+            title="Plynth $version alpha"
           fi
           gh release create "$TAG" release/files/* --draft "${prerelease[@]}" --verify-tag --title "$title" --notes-file release/notes.md
           {
