@@ -1,6 +1,6 @@
 import os
 
-from .. import importing, texture_settings, ue
+from .. import importing, shared_content, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -12,40 +12,37 @@ def streaming_files(ctx):
     return set(choices.get("streaming_textures") or [])
 
 
-# Returns a texture's name in the job's changed section: its file inside Textures/.
-def texture_key(relative):
-    relative = relative.replace("\\", "/")
-    return relative[len("Textures/"):] if relative.startswith("Textures/") else relative
-
-
-# Imports each texture of the materials file into Textures/ with the compression and sRGB of its channel. A texture
-# the job's changed section says is the same as at the last send is left as it is when it is there.
+# Imports each texture of the materials file once by content into Shared/Textures (issue 268), with the compression
+# and sRGB of its channel, as T_<name>_<start of its content hash>. A texture of the same picture and settings that
+# any building brought in before is used as it is, so equal materials of two buildings bind the same textures. The
+# texture list then names these assets. Shared textures are never deleted.
 @step("textures", 50, "material_failed", applies=lambda ctx: ctx.pack and ctx.job["library"] is None)
 def run(ctx):
+    folder = shared_content.TEXTURES_FOLDER
     if ctx.texture_list:
-        ue.make_folder(ctx.textures_folder)
+        ue.make_folder(folder)
     streaming = streaming_files(ctx)
     for texture in ctx.texture_list:
         filename = ctx.source(texture["file"])
         streamed = os.path.basename(texture["file"]) in streaming
         if not os.path.isfile(filename):
             raise LinkError("material_failed", "The texture file %s is missing." % filename)
-        path = ctx.textures_folder + "/" + texture["asset"]
         decal = bool(texture.get("decal"))
         extra = (texture["channel"], texture["srgb"]) + (("streaming",) if streamed else ()) + (("decal",) if decal else ())
-        asset = ue.load(path)
-        if asset is not None and not ctx.changed("textures", texture_key(texture["file"])):
-            ctx.claim(asset, path, "unchanged")
-            continue
         source_hash = file_hash(filename, *extra)
+        texture["asset"] = shared_content.texture_name(texture["asset"], source_hash)
+        path = folder + "/" + texture["asset"]
+        asset = ue.load(path)
         if ctx.unchanged(asset, source_hash):
-            ctx.claim(asset, path, "unchanged")
+            ctx.claim_shared(asset, path, "unchanged", shared_content.TAG)
             continue
         action = "created" if asset is None else "updated"
-        asset = importing.import_texture(filename, ctx.textures_folder, texture["asset"])
+        asset = importing.import_texture(filename, folder, texture["asset"])
         texture_settings.apply(asset, texture["channel"], texture["srgb"])
         if decal:
             texture_settings.apply_decal(asset, texture["channel"])
         elif streamed:
             texture_settings.apply_streaming(asset)
-        ctx.claim(asset, path, action, source_hash)
+        ctx.claim_shared(asset, path, action, shared_content.TAG, source_hash)
+    ctx.texture_assets = dict((texture["file"], texture["asset"]) for texture in ctx.texture_list)
+    ctx.texture_folder = folder

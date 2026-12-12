@@ -1,6 +1,6 @@
 import unreal
 
-from .. import instance_plan, instance_state, ue
+from .. import instance_plan, instance_state, shared_content, ue
 from ..context import value_hash
 from ..errors import LinkError
 from ..master import GRAPH_VERSION, MODE_EXPRESSION, TAG_SHADING_MODE
@@ -8,10 +8,12 @@ from ..parameters import BLEND_MODES, SHADING_MODELS
 from ..registry import step
 
 
-# Makes or updates one material instance for each material of the materials file, MI_<key>, with the master as
-# parent. A library material has one shared instance in Library/Materials instead, which every building that shows it
-# the same way uses. An instance the user changed is left as it is and listed in ctx.edited. What a material shows that
-# the master cannot carry is recorded in the result and in ctx.not_exact by instance name.
+# Makes or updates one material instance for each material of the materials file, with the master as parent. A
+# building's own material is made once in Shared/Materials as MI_<key>_<content hash> (issue 268), so every building
+# that shows it the same way uses one instance. A library material has one shared instance in Library/Materials
+# instead. An instance the user changed is left as it is and listed in ctx.edited, and so is the building's own
+# MI_<key> of an earlier send that the user changed. What a material shows that the master cannot carry is recorded
+# in the result and in ctx.not_exact by instance name.
 @step("instances", 70, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     weathering = ctx.doc.get("weathering") is not None
@@ -26,10 +28,12 @@ def run(ctx):
 
 # Makes or updates the instance of one material entry where it belongs and returns it. owner is None for a building's
 # own material and (folder, tag) for an instance a library asset keeps in its own folder; a library material
-# always goes to the shared folder.
+# always goes to the library's shared folder. A building's own material goes to Shared/Materials unless it binds a
+# texture of the building's own folder, such as the room pictures of fake interiors.
 def build(ctx, entry, wanted, parent, mode, owner=None):
     reference = instance_plan.shared_reference(entry) if ctx.library is not None else None
-    source_hash = value_hash("instance", wanted, GRAPH_VERSION, mode, texture_stamps(ctx, wanted))
+    stamps = texture_stamps(ctx, wanted)
+    source_hash = value_hash("instance", wanted, GRAPH_VERSION, mode, stamps)
     if reference is not None:
         content = value_hash("shared", reference["key"], wanted, GRAPH_VERSION, mode)
         name = instance_plan.shared_name(reference, content)
@@ -37,6 +41,13 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
     elif owner:
         name = instance_plan.instance_name(entry)
         folder, tag = owner[0], owner[1]
+    elif shareable(ctx, wanted):
+        kept = kept_own(ctx, entry)
+        if kept is not None:
+            return kept
+        source_hash = shared_hash(ctx, wanted, mode, stamps)
+        name = shared_content.instance_name(entry["key"], source_hash)
+        folder, tag = shared_content.MATERIALS_FOLDER, shared_content.TAG
     else:
         name = instance_plan.instance_name(entry)
         folder, tag = ctx.materials_folder, None
@@ -65,6 +76,48 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
     claim(instance, path, action, source_hash)
     instance_state.record(instance)
     return note(ctx, path, instance, wanted)
+
+
+# Returns True when a building's own material can go to the shared folder: every texture it binds is outside the
+# building's folder.
+def shareable(ctx, wanted):
+    return shared_content.can_share(ctx.content_path, [texture_path(ctx, name) for name in wanted["textures"].values()])
+
+
+# Returns the content hash of a shared instance: everything it sets, with the full path and source fingerprint of
+# each texture it binds, the master graph and the shading mode. Two buildings get the same hash only when the
+# instance would be the same asset.
+def shared_hash(ctx, wanted, mode, stamps):
+    bound = dict(wanted, textures=dict((parameter, texture_path(ctx, name))
+                                       for parameter, name in wanted["textures"].items()))
+    return value_hash("shared-building", bound, GRAPH_VERSION, mode, stamps)
+
+
+# Returns the building's own MI_<key> of an earlier send when the user changed it, so the building keeps showing it
+# (listed in ctx.edited), or None. One Plynth made and left alone is no longer used, and the cleanup step deletes it.
+def kept_own(ctx, entry):
+    path = ctx.materials_folder + "/" + instance_plan.instance_name(entry)
+    instance = ue.load(path)
+    if instance is None or not instance_state.user_edited(ctx, instance):
+        return None
+    ue.warn("%s was changed after Plynth made it, so the building keeps it instead of the shared instance" % path)
+    if path not in ctx.edited:
+        ctx.edited.append(path)
+    ctx.claim(instance, path, "unchanged")
+    keep_bound_textures(ctx, instance)
+    return note(ctx, path, instance, None)
+
+
+# Keeps the textures of the building's own folder that a kept instance binds, which the textures step of a send
+# before issue 268 put there, so the cleanup step does not delete them under it.
+def keep_bound_textures(ctx, instance):
+    for value in ue.try_get(instance, "texture_parameter_values", []) or []:
+        texture = ue.try_get(value, "parameter_value")
+        if texture is None:
+            continue
+        path = ue.package_path(texture.get_path_name())
+        if path.startswith(ctx.content_path + "/") and path not in ctx.expected:
+            ctx.claim(texture, path, "unchanged")
 
 
 # Notes an instance this send keeps, with the plan it was made from (None for one the user changed), so the texture
