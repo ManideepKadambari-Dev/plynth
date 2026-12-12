@@ -284,14 +284,16 @@ def add_pane(bm, recipe, opening, pane):
 
 
 # Returns a function that sets the UVs of a face of the two big surfaces, in metres: u round the centre at the true
-# distance from it, v the way up the surface from the foot. The inner surface is turned round so a texture is not
-# mirrored when seen from inside.
+# distance from it (one radius for the whole face, so a face is not sheared), v the way up the surface from the foot.
+# The inner surface is turned round so a texture is not mirrored when seen from inside.
 def polar_mapper(recipe, kind):
     cx, cy = recipe["centre"]
     length = _frame.length_table(kind.profile, _frame.mean_radius(recipe), recipe["rise"])
 
     def mapper(face, layer, inside):
-        look = math.atan2(face.calc_center_median().y - cy, face.calc_center_median().x - cx)
+        centre = face.calc_center_median()
+        look = math.atan2(centre.y - cy, centre.x - cx)
+        across = max(sum(math.hypot(l.vert.co.x - cx, l.vert.co.y - cy) for l in face.loops) / len(face.loops), 1e-3)
         for loop in face.loops:
             co = loop.vert.co
             dx, dy = co.x - cx, co.y - cy
@@ -300,7 +302,7 @@ def polar_mapper(recipe, kind):
             theta += _frame.TAU * round((look - theta) / _frame.TAU)
             rho = _frame.radius_at(recipe, theta)
             t = min(1.0, r / rho) if rho > 1e-9 else 0.0
-            u = theta * max(r, 1e-3)
+            u = theta * across
             loop[layer].uv = (-u if inside else u, length(t))
     return mapper
 
