@@ -124,7 +124,7 @@ class PackedTests(unittest.TestCase):
         job["kit"] = {"content_path": "/Game/Plynth/Kit"}
         job["blueprint"] = {"name": "BP_Square", "route": "blueprint", "classes": {"door": None, "window": None, "light": None}}
         for path in (CONTENT + "/Meshes/SM_Square_Shell_f1", CONTENT + "/Openings/SM_Square_Leaf_o3",
-                     "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6"):
+                     "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2"):
             self.editor.assets.setdefault(path, "mesh " + path)
         return job
 
