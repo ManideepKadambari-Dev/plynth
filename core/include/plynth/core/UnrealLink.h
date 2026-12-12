@@ -32,7 +32,9 @@ using Json = nlohmann::ordered_json;
 // when missing), where Building is exportFileStem of the project name. One send makes one Blueprint actor class,
 // BP_<Building>, built from the shared kit and as few meshes as possible:
 //   <Building>/BP_<Building>   the building: components under one Root scene component
-//   Meshes/Shell/              SM_<Building>_Shell_<floor>[_Glass], one per floor (what the kit does not cover)
+//   Meshes/Shell/              per floor the walls, floors and ceilings as meshes of their own (0.5.5, ExportShaping
+//                              surfacesApart), what the kit does not cover, and one glass mesh for the whole building
+//                              (glassTogether)
 //   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
 //   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
@@ -161,6 +163,8 @@ struct UnrealJobChecks {
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
+//    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
+//              BPP_<Building> in the building's folder),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
 //                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
 //                       project's cull budget on),
@@ -227,6 +231,8 @@ struct UnrealCheck {
 //    "interior": {"blueprint": "/Game/Plynth/My_Flat/BP_My_Flat_Interior", "data_layer": "/Game/Plynth/DataLayers/DL_Plynth_Interiors"
 //                 or null} (optional, version 2, issue 123: only when the send split the inside off; data_layer is null
 //                 when the open level has no World Partition),
+//    "packed": {"blueprint": "/Game/Plynth/My_Flat/BPP_My_Flat", "level": "/Game/Plynth/My_Flat/LV_My_Flat_Packed"}
+//              (optional, version 2, issue 276: only when the job asked for packed_level and both were made),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -267,6 +273,14 @@ struct UnrealResult {
         bool operator==(const Interior&) const = default;
     };
     std::optional<Interior> interior;
+    // Issue 276: the packed level version of the building.
+    struct Packed {
+        std::string blueprint;
+        std::string level;
+
+        bool operator==(const Packed&) const = default;
+    };
+    std::optional<Packed> packed;
     std::vector<UnrealCheck> checks;
     std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;
@@ -274,6 +288,16 @@ struct UnrealResult {
 };
 
 UnrealResult readUnrealResult(const Json& result, std::string_view jobId);
+
+// Issue 271: Unreal Engine's lighting (Lumen) lets light through walls thinner than this, in metres.
+inline constexpr double kUnrealMinLumenWallThickness = 0.10;
+
+// The plain sentences a send adds to the report's notes (EngineLinkReport::notes, said once per send, never warnings)
+// about the plan's walls that are thinner than kUnrealMinLumenWallThickness, one sentence for each floor that has some,
+// naming up to five wall ids and the thinnest thickness, for example "Floor 1 has 3 walls thinner than 0.10 m (w4, w7,
+// w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." Empty when
+// none is. Thickness comes from the plan as built; nothing is changed.
+std::vector<std::string> unrealLumenNotes(const Plan& plan);
 
 // The Unreal Editor command line programs of an install folder, for the headless test only: Plynth itself never
 // starts Unreal. UnrealEditor-Cmd.exe and UnrealEditor.exe under <root>/Engine/Binaries/Win64. Empty paths when

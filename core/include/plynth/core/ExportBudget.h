@@ -120,6 +120,16 @@ struct ExportShaping {
     bool fakeInteriors = false;
     std::string fakeInteriorsFolder;
     int fakeInteriorsCell = 1024;
+    // Issue 275 (0.5.5). The translucent faces of the shell of every floor go into one glass mesh for the whole
+    // building, named as the floor meshes are with "Glass" in place of the floor id (shape_rules.floor_mesh_name), instead
+    // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Door leaves and window sashes that swing keep their own glass. Nothing moves and no face
+    // changes. The Unreal link sets it; plain never does. Job shaping "glass_together", written only when true.
+    bool glassTogether = false;
+    // Issue 271 (0.5.5). The opaque shell of each floor is cut by surface into walls, floors and ceilings (slabs go with
+    // floors, roofs with ceilings of the top floor): the floor mesh's name with _Walls, _Floors or _Ceilings after the
+    // floor id and before _Inside and the part number (shape_rules.floor_mesh_name), so the engine's lighting sees each surface as its own mesh. No face
+    // changes. The Unreal link sets it; plain never does. Job shaping "surfaces_apart", written only when true.
+    bool surfacesApart = false;
 
     bool operator==(const ExportShaping&) const = default;
 };

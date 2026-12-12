@@ -547,7 +547,9 @@
                   "lighten": { "description": "Issue 182. false turns the lossless cuts off, for comparison tests only. Written only when false.", "const": false },
                   "share_repeats": { "description": "Issue 182. false writes every repeated placement as its own mesh, for comparison tests only. Written only when false.", "const": false },
                   "split_interior": { "description": "Issue 123. Every mesh of the building is cut into the faces that look into rooms and the rest, and an engine profile joins the two apart. Written only when true.", "const": true },
-                  "exterior_only": { "description": "Issue 256. Also write <Stem>_Exterior, the outside faces of the building with every opening closed by a back plane. Written only when true.", "const": true }
+                  "exterior_only": { "description": "Issue 256. Also write <Stem>_Exterior, the outside faces of the building with every opening closed by a back plane. Written only when true.", "const": true },
+                  "glass_together": { "description": "Issue 275. The translucent faces of the shell of every floor go into one glass mesh for the building (and one for the rooms' side with split_interior); swinging leaves and sashes keep their own glass. Written only when true.", "const": true },
+                  "surfaces_apart": { "description": "Issue 271. The opaque shell of each floor is cut into walls, floors and ceilings meshes (slabs with floors, roofs with ceilings). Written only when true.", "const": true }
                 }
               },
               "cache": {

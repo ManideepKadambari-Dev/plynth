@@ -215,7 +215,15 @@ struct EngineLinkReport {
         bool operator==(const Interior&) const = default;
     };
     std::optional<Interior> interior;
-    int changedMeshes = 0;                     // meshes imported because they changed, "changed_meshes"
+    // Issue 276: the packed level version, "packed": {"blueprint", "level"}, written only when the send made it.
+    struct Packed {
+        std::string blueprint;
+        std::string level;
+
+        bool operator==(const Packed&) const = default;
+    };
+    std::optional<Packed> packed;
+    int changedMeshes = 0;                    // meshes imported because they changed, "changed_meshes"
     int unchangedMeshes = 0;                   // meshes left as they were, "unchanged_meshes"
     bool removed = false;                      // the run was a remove and it removed the building, "removed"
     std::vector<std::string> oldActorsElsewhere; // levels, not open, still holding old loose actors, "old_actors_elsewhere"

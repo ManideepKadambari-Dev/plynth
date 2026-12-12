@@ -79,6 +79,16 @@
         "data_layer": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^/Game/" }] }
       }
     },
+    "packed": {
+      "description": "Issue 276: the packed level version of the building, only when the job asked for packed_level and both assets were made. Missing reads as none.",
+      "type": "object",
+      "required": ["blueprint", "level"],
+      "additionalProperties": false,
+      "properties": {
+        "blueprint": { "type": "string", "pattern": "^/Game/" },
+        "level": { "type": "string", "pattern": "^/Game/" }
+      }
+    },
     "instances": { "description": "How many instances were placed. May be missing, which reads as 0.", "type": "integer", "minimum": 0 },
     "user_slots": {
       "description": "Slots that hold the user's own material, kept or gone. May be missing, which reads as none.",
@@ -103,7 +113,7 @@
         "required": ["id", "status", "message"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget", "blueprint", "looks", "exterior", "interior"] },
+          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget", "blueprint", "looks", "exterior", "interior", "pieces", "night", "hlod", "packed"] },
           "status": { "enum": ["pass", "warning", "fail"] },
           "message": { "type": "string" }
         }
