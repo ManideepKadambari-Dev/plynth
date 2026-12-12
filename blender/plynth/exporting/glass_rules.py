@@ -19,6 +19,9 @@ LEAF_UV_INDEX = 1
 # player; its value names the leaf.
 STILL_MARK = "plynth_still_of"
 STILL_WORD = "_Still"
+# The slot the glass of a placed kit piece takes in the building's glass mesh: the build's slot name the kit gives every
+# placement's glass (the kit layout's slots), which the materials file maps to the building's glass material.
+KIT_GLASS_SLOT = "Glass"
 # The mark on a door leaf or window sash of glass alone, such as the pane of a Plynth window: it has no still copy, as
 # nothing is left without its glass, and away from the player the building's glass mesh alone shows it.
 GLASS_ONLY_MARK = "plynth_glass_only"
@@ -60,3 +63,22 @@ def kit_placements(kit):
     for placement in kit.get("placements") or []:
         found.setdefault(placement["piece"], []).append(placement)
     return found
+
+
+# Returns the generic slots of a kit piece (S0, S1 and so on) that hold the glass of its openings, by the job's piece.
+# A kit piece's slots carry no look of their own, so the export's rule for see-through faces cannot tell its glass.
+def kit_glass_slots(piece):
+    found = set()
+    for opening in (piece or {}).get("openings") or []:
+        name = (opening.get("slots") or {}).get("glass")
+        if name:
+            found.add(str(name))
+    return found
+
+
+# Returns the slot the glass of a kit piece takes in the building's glass mesh: KIT_GLASS_SLOT when the job lists it as
+# translucent, else the first translucent slot the job lists, else None.
+def kit_glass_slot(translucent):
+    if KIT_GLASS_SLOT in translucent:
+        return KIT_GLASS_SLOT
+    return sorted(translucent)[0] if translucent else None

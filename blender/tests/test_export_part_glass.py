@@ -153,6 +153,20 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(glass_rules.kit_placements(dict(kit, covers=["floor"])), {})
         self.assertEqual(glass_rules.kit_placements(None), {})
 
+    # The glass of a kit piece is in the generic slots its openings name as glass, whatever their look.
+    def test_kit_glass_slots(self):
+        piece = {"openings": [{"slots": {"frame": "S6", "glass": "S7"}}, {"slots": {"glass": "S9"}}, {"slots": {}}]}
+        self.assertEqual(glass_rules.kit_glass_slots(piece), {"S7", "S9"})
+        self.assertEqual(glass_rules.kit_glass_slots({"openings": []}), set())
+        self.assertEqual(glass_rules.kit_glass_slots(None), set())
+
+    # The glass of a kit piece takes the building's Glass slot, the one the kit's placements name, else a glass slot of
+    # the job.
+    def test_kit_glass_slot(self):
+        self.assertEqual(glass_rules.kit_glass_slot({"Glass", "Glass_o1"}), "Glass")
+        self.assertEqual(glass_rules.kit_glass_slot({"Glass_o2", "Glass_o1"}), "Glass_o1")
+        self.assertIsNone(glass_rules.kit_glass_slot(set()))
+
 
 class PartGlassExportTests(ExportTest):
     profile = "unreal"
