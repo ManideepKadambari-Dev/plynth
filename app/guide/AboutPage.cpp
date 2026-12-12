@@ -4,6 +4,7 @@
 #include "HelpRender.h"
 
 #include <plynth/core/About.h>
+#include <plynth/core/Version.h>
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -71,7 +72,7 @@ AboutPage::AboutPage(const GuideStyle& style, const QPixmap& logo, const std::fi
     auto* name = new QLabel(QStringLiteral("Plynth"), body);
     setGuideText(name, style.display);
     titles->addWidget(name);
-    auto* version = new QLabel(tr("Version %1").arg(fromCore(info.version)), body);
+    auto* version = new QLabel(tr("Version %1 %2").arg(fromCore(info.version), QString::fromUtf8(kReleaseChannel.data(), static_cast<qsizetype>(kReleaseChannel.size()))), body);
     setGuideText(version, style.mono);
     version->setToolTip(tr("The version of this copy of Plynth"));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);

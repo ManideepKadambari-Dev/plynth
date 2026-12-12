@@ -60,7 +60,7 @@ void UpdateBar::refresh()
     if (!shown)
         return;
     const QString version = updates_.offerVersion();
-    const QString sentence = updates_.offer()->earlyPreview ? tr("Plynth %1 is available, an early preview.").arg(version)
+    const QString sentence = updates_.offer()->earlyPreview ? tr("Plynth %1 is available, an alpha.").arg(version)
                                                             : tr("Plynth %1 is available.").arg(version);
     label_->setText(sentence);
     label_->setToolTip(sentence);

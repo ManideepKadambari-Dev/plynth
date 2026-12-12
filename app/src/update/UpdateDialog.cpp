@@ -171,7 +171,7 @@ void UpdateDialog::refresh()
         break;
     case State::Offer:
         title = tr("Plynth %1 is available").arg(next);
-        body = (updates_.offer() && updates_.offer()->earlyPreview ? tr("This is an early preview. ") : QString()) +
+        body = (updates_.offer() && updates_.offer()->earlyPreview ? tr("This is an alpha. ") : QString()) +
                tr("Update downloads the installer and checks its signature. You can keep working while it downloads.");
         primary = tr("Update");
         primaryTip = tr("Download and verify the installer of Plynth %1 (Enter)").arg(next);

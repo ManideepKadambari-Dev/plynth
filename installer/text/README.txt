@@ -6,7 +6,7 @@ builds the result in the background and Plynth exports it as FBX with
 textures, ready for Unreal Engine. Everything the app does is also a command
 on the command line.
 
-This is an early preview for Windows 10 or 11, 64-bit.
+This is an alpha for Windows 10 or 11, 64-bit.
 
 Starting Plynth
   App:           run plynth.exe
