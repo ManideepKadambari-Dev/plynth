@@ -165,6 +165,8 @@ struct UnrealJobChecks {
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
 //              fields and tiny ones keep their collision),
+//    "merge_parts": false (0.5.6, only when the link turns it off: every small part and placed kit piece keeps a
+//              component of its own),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and

@@ -169,6 +169,14 @@ TEST_CASE("the Unreal job carries the small props switch only when off", "[core]
     CHECK(f.job()["cheap_small_props"] == false);
 }
 
+TEST_CASE("the Unreal job carries the merge parts switch only when off", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("merge_parts"));
+    f.delivery.options.mergeParts = false;
+    CHECK(f.job()["merge_parts"] == false);
+}
+
 TEST_CASE("the Unreal job carries the openings settings only when changed", "[core][link][unreal][openings]")
 {
     JobFixture f;

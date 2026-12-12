@@ -572,6 +572,38 @@ TEST_CASE("link unreal set stores the small props switch and a send carries it o
     CHECK_FALSE(flat.options().at("links").at("unreal").contains("cheap_small_props"));
 }
 
+TEST_CASE("link unreal set stores the merge parts switch and a send stops merging only when off", "[cli][link][draw]") {
+    LinkSample flat("link-merge-parts", 7213);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("merge_parts") == true);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "unreal_job.json")).contains("merge_parts"));
+    const fs::path exportJob = flat.sample.folder / "build" / "export_work" / "job.json";
+    CHECK(nlohmann::json::parse(readFile(exportJob)).at("params").at("shaping").at("merge_parts") == true);
+
+    const auto off = flat.link({"set", "--merge-parts", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("settings").at("merge_parts") == false);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("merge_parts") == false);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("merge_parts") == false);
+    CHECK_FALSE(nlohmann::json::parse(readFile(exportJob)).at("params").at("shaping").contains("merge_parts"));
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--merge-parts", "maybe"}).exitCode != kExitOk);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+    REQUIRE(flat.link({"set", "--merge-parts", "on"}).exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("merge_parts"));
+}
+
 TEST_CASE("link unreal set stores how doors and windows reach the game and a send carries it", "[cli][link][openings]") {
     LinkSample flat("link-openings", 7187);
     const auto before = flat.link({"status"});

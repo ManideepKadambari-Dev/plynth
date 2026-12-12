@@ -416,6 +416,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (!delivery.options.nanite) job["nanite"] = false;
     if (!delivery.options.lods) job["lods"] = false;
     if (!delivery.options.cheapSmallProps) job["cheap_small_props"] = false;
+    if (!delivery.options.mergeParts) job["merge_parts"] = false;
     if (delivery.options.lightDistance != kDefaultLightDistance) job["light_distance"] = delivery.options.lightDistance;
     // How doors and windows reach the game, each written only when it is not the default: near the player, 30 m.
     if (!delivery.options.openingsNear) job["openings"] = "always";

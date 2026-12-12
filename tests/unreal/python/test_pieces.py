@@ -149,6 +149,14 @@ class PlanTests(Case):
                 jobfile.validate(fake_engine.job(folder, cheap_small_props="off"))
         self.assertIn("cheap_small_props", caught.exception.message)
 
+    # The merge parts key (0.5.6) is optional and only true or false.
+    def test_merge_parts_key(self):
+        with fake_engine.temp_folder() as folder:
+            jobfile.validate(fake_engine.job(folder, merge_parts=False))
+            with self.assertRaises(LinkError) as caught:
+                jobfile.validate(fake_engine.job(folder, merge_parts="off"))
+        self.assertIn("merge_parts", caught.exception.message)
+
     # The merged small parts of a floor (0.5.6) are no prop, so they keep their shadow, distance fields and collision
     # and draw static like the rest of the building, whatever the size of the pieces inside.
     def test_merged_parts_keep_everything(self):

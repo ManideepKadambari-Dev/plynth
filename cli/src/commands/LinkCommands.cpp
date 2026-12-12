@@ -70,6 +70,7 @@ struct LinkArgs {
     std::string nanite;
     std::string lods;
     std::string cheapSmallProps;
+    std::string mergeParts;
     std::string lightDistance;
     std::string openings;
     std::string openingsRadius;
@@ -168,6 +169,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["nanite"] = options.nanite;
     json["lods"] = options.lods;
     json["cheap_small_props"] = options.cheapSmallProps;
+    json["merge_parts"] = options.mergeParts;
     json["light_distance"] = options.lightDistance;
     json["openings"] = options.openingsNear ? "near" : "always";
     json["openings_radius"] = options.openingsRadius;
@@ -462,14 +464,14 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
-        args.lods.empty() && args.cheapSmallProps.empty() && args.lightDistance.empty() && args.openings.empty() &&
+        args.lods.empty() && args.cheapSmallProps.empty() && args.mergeParts.empty() && args.lightDistance.empty() && args.openings.empty() &&
         args.openingsRadius.empty() && args.packedLevel.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
-                            "--cheap-small-props, --light-distance, --openings, --openings-radius or --packed-level.");
+                            "--cheap-small-props, --merge-parts, --light-distance, --openings, --openings-radius or --packed-level.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -636,6 +638,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.cheapSmallProps)) {
         options.cheapSmallProps = *value;
+    }
+    if (const auto value = onOff(args.mergeParts)) {
+        options.mergeParts = *value;
     }
     if (lightDistance) {
         options.lightDistance = *lightDistance;
@@ -937,6 +942,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--cheap-small-props", args.cheapSmallProps,
                    "on (the default): props up to 0.5 m stay out of Lumen's distance fields and props up to 0.15 m "
                    "have no collision. off: every prop keeps both.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--merge-parts", args.mergeParts,
+                   "on (the default): the small parts that never move are joined into one mesh for each floor and the "
+                   "placed kit pieces into the shell, so many buildings cost less. off: every part and kit piece keeps "
+                   "a component of its own, for games that look them up one by one.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--light-distance", args.lightDistance,
                    "The distance in metres at which each light of the building fades out, twice that for lights "
