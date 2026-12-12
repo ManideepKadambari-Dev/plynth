@@ -6271,7 +6271,7 @@ A city of 500 copies of three buildings showed that each copy cost about 145 dra
 - Small props in the rooms, up to 0.5 m on their longest side, cast no shadow. Walls, roofs, furniture and anything outside still do.
 - Props without a cull distance of their own get the one of their size class: the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m. Bigger props are never culled.
 - Every light fades out at the light distance, lights outside the rooms at twice that.
-- A building with a far version whose copies stream with World Partition and no HLOD layer goes into Plynth's own layer, `/Game/Plynth/Classes/HLOD_Plynth_Far`, which places each far version as it is, so copies beyond the loading range show their far version.
+- A building with a far version whose copies stream with World Partition and no HLOD layer goes into Plynth's own two step chain: `/Game/Plynth/Classes/HLOD_Plynth_Far` places each far version as it is up to the far layer's range (512 m by default), and its parent `HLOD_Plynth_Far1` draws one simplified mesh with baked textures for each 1 km cell, loaded up to 4 km and part of Lumen's far field. Interiors, props and lights stay out of both. The simplified mesh bakes the far version's glow times the night amount of `MPC_Plynth`; the far version has no window glow of its own yet, so far cells look the same by day and night for now. Name your own layer with `--hlod-layer` and Plynth leaves that layer and its parents exactly as they are. Build HLODs in the editor (Build, Build HLODs) to see the chain. Plynth changes no project setting; for Lumen's far field turn on hardware ray tracing and `r.LumenScene.FarField 1` in the project.
 
 | Option | Meaning |
 |---|---|
@@ -6314,6 +6314,28 @@ plynth link unreal set --openings always
 ```
 
 The answers of `link unreal status` and `link unreal set` carry `openings` and `openings_radius` among the settings. The send's check `near_openings` says how many doors and windows are still meshes, and fails when a still leaf, the holder Blueprint or the `Openings` component is missing.
+
+#### Lighter small props, night windows and shared materials
+
+- `--cheap-small-props on|off`: on (the default) keeps props up to 0.5 m out of Lumen's distance field lighting and gives props up to 0.15 m no collision. Off keeps both for every prop. Walls, floors, ceilings, roofs, stairs, railings, doors and windows are never changed. Saved as `links.unreal.cheap_small_props`, written only when off, and sent in the Unreal job as `cheap_small_props: false` only when off. `link unreal status` shows it as `settings.cheap_small_props`.
+- `--packed-level on|off`: on also sends the building as a packed level, `LV_<Building>_Packed`, a level of its still meshes (shell, parts, library props, still leaves), and `BPP_<Building>`, the Packed Level Actor made from it, in the building's folder. One copy is placed beside the building's. It is meant for static buildings nobody enters and has no lights, real doors or windows, splines or interior Blueprint. Default off. `link unreal status` shows `packed_level` in the settings; the send, sync and report answers carry `"packed": {"blueprint", "level"}` only when it was made. If the engine has no Python route for a Packed Level Actor, the send still succeeds: the notes and the `packed` check say so in one sentence and nothing is made. Turning it off takes the placed packed copies out and the next send deletes both assets. `link unreal remove` deletes them with the folder. Saved as `links.unreal.packed_level`, written only when on.
+
+```
+plynth link unreal set --cheap-small-props off
+plynth link unreal set --packed-level on
+```
+
+Other changes to what a send makes, with no option to set:
+
+- One glass mesh for the whole building, `SM_<Building>_Glass`, and one more for the rooms' side, `SM_<Building>_Glass_Inside`, when the inside is split off, instead of one for each floor. Door leaves and window sashes that swing keep their own glass.
+- The shell of each floor is cut into walls, floors and ceilings: `SM_<Building>_<floor>_<Walls|Floors|Ceilings>`, with `_Inside`, `_Glass` or a number added where they apply (in the Blueprint `Shell_f1_Walls`, `Shell_f1_Floors`, `Shell_f1_Ceilings`; slabs go with floors, roofs with ceilings). The faces, UVs and materials are the same. Files written for other engines and the plain export are unchanged. The Blender job carries `glass_together` and `surfaces_apart`, written only when true.
+- The send's notes name the walls thinner than 0.10 m, floor by floor, for example "Floor 1 has 3 walls thinner than 0.10 m (w4, w7, w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." Nothing is changed. The fix is `plynth wall set <id> --thickness 0.1` or `plynth select set --thickness 0.1 ...`. The notes come back in the send answer and in `link unreal report` under `notes`.
+- Window glass and small pieces without Nanite skip the engine's occlusion test, and glass never hides what is behind it. Nothing changes on screen.
+- Glass no longer draws a second time in the refraction pass. Plynth glass is flat, so the look stays the same.
+- Windows light up at night. Interior windows (fake interiors) and the far glass pick a lit or dark room for each window from the copy and the window's place. Set the scalar `NightAmount` of the material parameter collection `/Game/Plynth/Classes/MPC_Plynth` (0 day, 1 night; `LitShare`, default 0.6, is the share of lit windows) from a level Blueprint, a sequence or a game. At 0 everything looks as in 0.5.4. A send with materials makes the collection when it is missing and never changes values you set in it.
+- A building's material instance and its textures are made once in `/Game/Plynth/Shared/Materials` (`MI_<material>_<8 characters>`) and `/Game/Plynth/Shared/Textures` and used by every building that shows the material the same way. Far glass and kit versions follow the same rule. Library materials stay in `/Game/Plynth/Library`. `send` lists the shared instances and textures in its `assets` with their path; `remove` never lists or deletes them. An instance you changed in the editor stays and is listed as changed. Materials that use the building's own room pictures stay in the building's folder. The first send after updating moves each building's instances and textures to the shared folder once and removes the old copies, except an instance you changed.
+
+New checks in the send's `checks` list (after `--self-check`): `pieces` (how many components skip the occlusion test, how many props stay out of Lumen's distance fields and how many tiny props have no collision; a warning when the Unreal version lacks one of these settings, never a failure), `night` (`MPC_Plynth` is there with `NightAmount` and `LitShare` and every far glass and interior window material has its night switch on), `hlod` (pass when the chain is set, the job names its own layer or no layer is used; warning when the engine lacks a setting or a layer was changed in the editor; fail when a setting Plynth just made did not hold) and `packed` (the packed level and actor are there, or the reason they are not). The send notes also include one "HLOD chain:" line.
 
 ### link unreal unlink
 
@@ -6964,7 +6986,7 @@ Only a release whose installer signature verifies with the keys built into the p
 {"ok":true,"command":"update","result":{"state":"up_to_date","current":"0.1.0","latest":"0.1.0","early_preview":false,"release_url":null}}
 ```
 
-`update --check` gives these two. `state` is `available` or `up_to_date`. `latest` equals `current` when nothing newer was found. `early_preview` is true for a release below 1.0. A release whose signature was bad is skipped and named in the top level `warnings`.
+`update --check` gives these two. `state` is `available` or `up_to_date`. `latest` equals `current` when nothing newer was found. `early_preview` is true for a release below 1.0, which Plynth calls an alpha. The field keeps its name. A release whose signature was bad is skipped and named in the top level `warnings`.
 
 ```json
 {"ok":true,"command":"update","result":{"state":"started","from":"0.1.0","to":"0.2.0","log":"<LocalAppData>/Plynth/updates/update.log"}}

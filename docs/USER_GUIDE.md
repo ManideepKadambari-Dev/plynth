@@ -1564,7 +1564,7 @@ Plynth installed with `PlynthSetup.exe` can update itself from the Releases page
 
 The update waits, and says why, while a build, export, send to Unreal, sync, import, material refresh or wall detection runs in the window, while a command line edit session is open on one of your projects, or while another Plynth window or command runs. Nothing is stopped for it. Finish or close what it names, then try again.
 
-**What is checked.** Only a release signed with the key built into Plynth is offered, only a version higher than yours, and never a version lower than the highest one Plynth has seen before. A download that fails the signature check is never run. Versions below 1.0 are marked as an early preview.
+**What is checked.** Only a release signed with the key built into Plynth is offered, only a version higher than yours, and never a version lower than the highest one Plynth has seen before. A download that fails the signature check is never run. Versions below 1.0 are marked as an alpha.
 
 **What is sent.** The check asks GitHub for the list of releases, then for the signature files of the versions newer than yours. Plynth sends no version, user, computer, install or project id, no path and no cookie or login. GitHub still sees your IP address, the time, and which signature files were asked for, which hints at how old your copy is. Your own proxy settings are used.
 
@@ -2507,6 +2507,15 @@ Without any setting, a send also joins components that show the same mesh with t
 
 After the first send, Plynth remembers which Unreal project you sent to. With **Auto sync** on, every good build syncs the building by itself, sending only what changed, and the assets are updated in place. Anything in your level that uses them keeps working. A mesh or material the building no longer has is removed from its folder.
 
+**Lighter small props, packed level and shared materials.** These game settings and changes are new in 0.5.5:
+
+- **Lighter small props** (on by default): props up to 0.5 m do not darken their surroundings through Lumen's distance fields, and very small props (up to 0.15 m, such as cups and pens) cannot be bumped into or traced. Larger props, and every part of the building itself, keep their collision. The command line is `plynth link unreal set --cheap-small-props on|off`.
+- **Also send a packed level** (off by default): the send also makes `LV_<Building>_Packed`, a level of the building's still meshes, and `BPP_<Building>`, a Packed Level Actor made from it, and places one copy beside the building's. It is for static buildings nobody enters and has no lights, real doors or windows or interior. If your Unreal version has no way to make one, the send still works and says so. `plynth link unreal set --packed-level on|off`.
+- **One glass mesh, and the shell in three parts.** A send makes one glass mesh for the whole building and cuts each floor's shell into walls, floors and ceilings, so the engine's lighting sees each surface on its own. Mesh names are `SM_<Building>_<floor>_<Walls|Floors|Ceilings>[_Inside][_Glass][_n]`, and the building's glass is `SM_<Building>_Glass`.
+- **Thin walls.** The send says which walls are thinner than 0.10 m, floor by floor, because light may leak through them in Unreal Engine. Nothing is changed; make them at least 0.10 m thick.
+- **Shared materials.** Equal materials of different buildings use one material instance in `Content/Plynth/Shared/Materials` (`MI_<material>_<8 characters>`) and one texture set in `Content/Plynth/Shared/Textures`. Changing a shared instance in the editor changes it on every building that uses it; Plynth then leaves it as it is and lists it as changed. A building whose own `MI_<material>` you changed before this version keeps it. Removing a building never deletes the shared materials and textures, like library ones. Materials that use the building's own room pictures stay in the building's folder.
+- **Two step far chain.** With the far version on and no HLOD layer named, Plynth makes `HLOD_Plynth_Far` (instanced far versions) and its parent `HLOD_Plynth_Far1` (one simplified mesh with baked textures for each 1 km cell, loaded up to 4 km) in `/Game/Plynth/Classes`. Build HLODs in the editor (Build, Build HLODs) to see them. Later sends keep any change you make to these two layers. For Lumen's far field, turn it on in the project (hardware ray tracing and `r.LumenScene.FarField 1`); Plynth changes no project setting. Name your own layer in **HLOD layer** and Plynth leaves it and its parents alone.
+
 **Your copies are kept.** A send never moves, adds or removes a placed copy of the building's Blueprint after the first one. Move the building, place it ten times, build again in Plynth, and every copy shows the new building where you put it. Only things of this building are touched. Your own assets, actors and Blueprint components in Unreal are never changed or deleted.
 
 **When Unreal is closed.** The update is skipped, with the line "Unreal Engine is not open, so the building was not updated." The same happens when another Unreal project is open. Nothing is wrong. Open the project and press **Sync**, or build again.
@@ -2733,7 +2742,8 @@ Each switch is off until a material needs it. Plynth turns on, by itself, the on
 |---|---|
 | `UseHeight`, `UseDisplacement` | `HeightMap`, `HeightScale`, `HeightMidlevel`, `ParallaxSteps` (depth by parallax), and `DisplacementMagnitude`, `DisplacementCenter` (Nanite displacement). Plynth sets the pictures and numbers but leaves both switches off, because depth costs speed. Turn it on for the materials you want. Plynth keeps your choice on later sends. |
 | `UseEmissive` | `UseEmissiveMap`, `EmissiveMap`, `EmissiveColor`, `EmissiveStrength`: a glow, for a TV screen or a light strip. |
-| `UseTransmission` | `UseTransmissionMap`, `TransmissionMap`, `Transmission`, `RefractionIOR` (1.5 for glass): glass that bends what is seen through it. |
+| `UseTransmission` | `UseTransmissionMap`, `TransmissionMap`, `Transmission`: how much light passes through. Plynth glass is flat and draws without refraction, so there is no `RefractionIOR` any more. The index of refraction a source material has is still read and kept in the materials file; Unreal Engine does not use it. |
+| `UseNightWindows` | `NightLitGlow` (1.5: how bright a lit room glows at night, times its picture), `NightDarkGlow` (0.05: the same for a dark room), `NightWindowColor` (warm white) and `NightWindowStrength` (2.0, for far glass). Only far glass and interior window materials turn it on. See "Day and night in Unreal Engine". |
 | `UseSubsurface` | `SubsurfaceColor`, `SubsurfaceOpacity`, `SubsurfaceMap`, `SubsurfaceRadiusMap`, `SubsurfaceScale`: light passing into a surface such as leaves, skin or wax. |
 | `UseSheen` | `SheenMap`, `SheenTintMap`, `SheenRoughnessMap`, `Sheen`, `SheenTint`, `SheenRoughness`: the soft edge glow of cloth. |
 | `UseClearCoat` | `ClearCoat`, `ClearCoatRoughness`, `ClearCoatMap`, `ClearCoatRoughnessMap`, `ClearCoatNormalMap`: a glossy layer, for varnish or car paint. |
@@ -2745,6 +2755,10 @@ Each switch is off until a material needs it. Plynth turns on, by itself, the on
 | `UseInteriorMapping` | `InteriorAtlas`, `InteriorGrid`, `InteriorRoomSize`, `InteriorLight`, `InteriorReflection`: a window that shows a room picture with depth that follows the view. Plynth makes these instances, `MI_<name>_Interior`, for the glass of a building with **Fake interiors** on. |
 
 Open a material instance, tick the switch and fill the parameters that appear. Something a material has that the master cannot show exactly is listed as a warning when you import it, so nothing is lost without a word.
+
+### Day and night in Unreal Engine
+
+Plynth makes a material parameter collection, `MPC_Plynth`, in `Content/Plynth/Classes` on the first send with materials. It holds `NightAmount` (0 is day, 1 is night) and `LitShare` (0.6: the share of lit windows). Set `NightAmount` with the Blueprint node **Set Scalar Parameter Value** (collection `MPC_Plynth`) or in a Level Sequence, and windows of buildings with fake interiors and the far glass light up. Each placed copy gets its own lit windows, and a room seen from the front and from the side of a corner is lit apart. Plynth never changes values you set in the collection. At `NightAmount` 0 everything looks as before. Real interiors (the interior data layer) keep their own lights.
 
 ### Variation, far glass and fake interiors
 
