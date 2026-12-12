@@ -126,6 +126,20 @@ class ApplyTests(unittest.TestCase):
         self.assertNotIn("max_distance", wall["values"])
         self.assertEqual(needed, [("glass_clear", "far")])
 
+    # A glass component with a farthest draw distance, such as one the far version takes over from, keeps it: the twin
+    # stops there too, and a component that stops before the far glass distance gets no twin and no far glass limit.
+    def test_far_glass_keeps_the_draw_limit(self):
+        near_glass = bp.spec("Shell_f1_Glass", "mesh", "shell", mesh="/Game/G", materials=[], max_draw_cm=20000.0)
+        short_glass = bp.spec("Shed_Glass", "mesh", "shell", mesh="/Game/G2", materials=[], max_draw_cm=5000.0)
+        out, _ = looks.apply([near_glass, short_glass], looks.read(job_looks(far_glass={"distance": 80})),
+                             lambda item: ["glass_clear"], lambda key: key in GLASS, lambda key: False)
+        self.assertEqual([item["name"] for item in out], ["Shell_f1_Glass", "Shell_f1_Glass_Far", "Shed_Glass"])
+        glass, twin, shed = out
+        self.assertEqual(glass["values"]["max_distance"], 8000.0)
+        self.assertEqual((twin["values"]["min_distance"], twin["values"]["max_distance"]), (8000.0, 20000.0))
+        self.assertNotIn("max_distance", shed["values"])
+        self.assertNotIn("min_distance", shed["values"])
+
     # Fake interiors swap the glass for the interior window and make no twin, even with far glass on.
     def test_interiors(self):
         specs = [bp.spec("Win", "instanced", "openings", mesh="/Game/W", materials=["frame", "glass_clear"],
