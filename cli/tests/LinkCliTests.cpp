@@ -746,6 +746,24 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     CHECK(again.answer.at("result").at("shader_permutations") == report.at("shader_permutations"));
 }
 
+TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and changes nothing", "[cli][link][lumen]") {
+    LinkSample flat("link-lumen", 7043);
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").contains("notes"));
+
+    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.06"}).exitCode == kExitOk);
+    const auto thin = flat.send();
+    REQUIRE(thin.exitCode == kExitOk);
+    const auto& report = thin.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    CHECK(report.at("status").at("code") == "ok");
+    REQUIRE(report.at("notes").size() == 1);
+    CHECK(report.at("notes").at(0) == "Floor 1 has 1 wall thinner than 0.10 m (w1, thinnest 0.06 m): light may leak through it in "
+                                      "Unreal Engine. Make it at least 0.10 m thick.");
+}
+
 TEST_CASE("a second send updates the assets in place and keeps the actors", "[cli][link]") {
     LinkSample flat("link-twice", 7043);
     flat.openEditor("Game");

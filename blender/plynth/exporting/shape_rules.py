@@ -5,6 +5,8 @@
 MIRRORED_WORD = "Mirrored"
 GLASS_WORD = "Glass"
 INSIDE_WORD = "Inside"
+SURFACE_WORDS = {"walls": "Walls", "floor": "Floors", "slab": "Floors", "ceiling": "Ceilings", "roof": "Ceilings"}
+SURFACE_ORDER = ("Walls", "Floors", "Ceilings", None)
 INSTANCE_KINDS = ("item", "door", "window", "dressing", "railing")
 HULL_KINDS = ("item", "dressing")
 
@@ -88,12 +90,27 @@ def part_name(base, number):
     return base if number <= 1 else "%s_%d" % (base, number)
 
 
-# Returns the name of a mesh of one floor: <group mesh>_<floor>, then _Inside for the rooms' side of a split building,
-# then _Glass for translucent faces, then the part number when the slot limit cut it.
-def floor_mesh_name(group_mesh, floor_id, glass=False, number=1, inside=False):
+# Returns the surface word a shell part's kind is cut into: Walls, Floors (slabs go with floors) or Ceilings (roofs
+# go with ceilings), or None for a kind that is not a surface of the shell.
+def surface_of(kind):
+    return SURFACE_WORDS.get(kind)
+
+
+# Returns the name of a mesh of one floor: <group mesh>_<floor>, then the surface word (Walls, Floors or Ceilings) when
+# the shell is cut by surface, then _Inside for the rooms' side of a split building, then _Glass for translucent
+# faces, then the part number when the slot limit cut it.
+def floor_mesh_name(group_mesh, floor_id, glass=False, number=1, inside=False, surface=None):
     name = "%s_%s" % (group_mesh, floor_id) if floor_id else group_mesh
+    if surface:
+        name = "%s_%s" % (name, surface)
     if inside:
         name = "%s_%s" % (name, INSIDE_WORD)
     if glass:
         name = "%s_%s" % (name, GLASS_WORD)
     return part_name(name, number)
+
+
+# Returns the name of the one glass mesh of a whole building: the floor meshes' name with Glass in place of the floor
+# id, and _Inside after it for the rooms' side of a split building.
+def glass_mesh_name(group_mesh, inside=False):
+    return floor_mesh_name(group_mesh, GLASS_WORD, inside=inside)

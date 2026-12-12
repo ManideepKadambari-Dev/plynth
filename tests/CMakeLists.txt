@@ -240,6 +240,7 @@ add_executable(plynth_core_tests
     core/EngineLinkTests.cpp
     core/EngineSyncTests.cpp
     core/UnrealJobTests.cpp
+    core/UnrealLumenTests.cpp
     core/ExportAssemblyTests.cpp
     core/Sha1Tests.cpp
     core/ShellPartsTests.cpp

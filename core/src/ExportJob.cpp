@@ -512,6 +512,8 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (shaping.trimSheet) params["shaping"]["trim_sheet"] = true;
     if (shaping.bakeWear) params["shaping"]["bake_wear"] = true;
     if (shaping.splitInterior) params["shaping"]["split_interior"] = true;
+    if (shaping.glassTogether) params["shaping"]["glass_together"] = true;
+    if (shaping.surfacesApart) params["shaping"]["surfaces_apart"] = true;
     if (shaping.exteriorOnly) params["shaping"]["exterior_only"] = true;
     if (shaping.fakeInteriors) {
         const bool folder = !shaping.fakeInteriorsFolder.empty();
