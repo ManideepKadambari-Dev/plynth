@@ -13,6 +13,7 @@
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/FrameCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
+#include <plynth/core/Facade.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -784,4 +785,26 @@ TEST_CASE("frames round trip through the plan file and fit the schema", "[core][
     bad = json;
     bad["frames"][0]["colour"] = "red";
     CHECK_FALSE(planFromJson(bad).status.ok());
+}
+
+TEST_CASE("a band stops short of the glass of a corner window on both walls", "[core][band][corner][parts]")
+{
+    Project p = squareWithRoom();
+    CornerWindow corner;
+    corner.point = "p2";
+    AddCornerWindowCommand addCorner(corner);
+    test::requireOk(addCorner.apply(p));
+    Id id;
+    AddBandCommand add("f1", plainBand());
+    test::requireOk(add.apply(p));
+    id = add.newBandId();
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partFor(plan, id, "band");
+    REQUIRE(part);
+    REQUIRE_FALSE(part->sweeps.empty());
+    for (const PartSweep& s : part->sweeps) {
+        for (const auto& section : s.sweep.sections) {
+            for (const Vec3& point : section) CHECK_FALSE((std::fabs(point.x - 4.0) < 0.3 && std::fabs(point.y) < 0.3));
+        }
+    }
 }

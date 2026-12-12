@@ -772,3 +772,110 @@ TEST_CASE("the outside face of a T junction is split once, where the two walls m
     }
     REQUIRE(found == 2);
 }
+
+TEST_CASE("a thick low wall stops at the far face of the taller wall it meets in a corner", "[core][build]") {
+    Floor f = test::squareFloorWithWalls();
+    f.walls[0].thickness = 0.4;
+    f.walls[0].height = 2.0;
+    f.walls[1].height = 3.0;
+    const std::vector<std::vector<Vec2>> low = wallOutline(f, f.walls[0]);
+    REQUIRE(low.size() == 1);
+    double reach = -1e300;
+    for (const Vec2& p : low[0]) reach = std::max(reach, p.x);
+    CHECK(reach == Approx(4.0 + 0.1).margin(1e-6));
+
+}
+
+TEST_CASE("the threshold of a doorway on a curved wall follows the wall's own outline", "[core][build]") {
+    Floor f = squareWithRoom();
+    findWall(f, "w1")->bulge = -1.0;
+    Opening door = test::doorOn("w1", 2.0);
+    door.id = "o1";
+    f.openings.push_back(door);
+    const OpeningBuildResult r = openingBuild(f, f.openings[0], 0.0);
+    REQUIRE(r.status.ok());
+    REQUIRE(r.opening.threshold.size() >= 4);
+    const std::vector<std::vector<Vec2>> outline = wallOutline(f, f.walls[0]);
+    for (const Vec2& p : r.opening.threshold) {
+        double nearest = 1e300;
+        for (const std::vector<Vec2>& ring : outline) {
+            for (std::size_t i = 0; i < ring.size(); ++i) {
+                const Vec2 a = ring[i];
+                const Vec2 b = ring[(i + 1) % ring.size()];
+                const Vec2 wa = planToWorld(a);
+                const Vec2 wb = planToWorld(b);
+                nearest = std::min(nearest, projectOntoSegment(p, wa, wb).distance);
+            }
+        }
+        // The cut ends of the span are inside the wall; only the two faces must lie on its outline.
+        const WallCurve curve = wallCurve(f, f.walls[0]);
+        const double fromCentre = std::fabs(distance(worldToPlan(p), curve.centre) - curve.radius);
+        if (std::fabs(fromCentre - 0.1) < 1e-3) CHECK(nearest < 1e-6);
+    }
+}
+
+TEST_CASE("a room's floor is the room less its walls as built, and an open wall takes nothing off it", "[core][build][rooms]") {
+    const auto asBuiltArea = [](const Floor& f, bool skipOpen) {
+        const RoomShape shape = roomShape(f, f.rooms[0]);
+        Clipper2Lib::PathsD subject;
+        for (const std::vector<Vec2>& ring : shape.rings) {
+            Clipper2Lib::PathD path;
+            for (const Vec2& p : ring) path.emplace_back(p.x, p.y);
+            subject.push_back(std::move(path));
+        }
+        Clipper2Lib::PathsD walls;
+        for (const Wall& w : f.walls) {
+            if (skipOpen && w.kind == WallKind::Open) continue;
+            for (const std::vector<Vec2>& outline : wallOutline(f, w)) {
+                Clipper2Lib::PathD path;
+                for (const Vec2& p : outline) path.emplace_back(p.x, p.y);
+                walls.push_back(std::move(path));
+            }
+        }
+        const Clipper2Lib::PathsD merged = Clipper2Lib::Union(walls, Clipper2Lib::FillRule::NonZero, 8);
+        double area = 0.0;
+        for (const Clipper2Lib::PathD& path : Clipper2Lib::Difference(subject, merged, Clipper2Lib::FillRule::NonZero, 8)) {
+            area += Clipper2Lib::Area(path);
+        }
+        return std::fabs(area);
+    };
+
+    Floor curved = squareWithRoom();
+    findWall(curved, "w1")->bulge = -1.0;
+    findWall(curved, "w2")->thickness = 0.3;
+    REQUIRE(roomShape(curved, curved.rooms[0]).area == Approx(asBuiltArea(curved, false)).margin(1e-6));
+
+    Floor open = squareWithRoom();
+    findWall(open, "w3")->kind = WallKind::Open;
+    const double solid = roomShape(squareWithRoom(), squareWithRoom().rooms[0]).area;
+    const RoomShape shape = roomShape(open, open.rooms[0]);
+    REQUIRE(shape.area == Approx(asBuiltArea(open, true)).margin(1e-6));
+    // The inner half of the open wall's band, 0.1 by 3.8 between the corner bands, is floor now.
+    CHECK(shape.area == Approx(solid + 0.38).margin(1e-3));
+}
+
+TEST_CASE("an opening that reaches the wall top gets a head in the room's ceiling", "[core][build][rooms]") {
+    Floor f = squareWithRoom();
+    const auto area = [](const std::vector<WorldPolygon>& polygons) {
+        double total = 0.0;
+        for (const WorldPolygon& p : polygons) {
+            total += std::fabs(signedArea(p.outline));
+            for (const std::vector<Vec2>& h : p.holes) total -= std::fabs(signedArea(h));
+        }
+        return total;
+    };
+
+    Opening tall = door("w1", 2.0);
+    tall.height = wallHeight(f, f.walls[0]);
+    f.openings.push_back(tall);
+    const std::optional<RoomBuild> built = roomBuild(f, f.rooms[0], 0.0, {}, {});
+    REQUIRE(built);
+    // The wall is 0.2 m thick and the door 0.9 m wide, with no room on its far side.
+    CHECK(area(built->ceilingPolygons) == Approx(area(built->polygons) + 0.18).margin(1e-6));
+
+    Floor lower = squareWithRoom();
+    lower.openings.push_back(door("w1", 2.0));
+    const std::optional<RoomBuild> plain = roomBuild(lower, lower.rooms[0], 0.0, {}, {});
+    REQUIRE(plain);
+    CHECK(area(plain->ceilingPolygons) == Approx(area(plain->polygons)).margin(1e-9));
+}

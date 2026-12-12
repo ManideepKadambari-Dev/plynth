@@ -163,10 +163,33 @@ void applyMitre(const Floor& floor, const Wall& wall, const Point& point, bool a
     end.left = sameWay ? pathLeft : pathRight;
 }
 
+// How far the end of a wall that is lower than the one it meets in a corner runs past its point: no further than
+// the taller wall's far face, so a thick low wall leaves no stub beside a thin tall one. Negative when the end is
+// not that case.
+double lowerEndReach(const Floor& floor, const Wall& wall, bool atStart, double half)
+{
+    const Point* point = findPoint(floor, atStart ? wall.from : wall.to);
+    if (!point) return -1.0;
+    const std::vector<const Wall*> walls = wallsAt(floor, *point);
+    if (walls.size() != 2) return -1.0;
+    const Wall* other = walls[0] == &wall ? walls[1] : walls[0];
+    if (other == &wall || wallHeight(floor, *other) <= wallHeight(floor, wall) + 1e-6) return -1.0;
+    const WallCurve own = wallCurve(floor, wall);
+    const WallCurve otherCurve = wallCurve(floor, *other);
+    if (!own.valid || !otherCurve.valid) return -1.0;
+    const Vec2 outward = atStart ? Vec2{-tangentAlong(own, 0.0).x, -tangentAlong(own, 0.0).y} : tangentAlong(own, own.length);
+    const Vec2 u2 = leavingDirection(otherCurve, other->from == point->id);
+    const double across = std::fabs(dot(outward, rightOf(u2)));
+    if (across < 0.1) return -1.0;
+    return std::min(half, other->thickness / 2.0 / across);
+}
+
 // How far a plain end runs past its point. A wall that ends on two walls in a line stops at their far face
 // at most, so it never shows on the outside of them.
 double endReach(const Floor& floor, const Wall& wall, bool atStart, double half)
 {
+    const double lowered = lowerEndReach(floor, wall, atStart, half);
+    if (lowered >= 0.0) return lowered;
     const detail::TEnd t = detail::tJunctionEnd(floor, wall, atStart);
     if (!t.found || !t.stem) return half;
     const double along = std::fabs(dot(t.outward, t.face));

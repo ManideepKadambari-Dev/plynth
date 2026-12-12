@@ -6,6 +6,7 @@
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/ExportGroups.h>
+#include <plynth/core/FalseCeilings.h>
 #include <plynth/core/FloorVoids.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/PartAssets.h>
@@ -518,4 +519,30 @@ TEST_CASE("a void with assets builds as before without a library", "[core][void]
     const BuildPlan after = makeBuildPlan(p, {});
     CHECK(after.floorParts == before.floorParts);
     for (const std::vector<PartAssetPlacement>& list : after.partAssets) CHECK(list.empty());
+}
+
+TEST_CASE("a false ceiling stops at a void above its room", "[core][floorvoid][falseceiling]")
+{
+    Project p = tower(2);
+    p.plan.floors[0].rooms[0].falseCeiling = FalseCeiling{};
+    addVoid(p, "f2", voidOf(rectangle(2.0, 2.0, 3.0, 3.0)));
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const Vec2 inside = planToWorld({2.5, 2.5});
+    const Vec2 outside = planToWorld({4.5, 4.5});
+    bool coversOutside = false;
+    int boards = 0;
+    for (const BuildPart& part : plan.floorParts.at(0)) {
+        if (part.kind != "false_ceiling") continue;
+        for (const PartPrism& prism : part.prisms) {
+            ++boards;
+            bool in = insidePolygon(inside, prism.outline);
+            for (const std::vector<Vec2>& hole : prism.holes) {
+                if (insidePolygon(inside, hole)) in = false;
+            }
+            CHECK_FALSE(in);
+            if (insidePolygon(outside, prism.outline)) coversOutside = true;
+        }
+    }
+    CHECK(boards > 0);
+    CHECK(coversOutside);
 }

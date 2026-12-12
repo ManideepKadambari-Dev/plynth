@@ -7,6 +7,7 @@
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 
 #include <algorithm>
@@ -536,6 +537,8 @@ CladdingFaces claddingFaces(const Floor& floor, const Wall& wall, const Cladding
         const bool innerStart = k > 0;
         const bool innerEnd = k + 2 < breaks.size();
         const auto toWorld = [&](Vec2 uv, double w) {
+            // A leaning or battered wall's face moves with the height.
+            if (wallIsSloped(wall)) w += (thicknessAt(floor, wall, uv.y) - wall.thickness) / 2.0 + side * leanShiftAt(wall, uv.y);
             const Vec2 a = facePoint(ua, w);
             const Vec2 b = facePoint(ub, w);
             const double t = (uv.x - ua) / (ub - ua);
@@ -652,6 +655,19 @@ std::optional<std::pair<Id, Id>> cornerWindowWalls(const Floor& floor, const Id&
         return std::make_pair(corner->other->id, w.id);
     }
     return std::nullopt;
+}
+
+// The stretch of its wall an opening clears.
+OpeningClear openingClearSpan(const Floor& floor, const Opening& opening)
+{
+    OpeningClear span{opening.offset - opening.width / 2.0, opening.offset + opening.width / 2.0};
+    const Wall* wall = findWall(floor, opening.wall);
+    if (!wall) return span;
+    if (const std::optional<OpeningCorner> start = openingCorner(floor, opening, HingeEnd::Start)) span.from = -start->reach;
+    if (const std::optional<OpeningCorner> end = openingCorner(floor, opening, HingeEnd::End)) {
+        span.to = wallLength(floor, *wall) + end->reach;
+    }
+    return span;
 }
 
 // Finds corner glass at one jamb of an opening.

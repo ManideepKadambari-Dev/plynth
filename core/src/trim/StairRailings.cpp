@@ -83,33 +83,75 @@ std::vector<Vec2> railProfile(const TrimStyle& style, bool& missing)
     return out;
 }
 
-// Adds a rail along a world path, posts at most kMaxPostSpacing apart standing on the surface railHeight below
-// it, and one collision piece per segment from that surface to the rail.
+// The horizontal direction of a path at a segment, turned toward the first segment when it runs straight up.
+Vec3 runDirection(const std::vector<Vec3>& path, std::size_t segment)
+{
+    const std::size_t i = std::min(segment, path.size() - 2);
+    const double dx = path[i + 1].x - path[i].x;
+    const double dy = path[i + 1].y - path[i].y;
+    const double len = std::hypot(dx, dy);
+    return len > 1e-9 ? Vec3{dx / len, dy / len, 0.0} : Vec3{1.0, 0.0, 0.0};
+}
+
+// Adds a rail along a world path and its posts. With postsAtVertices the posts stand at every path point (the
+// middle of a tread) on the surface railHeight below it, with more between points further apart than
+// kMaxPostSpacing standing on the lower of the two surfaces; otherwise they stand at most kMaxPostSpacing apart
+// along the path. Each post is turned with the run it stands on. One collision piece per segment from the surface
+// to the rail.
 void addRail(StairRailing& out, const std::vector<Vec3>& path, const std::vector<Vec2>& profile, const TrimStyle& style,
-             double railHeight)
+             double railHeight, bool postsAtVertices = false)
 {
     if (path.size() < 2) return;
     Sweep rail = sweepPath(path, false, profile, {0.0, 0.0, 1.0});
     if (rail.sections.empty()) return;
     out.sweeps.push_back(std::move(rail));
 
-    std::vector<double> along = {0.0};
-    for (std::size_t i = 1; i < path.size(); ++i) {
-        along.push_back(along.back() + std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+    struct Post {
+        Vec3 top;
+        double foot;
+        Vec3 run;
+    };
+    std::vector<Post> posts;
+    if (postsAtVertices) {
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            const Vec3 run = runDirection(path, i);
+            if (!posts.empty() && std::hypot(path[i].x - posts.back().top.x, path[i].y - posts.back().top.y) < 1e-6) continue;
+            if (!posts.empty()) {
+                const Vec3 from = posts.back().top;
+                const double len = std::hypot(path[i].x - from.x, path[i].y - from.y);
+                const int extra = std::max(1, static_cast<int>(std::ceil(len / kMaxPostSpacing - 1e-9))) - 1;
+                const double lower = std::min(posts.back().foot, path[i].z - railHeight);
+                for (int k = 1; k <= extra; ++k) {
+                    const double t = static_cast<double>(k) / (extra + 1);
+                    const Vec3 top{from.x + (path[i].x - from.x) * t, from.y + (path[i].y - from.y) * t,
+                                   from.z + (path[i].z - from.z) * t};
+                    posts.push_back({top, lower, run});
+                }
+            }
+            posts.push_back({path[i], path[i].z - railHeight, run});
+        }
+    } else {
+        std::vector<double> along = {0.0};
+        for (std::size_t i = 1; i < path.size(); ++i) {
+            along.push_back(along.back() + std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+        }
+        const double total = along.back();
+        const int count = std::max(1, static_cast<int>(std::ceil(total / kMaxPostSpacing - 1e-9)));
+        for (int k = 0; k <= count; ++k) {
+            const double at = total * k / count;
+            std::size_t i = 1;
+            while (i + 1 < path.size() && along[i] < at) ++i;
+            const double span = along[i] - along[i - 1];
+            const double t = span > 1e-12 ? (at - along[i - 1]) / span : 0.0;
+            const Vec3 top{path[i - 1].x + (path[i].x - path[i - 1].x) * t, path[i - 1].y + (path[i].y - path[i - 1].y) * t,
+                           path[i - 1].z + (path[i].z - path[i - 1].z) * t};
+            posts.push_back({top, top.z - railHeight, runDirection(path, i - 1)});
+        }
     }
-    const double total = along.back();
-    const int posts = std::max(1, static_cast<int>(std::ceil(total / kMaxPostSpacing - 1e-9)));
-    for (int k = 0; k <= posts; ++k) {
-        const double at = total * k / posts;
-        std::size_t i = 1;
-        while (i + 1 < path.size() && along[i] < at) ++i;
-        const double span = along[i] - along[i - 1];
-        const double t = span > 1e-12 ? (at - along[i - 1]) / span : 0.0;
-        const Vec3 top{path[i - 1].x + (path[i].x - path[i - 1].x) * t, path[i - 1].y + (path[i].y - path[i - 1].y) * t,
-                       path[i - 1].z + (path[i].z - path[i - 1].z) * t};
-        const Vec3 bottom{top.x, top.y, top.z - railHeight};
-        const Vec3 below{top.x, top.y, top.z - style.height / 2.0};
-        Sweep post = sweepPath({bottom, below}, false, profile, {1.0, 0.0, 0.0});
+    for (const Post& p : posts) {
+        const Vec3 bottom{p.top.x, p.top.y, p.foot};
+        const Vec3 below{p.top.x, p.top.y, p.top.z - style.height / 2.0};
+        Sweep post = sweepPath({bottom, below}, false, profile, p.run);
         if (!post.sections.empty()) out.sweeps.push_back(std::move(post));
     }
 
@@ -151,6 +193,7 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
             steps.push_back(&s);
         }
     }
+    if (steps.empty()) return out;
     const double reach = stair.width / 2.0 - kStairSideOffset;
     std::vector<std::vector<Vec3>> sides;
     std::vector<double> fromColumn;
@@ -198,7 +241,27 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
     }
     for (std::size_t i = 0; i < sides.size(); ++i) {
         if (hasColumn && fromColumn[i] < fromColumn[1 - i]) continue;
-        addRail(out, sides[i], profile, settings.railing, settings.railingHeight);
+        addRail(out, sides[i], profile, settings.railing, settings.railingHeight, true);
+    }
+    return out;
+}
+
+// A closed ring moved out from its inside by an amount, each corner on the mitre of its two edges.
+std::vector<Vec2> outsetRing(const std::vector<Vec2>& ring, double amount)
+{
+    const std::size_t n = ring.size();
+    std::vector<Vec2> out = ring;
+    if (n < 3 || amount <= 0.0) return out;
+    for (std::size_t i = 0; i < n; ++i) {
+        const Vec2 prev = ring[(i + n - 1) % n];
+        const Vec2 next = ring[(i + 1) % n];
+        const Vec2 n0 = rightOf(unitFrom(prev, ring[i]));
+        const Vec2 n1 = rightOf(unitFrom(ring[i], next));
+        const double k = 1.0 + n0.x * n1.x + n0.y * n1.y;
+        Vec2 m = k > 1e-6 ? Vec2{(n0.x + n1.x) / k, (n0.y + n1.y) / k} : n0;
+        const Vec2 probe{ring[i].x + m.x * 1e-3, ring[i].y + m.y * 1e-3};
+        if (insidePolygon(probe, ring)) m = {-m.x, -m.y};
+        out[i] = {ring[i].x + m.x * amount, ring[i].y + m.y * amount};
     }
     return out;
 }
@@ -223,6 +286,7 @@ StairRailing stairGuard(const Floor& above, const Stair& stair, const StairLayou
             open = i;
         }
     }
+    const std::vector<Vec2> railLine = outsetRing(hole, std::max(settings.railing.depth, 0.0) / 2.0);
     std::vector<Vec3> path;
     auto flush = [&]() {
         addRail(out, path, profile, settings.railing, settings.railingHeight);
@@ -238,8 +302,8 @@ StairRailing stairGuard(const Floor& above, const Stair& stair, const StairLayou
             continue;
         }
         const double z = elevation + settings.railingHeight;
-        const Vec2 wa = planToWorld(a);
-        const Vec2 wb = planToWorld(b);
+        const Vec2 wa = planToWorld(railLine[i]);
+        const Vec2 wb = planToWorld(railLine[(i + 1) % n]);
         if (path.empty()) path.push_back({wa.x, wa.y, z});
         path.push_back({wb.x, wb.y, z});
     }
@@ -247,6 +311,15 @@ StairRailing stairGuard(const Floor& above, const Stair& stair, const StairLayou
     return out;
 }
 
+// The side railings of a stair from a layout, for callers that work from a layout they built.
+StairRailing stairSideRailing(const Floor& floor, const Stair& stair, const StairLayout& layout, double elevation,
+                              const TrimSettings& settings)
+{
+    bool missing = false;
+    const std::vector<Vec2> profile = railProfile(settings.railing, missing);
+    StairRailing out = stairSides(floor, stair, layout, elevation, settings, profile);
+    out.profileMissing = missing;
+    return out;
 }
 
 // The object name of a railing.

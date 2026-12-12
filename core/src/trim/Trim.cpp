@@ -1,8 +1,10 @@
 #include "plynth/core/Trim.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/SplitLevels.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -256,10 +258,12 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
                 if (o.type == OpeningType::Door && o.trim.casing.value_or(settings.casing.enabled)) {
                     half += settings.casing.height;
                 }
-                gaps.push_back({o.offset - half, o.offset + half});
+                const OpeningClear clear = openingClearSpan(floor, o);
+                gaps.push_back({std::min(o.offset - half, clear.from), std::max(o.offset + half, clear.to)});
             } else {
                 if (o.sill + o.height <= floor.ceilingHeight - style.height + 1e-9) continue;
-                gaps.push_back({o.offset - o.width / 2.0, o.offset + o.width / 2.0});
+                const OpeningClear clear = openingClearSpan(floor, o);
+                gaps.push_back({clear.from, clear.to});
             }
         }
         wallGaps.push_back({&wall, std::move(gaps)});
@@ -267,6 +271,7 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
     std::vector<WallCurve> curves;
     for (const Wall& wall : floor.walls) curves.push_back(wallCurve(floor, wall));
 
+    const bool sloped = floorHasSlopedWalls(floor);
     std::vector<Sweep> sweeps;
     for (const WallSolid& solid : build.wallSolids) {
         if (!skirting && solid.height < floor.ceilingHeight - 1e-6) continue;
@@ -298,7 +303,11 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
                 for (const auto& [points, closed] : ringPaths(*ring, qualifies, cut)) {
                     if (!closed && polylineLength(points) < kMinPieceLength) continue;
                     std::vector<Vec3> path;
-                    for (const Vec2& p : points) path.push_back({p.x, p.y, zHere});
+                    const double lift = zHere - build.elevation;
+                    for (const Vec2& p : points) {
+                        const Vec2 lean = sloped ? slopeAt(build.wallSolids, p) : Vec2{};
+                        path.push_back({p.x + lean.x * lift, p.y + lean.y * lift, zHere});
+                    }
                     Sweep s = sweepPath(path, closed, profile, {0.0, 0.0, 1.0});
                     if (!s.sections.empty()) sweeps.push_back(std::move(s));
                 }
@@ -309,12 +318,14 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
 }
 
 // The world point of an opening's box (u along the wall, v up) on one face, following the wall's curve.
-Vec3 faceAt(const WallCurve& curve, const Opening& opening, double thickness, double side, double elevation, Vec2 uv)
+Vec3 faceAt(const Floor& floor, const Wall& wall, const WallCurve& curve, const Opening& opening, double side,
+            double foot, double elevation, Vec2 uv)
 {
     const double offset = opening.offset + uv.x;
     const Vec2 centre = pointAlong(curve, offset);
     const Vec2 right = rightOf(tangentAlong(curve, offset));
-    const Vec2 plan{centre.x + right.x * side * thickness / 2.0, centre.y + right.y * side * thickness / 2.0};
+    const double out = faceOffsetAt(floor, wall, side, elevation + opening.sill + uv.y - foot);
+    const Vec2 plan{centre.x + right.x * out, centre.y + right.y * out};
     const Vec2 world = planToWorld(plan);
     return {world.x, world.y, elevation + opening.sill + uv.y};
 }
@@ -382,7 +393,7 @@ std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const
             std::vector<Vec3> path;
             std::vector<Vec3> ups;
             for (const Vec2& uv : ordered) {
-                path.push_back(faceAt(curve, *opening, wall->thickness, side, build.elevation + (ob.sill - opening->sill), uv));
+                path.push_back(faceAt(floor, *wall, curve, *opening, side, build.elevation, build.elevation + (ob.sill - opening->sill), uv));
                 ups.push_back(faceNormal(curve, opening->offset + uv.x, side));
             }
             Sweep s = sweepWithUps(path, ups, closed, swapped);
@@ -427,8 +438,8 @@ std::vector<Sweep> sillTrim(const Floor& floor, const FloorBuild& build, const T
             for (std::size_t i = 0; i < centre.size(); ++i) {
                 const double at = projectOntoCurve(centre[i], curve).offset;
                 const Vec2 right = rightOf(tangentAlong(curve, at));
-                const Vec2 world = planToWorld({centre[i].x + right.x * side * wall->thickness / 2.0,
-                                                centre[i].y + right.y * side * wall->thickness / 2.0});
+                const double out = faceOffsetAt(floor, *wall, side, z - build.elevation);
+                const Vec2 world = planToWorld({centre[i].x + right.x * out, centre[i].y + right.y * out});
                 path.push_back({world.x, world.y, z});
             }
             Sweep s = sweepPath(path, false, profile, {0.0, 0.0, 1.0});
@@ -446,6 +457,7 @@ bool cornerSillWindow(const Floor& floor, const OpeningBuild& ob, const TrimStyl
     if (!ob.cornerStart && !ob.cornerEnd) return false;
     const Opening* opening = findOpening(floor, ob.id);
     if (!opening || !opening->corner || !opening->trim.sill.value_or(style.enabled)) return false;
+    if (const Wall* wall = findWall(floor, opening->wall); wall && wallIsSloped(*wall)) return false;
     double bottom = ob.outline[0].y;
     for (const Vec2& p : ob.outline) bottom = std::min(bottom, p.y);
     int onBottom = 0;
