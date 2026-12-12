@@ -43,6 +43,14 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("unknown field", self.problem(changed=dict(changed, extra={})))
         self.assertIn("no field textures", self.problem(changed={"everything": True, "meshes": {}, "materials": {}}))
 
+    # A building named like a shared folder of /Game/Plynth, in any case, is refused; core sends it with _Building.
+    def test_a_building_named_like_a_shared_folder_is_refused(self):
+        for name in ("Library", "kit", "SHARED", "Classes", "DataLayers"):
+            problem = self.problem(building=name, content_path="/Game/Plynth/" + name)
+            self.assertIn("folder Plynth keeps", problem, name)
+        self.assertIsNone(self.problem(building="Kit_Building", content_path="/Game/Plynth/Kit_Building"))
+        self.assertIsNone(self.problem(building="Kitchen", content_path="/Game/Plynth/Kitchen"))
+
     def test_the_job_version_is_4(self):
         self.assertEqual(jobfile.JOB_VERSION, 4)
         self.assertIn("version", self.problem(version=5))

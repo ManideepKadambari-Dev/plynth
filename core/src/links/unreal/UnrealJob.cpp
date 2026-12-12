@@ -204,10 +204,15 @@ std::string unrealBlueprintName(std::string_view building)
     return std::string(kUnrealBlueprintPrefix) + std::string(building);
 }
 
-// Gives the building's folder name in Content/Plynth.
+// Gives the building's folder name in Content/Plynth. A name of a folder Plynth keeps there for what every building
+// shares gets _Building after it, so the building never mixes its assets with those or removes them with its own.
 std::string unrealBuildingName(std::string_view projectName)
 {
-    return exportFileStem(projectName);
+    const std::string stem = exportFileStem(projectName);
+    for (const std::string_view reserved : kUnrealReservedBuildingNames) {
+        if (lowered(stem) == lowered(reserved)) return stem + std::string(kUnrealReservedNameSuffix);
+    }
+    return stem;
 }
 
 namespace {

@@ -791,6 +791,20 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     CHECK(again.answer.at("result").at("shader_permutations") == report.at("shader_permutations"));
 }
 
+TEST_CASE("a building named like a shared folder of Content/Plynth is sent to a folder of its own", "[cli][link]") {
+    LinkSample kit("link-reserved", 7091);
+    const fs::path file = kit.sample.folder / "project.json";
+    nlohmann::json project = nlohmann::json::parse(readFile(file));
+    project["name"] = "Kit";
+    std::ofstream(file, std::ios::binary) << project.dump(2);
+    kit.openEditor("Game");
+    const auto sent = kit.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    CHECK(sent.answer.at("result").at("content_path") == "/Game/Plynth/Kit_Building");
+    const nlohmann::json job = nlohmann::json::parse(readFile(kit.work() / "unreal_job.json"));
+    CHECK(job.at("building") == "Kit_Building");
+}
+
 TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and changes nothing", "[cli][link][lumen]") {
     LinkSample flat("link-lumen", 7043);
     flat.openEditor("Game");

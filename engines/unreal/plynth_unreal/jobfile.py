@@ -32,6 +32,10 @@ CONTENT_REF = re.compile(r"^/[A-Za-z0-9_./-]+$")
 BUILDING_TYPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$")
 KIT_PATH = "/Game/Plynth/Kit"
 
+# The folders of /Game/Plynth that hold what every building shares, which no building may take as its own (any case;
+# core UnrealLink.h, kUnrealReservedBuildingNames).
+RESERVED_BUILDINGS = ("library", "kit", "shared", "classes", "datalayers")
+
 # The keys every version 4 job has. The meshes, instances and parts sections are transitional: the building's
 # meshes are listed in the assembly file, and these stay optional until the steps read the assembly alone.
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
@@ -172,6 +176,9 @@ def validate(job):
     text(job["job_id"], "job_id", JOB_ID)
     text(job["plynth_version"], "plynth_version")
     asset_name(job["building"], "building")
+    if job["building"].lower() in RESERVED_BUILDINGS:
+        fail("building", "is the name of a folder Plynth keeps for what every building shares in /Game/Plynth; Plynth "
+             "sends such a building as %s_Building, so update Plynth" % job["building"])
     text(job["project_folder"], "project_folder", min_length=1)
     text(job["content_path"], "content_path", CONTENT_PATH)
     if job["content_path"] != "/Game/Plynth/" + job["building"]:

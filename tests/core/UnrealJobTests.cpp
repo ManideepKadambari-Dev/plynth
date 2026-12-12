@@ -135,6 +135,22 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
+TEST_CASE("a building named like a shared folder of Content/Plynth gets its own folder", "[core][link][unreal]")
+{
+    CHECK(unrealBuildingName("Kit") == "Kit_Building");
+    CHECK(unrealBuildingName("library") == "library_Building");
+    CHECK(unrealBuildingName("SHARED") == "SHARED_Building");
+    CHECK(unrealBuildingName("Classes") == "Classes_Building");
+    CHECK(unrealBuildingName("Data Layers") == "Data_Layers");
+    CHECK(unrealBuildingName("DataLayers") == "DataLayers_Building");
+    CHECK(unrealBuildingName("Kitchen") == "Kitchen");
+    JobFixture f;
+    f.delivery.project.settings.name = "Kit";
+    const nlohmann::json job = f.job();
+    CHECK(job["building"] == "Kit_Building");
+    CHECK(job["content_path"] == "/Game/Plynth/Kit_Building");
+}
+
 TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal][reuse]")
 {
     JobFixture f;
