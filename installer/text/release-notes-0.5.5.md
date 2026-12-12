@@ -17,7 +17,7 @@ This is the first alpha. The version number stays 0.5.5, and the app, the instal
 - **Clean shared materials.** `plynth link unreal clean` lists the shared material instances and textures in `/Game/Plynth/Shared` that no building or other asset uses, and `plynth link unreal clean --yes` deletes them. In the app, **Clean shared materials...** shows the list and asks first. Sends and removes still never delete shared assets.
 - **Shared colours.** Materials that differ only in colour and roughness, such as the same plaster in another colour, now share one material instance: each component carries its own colour and roughness as custom data, so it looks exactly as before. With many buildings in many styles each material needs at most four instances instead of one for each colour. Equal trim sheets of different buildings share one instance and one texture set.
 - **Optional packed level.** `plynth link unreal set --packed-level on` (or **Also send a packed level**) also makes `LV_<Building>_Packed` and `BPP_<Building>`, a Packed Level Actor of the building's still meshes, for static buildings nobody enters. Off by default.
-- **Performance numbers.** To be filled in from the release round: PERF_NUMBERS_TO_FILL. They are measured on one test PC, not on mid range hardware, and a second pass at High settings stands in for a lighter machine.
+- **Performance numbers.** This release adds a packaged game test of the 500 building level (`tests/unreal/run-packaged-perf.ps1`); its first measured numbers come with a later release. The last measured numbers are in the 0.5.4 notes: 500 visible buildings at about 53 fps in the Unreal 5.8 editor with the far version and far glass on.
 
 ## What moved where
 
