@@ -222,24 +222,43 @@ class SharedKitTests(unittest.TestCase):
         self.assertEqual(found, {OPENING["mesh"]: {"S0": {"Paint"}, "S1": {"ClearGlass"}}})
 
     # A piece whose glass went to the building's glass mesh lacks the glass slot, so the glass the components name for
-    # it shows nowhere and the piece gets Nanite.
+    # it shows nowhere and the piece gets Nanite. A new piece the building places is marked with the content version.
     def test_a_piece_without_its_glass_slot_gets_nanite(self):
         ctx = self.glass_building()
         kit.run(ctx)
-        self.assertIs(ctx.nanite_wanted[KIT + "/Opening/" + OPENING["mesh"]], True)
-        self.assertFalse(any("still hold their glass" in note for note in ctx.result.notes))
+        path = KIT + "/Opening/" + OPENING["mesh"]
+        self.assertIs(ctx.nanite_wanted[path], True)
+        self.assertEqual(self.store.assets[path].tags[kit_shared.TAG_CONTENT], kit_shared.CONTENT_VERSION)
 
-    # A piece an older send made with its glass keeps it, draws without Nanite and is noted for deleting.
-    def test_an_old_piece_with_its_glass_is_noted(self):
+    # A piece of Plynth's own that an older send made with its glass (same fingerprint, no content version) is made
+    # again in place, over the same path, tagged with the version and drawn with Nanite; the send says so.
+    def test_an_old_piece_of_plynths_own_is_made_again_in_place(self):
         path = KIT + "/Opening/" + OPENING["mesh"]
         old = self.store.add(StaticMesh(path, ["S0", "S1"]))
         old.tags[ue.TAG_SOURCE] = OPENING["hash"]
         ctx = self.glass_building()
         kit.run(ctx)
-        self.assertIs(ctx.nanite_wanted[path], False)
-        notes = [note for note in ctx.result.notes if "still hold their glass" in note]
-        self.assertEqual(len(notes), 1)
-        self.assertIn(path, notes[0])
+        self.assertEqual(self.imports, [(self.folder + "/House_Kit.fbx", KIT + "/Opening", [OPENING["mesh"]])])
+        piece = self.store.assets[path]
+        self.assertEqual(piece.tags[kit_shared.TAG_CONTENT], kit_shared.CONTENT_VERSION)
+        self.assertEqual(piece.tags[ue.TAG_SOURCE], OPENING["hash"])
+        self.assertEqual(ctx.result.asset_action(path), "updated")
+        self.assertIs(ctx.nanite_wanted[path], True)
+        self.assertTrue(any("made again in place" in note for note in ctx.result.notes))
+        # The next send finds it current and leaves it alone.
+        self.imports = []
+        kit.run(self.glass_building())
+        self.assertEqual(self.imports, [])
+
+    # A piece whose fingerprint differs was changed by someone else, so it keeps the conflict whatever its version.
+    def test_a_changed_piece_keeps_the_conflict(self):
+        path = KIT + "/Opening/" + OPENING["mesh"]
+        changed = self.store.add(StaticMesh(path, ["S0", "S1"]))
+        changed.tags[ue.TAG_SOURCE] = "0000000000000000"
+        with self.assertRaises(LinkError) as caught:
+            kit.run(self.glass_building())
+        self.assertIn("never overwritten", caught.exception.message)
+        self.assertEqual(self.imports, [])
 
     # A component keeps only the materials of the slots its mesh has, so the glass a kit piece's placements still name
     # is not glass the piece shows and gives it no far glass twin. A mesh with every slot, or none known, is left alone.
@@ -266,6 +285,21 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(assembly.keys_on_slots(by_slot, ["S0", "S1"]), {"Paint", "Brick"})
         self.assertEqual(assembly.keys_on_slots(by_slot, ["S0", "S7"]), {"Paint", "ClearGlass", "Brick"})
         self.assertEqual(assembly.keys_on_slots(None, ["S0"]), set())
+
+    # A placed piece with its fingerprint is made again when its content version is older, and skipped when current
+    # or when the building does not place it; another fingerprint stays a conflict.
+    def test_upgrade_actions(self):
+        wanted = layout(WALL, CORNER, OPENING)
+        paths = [kit_shared.piece_path(KIT, piece) for piece in (WALL, CORNER, OPENING)]
+        existing = {paths[0]: WALL["hash"], paths[1]: CORNER["hash"], paths[2]: "changed"}
+        versions = {paths[0]: kit_shared.CONTENT_VERSION, paths[1]: ""}
+        placed = {WALL["mesh"], CORNER["mesh"], OPENING["mesh"]}
+        actions = [action for _, _, action in kit_shared.plan_pieces(wanted, KIT, existing, versions, placed)]
+        self.assertEqual(actions, ["skip", "upgrade", "conflict"])
+        actions = [action for _, _, action in kit_shared.plan_pieces(wanted, KIT, existing, versions, set())]
+        self.assertEqual(actions, ["skip", "skip", "conflict"])
+        planned = kit_shared.plan_pieces(wanted, KIT, existing, versions, placed)
+        self.assertEqual(kit_shared.upgrades_by_folder(planned), [(KIT + "/Corner", [CORNER["mesh"]])])
 
     def test_every_action(self):
         wanted = layout(WALL, CORNER, OPENING)
