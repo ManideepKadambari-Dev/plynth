@@ -62,8 +62,9 @@ def finish():
     actor_of(unreal.SkyLight).get_editor_property("light_component").recapture_sky()
 
 
-# Turns the scene into a night: a faint cool moon that is not the sky's sun, a faint sky and a higher exposure, so emissive light strips show. Run
-# finish after it, as after setup, and setup again to get back to golden hour.
+# Turns the scene into a night: a faint cool moon that is not the sky's sun, a faint sky captured again in the dark and
+# a higher exposure, so emissive light strips show. Run finish after it, as after setup, and setup again to get back
+# to golden hour.
 def night():
     name = shown_level()
     if name.startswith("L_"):
@@ -75,7 +76,12 @@ def night():
     # moon is kept off the atmosphere and the sky goes dark.
     moon.set_editor_property("atmosphere_sun_light", False)
     moon.set_intensity(MOON_LUX)
-    actor_of(unreal.SkyLight).get_editor_property("light_component").set_editor_property("intensity", 0.03)
+    # The sky light's real time capture kept the golden hour sky in the headless editor: every window mirrored a pale
+    # day sky and the brick took its warm light under a blue moon. A fixed capture taken now holds the dark sky.
+    sky = actor_of(unreal.SkyLight).get_editor_property("light_component")
+    sky.set_editor_property("real_time_capture", False)
+    sky.set_editor_property("intensity", 0.03)
+    sky.recapture_sky()
     volume = actor_of(unreal.PostProcessVolume)
     settings = volume.get_editor_property("settings")
     settings.set_editor_property("auto_exposure_bias", NIGHT_EXPOSURE_BIAS)
