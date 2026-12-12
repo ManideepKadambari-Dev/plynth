@@ -300,9 +300,10 @@ def finish(obj):
 
 
 # Applies one bevel and keeps it when it is sound: closed when it was closed and the volume moved no more than the
-# bevel's width can explain (volume_allowance). Otherwise the mesh is put back as it was and False is returned. With
-# tidy a modifier left behind by a failed apply is removed too, so the next try starts clean. With keep_skipped the mark
-# of the edges left sharp stays for a second pass; skipped_only makes that pass round exactly those edges.
+# bevel's width can explain (volume_allowance). Otherwise the mesh is put back as it was, a modifier left behind by a
+# failed apply is removed, and False is returned (tidy is kept for callers and no longer changes this). With
+# keep_skipped the mark of the edges left sharp stays for a second pass; skipped_only makes that pass round exactly
+# those edges.
 def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep_skipped=False, skipped_only=False):
     backup = walls.data.copy()
     before = meshes.volume(walls)
@@ -329,9 +330,8 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
     except Exception:
         ok = False
     if not ok:
-        if tidy:
-            for left in [m for m in walls.modifiers if m.name.startswith("plynth_bevel")]:
-                walls.modifiers.remove(left)
+        for left in [m for m in walls.modifiers if m.name.startswith("plynth_bevel")]:
+            walls.modifiers.remove(left)
         stale = walls.data
         name = stale.name
         walls.data = backup
