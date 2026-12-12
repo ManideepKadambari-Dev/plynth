@@ -111,6 +111,48 @@ def open_partition_level(path="/Game/Plynth/TestLevels/L_InteriorPartition"):
         raise RuntimeError("the level %s could not be made from the open world template" % path)
 
 
+# Takes the send's pictures again with the building's own lights switched off, as a game's light switch leaves them by
+# day, and switches them back on. The look references hold the building's day colours, which the test level's dim sun
+# lets strong strip lights wash out. The job file names the building and its bounds.
+def day_picture(job_path, picture_path, scripts=None):
+    import json
+    import sys
+    import types
+    if scripts and scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from plynth_unreal import screenshot
+
+    with open(job_path, encoding="utf-8") as handle:
+        job = json.load(handle)
+    tag = job["level"]["tag"]
+    lights = []
+    for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+        if tag in [str(t) for t in actor.tags]:
+            lights.extend(actor.get_components_by_class(unreal.LightComponent))
+    shown = [light.is_visible() for light in lights]
+    for light in lights:
+        light.set_visibility(False, False)
+    try:
+        return screenshot.take(types.SimpleNamespace(job=job), picture_path)
+    finally:
+        for light, visible in zip(lights, shown):
+            light.set_visibility(visible, False)
+
+
+# Returns the distance in centimetres beyond which a mesh component stops drawing, 0 when it always draws. An
+# instanced component, such as a library door, stops each instance at its instance cull distance instead.
+def drawn_until(component):
+    found = []
+    for name in ("ld_max_draw_distance", "instance_end_cull_distance"):
+        try:
+            value = float(component.get_editor_property(name) or 0.0)
+        except Exception:
+            continue
+        if value > 0.0:
+            found.append(value)
+    return min(found) if found else 0.0
+
+
 # Reads what a send with a far version left in the level and writes it to a JSON file: the far swap distance of the leaf
 # of every placed door and window copy, which HLOD property the far version and the other meshes carry, and any HLOD
 # actor with its meshes. Also saves a picture of the far mesh alone to the picture path. The tag names the building.
@@ -136,7 +178,7 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
                 tags = [str(t) for t in leaf.get_editor_property("component_tags")]
                 if leaf.get_name() == "Leaf" or "PlynthLeaf" in tags:
                     report["leaves"].append({"component": child.get_name(), "leaf": leaf.get_name(),
-                                             "max_draw_cm": leaf.get_editor_property("ld_max_draw_distance")})
+                                             "max_draw_cm": drawn_until(leaf)})
         for component in actor.get_components_by_class(unreal.StaticMeshComponent):
             if "Plynth.Far" in [str(t) for t in component.get_editor_property("component_tags")]:
                 far = component
@@ -144,14 +186,14 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
                 # Doors and windows shown still away from the player hide at the far distance.
                 meshes.append(component)
                 report["leaves"].append({"component": component.get_name(), "leaf": "still",
-                                         "max_draw_cm": component.get_editor_property("ld_max_draw_distance")})
+                                         "max_draw_cm": drawn_until(component)})
             else:
                 meshes.append(component)
                 name = component.get_name().lower()
                 if "door" in name or "window" in name:
                     # Doors and windows of a library asset are mesh components of the building, not child actors.
                     report["leaves"].append({"component": component.get_name(), "leaf": "mesh",
-                                             "max_draw_cm": component.get_editor_property("ld_max_draw_distance")})
+                                             "max_draw_cm": drawn_until(component)})
     if far is not None:
         report["far"] = {"component": far.get_name(), "mesh": far.get_editor_property("static_mesh").get_path_name(),
                          "min_draw_cm": far.get_editor_property("min_draw_distance")}

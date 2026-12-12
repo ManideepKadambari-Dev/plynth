@@ -700,7 +700,14 @@ try {
 
     foreach ($sample in $Samples) {
         if (-not $firstSends.ContainsKey($sample)) { continue }
-        $picture = Join-Path $script:shots "$sample-street.png"
+        # The look is read from pictures taken again with the building's own lights off, so strong strips by day do not
+        # wash out the colours the reference holds. The send's own pictures, lights on, stay beside them.
+        $keep = if ($script:buildingTags.ContainsKey($first[$sample])) { $script:buildingTags[$first[$sample]] } else { '' }
+        Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep) | Out-Null
+        $job = Join-Path $first[$sample] 'build/links/unreal/unreal_job.json'
+        $dayShot = Join-Path $script:shots "$sample-day.png"
+        Invoke-EditorPython "import plynth_test_level; plynth_test_level.day_picture(r'$job', r'$dayShot', r'$scripts')" | Out-Null
+        $picture = Join-Path $script:shots "$sample-day-street.png"
         $reference = Join-Path $lookFolder "$sample-street.json"
         if ($SaveLook) {
             $saved = Save-LookReference $picture $reference
