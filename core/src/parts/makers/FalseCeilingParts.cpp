@@ -237,8 +237,18 @@ public:
         const double level = (*input.levels)[input.floorIndex];
         for (const Room& room : floor.rooms) {
             if (!room.falseCeiling) continue;
-            const Paths area = ceilings::roomAreaPaths(floor, room);
-            if (area.empty()) {
+            Paths area = ceilings::roomAreaPaths(floor, room);
+            const bool closed = !area.empty();
+            if (closed && input.floors && input.floorIndex < input.floors->size()) {
+                // Stair wells and floor voids above the room are open to the sky: the board stops at their edge.
+                for (const RoomBuild& built : (*input.floors)[input.floorIndex].rooms) {
+                    if (built.id != room.id) continue;
+                    area = clipped(Clipper2Lib::ClipType::Intersection, area, partgeometry::pathsOf(built.ceilingPolygons));
+                    break;
+                }
+                if (area.empty()) continue;
+            }
+            if (!closed) {
                 out.problems.push_back(ceilingProblem(input, "false_ceiling_room_open",
                                                       "The false ceiling of room " + room.id +
                                                           " is left out, since the room's walls do not close.",
