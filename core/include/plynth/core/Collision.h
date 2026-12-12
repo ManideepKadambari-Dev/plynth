@@ -42,7 +42,9 @@ namespace plynth {
 //               convexPieces as seen from above, and a hull is the piece's points on the face's plane followed
 //               by the same points kRoofThickness (Roofs.h) lower. For a parapet, pieces: the convex pieces of
 //               each parapet face that looks up, from the lowest Z of the section's parapet faces to that
-//               face's Z. Gables and glazing get none.
+//               face's Z. Each upright face (a gable fill or glazing) gets, for each convex piece, a hull of the
+//               piece's points and the same points kUprightThickness (0.1 m) inward, so a gable end can be
+//               leaned on and glass is no gap.
 //   door leaves and window fills get none, so doorways can be walked through
 //   furniture   one convex hull of each item's asset, made by the Blender build (core does not know the
 //               asset's mesh)

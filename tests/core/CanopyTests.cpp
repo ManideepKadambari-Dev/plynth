@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "BuildFixtures.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
@@ -571,6 +572,7 @@ TEST_CASE("a lower roof that would rise into an overhang is cut back under it", 
     CHECK(anyCovering);
     for (const CollisionShape& shape : plan.collision[0]) {
         for (const auto& hull : shape.hulls) {
+            if (isUprightHull(hull)) continue;
             for (const Vec3& p : hull) {
                 if (inside(p.x, p.y)) CHECK(p.z <= underside + 1e-6);
             }

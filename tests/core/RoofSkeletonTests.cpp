@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "RoomFixtures.h"
 
 #include "../../core/src/PlanRingClean.h"
@@ -456,6 +457,7 @@ void checkHulls(const Floor& floor, const RoofBuild& roof, double coveringSize)
     for (const CollisionShape& shape : floorCollision(bare, build)) {
         if (shape.kind != CollisionTargetKind::Roof) continue;
         for (const std::vector<Vec3>& hull : shape.hulls) {
+            if (isUprightHull(hull)) continue;
             ++hulls;
             REQUIRE(hull.size() >= 6);
             REQUIRE(hull.size() % 2 == 0);

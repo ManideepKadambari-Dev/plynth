@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "TestSupport.h"
 
 #include <plynth/core/BuildGeometry.h>
@@ -206,7 +207,10 @@ std::vector<std::vector<Vec3>> roofHulls(const Project& p)
     const BuildPlan plan = makeBuildPlan(p, {});
     REQUIRE_FALSE(plan.collision.empty());
     for (const CollisionShape& shape : plan.collision[0]) {
-        if (shape.kind == CollisionTargetKind::Roof) out.insert(out.end(), shape.hulls.begin(), shape.hulls.end());
+        if (shape.kind != CollisionTargetKind::Roof) continue;
+        for (const std::vector<Vec3>& hull : shape.hulls) {
+            if (!isUprightHull(hull)) out.push_back(hull);
+        }
     }
     return out;
 }

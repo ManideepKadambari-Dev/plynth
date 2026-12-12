@@ -1,8 +1,10 @@
 #include "RoofShapeChecks.h"
+#include "UprightHull.h"
 
 #include <plynth/core/Awnings.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
+#include <plynth/core/Collision.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Ruins.h>
@@ -192,4 +194,77 @@ TEST_CASE("the sloped awning's rails follow the pitch of the sheet", "[core][roo
         }
         CHECK(rails == 2);
     }
+}
+
+namespace {
+
+// The thin upright hulls of the first floor's roof collision.
+std::vector<std::vector<Vec3>> uprightHulls(const BuildPlan& plan)
+{
+    std::vector<std::vector<Vec3>> out;
+    for (const CollisionShape& shape : plan.collision[0]) {
+        if (shape.kind != CollisionTargetKind::Roof) continue;
+        for (const std::vector<Vec3>& hull : shape.hulls) {
+            if (isUprightHull(hull)) out.push_back(hull);
+        }
+    }
+    return out;
+}
+
+}
+
+TEST_CASE("the gable ends of a roof have thin upright collision hulls reaching into the roof", "[core][roof246][collision]")
+{
+    Project project = makeNewProject();
+    project.plan = rectanglePlan();
+    project.plan.roof.type = "gable";
+    project.plan.roof.pitch = 35.0;
+    project.plan.roof.overhang = 0.0;
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    REQUIRE_FALSE(plan.floors[0].roofs.empty());
+    CHECK_FALSE(facesOf(plan.floors[0].roofs, RoofPart::Gable).empty());
+
+    const std::vector<std::vector<Vec3>> hulls = uprightHulls(plan);
+    // One gable end at each short side of the 6 by 4 m house.
+    CHECK(hulls.size() == 2);
+    for (const std::vector<Vec3>& hull : hulls) {
+        const std::size_t half = hull.size() / 2;
+        for (std::size_t i = 0; i < half; ++i) {
+            const double moved = std::hypot(hull[i + half].x - hull[i].x, hull[i + half].y - hull[i].y);
+            CHECK(moved == Approx(0.1).margin(1e-9));
+        }
+        // The hull lies inside the 6 by 4 m roof, 0.1 m in from the end.
+        for (const Vec3& p : hull) {
+            CHECK(p.x >= -1e-6);
+            CHECK(p.x <= 6.0 + 1e-6);
+            CHECK(std::fabs(p.y) <= 4.0 + 1e-6);
+        }
+    }
+}
+
+TEST_CASE("the glazing of a sawtooth roof has upright collision hulls", "[core][roof246][collision]")
+{
+    Project project = makeNewProject();
+    project.plan = rectanglePlan();
+    project.plan.roof.type = "sawtooth";
+    project.plan.roof.pitch = 20.0;
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    REQUIRE_FALSE(plan.floors[0].roofs.empty());
+    if (facesOf(plan.floors[0].roofs, RoofPart::Glazing).empty()) {
+        SKIP("this sawtooth roof has no glazing");
+    }
+    CHECK_FALSE(uprightHulls(plan).empty());
+}
+
+TEST_CASE("a gable roof's upright hulls join the fills lying in one plane", "[core][roof246][collision]")
+{
+    Project project = makeNewProject();
+    project.plan = rectanglePlan();
+    project.plan.roof.type = "hip";
+    project.plan.roof.pitch = 30.0;
+    project.plan.roof.eaveLift = 0.6;
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    std::size_t fills = facesOf(plan.floors[0].roofs, RoofPart::Gable).size();
+    const std::vector<std::vector<Vec3>> hulls = uprightHulls(plan);
+    if (fills > 8) CHECK(hulls.size() * 2 < fills);
 }

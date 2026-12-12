@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <numbers>
+#include <tuple>
 #include <utility>
 #include "plynth/core/Columns.h"
 
@@ -397,6 +398,89 @@ WorldPolygon seenFromAbove(const RoofFace& face)
         polygon.holes.push_back(std::move(ring));
     }
     return polygon;
+}
+
+// How thick the hull of an upright roof face (a gable fill or a pane of glazing) is, reaching inward from the face.
+constexpr double kUprightThickness = 0.1;
+
+// Upright faces of one roof that stand in the same vertical plane, as polygons in that plane.
+struct UprightGroup {
+    Vec3 origin;
+    Vec2 inward;
+    Vec2 along;
+    Clipper2Lib::PathsD regions; // in (distance along, height)
+};
+
+// Adds the upright faces of a roof (gable fills and glazing) to the groups, one group for each vertical plane. Faces
+// that are not upright and flat are left out.
+void addUprightFace(std::map<std::tuple<long long, long long, long long>, UprightGroup>& groups, const RoofFace& face)
+{
+    if (face.outline.size() < 3) return;
+    Vec3 n{0.0, 0.0, 0.0};
+    for (std::size_t i = 0; i < face.outline.size(); ++i) {
+        const Vec3& a = face.outline[i];
+        const Vec3& b = face.outline[(i + 1) % face.outline.size()];
+        n.x += (a.y - b.y) * (a.z + b.z);
+        n.y += (a.z - b.z) * (a.x + b.x);
+        n.z += (a.x - b.x) * (a.y + b.y);
+    }
+    const double across = std::hypot(n.x, n.y);
+    const double total = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+    if (total < 1e-12 || std::fabs(n.z) > 1e-6 * total || across < 1e-12) return;
+    // The face looks along n, so the roof lies the other way.
+    const Vec2 inward{-n.x / across, -n.y / across};
+    const Vec3& at = face.outline.front();
+    const auto rounded = [](double v) { return static_cast<long long>(std::llround(v * 1e4)); };
+    const auto key = std::make_tuple(rounded(inward.x), rounded(inward.y), rounded(inward.x * at.x + inward.y * at.y));
+    UprightGroup& group = groups[key];
+    if (group.regions.empty()) {
+        group.origin = at;
+        group.inward = inward;
+        group.along = {-inward.y, inward.x};
+    }
+    const auto flat = [&](const std::vector<Vec3>& ring) {
+        std::vector<Vec2> out;
+        for (const Vec3& p : ring) {
+            out.push_back({(p.x - group.origin.x) * group.along.x + (p.y - group.origin.y) * group.along.y, p.z});
+        }
+        return out;
+    };
+    std::vector<Vec2> outline = flat(face.outline);
+    makeAnticlockwise(outline);
+    Clipper2Lib::PathsD region{toPath(outline)};
+    if (!face.holes.empty()) {
+        Clipper2Lib::PathsD holes;
+        for (const std::vector<Vec3>& hole : face.holes) holes.push_back(toPath(flat(hole)));
+        region = Clipper2Lib::Difference(region, holes, Clipper2Lib::FillRule::NonZero, kPrecision);
+    }
+    group.regions.insert(group.regions.end(), region.begin(), region.end());
+}
+
+// Adds the hulls of a roof's upright faces: the faces in one vertical plane are joined, then each convex piece gets a
+// hull of its points and the same points kUprightThickness further into the roof. A gap inside a joined region is
+// filled; fills and glazing have none worth keeping.
+void uprightCollision(CollisionShape& shape, const std::vector<const RoofFace*>& faces)
+{
+    std::map<std::tuple<long long, long long, long long>, UprightGroup> groups;
+    for (const RoofFace* face : faces) addUprightFace(groups, *face);
+    for (auto& [key, group] : groups) {
+        const Clipper2Lib::PathsD joined = Clipper2Lib::Union(group.regions, Clipper2Lib::FillRule::NonZero, kPrecision);
+        for (const Clipper2Lib::PathD& path : joined) {
+            if (Clipper2Lib::Area(path) <= 1e-9) continue;
+            WorldPolygon polygon;
+            polygon.outline = cleanRing(fromPath(path));
+            for (const std::vector<Vec2>& piece : convexPieces(polygon)) {
+                std::vector<Vec3> hull;
+                for (const double depth : {0.0, kUprightThickness}) {
+                    for (const Vec2& p : piece) {
+                        hull.push_back({group.origin.x + group.along.x * p.x + group.inward.x * depth,
+                                        group.origin.y + group.along.y * p.x + group.inward.y * depth, p.y});
+                    }
+                }
+                shape.hulls.push_back(std::move(hull));
+            }
+        }
+    }
 }
 
 // Adds the hulls of a covering face and the pieces of a parapet face to a roof's shape.
@@ -833,16 +917,20 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
             }
         }
         std::vector<const RoofFace*> lifted;
+        std::vector<const RoofFace*> upright;
         std::size_t next = 0;
         for (const RoofFace& face : built.faces) {
             const RoofFace& used = covered && face.part == RoofPart::Underside ? raised[next++] : face;
-            if (built.eavesLifted && used.part == RoofPart::Covering && isLiftedPiece(used)) {
+            if (face.part == RoofPart::Gable || face.part == RoofPart::Glazing) {
+                upright.push_back(&face);
+            } else if (built.eavesLifted && used.part == RoofPart::Covering && isLiftedPiece(used)) {
                 lifted.push_back(&used);
             } else {
                 roofFaceCollision(roof, used, parapetBottom);
             }
         }
         liftedEaveHulls(roof, lifted);
+        uprightCollision(roof, upright);
         if (!roof.pieces.empty() || !roof.hulls.empty()) shapes.push_back(std::move(roof));
     }
     return shapes;
