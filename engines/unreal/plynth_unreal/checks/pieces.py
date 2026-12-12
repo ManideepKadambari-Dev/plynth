@@ -43,16 +43,15 @@ def reads(template, key):
     return bool(found) == wanted, False
 
 
-# Counts the glass and small pieces that skip the occlusion test, the props out of Lumen's distance fields and the
-# tiny props without collision (issues 272 and 274), and warns, in plain words, when this engine lacks a setting or a
-# component does not hold what was planned. It changes nothing.
+# Counts the props out of Lumen's distance fields and the tiny props without collision (issue 274), and warns, in plain
+# words, when this engine lacks a setting or a component does not hold what was planned. It changes nothing.
 @check("pieces", 62)
 def run(ctx):
     items = planned(ctx)
     if not items:
-        return "pass", "No glass, small piece or small prop in this send needs a cheaper setting."
+        return "pass", "No small prop in this send needs a cheaper setting."
     found = templates(ctx)
-    counts = {"glass": 0, "small": 0, "distance_field": 0, "collision": 0}
+    counts = {"distance_field": 0, "collision": 0}
     missing = set()
     wrong = []
     for item in items:
@@ -71,16 +70,12 @@ def run(ctx):
         if not held:
             wrong.append(item["name"])
             continue
-        if values.get("skip_occlusion"):
-            counts["glass" if values.get("occluder") is False else "small"] += 1
         if values.get("distance_field") is False:
             counts["distance_field"] += 1
         if values.get("collision") is False:
             counts["collision"] += 1
-    summary = ("%d components skip the occlusion test (%d glass, %d small pieces), %d props stay out of Lumen's "
-               "distance fields and %d tiny props have no collision" % (
-                   counts["glass"] + counts["small"], counts["glass"], counts["small"], counts["distance_field"],
-                   counts["collision"]))
+    summary = "%d props stay out of Lumen's distance fields and %d tiny props have no collision" % (
+        counts["distance_field"], counts["collision"])
     problems = []
     if missing:
         problems.append("this Unreal Engine has no %s, so those pieces keep the engine's own" % " or ".join(

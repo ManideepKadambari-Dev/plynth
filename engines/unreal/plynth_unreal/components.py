@@ -192,22 +192,26 @@ def write_draw(template, values):
     write_pieces(template, values)
 
 
-# The engine's switches of a mesh component that the plan's piece values set (issues 272 and 274), as (value key,
-# property, value when the plan sets it, the engine's default).
-PIECE_SWITCHES = (("skip_occlusion", "treat_as_background_for_occlusion", True, False),
-                  ("occluder", "use_as_occluder", False, True),
-                  ("distance_field", "affect_distance_field_lighting", False, True))
+# The engine's switches of a mesh component that the plan's piece values set (issue 274), as (value key, property,
+# value when the plan sets it, the engine's default).
+PIECE_SWITCHES = (("distance_field", "affect_distance_field_lighting", False, True),)
+# Switches 0.5.5 set on glass and small pieces that do not stop the engine's occlusion queries (issue 278), as
+# (property, the value 0.5.5 set, the engine's default). A template that still holds the old value goes back.
+RETIRED_SWITCHES = (("treat_as_background_for_occlusion", True, False), ("use_as_occluder", False, True))
 
 
-# Sets what a glass piece, a small piece or a small prop skips: the occlusion test, acting as an occluder, Lumen's
-# distance fields and collision. A switch the plan no longer sets goes back to the engine's default, and a switch this
-# engine lacks is left with a warning.
+# Sets what a small prop skips: Lumen's distance fields and collision. A switch the plan no longer sets goes back to
+# the engine's default, as does a switch of 0.5.5 that did nothing, and a switch this engine lacks is left with a
+# warning.
 def write_pieces(template, values):
     for key, name, wanted, default in PIECE_SWITCHES:
         if key in values:
             set_switch(template, name, wanted)
         elif ue.try_get(template, name, default) != default:
             set_switch(template, name, default)
+    for name, old, default in RETIRED_SWITCHES:
+        if ue.try_get(template, name, default) == old:
+            ue.try_set(template, name, default)
     if values.get("far"):
         return
     none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
