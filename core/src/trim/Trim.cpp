@@ -1,5 +1,6 @@
 #include "plynth/core/Trim.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/SplitLevels.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/WallGeometry.h"
@@ -256,10 +257,12 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
                 if (o.type == OpeningType::Door && o.trim.casing.value_or(settings.casing.enabled)) {
                     half += settings.casing.height;
                 }
-                gaps.push_back({o.offset - half, o.offset + half});
+                const OpeningClear clear = openingClearSpan(floor, o);
+                gaps.push_back({std::min(o.offset - half, clear.from), std::max(o.offset + half, clear.to)});
             } else {
                 if (o.sill + o.height <= floor.ceilingHeight - style.height + 1e-9) continue;
-                gaps.push_back({o.offset - o.width / 2.0, o.offset + o.width / 2.0});
+                const OpeningClear clear = openingClearSpan(floor, o);
+                gaps.push_back({clear.from, clear.to});
             }
         }
         wallGaps.push_back({&wall, std::move(gaps)});

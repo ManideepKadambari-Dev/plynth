@@ -157,6 +157,15 @@ std::optional<std::pair<Id, Id>> cornerWindowWalls(const Floor& floor, const Id&
 // is no corner glass.
 std::optional<OpeningCorner> openingCorner(const Floor& floor, const Opening& opening, HingeEnd end);
 
+// The stretch of its wall an opening clears, in metres along the wall's centre line: its own width, and at a jamb
+// with corner glass on to the wall's end and OpeningCorner::reach past it. Bands, skirting and cornices stop at both
+// ends of it. from is at most to.
+struct OpeningClear {
+    double from = 0.0;
+    double to = 0.0;
+};
+OpeningClear openingClearSpan(const Floor& floor, const Opening& opening);
+
 // The opening whose corner post (cornerPost and cornerPostAsset) a pair uses at one jamb of an opening, by the rule
 // above. Null when the jamb is no corner glass or the pair has no post.
 const Opening* cornerPostOwner(const Floor& floor, const Opening& opening, HingeEnd end);

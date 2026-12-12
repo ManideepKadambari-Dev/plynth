@@ -1,5 +1,6 @@
 #include "plynth/core/FacadeTrim.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/Geometry.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/WallGeometry.h"
@@ -41,7 +42,8 @@ std::vector<Span> openingGaps(const Floor& floor, const Wall& wall, double low, 
         if (o.wall != wall.id) continue;
         if (!(o.sill < high - 1e-9 && o.sill + o.height > low + 1e-9)) continue;
         const double margin = o.surround ? o.surround->width : 0.0;
-        gaps.push_back({o.offset - o.width / 2.0 - margin, o.offset + o.width / 2.0 + margin});
+        const OpeningClear clear = openingClearSpan(floor, o);
+        gaps.push_back({clear.from - margin, clear.to + margin});
     }
     return gaps;
 }

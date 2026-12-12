@@ -654,6 +654,19 @@ std::optional<std::pair<Id, Id>> cornerWindowWalls(const Floor& floor, const Id&
     return std::nullopt;
 }
 
+// The stretch of its wall an opening clears.
+OpeningClear openingClearSpan(const Floor& floor, const Opening& opening)
+{
+    OpeningClear span{opening.offset - opening.width / 2.0, opening.offset + opening.width / 2.0};
+    const Wall* wall = findWall(floor, opening.wall);
+    if (!wall) return span;
+    if (const std::optional<OpeningCorner> start = openingCorner(floor, opening, HingeEnd::Start)) span.from = -start->reach;
+    if (const std::optional<OpeningCorner> end = openingCorner(floor, opening, HingeEnd::End)) {
+        span.to = wallLength(floor, *wall) + end->reach;
+    }
+    return span;
+}
+
 // Finds corner glass at one jamb of an opening.
 std::optional<OpeningCorner> openingCorner(const Floor& floor, const Opening& opening, HingeEnd end)
 {
