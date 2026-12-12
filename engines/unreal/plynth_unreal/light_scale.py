@@ -11,6 +11,9 @@ from . import ue
 # get sun / PHYSICAL_SUN_LUX of their lumens, which puts a lit room of about 100 lux at a twentieth of the sun's
 # light, so by day the lights barely show. A night level is scaled to its moon (below). Lights are written at the
 # send, so a level that changes between day and night is sent again to match.
+#
+# A link may set a fixed scale instead (job key "light_scale", plynth link unreal set --light-scale): every light then
+# gets that multiple of its real lumens, by day and by night, and the level's sun is not read.
 PHYSICAL_SUN_LUX = 2000.0
 # A level whose directional light is dimmer than this is a night scene, as in screenshot.py, and that light is the
 # moon. At night the lamps are what lights the street, so they are scaled to the moon instead: a lit room of about
@@ -69,11 +72,21 @@ def level_sun_lux():
     return max(others) if others else None
 
 
-# Scales the brightness of every planned light, Plynth's own and the user's light class, to the level's sun or moon,
-# sends Plynth's warm white as a warm lamp, and notes the factor in the result. Returns the factor.
+# Returns the fixed light scale the job sets, or None when the lights follow the level's sun or moon.
+def fixed_scale(ctx):
+    value = (getattr(ctx, "job", None) or {}).get("light_scale")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0.0:
+        return None
+    return float(value)
+
+
+# Scales the brightness of every planned light, Plynth's own and the user's light class, to the link's fixed scale or
+# else to the level's sun or moon, sends Plynth's warm white as a warm lamp, and notes the factor in the result.
+# Returns the factor.
 def apply(ctx, specs):
-    sun = level_sun_lux()
-    factor = scale_for(sun)
+    fixed = fixed_scale(ctx)
+    sun = None if fixed is not None else level_sun_lux()
+    factor = fixed if fixed is not None else scale_for(sun)
     ctx.light_scale = factor
     lights = 0
     for item in specs:
@@ -89,7 +102,10 @@ def apply(ctx, specs):
             if "LightColor" in data:
                 data["LightColor"] = lamp_colour(data["LightColor"])
             lights += 1
-    if lights and factor < 1.0:
+    if lights and fixed is not None:
+        ctx.result.note("The building's %d lights give %.4g%% of their real lumens, the light scale %.4g the link sets; "
+                        "set it to auto to follow the level's sun or moon." % (lights, factor * 100.0, factor))
+    elif lights and factor < 1.0:
         if sun is None:
             where = "a level with no sun, taken as a day sun of %g lux" % DAY_SUN_LUX
         elif sun < NIGHT_SUN_LUX:
