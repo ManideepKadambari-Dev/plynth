@@ -2622,7 +2622,7 @@ Select a strip to see its group in the inspector:
 
 - **Kind** can change between the line kinds. Step lights cannot become a line, and a line cannot become step lights.
 - **Height** is the height of the line above the floor. Step lights have no height.
-- **Power** is in watts for each metre, from 0 to 200. **Total** is the power of the whole strip.
+- **Power** is in LED watts for each metre, from 0 to 200. **Total** is the power of the whole strip. See "How bright lights are" for how bright that makes it.
 - **Line** shows how many points the strip has and how long it is. **Stair** names the stair of step lights.
 
 If something is wrong, an amber line says what. Step lights whose stair is gone, for example, are left out of the build until you fix them.
@@ -2630,6 +2630,16 @@ If something is wrong, an amber line says what. Step lights whose stair is gone,
 ### In the build and the game
 
 The build makes a slim housing along the line and lights it with area lights, with the power spread along its length. Strips are in the exported FBX. With gameplay data on, every straight piece of a strip is listed in it for the Unreal Engine link, so a game can switch the lights.
+
+### How bright lights are
+
+Plynth gives every light a real brightness in lumens, by the same rules in Blender, the FBX and Unreal Engine. **Power** counts as LED watts, about 100 lumens a watt, and each kind of light has a ceiling:
+
+- A ceiling light marker gives 50 lumens for each square metre of its room, from 800 (a household bulb) up to 1600. A wall light gives 400 and a standing lamp 800.
+- A light strip gives at most 300 lumens a metre as a cove, soffit or edge, and 100 as step lights. A power above 3 W a metre (1 W for step lights) makes it no brighter.
+- Downlights and bare bulbs share their room at about 150 lumens a square metre, each between 200 and 1600 lumens and never more than its own watts give.
+
+In Unreal Engine each light reaches only as far as the far corner of its room (by its brightness outside the rooms), and light markers, downlights and cove, soffit and edge strips cast shadows, so indoor light stays in its room and does not show through walls. Step lights cast none; they are small and reach about a metre.
 
 ## Collision
 
