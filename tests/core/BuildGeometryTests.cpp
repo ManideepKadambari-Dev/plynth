@@ -850,6 +850,6 @@ TEST_CASE("a room's floor is the room less its walls as built, and an open wall 
     const double solid = roomShape(squareWithRoom(), squareWithRoom().rooms[0]).area;
     const RoomShape shape = roomShape(open, open.rooms[0]);
     REQUIRE(shape.area == Approx(asBuiltArea(open, true)).margin(1e-6));
-    // The strip of the open wall's band, 0.2 by 3.8 between the corner bands, is floor now.
-    CHECK(shape.area > solid + 0.5);
+    // The inner half of the open wall's band, 0.1 by 3.8 between the corner bands, is floor now.
+    CHECK(shape.area == Approx(solid + 0.38).margin(1e-3));
 }
