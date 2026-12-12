@@ -1,6 +1,7 @@
 #include "../Common.h"
 
 #include <plynth/core/FinishSettings.h>
+#include <plynth/core/LightOutput.h>
 #include <plynth/core/LightStrips.h>
 #include <plynth/core/commands/LightStripCommands.h>
 
@@ -62,6 +63,9 @@ Json stripEntry(const Floor& floor, const LightStrip& strip) {
     entry["z"] = strip.z;
     entry["stair"] = strip.stair ? Json(*strip.stair) : Json(nullptr);
     entry["power"] = strip.power;
+    // What the power really gives: more watts than max_useful_power add no light, as the app's Light row says.
+    entry["lumens_per_metre"] = stripLumensPerMetre(strip.kind, strip.power);
+    entry["max_useful_power"] = stripMaxWattsPerMetre(strip.kind);
     return entry;
 }
 
@@ -266,7 +270,7 @@ std::vector<CommandSpec> lightStripCommands() {
                        "for cove, the ceiling for soffit, 0 for edge and step.")
             ->type_name("metres");
         sub.add_option("--stair", options->stair, "The stair a step strip lights. Only for kind step.")->type_name("id");
-        sub.add_option("--power", options->power, "Watts per metre, from 0 to 200. Default: 10.")->type_name("watts");
+        sub.add_option("--power", options->power, "Watts per metre, from 0 to 200. Default: 10. A strip gives at most 300 lm per metre (3 W) for cove, soffit and edge and 100 lm per metre (1 W) for step, so more watts add no light.")->type_name("watts");
         sub.add_option("--floor", options->floor, "Floor id. Default: the first floor.")->type_name("id");
         return [options](const RunContext& context) { return stripAdd(context, *options); };
     };
@@ -284,7 +288,7 @@ std::vector<CommandSpec> lightStripCommands() {
         sub.add_option("--points", options->points, "New line, as x1,y1,x2,y2,... in metres.")->type_name("x,y,...");
         sub.add_option("--z", options->z, "New height above the floor, in metres.")->type_name("metres");
         sub.add_option("--stair", options->stair, "The stair a step strip lights, or none.")->type_name("id");
-        sub.add_option("--power", options->power, "New watts per metre, from 0 to 200.")->type_name("watts");
+        sub.add_option("--power", options->power, "New watts per metre, from 0 to 200. More than 3 W for cove, soffit and edge and 1 W for step adds no light.")->type_name("watts");
         return [options](const RunContext& context) { return stripSet(context, *options); };
     };
 

@@ -1999,7 +1999,7 @@ From the command line the same things are `plynth style list`, `show`, `apply`, 
 - **Kind** is what each fixture is.
 - **Layout** is **Grid** (spacing apart, kept in from the walls), **Along the walls**, **By count** (the count spread evenly) or **One in the middle**.
 - **Spacing**, **Count** and **Edge offset** set the layout. **Rotation** turns each fixture.
-- **Own power** gives each downlight its own **Power** in watts instead of the kind's.
+- **Own power** gives each downlight its own **Power** in watts instead of the kind's. A downlight gives light for up to 16 W, and less when the room's share of light is smaller. The **Fixtures** row says how many there are and how many lumens each gives.
 - **Fixtures** shows how many the layout places.
 
 The fixtures hang from the false ceiling when the room has one, and downlights, vents, diffusers and access panels cut their hole in it. Downlights and bare bulbs light the room. Press Delete with a set open to remove it. Deleting a room removes its fixture sets too.
@@ -2622,7 +2622,7 @@ Select a strip to see its group in the inspector:
 
 - **Kind** can change between the line kinds. Step lights cannot become a line, and a line cannot become step lights.
 - **Height** is the height of the line above the floor. Step lights have no height.
-- **Power** is in LED watts for each metre, from 0 to 200. **Total** is the power of the whole strip. See "How bright lights are" for how bright that makes it.
+- **Power** is in LED watts for each metre. A cove, soffit or edge strip gives light up to 3 W a metre and step lights up to 1 W, so the box stops there for a new value, and a strip saved with more keeps its number. **Total** is the power of the whole strip. **Light** is the light it really gives, in lumens for each metre and for the whole strip, the same numbers `light-strip list` gives. See "How bright lights are" for the rules.
 - **Line** shows how many points the strip has and how long it is. **Stair** names the stair of step lights.
 
 If something is wrong, an amber line says what. Step lights whose stair is gone, for example, are left out of the build until you fix them.

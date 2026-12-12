@@ -21,16 +21,25 @@ double markerLumens(LightKind kind, double roomArea)
     return std::clamp(kCeilingLumensPerSquareMetre * std::max(roomArea, 0.0), kMinCeilingLumens, kMaxCeilingLumens);
 }
 
+double stripMaxLumensPerMetre(LightStripKind kind)
+{
+    switch (kind) {
+    case LightStripKind::Cove: return kCoveLumensPerMetre;
+    case LightStripKind::Soffit: return kSoffitLumensPerMetre;
+    case LightStripKind::Edge: return kEdgeLumensPerMetre;
+    case LightStripKind::Step: return kStepLumensPerMetre;
+    }
+    return kCoveLumensPerMetre;
+}
+
+double stripMaxWattsPerMetre(LightStripKind kind)
+{
+    return stripMaxLumensPerMetre(kind) / kLumensPerWatt;
+}
+
 double stripLumensPerMetre(LightStripKind kind, double wattsPerMetre)
 {
-    double most = kCoveLumensPerMetre;
-    switch (kind) {
-    case LightStripKind::Cove: most = kCoveLumensPerMetre; break;
-    case LightStripKind::Soffit: most = kSoffitLumensPerMetre; break;
-    case LightStripKind::Edge: most = kEdgeLumensPerMetre; break;
-    case LightStripKind::Step: most = kStepLumensPerMetre; break;
-    }
-    return std::clamp(wattsPerMetre * kLumensPerWatt, 0.0, most);
+    return std::clamp(wattsPerMetre * kLumensPerWatt, 0.0, stripMaxLumensPerMetre(kind));
 }
 
 double fixtureLumens(double watts, double roomArea, std::size_t count)

@@ -28,6 +28,19 @@ TEST_CASE("light strips give at most their kind's lumens a metre", "[core][light
     CHECK(stripLumensPerMetre(LightStripKind::Cove, 0.0) == 0.0);
 }
 
+TEST_CASE("the watts that reach a strip's most light follow from its lumens", "[core][lights]")
+{
+    CHECK_THAT(stripMaxWattsPerMetre(LightStripKind::Cove), WithinAbs(3.0, 1e-9));
+    CHECK_THAT(stripMaxWattsPerMetre(LightStripKind::Soffit), WithinAbs(3.0, 1e-9));
+    CHECK_THAT(stripMaxWattsPerMetre(LightStripKind::Edge), WithinAbs(3.0, 1e-9));
+    CHECK_THAT(stripMaxWattsPerMetre(LightStripKind::Step), WithinAbs(1.0, 1e-9));
+    for (const LightStripKind kind : {LightStripKind::Cove, LightStripKind::Soffit, LightStripKind::Edge, LightStripKind::Step}) {
+        CHECK(stripLumensPerMetre(kind, stripMaxWattsPerMetre(kind)) == stripMaxLumensPerMetre(kind));
+        CHECK(stripLumensPerMetre(kind, stripMaxWattsPerMetre(kind) * 10.0) == stripMaxLumensPerMetre(kind));
+    }
+    CHECK(kMaxFixtureWatts == 16.0);
+}
+
 TEST_CASE("ceiling fixtures share their room's light", "[core][lights]")
 {
     CHECK(fixtureLumens(8.0, 0.0, 0) == 800.0);

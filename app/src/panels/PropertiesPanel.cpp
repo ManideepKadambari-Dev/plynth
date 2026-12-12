@@ -63,6 +63,7 @@
 #include <plynth/core/Generators.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/LightOutput.h>
 #include <plynth/core/LightStrips.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Rooms.h>
@@ -3543,9 +3544,14 @@ void PropertiesPanel::buildLightStripPage()
                                    tr("Height of the line above the floor. A cove and a soffit hang just below "
                                       "it and an edge strip is centred on it."));
     stripHeightLabel_ = rowLabel();
-    stripPower_ = addKeyedSpinRow(grid, tr("Power"), 0.0, 200.0, 1.0, tr("Watts for each metre of strip, from 0 to 200"));
+    // The range and the tip follow the kind (refreshLightStrip), since more watts than the kind's most add no light.
+    stripPower_ = addKeyedSpinRow(grid, tr("Power"), 0.0, 200.0, 0.5, tr("Watts for each metre of strip"));
     stripPower_->setDecimals(1);
     stripPower_->setSuffix(tr(" W/m"));
+    stripLight_ = addLabelRow(grid, tr("Light"));
+    stripLightLabel_ = rowLabel();
+    stripLight_->setToolTip(tr("The light the power really gives: lumens for each metre and for the whole strip. A strip "
+                               "gives no more than the most of its kind, however many watts it has"));
     stripTotal_ = addLabelRow(grid, tr("Total"));
     stripTotalLabel_ = rowLabel();
     stripTotal_->setToolTip(tr("The power of the whole strip: watts per metre times its length"));
@@ -3627,6 +3633,16 @@ void PropertiesPanel::refreshLightStrip()
         stripHeight_->setMaximum(floor->ceilingHeight);
     }
     setSpin(stripHeight_, strip->z);
+    {
+        // A power above the kind's most is shown as it is, but a new value cannot go above that most.
+        const double usefulMost = plynth::stripMaxWattsPerMetre(strip->kind);
+        const QSignalBlocker blocker(stripPower_);
+        stripPower_->setMaximum(std::max(usefulMost, strip->power));
+        stripPower_->setToolTip(tr("Watts for each metre of strip. This kind gives light up to %1 W a metre (%2 lm a "
+                                   "metre). More watts add no light.")
+                                    .arg(usefulMost, 0, 'f', 1)
+                                    .arg(plynth::stripMaxLumensPerMetre(strip->kind), 0, 'f', 0));
+    }
     setSpin(stripPower_, strip->power);
     stripHeight_->setVisible(!step);
     stripHeightLabel_->setVisible(!step);
@@ -3636,8 +3652,15 @@ void PropertiesPanel::refreshLightStrip()
         length += std::hypot(strip->points[i].x - strip->points[i - 1].x, strip->points[i].y - strip->points[i - 1].y);
     stripLine_->setText(tr("%1 points, %2 m").arg(strip->points.size()).arg(length, 0, 'f', 2));
     stripTotal_->setText(tr("%1 W").arg(strip->power * length, 0, 'f', 1));
+    const double lumensPerMetre = plynth::stripLumensPerMetre(strip->kind, strip->power);
+    const bool atMost = strip->power > plynth::stripMaxWattsPerMetre(strip->kind);
+    stripLight_->setText((atMost ? tr("%1 lm a metre, the most of this kind, %2 lm in all")
+                                 : tr("%1 lm a metre, %2 lm in all"))
+                             .arg(lumensPerMetre, 0, 'f', 0)
+                             .arg(lumensPerMetre * length, 0, 'f', 0));
     for (QWidget* row : {static_cast<QWidget*>(stripLine_), static_cast<QWidget*>(stripLineLabel_),
-                         static_cast<QWidget*>(stripTotal_), static_cast<QWidget*>(stripTotalLabel_)})
+                         static_cast<QWidget*>(stripTotal_), static_cast<QWidget*>(stripTotalLabel_),
+                         static_cast<QWidget*>(stripLight_), static_cast<QWidget*>(stripLightLabel_)})
         row->setVisible(!step);
 
     QString stair = strip->stair ? fromCore(*strip->stair) : tr("None");

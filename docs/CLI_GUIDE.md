@@ -3751,7 +3751,7 @@ Adds a set of ceiling fixtures to a room. Options you leave out take the default
 | `--edge-offset <metres>` | Distance in from the walls, 0 to 10. Default 0.6. |
 | `--at <x,y or none>` | The place of the one fixture of the point layout. `none` is the middle of the room. |
 | `--rotation <degrees>` | The turn of each fixture, clockwise on the plan. Default 0. |
-| `--power <watts or default>` | LED watts of each downlight, 0 to 500, about 100 lumens a watt. `default` uses the kind's own. Each fixture gives at most its share of the room at 150 lumens a square metre, from 200 to 1600 lumens. |
+| `--power <watts or default>` | LED watts of each downlight, 0 to 500, about 100 lumens a watt. More than 16 W adds no light. `default` uses the kind's own. Each fixture gives at most its share of the room at 150 lumens a square metre, from 200 to 1600 lumens. |
 | `--material <id or none>` | A library material. `none` uses the neutral look. |
 | `--asset <id or none>` | A library asset that stands at every fixture. |
 | `--library <folder>` | The library the material and the asset are checked in. |
@@ -3763,7 +3763,7 @@ plynth fixture add --room r2 --kind smoke_detector --layout point
 ```
 
 ```json
-{"ok":true,"command":"fixture add","result":{"id":"cf1","floor":"f1","room":"r2","kind":"smoke_detector","layout":"point","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":0.0,"material":null,"asset":null,"fixtures":1,"positions":[[2.0,1.5]],"problems":[]}}
+{"ok":true,"command":"fixture add","result":{"id":"cf1","floor":"f1","room":"r2","kind":"smoke_detector","layout":"point","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":0.0,"lumens_each":0.0,"material":null,"asset":null,"fixtures":1,"positions":[[2.0,1.5]],"problems":[]}}
 ```
 
 | Field | Meaning |
@@ -3771,6 +3771,7 @@ plynth fixture add --room r2 --kind smoke_detector --layout point
 | `id` | The set's id, `cf1`, `cf2` and so on. |
 | `power` | The power you set, or `null` for the kind's own. |
 | `power_used` | The watts each fixture gives: the power you set, the kind's own for a downlight, 0 for a kind that does not light. |
+| `lumens_each` | The light each fixture really gives: its watts at about 100 lumens a watt, within its share of the room (150 lumens a square metre shared by the fixtures, from 200 to 1600) and never more than 16 W gives. 0 for a kind that does not light. The app shows the same number in the Fixtures row. |
 | `fixtures`, `positions` | How many fixtures the layout places, and where, on the plan. |
 | `problems` | What the build would report for this set. |
 
@@ -3818,7 +3819,7 @@ plynth fixture list --room r1
 ```
 
 ```json
-{"ok":true,"command":"fixture list","result":{"fixtures":[{"id":"cf1","floor":"f1","room":"r1","kind":"downlight","layout":"grid","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":8.0,"material":null,"asset":null,"fixtures":6,"positions":[[0.8,0.9],[2.0,0.9],[3.2,0.9],[0.8,2.1],[2.0,2.1],[3.2,2.1]],"problems":[]}]}}
+{"ok":true,"command":"fixture list","result":{"fixtures":[{"id":"cf1","floor":"f1","room":"r1","kind":"downlight","layout":"grid","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":8.0,"lumens_each":216.0,"material":null,"asset":null,"fixtures":6,"positions":[[0.8,0.9],[2.0,0.9],[3.2,0.9],[0.8,2.1],[2.0,2.1],[3.2,2.1]],"problems":[]}]}}
 ```
 
 ### fixture kinds
@@ -3909,7 +3910,7 @@ A light strip is a line of light: an LED strip in a ceiling cove, under a cabine
 A light strip entry looks like this:
 
 ```json
-{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}
+{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0,"lumens_per_metre":300.0,"max_useful_power":3.0}
 ```
 
 - `kind` is `cove` (along a ceiling edge, shining up), `soffit` (under a cabinet, shelf or overhang, shining down), `edge` (along a wall or slab edge, shining outward to the right of the line on the plan) or `step` (the steps of a stair).
@@ -3930,7 +3931,7 @@ Adds a light strip.
 | `--points <x1,y1,x2,y2,...>` | The line, as numbers separated by commas. Needed for every kind but `step`. When the first number is negative, write it with `=`, such as `--points=-1,3,4,3`. |
 | `--z <metres>` | The height. Default: 0.05 below the ceiling for `cove`, the ceiling for `soffit`, 0 for `edge` and `step`. |
 | `--stair <id>` | The stair a `step` strip lights. Only for `step`. |
-| `--power <watts>` | Watts per metre. Default: 10. |
+| `--power <watts>` | Watts per metre, from 0 to 200. Default: 10. A strip gives at most 300 lm a metre for `cove`, `soffit` and `edge` (3 W) and 100 lm a metre for `step` (1 W), so more watts add no light. |
 | `--floor <id>` | Default: the first floor. |
 
 ```
@@ -3940,10 +3941,10 @@ plynth light-strip add --kind step --stair s1
 ```
 
 ```json
-{"ok":true,"command":"light-strip add","result":{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}}
+{"ok":true,"command":"light-strip add","result":{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0,"lumens_per_metre":300.0,"max_useful_power":3.0}}
 ```
 
-A missing `--kind`, a `--points` value that is not a number and an odd count of numbers are `bad_arguments`. An unknown kind, too few points, a line too short, points too close, a height or power out of range, a stair on a strip that is not `step` and a `step` strip without a stair or with points are `invalid_value`. An unknown floor or stair is `not_found`. Nothing changes when a strip is refused.
+The answer's `lumens_per_metre` is the light the power really gives and `max_useful_power` the watts a metre at which that stops growing, the same two numbers the app shows in the Light row. A missing `--kind`, a `--points` value that is not a number and an odd count of numbers are `bad_arguments`. An unknown kind, too few points, a line too short, points too close, a height or power out of range, a stair on a strip that is not `step` and a `step` strip without a stair or with points are `invalid_value`. An unknown floor or stair is `not_found`. Nothing changes when a strip is refused.
 
 ### light-strip set
 
@@ -3973,7 +3974,7 @@ An unknown strip is `not_found`. `item remove`, `opening remove` and the `--casc
 Lists the light strips of a floor, with `--floor <id>` (default: the first floor).
 
 ```json
-{"ok":true,"command":"light-strip list","result":{"floor":"f1","light_strips":[{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}]}}
+{"ok":true,"command":"light-strip list","result":{"floor":"f1","light_strips":[{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0,"lumens_per_metre":300.0,"max_useful_power":3.0}]}}
 ```
 
 ### Sun and sky

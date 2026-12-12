@@ -54,6 +54,9 @@ TEST_CASE("light-strip add puts a cove strip along a line at the usual height", 
     CHECK_THAT(strip.at("z").get<double>(), WithinAbs(2.95, 1e-9));
     CHECK(strip.at("stair").is_null());
     CHECK(strip.at("power") == 10.0);
+    // 10 W a metre is far above what a cove gives light for: 300 lm a metre, which 3 W reaches.
+    CHECK(strip.at("lumens_per_metre") == 300.0);
+    CHECK(strip.at("max_useful_power") == 3.0);
 
     const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
     const auto& saved = plan.at("floors").at(0).at("light_strips");
@@ -78,6 +81,7 @@ TEST_CASE("light-strip add takes every kind with its height, power and stair", "
     CHECK(edge.answer.at("result").at("kind") == "edge");
     CHECK(edge.answer.at("result").at("z") == 1.0);
     CHECK(edge.answer.at("result").at("power") == 20.0);
+    CHECK(edge.answer.at("result").at("lumens_per_metre") == 300.0);
 
     const auto step = sample.run({"light-strip", "add", "--kind", "step", "--stair", "s1"});
     REQUIRE(step.exitCode == kExitOk);
