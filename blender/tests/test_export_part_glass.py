@@ -49,9 +49,9 @@ def add_window_asset(name):
     return collection
 
 
-# Adds a Plynth window with a sash that swings, as the build makes it: a frame box and a sash box of frame and glass in
-# one mesh, the sash's faces marked as the leaf, and the hinge on the object.
-def add_opening_window(name, x):
+# Adds a Plynth window with a sash that swings: a frame box and a sash box of frame and glass in one mesh, the sash's
+# faces marked as the leaf, and the hinge on the object. With glass_only the sash is all glass, as the build makes it.
+def add_opening_window(name, x, glass_only=False):
     import bmesh
     bm = bmesh.new()
     leaf = bm.faces.layers.int.new("plynth_leaf")
@@ -64,7 +64,7 @@ def add_opening_window(name, x):
             vert.co.z = vert.co.z * half[2] + centre[2]
         for number, face in enumerate(faces):
             face[leaf] = marked
-            face.material_index = number % 2 if marked else 0
+            face.material_index = (1 if glass_only else number % 2) if marked else 0
     mesh = bpy.data.meshes.new(name)
     mesh.materials.append(sh.material("Frame_a"))
     mesh.materials.append(sh.material("Glass_o1"))
@@ -159,7 +159,7 @@ class PartGlassExportTests(ExportTest):
 
     # Saves a building with a wall, a pane of shell glass, two Plynth windows of frame and glass and one library window,
     # and returns the export job params of an Unreal send with the parts apart and the building glass on.
-    def scene_params(self, merge=True, sash=False):
+    def scene_params(self, merge=True, sash=False, glass_sash=False):
         scenes.empty_scene()
         scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
         pane = sh.add_box("Pane", (2.0, 1.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
@@ -172,6 +172,8 @@ class PartGlassExportTests(ExportTest):
         sh.place("win_o3", "win_lib", "window", "o3", (10.0, 0.0, 1.0))
         if sash:
             add_opening_window("o4", 12.0)
+        if glass_sash:
+            add_opening_window("o5", 14.0, glass_only=True)
         path = self.path("scene", "building.blend")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
@@ -255,6 +257,34 @@ class PartGlassExportTests(ExportTest):
         self.assertLess(marked, len(glass.loops))
         self.assertTrue(all(value in (0.0, 1.0) for value in marks[0::2]))
 
+    # A sash of glass alone, as every Plynth window has, gets no still copy and no empty mesh: the openings file says it is
+    # glass only, the openings FBX holds the sash with its glass and its collision, and its panes join the building's
+    # glass mesh, marked as a leaf's.
+    def test_sash_of_glass_alone(self):
+        params = self.scene_params(glass_sash=True)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        folder = params["output_folder"]
+        with open(os.path.join(folder, "Square_openings.json"), "r", encoding="utf-8") as handle:
+            pieces = json.load(handle)["pieces"]
+        self.assertEqual(len(pieces), 1)
+        sash = pieces[0]
+        self.assertTrue(sash["glass_only"])
+        self.assertNotIn("still", sash)
+        self.assertEqual(sash["slots"], ["Glass_o1"])
+        self.assertEqual(sash["collision"], "box")
+        openings = read_meshes(os.path.join(folder, "Square_Openings.fbx"))
+        self.assertEqual(sorted(openings), [sash["mesh"]])
+        self.assertTrue(all(is_glass(name) for name in openings[sash["mesh"]]))
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.fbx(filepath=os.path.join(folder, "Square.fbx"))
+        glass = bpy.data.objects["SM_Square_Glass"].data
+        glass.calc_loop_triangles()
+        self.assertEqual(len(glass.loop_triangles), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS + ALL_GLASS)
+        marks = [0.0] * (2 * len(glass.loops))
+        glass.uv_layers[glass_rules.LEAF_UV_INDEX].data.foreach_get("uv", marks)
+        self.assertGreater(sum(1 for value in marks[0::2] if value > 0.5), 0)
+
     # Without the building glass (a plain export) a Plynth window keeps its glass, as before.
     def test_plain_export_keeps_the_glass_in_the_part(self):
         params = self.scene_params(merge=False)
@@ -262,6 +292,44 @@ class PartGlassExportTests(ExportTest):
         self.assertTrue(result["ok"], result["error"])
         parts_file = next(f for f in result["output"]["files"] if f.get("role") == "parts")
         self.assertTrue(any(summary["translucent"] for summary in parts_file["meshes"]))
+
+
+# The floors of the house sample's build (from_core_house), as an Unreal send cuts its shell.
+HOUSE_FLOORS = [{"id": "f1", "bottom": 0.0, "top": 3.0}, {"id": "f2", "bottom": 3.2, "top": 6.2}]
+
+
+class HouseSendTests(helpers.TempFolderTest):
+    # Exports the house sample (two floors, real Plynth doors and windows) with the shaping of an Unreal send: the parts
+    # apart, the shell cut by floor and the glass of the shell, the parts and the swinging leaves in one glass mesh.
+    # Every window's sash is glass alone, as the build makes it, so this is the send that failed on an empty still copy.
+    def test_house_send_with_building_glass(self):
+        from test_export_from_core import fill, load_job, shared_house
+        job = fill(load_job("from_core_house_export"), *shared_house())
+        params = job["params"]
+        params["output_folder"] = self.path("export", ".staging")
+        params["write"] = True
+        params["force"] = True
+        params["shaping"] = dict(params["shaping"], split_by_floor=True, floors=HOUSE_FLOORS, translucent_apart=True,
+                                 translucent_slots=["Glass"], glass_together=True, parts_apart=True,
+                                 parts_file="m12c_parts.json")
+        result = self.run_task("export", params, job_id=job["job_id"])
+        self.assertTrue(result["ok"], result["error"])
+        self.assertTrue(result["output"]["written"], [c for c in result["output"]["checks"] if c["status"] == "fail"])
+        with open(os.path.join(params["output_folder"], "m12c_openings.json"), "r", encoding="utf-8") as handle:
+            pieces = json.load(handle)["pieces"]
+        windows = [p for p in pieces if p["kind"] == "window"]
+        doors = [p for p in pieces if p["kind"] == "door"]
+        self.assertTrue(windows)
+        self.assertTrue(doors)
+        for sash in windows:
+            self.assertTrue(sash.get("glass_only"), sash["mesh"])
+            self.assertNotIn("still", sash)
+        for door in doors:
+            self.assertNotIn("glass_only", door)
+            if any(name == "Glass" for name in door["slots"]):
+                self.assertNotIn("Glass", door["still"]["slots"])
+        openings = read_meshes(os.path.join(params["output_folder"], "m12c_Openings.fbx"))
+        self.assertTrue(all(triangles for triangles in openings.values()), sorted(openings))
 
 
 if __name__ == "__main__":

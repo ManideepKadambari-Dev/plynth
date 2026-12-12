@@ -48,6 +48,8 @@ def check_piece(piece, index):
     if still is not None and (not isinstance(still, dict) or not isinstance(still.get("mesh"), str)
                               or not ASSET_NAME.match(still["mesh"])):
         raise LinkError("bad_job", "The %s has a still copy without a mesh name that is allowed." % where)
+    if not isinstance(piece.get("glass_only", False), bool) or (piece.get("glass_only") and still is not None):
+        raise LinkError("bad_job", "The %s says glass_only with something other than true alone." % where)
     return piece
 
 
@@ -77,7 +79,8 @@ def read_sidecar(path):
 
 # Imports the file of the door leaves and window sashes into Openings/, one mesh per piece and one for each still copy,
 # and remembers each piece with the package path of its mesh and of its still copy (still_path, None without one).
-# ctx.still_meshes maps a leaf's path to its still copy's. Skips the import when nothing in the file changed. A mesh
+# ctx.still_meshes maps a leaf's path to its still copy's, or to None for a leaf of glass alone (glass_only), whose
+# panes the building's glass mesh shows, so its still leaf shows no mesh. Skips the import when nothing in the file changed. A mesh
 # gets Nanite when the materials file shows every slot is opaque or masked, as a still copy without its glass does; a
 # window sash with glass, or a piece whose materials the job does not carry, stays an ordinary mesh.
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
@@ -102,7 +105,8 @@ def import_pieces(ctx):
     ctx.pieces = [dict(piece, path=path, still_path=(ctx.openings_folder + "/" + piece["still"]["mesh"]
                                                      if piece.get("still") else None))
                   for piece, path in zip(data["pieces"], paths)]
-    ctx.still_meshes = dict((piece["path"], piece["still_path"]) for piece in ctx.pieces if piece["still_path"])
+    ctx.still_meshes = dict((piece["path"], piece["still_path"]) for piece in ctx.pieces
+                            if piece["still_path"] or piece.get("glass_only"))
     for path in paths:
         mesh = ue.load(path)
         if mesh is not None:

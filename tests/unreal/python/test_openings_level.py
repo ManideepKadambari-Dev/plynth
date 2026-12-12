@@ -110,6 +110,12 @@ class OpeningsFileTests(Fixture):
         mesh = copy.deepcopy(self.sidecar)
         mesh["pieces"][1]["mesh"] = "../x"
         broken.append(mesh)
+        only = copy.deepcopy(self.sidecar)
+        only["pieces"][1]["glass_only"] = "yes"
+        broken.append(only)
+        both = copy.deepcopy(self.sidecar)
+        both["pieces"][1].update(glass_only=True, still={"mesh": "SM_f1_o2_Sash_Still"})
+        broken.append(both)
         for data in broken:
             self.sidecar = data
             self.write_sidecar()
@@ -144,6 +150,15 @@ class ImportTests(Fixture):
         self.assertEqual(len(self.imports), 1)
         self.assertEqual(again.result.asset_action(again.pieces[0]["path"]), "unchanged")
         self.assertIn(again.pieces[0]["path"], again.all_mesh_paths())
+
+    # A sash of glass alone has no still copy to import, and its leaf maps to no still mesh.
+    def test_glass_only_sash(self):
+        self.sidecar["pieces"][1]["glass_only"] = True
+        self.write_sidecar()
+        ctx = self.deliver()
+        self.assertEqual(self.imports[0][2], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
+        self.assertEqual(ctx.still_meshes, {CONTENT + "/Openings/SM_f1_o2_Sash": None})
+        self.assertEqual([p["still_path"] for p in ctx.pieces], [None, None])
 
     # A changed FBX is imported again and reported as updated.
     def test_changed_file(self):

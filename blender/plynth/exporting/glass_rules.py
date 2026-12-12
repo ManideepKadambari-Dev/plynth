@@ -19,6 +19,9 @@ LEAF_UV_INDEX = 1
 # player; its value names the leaf.
 STILL_MARK = "plynth_still_of"
 STILL_WORD = "_Still"
+# The mark on a door leaf or window sash of glass alone, such as the pane of a Plynth window: it has no still copy, as
+# nothing is left without its glass, and away from the player the building's glass mesh alone shows it.
+GLASS_ONLY_MARK = "plynth_glass_only"
 
 
 # Returns the names of the UV maps of the building's glass in the order they are written: the main map first, the

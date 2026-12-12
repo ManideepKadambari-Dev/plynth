@@ -144,13 +144,16 @@ def set_pivots(ctx):
         make_hulls(ctx)
 
 
-# Gives each piece one box shaped collision mesh named UCX_<piece>_00, as a physics engine needs a solid shape.
+# Gives each piece one box shaped collision mesh named UCX_<piece>_00, as a physics engine needs a solid shape. A piece
+# without points gets none.
 def make_hulls(ctx):
     hulls = [o for o in ctx.state.get("opening_pieces", []) if o.get("plynth_kind") == "collision"]
     for obj in hulls:
         bpy.data.objects.remove(obj, do_unlink=True)
     objects = [o for o in ctx.state.get("opening_pieces", []) if o.get("plynth_kind") != "collision"]
     for piece in objects:
+        if not len(piece.data.vertices):
+            continue
         points = np.zeros(len(piece.data.vertices) * 3, dtype=np.float64)
         piece.data.vertices.foreach_get("co", points)
         points = points.reshape(-1, 3)
@@ -221,8 +224,8 @@ def describe_still(still, covered=()):
 
 # Writes the pieces and their collision into <name>_Openings.fbx and the openings file beside it, when the
 # profile keeps them apart and the group files were written. A leaf whose glass went into the building's glass mesh
-# has its still copy in the file too, named in its entry under "still". Fills ctx.state["openings_output"], None
-# otherwise.
+# has its still copy in the file too, named in its entry under "still"; a leaf of glass alone has none and says
+# "glass_only": true instead. Fills ctx.state["openings_output"], None otherwise.
 def write(ctx):
     ctx.state["openings_output"] = None
     objects = ctx.state.get("opening_pieces", [])
@@ -242,6 +245,9 @@ def write(ctx):
         for entry in entries:
             if entry["mesh"] in stills:
                 entry["still"] = describe_still(stills[entry["mesh"]], covered)
+        for entry, piece in zip(entries, pieces):
+            if piece.get(glass_rules.GLASS_ONLY_MARK):
+                entry["glass_only"] = True
         text = json.dumps({"format": SIDECAR_FORMAT, "version": SIDECAR_VERSION, "unit": "m", "file": file_name,
                            "pieces": entries}, indent=2) + "\n"
         with open(os.path.join(folder, data_name), "w", encoding="utf-8", newline="\n") as handle:

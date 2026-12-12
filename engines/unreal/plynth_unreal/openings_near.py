@@ -69,7 +69,8 @@ def reach_cm(leaves):
 # Returns the still leaf that stands in for a door leaf or window sash: a mesh component of the building's Blueprint of
 # the same kind, materials, place, draw distance and HLOD choice as the leaf of the real door, closed, named after the
 # leaf and tagged with its own name. Its mesh is the leaf's still copy without its glass when still_of (leaf mesh path
-# to still copy path) has one, since the building's glass mesh then shows the leaf's panes; else the leaf's own.
+# to still copy path) has one, since the building's glass mesh then shows the leaf's panes; none when still_of maps
+# the leaf to None (a leaf of glass alone, whose panes are all it shows); else the leaf's own.
 def still_leaf(item, still_of=None):
     values = item["values"]
     name = bp.component_name(STATIC_PREFIX + item["name"])
@@ -84,6 +85,13 @@ def still_leaf(item, still_of=None):
     if "hlod" in values:
         found["hlod"] = values["hlod"]
     return bp.spec(name, "mesh", item["group"], **found)
+
+
+# True for a door leaf or window sash of glass alone: still_of maps its leaf mesh to None, so its still leaf shows no
+# mesh and the building's glass mesh shows its panes away from the player.
+def glass_only(item, still_of=None):
+    mesh = (item["values"].get("data") or {}).get("LeafMesh")
+    return bool(still_of) and mesh in still_of and still_of[mesh] is None
 
 
 # Splits the planned components of one Blueprint for near openings. Each door leaf and window sash that can_swap allows

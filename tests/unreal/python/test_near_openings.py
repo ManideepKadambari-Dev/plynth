@@ -156,6 +156,20 @@ class SplitTests(unittest.TestCase):
         self.assertNotIn(near.LEAF_GLASS_TAG, named["Shell_f1_Walls"]["values"]["tags"])
         self.assertNotIn(near.LEAF_GLASS_TAG, glass["values"]["tags"])
 
+    # A sash of glass alone has no still copy: its still leaf shows no mesh, as the building's glass mesh shows its panes,
+    # while a door beside it keeps its own leaf mesh.
+    def test_glass_only_leaf(self):
+        door = leaf("Door_o1")
+        window = leaf("Window_o3", mesh="/Game/M/SM_Sash", x=0.0, tags=["Plynth.Window"])
+        still_of = {"/Game/M/SM_Sash": None}
+        out, holders = near.split([door, window], 30.0, "/Game/P/BP_X_Openings", still_of=still_of)
+        named = dict((item["name"], item) for item in out)
+        self.assertIsNone(named["Static_Window_o3"]["values"]["mesh"])
+        self.assertEqual(named["Static_Door_o1"]["values"]["mesh"], "/Game/M/SM_Leaf")
+        self.assertEqual([near.glass_only(item, still_of) for item in holders], [False, True])
+        self.assertFalse(near.glass_only(window, None))
+        self.assertFalse(near.glass_only(window, {"/Game/M/SM_Sash": "/Game/M/SM_Sash_Still"}))
+
     # Doors that are real everywhere carry their own glass, so the glass components hide the leaves' panes for good:
     # 1 at the leaf glass index of their custom data, after what they had.
     def test_hide_for_good(self):
@@ -388,6 +402,15 @@ class NearStepTests(unittest.TestCase):
         ctx = self.send(self.context(job=self.job()))
         del self.editor.assets[HOLDER]
         self.assertIn("BP_Square_Openings is missing", near_check.run(ctx)[1])
+
+    # A still leaf without a mesh passes the check when its leaf is glass alone, whose panes the building's glass shows.
+    def test_check_allows_glass_only_leaf(self):
+        ctx = self.send(self.context(job=self.job()))
+        self.parts()["Static_Window_o3"].props["static_mesh"] = None
+        self.assertIn("Static_Window_o3 shows no mesh", near_check.run(ctx)[1])
+        sash = next(item for item in ctx.near_openings[0]["holders"] if item["name"] == "Window_o3")
+        ctx.still_meshes = {sash["values"]["data"]["LeafMesh"]: None}
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
 
     # The radius of the job moves the distances; openings always puts the real doors back in the building and takes the
     # still ones, the holder and the Openings component away.

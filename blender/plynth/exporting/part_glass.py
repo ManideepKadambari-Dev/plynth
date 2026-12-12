@@ -172,7 +172,9 @@ def order_glass_uvs(obj):
 # mesh, with its panes marked in the leaf UV map, and adds a still copy of the leaf without its glass to the moving
 # pieces (opening_pieces writes it beside the leaf). The engine shows the still copy, opaque and so Nanite, while
 # nobody is near, and the real door with the whole leaf near the player, when it hides the marked panes. The leaf
-# itself keeps its glass. Returns the objects of glass made.
+# itself keeps its glass. A leaf of glass alone, such as the sash of a Plynth window, gets no still copy and is marked
+# glass only, since its panes in the building's glass are all there is to show away from the player. Returns the
+# objects of glass made.
 def leaf_glass(ctx, names):
     held = ctx.state.get("opening_pieces")
     if not held:
@@ -193,6 +195,9 @@ def leaf_glass(ctx, names):
         pane[rules.MARK] = piece.name
         mark_leaf_panes(pane, 1.0)
         made.append(pane)
+        if set(split_meshes.used_slots(piece)) <= glass:
+            piece[rules.GLASS_ONLY_MARK] = 1
+            continue
         still = piece.copy()
         still.data = piece.data.copy()
         for collection in collections:
@@ -201,6 +206,12 @@ def leaf_glass(ctx, names):
         still.data.name = still.name
         drop_faces(still, glass)
         still[rules.STILL_MARK] = piece.name
+        if not len(still.data.polygons):
+            data = still.data
+            bpy.data.objects.remove(still, do_unlink=True)
+            bpy.data.meshes.remove(data)
+            piece[rules.GLASS_ONLY_MARK] = 1
+            continue
         held.append(still)
     return made
 
