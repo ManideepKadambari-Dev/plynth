@@ -1,0 +1,60 @@
+Plynth turns a 2D floor plan image into a game-ready 3D building for Unreal Engine. Load a plan, mark walls, rooms, openings and furniture, and press Build. Blender builds the building in the background and Plynth exports it as FBX or GLB with textures. Everything the app does is also available from the command line, so scripts can make buildings without the window.
+
+
+
+This is an alpha. The app, the installer and the update dialog say "alpha". It works end to end, but expect rough edges and keep a copy of projects you care about.
+
+## Performance
+
+- **Occlusion tests.** The 0.5.5 marks on glass and small pieces did not stop Unreal's occlusion queries (about 9,900 a frame in the 500 building test), so sends no longer set them and the first send puts them back to the engine's defaults. Each mesh without Nanite, such as glass, costs Unreal one query a frame. A send to a project with Unreal's default `r.HZBOcclusion 0` now says how many the building has, and `r.HZBOcclusion=1` under `[SystemSettings]` in the project's `Config/DefaultEngine.ini` tests them all in one pass with the same picture. Plynth changes no project setting.
+
+## Downloads
+
+
+
+- `PlynthSetup.exe`: the installer. It installs for your user only, needs no administrator rights, adds a Start menu entry and puts `plynth` on your command line path. Also on the mirror at https://pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev/releases/v0.5.6/PlynthSetup.exe
+
+- `Plynth-0.5.6-windows-x64.zip`: the portable copy. Unpack it anywhere and run `plynth.exe`. It changes no PATH.
+
+- `Plynth-0.5.6-third-party-sources.zip`: the exact sources of the libraries Plynth uses. It holds no program.
+
+- `SHA256SUMS.txt`: checksums of the files above. To check one in PowerShell, run `Get-FileHash <file>` and compare the result with the line in this file.
+
+
+
+Plynth's own source code is the tag `v0.5.6` of this repository.
+
+
+
+## Requirements
+
+
+
+- Windows 10 or 11, 64-bit. Plynth is Windows only.
+
+- Blender, installed separately or downloaded by Plynth's Get Blender. The setup check accepts 4.2 or newer.
+
+- The Microsoft Visual C++ runtime (x64), if your PC lacks it. The installer links to Microsoft's page. Plynth does not include it.
+
+- Unreal Engine 5.x with the Python Editor Script Plugin, only if you use the Unreal Engine link.
+
+
+
+## Notes
+
+
+
+- **Updates.** An installed copy checks the releases page of this repository when it starts. You can switch this off in the installer, in Help, in the setup check, or with `plynth settings set --update-check false`. Every update is verified against the owner's signature before it runs. Your settings, library and projects are kept. The portable zip never checks. Update it by replacing the folder.
+
+- **Code signing.** Free code signing provided by SignPath.io, certificate by SignPath Foundation. The policy is in `docs/CODE_SIGNING.md` and what Plynth sends is in `docs/PRIVACY.md`.
+
+- **This is an alpha.** Keep a copy of projects you care about.
+
+
+
+## License
+
+
+
+The code is GPL-3.0-or-later. The sample art and sample projects are CC0. The logo is not CC0. The fonts Inter and JetBrains Mono are under the SIL Open Font License 1.1. The licenses of the libraries Plynth uses are in the `licenses` folder of the download.
+

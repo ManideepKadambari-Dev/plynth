@@ -173,7 +173,7 @@ An edit session lets the app and a script work on the same project without overw
 
 Plynth 0.5.5 is the first alpha. The version number stays 0.5.5. The app, the installer and the update dialog now say "alpha".
 
-- **Fewer, cheaper meshes in Unreal.** A send makes one glass mesh for the building and cuts each floor's shell into walls, floors and ceilings. Window glass and small pieces skip the engine's visibility test, glass no longer draws a second time for refraction, and small props stay out of Lumen's distance fields (`--cheap-small-props`).
+- **Fewer, cheaper meshes in Unreal.** A send makes one glass mesh for the building and cuts each floor's shell into walls, floors and ceilings. Glass no longer draws a second time for refraction, and small props stay out of Lumen's distance fields (`--cheap-small-props`).
 - **Shared materials.** Equal materials of different buildings use one material instance and one texture set in `Plynth/Shared`.
 - **Windows light up at night.** Fake interiors and far glass pick a lit or dark room for each window. Set `NightAmount` in `MPC_Plynth` from 0 to 1.
 - **A two step far chain.** Far buildings show their far version up to 512 m, then one simplified mesh for each 1 km cell.

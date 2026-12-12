@@ -18,6 +18,10 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.5.6
+
+- **Small components.** The first send after updating puts glass and small piece components marked by 0.5.5 back to the engine's defaults for `treat_as_background_for_occlusion` (off) and `use_as_occluder` (on). They did not stop Unreal's occlusion queries. The `pieces` check no longer counts them. Nothing changes on screen.
+
 ## Plynth 0.5.5
 
 Plynth 0.5.5 is the first alpha. The version number stays 0.5.5. It changes no file format: plans stay at format 16, styles at format 2, the project file at format 9 and the export options at version 6. The Unreal link files keep their versions: job version 4, result version 2, link report version 2 and kit layout version 2. The settings file is unchanged. A plan saved by 0.5.5 opens in 0.5.4.
