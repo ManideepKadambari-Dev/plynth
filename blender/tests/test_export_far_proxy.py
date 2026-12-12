@@ -128,6 +128,55 @@ class FarProxyTests(ExportTest):
             for material in (glass, brick, marked):
                 bpy.data.materials.remove(material)
 
+    # The wall cut of a door or window whose own mesh is not in the far source (a library asset) is closed with a back
+    # plane in the far copy, so the far version has no hole there, and the source object is left as it was.
+    def test_wall_cuts_are_closed(self):
+        mesh = bpy.data.meshes.new("far_cut_wall")
+        editor = bmesh.new()
+        ring = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        for index in range(4):
+            (x0, z0), (x1, z1) = ring[index], ring[(index + 1) % 4]
+            editor.faces.new([editor.verts.new(p) for p in
+                              ((x0, 0.0, z0), (x1, 0.0, z1), (x1, 0.3, z1), (x0, 0.3, z0))])
+        editor.to_mesh(mesh)
+        editor.free()
+        mesh.attributes.new("plynth_side", "INT", "FACE")
+        mesh.attributes["plynth_side"].data.foreach_set("value", [4] * 4)
+        wall = bpy.data.objects.new("far_cut_wall", mesh)
+        bpy.context.scene.collection.objects.link(wall)
+        copy = None
+        try:
+            copy = far_proxy.joined_copy([wall])
+            self.assertEqual(len(copy.data.polygons), 5)
+            self.assertIn("Window_Back", [m.name for m in copy.data.materials if m is not None])
+            self.assertEqual(len(mesh.polygons), 4)
+        finally:
+            if copy is not None:
+                data = copy.data
+                bpy.data.objects.remove(copy, do_unlink=True)
+                bpy.data.meshes.remove(data)
+            bpy.data.objects.remove(wall, do_unlink=True)
+            bpy.data.meshes.remove(mesh)
+
+    # A failed check stops the far version from being written when the job is not forced, and nothing of it is left in
+    # the scene or the file; forced, it is written.
+    def test_far_version_follows_the_checks(self):
+        for force, expected in ((False, None), (True, True)):
+            with mock.patch("plynth.exporting.checks.run_check",
+                            side_effect=lambda ctx, check_id, check: {"id": check_id, "name": check_id,
+                                                                      "phase": "scene", "status": "fail",
+                                                                      "message": "forced fail", "findings": []}):
+                params = self.far_params()
+                params["force"] = force
+                params["output_folder"] = self.path("check_%s" % force, ".staging")
+                result = self.export(params=params)
+            self.assertTrue(result["ok"], result["error"])
+            written = "Square_Far.fbx" in self.files_under(params["output_folder"])
+            self.assertEqual(written, bool(expected), force)
+            self.assertEqual(result["output"]["far_proxy"] is not None, bool(expected), force)
+            self.assertEqual([n for n in (o.name for o in bpy.data.objects) if "far" in n.lower()], [])
+            self.assertEqual([m.name for m in bpy.data.materials if "far" in m.name.lower()], [])
+
     # A building with glass gets the glow picture beside the far picture, the size of the far picture, and the building
     # is left as it was.
     def test_glow_picture_written(self):

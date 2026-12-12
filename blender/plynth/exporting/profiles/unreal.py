@@ -173,6 +173,11 @@ def join_glass(pieces, name, group_id, zone):
         glass = pieces[0]
         glass.name = name
         glass.data.name = name
+        for key in [k for k in glass.keys() if k.startswith("plynth_")]:
+            del glass[key]
+        glass["plynth_kind"] = JOINED_KIND
+        glass["plynth_id"] = group_id
+        split_meshes.mark_floors(glass, counts)
     else:
         glass = join_parts(pieces, name, group_id, counts)
         split_meshes.tidy_slots(glass)
@@ -207,6 +212,7 @@ def make_glass(shaping, base, entries, group_id, taken):
                    [max(b[1][axis] for b in seen) for axis in range(3)])
         for piece in split_meshes.cut_slots(glass, limit, namer):
             made.append(piece)
+            piece[glass_rules.BUILDING_MARK] = 1
             if box is not None:
                 bounds[piece.name] = box
     return made, bounds
@@ -226,7 +232,7 @@ def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
     pieces = []
     home = {}
     for floor_id, floor_parts in bucket_by_floor(parts, floors_of(shaping)):
-        walls = [o for o in floor_parts if o.get("plynth_kind") == "walls"]
+        walls = [o for o in floor_parts if o.get("plynth_kind") in glass_rules.WALL_BOUND_KINDS]
         bounds = scene.world_bounds(walls) if walls else None
         box = (list(bounds[0]), list(bounds[1])) if bounds is not None else None
         for zone, zone_parts in bucket_by_zone(floor_parts, shaping):
@@ -314,7 +320,7 @@ def finish_objects(ctx):
             pieces, home = shape_group(shaping, ENGINE_MESH_PREFIX + stem, parts, names, group["id"], taken,
                                        wall_bounds)
         else:
-            walls = [o for o in parts if o.get("plynth_kind") == "walls"]
+            walls = [o for o in parts if o.get("plynth_kind") in glass_rules.WALL_BOUND_KINDS]
             bounds = scene.world_bounds(walls) if walls else None
             joined = join_parts(parts, unique_name(ENGINE_MESH_PREFIX + stem, taken), group["id"])
             if bounds is not None:

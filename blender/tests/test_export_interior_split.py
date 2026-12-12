@@ -7,6 +7,7 @@ import bpy
 import helpers
 import test_export_from_core as base
 from export_helpers import read_names
+from plynth.exporting.lightmap_uvs import layer_is_clean
 
 
 # Returns the shaping of the job with the keys of these tests added.
@@ -127,6 +128,37 @@ class InteriorSplitTests(helpers.TempFolderTest):
         job["params"]["write"] = False
         output = self.run_job(job)
         self.assertNotIn("exterior", output)
+
+    # The outside only version has one lightmap map in each mesh, last, never doubled, and a glass mesh holds the leaf marks
+    # second (all 0): the maps of the copies it was joined from do not leak into it.
+    def test_exterior_uv_maps(self):
+        floors = [{"id": "f1", "bottom": 0.0, "top": 3.2}, {"id": "f2", "bottom": 3.2, "top": 6.2}]
+        job = shaped(self.job(house=True, profile="unreal", name="uv"), exterior_only=True, split_by_floor=True,
+                     floors=floors, translucent_apart=True, translucent_slots=["Glass"], glass_together=True,
+                     parts_apart=True, parts_file="m12c_parts.json")
+        output = self.run_job(job)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.fbx(filepath=self.path("uv", ".staging", output["exterior"]["file"]))
+        found = [o for o in bpy.data.objects if o.type == "MESH" and not o.name.startswith("UCX_")]
+        self.assertTrue(found)
+        glass = 0
+        for obj in found:
+            names = [layer.name for layer in obj.data.uv_layers]
+            self.assertEqual(len(names), len(set(names)), "%s repeats a map: %s" % (obj.name, names))
+            self.assertEqual(names[0], "UVMap", obj.name)
+            self.assertEqual(names[-1], "LightmapUV", obj.name)
+            self.assertEqual(names.count("LightmapUV"), 1, obj.name)
+            if "Plynth_Leaf" in names:
+                glass += 1
+                self.assertEqual(names[1], "Plynth_Leaf", obj.name)
+                marks = [0.0] * (2 * len(obj.data.loops))
+                obj.data.uv_layers["Plynth_Leaf"].data.foreach_get("uv", marks)
+                self.assertTrue(all(value == 0.0 for value in marks[0::2]), obj.name)
+            else:
+                self.assertEqual(len(names), 2, "%s: %s" % (obj.name, names))
+            obj.data.calc_loop_triangles()
+            self.assertTrue(layer_is_clean(obj.data)[0], "%s has a lightmap map with overlaps" % obj.name)
+        self.assertGreater(glass, 0)
 
     # The window back plane has its own material slot, which stays free for a fake interior.
     def test_back_slot(self):

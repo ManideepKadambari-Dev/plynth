@@ -6,10 +6,19 @@ import math
 
 # The mark on an object that holds glass taken out of a part; its value names where the glass came from.
 MARK = "plynth_glass_from"
+# The mark on the building's joined glass mesh. It gets no distance versions: decimating its panes together breaks them.
+BUILDING_MARK = "plynth_building_glass"
+# The kinds of part that never give glass to the building's glass mesh, whatever their material: a decal is a blended
+# picture on a wall, not a pane.
+NOT_GLASS_KINDS = ("decal",)
 # The end of the name of an object of glass taken out of a part.
 GLASS_WORD = "_Glass"
-# The kind of the glass a kit piece gives the building: shell, so it joins the shell's glass and no kit covers it.
-KIT_GLASS_KIND = "walls"
+# The kind of the glass a kit piece gives the building. It has its own kind so nothing that reads the walls (the
+# surface cut, the bounds checks) takes it for a wall; it goes to the group the walls go to and counts with them for the
+# bounds of a floor's meshes.
+KIT_GLASS_KIND = "kit_glass"
+# The kinds whose faces give the bounds a floor's meshes are checked against.
+WALL_BOUND_KINDS = ("walls", KIT_GLASS_KIND)
 # The UV map of the building's glass mesh that marks the panes of the door leaves and window sashes that swing: 1 in U
 # on their faces, 0 elsewhere. It is the second map (index LEAF_UV_INDEX), so the engine's material finds it; the
 # engine hides those panes while the real doors, which carry their own glass, stand in the leaves' place.
@@ -25,6 +34,11 @@ KIT_GLASS_SLOT = "Glass"
 # The mark on a door leaf or window sash of glass alone, such as the pane of a Plynth window: it has no still copy, as
 # nothing is left without its glass, and away from the player the building's glass mesh alone shows it.
 GLASS_ONLY_MARK = "plynth_glass_only"
+
+
+# Returns the kind a group is chosen by: the glass of a kit piece goes where the walls go, any other kind as it is.
+def group_kind(kind):
+    return "walls" if kind == KIT_GLASS_KIND else kind
 
 
 # Returns the names of the UV maps of the building's glass in the order they are written: the main map first, the

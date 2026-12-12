@@ -3,6 +3,7 @@ import numpy as np
 
 from . import UNREAL, QualityCheck, finding, result
 from ._common import plan_id
+from ..exporting.glass_rules import MARK as GLASS_MARK
 from ..registry import QUALITY_CHECKS
 
 ORDER = 100
@@ -36,11 +37,14 @@ def is_convex(mesh, tolerance=TOLERANCE):
 
 
 # Fails for a building mesh, item, kit piece or generator object without a UCX_ mesh (the door and window
-# fills, ceilings and thresholds need none) and for a UCX_ mesh that is not closed or not convex.
+# fills, ceilings, thresholds and the glass taken out of a part need none) and for a UCX_ mesh that is not closed or
+# not convex.
 def run(ctx):
     findings = []
     covered = {o.get("plynth_collision_for") for o in ctx.state["collision"]}
     for obj in ctx.state["meshes"]:
+        if obj.get(GLASS_MARK) is not None:
+            continue
         if obj.get("plynth_kind") in NEEDS_COLLISION and obj.name not in covered:
             findings.append(finding("%s has no collision mesh." % obj.name, obj.name, plan_id(obj)))
     for obj in ctx.state["collision"]:

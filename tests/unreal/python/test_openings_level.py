@@ -44,7 +44,7 @@ def make_job(source, starter=None, data_files=("Square_openings.json",)):
 
 # Returns the openings file of a door and a window.
 def make_sidecar():
-    return {"format": "plynth-openings", "version": 1, "unit": "m", "file": "Square_Openings.fbx", "pieces": [
+    return {"format": "plynth-openings", "version": 2, "unit": "m", "file": "Square_Openings.fbx", "pieces": [
         {"mesh": "SM_f1_o1_Leaf", "opening": "o1", "kind": "door", "part": "leaf", "hinge": [1.0, 2.0, 0.0],
          "axis": [0.0, 0.0, 1.0], "open_angle": -90.0, "size": [0.9, 0.04, 2.1], "triangles": 40},
         {"mesh": "SM_f1_o2_Sash", "opening": "o2", "kind": "window", "part": "sash", "hinge": [3.0, 0.5, 0.9],
@@ -97,6 +97,35 @@ class OpeningsFileTests(Fixture):
     def test_reads(self):
         data = openings.read_sidecar(self.source + "/Square_openings.json")
         self.assertEqual([p["mesh"] for p in data["pieces"]], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
+
+    # Versions 1 and 2 are read. A version 1 file has no still copies, so those words are left out of its pieces and the
+    # leaf keeps its glass; an unknown version is refused.
+    def test_versions(self):
+        self.sidecar["pieces"][0]["still"] = {"mesh": "SM_f1_o1_Leaf_Still"}
+        self.sidecar["pieces"][1]["glass_only"] = True
+        for version, kept in ((2, True), (1, False)):
+            self.sidecar["version"] = version
+            self.write_sidecar()
+            data = openings.read_sidecar(self.source + "/Square_openings.json")
+            self.assertEqual("still" in data["pieces"][0], kept)
+            self.assertEqual("glass_only" in data["pieces"][1], kept)
+            self.assertEqual(openings.mesh_names(data["pieces"]),
+                             ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"] + (["SM_f1_o1_Leaf_Still"] if kept else []))
+        for version in (0, 3, "2"):
+            self.sidecar["version"] = version
+            self.write_sidecar()
+            with self.assertRaises(LinkError) as caught:
+                openings.read_sidecar(self.source + "/Square_openings.json")
+            self.assertEqual(caught.exception.code, "bad_job")
+
+    # A version 1 file imports without a still copy: its leaves stay whole.
+    def test_version_one_imports_whole_leaves(self):
+        self.sidecar["version"] = 1
+        self.sidecar["pieces"][1]["glass_only"] = True
+        self.write_sidecar()
+        ctx = self.deliver()
+        self.assertEqual(self.imports[0][2], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
+        self.assertEqual(ctx.still_meshes, {})
 
     # A file with the wrong format, a bad hinge or a bad mesh name is refused with bad_job.
     def test_refuses_bad_files(self):

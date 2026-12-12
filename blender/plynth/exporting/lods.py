@@ -2,6 +2,7 @@ import bpy
 import numpy as np
 
 from . import Step, will_write
+from .glass_rules import BUILDING_MARK
 from .lod_rules import LOD_KIND, lod_class, lod_name, lod_ratios, wants_versions, worth_keeping
 from ..registry import EXPORT_STEPS
 
@@ -90,7 +91,8 @@ def make_versions(obj, limit=None):
 # Writes simpler versions of each exported mesh that the engine will not draw with its own detail system:
 # see-through meshes, and with shaping.nanite false (a quality target without Nanite) every mesh. Any mesh that
 # holds see-through faces beside solid ones gets none. A mesh gets at most shaping.lod_count versions (3 when the
-# job does not say). Runs only for a profile that asks for them and only when the files will be written. The
+# job does not say). The building's joined glass mesh gets none, as simplifying all its panes together would break
+# them. Runs only for a profile that asks for them and only when the files will be written. The
 # versions are written one by one by write_lods.py as <mesh>_LOD1, _LOD2 and so on, and are left out of the
 # counts of the building.
 def run(ctx):
@@ -103,7 +105,7 @@ def run(ctx):
     limit = int(shaping.get("lod_count", 3))
     report = ctx.state["lod_report"]
     for obj in sorted(ctx.state["meshes"], key=lambda o: o.name):
-        if obj.type != "MESH" or obj.get("plynth_kind") == "kit":
+        if obj.type != "MESH" or obj.get("plynth_kind") == "kit" or obj.get(BUILDING_MARK):
             continue
         faces, clear = face_counts(obj.data)
         kind = lod_class(list(obj.get("plynth_part_kinds") or []), faces, clear)

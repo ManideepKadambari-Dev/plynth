@@ -2,7 +2,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import Step, will_write
+from . import Step, mesh_hash, will_write
 from . import lighten_rules as rules
 from ..registry import EXPORT_STEPS
 
@@ -69,7 +69,7 @@ def local_arrays(obj, inverse):
     normals = np.zeros((0, 3), dtype=np.float64)
     layers = {}
     for attribute in mesh.attributes:
-        if attribute.name == "position" or attribute.name.startswith("."):
+        if not mesh_hash.is_mesh_data(attribute.name):
             continue
         values = read_attribute(attribute)
         if values is None:

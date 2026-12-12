@@ -2,7 +2,7 @@ import bmesh
 import bpy
 from mathutils import Matrix
 
-from . import Step, kit_pieces, part_kinds, split_meshes, will_write
+from . import Step, kit_pieces, part_kinds, sanitize, split_meshes, will_write
 from . import glass_rules as rules
 from .hidden_faces import is_translucent
 from .instances import asset_matrix, asset_meshes
@@ -20,10 +20,21 @@ def translucent_names(ctx):
     return set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
 
 
-# Returns the names of the slots of a mesh that show glass, by the rule the export uses for see-through faces: a slot
-# the job lists as translucent, or a blended material.
-def glass_slots(mesh, names):
-    return {m.name for m in mesh.materials if m is not None and is_translucent(m, names)}
+# Says whether a material of a part is glass: a slot the job lists as translucent or a material marked glass when it was
+# imported (plynth_glass). A blended material is not enough, as a decal or a leaf card is blended without being a pane.
+# With blended (a placed library asset, whose glass the library export cut off by that rule) a blended material is glass.
+def is_glass(material, names, blended=False):
+    if material is None:
+        return False
+    if blended:
+        return is_translucent(material, names)
+    return material.name in names or sanitize(material.name) in names or bool(material.get("plynth_glass"))
+
+
+# Returns the names of the slots of a mesh that show glass: by the job's list and the glass mark, or with blended also
+# by the blended mode (the rule of the library export).
+def glass_slots(mesh, names, blended=False):
+    return {m.name for m in mesh.materials if m is not None and is_glass(m, names, blended)}
 
 
 # Returns the names of the glass slots an object's faces use.
@@ -65,11 +76,13 @@ def glass_copy(mesh, names, matrix, name, collections, glass=None):
 # Copies the glass of every library placement into objects of glass in the building, placed as the asset is, before
 # the placements leave the scene (parts.run). The library mesh the engine places is the asset without its glass (the
 # library export cuts it off by the same kind of rule), so the glass is drawn once, in the building's glass mesh.
-# placed is the list parts.library_placements returns. Returns the objects made; none unless the job merges glass.
+# placed is the list parts.library_placements returns. The glass of an asset is what the library export cut off it, by the
+# shared rule with no job list (a blended material), not the building's own list of glass slots. Returns the objects
+# made; none unless the job merges glass.
 def library_glass(ctx, placed):
     if not rules.merges(ctx.params.get("shaping") or {}):
         return []
-    names = translucent_names(ctx)
+    names = set()
     made = []
     for entry in placed:
         obj = entry["object"]
@@ -80,7 +93,8 @@ def library_glass(ctx, placed):
             sources = [(obj.data, obj.matrix_world.copy())]
         collections = list(obj.users_collection) or [bpy.context.scene.collection]
         for mesh, matrix in sources:
-            glass = glass_copy(mesh, names, matrix, obj.name + rules.GLASS_WORD, collections)
+            glass = glass_copy(mesh, names, matrix, obj.name + rules.GLASS_WORD, collections,
+                               glass_slots(mesh, names, blended=True))
             if glass is None:
                 continue
             glass["plynth_kind"] = entry["kind"]
@@ -282,7 +296,7 @@ def run(ctx):
     for obj in list(ctx.state["meshes"]):
         if obj.type != "MESH" or obj.get(rules.MARK) is not None or obj.get(PIECE):
             continue
-        if not part_kinds.is_part(obj.get("plynth_kind")):
+        if not part_kinds.is_part(obj.get("plynth_kind")) or obj.get("plynth_kind") in rules.NOT_GLASS_KINDS:
             continue
         glass = take_glass(obj, names)
         if glass is not None and glass is not obj:

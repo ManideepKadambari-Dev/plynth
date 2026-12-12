@@ -11,7 +11,9 @@ import budget_helpers as scenes
 import helpers
 import shape_helpers as sh
 from export_helpers import ExportTest
+from plynth import shading
 from plynth.exporting import glass_rules, parts
+from plynth.exporting.hidden_faces import is_translucent
 
 GLASS = ["Glass_o1"]
 ONE_GROUP = [{"id": "building", "file": "Square.fbx", "kinds": [], "ids": []}]
@@ -41,11 +43,39 @@ def read_meshes(path):
     return found
 
 
+# Puts a material in blended mode, as the build does to a material with an opacity map: the library export and the
+# building's export both call a blended material of a library asset glass.
+def blend(name):
+    material = sh.material(name)
+    shading.set_blend(material, True)
+    return material
+
+
 # Adds a library window asset: a frame box and a box of glass, in a collection that is not part of the scene.
 def add_window_asset(name):
     collection = bpy.data.collections.new(name)
+    blend("Glass_o1")
     sh.add_box(name + "_frame", (0.0, 0.0, 0.5), (0.5, 0.05, 0.5), ["Frame_a"], [collection])
     sh.add_box(name + "_glass", (0.0, 0.0, 0.5), (0.4, 0.01, 0.4), ["Glass_o1"], [collection])
+    return collection
+
+
+# Cuts every edge of an object's mesh six times, so a box of twelve triangles has some six hundred.
+def densify(obj):
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=6, use_grid_fill=True)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+# Adds a library asset of a wooden body and a box of glass, in a collection that is not part of the scene.
+def add_glass_asset(name):
+    collection = bpy.data.collections.new(name)
+    blend("Glass_o1")
+    sh.add_box(name + "_body", (0.0, 0.0, 0.2), (0.2, 0.2, 0.2), ["Wood"], [collection])
+    sh.add_box(name + "_glass", (0.0, 0.0, 0.6), (0.15, 0.15, 0.2), ["Glass_o1"], [collection])
     return collection
 
 
@@ -114,11 +144,118 @@ class LibraryGlassTests(helpers.TempFolderTest):
         self.assertAlmostEqual(max(p.x for p in points) - min(p.x for p in points), 0.02, places=4)
         self.assertEqual([o for o in bpy.data.objects if o.type == "EMPTY"], [])
 
+    # One rule for the glass of a library asset: the glass the building keeps is what the library export cuts off, a
+    # blended material, whatever the job lists as its own glass slots. A slot of the job's list that is not blended is
+    # not glass here, and a blended one that is not in the list is.
+    def test_library_glass_follows_the_library_rule(self):
+        sh.start_scene()
+        collection = bpy.data.collections.new("lamp_a")
+        listed = sh.material("Glass_o1")
+        shading.set_blend(listed, False)
+        pane = sh.material("Pane_x")
+        shading.set_blend(pane, True)
+        sh.add_box("lamp_a_body", (0.0, 0.0, 0.5), (0.1, 0.1, 0.1), ["Glass_o1"], [collection])
+        sh.add_box("lamp_a_shade", (0.0, 0.0, 0.8), (0.1, 0.1, 0.1), ["Pane_x"], [collection])
+        sh.place("lamp_o1", "lamp_a", "item", "o1", (1.0, 1.0, 0.0))
+        bpy.context.view_layer.update()
+        words = {"parts_apart": True, "parts_file": "Square_parts.json", "translucent_apart": True,
+                 "glass_together": True, "translucent_slots": GLASS}
+        params = {"groups": ONE_GROUP, "shaping": sh.shaping(**words), "texture_budget": dict(sh.TEXTURE_BUDGET),
+                  "output_folder": self.folder, "write": True, "force": False}
+        ctx = types.SimpleNamespace(params=params, state={})
+        parts.run(ctx)
+        kept = [o for o in bpy.data.objects if o.get(glass_rules.MARK) is not None]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual([m.name for m in kept[0].data.materials], ["Pane_x"])
+        self.assertFalse(is_translucent(listed, ()))
+        self.assertTrue(is_translucent(pane, ()))
+
     # Without the building glass nothing is kept.
     def test_off_keeps_nothing(self):
         ctx = self.run_step(merge=False)
         self.assertEqual(ctx.state["library_glass"], 0)
         self.assertEqual([o for o in bpy.data.objects if o.get(glass_rules.MARK) is not None], [])
+
+
+class CollisionSkipTests(unittest.TestCase):
+    # The collision check passes a marked object of glass of an item and still fails an item with no hull.
+    def test_marked_glass_needs_no_collision(self):
+        from plynth.quality import collision
+        sh.start_scene()
+        glass = sh.add_box("lamp_Glass", (0.0, 0.0, 0.5), (0.1, 0.1, 0.1), ["Glass_o1"])
+        glass["plynth_kind"] = "item"
+        glass[glass_rules.MARK] = "lamp"
+        bare = sh.add_box("bare", (1.0, 0.0, 0.5), (0.1, 0.1, 0.1), ["Wood"])
+        bare["plynth_kind"] = "item"
+        ctx = types.SimpleNamespace(state={"meshes": [glass, bare], "collision": []})
+        found = collision.run(ctx)
+        self.assertEqual([f["object"] for f in found["findings"]], ["bare"])
+
+
+class PartGlassRuleTests(unittest.TestCase):
+    # Runs the glass step on a scene of parts and returns its context.
+    def run_step(self, parts_made):
+        sh.start_scene()
+        meshes = []
+        for number, (kind, materials) in enumerate(parts_made):
+            obj = sh.add_box("part_%d" % number, (float(number), 0.0, 0.5), (0.2, 0.2, 0.2), materials)
+            obj["plynth_kind"] = kind
+            obj["plynth_id"] = "p%d" % number
+            meshes.append(obj)
+        params = {"shaping": sh.shaping(translucent_apart=True, glass_together=True,
+                                        translucent_slots=GLASS + ["Decal_x"]),
+                  "write": True, "force": False}
+        ctx = types.SimpleNamespace(params=params, state={"meshes": list(meshes), "check_results": []})
+        from plynth.exporting import part_glass
+        part_glass.run(ctx)
+        return ctx, meshes
+
+    # A decal is a blended picture, so it stays out of the building's glass even when its slot is on the job's list of
+    # translucent slots, and a blended material nobody marked as glass or listed stays in its part, while the glass the
+    # job lists and a material marked as glass is taken out.
+    def test_decals_and_cutouts_are_not_glass(self):
+        decal = sh.material("Decal_x")
+        shading.set_blend(decal, True)
+        cutout = sh.material("Cutout_y")
+        shading.set_blend(cutout, True)
+        marked = sh.material("Marked_z")
+        marked["plynth_glass"] = True
+        ctx, meshes = self.run_step([("decal", ["Decal_x"]), ("item", ["Cutout_y", "Wood"]),
+                                     ("window", ["Frame_a", "Glass_o1"]), ("item", ["Marked_z", "Wood"])])
+        self.assertEqual(ctx.state["part_glass"], 2)
+        self.assertEqual(len(meshes[0].data.polygons), 6)
+        self.assertEqual(len(meshes[1].data.polygons), 6)
+        self.assertEqual(len(meshes[2].data.polygons), 3)
+        self.assertEqual(len(meshes[3].data.polygons), 3)
+        taken = sorted(o[glass_rules.MARK] for o in bpy.data.objects if o.get(glass_rules.MARK) is not None)
+        self.assertEqual(taken, ["part_2", "part_3"])
+
+
+class JoinGlassTests(unittest.TestCase):
+    # A zone whose only glass is one object taken out of a part gets the building's tags like a joined mesh, not the
+    # tags of that part.
+    def test_single_piece_gets_the_group_tags(self):
+        from plynth.exporting.profiles import unreal
+        sh.start_scene()
+        piece = sh.add_box("win_Glass", (0.0, 0.0, 1.0), (0.4, 0.01, 0.4), ["Glass_o1"])
+        piece["plynth_kind"] = "window"
+        piece["plynth_id"] = "o3"
+        piece["plynth_asset"] = "win_a"
+        piece[glass_rules.MARK] = "win"
+        glass = unreal.join_glass([piece], "SM_Square_Glass", "building", None)
+        self.assertEqual(glass.name, "SM_Square_Glass")
+        self.assertEqual(glass["plynth_kind"], unreal.JOINED_KIND)
+        self.assertEqual(glass["plynth_id"], "building")
+        self.assertNotIn("plynth_asset", glass.keys())
+        self.assertNotIn(glass_rules.MARK, glass.keys())
+        self.assertEqual(glass["plynth_part_kinds"], ["window"])
+        two = sh.add_box("a_Glass", (2.0, 0.0, 1.0), (0.4, 0.01, 0.4), ["Glass_o1"])
+        two["plynth_kind"] = "item"
+        three = sh.add_box("b_Glass", (4.0, 0.0, 1.0), (0.4, 0.01, 0.4), ["Glass_o1"])
+        three["plynth_kind"] = "railing"
+        both = unreal.join_glass([two, three], "SM_Square_Glass_2", "building", None)
+        self.assertEqual(both["plynth_kind"], glass["plynth_kind"])
+        self.assertEqual(both["plynth_id"], glass["plynth_id"])
 
 
 class RulesTests(unittest.TestCase):
@@ -136,6 +273,27 @@ class RulesTests(unittest.TestCase):
         self.assertFalse(glass_rules.mixed([True, True]))
         self.assertFalse(glass_rules.mixed([False]))
         self.assertFalse(glass_rules.mixed([]))
+
+    # The glass a kit piece gives the building has a kind of its own, goes to the group the walls go to, and counts for the
+    # bounds of a floor like a wall.
+    def test_kit_glass_has_its_own_kind(self):
+        from plynth.exporting import groups
+
+        class Thing(dict):
+            name = "pane"
+
+        self.assertNotEqual(glass_rules.KIT_GLASS_KIND, "walls")
+        self.assertEqual(glass_rules.group_kind(glass_rules.KIT_GLASS_KIND), "walls")
+        self.assertEqual(glass_rules.group_kind("window"), "window")
+        self.assertIn(glass_rules.KIT_GLASS_KIND, glass_rules.WALL_BOUND_KINDS)
+        pane = Thing(plynth_kind=glass_rules.KIT_GLASS_KIND, plynth_id="w1")
+        pane[glass_rules.MARK] = "kit"
+        layout = [{"id": "structure", "file": "a.fbx", "kinds": ["walls"], "ids": []},
+                  {"id": "rest", "file": "b.fbx", "kinds": [], "ids": [], "rest": True}]
+        found, left = groups.assign(layout, [pane])
+        self.assertEqual([len(found["structure"]), len(found["rest"]), len(left)], [1, 0, 0])
+        covered, _ = groups.assign(layout, [pane], (), ["walls"], None)
+        self.assertEqual(len(covered["structure"]), 1)
 
     # A kit placement turns the piece about Z, then moves it.
     def test_kit_matrix(self):
@@ -173,17 +331,23 @@ class PartGlassExportTests(ExportTest):
 
     # Saves a building with a wall, a pane of shell glass, two Plynth windows of frame and glass and one library window,
     # and returns the export job params of an Unreal send with the parts apart and the building glass on.
-    def scene_params(self, merge=True, sash=False, glass_sash=False):
+    def scene_params(self, merge=True, sash=False, glass_sash=False, glass_items=False, force=True, dense_pane=False):
         scenes.empty_scene()
         scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
         pane = sh.add_box("Pane", (2.0, 1.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
         pane["plynth_kind"] = "walls"
+        if dense_pane:
+            densify(pane)
         for name, x in (("win1", 6.0), ("win2", 8.0)):
             window = sh.add_box(name, (x, 0.0, 1.5), (0.5, 0.05, 0.5), ["Frame_a", "Glass_o1"])
             window["plynth_kind"] = "window"
             window["plynth_id"] = name
         add_window_asset("win_lib")
         sh.place("win_o3", "win_lib", "window", "o3", (10.0, 0.0, 1.0))
+        if glass_items:
+            for asset, kind, plan_id, x in (("lamp_lib", "item", "i1", 16.0), ("rail_lib", "railing", "r1", 18.0)):
+                add_glass_asset(asset)
+                sh.add_collision(sh.place("%s_%s" % (kind, plan_id), asset, kind, plan_id, (x, 0.0, 0.0)))
         if sash:
             add_opening_window("o4", 12.0)
         if glass_sash:
@@ -191,7 +355,7 @@ class PartGlassExportTests(ExportTest):
         path = self.path("scene", "building.blend")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
-        params = self.params(blend_file=path, force=True)
+        params = self.params(blend_file=path, force=force)
         params["materials"] = []
         words = dict(remove_hidden_faces=False, parts_apart=True, parts_file="Square_parts.json",
                      translucent_apart=True, translucent_slots=GLASS, split_by_floor=True, floors=ONE_FLOOR)
@@ -298,6 +462,33 @@ class PartGlassExportTests(ExportTest):
         marks = [0.0] * (2 * len(glass.loops))
         glass.uv_layers[glass_rules.LEAF_UV_INDEX].data.foreach_get("uv", marks)
         self.assertGreater(sum(1 for value in marks[0::2] if value > 0.5), 0)
+
+    # A library lamp and a library railing with glass leave an object of glass behind that has no collision of its own:
+    # the collision check skips it, so a send that is not forced still writes.
+    def test_glass_of_items_and_railings_passes_the_collision_check(self):
+        params = self.scene_params(glass_items=True, force=False)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        output = result["output"]
+        collision = next(c for c in output["checks"] if c["id"] == "collision")
+        self.assertNotEqual(collision["status"], "fail", collision)
+        self.assertTrue(output["written"], [c for c in output["checks"] if c["status"] == "fail"])
+        glass = self.written(params)["Square.fbx"]["SM_Square_Glass"]
+        self.assertEqual(len(glass), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS + 2 * ALL_GLASS)
+
+    # The building's glass mesh gets no distance versions however many triangles it has: simplifying the panes together
+    # would break them.
+    def test_building_glass_gets_no_distance_versions(self):
+        params = self.scene_params(dense_pane=True)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        lods = result["output"]["lods"]
+        self.assertEqual([e for e in lods["entries"] if "Glass" in e["mesh"]], [])
+        files = self.written(params)
+        self.assertIn("SM_Square_Glass", files["Square.fbx"])
+        for file_name, meshes in files.items():
+            self.assertEqual([n for n in meshes if "Glass_LOD" in n], [], file_name)
+        self.assertEqual([f for f in lods["files"] if "Glass" in str(f)], [])
 
     # Without the building glass (a plain export) a Plynth window keeps its glass, as before.
     def test_plain_export_keeps_the_glass_in_the_part(self):

@@ -7,7 +7,10 @@ import numpy as np
 from mathutils import Vector
 
 from . import Step, file_format, mesh_hash, unique_name, will_write
+from . import glass_rules, part_glass, split_meshes
 from . import zone_rules as rules
+from .lightmap_rules import LIGHTMAP_UV_NAME
+from .lightmap_uvs import add_lightmap
 from .. import meshes, scene, surfaces
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
@@ -60,6 +63,28 @@ def flags_of(mesh):
     return values
 
 
+# Takes the lightmap map and the leaf marks off a copy's mesh. The copies are joined, so a map they carry would line up
+# with another mesh's maps by position; the joined meshes get their own again (finish_maps).
+def drop_own_maps(mesh):
+    for name in (LIGHTMAP_UV_NAME, glass_rules.LEAF_UV):
+        layer = mesh.uv_layers.get(name)
+        if layer is not None:
+            mesh.uv_layers.remove(layer)
+
+
+# Gives each joined mesh its UV maps in the order of the building's files: the glass gets the leaf marks as its second
+# map (all 0, as nothing swings in this version), then every mesh gets its lightmap map, unwrapped for the joined mesh.
+def finish_maps(ctx, made):
+    translucent = set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
+    merged = glass_rules.merges(ctx.params.get("shaping") or {})
+    for obj in made:
+        slots = set(split_meshes.used_slots(obj))
+        if merged and slots and slots <= translucent:
+            part_glass.order_glass_uvs(obj)
+        if len(obj.data.polygons):
+            add_lightmap(obj)
+
+
 # Makes a copy of an object with its own mesh, linked into the holding collection, and keeps only its outside
 # faces: nothing for an object that is inside altogether, everything for one that is outside altogether, and for
 # a mixed one the faces that are not flagged inside. Returns the copy, or None when nothing is left.
@@ -70,6 +95,7 @@ def outside_copy(obj, collection):
     twin = obj.copy()
     twin.data = obj.data.copy()
     collection.objects.link(twin)
+    drop_own_maps(twin.data)
     flags = None if zone == rules.OUTSIDE else flags_of(twin.data)
     if flags is not None and flags.any():
         bm = bmesh.new()
@@ -221,6 +247,7 @@ def run(ctx):
     if not copies:
         raise WorkerError("export_failed", "The outside only version has no outside faces to write.")
     made = make_meshes(ctx, copies, stem)
+    finish_maps(ctx, made)
     translucent = set(shaping.get("translucent_slots") or [])
     file_name = file_format.in_format(stem + EXTERIOR_WORD + ".fbx", ctx.params)
     data_name = stem + "_exterior.json"
