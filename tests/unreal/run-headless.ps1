@@ -18,6 +18,7 @@ param(
     [switch]$PackedLevel,
     [switch]$FarProxy,
     [switch]$NightInteriors,
+    [switch]$LeafGlass,
     [switch]$SaveLook,
     [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
@@ -741,6 +742,33 @@ try {
             $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
             Add-Step "${label}: the test level is back at golden hour" $back ''
+        }
+    }
+    # With -LeafGlass the first sample is played in the editor with its real doors kept near (0.5.6): the still leaves
+    # hide and the building's glass hides their panes, a door opens and turns, the building stays near while it is open,
+    # and once it is shut and the building far the real doors go, the still leaves show and the panes show again, so
+    # the glass is never doubled or missing. Each check is read from the report the editor writes.
+    if ($LeafGlass -and $firstSends.ContainsKey($Samples[0])) {
+        $label = "$($Samples[0])-leaf-glass"
+        $tag = $script:buildingTags[$first[$Samples[0]]]
+        $report = Join-Path $script:run "$label.json"
+        $calls = @("plynth_test_level.leaf_glass_start(r'$tag', r'$report')", 'plynth_test_level.leaf_glass_near()',
+            'plynth_test_level.leaf_glass_near()', 'plynth_test_level.leaf_glass_far_while_open()',
+            'plynth_test_level.leaf_glass_still_open()', 'plynth_test_level.leaf_glass_end()')
+        $ran = $true
+        foreach ($call in $calls) {
+            $ran = (Invoke-EditorPython "import plynth_test_level; $call") -and $ran
+            # The play session takes a while to start; each later step waits for a few of the Openings checks.
+            Start-Sleep -Seconds $(if ($call -like '*leaf_glass_start*') { 20 } else { 3 })
+        }
+        Add-Step "${label}: the play session ran every step" $ran $report
+        if (Test-Path $report) {
+            $found = [System.IO.File]::ReadAllText($report) | ConvertFrom-Json
+            foreach ($entry in @(Get-List $found.steps)) {
+                if ($entry.step -in @('near', 'open', 'far while open', 'far and shut')) {
+                    Add-Step "${label}: $($entry.step)" ([bool]$entry.passed) $entry.note
+                }
+            }
         }
     }
     # With -LookOnly the run ends after the first sends and their pictures.

@@ -282,3 +282,166 @@ def night_picture(tag, picture_path, amount, scripts=None):
             raise RuntimeError("no picture was made")
     finally:
         night_amount(0.0)
+
+
+# What the leaf glass test (0.5.6) found so far, kept between the editor commands of one run while the play session
+# runs: the building's tag, the report file and each step's result.
+LEAF_TEST = {}
+LEAF_GLASS_TAG = "Plynth.LeafGlass"
+HOLDER_TAG = "Plynth.OpeningsHolder"
+STILL_TAG = "Plynth.StaticLeaf"
+LEAF_TAG = "PlynthLeaf"
+LEAF_GLASS_INDEX = 22
+
+
+# Returns the tags of an actor or component as text.
+def tags_of(thing):
+    name = "tags" if isinstance(thing, unreal.Actor) else "component_tags"
+    return [str(tag) for tag in thing.get_editor_property(name) or []]
+
+
+# Returns the copy of the tagged building in the running play session, or None.
+def played_building(tag):
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+    if world is None:
+        return None
+    for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
+        if tag in tags_of(actor):
+            return actor
+    return None
+
+
+# Returns the components of an actor of a class that carry a tag.
+def tagged_components(actor, cls, tag):
+    return [c for c in actor.get_components_by_class(cls) if tag in tags_of(c)]
+
+
+# Returns the Openings component of a building, the one with the KeepNear variable.
+def openings_component(actor):
+    for component in actor.get_components_by_class(unreal.ActorComponent):
+        try:
+            component.get_editor_property("KeepNear")
+            return component
+        except Exception:
+            continue
+    return None
+
+
+# Returns the real doors and windows the holder made, or an empty list.
+def real_doors(actor):
+    holders = tagged_components(actor, unreal.ChildActorComponent, HOLDER_TAG)
+    made = holders[0].get_editor_property("child_actor") if holders else None
+    if made is None:
+        return []
+    found = []
+    for child in made.get_components_by_class(unreal.ChildActorComponent):
+        door = child.get_editor_property("child_actor")
+        if door is not None:
+            found.append(door)
+    return found
+
+
+# Returns the leaf panes setting of each glass component, or None for one whose custom data this engine does not read.
+def leaf_glass_values(actor):
+    found = []
+    for component in tagged_components(actor, unreal.StaticMeshComponent, LEAF_GLASS_TAG):
+        value = None
+        for name in ("custom_primitive_data_internal", "custom_primitive_data"):
+            try:
+                data = list(component.get_editor_property(name).get_editor_property("data") or [])
+                if name == "custom_primitive_data_internal" or len(data) > LEAF_GLASS_INDEX:
+                    value = float(data[LEAF_GLASS_INDEX]) if len(data) > LEAF_GLASS_INDEX else 0.0
+                    break
+            except Exception:
+                continue
+        found.append(value)
+    return found
+
+
+# Notes one step of the leaf glass test and writes the report so far.
+def leaf_note(step, passed, note):
+    import json
+    LEAF_TEST["steps"].append({"step": step, "passed": bool(passed), "note": note})
+    with open(LEAF_TEST["report"], "w", encoding="utf-8") as handle:
+        json.dump(LEAF_TEST, handle, indent=2)
+
+
+# Starts the leaf glass test: a play session in which the tagged building keeps its real doors (KeepNear), so the near
+# openings component makes them and hides the still leaves' panes in the building's glass.
+def leaf_glass_start(tag, report_path):
+    LEAF_TEST.clear()
+    LEAF_TEST.update({"tag": tag, "report": report_path, "steps": []})
+    leaf_note("start", True, "simulating")
+    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_play_simulate()
+
+
+# Checks the building with its real doors there: the holder made them, every still leaf hides, every glass component
+# hides the leaves' panes. Then opens the first real door with its Open event.
+def leaf_glass_near():
+    actor = played_building(LEAF_TEST["tag"])
+    if actor is None:
+        leaf_note("near", False, "no played copy of the building")
+        return
+    openings = openings_component(actor)
+    if openings is not None and not LEAF_TEST.get("kept"):
+        openings.set_editor_property("KeepNear", True)
+        LEAF_TEST["kept"] = True
+        leaf_note("keep near", True, "KeepNear set, waiting for the next check")
+        return
+    doors = real_doors(actor)
+    stills = tagged_components(actor, unreal.StaticMeshComponent, STILL_TAG)
+    shown = [c.get_name() for c in stills if c.is_visible()]
+    values = leaf_glass_values(actor)
+    hidden = all(value is None or value >= 0.5 for value in values)
+    leaf_note("near", bool(doors) and not shown and bool(values) and hidden,
+              "%d real doors, %d still leaves still shown, leaf glass %s" % (len(doors), len(shown), values))
+    if doors:
+        doors[0].call_method("Open")
+        LEAF_TEST["door"] = doors[0].get_name()
+
+
+# Checks that the opened door's leaf turned, then asks for the building to go far (KeepNear off, the building itself as
+# the watcher and both distances below 0, so every check finds it far): with a door open the real doors must stay and
+# the panes stay hidden.
+def leaf_glass_far_while_open():
+    actor = played_building(LEAF_TEST["tag"])
+    doors = real_doors(actor) if actor else []
+    door = next((d for d in doors if d.get_name() == LEAF_TEST.get("door")), None)
+    leaves = tagged_components(door, unreal.StaticMeshComponent, LEAF_TAG) if door else []
+    turned = bool(leaves) and abs(leaves[0].get_editor_property("relative_rotation").yaw) > 1.0
+    leaf_note("open", turned, "the door's leaf turned" if turned else "the door's leaf did not turn")
+    openings = openings_component(actor) if actor else None
+    if openings is None:
+        leaf_note("far while open", False, "no Openings component")
+        return
+    openings.set_editor_property("Watcher", actor)
+    openings.set_editor_property("NearDistance", -1.0)
+    openings.set_editor_property("FarDistance", -1.0)
+    openings.set_editor_property("KeepNear", False)
+
+
+# Checks the building after a far check with a door open: the real doors are still there and the panes still hidden.
+# Then closes the door.
+def leaf_glass_still_open():
+    actor = played_building(LEAF_TEST["tag"])
+    doors = real_doors(actor) if actor else []
+    values = leaf_glass_values(actor) if actor else []
+    leaf_note("far while open", bool(doors) and all(v is None or v >= 0.5 for v in values),
+              "%d real doors stay, leaf glass %s" % (len(doors), values))
+    door = next((d for d in doors if d.get_name() == LEAF_TEST.get("door")), None)
+    if door is not None:
+        door.call_method("Close")
+
+
+# Checks the building after a far check with every door shut: the real doors went, every still leaf shows and every
+# glass component shows the leaves' panes again. Then ends the play session.
+def leaf_glass_end():
+    actor = played_building(LEAF_TEST["tag"])
+    doors = real_doors(actor) if actor else []
+    stills = tagged_components(actor, unreal.StaticMeshComponent, STILL_TAG) if actor else []
+    hidden = [c.get_name() for c in stills if not c.is_visible()]
+    values = leaf_glass_values(actor) if actor else []
+    leaf_note("far and shut", actor is not None and not doors and not hidden and all(v is None or v < 0.5
+                                                                                    for v in values),
+              "%d real doors, %d still leaves hidden, leaf glass %s" % (len(doors), len(hidden), values))
+    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_request_end_play()
