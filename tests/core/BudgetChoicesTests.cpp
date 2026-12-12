@@ -580,3 +580,22 @@ TEST_CASE("a saved texture size for set dressing, removed in 0.5.6, is dropped w
     CHECK(read.sizes == std::map<std::string, int>{{"item", 1024}});
     CHECK_FALSE(isPartTextureKind("dressing"));
 }
+
+TEST_CASE("a project file of 0.5.5 with a dressing texture size still validates, opens and is saved without it", "[core][budget][choices]")
+{
+    ProjectSettings settings;
+    settings.name = "Choices";
+    settings.budget = everyChoice();
+    Json json = settingsToJson(settings);
+    json["budget"]["part_textures"]["sizes"]["dressing"] = 512;
+    CHECK(schemaProblem("project.schema.json", plain(json)) == "");
+    CHECK(json["version"] == 9);
+
+    const SettingsRead read = settingsFromJson(json);
+    test::requireOk(read.status);
+    CHECK(read.settings.budget == settings.budget);
+    const Json saved = settingsToJson(read.settings);
+    CHECK_FALSE(saved["budget"]["part_textures"]["sizes"].contains("dressing"));
+    CHECK(schemaProblem("project.schema.json", plain(saved)) == "");
+    CHECK(saved["version"] == 9);
+}
