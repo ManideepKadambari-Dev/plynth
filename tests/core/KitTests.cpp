@@ -1665,3 +1665,13 @@ TEST_CASE("the kit piece kinds include the floor, ceiling, roof, stair and raili
     CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
     CHECK(layout["pieces"][0]["kind"] == "floor");
 }
+
+TEST_CASE("a kit of sloped wall pieces covers the walls", "[core][kit][roof246]")
+{
+    ModularKit kit;
+    KitPiece piece;
+    piece.id = "Sloped_1x1x1_000000000000";
+    piece.kind = KitPieceKind::Sloped;
+    kit.pieces.push_back(piece);
+    CHECK(kitCovers(kit) == std::vector<std::string>{"walls"});
+}

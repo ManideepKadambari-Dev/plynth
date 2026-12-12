@@ -1909,7 +1909,8 @@ std::vector<std::string> kitCovers(const ModularKit& kit)
         case KitPieceKind::Wall:
         case KitPieceKind::Corner:
         case KitPieceKind::Opening:
-        case KitPieceKind::Curved: walls = true; break;
+        case KitPieceKind::Curved:
+        case KitPieceKind::Sloped: walls = true; break;
         case KitPieceKind::Floor: floors = true; break;
         case KitPieceKind::Ceiling: ceilings = true; break;
         case KitPieceKind::Stair: stairs = true; break;
