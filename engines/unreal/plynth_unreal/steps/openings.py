@@ -11,7 +11,11 @@ from ..registry import step
 
 SIDECAR_SUFFIX = "_openings.json"
 SIDECAR_FORMAT = "plynth-openings"
-SIDECAR_VERSION = 1
+# Version 2 (0.6.0) adds "still" and "glass_only" to a piece: its glass is in the building's glass mesh. Version 1 files,
+# written by older builds, have neither and keep their glass in the piece, so they are read without those two words.
+SIDECAR_VERSIONS = (1, 2)
+SIDECAR_VERSION = 2
+V2_WORDS = ("still", "glass_only")
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CM = 100.0
 LEAF = "Leaf"
@@ -66,13 +70,16 @@ def read_sidecar(path):
             data = json.load(handle)
     except (OSError, ValueError) as error:
         raise LinkError("bad_job", "The openings file %s could not be read: %s" % (path, error))
-    if not isinstance(data, dict) or data.get("format") != SIDECAR_FORMAT or data.get("version") != SIDECAR_VERSION:
+    if not isinstance(data, dict) or data.get("format") != SIDECAR_FORMAT or data.get("version") not in SIDECAR_VERSIONS:
         raise LinkError("bad_job", "The openings file %s is not a Plynth openings file of this version." % path)
     if not isinstance(data.get("file"), str) or not re.match(r"^[A-Za-z0-9_-]+\.fbx$", data["file"]):
         raise LinkError("bad_job", "The openings file %s names no FBX file." % path)
     pieces = data.get("pieces")
     if not isinstance(pieces, list):
         raise LinkError("bad_job", "The openings file %s has no pieces list." % path)
+    if data["version"] == 1:
+        pieces = [{key: value for key, value in piece.items() if key not in V2_WORDS} if isinstance(piece, dict) else piece
+                  for piece in pieces]
     data["pieces"] = [check_piece(piece, index) for index, piece in enumerate(pieces)]
     return data
 

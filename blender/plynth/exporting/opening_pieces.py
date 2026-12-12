@@ -23,7 +23,9 @@ PIECE = "plynth_piece"
 PIECE_NAMES = {"door": ("leaf", "Leaf"), "window": ("sash", "Sash")}
 FILE_PROFILES = ("unreal",)
 SIDECAR_FORMAT = "plynth-openings"
-SIDECAR_VERSION = 1
+# Version 2 (0.6.0): a piece may carry "still" and "glass_only", as its glass is in the building's glass mesh. The reader
+# in the Unreal engine folder takes versions 1 and 2.
+SIDECAR_VERSION = 2
 HULL_MIN_THICKNESS = 0.02
 HULL_PREFIX = "UCX_"
 
