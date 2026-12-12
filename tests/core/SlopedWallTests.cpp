@@ -4,6 +4,8 @@
 
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Collision.h>
+#include <plynth/core/Facade.h>
+#include <plynth/core/FacadeTrim.h>
 #include <plynth/core/Kit.h>
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildJob.h>
@@ -333,4 +335,68 @@ TEST_CASE("an asset set too far across a battered wall is reported", "[slope]") 
 
     f.openings[0].depth = 0.0;
     CHECK(slopedWallProblems(f).empty());
+}
+
+TEST_CASE("a band follows a leaning wall's face", "[slope][band]") {
+    const Floor f = squareWith(10.0, 0.0);
+    FloorBuild build;
+    build.elevation = 0.0;
+    build.wallSolids = wallSolids(f);
+    FacadeBand band;
+    band.height = 1.0;
+    band.walls = {"w1"};
+    const BandBuild made = bandBuild(f, build, band);
+    REQUIRE_FALSE(made.sweeps.empty());
+    // The outside face of w1 is at world y = 0.1 and leans 1 m x tan(10 degrees) toward the room by the band's foot.
+    const double face = 0.1 - std::tan(degrees(10.0)) * 1.0;
+    double outermost = -1e300;
+    for (const Sweep& s : made.sweeps) {
+        for (const auto& section : s.sections) {
+            for (const Vec3& p : section) {
+                if (std::fabs(p.z - 1.0) < 1e-6 && p.x > 1.0 && p.x < 3.0) outermost = std::max(outermost, p.y);
+            }
+        }
+    }
+    CHECK(outermost == Approx(face + band.profileDepth).margin(1e-6));
+}
+
+TEST_CASE("a frame on a leaning wall is left out and reported", "[slope][frame]") {
+    Plan plan;
+    plan.floors = {squareWith(10.0, 0.0)};
+    FacadeFrame frame;
+    frame.id = "fr1";
+    frame.wall = "w1";
+    frame.start = 1.0;
+    frame.end = 2.0;
+    frame.fromFloor = "f1";
+    frame.toFloor = "f1";
+    const FrameBuild made = frameBuild(plan, {}, {0.0}, frame);
+    CHECK(made.code == "frame_on_sloped_wall");
+    CHECK(made.prisms.empty());
+
+    plan.floors = {squareWith(0.0, 0.0)};
+    CHECK(frameBuild(plan, {}, {0.0}, frame).prisms.size() > 0);
+}
+
+TEST_CASE("cladding follows a leaning wall's face", "[slope][cladding]") {
+    const Floor f = squareWith(10.0, 0.0);
+    CladdingZone zone;
+    zone.id = "c1";
+    zone.side = WallSide::Left;
+    zone.start = 0.5;
+    zone.end = 3.5;
+    zone.bottom = 0.0;
+    zone.top = 2.0;
+    zone.material = "plaster";
+    const CladdingFaces made = claddingFaces(f, f.walls[0], zone, 0.0);
+    REQUIRE_FALSE(made.faces.empty());
+    double low = 1e300;
+    double high = -1e300;
+    for (const PartFace& face : made.faces) {
+        for (const Vec3& p : face.outline) {
+            if (std::fabs(p.z) < 1e-9) low = std::min(low, p.y);
+            if (std::fabs(p.z - 2.0) < 1e-9) high = std::min(high, p.y);
+        }
+    }
+    CHECK(low - high == Approx(std::tan(degrees(10.0)) * 2.0).margin(1e-6));
 }

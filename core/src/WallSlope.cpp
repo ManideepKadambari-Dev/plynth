@@ -224,4 +224,10 @@ double thicknessAt(const Floor& floor, const Wall& wall, double height)
     return wall.thickness - 2.0 * slope.batter * std::min(height, top) / top;
 }
 
+// How far a wall's face lies from its centre line at a height.
+double faceOffsetAt(const Floor& floor, const Wall& wall, double side, double height)
+{
+    return leanShiftAt(wall, height) + side * thicknessAt(floor, wall, height) / 2.0;
+}
+
 }

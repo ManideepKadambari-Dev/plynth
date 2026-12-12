@@ -7,6 +7,7 @@
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 
 #include <algorithm>
@@ -536,6 +537,8 @@ CladdingFaces claddingFaces(const Floor& floor, const Wall& wall, const Cladding
         const bool innerStart = k > 0;
         const bool innerEnd = k + 2 < breaks.size();
         const auto toWorld = [&](Vec2 uv, double w) {
+            // A leaning or battered wall's face moves with the height.
+            if (wallIsSloped(wall)) w += (thicknessAt(floor, wall, uv.y) - wall.thickness) / 2.0 + side * leanShiftAt(wall, uv.y);
             const Vec2 a = facePoint(ua, w);
             const Vec2 b = facePoint(ub, w);
             const double t = (uv.x - ua) / (ub - ua);
