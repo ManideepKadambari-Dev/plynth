@@ -547,7 +547,7 @@ class Graph:
 
 
 # The engine calls the near openings class uses, each checked against the Unreal 5.8 headers: a function with a
-# UFUNCTION of that name on that class.
+# UFUNCTION of that name on that class. The 5.9 headers still need the same check.
 CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.GetComponentsByTag",
                "/Script/Engine.Actor.GetDistanceTo", "/Script/Engine.KismetSystemLibrary.IsValid",
                "/Script/Engine.KismetSystemLibrary.K2_SetTimer", "/Script/Engine.GameplayStatics.GetPlayerPawn",

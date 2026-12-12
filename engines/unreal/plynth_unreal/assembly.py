@@ -510,7 +510,8 @@ def joined(members):
 
 # Returns True when the project draws without baked lighting, so building parts that never move can be static.
 # Projects that allow baked lighting keep everything movable, so nothing ever needs a lighting build; Unreal 5.8 caches
-# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold).
+# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold). Not yet checked
+# on 5.9.
 def static_lighting_off():
     return not project_settings.static_lighting_allowed()
 
@@ -675,7 +676,7 @@ def note_drawing(ctx):
     if mesh_settings.quality(ctx)["nanite"] and project_settings.draws_nanite() is False:
         ctx.result.note("The project's Windows shaders are shader model 5 only, so Unreal draws the fallback mesh of "
                         "every Nanite mesh, at full detail but without Nanite's speed. Add SM6 under Project Settings, "
-                        "Platforms, Windows, D3D12 Targeted Shader Formats, as Unreal 5.8's own templates do.")
+                        "Platforms, Windows, D3D12 Targeted Shader Formats, as Unreal Engine's own templates do.")
 
 
 # Returns what the Blueprint should hold for this send, and the moving pieces each needing a Blueprint: (specs,

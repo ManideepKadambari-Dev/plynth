@@ -32,7 +32,8 @@ SET_WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_SetWorldTransform"
 WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_GetComponentToWorld"
 ARRAY_GET = "Utilities|Array|Get(acopy)"
 CHILD_ACTOR_COMPONENT = "/Script/Engine.ChildActorComponent"
-# The child actor a child actor component made. Unreal 5.8 has no Blueprint call for it, only this readable property.
+# The child actor a child actor component made. Unreal 5.8 has no Blueprint call for it, only this readable property
+# (not yet checked on 5.9).
 CHILD_ACTOR = "ChildActor"
 MESH_COMPONENT = "/Script/Engine.StaticMeshComponent"
 
