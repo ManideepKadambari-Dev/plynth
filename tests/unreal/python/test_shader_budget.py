@@ -45,7 +45,8 @@ class AgreedListTests(unittest.TestCase):
             self.assertTrue(built)
             self.assertEqual(shader_budget.unlisted_switches(built), [], mode)
 
-    # The one master is listed, and only the file the list names makes a master material.
+    # The one master is listed, and only the files the list names make a master material, new or copied from the
+    # engine's own.
     def test_only_listed_makers_make_a_master(self):
         self.assertIn(parameters.MASTER_NAME, shader_budget.MASTERS)
         makers = set()
@@ -55,7 +56,7 @@ class AgreedListTests(unittest.TestCase):
                     continue
                 path = os.path.join(folder, name)
                 with open(path, encoding="utf-8") as handle:
-                    if re.search(r"MaterialFactoryNew\s*\(", handle.read()):
+                    if re.search(r"MaterialFactoryNew\s*\(|duplicate_asset\s*\(", handle.read()):
                         makers.add(os.path.relpath(path, PACKAGE).replace("\\", "/"))
         listed = set(entry["maker"] for entry in shader_budget.MASTERS.values())
         self.assertEqual(makers, listed, "list the new master in MASTERS in shader_budget.py with its reason")
@@ -107,8 +108,8 @@ class SendTests(unittest.TestCase):
 
     # Runs the instance step and the count for three plain materials and a glass one.
     def send(self):
-        entries = [material("RedBrick"), material("OakPlanks"), material("Plaster"),
-                   material("Glass", blend="translucent")]
+        entries = [material("RedBrick", values={"roughness": 0.9}), material("OakPlanks", values={"roughness": 0.4}),
+                   material("Plaster", values={"roughness": 0.7}), material("Glass", blend="translucent")]
         ctx = fake_engine.context(self.folder, document(entries, []))
         ctx.parents = {"master": self.master}
         instances.run(ctx)

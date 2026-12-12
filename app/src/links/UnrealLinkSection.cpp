@@ -286,6 +286,7 @@ void UnrealLinkSection::clear()
     anywayButton_ = nullptr;
     unlinkButton_ = nullptr;
     removeButton_ = nullptr;
+    cleanButton_ = nullptr;
     picker_ = nullptr;
 }
 
@@ -643,6 +644,12 @@ void UnrealLinkSection::addGameSettings(
                          tr("On: meshes that do not use Nanite, such as glass, get distance versions Unreal Engine makes at "
                             "half and a quarter of their triangles. The mesh itself is never changed"),
                          [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.lods = on; }); }));
+    game->addWide(addBox(game, tr("Lighter small props"), options_.cheapSmallProps,
+                         tr("On: props up to 0.5 m stay out of Lumen's distance fields and props up to 0.15 m have no "
+                            "collision, so many buildings cost less. Off: every prop keeps both"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.cheapSmallProps = on; });
+                         }));
     auto* lightDistance = new QDoubleSpinBox(game);
     lightDistance->setDecimals(0);
     lightDistance->setRange(0.0, plynth::kMaxLightDistance);
@@ -684,13 +691,20 @@ void UnrealLinkSection::addGameSettings(
     });
     switches_.append(openingsRadius);
     game->addRow(tr("Doors open within"), openingsRadius);
+    game->addWide(addBox(game, tr("Also send a packed level"), options_.packedLevel,
+                         tr("On: also makes a level of the building's still meshes (LV_<Building>_Packed) and the Packed "
+                            "Level Actor made from it (BPP_<Building>), placed beside the building, for static buildings "
+                            "nobody enters. It has no lights, real doors or windows or interior"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.packedLevel = on; }); }));
     game->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
     if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
         options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
         options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
-        options_.nanite != plain.nanite || options_.lods != plain.lods || options_.lightDistance != plain.lightDistance ||
-        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius)
+        options_.nanite != plain.nanite || options_.lods != plain.lods ||
+        options_.cheapSmallProps != plain.cheapSmallProps || options_.lightDistance != plain.lightDistance ||
+        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius ||
+        options_.packedLevel != plain.packedLevel)
         game->setFolded(false);
     column_->addWidget(game);
 }
@@ -926,6 +940,12 @@ void UnrealLinkSection::addButtons()
                                Role::Danger);
     connect(removeButton_, &QPushButton::clicked, this, &UnrealLinkSection::removeFromUnreal, Qt::QueuedConnection);
     topRow->addWidget(removeButton_);
+    cleanButton_ = makeButton(top, tr("Clean shared materials..."),
+                              tr("List the shared material instances and textures in Unreal that no building or other "
+                                 "asset uses, then delete them if you agree"),
+                              Role::Ghost);
+    connect(cleanButton_, &QPushButton::clicked, this, &UnrealLinkSection::cleanShared, Qt::QueuedConnection);
+    topRow->addWidget(cleanButton_);
     topRow->addStretch(1);
     topRow->addWidget(again);
     column_->addWidget(top);
@@ -977,7 +997,9 @@ void UnrealLinkSection::addLastSend()
     addRow(grid, tr("Took"), tr("%1 s").arg(r.elapsedMs / 1000.0, 0, 'f', 1), true);
     const bool blocked = r.status.code == plynth::ErrorCode::QualityFailed;
     addRow(grid, tr("Result"),
-           r.status.ok() && r.removed ? tr("Removed from Unreal")
+           r.status.ok() && r.removed                    ? tr("Removed from Unreal")
+           : r.status.ok() && r.sharedClean == "dry_run" ? tr("Shared materials listed, nothing deleted")
+           : r.status.ok() && r.sharedClean == "done"    ? tr("Shared materials cleaned")
            : r.status.ok()            ? (r.exported.forced ? tr("Sent past failed checks") : tr("Sent"))
            : blocked      ? tr("Blocked, nothing sent")
                           : fromCore(r.status.message),
@@ -1224,6 +1246,8 @@ void UnrealLinkSection::updateEnabled()
     if (removeButton_)
         removeButton_->setEnabled(usable && !running && !state_.running && options_.target.has_value() &&
                                   chosenEditor().has_value());
+    if (cleanButton_)
+        cleanButton_->setEnabled(usable && !running && !state_.running && chosenEditor().has_value());
 }
 
 // Changes the link's options through core and writes them, unless a command line session has the project.
@@ -1372,6 +1396,90 @@ void UnrealLinkSection::removeFromUnreal()
     rebuild();
 }
 
+// Looks through the shared materials and textures of the open Unreal project. When the run is back, the list of what
+// no building or other asset uses is shown and nothing is deleted until the user agrees (askToDeleteShared).
+void UnrealLinkSection::cleanShared()
+{
+    if (!context_ || runner_->running())
+        return;
+    LinkContext context = context_();
+    if (context.projectFolder.empty())
+        return;
+    if (sessionActive(context.projectFolder)) {
+        error_ = fromCore(std::string(plynth::kExportSessionLockMessage));
+        rebuild();
+        return;
+    }
+    const std::optional<plynth::EngineEditor> chosen = chosenEditor();
+    if (!chosen)
+        return;
+    plynth::EngineLinkRequest request;
+    request.projectFolder = context.projectFolder;
+    request.project = context.project;
+    request.link = kLinkId;
+    request.action = plynth::EngineAction::CleanShared;
+    request.cleanDelete = false;
+    request.editor = chosen->id;
+    lastWasSync_ = false;
+    lastWasRemove_ = false;
+    error_.clear();
+    progress_ = tr("Starting");
+    cleanStage_ = 1;
+    if (runner_->send(std::move(request), std::move(context.settings)))
+        startProgress(tr("Clean shared materials"));
+    else
+        cleanStage_ = 0;
+    rebuild();
+}
+
+// Shows what the listing run found no use for and asks before deleting it. Deleting cannot be undone in Unreal.
+void UnrealLinkSection::askToDeleteShared(const plynth::EngineLinkReport& listed)
+{
+    QStringList unused;
+    for (const plynth::EngineAssetResult& asset : listed.assets)
+        if (asset.action == "would_remove")
+            unused.append(fromCore(asset.path));
+    if (unused.isEmpty()) {
+        emit message(tr("No unused shared materials or textures in %1.")
+                         .arg(listed.target ? projectOf(*listed.target) : tr("Unreal Engine")),
+                     false);
+        return;
+    }
+    QMessageBox ask(QMessageBox::Warning, tr("Clean shared materials"),
+                    tr("%n shared material instance(s) and texture(s) are used by no building and no other asset.\n\n"
+                       "Delete them? This cannot be undone.",
+                       "", static_cast<int>(unused.size())),
+                    QMessageBox::Cancel, this);
+    QPushButton* confirm = ask.addButton(tr("Delete"), QMessageBox::DestructiveRole);
+    ask.setDefaultButton(QMessageBox::Cancel);
+    ask.setDetailedText(unused.join(QLatin1Char('\n')));
+    ask.exec();
+    if (ask.clickedButton() != confirm || !context_ || runner_->running())
+        return;
+    LinkContext context = context_();
+    if (context.projectFolder.empty())
+        return;
+    plynth::EngineLinkRequest request;
+    request.projectFolder = context.projectFolder;
+    request.project = context.project;
+    request.link = kLinkId;
+    request.action = plynth::EngineAction::CleanShared;
+    request.cleanDelete = true;
+    if (listed.target) {
+        const std::optional<plynth::EngineEditor> chosen = chosenEditor();
+        if (chosen)
+            request.editor = chosen->id;
+    }
+    error_.clear();
+    progress_ = tr("Starting");
+    cleanStage_ = 2;
+    if (runner_->send(std::move(request), std::move(context.settings)))
+        startProgress(tr("Clean shared materials"));
+    else
+        cleanStage_ = 0;
+    rebuild();
+}
+
 // Starts a send of the project as it is in memory.
 void UnrealLinkSection::send(bool force)
 {
@@ -1441,13 +1549,22 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
 {
     progress_.clear();
     endProgress();
+    const int cleanStage = std::exchange(cleanStage_, 0);
     if (reportWritten(report)) {
         fresh_ = report;
         error_.clear();
     } else if (!report.status.ok()) {
         error_ = fromCore(report.status.message);
     }
-    if (report.status.ok() && lastWasRemove_) {
+    if (cleanStage == 2 && report.status.ok()) {
+        int deleted = 0;
+        for (const plynth::EngineAssetResult& asset : report.assets)
+            if (asset.action == "removed")
+                ++deleted;
+        emit message(tr("Cleaned the shared materials in Unreal: %n asset(s) deleted.", "", deleted), false);
+    } else if (cleanStage == 1 && report.status.ok()) {
+        // The list is shown after the section has redrawn, below.
+    } else if (report.status.ok() && lastWasRemove_) {
         const QString project = report.target ? projectOf(*report.target) : tr("Unreal Engine");
         emit message(report.usedElsewhere.empty()
                          ? tr("Removed from Unreal: %1. Save the level there to keep it that way.").arg(project)
@@ -1470,6 +1587,8 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     rebuild();
     emit changed();
     lookForEditors();
+    if (cleanStage == 1 && report.status.ok())
+        QTimer::singleShot(0, this, [this, report]() { askToDeleteShared(report); });
 }
 
 // Starts the update of the linked project after a good build. Nothing runs when the building was never sent.

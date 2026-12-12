@@ -82,10 +82,12 @@ class SharedMaterialTests(unittest.TestCase):
         self.assertEqual(asset.tags["PlynthLibrary"], "material:oak-planks")
         self.assertNotIn(ue.TAG_BUILDING, asset.tags)
 
-    def test_a_material_that_only_the_building_has_stays_in_the_building(self):
+    def test_a_material_that_is_not_the_librarys_goes_to_the_buildings_shared_folder(self):
         self.send("HouseA")
-        self.assertIn("/Game/Plynth/HouseA/Materials/MI_Plaster", self.store.assets)
-        self.assertNotIn("/Game/Plynth/HouseA/Materials/MI_Oak_Planks", self.store.assets)
+        self.assertEqual([path for path in self.store.assets if "MI_Plaster" in path and
+                          path.startswith("/Game/Plynth/Shared/Materials/")], [path for path in self.store.assets
+                                                                                if "MI_Plaster" in path])
+        self.assertFalse([path for path in self.store.assets if path.startswith("/Game/Plynth/HouseA/")])
 
     def test_a_building_that_shows_the_material_differently_gets_its_own_instance(self):
         self.send("HouseA")
@@ -116,7 +118,7 @@ class SharedMaterialTests(unittest.TestCase):
         self.assertEqual(status, "fail")
         self.assertIn("Oak_Planks", message)
 
-    def test_without_a_library_every_material_stays_in_the_building(self):
+    def test_without_a_library_no_material_goes_to_the_library(self):
         doc = document(entries(), [])
         ctx = fake_engine.context(self.folder, doc)
         ctx.parents = {"master": self.master}
@@ -124,7 +126,7 @@ class SharedMaterialTests(unittest.TestCase):
         ctx.texture_folder = TEXTURES
         instances.run(ctx)
         self.assertEqual(self.shared(), [])
-        self.assertIn("/Game/Plynth/House/Materials/MI_Oak_Planks", self.store.assets)
+        self.assertRegex(ctx.instances["Oak_Planks"].path, r"^/Game/Plynth/Shared/Materials/MI_Oak_Planks_[0-9a-f]{8}$")
 
     def test_the_shared_name_comes_from_the_id_and_content(self):
         reference = {"kind": "material", "id": "oak-planks", "key": KEY}

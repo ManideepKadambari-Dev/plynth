@@ -1,16 +1,19 @@
 import unreal
 
-from . import texture_settings, ue, virtual_textures
+from . import night, texture_settings, ue, virtual_textures
 from .errors import LinkError
-from .parameters import (CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION, SHADING_MODELS,
-                         VALUE_PARAMETERS, default_for, default_of)
+from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION,
+                         SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
 # variation, the baked shape layer and the interior windows (issues 245 and 257). 5: a tint of zero, which is what a
 # component without custom data reads, counts as no tint instead of black. 6: the master is saved with the uses the sends
-# need (USAGES).
-GRAPH_VERSION = "master-graph-6"
+# need (USAGES). 7: glass draws without the refraction pass (issue 273) and interior windows and far glass light up at
+# night from MPC_Plynth (issue 270). 8: an instance whose CopyLane names a lane reads its colour and roughness from
+# that lane of the component's custom primitive data, so building materials that differ only in those share one
+# instance (issue 268).
+GRAPH_VERSION = "master-graph-8"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -92,9 +95,10 @@ def sampler_type(channel):
         return ue.enum_value("MaterialSamplerType", "SAMPLERTYPE_MASKS")
 
 
-# Returns the key of the master: it changes when the graph, a parameter's default or the virtual texture setting does.
-def master_key(value_hash, mode):
-    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode, parameter_defaults())
+# Returns the key of the master: it changes when the graph, a parameter's default, the virtual texture setting or
+# whether the night collection could be made does.
+def master_key(value_hash, mode, with_night=True):
+    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode, parameter_defaults(), bool(with_night))
 
 
 # Returns every parameter of the master with its default value, so a changed default makes the master again.
@@ -393,11 +397,13 @@ def macro_world_coordinates(g):
     return g.math(unreal.MaterialExpressionAppendVector, across, up)
 
 
-# Returns the base color: map or value, then tint, then macro variation read from the surface or the world, then
-# the weathering vertex colours.
-def base_color(g, coordinates):
+# Returns the base color: map or value, then tint, then the colour of the copy values (1 unless the instance names a
+# lane), then macro variation read from the surface or the world, then the weathering vertex colours.
+def base_color(g, coordinates, values):
     color = g.math(unreal.MaterialExpressionMultiply, channel_source(g, "base_color", coordinates),
                    g.vector("Tint"))
+    color = code(g, COPY_COLOR_CODE, [("Color", color, ""), ("Values", values, "")], "CMOT_FLOAT3",
+                 "Plynth copy colour")
     noise = g.sampler("MacroVariationMap", "noise", "roughness")
     on_surface = g.math(unreal.MaterialExpressionMultiply, coordinates, g.scalar("MacroScale"))
     connect(g.switch("MacroInWorld", macro_world_coordinates(g), on_surface), "", noise, "")
@@ -507,6 +513,37 @@ def copy_variation(g, color):
                 "CMOT_FLOAT3", "Plynth variation")
 
 
+# Issue 268: the colour and roughness of a shared instance, from the lane of the component's custom primitive data
+# that CopyLane names. CopyLane below 0, which every other instance keeps, and a lane of all zero, which a component
+# without that data reads, give 1 for each, so nothing changes; Plynth never shares a colour of all zero this way.
+# There is no switch: like the variation, the reads are cheap and a switch would double the shaders.
+COPY_VALUES_CODE = """
+float4 v = Lane < 0.5 ? L0 : (Lane < 1.5 ? L1 : (Lane < 2.5 ? L2 : L3));
+return (Lane > -0.5 && (v.r + v.g + v.b) > 0.0) ? v : float4(1.0, 1.0, 1.0, 1.0);
+"""
+
+# The colour times the copy's own colour.
+COPY_COLOR_CODE = """
+return Color.rgb * Values.rgb;
+"""
+
+
+# Returns one lane of the copy values as four numbers read from the custom primitive data.
+def copy_lane(g, name):
+    lane = custom_primitive(g, name)
+    append = unreal.MaterialExpressionAppendVector
+    red_green = g.math(append, lane, lane, "R", "G")
+    return g.math(append, g.math(append, red_green, lane, "", "B"), lane, "", "A")
+
+
+# Returns the copy values of the lane CopyLane names: colour red, green, blue and roughness, each 1 when the
+# instance names no lane or the component holds none.
+def copy_values(g):
+    inputs = [("L%d" % lane, copy_lane(g, name), "") for lane, name in enumerate(COPY_VALUE_NAMES)]
+    inputs.append(("Lane", g.scalar("CopyLane"), ""))
+    return code(g, COPY_VALUES_CODE, inputs, "CMOT_FLOAT4", "Plynth copy values")
+
+
 # The interior mapping of issue 257 as material code. The window is cut into rooms of InteriorRoomSize along the wall
 # it faces; each room picks a picture of the atlas from its place and the copy's seed, and the view ray is followed
 # into a box room so the picture's walls, floor and ceiling move with the angle it is seen from. The pictures are one
@@ -572,6 +609,57 @@ def interior_color(g):
                                    ("Cam", camera, ""), ("Room", g.vector("InteriorRoomSize"), "RGB"),
                                    ("Grid", grid, ""), ("Seed", copy_seed(g), "")],
                 "CMOT_FLOAT3", "Plynth interior")
+
+
+# The night of issue 270 as material code. The window is cut into the same cells as the interior rooms; each cell is
+# lit or dark by its place, the side it faces (so a room seen from the front and from the side need not match) and
+# the copy's seed, with LitShare of them lit. Gives the factor the room glow is multiplied by and the share of the far
+# glass glow shown. At a NightAmount of 0 it gives exactly 1 and 0, so the day look is the one of 0.5.4.
+NIGHT_CODE = """
+if (Night <= 0.0) return float2(1.0, 0.0);
+float lit = 0.0;
+float3 n = float3(Nrm.x, Nrm.y, 0.0);
+float len = length(n);
+if (len >= 0.3) {
+    n /= len;
+    float3 side = cross(n, float3(0.0, 0.0, 1.0));
+    float2 cell = floor(float2(dot(Pos, side) / Room.x, Pos.z / Room.y));
+    float facing = dot(n.xy, float2(1.7, 3.1));
+    float h = frac(sin(dot(cell + Seed.yz * 131.0 + facing * 17.0, float2(41.27, 19.93))) * 24634.6345);
+    lit = h < Share ? 1.0 : 0.0;
+}
+float amount = saturate(Night);
+return float2(lerp(1.0, lit > 0.5 ? Glow : Dark, amount), amount * lit);
+"""
+
+
+# Returns the night amount and the lit share: the collection's parameters, or fixed day values without it.
+def night_inputs(g, collection):
+    if collection is None:
+        return g.number(night.SCALARS[night.NIGHT_AMOUNT]), g.number(night.SCALARS[night.LIT_SHARE])
+    return tuple(g.node(unreal.MaterialExpressionCollectionParameter, collection=collection, parameter_name=name)
+                 for name in (night.NIGHT_AMOUNT, night.LIT_SHARE))
+
+
+# Returns the emissive colour: the room glow of an interior window or the material's own glow, each lit at night by
+# the night code when UseNightWindows is on (far glass adds a warm window glow). With the switch off both are as before.
+def night_emissive(g, lit_room, own, collection):
+    amount, share = night_inputs(g, collection)
+    room_size = g.vector("InteriorRoomSize")
+    position = g.single(unreal.MaterialExpressionTransformPosition, g.node(unreal.MaterialExpressionWorldPosition),
+                        transform_source_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_WORLD"),
+                        transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
+    normal = to_local(g, g.node(unreal.MaterialExpressionVertexNormalWS))
+    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Nrm", normal, ""), ("Room", room_size, "RGB"),
+                                 ("Seed", copy_seed(g), ""), ("Night", amount, ""), ("Share", share, ""),
+                                 ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],
+                 "CMOT_FLOAT2", "Plynth night")
+    mul = unreal.MaterialExpressionMultiply
+    room = g.switch("UseNightWindows", g.math(mul, lit_room, g.mask(state, "r")), lit_room)
+    window = g.math(mul, g.math(mul, g.vector("NightWindowColor"), g.scalar("NightWindowStrength"), "RGB"),
+                    g.mask(state, "g"))
+    glass = g.switch("UseNightWindows", g.math(unreal.MaterialExpressionAdd, own, window), own)
+    return g.switch("UseInteriorMapping", room, glass)
 
 
 # Returns the normal: the map or flat, the detail map when on, then the strength.
@@ -653,8 +741,6 @@ def surface_outputs(g, material, coordinates, mode, opacity, problems):
     plain = g.number(0.5)
     shown = g.switch("UseSpecularMap", read(g, "SpecularMap", coordinates), g.scalar("Specular"), on_output="R")
     soft_output(g.switch("UseSpecular", shown, plain), "MP_SPECULAR", material, problems, "specular")
-    soft_output(g.switch("UseTransmission", g.scalar("RefractionIOR"), g.number(1.0)), "MP_REFRACTION", material,
-                problems, "refraction")
     if mode == MODE_EXPRESSION:
         models = ue.enum_value
         nodes = dict((name, g.node(unreal.MaterialExpressionShadingModel,
@@ -692,8 +778,9 @@ def connect_first(source, target, names):
     raise LinkError("material_failed", "Unreal Engine could not connect the Plynth material graph.")
 
 
-# Builds the master graph and returns the names of the features it could not build (normally none).
-def build_graph(material, defaults, mode):
+# Builds the master graph and returns the names of the features it could not build (normally none). collection is
+# MPC_Plynth, or None when it could not be made: the windows then keep the day look and "night" is a problem.
+def build_graph(material, defaults, mode, collection=None):
     problems = []
     g = Graph(material, defaults)
     ue.try_set(material, "blend_mode", ue.enum_value("BlendMode", "BLEND_OPAQUE"))
@@ -706,7 +793,10 @@ def build_graph(material, defaults, mode):
     # property.
     if ue.try_get(material, "screen_space_reflections", None) is not None:
         ue.try_set(material, "screen_space_reflections", True)
-    method = ue.enum_value("RefractionMode", "RM_INDEX_OF_REFRACTION")
+    # Issue 273: Plynth's glass is flat and bends no light, so the refraction output stays unconnected and the method
+    # is none. The engine decides the refraction pass for the whole master, not per instance, so this is the only way
+    # to keep glass out of that pass.
+    method = ue.enum_value("RefractionMode", "RM_NONE")
     if method is not None:
         ue.try_set(material, "refraction_method", method)
     if mode == MODE_EXPRESSION:
@@ -728,13 +818,16 @@ def build_graph(material, defaults, mode):
     room = interior_color(g)
     shown = g.math(unreal.MaterialExpressionAdd, g.vector("InteriorReflection"), g.math(
         unreal.MaterialExpressionMultiply, room, g.number(0.08)), "RGB")
-    to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates)), OUTPUTS["base_color"], material)
+    values = copy_values(g)
+    to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates, values)), OUTPUTS["base_color"],
+              material)
     problems.extend(normal_output(g, coordinates, material))
     rough = with_packed(g, packed, "G", channel_source(g, "roughness", coordinates))
     cloth = g.lerp(rough, g.math(scaled, g.scalar("SheenRoughness"), read(g, "SheenRoughnessMap", coordinates), "", "R"),
                    g.switch("UseSheenMap", read(g, "SheenMap", coordinates), g.scalar("Sheen"), on_output="R"))
     rough = g.switch("UseSheen", cloth, rough)
-    to_output(g.single(saturate, g.math(scaled, rough, g.scalar("RoughnessScale"))), OUTPUTS["roughness"], material)
+    rough = g.math(scaled, g.math(scaled, rough, g.scalar("RoughnessScale")), g.mask(values, "a"))
+    to_output(g.single(saturate, rough), OUTPUTS["roughness"], material)
     metal = with_packed(g, packed, "B", channel_source(g, "metallic", coordinates))
     to_output(g.single(saturate, g.math(scaled, metal, g.scalar("MetallicScale"))), OUTPUTS["metallic"], material)
     occlusion = with_packed(g, packed, "R", channel_source(g, "occlusion", coordinates))
@@ -742,7 +835,9 @@ def build_graph(material, defaults, mode):
     opacity = channel_source(g, "opacity", coordinates)
     to_output(opacity, "MP_OPACITY_MASK", material)
     lit_room = g.math(unreal.MaterialExpressionMultiply, room, g.scalar("InteriorLight"))
-    to_output(g.switch("UseInteriorMapping", lit_room, emissive(g, coordinates)), "MP_EMISSIVE_COLOR", material)
+    if collection is None:
+        problems.append("night")
+    to_output(night_emissive(g, lit_room, emissive(g, coordinates), collection), "MP_EMISSIVE_COLOR", material)
     surface_outputs(g, material, coordinates, mode, opacity, problems)
     unreal.MaterialEditingLibrary.layout_material_expressions(material)
     unreal.MaterialEditingLibrary.recompile_material(material)

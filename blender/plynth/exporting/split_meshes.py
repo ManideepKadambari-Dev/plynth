@@ -216,6 +216,13 @@ def floor_spread(obj, triangles):
     return {floor: count for floor, count in scaled.items() if count > 0}
 
 
+# Returns {floor id: triangles} for one mesh, from the floors it was joined from or the one floor it is on.
+def floor_counts(obj):
+    obj.data.calc_loop_triangles()
+    triangles = len(obj.data.loop_triangles)
+    return floor_spread(obj, triangles) or {floor_of(obj): triangles}
+
+
 # Describes one mesh object for the performance report: its summary, the floor it belongs to ("" with
 # floor_triangles when it joins several floors) and the names of its material slots, so core can count draw calls
 # and the textures each floor needs. covered is as for mesh_summary.

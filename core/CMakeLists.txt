@@ -204,6 +204,7 @@ add_library(plynth_core STATIC
     src/links/EngineLink.cpp
     src/links/EngineSync.cpp
     src/links/unreal/UnrealJob.cpp
+    src/links/unreal/UnrealLumen.cpp
     src/BuildCheck.cpp
     src/SettingsChecks.cpp
     src/ExportReady.cpp

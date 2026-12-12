@@ -29,6 +29,7 @@ class Result:
         self.used_elsewhere = []        # what still uses the building after a remove: levels and other assets
         self.removed = False            # a remove job took the building out
         self.interior = None            # {"blueprint", "data_layer"} when the inside was set apart
+        self.packed = None              # {"blueprint", "level"} when the send made the packed level
 
     # Records a level that is not open and still holds actors of an older send, once.
     def old_actors_in(self, level):
@@ -126,6 +127,8 @@ class Result:
             data["removed"] = True
         if self.interior:
             data["interior"] = {"blueprint": self.interior["blueprint"], "data_layer": self.interior.get("data_layer")}
+        if self.packed:
+            data["packed"] = {"blueprint": self.packed["blueprint"], "level": self.packed["level"]}
         if self.blueprint:
             data["blueprint"] = self.blueprint
             for key, count in self.components.items():

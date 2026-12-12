@@ -13,6 +13,12 @@ MASTERS = {
         "reason": "The far version of a building keeps one baked picture on a plain rough surface, so it needs no switch "
                   "and no instance of the master, and it draws only beyond the far distance.",
     },
+    "M_Plynth_HLOD_Far1": {
+        "maker": "steps/hlod_material.py",
+        "reason": "The simplified far mesh of Plynth's parent HLOD layer is drawn by the engine's own HLOD flatten "
+                  "material, copied once per project with its baked glow times the night amount, so lit windows glow "
+                  "only at night far away. The engine bakes its textures, so it cannot be an instance of the master.",
+    },
 }
 
 # The blends an instance sets as a property override of the master, with why each is kept. The engine compiles every
@@ -21,7 +27,7 @@ MASTERS = {
 BLENDS = {
     "opaque": "Walls, floors and most parts: the cheapest shaders and the master's own blend.",
     "masked": "Cut out surfaces such as leaves and gratings: opaque where the opacity map says so, nothing elsewhere.",
-    "translucent": "Glass and other see-through materials: lit and sorted apart, with refraction and reflections, so "
+    "translucent": "Glass and other see-through materials: lit and sorted apart, with reflections, so "
                    "they keep a shader set of their own.",
 }
 
@@ -43,7 +49,7 @@ STATIC_SWITCHES = {
     "UseDetailNormal": "Tiling breakup on large tiled surfaces adds a second normal read.",
     "UseMacroVariation": "Tiling breakup on large tiled surfaces adds a noise read.",
     "MacroInWorld": "The breakup noise read from the world position, so it does not repeat with the tiles.",
-    "UseTransmission": "Only glass lowers its opacity by transmission and bends light by refraction.",
+    "UseTransmission": "Only glass lowers its opacity by transmission.",
     "UseTransmissionMap": "Transmission from a picture reads a texture a plain value does not.",
     "UseSubsurface": "Leaves, wax and skin use the subsurface model and its extra outputs.",
     "UseSubsurfaceMap": "Subsurface strength from a picture reads a texture a plain value does not.",
@@ -59,11 +65,14 @@ STATIC_SWITCHES = {
                     "in real corners and its wear on real edges; the others spread it evenly without the read.",
     "UseInteriorMapping": "Only windows of a building sent with fake interiors follow the view into a room picture; "
                           "that ray and atlas read cost too much to run on every surface.",
+    "UseNightWindows": "Only interior windows and far glass light up at night; the lit or dark choice per window and "
+                       "the night collection reads cost too much to run on every surface.",
 }
 
 # Issue 245: the per copy variation (tint, wear, dirt and the random amount) is read from custom primitive data and
 # per instance custom data on every surface, with no switch: at its defaults it changes nothing, and a switch would
-# double the shaders for a few cheap reads.
+# double the shaders for a few cheap reads. The copy values of issue 268 (colour and roughness of shared instances)
+# are read the same way, for the same reason.
 
 
 # Returns the static switch names the parameter tables give the master.

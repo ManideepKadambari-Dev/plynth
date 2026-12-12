@@ -2,6 +2,8 @@
 
 Run it on its own with an output folder to get the city.json a real run would write:
     python -I fake_city_500.py <output folder>
+or, with package, the package.json of the packaged game run and two CSV profiles such a game would write:
+    python -I fake_city_500.py <output folder> package
 The test file test_city_500.py uses the same stand-in.
 """
 import contextlib
@@ -42,7 +44,7 @@ class Vector:
 
 
 class Part:
-    # A component or asset with editor properties.
+    # A component or asset with editor properties. A mesh component also has its collision and its materials.
     def __init__(self, path="", **props):
         self.path = path
         self.props = props
@@ -52,6 +54,26 @@ class Part:
 
     def get_path_name(self):
         return self.path
+
+    def get_collision_enabled(self):
+        return self.props["collision"]
+
+    def get_materials(self):
+        return list(self.props["materials"])
+
+
+MaterialInstanceConstant = type("MaterialInstanceConstant", (Part,), {})
+Material = type("Material", (Part,), {})
+BRICK = MaterialInstanceConstant("/Game/Plynth/Shared/Materials/MI_Brick_0a1b2c3d")
+GLASS = MaterialInstanceConstant("/Game/Plynth/House/Materials/MI_Glass")
+STEEL = Material("/Game/Plynth/Library/M_Steel")
+
+
+# Returns the settings of a mesh component the census reads: kept out of occlusion tests or not, in distance field
+# lighting or not, its collision and its materials.
+def piece(background=False, distance=True, collision="CollisionEnabled.QUERY_AND_PHYSICS", materials=(BRICK,)):
+    return {"treat_as_background_for_occlusion": background, "affect_distance_field_lighting": distance,
+            "collision": collision, "materials": list(materials)}
 
 
 class Light(Part):
@@ -97,7 +119,8 @@ class Leaf:
     # The child actor of a window: one glass leaf without Nanite.
     def get_components_by_class(self, cls):
         if cls.__name__ == "StaticMeshComponent":
-            return [Part(static_mesh=mesh("/Game/P/SM_Sash", False), mobility="ComponentMobility.MOVABLE", cast_shadow=True)]
+            return [Part(static_mesh=mesh("/Game/P/SM_Sash", False), mobility="ComponentMobility.MOVABLE", cast_shadow=True,
+                         **piece(background=True, materials=(GLASS,)))]
         return []
 
 
@@ -114,12 +137,14 @@ class Actor:
         self.props = {"tags": ["Plynth", "Plynth:" + cls.name]}
         self.parts = {
             "StaticMeshComponent": [
-                Part(static_mesh=mesh("/Game/P/SM_Shell", True), mobility="ComponentMobility.STATIC", cast_shadow=True),
+                Part(static_mesh=mesh("/Game/P/SM_Shell", True), mobility="ComponentMobility.STATIC", cast_shadow=True,
+                     **piece(materials=(BRICK, GLASS))),
                 Instanced(static_mesh=mesh("/Game/P/SM_Kit_Wall", True), mobility="ComponentMobility.STATIC",
-                          cast_shadow=True, count=40),
-                Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False),
+                          cast_shadow=True, count=40, **piece()),
+                Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False,
+                     **piece(distance=False, collision="CollisionEnabled.NO_COLLISION", materials=(STEEL,))),
                 Part(static_mesh=mesh("/Game/P/SM_Leaf", True), mobility="ComponentMobility.MOVABLE",
-                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG])],
+                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG], **piece())],
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
             "BPC_PlynthOpenings": [Switch(self)],
@@ -152,6 +177,153 @@ class Actor:
 
     def set_editor_property(self, name, value):
         self.props[name] = value
+
+
+class VolumetricCloud:
+    # The open world template's volumetric cloud, with its one cloud component.
+    def __init__(self):
+        self.cloud = Light(visible=True)
+        self.props = {"tags": []}
+
+    def get_components_by_class(self, cls):
+        return [self.cloud] if cls.__name__ == "VolumetricCloudComponent" else []
+
+    def get_class(self):
+        return VolumetricCloud
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+
+class Placed:
+    # A camera or a sequence actor the package run places: a label, a folder and properties, a lens for the camera
+    # and playback settings for the sequence actor.
+    def __init__(self, cls, location, rotation):
+        self.cls = cls
+        self.location = location
+        self.rotation = rotation
+        self.label = ""
+        self.folder = ""
+        self.sequence = None
+        self.props = {"tags": [], "camera_component": fake_unreal.Plain(), "playback_settings": fake_unreal.Plain()}
+
+    def get_class(self):
+        return self.cls
+
+    def set_actor_label(self, label):
+        self.label = label
+
+    def set_folder_path(self, path):
+        self.folder = path
+
+    def set_sequence(self, sequence):
+        self.sequence = sequence
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+
+class Channel:
+    # One channel of a transform section, with its name and the keys put on it as (frame, value, interpolation).
+    def __init__(self, name):
+        self.props = {"channel_name": name}
+        self.keys = []
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def add_key(self, frame, value, sub_frame, unit, interpolation):
+        self.keys.append((frame.args[0], value, interpolation))
+
+
+class Section:
+    # A section of a sequence track: its range, its channels when it moves a transform, and the camera, sub sequence
+    # and shot name it may be given.
+    def __init__(self, kind):
+        self.kind = kind
+        self.range = None
+        self.values = {}
+        names = ("Location.X", "Location.Y", "Location.Z", "Rotation.X", "Rotation.Y", "Rotation.Z", "Scale.X",
+                 "Scale.Y", "Scale.Z")
+        self.channels = [Channel(name) for name in names] if kind == "MovieScene3DTransformTrack" else []
+
+    def set_range(self, start, end):
+        self.range = (start, end)
+
+    def get_all_channels(self):
+        return list(self.channels)
+
+    def set_camera_binding_id(self, value):
+        self.values["camera"] = value
+
+    def set_sequence(self, sequence):
+        self.values["sequence"] = sequence
+
+    def set_shot_display_name(self, name):
+        self.values["shot_name"] = name
+
+
+class Track:
+    # A track of a sequence or of a binding, with its sections.
+    def __init__(self, kind):
+        self.kind = kind
+        self.sections = []
+
+    def add_section(self):
+        self.sections.append(Section(self.kind))
+        return self.sections[-1]
+
+
+class Binding:
+    # A binding of a sequence to an actor of the level, with its tracks.
+    def __init__(self, actor):
+        self.actor = actor
+        self.tracks = []
+
+    def add_track(self, cls):
+        self.tracks.append(Track(cls.__name__))
+        return self.tracks[-1]
+
+
+class Sequence:
+    # A level sequence asset: its path, rate, playback range, bindings and tracks.
+    def __init__(self, path):
+        self.path = path
+        self.rate = None
+        self.start = None
+        self.end = None
+        self.bindings = []
+        self.tracks = []
+
+    def get_name(self):
+        return self.path.rsplit("/", 1)[-1]
+
+    def set_display_rate(self, rate):
+        self.rate = rate.args
+
+    def set_playback_start(self, frame):
+        self.start = frame
+
+    def set_playback_end(self, frame):
+        self.end = frame
+
+    def add_possessable(self, actor):
+        self.bindings.append(Binding(actor))
+        return self.bindings[-1]
+
+    def add_track(self, cls):
+        self.tracks.append(Track(cls.__name__))
+        return self.tracks[-1]
+
+    def get_portable_binding_id(self, root, binding):
+        return ("binding", root.path, self.bindings.index(binding))
+
+    # Gives the tracks of one kind.
+    def tracks_of(self, kind):
+        return [track for track in self.tracks if track.kind == kind]
 
 
 class Landscape:
@@ -277,6 +449,14 @@ class PcgVolume:
     def get_editor_property(self, name):
         return self.props[name]
 
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+
+CameraActor = type("CameraActor", (), {})
+LevelSequenceActor = type("LevelSequenceActor", (), {})
+LevelSequence = type("LevelSequence", (), {})
+
 
 class BlueprintClass:
     # A building class with a half size in centimetres.
@@ -308,6 +488,7 @@ class Editor:
         self.pcg = "works"
         self.pcg_spawns = []
         self.graphs = []
+        self.sequences = []
         self.camera_at_command = []
         self.command_times = []
         self.ticks = 0
@@ -324,6 +505,8 @@ class Editor:
             actor = PcgVolume(self, location)
         elif cls is StaticMeshActor:
             actor = StaticMeshActor(location)
+        elif cls in (CameraActor, LevelSequenceActor):
+            actor = Placed(cls, location, rotation)
         else:
             actor = Actor(cls, location, rotation)
         self.actors.append(actor)
@@ -338,8 +521,11 @@ class Editor:
             self.actors.append(actor)
         return list(self.actors)
 
-    # Makes an asset, as the asset tools do; only PCG graphs are asked for.
+    # Makes an asset, as the asset tools do: a PCG graph or a level sequence.
     def create_asset(self, name, folder, cls, factory):
+        if cls is LevelSequence:
+            self.sequences.append(Sequence(folder + "/" + name))
+            return self.sequences[-1]
         graph = PcgGraph(folder + "/" + name)
         self.graphs.append(graph)
         return graph
@@ -354,7 +540,7 @@ class Editor:
     # them not loaded in the editor.
     def new_level_from_template(self, path, template):
         self.levels.append((path, template))
-        self.actors.extend([Landscape("L"), LandscapeStreamingProxy("P1"), LandscapeStreamingProxy("P2")])
+        self.actors.extend([Landscape("L"), LandscapeStreamingProxy("P1"), LandscapeStreamingProxy("P2"), VolumetricCloud()])
         self.unloaded = {"P3": LandscapeStreamingProxy("P3")}
         return True
 
@@ -484,6 +670,18 @@ def stand_in(folder):
         "get_default_object": lambda cls: defaults,
         "find_object": lambda outer, path: defaults if path == city_500.SETTINGS_OBJECT or path in city_500.ENGINE_OBJECTS else None,
         "StaticMeshActor": StaticMeshActor,
+        "CameraActor": CameraActor,
+        "LevelSequenceActor": LevelSequenceActor,
+        "LevelSequence": LevelSequence,
+        "LevelSequenceFactoryNew": fake_unreal.Plain,
+        "MovieScene3DTransformTrack": type("MovieScene3DTransformTrack", (), {}),
+        "MovieSceneCameraCutTrack": type("MovieSceneCameraCutTrack", (), {}),
+        "MovieSceneCinematicShotTrack": type("MovieSceneCinematicShotTrack", (), {}),
+        "FrameRate": fake_unreal.Plain,
+        "FrameNumber": fake_unreal.Plain,
+        "SequenceTimeUnit": fake_unreal.EnumStandIn("SequenceTimeUnit"),
+        "MovieSceneKeyInterpolation": fake_unreal.EnumStandIn("MovieSceneKeyInterpolation"),
+        "VolumetricCloudComponent": type("VolumetricCloudComponent", (), {}),
         "PCGVolume": PcgVolume,
         "PCGPoint": fake_unreal.Plain,
         "PCGGraph": type("PCGGraph", (), {}),
@@ -572,6 +770,41 @@ def drive(out, max_frames=200000, stream=False, **changes):
         return editor
 
 
+# Runs the package session against the stand-in until it ends, and gives the editor.
+def drive_package(out, max_frames=200000, **changes):
+    os.makedirs(out, exist_ok=True)
+    with tempfile.TemporaryDirectory() as folder, stand_in(folder) as editor:
+        city_500.package(write_settings(out, **changes))
+        while editor.callbacks and editor.ticks < max_frames:
+            editor.clock["now"] += editor.frame_seconds
+            editor.ticks += 1
+            editor.callbacks[1](editor.frame_seconds)
+        return editor
+
+
+# Writes the CSV profile a packaged game would write for a sequence: a few frames before the sequence starts, then each
+# shot's frames with the shot's name as an event on its first frame, up to the stop shot, then the details row. The
+# frame and GPU time grow with cost, a number for the scalability level.
+def write_game_csv(path, sequence, cost=1.0, rate=60.0):
+    header = "FrameTime,GameThreadTime,RenderThreadTime,GPUTime,RHI/DrawCalls,DrawCall/BeginOcclusionTests,PhysicalUsedMB,GPU/Basepass,GPU/Lumen,EVENTS"
+    rows = ["%.2f,4.00,3.00,%.2f,5000,800,4100.0,1.00,2.00," % (40.0, 30.0)] * 5
+    for shot in sequence["shots"]:
+        frames = max(1, int(round((shot["end_s"] - shot["start_s"]) * rate)))
+        warm = shot["name"].startswith("PlynthWarm")
+        for number in range(frames):
+            event = "%s##%.6f" % (shot["name"], 0.0021) if number == 0 else ""
+            frame = (9.0 if warm else 7.0) * cost + (number % 3) * 0.1
+            rows.append("%.2f,4.00,3.50,%.2f,%d,%d,4200.0,%.2f,%.2f,%s" % (
+                frame, frame - 1.0, 6000, 900, 1.5 * cost, 2.5 * cost, event))
+            if shot["name"] == sequence["stop_shot"]:
+                break
+        if shot["name"] == sequence["stop_shot"]:
+            break
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(header + "\n" + "\n".join(rows) + "\n[HasHeaderRowAtEnd],1,[platform],Windows\n" + header + "\n")
+    return path
+
+
 # Reads the result file of a run, city.json or stream.json.
 def read_result(out, name="city.json"):
     with open(os.path.join(out, name), "r", encoding="utf-8") as handle:
@@ -579,10 +812,23 @@ def read_result(out, name="city.json"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python -I fake_city_500.py <output folder>")
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["package"]):
+        print("Usage: python -I fake_city_500.py <output folder> [package]")
         sys.exit(2)
     target = os.path.abspath(sys.argv[1])
+    if sys.argv[2:] == ["package"]:
+        # The package session, then the profiles two passes of the packaged game would write, Epic and a lower level.
+        ran = drive_package(target)
+        built = read_result(target, "package.json")
+        games = os.path.join(target, "fake-game")
+        os.makedirs(games, exist_ok=True)
+        if built["ok"]:
+            write_game_csv(os.path.join(games, "epic.csv"), built["sequence"], cost=1.0)
+            write_game_csv(os.path.join(games, "lower.csv"), built["sequence"], cost=0.7)
+        print("%s after %d frames: %d copies placed, sequence of %s s" % (
+            "ok" if built["ok"] else "failed: %s" % built["error"], ran.ticks, built.get("placed", 0),
+            (built.get("sequence") or {}).get("seconds")))
+        sys.exit(0 if built["ok"] else 1)
     ran = drive(target, stream=True)
     result = read_result(target)
     streamed = read_result(target, "stream.json")

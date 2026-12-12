@@ -6,7 +6,7 @@ import zlib
 
 import unreal
 
-from .. import importing, master, pngs, texture_settings, ue
+from .. import importing, master, night, pngs, texture_settings, ue
 from ..context import value_hash
 from ..errors import LinkError
 from ..parameters import (DEFAULT_DETAIL_NORMAL, DEFAULT_NOISE, DEFAULT_TEXTURES, MASTER_NAME, detail_normal_values,
@@ -18,13 +18,14 @@ TAG_LIBRARY = "PlynthLibrary"
 LIBRARY_MASTER = "master"
 
 
-# Makes the project's one master material and its default textures in Library/Master, when they are missing or out
-# of date. The master is shared by every building, so it is not tagged as one building's and cleanup never sees it.
+# Makes the project's one master material and its default textures in Library/Master, and the night collection it
+# reads, when they are missing or out of date. The master is shared by every building, so it is not tagged as one
+# building's and cleanup never sees it.
 @step("master", 60, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     ue.make_folder(ctx.master_folder)
     defaults = default_textures(ctx)
-    ctx.parents["master"] = master_material(ctx, defaults)
+    ctx.parents["master"] = master_material(ctx, defaults, night.ensure_mpc(ctx))
 
 
 # Records what happened to a shared asset and tags it as a library asset.
@@ -123,11 +124,11 @@ def default_textures(ctx):
 
 
 # Returns the master material, made or rebuilt when it is missing or its key changed (graph, virtual textures,
-# shading model mode).
-def master_material(ctx, defaults):
+# shading model mode, whether the night collection is there).
+def master_material(ctx, defaults, collection=None):
     path = ctx.master_folder + "/" + MASTER_NAME
     mode = master.MODE_OVERRIDE if master.override_available() else master.MODE_EXPRESSION
-    source_hash = master.master_key(value_hash, mode)
+    source_hash = master.master_key(value_hash, mode, collection is not None)
     material = ue.load(path)
     if ctx.unchanged(material, source_hash) and isinstance(material, unreal.Material):
         claim_shared(ctx, material, path, "unchanged")
@@ -140,7 +141,7 @@ def master_material(ctx, defaults):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % path)
     clear_graph(material)
     master.set_usages(material)
-    problems = master.build_graph(material, defaults, mode)
+    problems = master.build_graph(material, defaults, mode, collection)
     claim_shared(ctx, material, path, action, source_hash)
     ue.set_tag(material, master.TAG_MASTER_PROBLEMS, ",".join(problems))
     ue.set_tag(material, master.TAG_SHADING_MODE, mode)

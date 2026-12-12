@@ -1,0 +1,99 @@
+from .. import blueprint_plan as bp
+from .. import components, ue
+from ..registry import check
+from ..steps import interior_blueprint
+from . import blueprint
+
+MISSING = object()
+# The engine's property and planned value of each piece value of a mesh component.
+SWITCHES = dict((key, (prop, wanted)) for key, prop, wanted, _ in components.PIECE_SWITCHES)
+KEYS = list(SWITCHES) + ["collision"]
+
+
+# Returns the components of the building's Blueprint and of its inside Blueprint, by name.
+def templates(ctx):
+    found = dict(blueprint.built(ctx) or {})
+    if getattr(ctx, "interior_components", None):
+        asset = ue.load(interior_blueprint.interior_path(ctx))
+        if asset is not None:
+            _, inside = components.read(asset)
+            found.update((name, template) for name, (_, template) in inside.items())
+    return found
+
+
+# Returns the planned mesh components of this send that skip anything, in the Blueprints that hold them.
+def planned(ctx):
+    items = list(getattr(ctx, "components", [])) + list(getattr(ctx, "interior_components", []))
+    return [item for item in items if item["kind"] in ("mesh", "instanced")
+            and bp.send_group(item["group"]) in ctx.groups and any(key in item["values"] for key in KEYS)]
+
+
+# Returns (holds, lacks) for one piece value of a template: whether it holds what the plan set, and whether this engine
+# lacks the setting.
+def reads(template, key):
+    if key == "collision":
+        found = components.collision_of(template)
+        if found is None:
+            return False, True
+        return found == ue.enum_value("CollisionEnabled", "NO_COLLISION"), False
+    prop, wanted = SWITCHES[key]
+    found = ue.try_get(template, prop, MISSING)
+    if found is MISSING:
+        return False, True
+    return bool(found) == wanted, False
+
+
+# Counts the glass and small pieces that skip the occlusion test, the props out of Lumen's distance fields and the
+# tiny props without collision (issues 272 and 274), and warns, in plain words, when this engine lacks a setting or a
+# component does not hold what was planned. It changes nothing.
+@check("pieces", 62)
+def run(ctx):
+    items = planned(ctx)
+    if not items:
+        return "pass", "No glass, small piece or small prop in this send needs a cheaper setting."
+    found = templates(ctx)
+    counts = {"glass": 0, "small": 0, "distance_field": 0, "collision": 0}
+    missing = set()
+    wrong = []
+    for item in items:
+        values = item["values"]
+        template = found.get(item["name"])
+        if template is None:
+            wrong.append(item["name"])
+            continue
+        held = True
+        for key in [key for key in KEYS if key in values]:
+            holds, lacks = reads(template, key)
+            if lacks:
+                missing.add(setting_name(key))
+            elif not holds:
+                held = False
+        if not held:
+            wrong.append(item["name"])
+            continue
+        if values.get("skip_occlusion"):
+            counts["glass" if values.get("occluder") is False else "small"] += 1
+        if values.get("distance_field") is False:
+            counts["distance_field"] += 1
+        if values.get("collision") is False:
+            counts["collision"] += 1
+    summary = ("%d components skip the occlusion test (%d glass, %d small pieces), %d props stay out of Lumen's "
+               "distance fields and %d tiny props have no collision" % (
+                   counts["glass"] + counts["small"], counts["glass"], counts["small"], counts["distance_field"],
+                   counts["collision"]))
+    problems = []
+    if missing:
+        problems.append("this Unreal Engine has no %s, so those pieces keep the engine's own" % " or ".join(
+            sorted(missing)))
+    if wrong:
+        problems.append("%s do not hold the planned settings" % ", ".join(sorted(wrong)[:5]))
+    if problems:
+        return "warning", "%s; %s." % (summary, "; ".join(problems))
+    return "pass", summary + "."
+
+
+# Returns the engine's name of the setting a piece value sets.
+def setting_name(key):
+    if key == "collision":
+        return "set_collision_enabled"
+    return SWITCHES[key][0]

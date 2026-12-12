@@ -415,15 +415,22 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     // The draw cost switches of the link, each written only when it is not the default.
     if (!delivery.options.nanite) job["nanite"] = false;
     if (!delivery.options.lods) job["lods"] = false;
+    if (!delivery.options.cheapSmallProps) job["cheap_small_props"] = false;
     if (delivery.options.lightDistance != kDefaultLightDistance) job["light_distance"] = delivery.options.lightDistance;
     // How doors and windows reach the game, each written only when it is not the default: near the player, 30 m.
     if (!delivery.options.openingsNear) job["openings"] = "always";
     if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
+    if (delivery.options.packedLevel) job["packed_level"] = true;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {
         job.erase("meshes");
         job["remove"] = Json{{"folder", delivery.removeFolder}};
+    }
+    // Issue 220: a shared clean names no building files either; it only says whether it deletes or just lists.
+    if (delivery.action == EngineAction::CleanShared) {
+        job.erase("meshes");
+        job["clean"] = Json{{"dry_run", !delivery.cleanDelete}};
     }
 
     if (checks.enabled) {
@@ -554,6 +561,14 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             }
             result.interior = UnrealResult::Interior{interior["blueprint"].get<std::string>(),
                                                      interior["data_layer"].is_null() ? std::string() : interior["data_layer"].get<std::string>()};
+        }
+        if (json.contains("packed") && !json["packed"].is_null()) {
+            const Json& packed = json["packed"];
+            if (!packed.is_object() || !packed.contains("blueprint") || !packed["blueprint"].is_string() || !packed.contains("level") ||
+                !packed["level"].is_string()) {
+                throw std::string("/packed");
+            }
+            result.packed = UnrealResult::Packed{packed["blueprint"].get<std::string>(), packed["level"].get<std::string>()};
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

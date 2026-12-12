@@ -9,7 +9,7 @@
   "properties": {
     "format": { "const": "plynth-unreal-job" },
     "version": { "const": 4 },
-    "action": { "description": "send: make or update the building. remove: take it out of the editor (issue 242); the send, assembly and building sections are then ignored.", "enum": ["send", "remove"] },
+    "action": { "description": "send: make or update the building. remove: take it out of the editor (issue 242); the send, assembly and building sections are then ignored. clean_shared: delete or list the shared material instances and textures no asset uses (issue 220); same as remove for the other sections.", "enum": ["send", "remove", "clean_shared"] },
     "job_id": { "type": "string", "pattern": "^link-[0-9a-f]{8}$" },
     "plynth_version": { "type": "string" },
     "building": { "description": "The folder name under Content/Plynth.", "$ref": "#/definitions/assetName" },
@@ -81,6 +81,13 @@
       "additionalProperties": false,
       "properties": { "folder": { "type": "boolean" } }
     },
+    "clean": {
+      "description": "Only with action clean_shared (issue 220): dry_run true lists what would be deleted from /Game/Plynth/Shared and deletes nothing; false deletes it. A clean job has no meshes section and its source folder need not exist.",
+      "type": "object",
+      "required": ["dry_run"],
+      "additionalProperties": false,
+      "properties": { "dry_run": { "type": "boolean" } }
+    },
     "looks": {
       "description": "Optional, written only when one of them is set. Issue 245: variation is the Blueprint's tint, wear, dirt and random amount, set as custom primitive data on every Plynth component; copies give placed copies in the open level, found by their label, their own. shape_wear: the meshes carry the baked Plynth_Shape vertex colours (bake_wear), which the master reads to place wear and dirt. Issue 253: far_glass shows window glass as an opaque twin from distance metres on. Issue 257: fake_interiors shows room pictures behind the windows from the export's interiors file.",
       "type": "object",
@@ -110,9 +117,11 @@
     "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "nanite": { "description": "Optional, written only when false (plynth link unreal set --nanite off): no mesh gets Nanite. Missing: every opaque or masked mesh uses Nanite, unless the quality target turns it off.", "type": "boolean" },
     "lods": { "description": "Optional, written only when false (plynth link unreal set --lods off): no distance versions are made in the editor. Missing: meshes without Nanite get versions at half and a quarter of their triangles.", "type": "boolean" },
+    "cheap_small_props": { "description": "Optional, written only when false (plynth link unreal set --cheap-small-props off): every prop keeps Lumen's distance fields and its collision. Missing: props up to 0.5 m stay out of the distance fields and props up to 0.15 m have no collision.", "type": "boolean" },
     "light_distance": { "description": "Optional, written only when not 40: metres at which each light of the building fades out, twice that outside the rooms; 0 for never.", "type": "number", "minimum": 0, "maximum": 10000 },
     "openings": { "description": "Optional, written only when always (plynth link unreal set --openings always): every door and window is a real actor everywhere. Missing: near, they are still meshes of the building and become real actors only near the player.", "enum": ["near", "always"] },
     "openings_radius": { "description": "Optional, written only when not 30: the distance in metres from the player within which doors and windows are real actors.", "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+    "packed_level": { "description": "Optional, issue 276, written only when true (plynth link unreal set --packed-level on): also make LV_<Building>_Packed, a level of the building's still meshes, and BPP_<Building>, the Packed Level Actor made from it. Missing: none.", "const": true },
     "export_choices": {
       "description": "Optional (issues 249, 124 and 258), only when the export made them. streaming_textures: files of Textures/ that a part texture cap applied to, to import with mipmaps and streaming on. far_proxy: the far version of the building, an FBX in the source folder with the picture's file name in Textures/, its triangles and the distance in metres from where the engine swaps to it. cull_classes: the size classes of the project's cull budget, smallest first, which the editor side gives props without a cull distance of their own (missing: Plynth's default classes).",
       "type": "object",

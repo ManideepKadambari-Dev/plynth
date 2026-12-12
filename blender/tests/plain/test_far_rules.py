@@ -67,6 +67,75 @@ class FarRuleTests(unittest.TestCase):
     def test_step_order(self):
         self.assertEqual(rules.step_order(28), 28.5)
 
+    # The glow picture is named from the far picture.
+    def test_glow_texture_name(self):
+        self.assertEqual(rules.glow_texture_name("House_Far_BaseColor.png"), "House_Far_Glow.png")
+        self.assertEqual(rules.glow_texture_name("Odd.png"), "Odd_Glow.png")
+
+    # Glass is told by the mark or the name.
+    def test_glass_material(self):
+        self.assertTrue(rules.is_glass_material("Window Glass"))
+        self.assertTrue(rules.is_glass_material("Pane", True))
+        self.assertFalse(rules.is_glass_material("Brick"))
+        self.assertFalse(rules.is_glass_material(None))
+
+    # A window gets the same value however often it is asked, a value under 1, and roofs and floors get none.
+    def test_window_value(self):
+        a = rules.window_value((1.0, 5.0, 1.5), (0.0, 1.0, 0.0))
+        self.assertEqual(a, rules.window_value((1.0, 5.0, 1.5), (0.0, 1.0, 0.0)))
+        self.assertTrue(0.0 <= a < 1.0)
+        self.assertIsNone(rules.window_value((1.0, 5.0, 1.5), (0.0, 0.0, 1.0)))
+        self.assertIsNone(rules.window_value((1.0, 5.0, 1.5), (0.1, 0.1, 0.99)))
+
+    # Windows in one room cell and side share a value; the next cell along or up, or the other side, differs.
+    def test_window_value_by_place(self):
+        base = rules.window_value((0.5, 5.0, 0.5), (0.0, 1.0, 0.0))
+        self.assertEqual(base, rules.window_value((1.5, 5.0, 2.0), (0.0, 1.0, 0.0)))
+        self.assertNotEqual(base, rules.window_value((4.5, 5.0, 0.5), (0.0, 1.0, 0.0)))
+        self.assertNotEqual(base, rules.window_value((0.5, 5.0, 3.5), (0.0, 1.0, 0.0)))
+        self.assertNotEqual(base, rules.window_value((0.5, 5.0, 0.5), (0.0, -1.0, 0.0)))
+
+    # About the share of windows are lit over many places, and a window with no value is never lit.
+    def test_lit_share(self):
+        values = [rules.window_value((x * 4.0 + 1.0, 5.0, z * 3.0 + 1.0), (0.0, 1.0, 0.0))
+                  for x in range(30) for z in range(10)]
+        lit = sum(1 for v in values if rules.is_lit(v)) / float(len(values))
+        self.assertTrue(0.45 < lit < 0.75, lit)
+        self.assertFalse(rules.is_lit(None))
+        self.assertFalse(rules.is_lit(0.7, 0.6))
+        self.assertTrue(rules.is_lit(0.5, 0.6))
+
+    # The glow colour holds the value and the glass flag.
+    def test_glow_colour(self):
+        self.assertEqual(rules.glow_colour(0.25), (0.25, 1.0, 0.0))
+        self.assertEqual(rules.glow_colour(None), (0.0, 0.0, 0.0))
+
+    # Faces that share a point are one window.
+    def test_face_groups(self):
+        self.assertEqual(rules.face_groups([[0, 1, 2], [2, 3, 4], [10, 11, 12]]), [[0, 1], [2]])
+        self.assertEqual(rules.face_groups([]), [])
+
+    # A normal is turned to point away from the middle of the building.
+    def test_outward(self):
+        self.assertEqual(rules.outward((0.0, 1.0, 0.0), (0.0, 5.0, 1.0), (0.0, 0.0, 0.0)), (0.0, 1.0, 0.0))
+        self.assertEqual(rules.outward((0.0, 1.0, 0.0), (0.0, -5.0, 1.0), (0.0, 0.0, 0.0)), (0.0, -1.0, -0.0))
+
+    # The numbers are the ones the master's night code uses, so a window is lit the same near and far.
+    def test_matches_the_master(self):
+        master = os.path.join(HERE, "..", "..", "..", "engines", "unreal", "plynth_unreal", "master.py")
+        with open(master, encoding="utf8") as handle:
+            text = handle.read()
+        night = text[text.index("NIGHT_CODE = "):]
+        night = night[:night.index('"""', 20)]
+        for number in ("41.27", "19.93", "24634.6345", "131.0", "17.0", "1.7", "3.1", "0.3", "h < Share"):
+            self.assertIn(number, night)
+        self.assertEqual((rules.HASH_DOT, rules.HASH_SCALE, rules.SEED_SCALE, rules.FACING_SCALE, rules.FACING_DOT,
+                          rules.MIN_SIDEWAYS), ((41.27, 19.93), 24634.6345, 131.0, 17.0, (1.7, 3.1), 0.3))
+        parameters = os.path.join(HERE, "..", "..", "..", "engines", "unreal", "plynth_unreal", "parameters.py")
+        with open(parameters, encoding="utf8") as handle:
+            self.assertIn("(400.0, 300.0, 400.0, 0.0)", handle.read())
+        self.assertEqual((rules.ROOM_WIDTH, rules.ROOM_HEIGHT), (4.0, 3.0))
+
 
 if __name__ == "__main__":
     unittest.main()

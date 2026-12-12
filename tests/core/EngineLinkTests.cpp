@@ -69,7 +69,13 @@ struct FakeLinkScript {
                        {"error", nullptr}, {"engine_version", "5.8.0-test"}, {"project_name", "FakeProject"},
                        {"content_path", content}, {"assets", Json::array()}, {"actors", Json::array()},
                        {"checks", Json::array()}, {"screenshot", nullptr}, {"ms", 1200}};
-        if (job["action"] == "remove") {
+        if (job["action"] == "clean_shared") {
+            // A shared clean lists (dry run) or deletes what nothing uses, and never touches an actor or a building.
+            const bool dryRun = job["clean"]["dry_run"].get<bool>();
+            result["assets"].push_back(Json{{"path", "/Game/Plynth/Shared/Materials/MI_used_0a1b2c3d"}, {"kind", "material_instance"}, {"action", "unchanged"}});
+            result["assets"].push_back(Json{{"path", "/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"}, {"kind", "texture"},
+                                            {"action", dryRun ? "would_remove" : "removed"}});
+        } else if (job["action"] == "remove") {
             // A remove takes every actor out, and with the folder every asset, unless another level uses them.
             for (const std::string& label : actors) {
                 result["actors"].push_back(Json{{"label", label}, {"asset", content + "/BP_Square"}, {"action", "removed"}});
@@ -663,6 +669,8 @@ TEST_CASE("a send exports with the Unreal shaping and lists the meshes and insta
     CHECK(shaping.instances);
     CHECK(shaping.splitByFloor);
     CHECK(shaping.translucentApart);
+    CHECK(shaping.glassTogether);
+    CHECK(shaping.surfacesApart);
     CHECK(shaping.maxMeshSlots == kUnrealMaxMeshSlots);
     CHECK(shaping.packOrm);
 
@@ -674,6 +682,8 @@ TEST_CASE("a send exports with the Unreal shaping and lists the meshes and insta
     CHECK(sent["shaping"]["instances"] == true);
     CHECK(sent["shaping"]["split_by_floor"] == true);
     CHECK(sent["shaping"]["translucent_apart"] == true);
+    CHECK(sent["shaping"]["glass_together"] == true);
+    CHECK(sent["shaping"]["surfaces_apart"] == true);
     CHECK(sent["shaping"]["max_mesh_slots"] == 64);
     CHECK(sent["shaping"]["pack_orm"] == true);
     CHECK(sent["shaping"]["instances_file"] == "Square_Instances.fbx");
@@ -935,7 +945,7 @@ TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old
     report.reportFile = linkFolder(tmp.path(), kUnrealLinkId) / pathFromUtf8(kLinkReportFileName);
     const Json plain = engineLinkReportToJson(report);
     CHECK(plain["version"] == 2);
-    for (const char* key : {"blueprint", "changed_meshes", "unchanged_meshes", "removed", "old_actors_elsewhere", "used_elsewhere"}) {
+    for (const char* key : {"blueprint", "changed_meshes", "unchanged_meshes", "removed", "shared_clean", "old_actors_elsewhere", "used_elsewhere"}) {
         CHECK_FALSE(plain.contains(key));
     }
 
@@ -943,6 +953,7 @@ TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old
     report.changedMeshes = 2;
     report.unchangedMeshes = 7;
     report.removed = true;
+    report.sharedClean = "dry_run";
     report.oldActorsElsewhere = {"L_Town", "L_Village"};
     report.usedElsewhere = {"/Game/Maps/L_Town"};
     const Json json = engineLinkReportToJson(report);
@@ -952,6 +963,7 @@ TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old
     CHECK(json["changed_meshes"] == 2);
     CHECK(json["unchanged_meshes"] == 7);
     CHECK(json["removed"] == true);
+    CHECK(json["shared_clean"] == "dry_run");
     fs::create_directories(report.reportFile.parent_path());
     std::ofstream(report.reportFile, std::ios::binary) << json.dump(2);
     const EngineLinkReportRead read = readEngineLinkReport(tmp.path(), kUnrealLinkId);
@@ -960,6 +972,7 @@ TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old
     CHECK(read.report.changedMeshes == 2);
     CHECK(read.report.unchangedMeshes == 7);
     CHECK(read.report.removed);
+    CHECK(read.report.sharedClean == "dry_run");
     CHECK(read.report.oldActorsElsewhere == report.oldActorsElsewhere);
     CHECK(read.report.usedElsewhere == report.usedElsewhere);
 
@@ -1054,6 +1067,66 @@ TEST_CASE("a remove takes the building out of the editor, forgets the target and
     const EngineLinkReport again = runEngineLink(request);
     requireOk(again.status);
     CHECK(Json::parse(readTextFile(f.jobFile()))["remove"]["folder"] == false);
+}
+
+TEST_CASE("a shared clean lists first, deletes on request, and leaves the building and its record alone", "[core][link][clean]")
+{
+    LinkFixture f("link-clean", 6945);
+    CHECK(engineActionName(EngineAction::CleanShared) == "clean_shared");
+    EngineLinkReport none;
+    EngineLinkRequest unknown = f.request;
+    unknown.link = "nothing";
+    CHECK(cleanSharedInEngine(unknown, none).code == ErrorCode::NotFound);
+
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+    const fs::path sent = f.work() / pathFromUtf8(kLinkSentFileName);
+    REQUIRE(fs::exists(sent));
+    REQUIRE(f.storedOptions().target);
+
+    EngineLinkReport report;
+    requireOk(cleanSharedInEngine(f.request, report));
+    CHECK(report.sharedClean == "dry_run");
+    CHECK_FALSE(report.removed);
+    REQUIRE(report.assets.size() == 2);
+    CHECK(report.assets[0].action == "unchanged");
+    CHECK(report.assets[1].action == "would_remove");
+    CHECK(report.actors.empty());
+    INFO(f.script.schemaProblem);
+    CHECK(f.script.schemaProblem.empty());
+    Json job = Json::parse(readTextFile(f.jobFile()));
+    CHECK(job["action"] == "clean_shared");
+    CHECK(job["clean"] == Json{{"dry_run", true}});
+    CHECK_FALSE(job.contains("meshes"));
+    CHECK_FALSE(job.contains("remove"));
+
+    EngineLinkRequest request = f.request;
+    request.cleanDelete = true;
+    requireOk(cleanSharedInEngine(request, report));
+    CHECK(report.sharedClean == "done");
+    CHECK(report.assets[1].action == "removed");
+    job = Json::parse(readTextFile(f.jobFile()));
+    CHECK(job["clean"] == Json{{"dry_run", false}});
+    INFO(f.script.schemaProblem);
+    CHECK(f.script.schemaProblem.empty());
+
+    // The building stays linked and recorded, and the report reads back.
+    CHECK(fs::exists(sent));
+    CHECK(f.storedOptions().target);
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.sharedClean == "done");
+    CHECK(read.report.assets.size() == 2);
+
+    // It needs no build, and it is never a sync.
+    fs::remove(f.projectFolder / "build" / "building.blend");
+    requireOk(cleanSharedInEngine(f.request, report));
+    request.action = EngineAction::CleanShared;
+    request.sync = true;
+    CHECK(runEngineLink(request).status.code == ErrorCode::InvalidValue);
 }
 
 TEST_CASE("a remove needs no build, names what still uses the building, and is never a sync", "[core][link][remove]")

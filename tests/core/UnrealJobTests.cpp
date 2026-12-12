@@ -161,6 +161,14 @@ TEST_CASE("the Unreal job carries the Nanite, distance version and light distanc
     CHECK(f.job()["light_distance"] == 25.0);
 }
 
+TEST_CASE("the Unreal job carries the small props switch only when off", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("cheap_small_props"));
+    f.delivery.options.cheapSmallProps = false;
+    CHECK(f.job()["cheap_small_props"] == false);
+}
+
 TEST_CASE("the Unreal job carries the openings settings only when changed", "[core][link][unreal][openings]")
 {
     JobFixture f;
@@ -649,8 +657,21 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     CHECK(removeJob["remove"] == nlohmann::json{{"folder", true}});
     INFO(schemaProblem("unreal-job.schema.json", removeJob));
     CHECK(schemaProblem("unreal-job.schema.json", removeJob).empty());
+    // A shared clean job (issue 220) names no meshes and says whether it only lists.
+    f.delivery.action = EngineAction::CleanShared;
+    f.delivery.removeFolder = false;
+    CHECK(f.job()["action"] == "clean_shared");
+    CHECK_FALSE(f.job().contains("meshes"));
+    CHECK_FALSE(f.job().contains("remove"));
+    CHECK(f.job()["clean"] == nlohmann::json{{"dry_run", true}});
+    f.delivery.cleanDelete = true;
+    const nlohmann::json cleanJob = f.job();
+    CHECK(cleanJob["clean"] == nlohmann::json{{"dry_run", false}});
+    INFO(schemaProblem("unreal-job.schema.json", cleanJob));
+    CHECK(schemaProblem("unreal-job.schema.json", cleanJob).empty());
     f.delivery.action = EngineAction::Send;
     CHECK_FALSE(f.job().contains("remove"));
+    CHECK_FALSE(f.job().contains("clean"));
 
     nlohmann::json bad = job;
     bad["blueprint"]["route"] = "level";
@@ -839,4 +860,39 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     bad = job;
     bad["looks"]["far_glass"]["distance"] = 0;
     CHECK_FALSE(schemaProblem("unreal-job.schema.json", bad).empty());
+}
+
+TEST_CASE("the Unreal job carries packed_level only when the link asks for it", "[core][link][unreal][packed]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("packed_level"));
+    f.delivery.options.packedLevel = true;
+    const nlohmann::json job = f.job();
+    CHECK(job["packed_level"] == true);
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+}
+
+TEST_CASE("the Unreal result reads the packed level and a result without one reads as none", "[core][link][unreal][packed]")
+{
+    nlohmann::json v2 = goodResult();
+    v2["version"] = 2;
+    v2["packed"] = {{"blueprint", "/Game/Plynth/My_Flat/BPP_My_Flat"}, {"level", "/Game/Plynth/My_Flat/LV_My_Flat_Packed"}};
+    INFO(schemaProblem("unreal-result.schema.json", v2));
+    REQUIRE(schemaProblem("unreal-result.schema.json", v2).empty());
+    const UnrealResult read = readUnrealResult(Json::parse(v2.dump()), "link-3f9a07c1");
+    requireOk(read.status);
+    REQUIRE(read.packed);
+    CHECK(read.packed->blueprint == "/Game/Plynth/My_Flat/BPP_My_Flat");
+    CHECK(read.packed->level == "/Game/Plynth/My_Flat/LV_My_Flat_Packed");
+
+    CHECK_FALSE(readUnrealResult(Json::parse(goodResult().dump()), "link-3f9a07c1").packed);
+
+    nlohmann::json bad = v2;
+    bad["packed"] = {{"blueprint", 4}, {"level", "x"}};
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", bad).empty());
+    CHECK(readUnrealResult(Json::parse(bad.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+    nlohmann::json missing = v2;
+    missing["packed"].erase("level");
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", missing).empty());
+    CHECK(readUnrealResult(Json::parse(missing.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
 }

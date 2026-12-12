@@ -615,7 +615,8 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                                   "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
                                   "split_interior", "exterior_version", "building_type",
                                   "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
-                                  "nanite", "lods", "light_distance", "openings", "openings_radius"},
+                                  "nanite", "lods", "light_distance", "openings", "openings_radius",
+                                  "cheap_small_props", "packed_level"},
                     where);
         !s.ok()) {
         return s;
@@ -681,6 +682,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "fake_interiors", where, link.fakeInteriors); !s.ok()) return s;
     if (Status s = readFlag(json, "nanite", where, link.nanite); !s.ok()) return s;
     if (Status s = readFlag(json, "lods", where, link.lods); !s.ok()) return s;
+    if (Status s = readFlag(json, "cheap_small_props", where, link.cheapSmallProps); !s.ok()) return s;
     if (const auto lightDistance = json.find("light_distance"); lightDistance != json.end()) {
         if (!lightDistance->is_number() || lightDistance->get<double>() < 0.0 || lightDistance->get<double>() > kMaxLightDistance) {
             return fail(ErrorCode::BadFile, "\"light_distance\" must be a distance in metres from 0 to 10000.", where + "/light_distance");
@@ -699,6 +701,10 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                         where + "/openings_radius");
         }
         link.openingsRadius = radius->get<double>();
+    }
+    if (const auto packed = json.find("packed_level"); packed != json.end()) {
+        if (!packed->is_boolean()) return fail(ErrorCode::BadFile, "\"packed_level\" must be true or false.", where + "/packed_level");
+        link.packedLevel = packed->get<bool>();
     }
     if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
         if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
@@ -759,9 +765,11 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.interiorsFolder.empty()) json["interiors_folder"] = link.interiorsFolder;
     if (!link.nanite) json["nanite"] = false;
     if (!link.lods) json["lods"] = false;
+    if (!link.cheapSmallProps) json["cheap_small_props"] = false;
     if (link.lightDistance != kDefaultLightDistance) json["light_distance"] = link.lightDistance;
     if (!link.openingsNear) json["openings"] = "always";
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
+    if (link.packedLevel) json["packed_level"] = true;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;

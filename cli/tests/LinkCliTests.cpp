@@ -106,6 +106,19 @@ public:
             std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
             return {{"Info", "plynth_link: ok"}};
         }
+        if (job.at("action") == "clean_shared") {
+            // A shared clean lists what nothing uses (a dry run) or deletes it, and keeps what a building uses.
+            result["version"] = 2;
+            const bool dryRun = job.at("clean").at("dry_run").get<bool>();
+            const std::string shared = "/Game/Plynth/Shared/";
+            result["assets"].push_back({{"path", shared + "Materials/MI_used_0a1b2c3d"}, {"kind", "material_instance"}, {"action", "unchanged"}});
+            for (const std::string& path : {shared + "Materials/MI_free_1a2b3c4d", shared + "Textures/T_free_C_5f6a7b8c"}) {
+                result["assets"].push_back({{"path", path}, {"kind", path.find("Materials") != std::string::npos ? "material_instance" : "texture"},
+                                            {"action", dryRun ? "would_remove" : "removed"}});
+            }
+            std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
+            return {{"Info", "plynth_link: ok"}};
+        }
         const auto asset = [&](const std::string& path, const char* kind) {
             const bool known = !assets_.insert(path).second;
             result["assets"].push_back({{"path", path}, {"kind", kind}, {"action", known ? "updated" : "created"}});
@@ -149,6 +162,9 @@ public:
             }
         }
         if (interior_.is_object()) result["interior"] = interior_;
+        if (job.value("packed_level", false)) {
+            result["packed"] = {{"blueprint", content + "/BPP_Game"}, {"level", content + "/LV_Game_Packed"}};
+        }
         std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
         return {{"Info", "plynth_link: ok"}};
     }
@@ -298,7 +314,7 @@ TEST_CASE("help lists the link commands", "[cli][link]") {
     const auto outcome = plynth::cli::testing::runChecked({"help"});
     REQUIRE(outcome.exitCode == kExitOk);
     for (const char* words : {"link list", "link unreal status", "link unreal send", "link unreal sync", "link unreal set",
-                              "link unreal unlink", "link unreal remove", "link unreal report"}) {
+                              "link unreal unlink", "link unreal remove", "link unreal clean", "link unreal report"}) {
         INFO(words);
         CHECK(outcome.text.find(std::string("\"") + words + "\"") != std::string::npos);
     }
@@ -527,6 +543,35 @@ TEST_CASE("link unreal set stores the Nanite, distance version and light distanc
     for (const char* key : {"nanite", "lods", "light_distance"}) CHECK_FALSE(back.contains(key));
 }
 
+TEST_CASE("link unreal set stores the small props switch and a send carries it only when off", "[cli][link][draw]") {
+    LinkSample flat("link-small-props", 7211);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("cheap_small_props") == true);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "unreal_job.json")).contains("cheap_small_props"));
+
+    const auto off = flat.link({"set", "--cheap-small-props", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("settings").at("cheap_small_props") == false);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("cheap_small_props") == false);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("cheap_small_props") == false);
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--cheap-small-props", "maybe"}).exitCode != kExitOk);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+    REQUIRE(flat.link({"set", "--cheap-small-props", "on"}).exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("cheap_small_props"));
+}
+
 TEST_CASE("link unreal set stores how doors and windows reach the game and a send carries it", "[cli][link][openings]") {
     LinkSample flat("link-openings", 7187);
     const auto before = flat.link({"status"});
@@ -744,6 +789,24 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     requireSchema("link-report.schema.json", again.answer.at("result"));
     CHECK(again.answer.at("result").at("job_id") == report.at("job_id"));
     CHECK(again.answer.at("result").at("shader_permutations") == report.at("shader_permutations"));
+}
+
+TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and changes nothing", "[cli][link][lumen]") {
+    LinkSample flat("link-lumen", 7043);
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").contains("notes"));
+
+    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.06"}).exitCode == kExitOk);
+    const auto thin = flat.send();
+    REQUIRE(thin.exitCode == kExitOk);
+    const auto& report = thin.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    CHECK(report.at("status").at("code") == "ok");
+    REQUIRE(report.at("notes").size() == 1);
+    CHECK(report.at("notes").at(0) == "Floor 1 has 1 wall thinner than 0.10 m (w1, thinnest 0.06 m): light may leak through it in "
+                                      "Unreal Engine. Make it at least 0.10 m thick.");
 }
 
 TEST_CASE("a second send updates the assets in place and keeps the actors", "[cli][link]") {
@@ -1265,6 +1328,51 @@ TEST_CASE("link unreal remove --with-folder --yes deletes the assets and says wh
     CHECK(flat.link({"remove", "--screenshot", "shot.png"}).exitCode == kExitBadArguments);
 }
 
+TEST_CASE("link unreal clean lists what would go and deletes only with --yes", "[cli][link][clean]") {
+    LinkSample flat("link-clean", 7066);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    const fs::path sent = flat.work() / "sent.json";
+    REQUIRE(fs::exists(sent));
+
+    const auto listed = flat.link({"clean"});
+    REQUIRE(listed.exitCode == kExitOk);
+    CHECK(listed.answer.at("command") == "link unreal clean");
+    const auto& dry = listed.answer.at("result");
+    requireSchema("link-report.schema.json", dry);
+    CHECK(dry.at("shared_clean") == "dry_run");
+    CHECK_FALSE(dry.contains("removed"));
+    REQUIRE(dry.at("assets").size() == 3);
+    CHECK(dry.at("assets").at(1).at("action") == "would_remove");
+    CHECK(flat.script.job().at("action") == "clean_shared");
+    CHECK(flat.script.job().at("clean").at("dry_run") == true);
+    CHECK_FALSE(flat.script.job().contains("meshes"));
+    CHECK_FALSE(flat.script.job().contains("remove"));
+
+    const auto deleted = flat.link({"clean", "--yes"});
+    REQUIRE(deleted.exitCode == kExitOk);
+    const auto& done = deleted.answer.at("result");
+    requireSchema("link-report.schema.json", done);
+    CHECK(done.at("shared_clean") == "done");
+    CHECK(done.at("assets").at(1).at("action") == "removed");
+    CHECK(done.at("assets").at(0).at("action") == "unchanged");
+    CHECK(flat.script.job().at("clean").at("dry_run") == false);
+
+    // The building stays linked and sent: a clean touches no building.
+    CHECK(fs::exists(sent));
+    CHECK(flat.options().contains("links"));
+    CHECK(flat.script.runs() == 3);
+
+    const auto last = flat.link({"report"});
+    REQUIRE(last.exitCode == kExitOk);
+    CHECK(last.answer.at("result").at("shared_clean") == "done");
+
+    flat.closeEditor();
+    const auto closed = flat.link({"clean"});
+    CHECK(closed.exitCode == kExitFailed);
+    CHECK(errorCode(closed) == "engine_not_found");
+}
+
 TEST_CASE("the link commands never change plan.json or project.json", "[cli][link]") {
     LinkSample flat("link-files", 7059);
     const std::string plan = readFile(flat.sample.folder / "plan.json");
@@ -1313,4 +1421,41 @@ TEST_CASE("a slot that is gone gives a warning and a swap probe needs the self c
         warned = warned || warning.at("code") == "user_slot_gone";
     }
     CHECK(warned);
+}
+
+TEST_CASE("link unreal set stores the packed level switch, shows it, and a send carries it and answers with packed", "[cli][link][packed]") {
+    LinkSample flat("link-packed", 7188);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("packed_level") == false);
+
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(flat.script.job().contains("packed_level"));
+    CHECK_FALSE(plain.answer.at("result").contains("packed"));
+
+    const auto on = flat.link({"set", "--packed-level", "on"});
+    REQUIRE(on.exitCode == kExitOk);
+    CHECK(on.answer.at("result").at("settings").at("packed_level") == true);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("packed_level") == true);
+
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("packed_level") == true);
+    requireSchema("link-report.schema.json", sent.answer.at("result"));
+    const std::string content = sent.answer.at("result").at("content_path").get<std::string>();
+    CHECK(sent.answer.at("result").at("packed").at("blueprint") == content + "/BPP_Game");
+    CHECK(sent.answer.at("result").at("packed").at("level") == content + "/LV_Game_Packed");
+    const auto again = flat.link({"report"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("packed") == sent.answer.at("result").at("packed"));
+
+    CHECK(flat.link({"set", "--packed-level", "maybe"}).exitCode != kExitOk);
+    REQUIRE(flat.link({"set", "--packed-level", "off"}).exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("packed_level"));
 }

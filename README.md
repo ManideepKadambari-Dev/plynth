@@ -4,6 +4,8 @@
 
 <h1 align="center">Plynth</h1>
 
+<p align="center"><b>Plynth is in alpha.</b> It works end to end, but expect rough edges and changes between releases.</p>
+
 <p align="center">
   <b>From a floor plan image to a game-ready 3D building for Unreal Engine, built in Blender.</b><br>
   Draw or detect the plan, press Build, check the result, then export it or send it into your Unreal project.
@@ -22,7 +24,7 @@
   <a href="#features">Features</a> |
   <a href="#install">Install</a> |
   <a href="#command-line-and-automation">Command line</a> |
-  <a href="#new-in-050">New in 0.5.0</a> |
+  <a href="#new-in-055">New in 0.5.5</a> |
   <a href="#what-is-coming">What is coming</a> |
   <a href="#documentation">Docs</a>
 </p>
@@ -167,6 +169,19 @@ A refusal has `"ok":false` and an error with a short `code` a program can test a
 
 An edit session lets the app and a script work on the same project without overwriting each other. The [command line guide](docs/CLI_GUIDE.md) lists every command, option, answer and error code, and `plynth help` prints the same list for the installed version.
 
+## New in 0.5.5
+
+Plynth 0.5.5 is the first alpha. The version number stays 0.5.5. The app, the installer and the update dialog now say "alpha".
+
+- **Fewer, cheaper meshes in Unreal.** A send makes one glass mesh for the building and cuts each floor's shell into walls, floors and ceilings. Window glass and small pieces skip the engine's visibility test, glass no longer draws a second time for refraction, and small props stay out of Lumen's distance fields (`--cheap-small-props`).
+- **Shared materials.** Equal materials of different buildings use one material instance and one texture set in `Plynth/Shared`.
+- **Windows light up at night.** Fake interiors and far glass pick a lit or dark room for each window. Set `NightAmount` in `MPC_Plynth` from 0 to 1.
+- **A two step far chain.** Far buildings show their far version up to 512 m, then one simplified mesh for each 1 km cell.
+- **Optional packed level** for static buildings (`--packed-level`).
+- **Thin wall notes.** A send names the walls thinner than 0.10 m, where light may leak in Unreal Engine.
+
+The full list is in the [release notes](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
+
 ## New in 0.5.4
 
 - **Style presets with weathering and decals.** A style can set the weathering, lay dirt and leak decals and set the wear and dirt of each copy in Unreal. Applying another style replaces the decals the first one laid and keeps the ones you placed.
@@ -179,7 +194,7 @@ The full list is in the [release notes](https://github.com/ManideepKadambari-Dev
 
 ## What is coming
 
-Plynth is an early preview. These are the next steps. Plans can change.
+Plynth is an alpha. These are the next steps. Plans can change.
 
 - **Later.** A Unity export.
 

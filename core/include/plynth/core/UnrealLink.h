@@ -32,7 +32,9 @@ using Json = nlohmann::ordered_json;
 // when missing), where Building is exportFileStem of the project name. One send makes one Blueprint actor class,
 // BP_<Building>, built from the shared kit and as few meshes as possible:
 //   <Building>/BP_<Building>   the building: components under one Root scene component
-//   Meshes/Shell/              SM_<Building>_Shell_<floor>[_Glass], one per floor (what the kit does not cover)
+//   Meshes/Shell/              per floor the walls, floors and ceilings as meshes of their own (0.5.5, ExportShaping
+//                              surfacesApart), what the kit does not cover, and one glass mesh for the whole building
+//                              (glassTogether)
 //   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
 //   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
@@ -124,7 +126,7 @@ struct UnrealJobChecks {
 };
 
 // Makes the job file the script reads, in the form of schema/unreal-job.schema.json:
-//   {"format": "plynth-unreal-job", "version": 4, "action": "send" | "remove" (issue 242),
+//   {"format": "plynth-unreal-job", "version": 4, "action": "send" | "remove" (issue 242) | "clean_shared" (issue 220),
 //    "job_id": "link-3f9a07c1", "plynth_version": "0.5.3",
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
@@ -159,16 +161,25 @@ struct UnrealJobChecks {
 //             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
 //    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
+//    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
+//              fields and tiny ones keep their collision),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
+//    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
+//              BPP_<Building> in the building's folder),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
 //                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
 //                       project's cull budget on),
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),
+//    "clean": {"dry_run": true} (only with action "clean_shared", issue 220: true lists the unused shared material
+//             instances and textures, false deletes them),
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
-// A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist.
+// A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist. A
+// clean_shared job is the same: it touches no building, only /Game/Plynth/Shared. Each
+// shared material instance and texture that no asset outside the shared folder uses, and that no kept shared asset
+// uses, is "removed" in the result (or "would_remove" in a dry run); every other one is "unchanged".
 // materials_file is the export's materials file (ExportMaterials.h, schema/export-materials.schema.json) inside
 // source_folder; null when pack_materials is false. The Plynth module in the editor makes everything of the
 // materials from it: textures, parent materials, class instances, one instance per material and the slots. Core
@@ -223,10 +234,13 @@ struct UnrealCheck {
 //    "used_elsewhere": ["/Game/Maps/L_Town"] (optional, version 2, after a remove: what still uses the building, so it
 //                      and what it needs were kept),
 //    "removed": true (optional, version 2, after a remove job),
+// Assets of a clean_shared job have action "removed", "would_remove" (dry run) or "unchanged" (still used).
 //    "perf": {"frame_ms": 6.2, "memory_mb": 840} (optional, version 2, only after a perf check),
 //    "interior": {"blueprint": "/Game/Plynth/My_Flat/BP_My_Flat_Interior", "data_layer": "/Game/Plynth/DataLayers/DL_Plynth_Interiors"
 //                 or null} (optional, version 2, issue 123: only when the send split the inside off; data_layer is null
 //                 when the open level has no World Partition),
+//    "packed": {"blueprint": "/Game/Plynth/My_Flat/BPP_My_Flat", "level": "/Game/Plynth/My_Flat/LV_My_Flat_Packed"}
+//              (optional, version 2, issue 276: only when the job asked for packed_level and both were made),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -267,6 +281,14 @@ struct UnrealResult {
         bool operator==(const Interior&) const = default;
     };
     std::optional<Interior> interior;
+    // Issue 276: the packed level version of the building.
+    struct Packed {
+        std::string blueprint;
+        std::string level;
+
+        bool operator==(const Packed&) const = default;
+    };
+    std::optional<Packed> packed;
     std::vector<UnrealCheck> checks;
     std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;
@@ -274,6 +296,16 @@ struct UnrealResult {
 };
 
 UnrealResult readUnrealResult(const Json& result, std::string_view jobId);
+
+// Issue 271: Unreal Engine's lighting (Lumen) lets light through walls thinner than this, in metres.
+inline constexpr double kUnrealMinLumenWallThickness = 0.10;
+
+// The plain sentences a send adds to the report's notes (EngineLinkReport::notes, said once per send, never warnings)
+// about the plan's walls that are thinner than kUnrealMinLumenWallThickness, one sentence for each floor that has some,
+// naming up to five wall ids and the thinnest thickness, for example "Floor 1 has 3 walls thinner than 0.10 m (w4, w7,
+// w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." Empty when
+// none is. Thickness comes from the plan as built; nothing is changed.
+std::vector<std::string> unrealLumenNotes(const Plan& plan);
 
 // The Unreal Editor command line programs of an install folder, for the headless test only: Plynth itself never
 // starts Unreal. UnrealEditor-Cmd.exe and UnrealEditor.exe under <root>/Engine/Binaries/Win64. Empty paths when

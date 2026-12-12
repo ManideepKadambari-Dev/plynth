@@ -124,7 +124,7 @@ class TextureBindingTests(unittest.TestCase):
     # A map whose binding is lost shows the master's default, which the check names.
     def test_a_lost_binding_fails(self):
         ctx = self.send()
-        instance = self.store.assets["/Game/Plynth/House/Materials/MI_RedBrick"]
+        instance = ctx.instances["RedBrick"]
         instance.props["texture_parameter_values"] = [
             value for value in instance.props["texture_parameter_values"]
             if value.props["parameter_info"].props["name"] != "BaseColorMap"]
@@ -135,7 +135,7 @@ class TextureBindingTests(unittest.TestCase):
     # A map bound to a master default texture where a real texture belongs fails.
     def test_a_default_texture_fails(self):
         ctx = self.send()
-        instance = self.store.assets["/Game/Plynth/House/Materials/MI_RedBrick"]
+        instance = ctx.instances["RedBrick"]
         fake_engine.Library.set_material_instance_texture_parameter_value(instance, "BaseColorMap", self.default)
         fake_engine.Library.set_material_instance_texture_parameter_value(instance, "NormalMap", self.default)
         status, message = material_textures.run(ctx)

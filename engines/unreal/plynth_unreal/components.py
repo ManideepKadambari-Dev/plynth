@@ -189,6 +189,65 @@ def write_draw(template, values):
         ue.try_set(template, "shadow_cache_invalidation_behavior", rigid)
     if "emissive_light_source" in values:
         ue.try_set(template, "emissive_light_source", bool(values["emissive_light_source"]))
+    write_pieces(template, values)
+
+
+# The engine's switches of a mesh component that the plan's piece values set (issues 272 and 274), as (value key,
+# property, value when the plan sets it, the engine's default).
+PIECE_SWITCHES = (("skip_occlusion", "treat_as_background_for_occlusion", True, False),
+                  ("occluder", "use_as_occluder", False, True),
+                  ("distance_field", "affect_distance_field_lighting", False, True))
+
+
+# Sets what a glass piece, a small piece or a small prop skips: the occlusion test, acting as an occluder, Lumen's
+# distance fields and collision. A switch the plan no longer sets goes back to the engine's default, and a switch this
+# engine lacks is left with a warning.
+def write_pieces(template, values):
+    for key, name, wanted, default in PIECE_SWITCHES:
+        if key in values:
+            set_switch(template, name, wanted)
+        elif ue.try_get(template, name, default) != default:
+            set_switch(template, name, default)
+    if values.get("far"):
+        return
+    none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
+    if values.get("collision") is False:
+        set_collision(template, False)
+    elif none is not None and collision_of(template) == none:
+        set_collision(template, True)
+
+
+# Sets a switch of a mesh component when this engine has it. Returns False, with a warning, when it has not.
+def set_switch(template, name, value):
+    try:
+        template.get_editor_property(name)
+    except Exception:
+        ue.warn("this Unreal Engine has no mesh component setting %s, so %s keeps the engine's own" % (
+            name, template.get_name() if hasattr(template, "get_name") else "a component"))
+        return False
+    return ue.try_set(template, name, value)
+
+
+# Returns how a component collides, or None when this engine does not say.
+def collision_of(template):
+    return ue.try_call(template, "get_collision_enabled")
+
+
+# Turns a component's collision off, or back to the engine's default of queries and physics. Returns False, with a
+# warning, when this engine gives no way to.
+def set_collision(template, enabled):
+    wanted = ue.enum_value("CollisionEnabled", "QUERY_AND_PHYSICS" if enabled else "NO_COLLISION")
+    setter = getattr(template, "set_collision_enabled", None)
+    if wanted is None or setter is None:
+        ue.warn("this Unreal Engine gives no set_collision_enabled for %s, so its collision stays" % (
+            template.get_name() if hasattr(template, "get_name") else "a component"))
+        return False
+    try:
+        setter(wanted)
+    except Exception as error:
+        ue.warn("could not set the collision of %s: %s" % (template.get_name(), error))
+        return False
+    return True
 
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
@@ -279,7 +338,8 @@ def set_custom_data(component, data):
 
 # Sets the custom primitive data of a component of a placed copy, kept in the level as that copy's own values. The
 # engine's setter of the default data marks the change on the copy; a whole struct set on a copy is put back from
-# the Blueprint when the copy is rebuilt. Returns True when every value reads back.
+# the Blueprint when the copy is rebuilt. Only the first numbers change: the copy values after them (issue 268) stay
+# as the Blueprint gave them. Returns True when every value reads back.
 def set_copy_custom_data(component, data):
     numbers = [float(value) for value in data]
     try:
@@ -291,7 +351,7 @@ def set_copy_custom_data(component, data):
             component.set_default_custom_primitive_data_float(index, value)
     except Exception as error:
         ue.warn("could not set the copy's custom primitive data: %s" % error)
-        return set_custom_data(component, numbers)
+        return set_custom_data(component, numbers + custom_data_of(component)[len(numbers):])
     found = custom_data_of(component)
     return len(found) >= len(numbers) and all(abs(a - b) < 1e-4 for a, b in zip(found, numbers))
 

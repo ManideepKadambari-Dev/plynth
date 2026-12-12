@@ -195,3 +195,48 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
     report["hlod"]["actors"] = found
     with open(json_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
+
+
+# Sets MPC_Plynth's NightAmount (issue 270): 0 is day, 1 is night. Python names the engine's material library
+# MaterialLibrary, without the Kismet of its C++ name; that call sets only the editor world's copy. When it is not
+# there, the asset's own value is set, which the editor world follows.
+def night_amount(value):
+    collection = unreal.load_asset("/Game/Plynth/Classes/MPC_Plynth")
+    if collection is None:
+        raise RuntimeError("/Game/Plynth/Classes/MPC_Plynth is missing")
+    library = getattr(unreal, "MaterialLibrary", None) or getattr(unreal, "KismetMaterialLibrary", None)
+    if library is not None:
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        library.set_scalar_parameter_value(world, collection, "NightAmount", float(value))
+        return
+    scalars = list(collection.get_editor_property("scalar_parameters"))
+    for item in scalars:
+        if str(item.get_editor_property("parameter_name")) == "NightAmount":
+            item.set_editor_property("default_value", float(value))
+    collection.set_editor_property("scalar_parameters", scalars)
+
+
+# Saves a picture of the building with the tag from its usual corner view at a NightAmount, then sets day again.
+def night_picture(tag, picture_path, amount, scripts=None):
+    import math
+    import sys
+    if scripts and scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from plynth_unreal import screenshot
+
+    ours = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+            if tag in [str(t) for t in a.tags]]
+    if not ours:
+        raise RuntimeError("no actor has the tag %s" % tag)
+    night_amount(amount)
+    try:
+        center, radius = screenshot.view_of(ours)
+        direction = screenshot.view_direction()
+        distance = radius / math.sin(math.radians(screenshot.FIELD_OF_VIEW) / 2.0) * 1.05
+        eye = [center[i] + direction[i] * distance for i in range(3)]
+        screenshot.capture(picture_path, eye, center, screenshot.FIELD_OF_VIEW)
+        screenshot.wait_for_rendering()
+        if not screenshot.capture(picture_path, eye, center, screenshot.FIELD_OF_VIEW):
+            raise RuntimeError("no picture was made")
+    finally:
+        night_amount(0.0)

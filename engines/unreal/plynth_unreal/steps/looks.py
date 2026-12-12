@@ -4,16 +4,18 @@ import os
 
 import unreal
 
-from .. import components, importing, instance_plan, looks, texture_settings, ue, user_slots
+from .. import components, copy_values, importing, instance_plan, looks, shared_content, texture_settings, ue
+from .. import user_slots
 from .. import openings_near as near
 from .. import blueprint_plan as bp
 from ..context import file_hash
 from ..errors import LinkError
-from ..materials_file import description_of
+from ..materials_file import description_of, is_decal_key
 from ..master import TAG_SHADING_MODE
 from ..registry import step
 from . import blueprint as blueprint_step
 from . import instances as instance_step
+from . import packed_level as packed_step
 
 INTERIORS_FORMAT = "plynth-interiors"
 INTERIORS_VERSION = 1
@@ -56,6 +58,7 @@ def run(ctx):
                                          needs_kit, lambda key: is_glass(key) or (back is not None and key == back))
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
+    shared = share_copy_values(ctx, entries)
     summary = []
     if found["custom_data"] is not None:
         summary.append("variation %s" % ", ".join("%g" % value for value in found["custom_data"]))
@@ -64,6 +67,9 @@ def run(ctx):
         summary.append("%d far glass twins from %g m" % (twins, found["far_glass"]))
     if found["fake_interiors"]:
         summary.append("interior windows from %d room pictures" % interiors["rooms"])
+    if shared:
+        summary.append("%d materials show their colour and roughness from the components' custom data on a shared "
+                       "instance" % shared)
     if summary:
         ctx.result.note("%s looks: %s." % (bp.blueprint_name(ctx.building), "; ".join(summary)))
 
@@ -105,6 +111,79 @@ def make_version(ctx, entries, key, kind, interiors):
     parent = ctx.parents["master"]
     mode = ue.get_tag(parent, TAG_SHADING_MODE)
     ctx.instances[looks.variant_key(key, kind)] = instance_step.build(ctx, version, version_plan, parent, mode)
+
+
+# Lets building materials that differ only in colour and roughness share one instance (issue 268): each such slot of a
+# component outside the HLOD mesh shows the shared instance of a lane, and the component carries the material's own
+# colour and roughness in that lane of its custom data, so it looks as before. Not with the packed level, whose
+# conversion may not keep custom data. Returns how many materials do so.
+def share_copy_values(ctx, entries):
+    if not ctx.pack or packed_step.wanted(ctx):
+        return 0
+    weathering = (ctx.doc or {}).get("weathering") is not None
+    splits = {}
+
+    # Returns the split of a key's plan, worked out once.
+    def split_of(key):
+        if key not in splits:
+            splits[key] = copy_split(ctx, entries.get(key), weathering)
+        return splits[key]
+
+    # Says a component may carry copy values: it stays out of the HLOD mesh and is not the far version.
+    def eligible(item):
+        return item["values"].get("hlod") is False and not item["values"].get("far")
+
+    parent = ctx.parents["master"]
+    mode = ue.get_tag(parent, TAG_SHADING_MODE)
+
+    # Says the shared instance of a key's plan for a lane is already in the project.
+    def made(key, lane):
+        wanted = copy_values.plan_for_lane(splits[key][0], lane)
+        source_hash = instance_step.shared_hash(ctx, wanted, mode, instance_step.texture_stamps(ctx, wanted))
+        return shared_content.find_by_content(ctx, shared_content.MATERIALS_FOLDER, source_hash) is not None
+
+    ctx.components, needed = copy_values.apply(ctx.components, split_of, eligible,
+                                               lambda item: own_slot_keys(ctx, item), made)
+    for key, lane in needed:
+        version = dict(entries[key])
+        version["key"] = key + copy_values.SUFFIX
+        wanted = copy_values.plan_for_lane(splits[key][0], lane)
+        instance = instance_step.build(ctx, version, wanted, parent, mode)
+        ctx.instances[looks.variant_key(key, copy_values.kind_of_lane(lane))] = instance
+    return len(set(key for key, _lane in needed))
+
+
+# Returns copy_values.split of a material entry's plan, or None when the material keeps its own instance: a decal, a
+# library material, one whose instance stays in the building's folder (it binds the building's own pictures or the
+# user changed it there) and one whose shared instance the user changed.
+def copy_split(ctx, entry, weathering):
+    if entry is None or is_decal_key(entry["key"]):
+        return None
+    if ctx.library is not None and instance_plan.shared_reference(entry) is not None:
+        return None
+    own = user_slots.material_path(ctx.instances.get(entry["key"]))
+    if not shared_content.is_shared(own) or own in ctx.edited:
+        return None
+    return copy_values.split(instance_plan.plan(entry, ctx.texture_assets, weathering, ctx.looks["shape_wear"]))
+
+
+# Returns the materials file key of each slot of a component's mesh that shows Plynth's own instance of it, and ""
+# for a slot that shows something else, such as the user's own material.
+def own_slot_keys(ctx, item):
+    path = item["values"].get("mesh")
+    mesh = ue.load(path) if path else None
+    if mesh is None:
+        return []
+    keys = []
+    for slot in ue.try_get(mesh, "static_materials", []) or []:
+        key = ""
+        for name in user_slots.slot_names(slot):
+            key = ctx.slot_key(name) or ""
+            if key:
+                break
+        shown = user_slots.material_path(ue.try_get(slot, "material_interface"))
+        keys.append(key if key and shown and shown == user_slots.material_path(ctx.instances.get(key)) else "")
+    return keys
 
 
 # Returns the interiors file the export wrote next to the other files, or None.

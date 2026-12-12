@@ -339,12 +339,20 @@ struct EngineLinkOptions {
     bool nanite = true;
     bool lods = true;
     double lightDistance = kDefaultLightDistance;
+    // Issue 274 (0.5.5), on by default. cheapSmallProps: props up to 0.5 m stay out of Lumen's distance fields and
+    // props up to 0.15 m have no collision ("cheap_small_props", written only when off; stays in file version 6).
+    bool cheapSmallProps = true;
     // Doors and windows in Unreal Engine (0.5.4). openingsNear: they are still meshes of the building and become real
     // door and window actors only near the player ("openings": "always" written only when off, which makes every one an
     // actor everywhere). openingsRadius: that distance in metres ("openings_radius", written only when not
     // kDefaultOpeningsRadius).
     bool openingsNear = true;
     double openingsRadius = kDefaultOpeningsRadius;
+    // Issue 276 (0.5.5), off by default. packedLevel: also send the building as a packed level, a level of its still
+    // meshes (LV_<Building>_Packed) and the Packed Level Actor Blueprint made from it (BPP_<Building>), for static
+    // buildings nobody enters. It holds no lights, no real doors or windows and no interior Blueprint. BP_<Building> is
+    // sent as always. File key "packed_level", written only when on; stays in file version 6.
+    bool packedLevel = false;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -371,7 +379,8 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // "hlod_layer" and "building_type" (Unreal 2.0) and "split_interior" and "exterior_version" (issues 123 and 256). A version 5
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
 // and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
-// missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4).
+// missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4), "packed_level" and
+// "cheap_small_props" (0.5.5).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".

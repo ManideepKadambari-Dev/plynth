@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import unittest
 
@@ -8,11 +9,12 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from fake_engine import (Color, Material, MaterialInstanceConstant, Library, Store, Texture, document, engine,  # noqa: E402
                          material, temp_folder)
-from plynth_unreal import instance_plan, instance_state, ue  # noqa: E402
+from plynth_unreal import instance_plan, instance_state, library_manifest, ue  # noqa: E402
 from plynth_unreal.steps import cleanup, instances, old_parents  # noqa: E402
 
 MATERIALS = "/Game/Plynth/House/Materials"
-TEXTURES = "/Game/Plynth/House/Textures"
+SHARED = "/Game/Plynth/Shared/Materials"
+TEXTURES = "/Game/Plynth/Shared/Textures"
 MASTER = "/Game/Plynth/Library/Master"
 
 
@@ -48,12 +50,26 @@ class InstanceTests(unittest.TestCase):
     # Runs the instance step for a document and returns the context.
     def send(self, doc=None, **changes):
         ctx = fake_engine.context(self.folder, doc or document(entries(), SLOTS), **changes)
+        ctx.texture_folder = TEXTURES
         ctx.parents = {"master": self.master}
         instances.run(ctx)
         return ctx
 
+    # Returns what happened to each instance by its name without the content hash.
     def actions(self, ctx):
-        return dict((entry["path"].rsplit("/", 1)[-1], entry["action"]) for entry in ctx.result.assets)
+        return dict((re.sub(r"_[0-9a-f]{8}$", "", entry["path"].rsplit("/", 1)[-1]), entry["action"])
+                    for entry in ctx.result.assets)
+
+    # Returns the shared instances of a name, MI_<key>_<hash>, oldest first.
+    def all_shared(self, name):
+        return [self.store.assets[path] for path in self.store.created
+                if re.match(SHARED + "/" + name + "_[0-9a-f]{8}$", path) and path in self.store.assets]
+
+    # Returns the one shared instance of a name.
+    def shared(self, name):
+        found = self.all_shared(name)
+        self.assertEqual(len(found), 1, name)
+        return found[0]
 
     def test_the_first_send_makes_the_material_instances(self):
         ctx = self.send()
@@ -63,11 +79,11 @@ class InstanceTests(unittest.TestCase):
     def test_each_material_instance_has_the_master_as_parent(self):
         self.send()
         for name in ("MI_OakPlanks", "MI_Plaster", "MI_Neutral_Glass"):
-            self.assertIs(self.store.assets[MATERIALS + "/" + name].props["parent"], self.master)
+            self.assertIs(self.shared(name).props["parent"], self.master)
 
     def test_defaults_are_left_unset_on_the_material_instance(self):
         ctx = self.send(document([material("Plain")], []))
-        plain = self.store.assets[MATERIALS + "/MI_Plain"]
+        plain = self.shared("MI_Plain")
         self.assertEqual(plain.props["scalar_parameter_values"], [])
         self.assertEqual(plain.props["vector_parameter_values"], [])
         self.assertEqual(plain.switches, {})
@@ -75,24 +91,24 @@ class InstanceTests(unittest.TestCase):
 
     def test_the_maps_values_and_two_sided_setting_are_set(self):
         self.send()
-        oak = self.store.assets[MATERIALS + "/MI_OakPlanks"]
+        oak = self.shared("MI_OakPlanks")
         self.assertEqual(oak.switches, {"UseBaseColorMap": True})
         self.assertIs(oak.props["texture_parameter_values"][0].props["parameter_value"],
                       self.store.assets[TEXTURES + "/T_OakPlanks_BaseColor"])
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"]
+        plaster = self.shared("MI_Plaster")
         self.assertEqual([(item.props["parameter_info"].props["name"], item.props["parameter_value"])
                           for item in plaster.props["scalar_parameter_values"]], [("Roughness", 0.9)])
-        glass = self.store.assets[MATERIALS + "/MI_Neutral_Glass"]
+        glass = self.shared("MI_Neutral_Glass")
         self.assertTrue(glass.props["base_property_overrides"].props["two_sided"])
         self.assertTrue(glass.props["base_property_overrides"].props["override_two_sided"])
 
     def test_the_blend_and_shading_model_are_overrides(self):
         self.send()
-        glass = self.store.assets[MATERIALS + "/MI_Neutral_Glass"].props["base_property_overrides"].props
+        glass = self.shared("MI_Neutral_Glass").props["base_property_overrides"].props
         self.assertTrue(glass["override_blend_mode"])
         self.assertEqual(glass["blend_mode"], "BlendMode.BLEND_TRANSLUCENT")
         self.assertFalse(glass["override_shading_model"])
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"].props["base_property_overrides"].props
+        plaster = self.shared("MI_Plaster").props["base_property_overrides"].props
         self.assertFalse(plaster["override_blend_mode"])
 
     def test_a_clear_coat_material_overrides_the_shading_model(self):
@@ -101,7 +117,7 @@ class InstanceTests(unittest.TestCase):
                                       "overrides": {"blend": "opaque", "model": "clear_coat", "two_sided": False}})
         self.store.add(Texture(TEXTURES + "/T_Paint_Coat"))
         ctx = self.send(document([paint], []))
-        instance = self.store.assets[MATERIALS + "/MI_Paint"]
+        instance = self.shared("MI_Paint")
         sets = instance.props["base_property_overrides"].props
         self.assertTrue(sets["override_shading_model"])
         self.assertEqual(sets["shading_model"], "MaterialShadingModel.MSM_CLEAR_COAT")
@@ -114,8 +130,8 @@ class InstanceTests(unittest.TestCase):
             "features": ["clear_coat", "sheen"], "depth_off": [], "not_carried": ["sheen"],
             "overrides": {"blend": "opaque", "model": "clear_coat", "two_sided": False}})
         ctx = self.send(document([velvet], []))
-        self.assertEqual(ctx.not_exact, {"MI_Velvet": ["sheen"]})
-        self.assertNotIn("UseSheen", self.store.assets[MATERIALS + "/MI_Velvet"].switches)
+        self.assertEqual(ctx.not_exact, {self.shared("MI_Velvet").get_name(): ["sheen"]})
+        self.assertNotIn("UseSheen", self.shared("MI_Velvet").switches)
 
     def test_the_expression_mode_leaves_the_shading_model_to_the_master(self):
         self.master.tags["PlynthShadingMode"] = "expression"
@@ -123,13 +139,14 @@ class InstanceTests(unittest.TestCase):
             "features": [], "depth_off": [], "not_carried": [],
             "overrides": {"blend": "opaque", "model": "clear_coat", "two_sided": False}})
         self.send(document([paint], []))
-        sets = self.store.assets[MATERIALS + "/MI_Paint"].props["base_property_overrides"].props
+        sets = self.shared("MI_Paint").props["base_property_overrides"].props
         self.assertNotIn("override_shading_model", sets)
 
     def test_the_instances_are_tagged_with_what_was_written(self):
         self.send()
-        oak = self.store.assets[MATERIALS + "/MI_OakPlanks"]
-        self.assertEqual(oak.tags[ue.TAG_BUILDING], "House")
+        oak = self.shared("MI_OakPlanks")
+        self.assertEqual(oak.tags[library_manifest.TAG_LIBRARY], "shared")
+        self.assertNotIn(ue.TAG_BUILDING, oak.tags)
         self.assertTrue(oak.tags[instance_state.TAG_VALUES])
         self.assertNotEqual(oak.tags[instance_state.TAG_VALUES], instance_state.UNKNOWN)
 
@@ -140,24 +157,26 @@ class InstanceTests(unittest.TestCase):
         self.assertEqual(ctx.edited, [])
         self.assertEqual(len(self.store.created), 3)
 
-    def test_a_changed_material_updates_an_instance_the_user_did_not_touch(self):
+    def test_a_changed_material_gets_a_new_shared_instance_and_the_old_one_stays(self):
         self.send()
+        before = self.shared("MI_Plaster")
         changed = entries()
         changed[1] = material("Plaster", klass="plaster", values={"roughness": 0.4})
         ctx = self.send(document(changed, SLOTS))
-        self.assertEqual(self.actions(ctx)["MI_Plaster"], "updated")
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"]
-        self.assertEqual(plaster.props["scalar_parameter_values"][0].props["parameter_value"], 0.4)
+        self.assertEqual(self.actions(ctx)["MI_Plaster"], "created")
+        old, new = self.all_shared("MI_Plaster")
+        self.assertIs(old, before)
+        self.assertIs(ctx.instances["Plaster"], new)
+        self.assertEqual(new.props["scalar_parameter_values"][0].props["parameter_value"], 0.4)
+        self.assertEqual(old.props["scalar_parameter_values"][0].props["parameter_value"], 0.9)
         self.assertEqual(ctx.edited, [])
 
-    def test_an_instance_the_user_changed_is_never_overwritten_only_reported(self):
+    def test_a_shared_instance_the_user_changed_is_never_overwritten_only_reported(self):
         self.send()
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"]
+        plaster = self.shared("MI_Plaster")
         Library.set_material_instance_scalar_parameter_value(plaster, "RoughnessScale", 3.0)
-        changed = entries()
-        changed[1] = material("Plaster", klass="plaster", values={"roughness": 0.4})
-        ctx = self.send(document(changed, SLOTS))
-        self.assertEqual(ctx.edited, [MATERIALS + "/MI_Plaster"])
+        ctx = self.send()
+        self.assertEqual(ctx.edited, [plaster.path])
         self.assertEqual(self.actions(ctx)["MI_Plaster"], "unchanged")
         names = [item.props["parameter_info"].props["name"] for item in plaster.props["scalar_parameter_values"]]
         self.assertEqual(sorted(names), ["Roughness", "RoughnessScale"])
@@ -165,19 +184,51 @@ class InstanceTests(unittest.TestCase):
 
     def test_a_switch_the_user_turned_on_counts_as_a_change(self):
         self.send()
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"]
+        plaster = self.shared("MI_Plaster")
         Library.set_material_instance_static_switch_parameter_value(plaster, "UseHeight", True)
         ctx = self.send()
-        self.assertEqual(ctx.edited, [MATERIALS + "/MI_Plaster"])
+        self.assertEqual(ctx.edited, [plaster.path])
 
-    def test_an_instance_from_before_the_note_was_written_is_made_again(self):
+    # Makes the building's own MI_Plaster as a send of 0.5.4 left it, with the note of what Plynth wrote.
+    def own_plaster(self):
+        own = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Plaster"))
+        own.tags[ue.TAG_BUILDING] = "House"
+        own.tags[ue.TAG_SOURCE] = "old"
+        Library.set_material_instance_parent(own, self.master)
+        Library.set_material_instance_scalar_parameter_value(own, "Roughness", 0.9)
+        instance_state.record(own)
+        return own
+
+    def test_the_buildings_own_instance_of_an_earlier_send_gives_way_to_the_shared_one(self):
+        self.own_plaster()
+        ctx = self.send()
+        self.assertIs(ctx.instances["Plaster"], self.shared("MI_Plaster"))
+        self.assertEqual(ctx.edited, [])
+        cleanup.run(ctx)
+        self.assertNotIn(MATERIALS + "/MI_Plaster", self.store.assets)
+
+    def test_an_own_instance_from_before_the_note_was_written_gives_way_too(self):
         old = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Plaster"))
         old.tags[ue.TAG_BUILDING] = "House"
         old.tags[ue.TAG_SOURCE] = "old"
         ctx = self.send()
-        self.assertEqual(self.actions(ctx)["MI_Plaster"], "updated")
-        self.assertIs(old.props["parent"], self.master)
+        self.assertIs(ctx.instances["Plaster"], self.shared("MI_Plaster"))
         self.assertEqual(ctx.edited, [])
+
+    def test_the_buildings_own_instance_the_user_changed_is_kept_for_the_building(self):
+        own = self.own_plaster()
+        old_texture = self.store.add(Texture("/Game/Plynth/House/Textures/T_Plaster_BaseColor"))
+        old_texture.tags[ue.TAG_BUILDING] = "House"
+        Library.set_material_instance_texture_parameter_value(own, "BaseColorMap", old_texture)
+        instance_state.record(own)
+        Library.set_material_instance_scalar_parameter_value(own, "RoughnessScale", 3.0)
+        ctx = self.send()
+        self.assertIs(ctx.instances["Plaster"], own)
+        self.assertEqual(ctx.edited, [MATERIALS + "/MI_Plaster"])
+        self.assertEqual(self.all_shared("MI_Plaster"), [])
+        cleanup.run(ctx)
+        self.assertIn(MATERIALS + "/MI_Plaster", self.store.assets)
+        self.assertIn(old_texture.path, self.store.assets)
 
     def test_an_asset_that_is_not_this_buildings_is_left_alone(self):
         theirs = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Plaster"))
@@ -188,22 +239,29 @@ class InstanceTests(unittest.TestCase):
 
     def test_an_instance_the_engine_will_not_show_is_kept(self):
         self.send()
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"]
+        plaster = self.shared("MI_Plaster")
         plaster.tags[instance_state.TAG_VALUES] = instance_state.UNKNOWN
         ctx = self.send()
-        self.assertEqual(ctx.edited, [MATERIALS + "/MI_Plaster"])
+        self.assertEqual(ctx.edited, [plaster.path])
 
-    def test_cleanup_removes_unused_instances_but_keeps_changed_ones(self):
+    def test_cleanup_never_touches_shared_instances(self):
         self.send()
-        Library.set_material_instance_vector_parameter_value(self.store.assets[MATERIALS + "/MI_OakPlanks"],
-                                                             "Tint", Color(1, 0, 0, 1))
         ctx = self.send(document([entries()[1]], SLOTS[:2]))
         cleanup.run(ctx)
-        left = sorted(path.rsplit("/", 1)[-1] for path in self.store.assets if "MI_" in path)
-        self.assertEqual(left, ["MI_OakPlanks", "MI_Plaster"])
-        self.assertIn(MATERIALS + "/MI_OakPlanks", ctx.edited)
-        removed = [entry["path"].rsplit("/", 1)[-1] for entry in ctx.result.assets if entry["action"] == "removed"]
-        self.assertEqual(removed, ["MI_Neutral_Glass"])
+        left = sorted(re.sub(r"_[0-9a-f]{8}$", "", path.rsplit("/", 1)[-1]) for path in self.store.assets if "MI_" in path)
+        self.assertEqual(left, ["MI_Neutral_Glass", "MI_OakPlanks", "MI_Plaster"])
+
+    def test_a_material_that_binds_a_texture_of_the_buildings_folder_stays_in_the_building(self):
+        self.store.add(Texture("/Game/Plynth/House/Textures/T_House_Interiors"))
+        room = material("Rooms")
+        ctx = fake_engine.context(self.folder, document([room], []))
+        ctx.texture_folder = TEXTURES
+        ctx.parents = {"master": self.master}
+        wanted = instance_plan.plan(room, {})
+        wanted["textures"]["InteriorAtlas"] = "/Game/Plynth/House/Textures/T_House_Interiors"
+        made = instances.build(ctx, room, wanted, self.master, "")
+        self.assertEqual(made.path, MATERIALS + "/MI_Rooms")
+        self.assertEqual(made.tags[ue.TAG_BUILDING], "House")
 
     def test_the_old_per_slot_instances_of_the_last_release_are_removed(self):
         old = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Wall_w1_Left"))

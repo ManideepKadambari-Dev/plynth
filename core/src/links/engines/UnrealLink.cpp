@@ -58,8 +58,8 @@ public:
     }
     ExportProfile profile() const override { return ExportProfile::Unreal; }
 
-    // What Unreal Engine takes best: repeated assets once, one mesh per floor with glass apart and at most
-    // kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
+    // What Unreal Engine takes best: repeated assets once, each floor cut into walls, floors and ceilings meshes, one
+    // glass mesh for the building and at most kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
     ExportShaping shaping() const override
     {
         ExportShaping shaping;
@@ -67,6 +67,8 @@ public:
         shaping.instances = true;
         shaping.splitByFloor = true;
         shaping.translucentApart = true;
+        shaping.glassTogether = true;
+        shaping.surfacesApart = true;
         shaping.maxMeshSlots = kUnrealMaxMeshSlots;
         shaping.packOrm = true;
         shaping.partsApart = true;
@@ -161,7 +163,8 @@ public:
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
-        const bool removing = delivery.action == EngineAction::Remove;
+        const bool cleaning = delivery.action == EngineAction::CleanShared;
+        const bool removing = delivery.action == EngineAction::Remove || cleaning;
         if (!removing && job["meshes"].empty()) {
             return fail(ErrorCode::InvalidValue, "The export wrote no building file to send to Unreal Engine.");
         }
@@ -176,7 +179,8 @@ public:
         node.machine = delivery.editor.machine;
         const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLinkScript)) + "\" \"" + pathToUtf8(jobFile) + "\"";
         const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
-        progress(removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
+        progress(cleaning ? "Looking for unused shared materials in " + project + "."
+                         : removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
         const UnrealCommandResult ran = runUnrealCommand(endpoint.endpoint, node, command, UnrealExecMode::ExecuteFile,
                                                          kUnrealDeliveryTimeout, stop);
         report.timing = timing;
@@ -208,6 +212,7 @@ public:
         report.userSlots = result.userSlots;
         report.blueprint = result.blueprint;
         if (result.interior) report.interior = EngineLinkReport::Interior{result.interior->blueprint, result.interior->dataLayer};
+        if (result.packed) report.packed = EngineLinkReport::Packed{result.packed->blueprint, result.packed->level};
         report.changedMeshes = 0;
         report.unchangedMeshes = 0;
         for (const EngineAssetResult& asset : result.assets) {
@@ -221,10 +226,16 @@ public:
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
         report.notes = resultNotes(answer);
+        if (!removing) {
+            for (std::string& note : unrealLumenNotes(delivery.project.plan)) {
+                if (std::find(report.notes.begin(), report.notes.end(), note) == report.notes.end()) report.notes.push_back(std::move(note));
+            }
+        }
         report.shaderPermutations = result.shaderPermutations;
         report.screenshot = result.screenshot;
         if (!result.ok) {
-            const char* what = removing ? "Removing the building in Unreal Engine failed." : "The import in Unreal Engine failed.";
+            const char* what = cleaning ? "Cleaning the shared materials in Unreal Engine failed."
+                               : removing ? "Removing the building in Unreal Engine failed." : "The import in Unreal Engine failed.";
             return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
         }
         return {};

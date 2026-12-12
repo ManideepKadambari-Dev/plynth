@@ -14,7 +14,9 @@ param(
     [int]$StepMinutes = 40,
     [switch]$LookOnly,
     [switch]$InteriorLayers,
+    [switch]$PackedLevel,
     [switch]$FarProxy,
+    [switch]$NightInteriors,
     [switch]$SaveLook,
     [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
@@ -703,6 +705,32 @@ try {
             Add-Step "${sample}: the street picture looks like the reference" $look.Passed $look.Note
         }
     }
+    # With -NightInteriors the first sample is sent again with fake interiors, then pictured by day and at night with
+    # MPC_Plynth's NightAmount at 0 and 1 (issue 270). The send's shader permutation count is noted.
+    if ($NightInteriors -and $firstSends.ContainsKey($Samples[0])) {
+        $sample = $Samples[0]
+        $label = "$sample-interiors"
+        $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--fake-interiors', 'on', '--project', $first[$sample]) 5
+        $problem = Get-AnswerProblem $set
+        Add-Step "${label}: link unreal set --fake-interiors on" (-not $problem) $problem
+        $sent = if ($problem) { $null } else { Invoke-Send $label $first[$sample] }
+        if ($sent -and -not (Get-AnswerProblem $sent)) {
+            $count = Get-Value (Get-Value $sent.Answer 'result') 'shader_permutations'
+            Add-Step "${label}: shader permutations" ($null -ne $count) "$count"
+            $tag = $script:buildingTags[$first[$sample]]
+            $dayShot = Join-Path $script:shots "$label-day.png"
+            $nightShot = Join-Path $script:shots "$label-night.png"
+            $day = Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$dayShot', 0.0, r'$scripts')"
+            Add-Step "${label}: day picture at NightAmount 0" ($day -and (Test-Path $dayShot)) $dayShot
+            $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
+                (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+            $lit = $dark -and (Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$nightShot', 1.0, r'$scripts')")
+            Add-Step "${label}: night picture at NightAmount 1" ($lit -and (Test-Path $nightShot)) $nightShot
+            $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
+                (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+            Add-Step "${label}: the test level is back at golden hour" $back ''
+        }
+    }
     # With -LookOnly the run ends after the first sends and their pictures.
     if ($LookOnly) { throw 'stop' }
 
@@ -810,6 +838,37 @@ try {
         }
     }
 
+    # With -PackedLevel the sample is sent with the packed level on: the result names BPP_<Building> and LV_<Building>_Packed,
+    # the self check's packed check passes, a packed copy stands beside the building's copy, and a second send changes nothing.
+    # An engine with no Python route for a Packed Level Actor makes the check fail with its plain sentence instead.
+    if ($PackedLevel -and $first.ContainsKey($ChangeSample)) {
+        $label = "$ChangeSample-packed"
+        $packedName = (Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name') + ' Packed'
+        $copy = Copy-Sample $ChangeSample $label $packedName
+        $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--packed-level', 'on', '--project', $copy) 5
+        $problem = Get-AnswerProblem $set
+        Add-Step "${label}: link unreal set --packed-level on" (-not $problem) $problem
+        $built = if ($problem) { $null } else { Invoke-Build $label $copy }
+        if ($built -and -not (Get-AnswerProblem $built)) {
+            $send = Invoke-Send $label $copy
+            if (-not (Get-AnswerProblem $send)) {
+                $result = Get-Value $send.Answer 'result'
+                $made = Get-Value $result 'packed'
+                $check = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'packed' })
+                $checkNote = if ($check.Count) { "check $($check[0].status): $($check[0].message)" } else { 'no packed check' }
+                $passed = $made -and $check.Count -gt 0 -and $check[0].status -eq 'pass'
+                Add-Step "${label}: the packed level and its Blueprint are made" $passed "packed $(Get-Value $made 'blueprint'), level $(Get-Value $made 'level'); $checkNote"
+                $beside = @(Get-Actors $send | Where-Object { $_.asset -like '*BPP_*' -and $_.action -in @('spawned', 'kept') })
+                Add-Step "${label}: a packed copy stands beside the building's copy" ($beside.Count -gt 0) "$($beside.Count) packed copies"
+                $again = Invoke-Send "$label-again" $copy
+                if (-not (Get-AnswerProblem $again)) {
+                    $moved = @(Get-Actors $again | Where-Object { $_.action -in @('spawned', 'moved', 'removed') })
+                    Add-Step "${label}: a second send leaves the copies alone" ($moved.Count -eq 0) "$($moved.Count) copies spawned, moved or removed"
+                }
+            }
+        }
+    }
+
     # With -FarProxy the sample is sent with a far version and an HLOD layer into a World Partition level. The editor then
     # writes a report: the far swap distance on the leaf of every placed door and window copy, the HLOD property the far
     # version carries, any HLOD actor and a picture of the far mesh alone.
@@ -869,7 +928,8 @@ try {
         $send = Invoke-Send $label $copy
         if (Get-AnswerProblem $send) { continue }
         $result = Get-Value $send.Answer 'result'
-        $made = @(Get-Assets $send @('texture', 'material', 'material_instance'))
+        # The far version keeps its own picture, glow picture and material, which no materials file can replace.
+        $made = @(Get-Assets $send @('texture', 'material', 'material_instance') | Where-Object { $_.path -notmatch '/(T_[^/]*_Far_(BaseColor|Glow)|M_[^/]*_Far)$' })
         $passed = (Get-Value $result 'pack_materials') -eq $false -and $made.Count -eq 0
         Add-Step "${label}: no texture or material asset" $passed "pack_materials $(Get-Value $result 'pack_materials'), $($made.Count) texture or material assets"
         # The building is one Blueprint; its check says every planned component is there as planned.

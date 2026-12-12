@@ -137,8 +137,9 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
             self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (5, 4))
-            # The flat ground and the PCG volume that scattered the copies are the two actors beside them.
-            self.assertEqual(result["level_counts"], {"actors": 502, "real_openings": 500})
+            # The template's cloud, the flat ground and the PCG volume that scattered the copies are the three actors
+            # beside them.
+            self.assertEqual(result["level_counts"], {"actors": 503, "real_openings": 500})
             self.assertEqual(result["placement"], {"asked": "pcg", "used": "pcg", "note": None})
             self.assertTrue(result["world_partition"])
             self.assertEqual(editor.properties["throttle_cpu_when_not_foreground"], False)
@@ -159,7 +160,7 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.destroyed, 7)
             copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
             self.assertEqual(len(copies), 500)
-            self.assertEqual(len(editor.actors), 502)
+            self.assertEqual(len(editor.actors), 503)
             # PCG put each copy on the grid spot, turn and building Python would have used, and the labels follow the spots.
             self.assert_copies_on_the_grid(result, copies, editor)
             volume = [actor for actor in editor.actors if isinstance(actor, fake_city_500.PcgVolume)][0]
@@ -181,8 +182,7 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(all(actor.folder == city_500.FOLDER for actor in copies))
             # The flat ground lies just below the copies, the engine's plane a quarter wider than the grid, always
             # loaded, and is no copy.
-            ground = editor.actors[0]
-            self.assertIsInstance(ground, fake_city_500.StaticMeshActor)
+            ground = [actor for actor in editor.actors if isinstance(actor, fake_city_500.StaticMeshActor)][0]
             self.assertEqual(ground.mesh, city_500.GROUND_MESH)
             self.assertEqual(ground.label, city_500.GROUND_LABEL)
             self.assertLess(ground.location.z, 0.0)
@@ -192,20 +192,21 @@ class DryRunTests(unittest.TestCase):
             self.assertNotIn(city_500.COPY_TAG, ground.props["tags"])
             widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
             self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
-            # Empty, every copy loaded, and every copy loaded with the copies' lights hidden; the last needs no memory
-            # report. The GPU stats go to the profile, and one ProfileGPU tree of the full city's fixed camera to the log.
-            self.assertEqual(editor.commands.count("csvprofile start"), 6)
-            self.assertEqual(editor.commands.count("csvprofile stop"), 6)
+            # Empty, every copy loaded, every copy loaded with the copies' lights hidden and with the template's cloud
+            # hidden; the last two need no memory report. The GPU stats go to the profile, and one ProfileGPU tree of the
+            # full city's fixed camera to the log.
+            self.assertEqual(editor.commands.count("csvprofile start"), 8)
+            self.assertEqual(editor.commands.count("csvprofile stop"), 8)
             self.assertEqual(editor.commands.count("memreport -full"), 2)
             self.assertIn("r.GPUCsvStatsEnabled 1", editor.commands)
             self.assertEqual(editor.commands.count(city_500.PROFILE_GPU), 1)
-            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL):
+            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL):
                 measure = result["measures"][label]
                 for phase in ("fixed", "fly"):
                     self.assertGreaterEqual(measure[phase]["frames"], 590)
                     self.assertEqual(measure[phase]["csv"]["frames"], 600)
                     self.assertEqual(set(measure[phase]["csv"]["gpu_passes"]), {"Basepass", "Lights"})
-                if label != city_500.LIGHTS_OFF_LABEL:
+                if label not in (city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL):
                     self.assertIn("process_physical_mb", measure["memory"])
                 else:
                     self.assertNotIn("memory", measure)
@@ -220,6 +221,19 @@ class DryRunTests(unittest.TestCase):
             # Every light of the copies is hidden for the third measure and shown again before the picture and the save.
             self.assertEqual((result["lights_hidden"], result["lights_shown"]), (1000, 1000))
             self.assertEqual(editor.shown_lights(), 1000)
+            # The template's cloud is hidden for the fourth measure and shown again after it.
+            self.assertEqual((result["clouds_hidden"], result["clouds_shown"]), (1, 1))
+            cloud = [actor for actor in editor.actors if isinstance(actor, fake_city_500.VolumetricCloud)][0]
+            self.assertIs(cloud.cloud.props["visible"], True)
+            # The census counts every copy's mesh components, door and window leaves included: the leaf is the one
+            # without Nanite and is kept out of occlusion tests; the cup has no distance field lighting and no
+            # collision. Brick is shared between the buildings, glass is the building's own, steel a plain material.
+            census = result["census"]
+            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 2500, 500))
+            self.assertEqual((census["no_occlusion_test"], census["no_distance_field"], census["no_collision"]),
+                             (500, 500, 500))
+            self.assertEqual((census["materials"], census["material_instances"], census["shared_material_instances"]),
+                             (3, 2, 1))
             lit = result["measures"]["city"]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
             dark = result["measures"][city_500.LIGHTS_OFF_LABEL]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
             self.assertEqual((lit, dark), (10.0, 0.0))
@@ -257,11 +271,12 @@ class DryRunTests(unittest.TestCase):
                 self.assertTrue(result["ok"], result["error"])
                 self.assertEqual(result["placement"]["used"], "python")
                 self.assertIn(why, result["placement"]["note"])
-                # What PCG made is gone: no volume, and only the 30 copies Python placed.
+                # What PCG made is gone: no volume, and only the 30 copies Python placed, beside the ground and the
+                # template's cloud.
                 copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
                 self.assertEqual(len(copies), 30)
                 self.assertFalse(any(isinstance(actor, fake_city_500.PcgVolume) for actor in editor.actors))
-                self.assertEqual(result["level_counts"]["actors"], 31)
+                self.assertEqual(result["level_counts"]["actors"], 32)
                 self.assert_copies_on_the_grid(result, copies, editor)
 
     def test_python_placement_can_be_asked_for(self):
@@ -344,6 +359,35 @@ class DryRunTests(unittest.TestCase):
                 self.assertIn(what, notes)
             self.assertEqual(len(result["notes"]), len(set(result["notes"])))
 
+    def test_the_cloud_measure_can_be_left_out_and_the_census_notes_missing_settings(self):
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                bare = fake_city_500.Part(static_mesh=fake_city_500.mesh("/Game/P/SM_Bare", False))
+                # Each copy gets one more mesh component, which has none of the settings the census reads.
+                original = fake_city_500.Actor.__init__
+
+                def with_bare(actor, cls, location, rotation):
+                    original(actor, cls, location, rotation)
+                    actor.parts["StaticMeshComponent"].append(bare)
+                fake_city_500.Actor.__init__ = with_bare
+                try:
+                    city_500.run(fake_city_500.write_settings(out, count=4, warmup_seconds=1.0, measure_seconds=1.0,
+                                                              clouds_off=False))
+                    while editor.callbacks and editor.ticks < 100000:
+                        editor.clock["now"] += editor.frame_seconds
+                        editor.ticks += 1
+                        editor.callbacks[1](editor.frame_seconds)
+                finally:
+                    fake_city_500.Actor.__init__ = original
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertNotIn(city_500.CLOUDS_OFF_LABEL, result["measures"])
+            self.assertNotIn("clouds_hidden", result)
+            self.assertEqual(result["census"]["not_nanite"], 8)
+            notes = " | ".join(result["notes"])
+            for what in ("occlusion", "distance field lighting", "collision", "materials"):
+                self.assertIn("the census found no %s setting" % what, notes)
+
     def test_a_missing_blueprint_ends_the_run_with_an_error(self):
         with tempfile.TemporaryDirectory() as out:
             editor = fake_city_500.drive(out, blueprints=["/Game/Plynth/Missing/BP_Missing"])
@@ -376,7 +420,7 @@ class FrameCapTests(unittest.TestCase):
         self.assertIn(("smooth_frame_rate", "bSmoothFrameRate", False), city_500.ENGINE_SETTINGS)
 
     def test_the_runner_starts_the_editor_with_smoothing_off(self):
-        runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "run-perf.ps1")
+        runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "perf-editor.ps1")
         with open(runner, "r", encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn(",[/Script/Engine.Engine]:bSmoothFrameRate=False", text)

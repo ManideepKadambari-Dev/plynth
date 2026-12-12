@@ -69,9 +69,11 @@ struct LinkArgs {
     std::string interiorsFolder;
     std::string nanite;
     std::string lods;
+    std::string cheapSmallProps;
     std::string lightDistance;
     std::string openings;
     std::string openingsRadius;
+    std::string packedLevel;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -165,9 +167,11 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["interiors_folder"] = options.interiorsFolder.empty() ? Json(nullptr) : Json(options.interiorsFolder);
     json["nanite"] = options.nanite;
     json["lods"] = options.lods;
+    json["cheap_small_props"] = options.cheapSmallProps;
     json["light_distance"] = options.lightDistance;
     json["openings"] = options.openingsNear ? "near" : "always";
     json["openings_radius"] = options.openingsRadius;
+    json["packed_level"] = options.packedLevel;
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -458,13 +462,14 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
-        args.lods.empty() && args.lightDistance.empty() && args.openings.empty() && args.openingsRadius.empty()) {
+        args.lods.empty() && args.cheapSmallProps.empty() && args.lightDistance.empty() && args.openings.empty() &&
+        args.openingsRadius.empty() && args.packedLevel.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
-                            "--light-distance, --openings or --openings-radius.");
+                            "--cheap-small-props, --light-distance, --openings, --openings-radius or --packed-level.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -629,6 +634,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     if (const auto value = onOff(args.lods)) {
         options.lods = *value;
     }
+    if (const auto value = onOff(args.cheapSmallProps)) {
+        options.cheapSmallProps = *value;
+    }
     if (lightDistance) {
         options.lightDistance = *lightDistance;
     }
@@ -637,6 +645,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (openingsRadius) {
         options.openingsRadius = *openingsRadius;
+    }
+    if (const auto value = onOff(args.packedLevel)) {
+        options.packedLevel = *value;
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -729,6 +740,33 @@ Answer linkRemove(const EngineLink& link, const RunContext& context, const LinkA
                                                       " because these still use them: " + users + "."});
     }
     return answer;
+}
+
+// Lists the shared material instances and textures no building uses, and with --yes deletes them (issue 220). The
+// answer is the link report: "shared_clean" is "dry_run" or "done" and each shared asset is in "assets".
+Answer linkClean(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    const std::string id(link.id());
+    const std::string command = "link " + id + " clean";
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    EngineLinkRequest request;
+    request.projectFolder = folder;
+    request.project = document.project();
+    request.link = id;
+    request.editor = args.editor;
+    request.action = EngineAction::CleanShared;
+    request.cleanDelete = args.yes;
+    const SessionKeeper keeper(folder);
+    const EngineLinkReport report =
+        runEngineLink(request, linkProgress(args.quiet ? nullptr : context.progress, ""), stopToken(context));
+    if (!report.status.ok()) {
+        return failure(command, report.status);
+    }
+    return success(command, engineLinkReportToJson(report));
 }
 
 // Answers with the last report of the link, read from build/links/<id>/link_report.json.
@@ -824,6 +862,18 @@ void addRemoveOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
+// Adds the options of clean.
+void addCleanOptions(CLI::App& sub, LinkArgs& args) {
+    sub.add_option("--editor", args.editor,
+                   "The editor to clean, by the id 'link status' lists. Default: the linked project's editor, or the "
+                   "only one open.")
+        ->type_name("id");
+    sub.add_flag("--yes", args.yes,
+                 "Delete the shared material instances and textures nothing uses. Without it the command only lists "
+                 "what would go.");
+    sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
+}
+
 // Adds the options of set.
 void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--pack-materials", args.packMaterials,
@@ -884,6 +934,10 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on (the default): meshes without Nanite, such as glass, get distance versions Unreal Engine makes "
                    "at half and a quarter of their triangles; the mesh itself is never changed. off: none.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--cheap-small-props", args.cheapSmallProps,
+                   "on (the default): props up to 0.5 m stay out of Lumen's distance fields and props up to 0.15 m "
+                   "have no collision. off: every prop keeps both.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--light-distance", args.lightDistance,
                    "The distance in metres at which each light of the building fades out, twice that for lights "
                    "outside the rooms. Default 40. off: lights never fade out.")
@@ -895,6 +949,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--openings-radius", args.openingsRadius,
                    "The distance in metres from the player within which doors and windows are real actors. Default 30.")
         ->type_name("METRES");
+    sub.add_option("--packed-level", args.packedLevel,
+                   "on: also send the building as a packed level, a level of its still meshes (LV_<Building>_Packed) and "
+                   "the Packed Level Actor Blueprint made from it (BPP_<Building>), for static buildings nobody enters. "
+                   "It has no lights, real doors or windows or interior. Default off.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
@@ -1008,7 +1067,7 @@ std::vector<CommandSpec> linkCommands() {
                                  "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
                                  "the door, window and light classes, World Partition, the building type, the "
                                  "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
-                                 "--fake-interiors and --interiors-folder.",
+                                 "--fake-interiors, --interiors-folder and --packed-level.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "
@@ -1018,6 +1077,11 @@ std::vector<CommandSpec> linkCommands() {
                                  "Take the building out of the level open in " + name + " and unlink it. With "
                                  "--with-folder --yes also delete its content folder there.",
                                  &linkRemove, &addRemoveOptions));
+        specs.push_back(linkSpec(link, "clean",
+                                 "List the shared material instances and textures in " + name + " that no building or "
+                                 "other asset uses (a dry run); with --yes delete them. Buildings share these, and "
+                                 "sends and removes never delete them.",
+                                 &linkClean, &addCleanOptions));
         specs.push_back(linkSpec(link, "report", "Show the last report of the " + name + " link.", &linkReport));
     }
     return specs;

@@ -502,6 +502,8 @@ TEST_CASE("a plain job shapes hidden faces only and carries the texture budget",
     REQUIRE(shaping["instances"] == false);
     REQUIRE(shaping["split_by_floor"] == false);
     REQUIRE(shaping["translucent_apart"] == false);
+    REQUIRE_FALSE(shaping.contains("glass_together"));
+    REQUIRE_FALSE(shaping.contains("surfaces_apart"));
     REQUIRE(shaping["max_mesh_slots"] == 0);
     REQUIRE(shaping["pack_orm"] == false);
     REQUIRE(shaping["instances_file"].is_null());
@@ -530,6 +532,8 @@ TEST_CASE("a shaped job names the instances file and the translucent slots", "[c
     settings.shaping.instances = true;
     settings.shaping.splitByFloor = true;
     settings.shaping.translucentApart = true;
+    settings.shaping.glassTogether = true;
+    settings.shaping.surfacesApart = true;
     settings.shaping.maxMeshSlots = 64;
     settings.shaping.packOrm = true;
     const std::vector<std::string> glass{"Living_Glass", "Glass_o3"};
@@ -541,6 +545,8 @@ TEST_CASE("a shaped job names the instances file and the translucent slots", "[c
     REQUIRE(shaping["instances"] == true);
     REQUIRE(shaping["instances_file"] == "My_Flat_Instances.fbx");
     REQUIRE(shaping["split_by_floor"] == true);
+    REQUIRE(shaping["glass_together"] == true);
+    REQUIRE(shaping["surfaces_apart"] == true);
     REQUIRE(shaping["max_mesh_slots"] == 64);
     REQUIRE(shaping["pack_orm"] == true);
     REQUIRE(shaping["translucent_slots"] == Json::array({"Living_Glass", "Glass_o3"}));

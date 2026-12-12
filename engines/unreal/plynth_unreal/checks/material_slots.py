@@ -21,6 +21,7 @@ def run(ctx):
             return user_slots.material_path(ctx.instances[key])
         return ctx.materials_folder + "/" + instance_plan.instance_name(keys[key])
 
+    far_owned = getattr(ctx, "far_owned", set())
     problems = []
     slots = 0
     kept = 0
@@ -38,7 +39,7 @@ def run(ctx):
                 kept += 1
                 continue
             if not ctx.pack:
-                if material_path.startswith(ctx.content_path + "/"):
+                if material_path.startswith(ctx.content_path + "/") and material_path not in far_owned:
                     problems.append("%s slot %s still uses %s" % (mesh.get_name(), name, material_path))
                 continue
             wanted = expected_path(name)
@@ -49,7 +50,7 @@ def run(ctx):
                                                                      material_path or "no material", wanted))
     if not ctx.pack:
         left = [path for path in ue.list_folder(ctx.content_path)
-                if isinstance(ue.load(path), unreal.MaterialInterface)]
+                if path not in far_owned and isinstance(ue.load(path), unreal.MaterialInterface)]
         if left:
             problems.append("%d material assets are still there" % len(left))
     if problems:
