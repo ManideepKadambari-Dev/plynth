@@ -38,8 +38,11 @@ function Get-UnrealCandidateRoots {
         } catch { }
     }
     $programFiles = if ($env:ProgramFiles) { $env:ProgramFiles } else { 'C:\Program Files' }
-    $epic = Join-Path $programFiles 'Epic Games'
-    if (Test-Path -LiteralPath $epic) {
+    # The launcher's default folder, and the user folder it offers when Program Files is not writable.
+    $folders = @((Join-Path $programFiles 'Epic Games'))
+    if ($env:USERPROFILE) { $folders += (Join-Path $env:USERPROFILE 'Epic Games') }
+    foreach ($epic in $folders) {
+        if (-not (Test-Path -LiteralPath $epic)) { continue }
         foreach ($folder in @(Get-ChildItem -LiteralPath $epic -Directory -Filter 'UE_5.*' -ErrorAction SilentlyContinue)) {
             [void]$roots.Add($folder.FullName)
         }
