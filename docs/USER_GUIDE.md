@@ -2645,9 +2645,10 @@ Real lumens only look right beside a real sun of about 100,000 lux. Unreal Engin
 
 - A sun of 2000 lux or more counts as physically scaled, and the lights keep their real lumens. Use automatic exposure in such a level, as in real life.
 - A dimmer sun gives every light sun/2000 of its lumens: half a percent with a 10 lux sun, so an 800 lumen bulb gets 4. A lit room then gets about a twentieth of the sun's light. By day the lights barely show; at night, with a dim moon and the exposure raised for it, rooms, soffits and windows read lit and warm without glare.
-- A level whose sun is below 3 lux is taken as night and scaled like a 10 lux day, so a night send gives the same lights as a day send. A level with no sun is scaled the same way.
+- A level whose directional light is below 3 lux is a night level, and that light is the moon. At night the lamps light the street, so each light gets moon/20 of its lumens: 2 percent with a 0.4 lux moon, so a lit room gets about five times the moon's light and rooms, soffits and wall washes read lit and warm. A moon of 0 counts as 0.4 lux. A level with no directional light is scaled like a 10 lux day.
+- Plynth's warm white light colour comes out of Unreal's tone curve almost white, so it is sent as a warm lamp of about 2900 K. Other colours are kept.
 
-The sun is the brightest directional light that lights the sky (Atmosphere Sun Light), else the brightest directional light. The send notes say the factor, and your own light class gets the scaled value in `Intensity`. Send again after you change the level's sun. Blender, the FBX and the gameplay file keep the real lumens.
+The sun is the brightest directional light that lights the sky (Atmosphere Sun Light), else the brightest directional light. The send notes say the factor, and your own light class gets the scaled value in `Intensity`. Lights are set at the send: send again after you change the level's sun or turn it from day to night. Blender, the FBX and the gameplay file keep the real lumens.
 
 ## Collision
 

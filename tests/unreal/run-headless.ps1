@@ -419,9 +419,10 @@ function Start-Editor {
 $script:NightWhiteLimit = 4.0
 
 # Measures a night picture. The sky (top fifth) must be dark, which a daylight picture never is, and the picture
-# as a whole must be neither black nor washed out, with few pixels burnt out to white. The strips are checked on their own by Measure-StripReading,
+# as a whole must be neither black nor washed out, with few pixels burnt out to white. The close picture, whose top
+# is the soffit and not the sky, is read without the sky test. The strips are checked on their own by Measure-StripReading,
 # because in this wide view they are only a few pixels.
-function Measure-NightPicture([string]$path) {
+function Measure-NightPicture([string]$path, [bool]$withSky = $true) {
     if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
     Add-Type -AssemblyName System.Drawing
     $bitmap = New-Object System.Drawing.Bitmap $path
@@ -445,7 +446,8 @@ function Measure-NightPicture([string]$path) {
         $mean = $sum / [Math]::Max(1, $count)
         $sky = $skySum / [Math]::Max(1, $skyCount)
         $whitePercent = 100.0 * $white / [Math]::Max(1, $count)
-        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120 -and $whitePercent -le $script:NightWhiteLimit
+        $skyDark = (-not $withSky) -or $sky -le 30
+        $passed = $skyDark -and $mean -ge 6 -and $mean -le 120 -and $whitePercent -le $script:NightWhiteLimit
         return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}, white {2:N2}% (at most {3})' -f $sky, $mean, $whitePercent, $script:NightWhiteLimit) }
     } finally { $bitmap.Dispose() }
 }
@@ -477,6 +479,29 @@ function Measure-NightWindows([string]$path) {
         $warmth = ($red - $blue) / $lit
         $passed = $whitePercent -le $script:NightWindowWhiteLimit -and $warmth -ge $script:NightWindowWarmth
         return @{ Passed = $passed; Note = ('{0} lit samples, {1:N1}% near white (at most {2}), red {3:N1} above blue (at least {4})' -f $lit, $whitePercent, $script:NightWindowWhiteLimit, $warmth, $script:NightWindowWarmth) }
+    } finally { $bitmap.Dispose() }
+}
+
+# A lived-in night street shows warm lamp light: rooms behind the windows and the washes of downlights and soffits.
+# At least WarmLightLimit percent of the close night picture must be lit and warm (red 120 or more and at least 40
+# above blue). The 0.5.6 run with lamps at half a percent at night scored 0.05 percent.
+$script:WarmLightLimit = 3.0
+
+function Measure-WarmLight([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $count = 0; $warm = 0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $count++
+                if ($pixel.R -ge 120 -and ($pixel.R - $pixel.B) -ge 40) { $warm++ }
+            }
+        }
+        $percent = 100.0 * $warm / [Math]::Max(1, $count)
+        return @{ Passed = ($percent -ge $script:WarmLightLimit); Note = ('{0:N2}% of the picture lit and warm (at least {1})' -f $percent, $script:WarmLightLimit) }
     } finally { $bitmap.Dispose() }
 }
 
@@ -937,6 +962,10 @@ try {
             $picture = Join-Path (Join-Path $script:run 'shots') "$label-street.png"
             $measured = Measure-NightPicture $picture
             Add-Step "${label}: the night picture is dark with a lit building" $measured.Passed $measured.Note
+            $warm = Measure-WarmLight (Join-Path (Join-Path $script:run 'shots') "$label.png")
+            Add-Step "${label}: the close night picture shows warm lamp light" $warm.Passed $warm.Note
+            $closeWhite = Measure-NightPicture (Join-Path (Join-Path $script:run 'shots') "$label.png") $false
+            Add-Step "${label}: the close night picture has little white" $closeWhite.Passed $closeWhite.Note
             $stripReading = Measure-StripReading (Join-Path (Join-Path $script:run 'shots') "$label-strip.json")
             Add-Step "${label}: a camera aimed at a light strip reads its glow" $stripReading.Passed $stripReading.Note
         }

@@ -9,20 +9,43 @@ from . import ue
 #
 # A sun at or above PHYSICAL_SUN_LUX is physically scaled and the lights keep their real lumens. Below it the lights
 # get sun / PHYSICAL_SUN_LUX of their lumens, which puts a lit room of about 100 lux at a twentieth of the sun's
-# light: by day the lights barely show, and at night, with a moon near a thirtieth of the day sun and the exposure
-# raised for it, rooms and soffits read lit without burning out. Real life is 1 to 1000, which a level with a 10
-# lux sun and a moon of 0.4 lux cannot show at both times of day.
+# light, so by day the lights barely show. A night level is scaled to its moon (below). Lights are written at the
+# send, so a level that changes between day and night is sent again to match.
 PHYSICAL_SUN_LUX = 2000.0
-# A level whose sun is dimmer than this is a night scene, as in screenshot.py. Its lights are scaled as if the day
-# sun were DAY_SUN_LUX, the sun of Unreal's templates, so a night send and a day send give the same lights.
+# A level whose directional light is dimmer than this is a night scene, as in screenshot.py, and that light is the
+# moon. At night the lamps are what lights the street, so they are scaled to the moon instead: a lit room of about
+# 100 lux gets NIGHT_ROOM_TIMES the moon's light (moon / NIGHT_MOON_SHARE of the real lumens, 2 percent with a 0.4 lux
+# moon). Rooms, soffits and wall washes then read lit and warm through the dark; at 1 to 1000, as in real life, they
+# burn out. A moon of 0 counts as DEFAULT_MOON_LUX. A level with no directional light is scaled like a DAY_SUN_LUX
+# day, the sun of Unreal's templates.
 NIGHT_SUN_LUX = 3.0
+NIGHT_ROOM_TIMES = 5.0
+NIGHT_MOON_SHARE = 100.0 / NIGHT_ROOM_TIMES
+DEFAULT_MOON_LUX = 0.4
 DAY_SUN_LUX = 10.0
+# Plynth's warm white, (1.0, 0.9, 0.8), comes out of Unreal's tone curve nearly white, so lights of that colour are
+# sent as a warm lamp of about 2900 K, as household lamps are. Other colours are kept.
+PLYNTH_WARM_WHITE = (1.0, 0.9, 0.8)
+LAMP_COLOUR = (1.0, 0.7, 0.42)
+SAME_COLOUR = 0.02
 
 
-# Returns the factor for a level whose sun gives so many lux (None when it has no sun).
+# Returns the factor for a level whose sun (or moon, below NIGHT_SUN_LUX) gives so many lux, None when it has none.
 def scale_for(sun_lux):
-    sun = DAY_SUN_LUX if sun_lux is None or sun_lux < NIGHT_SUN_LUX else float(sun_lux)
-    return min(1.0, sun / PHYSICAL_SUN_LUX)
+    if sun_lux is None:
+        return min(1.0, DAY_SUN_LUX / PHYSICAL_SUN_LUX)
+    if sun_lux < NIGHT_SUN_LUX:
+        moon = float(sun_lux) if sun_lux > 0.0 else DEFAULT_MOON_LUX
+        return min(1.0, moon / NIGHT_MOON_SHARE)
+    return min(1.0, float(sun_lux) / PHYSICAL_SUN_LUX)
+
+
+# Returns the colour a light is sent with: the warm lamp for Plynth's warm white, else its own.
+def lamp_colour(colour):
+    if colour is not None and len(colour) >= 3 and all(abs(float(colour[i]) - PLYNTH_WARM_WHITE[i]) <= SAME_COLOUR
+                                                       for i in range(3)):
+        return list(LAMP_COLOUR) + [float(c) for c in colour[3:]]
+    return colour
 
 
 # Returns the intensity of the level's sun in lux: the brightest directional light that lights the sky, else the
@@ -46,8 +69,8 @@ def level_sun_lux():
     return max(others) if others else None
 
 
-# Scales the brightness of every planned light, Plynth's own and the user's light class, to the level's sun, and
-# notes the factor in the result. Returns the factor.
+# Scales the brightness of every planned light, Plynth's own and the user's light class, to the level's sun or moon,
+# sends Plynth's warm white as a warm lamp, and notes the factor in the result. Returns the factor.
 def apply(ctx, specs):
     sun = level_sun_lux()
     factor = scale_for(sun)
@@ -57,13 +80,23 @@ def apply(ctx, specs):
         values = item.get("values") or {}
         if item.get("kind") == "light" and "lumens" in values:
             values["lumens"] = round(float(values["lumens"]) * factor, 4)
+            if "color" in values:
+                values["color"] = lamp_colour(values["color"])
             lights += 1
         elif item.get("kind") == "child" and isinstance(values.get("data"), dict) and "Intensity" in values["data"]:
-            values["data"]["Intensity"] = round(float(values["data"]["Intensity"]) * factor, 4)
+            data = values["data"]
+            data["Intensity"] = round(float(data["Intensity"]) * factor, 4)
+            if "LightColor" in data:
+                data["LightColor"] = lamp_colour(data["LightColor"])
             lights += 1
     if lights and factor < 1.0:
-        where = "a sun of %.4g lux" % sun if sun is not None and sun >= NIGHT_SUN_LUX else (
-            "a night level, taken as a day sun of %g lux" % DAY_SUN_LUX)
+        if sun is None:
+            where = "a level with no sun, taken as a day sun of %g lux" % DAY_SUN_LUX
+        elif sun < NIGHT_SUN_LUX:
+            where = "a night level with a moon of %.4g lux" % (sun if sun > 0.0 else DEFAULT_MOON_LUX)
+        else:
+            where = "a sun of %.4g lux" % sun
         ctx.result.note("The building's %d lights give %.3g%% of their real lumens to match %s; a sun of %g lux or "
-                        "more keeps real lumens." % (lights, factor * 100.0, where, PHYSICAL_SUN_LUX))
+                        "more keeps real lumens, and a level that turns from day to night is sent again to match."
+                        % (lights, factor * 100.0, where, PHYSICAL_SUN_LUX))
     return factor

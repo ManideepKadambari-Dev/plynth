@@ -64,11 +64,20 @@ class ScaleTests(unittest.TestCase):
         self.assertEqual(light_scale.scale_for(2000.0), 1.0)
         self.assertEqual(light_scale.scale_for(100000.0), 1.0)
 
-    # A night level (moon dimmer than 3 lux) and a level with no sun are scaled like a template day, so a night send
-    # gives the same lights as a day send.
-    def test_night_and_no_sun_use_the_day_sun(self):
-        self.assertAlmostEqual(light_scale.scale_for(0.4), 0.005)
+    # A night level (directional light dimmer than 3 lux) is scaled to its moon, so a lit room of 100 lux gets five
+    # times the moon's light: 2 percent with a 0.4 lux moon; a moon of 0 counts as 0.4 lux. A level with no
+    # directional light is scaled like a template day.
+    def test_night_scales_to_the_moon(self):
+        self.assertAlmostEqual(light_scale.scale_for(0.4), 0.02)
+        self.assertAlmostEqual(light_scale.scale_for(0.1), 0.005)
+        self.assertAlmostEqual(light_scale.scale_for(0.0), 0.02)
         self.assertAlmostEqual(light_scale.scale_for(None), 0.005)
+
+    # Plynth's warm white is sent as a warm lamp; another colour, and the alpha of a light class colour, are kept.
+    def test_warm_white_becomes_a_warm_lamp(self):
+        self.assertEqual(light_scale.lamp_colour([1.0, 0.9, 0.8]), [1.0, 0.7, 0.42])
+        self.assertEqual(light_scale.lamp_colour([1.0, 0.9, 0.8, 1.0]), [1.0, 0.7, 0.42, 1.0])
+        self.assertEqual(light_scale.lamp_colour([0.2, 0.4, 1.0]), [0.2, 0.4, 1.0])
 
     # The sun is the brightest directional light that lights the sky; a light that does not wins only when no
     # light does.
@@ -92,9 +101,20 @@ class ScaleTests(unittest.TestCase):
             self.assertAlmostEqual(light_scale.apply(ctx, specs), 0.006)
         self.assertAlmostEqual(specs[0]["values"]["lumens"], 4.8)
         self.assertAlmostEqual(specs[1]["values"]["data"]["Intensity"], 4.8)
+        self.assertEqual(specs[0]["values"]["color"], [1.0, 0.7, 0.42])
+        self.assertEqual(specs[1]["values"]["data"]["LightColor"], [1.0, 0.7, 0.42, 1.0])
         self.assertEqual(specs[2]["values"]["data"], {"OpenAngle": 90.0})
         self.assertEqual(ctx.light_scale, 0.006)
         self.assertTrue(any("0.6% of their real lumens" in note and "12 lux" in note for note in ctx.result.notes))
+
+    # At night the result names the moon the lights were scaled to.
+    def test_night_note_names_the_moon(self):
+        specs = [lamp(800.0)]
+        ctx = Ctx()
+        with mock.patch.object(light_scale.ue, "actors", return_value=level_with(sun_actor(0.4, sky=False))):
+            self.assertAlmostEqual(light_scale.apply(ctx, specs), 0.02)
+        self.assertAlmostEqual(specs[0]["values"]["lumens"], 16.0)
+        self.assertTrue(any("a moon of 0.4 lux" in note for note in ctx.result.notes))
 
     # With a physically scaled sun the lumens stay real and no note is written.
     def test_physical_sun_keeps_real_lumens(self):

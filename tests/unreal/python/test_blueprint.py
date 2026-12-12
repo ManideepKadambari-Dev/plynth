@@ -645,7 +645,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 0.0)
 
     # A light component gets lumens, scaled to the level's sun (the stand-in level has none, so a 10 lux template
-    # day: half a percent), its cone and colour, moves, and is counted by its check.
+    # day: half a percent), its cone and colour (Plynth's warm white sent as a warm lamp), moves, and is counted by
+    # its check.
     def test_lights(self):
         ctx = self.context()
         spot = {"label": "Square_Spot_cf1_00", "id": "cf1", "location": [10.0, 20.0, 290.0], "rotation": (-90.0, 0.0, 0.0),
@@ -659,7 +660,7 @@ class StepTests(unittest.TestCase):
         self.assertEqual(ctx.light_scale, 0.005)
         self.assertEqual(lamp.props["outer_cone_angle"], 30.0)
         self.assertEqual(lamp.props["intensity_units"], "LightUnits.LUMENS")
-        self.assertEqual(lamp.color, (1.0, 0.9, 0.8, 1.0))
+        self.assertEqual(lamp.color, (1.0, 0.7, 0.42, 1.0))
         self.assertEqual(lights_check.count_check(ctx, "spot", 1, "spot lights")[0], "pass")
         self.assertEqual(lights_check.count_check(ctx, "spot", 2, "spot lights")[0], "warning")
 
