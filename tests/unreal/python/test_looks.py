@@ -194,13 +194,14 @@ class ApplyTests(unittest.TestCase):
 
 
 class PlanTests(unittest.TestCase):
-    # The far glass is opaque, dark, smooth and reflective, and takes out every see-through part.
+    # The far glass is opaque, dark, smooth and reflective, and takes out every see-through part. It is masked, so the
+    # glass component's leaf glass switch hides the still leaves' panes in it too.
     def test_opaque_glass(self):
         glass = entry("glass_clear", "translucent")
         wanted = instance_plan.plan(glass, {})
         self.assertEqual(wanted["overrides"]["blend"], "translucent")
         far = instance_plan.opaque_glass_plan(glass, wanted)
-        self.assertEqual(far["overrides"]["blend"], "opaque")
+        self.assertEqual(far["overrides"]["blend"], "masked")
         self.assertNotIn("Opacity", far["scalars"])
         self.assertTrue(far["switches"]["UseSpecular"])
         self.assertEqual(far["scalars"]["Roughness"], instance_plan.FAR_GLASS_ROUGHNESS)
@@ -221,7 +222,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(found["vectors"]["InteriorRoomSize"], [400.0, 280.0, 500.0, 0.0])
         self.assertEqual(found["overrides"]["blend"], "masked", "masked, so it hides the still leaves' panes")
         far = instance_plan.opaque_glass_plan(glass, instance_plan.plan(glass, {}))
-        self.assertEqual(far["overrides"]["blend"], "opaque")
+        self.assertEqual(far["overrides"]["blend"], "masked")
 
     # A kit piece's material gets its tile size into the tiling; one metre tiles and world mapping need nothing.
     def test_kit_tiling(self):
