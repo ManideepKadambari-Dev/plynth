@@ -556,6 +556,33 @@ function Measure-Look([string]$picture, [string]$reference) {
     return @{ Passed = $passed; Note = ('colour distance {0:N1} on average (at most {1}), {2:N1} at the worst tenth (at most {3})' -f $mean, $script:LookMeanLimit, $worst, $script:LookWorstLimit) }
 }
 
+# Plays a sent sample in the editor with its real doors kept near (0.5.6): the still leaves hide and the building's
+# glass hides their panes, a door opens and turns, the building stays near while it is open, and once it is shut and the
+# building far the real doors go, the still leaves show and the panes show again, so the glass is never doubled or
+# missing. Each check is read from the report the editor writes and recorded as a step.
+function Invoke-LeafGlass([string]$label, [string]$project) {
+    $tag = $script:buildingTags[$project]
+    $report = Join-Path $script:run "$label.json"
+    $calls = @("plynth_test_level.leaf_glass_start(r'$tag', r'$report')", 'plynth_test_level.leaf_glass_near()',
+        'plynth_test_level.leaf_glass_near()', 'plynth_test_level.leaf_glass_far_while_open()',
+        'plynth_test_level.leaf_glass_still_open()', 'plynth_test_level.leaf_glass_end()')
+    $ran = $true
+    foreach ($call in $calls) {
+        $ran = (Invoke-EditorPython "import plynth_test_level; $call") -and $ran
+        # The play session takes a while to start; each later step waits for a few of the Openings checks.
+        Start-Sleep -Seconds $(if ($call -like '*leaf_glass_start*') { 20 } else { 3 })
+    }
+    Add-Step "${label}: the play session ran every step" $ran $report
+    if (Test-Path $report) {
+        $found = [System.IO.File]::ReadAllText($report) | ConvertFrom-Json
+        foreach ($entry in @(Get-List $found.steps)) {
+            if ($entry.step -in @('near', 'open', 'far while open', 'far and shut')) {
+                Add-Step "${label}: $($entry.step)" ([bool]$entry.passed) $entry.note
+            }
+        }
+    }
+}
+
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
 function Write-Summary {
     $lines = @('', 'Headless Unreal run', "Run folder: $script:run", '')
@@ -718,6 +745,9 @@ try {
             Add-Step "${sample}: the street picture looks like the reference" $look.Passed $look.Note
         }
     }
+    # With -LeafGlass the first sample is played with its real doors (Invoke-LeafGlass); with -NightInteriors too it is
+    # played again after its send with fake interiors, below.
+    if ($LeafGlass -and $firstSends.ContainsKey($Samples[0])) { Invoke-LeafGlass "$($Samples[0])-leaf-glass" $first[$Samples[0]] }
     # With -NightInteriors the first sample is sent again with fake interiors, then pictured by day and at night with
     # MPC_Plynth's NightAmount at 0 and 1 (issue 270). The send's shader permutation count is noted.
     if ($NightInteriors -and $firstSends.ContainsKey($Samples[0])) {
@@ -742,33 +772,8 @@ try {
             $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
             Add-Step "${label}: the test level is back at golden hour" $back ''
-        }
-    }
-    # With -LeafGlass the first sample is played in the editor with its real doors kept near (0.5.6): the still leaves
-    # hide and the building's glass hides their panes, a door opens and turns, the building stays near while it is open,
-    # and once it is shut and the building far the real doors go, the still leaves show and the panes show again, so
-    # the glass is never doubled or missing. Each check is read from the report the editor writes.
-    if ($LeafGlass -and $firstSends.ContainsKey($Samples[0])) {
-        $label = "$($Samples[0])-leaf-glass"
-        $tag = $script:buildingTags[$first[$Samples[0]]]
-        $report = Join-Path $script:run "$label.json"
-        $calls = @("plynth_test_level.leaf_glass_start(r'$tag', r'$report')", 'plynth_test_level.leaf_glass_near()',
-            'plynth_test_level.leaf_glass_near()', 'plynth_test_level.leaf_glass_far_while_open()',
-            'plynth_test_level.leaf_glass_still_open()', 'plynth_test_level.leaf_glass_end()')
-        $ran = $true
-        foreach ($call in $calls) {
-            $ran = (Invoke-EditorPython "import plynth_test_level; $call") -and $ran
-            # The play session takes a while to start; each later step waits for a few of the Openings checks.
-            Start-Sleep -Seconds $(if ($call -like '*leaf_glass_start*') { 20 } else { 3 })
-        }
-        Add-Step "${label}: the play session ran every step" $ran $report
-        if (Test-Path $report) {
-            $found = [System.IO.File]::ReadAllText($report) | ConvertFrom-Json
-            foreach ($entry in @(Get-List $found.steps)) {
-                if ($entry.step -in @('near', 'open', 'far while open', 'far and shut')) {
-                    Add-Step "${label}: $($entry.step)" ([bool]$entry.passed) $entry.note
-                }
-            }
+            # The interior windows are masked so they hide the still leaves' panes too; the same play checks them.
+            if ($LeafGlass) { Invoke-LeafGlass "$label-leaf-glass" $first[$sample] }
         }
     }
     # With -LookOnly the run ends after the first sends and their pictures.

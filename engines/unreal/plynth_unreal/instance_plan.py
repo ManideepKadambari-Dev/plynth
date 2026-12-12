@@ -244,10 +244,13 @@ def opaque_glass_plan(entry, wanted):
 
 
 # Returns the plan of the interior window version of a see-through material (issue 257): the opaque glass with the
-# room pictures of the interiors atlas behind it. interiors holds the atlas asset name, its columns, rows and room
-# count, the back wall fraction and the room size in metres.
+# room pictures of the interiors atlas behind it, masked so it hides the panes of the still door leaves and window
+# sashes while the real doors are there (the master's opacity mask is 1 everywhere else, so it looks as an opaque one).
+# interiors holds the atlas asset name, its columns, rows and room count, the back wall fraction and the room size in
+# metres.
 def interior_plan(entry, wanted, interiors):
     found = opaque_glass_plan(entry, wanted)
+    found["overrides"]["blend"] = "masked"
     found["switches"]["UseInteriorMapping"] = True
     found["textures"]["InteriorAtlas"] = interiors["asset"]
     found["vectors"]["InteriorGrid"] = [float(interiors["columns"]), float(interiors["rows"]),

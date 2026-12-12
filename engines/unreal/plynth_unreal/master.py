@@ -12,8 +12,8 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # need (USAGES). 7: glass draws without the refraction pass (issue 273) and interior windows and far glass light up at
 # night from MPC_Plynth (issue 270). 8: an instance whose CopyLane names a lane reads its colour and roughness from
 # that lane of the component's custom primitive data, so building materials that differ only in those share one
-# instance (issue 268). 9: glass hides the panes of the still door leaves and window sashes while the real doors are
-# there (leaf_panes_hidden).
+# instance (issue 268). 9: glass and masked interior windows hide the panes of the still door leaves and window sashes
+# while the real doors are there (leaf_panes_kept).
 GRAPH_VERSION = "master-graph-9"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
@@ -717,20 +717,23 @@ def glass_opacity(g, own, coordinates):
     return g.switch("UseTransmission", lowest, own)
 
 
-# Returns the opacity with the panes of the still door leaves and window sashes taken out while the building's real
-# doors are there (0.5.6): the building's glass mesh marks those panes with 1 in UV channel LEAF_GLASS_UV, and the near
-# openings component sets PlynthLeafGlass in the glass component's custom primitive data to 1 while the real doors,
-# which carry their own glass, stand in the leaves' place. Any other mesh or component reads 0 and keeps its opacity.
-def leaf_panes_hidden(g, opacity):
+# Returns what keeps a pane: 0 on the panes of the still door leaves and window sashes while the building's real doors
+# are there (0.5.6), 1 everywhere else. The building's glass mesh marks those panes with 1 in UV channel LEAF_GLASS_UV,
+# and the near openings component sets PlynthLeafGlass in the glass component's custom primitive data to 1 while the
+# real doors, which carry their own glass, stand in the leaves' place. Any other mesh or component reads 0 and keeps
+# everything. It multiplies the glass opacity and the opacity mask, so an interior window, which is masked, hides the
+# panes too.
+def leaf_panes_kept(g):
     marks = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "r")
     hidden = g.math(unreal.MaterialExpressionMultiply, marks, custom_primitive(g, "PlynthLeafGlass"))
-    return g.math(unreal.MaterialExpressionMultiply, opacity, g.single(unreal.MaterialExpressionOneMinus, hidden))
+    return g.single(unreal.MaterialExpressionOneMinus, hidden)
 
 
 # Makes the outputs of the surface models and the extra channels: subsurface, sheen (cloth), clear coat, specular,
 # transmission. The model itself is chosen by each instance's shading model override, or by this material's own
-# switches in the expression mode. Returns the names of the features this engine would not take.
-def surface_outputs(g, material, coordinates, mode, opacity, problems):
+# switches in the expression mode. kept (leaf_panes_kept) takes the still leaves' panes out of the glass opacity.
+# Returns the names of the features this engine would not take.
+def surface_outputs(g, material, coordinates, mode, opacity, problems, kept):
     mul = unreal.MaterialExpressionMultiply
     black = g.triple(0.0, 0.0, 0.0)
     strength = g.single(unreal.MaterialExpressionSaturate, g.math(
@@ -747,8 +750,8 @@ def surface_outputs(g, material, coordinates, mode, opacity, problems):
                 material, problems, "custom_data")
     soft_output(g.switch("UseClearCoat", coat_rough, g.number(0.0)), "MP_CUSTOM_DATA_1", material, problems,
                 "custom_data")
-    soft_output(g.switch("UseSubsurface", strength, leaf_panes_hidden(g, glass_opacity(g, opacity, coordinates))),
-                "MP_OPACITY", material, problems, "opacity")
+    shown = g.math(mul, glass_opacity(g, opacity, coordinates), kept)
+    soft_output(g.switch("UseSubsurface", strength, shown), "MP_OPACITY", material, problems, "opacity")
     plain = g.number(0.5)
     shown = g.switch("UseSpecularMap", read(g, "SpecularMap", coordinates), g.scalar("Specular"), on_output="R")
     soft_output(g.switch("UseSpecular", shown, plain), "MP_SPECULAR", material, problems, "specular")
@@ -844,12 +847,13 @@ def build_graph(material, defaults, mode, collection=None):
     occlusion = with_packed(g, packed, "R", channel_source(g, "occlusion", coordinates))
     to_output(g.lerp(g.number(1.0), occlusion, g.scalar("OcclusionStrength")), OUTPUTS["occlusion"], material)
     opacity = channel_source(g, "opacity", coordinates)
-    to_output(opacity, "MP_OPACITY_MASK", material)
+    kept = leaf_panes_kept(g)
+    to_output(g.math(unreal.MaterialExpressionMultiply, opacity, kept), "MP_OPACITY_MASK", material)
     lit_room = g.math(unreal.MaterialExpressionMultiply, room, g.scalar("InteriorLight"))
     if collection is None:
         problems.append("night")
     to_output(night_emissive(g, lit_room, emissive(g, coordinates), collection), "MP_EMISSIVE_COLOR", material)
-    surface_outputs(g, material, coordinates, mode, opacity, problems)
+    surface_outputs(g, material, coordinates, mode, opacity, problems, kept)
     unreal.MaterialEditingLibrary.layout_material_expressions(material)
     unreal.MaterialEditingLibrary.recompile_material(material)
     return problems

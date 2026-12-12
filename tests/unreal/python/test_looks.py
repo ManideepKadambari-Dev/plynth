@@ -204,7 +204,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(found["textures"]["InteriorAtlas"], "/Game/Plynth/V/Textures/T_V_Interiors")
         self.assertEqual(found["vectors"]["InteriorGrid"], [4.0, 2.0, 6.0, 0.5])
         self.assertEqual(found["vectors"]["InteriorRoomSize"], [400.0, 280.0, 500.0, 0.0])
-        self.assertEqual(found["overrides"]["blend"], "opaque")
+        self.assertEqual(found["overrides"]["blend"], "masked", "masked, so it hides the still leaves' panes")
+        far = instance_plan.opaque_glass_plan(glass, instance_plan.plan(glass, {}))
+        self.assertEqual(far["overrides"]["blend"], "opaque")
 
     # A kit piece's material gets its tile size into the tiling; one metre tiles and world mapping need nothing.
     def test_kit_tiling(self):
@@ -293,6 +295,13 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len(reads), 1)
         self.assertEqual(parameters.LEAF_GLASS_UV, 1)
         self.assertEqual(parameters.LEAF_GLASS_INDEX, 22)
+        kept = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionOneMinus"
+                and any(link[0] is not made and link[2] is made for link in recorder.links)]
+        self.assertTrue(kept)
+        mask = recorder.outputs["MaterialProperty.MP_OPACITY_MASK"]
+        self.assertEqual(type(mask).__name__, "MaterialExpressionMultiply",
+                         "the opacity mask, which a masked interior window uses, also hides the leaves' panes")
+        self.assertTrue(any(link[0] in kept and link[2] is mask for link in recorder.links))
 
     # A component without custom data reads a tint of 0, which must leave the colour as it is, never black.
     def test_zero_tint_is_no_tint(self):
