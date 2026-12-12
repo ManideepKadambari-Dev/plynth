@@ -4,6 +4,7 @@
 #include "plynth/core/BayWindows.h"
 #include "plynth/core/BelowGround.h"
 #include "plynth/core/BuildPreview.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/Facade.h"
 #include "plynth/core/Flats.h"
 #include "plynth/core/Items.h"
@@ -717,7 +718,7 @@ SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, dou
     spot.id = id;
     spot.position = {location.x + offset.x, location.y + offset.y, location.z + offset.z};
     spot.facing = facing;
-    spot.power = light.power;
+    spot.power = blenderWatts(assetLightLumens(light.power));
     spot.angle = light.angle;
     spot.colour = {light.colour[0], light.colour[1], light.colour[2]};
     spot.type = light.type;

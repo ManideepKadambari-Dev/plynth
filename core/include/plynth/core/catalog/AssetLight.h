@@ -16,7 +16,7 @@ namespace plynth {
 struct AssetLight {
     std::string type = "point";                // "point", "spot" or "rect"
     std::array<double, 3> colour{1.0, 0.9, 0.8}; // red, green and blue from 0 to 1
-    double power = 10.0;                       // watts
+    double power = 10.0;                       // LED watts, about 100 lumens each, like light strips and fixtures
     double angle = 60.0;                       // spot: the full cone in degrees, above 0 up to 180
     double width = 0.2;                        // rect: size in metres
     double height = 0.2;

@@ -46,6 +46,10 @@ inline constexpr double kReachLux = 5.0;
 inline constexpr double kMinLightReach = 1.0;
 inline constexpr double kMaxLightReach = 15.0;
 
+// The lumens of a lamp asset's light (AssetLight::power) of so many LED watts, the same unit as light strips and
+// ceiling fixtures.
+double assetLightLumens(double ledWatts);
+
 // The lumens of a light marker of a kind in a room of so many square metres (0 when it stands in no room).
 double markerLumens(LightKind kind, double roomArea);
 

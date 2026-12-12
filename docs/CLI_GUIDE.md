@@ -7433,7 +7433,7 @@ Shows, sets or removes the real light a lamp asset carries. With no option it sh
 |---|---|
 | `--type point\|spot\|rect` | The kind of light. Default point. |
 | `--colour <r,g,b>` | Red, green and blue from 0 to 1. Default 1,0.9,0.8. |
-| `--power <watts>` | 0 to 100000. Default 10. |
+| `--power <watts>` | LED watts, 0 to 100000, about 100 lumens each like light strips and ceiling fixtures (10 W is 1000 lm). Default 10. |
 | `--angle <degrees>` | Spot: the full cone, above 0 up to 180. Default 60. |
 | `--size <w,h>` | Rect: width and height in metres. Default 0.2,0.2. |
 | `--offset <x,y,z>` | Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own frame: x right, y back, z up. Default 0,0,0.5. |
