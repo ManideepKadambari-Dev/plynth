@@ -18,6 +18,9 @@ constexpr double kSampleStep = 0.05;      // edges are tested for gaps at this s
 constexpr double kFaceReach = 0.01;       // how far past half the thickness a point still counts as on the wall face
 constexpr double kMinPieceLength = 0.01;  // shorter pieces of trim are dropped
 constexpr double kMaxMitreStretch = 4.0;  // a very sharp corner does not stretch a section further than this
+constexpr double kCasingStep = 0.005;     // a casing's free width is tested at this spacing
+constexpr double kCasingProbe = 0.005;    // how far off a wall face a casing's free width is tested
+constexpr double kMinCasingWidth = 0.02;  // a face with less free width beside a door gets no casing
 
 // Small sums and products of world vectors.
 Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -326,6 +329,59 @@ Vec3 faceNormal(const WallCurve& curve, double offset, double side)
     return {right.x * side, right.y * side, 0.0};
 }
 
+// How far cladding stands out from one face of a wall at a place along it and a height above the floor, 0 where
+// there is none. Trim on a clad face sits on the cladding instead of in it, where its face would flicker against
+// the cladding's.
+double claddingAt(const Wall& wall, double side, double offset, double height)
+{
+    double depth = 0.0;
+    for (const CladdingZone& zone : wall.cladding) {
+        if ((zone.side == WallSide::Right ? 1.0 : -1.0) != side) continue;
+        if (offset < zone.start - 1e-9 || offset > zone.end + 1e-9) continue;
+        if (height < zone.bottom - 1e-9 || height > zone.top + 1e-9) continue;
+        depth = std::max(depth, zone.depth);
+    }
+    return depth;
+}
+
+// Says whether a world point lies in the walls of a floor: inside a wall solid's outline and in none of its holes.
+bool inWalls(Vec2 world, const FloorBuild& build)
+{
+    for (const WallSolid& solid : build.wallSolids) {
+        if (solid.outline.points.size() < 3 || !insidePolygon(world, solid.outline.points)) continue;
+        bool inHole = false;
+        for (const WallRing& hole : solid.holes) inHole = inHole || (hole.points.size() >= 3 && insidePolygon(world, hole.points));
+        if (!inHole) return true;
+    }
+    return false;
+}
+
+// How wide a door casing can be on one face: the free width beside both jambs and above the head, at most the
+// style's width. A casing that ran on into a wall meeting the face, or past the end of its own wall, would sit
+// inside that wall and flicker against its face.
+double casingRoom(const Floor& floor, const FloorBuild& build, const Wall& wall, const WallCurve& curve, const Opening& opening,
+                  double side, double low, double high, double headTop, double width)
+{
+    const auto onFace = [&](double offset) {
+        const Vec2 centre = pointAlong(curve, offset);
+        const Vec2 right = rightOf(tangentAlong(curve, offset));
+        const auto at = [&](double reach) {
+            const double d = side * (wall.thickness / 2.0 + reach);
+            return planToWorld({centre.x + right.x * d, centre.y + right.y * d});
+        };
+        return inWalls(at(-kCasingProbe), build) && !inWalls(at(kCasingProbe), build);
+    };
+    double room = std::min(width, wallHeight(floor, wall) - headTop);
+    for (double t = kCasingStep; t < room + kCasingStep / 2.0; t += kCasingStep) {
+        const double reach = std::min(t, room);
+        if (!onFace(opening.offset + low - reach) || !onFace(opening.offset + high + reach)) {
+            room = t - kCasingStep;
+            break;
+        }
+    }
+    return room;
+}
+
 // Casings round both faces of every door that has one: the project's setting unless the door says otherwise,
 // with the door's own profile when it names one.
 std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const TrimStyle& style, bool& profileMissing)
@@ -374,7 +430,25 @@ std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const
             }
         }
 
+        double low = outline[0].x, high = outline[0].x, top = outline[0].y;
+        for (const Vec2& p : outline) {
+            low = std::min(low, p.x);
+            high = std::max(high, p.x);
+            top = std::max(top, p.y);
+        }
+
         for (double side : {1.0, -1.0}) {
+            const double room = casingRoom(floor, build, *wall, curve, *opening, side, low, high, ob.sill + top, used.height);
+            if (room < kMinCasingWidth - 1e-9) continue;
+            std::vector<Vec2> sideProfile = swapped;
+            if (room < used.height - 1e-9) {
+                TrimStyle narrow = used;
+                narrow.height = room;
+                bool ignored = false;
+                sideProfile.clear();
+                for (const Vec2& p : styleOutline(narrow, ignored)) sideProfile.push_back({p.y, p.x});
+            }
+            const double clad = claddingAt(*wall, side, opening->offset, ob.sill + top / 2.0);
             std::vector<Vec2> ordered = uvPath;
             // Seen from the right face the outline runs anticlockwise, which puts the profile's width away from
             // the hole; on the left face the path is walked the other way.
@@ -382,10 +456,10 @@ std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const
             std::vector<Vec3> path;
             std::vector<Vec3> ups;
             for (const Vec2& uv : ordered) {
-                path.push_back(faceAt(curve, *opening, wall->thickness, side, build.elevation + (ob.sill - opening->sill), uv));
+                path.push_back(faceAt(curve, *opening, wall->thickness + 2.0 * clad, side, build.elevation + (ob.sill - opening->sill), uv));
                 ups.push_back(faceNormal(curve, opening->offset + uv.x, side));
             }
-            Sweep s = sweepWithUps(path, ups, closed, swapped);
+            Sweep s = sweepWithUps(path, ups, closed, sideProfile);
             if (!s.sections.empty()) sweeps.push_back(std::move(s));
         }
     }
@@ -421,14 +495,14 @@ std::vector<Sweep> sillTrim(const Floor& floor, const FloorBuild& build, const T
         const double to = opening->offset + high + kSillOverhang;
         const double z = build.elevation + ob.sill + bottom - style.height;
         for (double side : {1.0, -1.0}) {
+            const double half = wall->thickness / 2.0 + claddingAt(*wall, side, opening->offset, ob.sill + bottom - style.height / 2.0);
             std::vector<Vec2> centre = curvePoints(curve, from, to);
             if (side < 0.0) std::reverse(centre.begin(), centre.end());
             std::vector<Vec3> path;
             for (std::size_t i = 0; i < centre.size(); ++i) {
                 const double at = projectOntoCurve(centre[i], curve).offset;
                 const Vec2 right = rightOf(tangentAlong(curve, at));
-                const Vec2 world = planToWorld({centre[i].x + right.x * side * wall->thickness / 2.0,
-                                                centre[i].y + right.y * side * wall->thickness / 2.0});
+                const Vec2 world = planToWorld({centre[i].x + right.x * side * half, centre[i].y + right.y * side * half});
                 path.push_back({world.x, world.y, z});
             }
             Sweep s = sweepPath(path, false, profile, {0.0, 0.0, 1.0});
