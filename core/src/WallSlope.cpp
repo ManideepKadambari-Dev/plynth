@@ -1,6 +1,7 @@
 #include "plynth/core/WallSlope.h"
 
 #include "plynth/core/Columns.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/WallGeometry.h"
 
 #include <algorithm>

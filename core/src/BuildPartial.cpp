@@ -116,7 +116,7 @@ std::string workerCodeHash(const fs::path& scriptsFolder)
         }
     };
     for (const fs::path& file : files) {
-        add(pathToUtf8(fs::relative(file, scriptsFolder, ec).generic_path()));
+        add(pathToUtf8(fs::path(fs::relative(file, scriptsFolder, ec).generic_wstring())));
         add("|");
         std::ifstream in(file, std::ios::binary);
         if (!in) {
