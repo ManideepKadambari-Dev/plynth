@@ -1,4 +1,5 @@
 #include "FileIo.h"
+#include "SchemaSupport.h"
 #include "TestSupport.h"
 
 #include <plynth/core/EditSession.h>
