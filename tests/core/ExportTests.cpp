@@ -275,6 +275,38 @@ TEST_CASE("a second export replaces the files and removes an old fbx the report 
     REQUIRE(plynth::test::readTextFile(f.exportDir() / "Other.fbx") == "FAKEFBX");
 }
 
+TEST_CASE("an export that cannot replace a file in use keeps the whole last export", "[core][export][run][atomic]") {
+    ExportFixture f("run-locked-file");
+    plynth::test::requireOk(runExport(f.request).status);
+    std::ofstream(f.exportDir() / "Textures" / "T_Old.png") << "OLD";
+    const std::string before = plynth::test::readTextFile(f.exportDir() / "Square.fbx");
+
+    // Another program holds the old file open, so it cannot be moved out of the way.
+    const HANDLE holder = CreateFileW((f.exportDir() / "Square.fbx").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(holder != INVALID_HANDLE_VALUE);
+    f.request.project.settings.name = "Other";
+    const ExportReport failed = runExport(f.request);
+    CHECK(failed.status.code == ErrorCode::CannotWrite);
+    CHECK_FALSE(failed.exported);
+    CloseHandle(holder);
+
+    CHECK(plynth::test::readTextFile(f.exportDir() / "Square.fbx") == before);
+    CHECK(fs::exists(f.exportDir() / "Textures" / "T_Old.png"));
+    CHECK(fs::exists(f.exportDir() / "Square_materials.json"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Other.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Other_materials.json"));
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging-old"));
+
+    // With the file free again the next export goes through and the old files are gone.
+    plynth::test::requireOk(runExport(f.request).status);
+    CHECK(fs::exists(f.exportDir() / "Other.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Textures" / "T_Old.png"));
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging-old"));
+}
+
 TEST_CASE("a failed check blocks the export and leaves the last one alone", "[core][export][run]") {
     ExportFixture f("run-blocked");
     plynth::test::requireOk(runExport(f.request).status);
