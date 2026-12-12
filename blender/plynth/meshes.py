@@ -253,21 +253,23 @@ def add_prism_uv(bm, outline, holes, w0, w1, place, slot):
 
 
 # Closes the cracks an Exact Boolean can leave where a merged face skips a vertex that its neighbour still has.
-# Each boundary edge with a vertex lying on it is split there and the new vertex is welded to the old one.
-# Returns true when the mesh is closed afterwards.
+# Each boundary edge with a vertex lying on it is split there and the new vertex is welded to the old one. Every pass
+# splits every such edge at every vertex that lies on it and the passes go on until none is left to split, so a mesh
+# with many cracks is healed whole. Returns true when the mesh is closed afterwards.
 def heal_t_junctions(obj, tolerance=1e-5):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    for _ in range(500):
+    for _ in range(MAX_HEAL_PASSES):
         bad = [edge for edge in bm.edges if len(edge.link_faces) == 1]
         if not bad:
             break
+        bm.verts.index_update()
         bm.verts.ensure_lookup_table()
         tree = KDTree(len(bm.verts))
         for vert in bm.verts:
             tree.insert(vert.co, vert.index)
         tree.balance()
-        split = False
+        splits = []
         for edge in bad:
             a, b = edge.verts[0], edge.verts[1]
             direction = b.co - a.co
@@ -284,14 +286,26 @@ def heal_t_junctions(obj, tolerance=1e-5):
                     continue
                 if (a.co + direction * t - vert.co).length <= tolerance:
                     found.append((t, vert))
-            if not found:
-                continue
-            t, vert = min(found, key=lambda pair: pair[0])
-            _, fresh = bmesh.utils.edge_split(edge, a, t)
-            bmesh.ops.weld_verts(bm, targetmap={fresh: vert})
-            split = True
-            break
-        if not split:
+            if found:
+                splits.append((a, b, [vert for _, vert in sorted(found, key=lambda pair: pair[0])]))
+        done = 0
+        for start, end, verts in splits:
+            current = start
+            for vert in verts:
+                if not (current.is_valid and end.is_valid and vert.is_valid):
+                    break
+                edge = bm.edges.get((current, end))
+                if edge is None:
+                    break
+                span = end.co - current.co
+                fraction = (vert.co - current.co).dot(span) / max(span.length_squared, 1e-18)
+                if fraction <= 1e-6 or fraction >= 1.0 - 1e-6:
+                    continue
+                _, fresh = bmesh.utils.edge_split(edge, current, fraction)
+                bmesh.ops.weld_verts(bm, targetmap={fresh: vert})
+                current = vert
+                done += 1
+        if not done:
             break
     closed = all(len(edge.link_faces) == 2 for edge in bm.edges)
     bm.to_mesh(obj.data)
