@@ -1,5 +1,6 @@
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -107,12 +108,23 @@ class MeshTests(unittest.TestCase):
 
     def test_a_masked_slot_keeps_nanite_off_before_engine_5_1_only(self):
         doc = document([material("Fence", blend="masked")], [("Wall_w1", "Fence")])
-        for version, expected in (("5.0.3", False), ("5.1.0", True), ("5.8.0", True)):
+        for version, expected in (("5.0.3", False), ("5.1.0", True), ("5.8.0", True), ("5.9.0", True), ("5.10.0", True)):
             self.version = version
             self.store.assets.clear()
             ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], doc)
             meshes.run(ctx)
             self.assertEqual(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")), expected, version)
+
+    def test_the_engine_version_is_read_the_same_on_unreal_5_8_and_5_9(self):
+        self.patches[1].stop()
+        self.patches.pop(1)
+        for full, short, numbers in (("5.8.4-45893201+++UE5+Release-5.8", "5.8.4", (5, 8)),
+                                     ("5.9.0-46012345+++UE5+Release-5.9", "5.9.0", (5, 9)),
+                                     ("5.10.1-1+++UE5+Release-5.10", "5.10.1", (5, 10))):
+            library = types.SimpleNamespace(get_engine_version=lambda full=full: full)
+            with mock.patch.object(ue.unreal, "SystemLibrary", library, create=True):
+                self.assertEqual(ue.engine_version(), short)
+                self.assertEqual(mesh_settings.engine_numbers(), numbers)
 
     def test_every_mesh_uses_simple_collision_as_complex(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])

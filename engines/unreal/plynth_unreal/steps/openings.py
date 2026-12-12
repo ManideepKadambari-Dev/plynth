@@ -220,7 +220,7 @@ def set_up_hinge(hinge, angle):
 
 
 # Returns the constraint's name of the leaf component. UE 5.8 takes no values when it is made (its "call() takes
-# at most 0 arguments" broke the Blueprint, issue 187), so the name is set after.
+# at most 0 arguments" broke the Blueprint, issue 187), so the name is set after. 5.9 is the same.
 def leaf_name():
     value = unreal.ConstrainComponentPropName()
     value.set_editor_property("component_name", LEAF)

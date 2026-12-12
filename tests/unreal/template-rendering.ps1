@@ -1,6 +1,6 @@
-# Gives a project copy the renderer settings of Unreal 5.8's own templates: no baked lighting, so building parts that
-# never move are static, virtual shadow maps, and shader model 6 for D3D12, without which the editor draws the fallback
-# of every Nanite mesh. Used by run-headless.ps1 and run-perf.ps1 on their copy of the test project.
+# Gives a project copy the renderer settings of Unreal's own templates (checked on 5.8): no baked lighting, so building
+# parts that never move are static, virtual shadow maps, and shader model 6 for D3D12, without which the editor draws the
+# fallback of every Nanite mesh. Used by run-headless.ps1 and run-perf.ps1 on their copy of the test project.
 function Set-TemplateRendering([string]$project) {
     $ini = Join-Path $project 'Config\DefaultEngine.ini'
     $text = [System.IO.File]::ReadAllText($ini)

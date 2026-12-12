@@ -1,6 +1,7 @@
 param(
     [string]$Build = '',
-    [string]$Editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe',
+    [string]$Editor = '',
+    [string]$Engine = '',
     [string]$Config = 'Debug',
     [string]$Plynth = '',
     [string]$Tools = '',
@@ -55,8 +56,10 @@ param(
 # made on the first run, each run removes only the last run's level, and the buildings sent before are used again
 # unless plynth.com, the samples, the Unreal scripts or the send switches changed (perf_project.py) or -Resend is
 # given. With -ProjectSettings
-# template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
-# model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
+# template the project copy gets the renderer settings of Unreal's own templates (no baked lighting, shader
+# model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor is
+# -Editor, else the Unreal Engine 5 that -Engine names (a version such as 5.9 or an install folder), else the newest one
+# installed; the engine's version is part of the kept project's send key. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
 # numbers. With -DryRun the level script runs against the stand-in editor of the Python tests instead, and nothing
 # else is started. Works in Windows PowerShell 5.1.
@@ -72,6 +75,7 @@ $script:answerCount = 0
 $script:deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 . (Join-Path $PSScriptRoot 'template-rendering.ps1')
 . (Join-Path $PSScriptRoot 'perf-editor.ps1')
+. (Join-Path $PSScriptRoot 'find-engine.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Finds plynth.com in the build folder.
@@ -151,7 +155,8 @@ function Get-SendKey {
     $inputs = [ordered]@{ plynth = $script:plynthExe
         samples = $pairs
         scripts = @((Join-Path $repo 'engines\unreal\plynth_link.py'), (Join-Path $repo 'engines\unreal\plynth_unreal'))
-        switches = [ordered]@{ nanite = $Nanite; lods = $Lods; openings = $Openings; far = $Far; far_glass = $FarGlass } }
+        switches = [ordered]@{ nanite = $Nanite; lods = $Lods; openings = $Openings; far = $Far; far_glass = $FarGlass
+            engine = (Get-EditorVersion) } }
     $file = Join-Path $script:run 'send-key-inputs.json'
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json -Depth 5 $inputs), $utf8)
     return [string](Get-Value (Invoke-PerfProject @('key', $file)) 'key')
@@ -163,6 +168,7 @@ function Initialize-Project {
     if (-not $PerfProject) {
         Copy-Item -Recurse $sourceProject $script:run
         $project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+        Set-EngineAssociation (Join-Path $project 'PlynthLinkTest.uproject') $Editor
         if ($ProjectSettings -eq 'template') { Set-TemplateRendering $project }
         Enable-ProjectPlugin $project 'PCG'
         return $project
@@ -174,6 +180,7 @@ function Initialize-Project {
         Add-Step 'the kept perf project is made' $true $project
     }
     Enable-ProjectPlugin $project 'PCG'
+    Set-EngineAssociation (Join-Path $project 'PlynthLinkTest.uproject') $Editor
     Invoke-PerfProject @('init', $project, $ProjectSettings) | Out-Null
     $removed = @(Get-List (Get-Value (Invoke-PerfProject @('clear-level', $project)) 'removed'))
     Write-Host "      kept project $project, the last run's level folders removed: $($removed.Count)"
@@ -423,6 +430,7 @@ $script:engineVersion = ''
 
 if (-not $DryRun) {
     if (-not $Build -and -not $Plynth) { throw 'Give the build folder with -Build, or plynth.com with -Plynth.' }
+    $Editor = Resolve-UnrealEditor $Editor $Engine
     if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
     if (-not (Test-Path (Join-Path $sourceProject 'PlynthLinkTest.uproject'))) { throw "The test project is missing in $sourceProject." }
     $script:plynthExe = if ($Plynth) { (Resolve-Path $Plynth).Path } else { Find-Plynth }

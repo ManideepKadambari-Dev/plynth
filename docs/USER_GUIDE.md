@@ -2365,7 +2365,7 @@ The material value check warns about plain values no real material has: a base c
 
 ## Unreal Engine link
 
-The Unreal Engine link puts your building into the Unreal project you have open, and updates it after every build. It is on the Export page, in the **Unreal Engine** card. It works with Unreal Engine 5.x on Windows.
+The Unreal Engine link puts your building into the Unreal project you have open, and updates it after every build. It is on the Export page, in the **Unreal Engine** card. It works with Unreal Engine 5.8 or newer on Windows.
 
 The plain export does not change. The link is a separate step that sends the building straight into Unreal, so you do not import an FBX by hand.
 

@@ -21,7 +21,7 @@ STILL_KINDS = ("mesh", "instanced")
 # Unreal Engine 5.8 offers no Python call that packs a level (FPackedLevelActorUtils is not exposed), but its
 # PackedLevelActor class is, and a Blueprint of that class whose World Asset is the level and whose mesh components carry
 # the tag "PackedComponent" is what the engine's own packing writes. Plynth writes it itself, and the editor's Update
-# Blueprint button then repacks it from the level the same way.
+# Blueprint button then repacks it from the level the same way, on 5.8 and 5.9.
 PACKED_COMPONENT_TAG = "PackedComponent"
 
 

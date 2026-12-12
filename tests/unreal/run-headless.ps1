@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Build,
-    [string]$Editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe',
+    [string]$Editor = '',
+    [string]$Engine = '',
     [string]$Config = 'Debug',
     [string]$Plynth = '',
     [string]$Tools = '',
@@ -25,9 +26,10 @@ param(
 # sample project sent with the self check, a second send after a plan change that also swaps the engine's own
 # material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
 # Pack with materials off, and last the starter level with its own picture. With -ProjectSettings template the project copy
-# gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader model 6, virtual shadow maps), so
-# Nanite draws; test keeps the test project's, which has shader model 5 only. Every answer, report and screenshot lands in
-# one run folder. Works in Windows PowerShell 5.1.
+# gets the renderer settings of Unreal's own templates (no baked lighting, shader model 6, virtual shadow maps), so
+# Nanite draws; test keeps the test project's, which has shader model 5 only. The editor is -Editor, else the Unreal
+# Engine 5 that -Engine names (a version such as 5.9 or an install folder), else the newest one installed. Every answer,
+# report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -37,6 +39,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:steps = New-Object System.Collections.ArrayList
 $script:answerCount = 0
 . (Join-Path $PSScriptRoot 'template-rendering.ps1')
+. (Join-Path $PSScriptRoot 'find-engine.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Records one step of the run with its result and a short note, and prints it.
@@ -588,6 +591,7 @@ for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_le
         actor.set_actor_location(unreal.Vector(0.0, 0.0, height), False, False)
 '@
 
+$Editor = Resolve-UnrealEditor $Editor $Engine
 if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
 if (-not (Test-Path (Join-Path $sourceProject 'PlynthLinkTest.uproject'))) { throw "The test project is missing in $sourceProject." }
 $script:plynthExe = if ($Plynth) { (Resolve-Path $Plynth).Path } else { Find-Plynth }
@@ -609,6 +613,7 @@ foreach ($name in 'config', 'scripts', 'extensions', 'datafiles', 'xdg') { New-F
 
 Copy-Item -Recurse $sourceProject $script:run
 $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+Set-EngineAssociation (Join-Path $script:project 'PlynthLinkTest.uproject') $Editor
 if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
 
 # The editor runs a copy of the shipped scripts, so compiled Python files never land in the source tree.
@@ -695,7 +700,14 @@ try {
 
     foreach ($sample in $Samples) {
         if (-not $firstSends.ContainsKey($sample)) { continue }
-        $picture = Join-Path $script:shots "$sample-street.png"
+        # The look is read from pictures taken again with the building's own lights off, so strong strips by day do not
+        # wash out the colours the reference holds. The send's own pictures, lights on, stay beside them.
+        $keep = if ($script:buildingTags.ContainsKey($first[$sample])) { $script:buildingTags[$first[$sample]] } else { '' }
+        Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep) | Out-Null
+        $job = Join-Path $first[$sample] 'build/links/unreal/unreal_job.json'
+        $dayShot = Join-Path $script:shots "$sample-day.png"
+        Invoke-EditorPython "import plynth_test_level; plynth_test_level.day_picture(r'$job', r'$dayShot', r'$scripts')" | Out-Null
+        $picture = Join-Path $script:shots "$sample-day-street.png"
         $reference = Join-Path $lookFolder "$sample-street.json"
         if ($SaveLook) {
             $saved = Save-LookReference $picture $reference
