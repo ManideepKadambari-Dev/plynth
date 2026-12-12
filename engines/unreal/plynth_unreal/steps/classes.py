@@ -2,6 +2,7 @@ import unreal
 
 from .. import class_graphs, components, ue
 from .. import game_classes as gc
+from .. import lights_near
 from .. import openings_near as near
 from ..errors import LinkError
 from ..registry import step
@@ -13,16 +14,23 @@ TAG = "Plynth.Classes"
 MAKERS = {"door": ("Actor", class_graphs.build_openable, gc.OPENABLE_CALLS),
           "window": ("Actor", class_graphs.build_openable, gc.OPENABLE_CALLS),
           "switch": ("ActorComponent", class_graphs.build_switch, gc.SWITCH_CALLS),
-          "openings": ("ActorComponent", class_graphs.build_near, gc.NEAR_CALLS)}
+          "openings": ("ActorComponent", class_graphs.build_near, gc.NEAR_CALLS),
+          "near_lights": ("ActorComponent", class_graphs.build_near_lights, gc.NEAR_LIGHTS_CALLS)}
+# The classes a send can do without: when one cannot be made, what it would do is left undone and the result says why.
+OPTIONAL = {"openings": "Doors and windows stay real actors everywhere for this send, as with openings always.",
+            "near_lights": "The building's lights stay in the scene at every distance for this send."}
 
 
-# Returns the kinds of Plynth class the planned components use, and the near openings component when the job makes
-# doors and windows near the player and the building has one that can be a still mesh.
+# Returns the kinds of Plynth class the planned components use, the near openings component when the job makes doors
+# and windows near the player and the building has one that can be a still mesh, and the near lights component when
+# every light of the building fades out by a max draw distance.
 def wanted(ctx):
     kinds = set()
     planned = getattr(ctx, "components", None) or []
     if near.settings(getattr(ctx, "job", None) or {})[0] == "near" and any(near.is_swappable(item) for item in planned):
         kinds.add("openings")
+    if lights_near.can_hide(lights_near.lights_of(planned)):
+        kinds.add("near_lights")
     for item in planned:
         if item["kind"] == "child" and item["values"].get("actor_class") == gc.class_path("door"):
             kinds.add("door")
@@ -35,7 +43,8 @@ def wanted(ctx):
 
 # Makes Plynth's game classes in Content/Plynth/Classes the first time a building needs them: the door and window
 # classes that open, close and lock, the light switch that turns a building's lights on, off and dims them, and the
-# component that makes a building's doors and windows real near the player. A class that is there is never changed,
+# component that makes a building's doors and windows real near the player and the one that hides its lights far from
+# the camera. A class that is there is never changed,
 # so the user's own changes to it stay; the one exception is the PlynthLeaf tag a door or window class made before
 # 0.5.4 gets on its leaf, which the near openings component finds the leaf by.
 @step("classes", 86, "level_failed", applies=lambda ctx: bool(wanted(ctx)))
@@ -48,7 +57,7 @@ def make_classes(ctx):
             tagged = kind in ("door", "window") and tag_leaf(found)
             ctx.claim_shared(found, path, "updated" if tagged else "unchanged", TAG)
             continue
-        if kind == "openings":
+        if kind in OPTIONAL:
             made = make_or_note(ctx, kind)
             if made is not None:
                 ctx.claim_shared(made, path, "created", TAG)
@@ -56,16 +65,15 @@ def make_classes(ctx):
         ctx.claim_shared(make(ctx, kind), path, "created", TAG)
 
 
-# Makes a class whose failure the send can live without, the near openings component: when it cannot be made, the
-# doors and windows stay real actors everywhere for this send, as with openings always, and the result says why.
-# Returns the class's Blueprint or None.
+# Makes a class whose failure the send can live without, the near openings or near lights component: when it cannot
+# be made, what it does is left undone for this send (OPTIONAL) and the result says why. Returns the class's Blueprint
+# or None.
 def make_or_note(ctx, kind):
     try:
         return make(ctx, kind)
     except LinkError as error:
         ue.warn(error.message)
-        ctx.result.note("%s Doors and windows stay real actors everywhere for this send, as with openings always."
-                        % error.message)
+        ctx.result.note("%s %s" % (error.message, OPTIONAL[kind]))
         return None
 
 

@@ -4,6 +4,8 @@ import unreal
 
 from .. import assembly, components, light_scale, ue
 from .. import blueprint_plan as bp
+from .. import game_classes as gc
+from .. import lights_near
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
@@ -127,6 +129,7 @@ def run(ctx):
     ctx.components = opening_holders.convert(ctx, ctx.components, bp.blueprint_name(ctx.building))
     ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
                                                       bp.interior_blueprint_name(ctx.building))
+    ctx.components = add_near_lights(ctx, ctx.components)
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
     if action != "created":
@@ -151,6 +154,19 @@ def run(ctx):
         place(ctx, blueprint)
 
 
+# Returns the building's components with the near lights component when every Plynth light fades out by a max draw
+# distance and its class is there, so the lights leave the scene in the game while the camera is too far for them to
+# show. The lights never move into the inside Blueprint, so the building's own Blueprint is the one that holds it.
+def add_near_lights(ctx, specs):
+    out = lights_near.convert(specs, ue.load(gc.class_path("near_lights")) is not None)
+    found = lights_near.component_of(out)
+    if found is not None and "props" in (getattr(ctx, "groups", None) or ()):
+        ctx.result.note("%s: its %d lights leave the scene in the game while the camera is more than %g m away." % (
+            bp.blueprint_name(ctx.building), len(lights_near.lights_of(out)),
+            round(found["values"]["data"]["FarDistance"] / lights_near.CM, 1)))
+    return out
+
+
 # Brings the Blueprint's components in line with the plan (the building's components unless others are given). The
 # root is static when the project draws without baked lighting, unless static says otherwise. Returns the diff it
 # carried out.
@@ -167,7 +183,7 @@ def update(ctx, blueprint, planned=None, static=None):
     for item in plan["change"]:
         components.write(ctx, found_template(found, item["name"]), item)
     for item in plan["add"]:
-        parent = actor_root if item["kind"] in ("switch", "openings") else root
+        parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
         _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
         components.write(ctx, template, item)
     return plan
