@@ -192,21 +192,21 @@ class DryRunTests(unittest.TestCase):
             self.assertNotIn(city_500.COPY_TAG, ground.props["tags"])
             widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
             self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
-            # Empty, every copy loaded, every copy loaded with the copies' lights hidden and with the template's cloud
-            # hidden; the last two need no memory report. The GPU stats go to the profile, and one ProfileGPU tree of the
-            # full city's fixed camera to the log.
-            self.assertEqual(editor.commands.count("csvprofile start"), 8)
-            self.assertEqual(editor.commands.count("csvprofile stop"), 8)
+            # Empty, every copy loaded, every copy loaded with the copies' lights hidden, with the template's cloud
+            # hidden and with the pieces tested in one pass; the last three need no memory report. The GPU stats go to
+            # the profile, and one ProfileGPU tree of the full city's fixed camera to the log.
+            self.assertEqual(editor.commands.count("csvprofile start"), 10)
+            self.assertEqual(editor.commands.count("csvprofile stop"), 10)
             self.assertEqual(editor.commands.count("memreport -full"), 2)
             self.assertIn("r.GPUCsvStatsEnabled 1", editor.commands)
             self.assertEqual(editor.commands.count(city_500.PROFILE_GPU), 1)
-            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL):
+            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL, city_500.HZB_LABEL):
                 measure = result["measures"][label]
                 for phase in ("fixed", "fly"):
                     self.assertGreaterEqual(measure[phase]["frames"], 590)
                     self.assertEqual(measure[phase]["csv"]["frames"], 600)
                     self.assertEqual(set(measure[phase]["csv"]["gpu_passes"]), {"Basepass", "Lights"})
-                if label not in (city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL):
+                if label not in (city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL, city_500.HZB_LABEL):
                     self.assertIn("process_physical_mb", measure["memory"])
                 else:
                     self.assertNotIn("memory", measure)
@@ -225,13 +225,21 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual((result["clouds_hidden"], result["clouds_shown"]), (1, 1))
             cloud = [actor for actor in editor.actors if isinstance(actor, fake_city_500.VolumetricCloud)][0]
             self.assertIs(cloud.cloud.props["visible"], True)
+            # The fifth measure tests the pieces without Nanite in one pass, and the editor's own value comes back
+            # after it, before the picture.
+            hzb = editor.commands.index("r.HZBOcclusion 1")
+            back = editor.commands.index("r.HZBOcclusion 0")
+            self.assertEqual(editor.commands[hzb:back].count("csvprofile start"), 2)
+            self.assertEqual((result["hzb_before"], result["hzb_set"]), (0, True))
+            self.assertEqual(editor.variables["r.HZBOcclusion"], 0)
+            self.assertEqual(result["project"]["hzb_occlusion"], 0)
             # The census counts every copy's mesh components, door and window leaves included: the leaf is the one
-            # without Nanite and is kept out of occlusion tests; the cup has no distance field lighting and no
-            # collision. Brick is shared between the buildings, glass is the building's own, steel a plain material.
+            # without Nanite; the cup has no distance field lighting and no collision. Brick is shared between the
+            # buildings, glass is the building's own, steel a plain material.
             census = result["census"]
             self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 2500, 500))
-            self.assertEqual((census["no_occlusion_test"], census["no_distance_field"], census["no_collision"]),
-                             (500, 500, 500))
+            self.assertNotIn("no_occlusion_test", census)
+            self.assertEqual((census["no_distance_field"], census["no_collision"]), (500, 500))
             self.assertEqual((census["materials"], census["material_instances"], census["shared_material_instances"]),
                              (3, 2, 1))
             lit = result["measures"]["city"]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
@@ -359,7 +367,7 @@ class DryRunTests(unittest.TestCase):
                 self.assertIn(what, notes)
             self.assertEqual(len(result["notes"]), len(set(result["notes"])))
 
-    def test_the_cloud_measure_can_be_left_out_and_the_census_notes_missing_settings(self):
+    def test_the_cloud_and_hzb_measures_can_be_left_out_and_the_census_notes_missing_settings(self):
         with tempfile.TemporaryDirectory() as out:
             with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
                 bare = fake_city_500.Part(static_mesh=fake_city_500.mesh("/Game/P/SM_Bare", False))
@@ -372,7 +380,7 @@ class DryRunTests(unittest.TestCase):
                 fake_city_500.Actor.__init__ = with_bare
                 try:
                     city_500.run(fake_city_500.write_settings(out, count=4, warmup_seconds=1.0, measure_seconds=1.0,
-                                                              clouds_off=False))
+                                                              clouds_off=False, hzb=False))
                     while editor.callbacks and editor.ticks < 100000:
                         editor.clock["now"] += editor.frame_seconds
                         editor.ticks += 1
@@ -383,9 +391,11 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(result["ok"], result["error"])
             self.assertNotIn(city_500.CLOUDS_OFF_LABEL, result["measures"])
             self.assertNotIn("clouds_hidden", result)
+            self.assertNotIn(city_500.HZB_LABEL, result["measures"])
+            self.assertNotIn("r.HZBOcclusion 1", editor.commands)
             self.assertEqual(result["census"]["not_nanite"], 8)
             notes = " | ".join(result["notes"])
-            for what in ("occlusion", "distance field lighting", "collision", "materials"):
+            for what in ("distance field lighting", "collision", "materials"):
                 self.assertIn("the census found no %s setting" % what, notes)
 
     def test_a_missing_blueprint_ends_the_run_with_an_error(self):

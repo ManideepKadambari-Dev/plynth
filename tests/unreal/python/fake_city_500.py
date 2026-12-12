@@ -69,11 +69,10 @@ GLASS = MaterialInstanceConstant("/Game/Plynth/House/Materials/MI_Glass")
 STEEL = Material("/Game/Plynth/Library/M_Steel")
 
 
-# Returns the settings of a mesh component the census reads: kept out of occlusion tests or not, in distance field
-# lighting or not, its collision and its materials.
-def piece(background=False, distance=True, collision="CollisionEnabled.QUERY_AND_PHYSICS", materials=(BRICK,)):
-    return {"treat_as_background_for_occlusion": background, "affect_distance_field_lighting": distance,
-            "collision": collision, "materials": list(materials)}
+# Returns the settings of a mesh component the census reads: in distance field lighting or not, its collision and its
+# materials.
+def piece(distance=True, collision="CollisionEnabled.QUERY_AND_PHYSICS", materials=(BRICK,)):
+    return {"affect_distance_field_lighting": distance, "collision": collision, "materials": list(materials)}
 
 
 class Light(Part):
@@ -120,7 +119,7 @@ class Leaf:
     def get_components_by_class(self, cls):
         if cls.__name__ == "StaticMeshComponent":
             return [Part(static_mesh=mesh("/Game/P/SM_Sash", False), mobility="ComponentMobility.MOVABLE", cast_shadow=True,
-                         **piece(background=True, materials=(GLASS,)))]
+                         **piece(materials=(GLASS,)))]
         return []
 
 
@@ -474,6 +473,7 @@ class Editor:
         self.destroyed_kinds = []
         self.cameras = []
         self.commands = []
+        self.variables = {"r.HZBOcclusion": 0}
         self.levels = []
         self.saved = []
         self.loaded = []
@@ -616,6 +616,9 @@ class Editor:
     # the profile costs a little for each light shown.
     def execute_console_command(self, world, command):
         self.commands.append(command)
+        name, _, value = command.partition(" ")
+        if name in self.variables:
+            self.variables[name] = int(value)
         self.camera_at_command.append(self.cameras[-1] if self.cameras else None)
         self.command_times.append(self.clock["now"])
         if command == "csvprofile start":
@@ -702,7 +705,9 @@ def stand_in(folder):
         "log_warning": lambda message: None,
         "Paths": type("Paths", (), {"profiling_dir": staticmethod(lambda: editor.folder),
                                     "convert_relative_path_to_full": staticmethod(lambda path: path)}),
-        "SystemLibrary": type("SystemLibrary", (), {"execute_console_command": staticmethod(editor.execute_console_command)}),
+        "SystemLibrary": type("SystemLibrary", (), {
+            "execute_console_command": staticmethod(editor.execute_console_command),
+            "get_console_variable_int_value": staticmethod(lambda name: editor.variables[name])}),
         "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get),
                                                               "load_asset": staticmethod(lambda path: path)}),
         "AutomationLibrary": type("AutomationLibrary", (), {"finish_loading_before_screenshot": staticmethod(lambda: None)}),

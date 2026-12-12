@@ -86,10 +86,10 @@ def gpu_pass_line(name, phase):
 def census_lines(census):
     if not census:
         return []
-    return ["- %d mesh components in %d copies, %d without Nanite (%d of them kept out of occlusion tests), %d without "
-            "distance field lighting, %d without collision" % (
+    return ["- %d mesh components in %d copies, %d without Nanite, %d without distance field lighting, %d without "
+            "collision" % (
                 census.get("components", 0), census.get("copies", 0), census.get("not_nanite", 0),
-                census.get("no_occlusion_test", 0), census.get("no_distance_field", 0), census.get("no_collision", 0)),
+                census.get("no_distance_field", 0), census.get("no_collision", 0)),
             "- %d unique materials, %d of them material instances, %d shared between buildings" % (
                 census.get("materials", 0), census.get("material_instances", 0),
                 census.get("shared_material_instances", 0))]

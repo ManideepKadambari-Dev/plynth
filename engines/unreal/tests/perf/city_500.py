@@ -8,8 +8,9 @@ level and writes what it found to city.json. Each measure records the frame time
 over the grid, a CSV profile of each with the GPU time of every render pass, and one memory report. With every copy
 loaded it also writes one ProfileGPU tree of the fixed camera to the editor log, and measures the city once more with
 the copies' own lights hidden, so the cost of Plynth's lights shows on its own, and once more with the template's
-volumetric cloud hidden, so the buildings' own cost reads apart from the sky. Once the copies are placed it counts
-their mesh components (without Nanite, kept out of occlusion tests, without distance field lighting, without
+volumetric cloud hidden, so the buildings' own cost reads apart from the sky, and once more with r.HZBOcclusion 1, so
+the pieces without Nanite are tested in one pass instead of one hardware occlusion query each (issue 278). Once the
+copies are placed it counts their mesh components (without Nanite, without distance field lighting, without
 collision) and the unique materials they draw with.
 
 package() runs in the editor session of the packaged game run (tests/unreal/run-packaged-perf.ps1): it builds the same
@@ -107,10 +108,13 @@ LIGHTS_OFF_LABEL = "city_lights_off"
 # template's sky.
 CLOUDS_OFF_LABEL = "city_no_clouds"
 CLOUD_CLASSES = ("VolumetricCloud",)
-# Where the material instances that several buildings share are kept, and the mesh component settings that keep a
-# piece out of occlusion tests and out of distance field lighting, by the names the engine may give them.
+# The measure with every piece without Nanite tested in one pass against the depth of the last frame (r.HZBOcclusion 1)
+# instead of one hardware occlusion query each, which draws the same picture. The setting goes back after it.
+HZB_LABEL = "city_hzb"
+HZB_VARIABLE = "r.HZBOcclusion"
+# Where the material instances that several buildings share are kept, and the mesh component setting that keeps a
+# piece out of distance field lighting, by the names the engine may give it.
 SHARED_PREFIX = "/Game/Plynth/Shared/"
-OCCLUSION_SETTINGS = ("treat_as_background_for_occlusion", "bTreatAsBackgroundForOcclusion")
 DISTANCE_FIELD_SETTINGS = ("affect_distance_field_lighting", "bAffectDistanceFieldLighting")
 # The packaged game run: the level sequence that flies the camera, its shots (each shot's name is written to the CSV
 # profile as an event when the shot starts), the camera it moves and the actor that plays it when the game starts.
@@ -156,7 +160,7 @@ def read_settings(path):
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
                 "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
-                "save_level": True, "lights_off": True, "clouds_off": True, "settle_seconds": 5.0, "placement": "pcg",
+                "save_level": True, "lights_off": True, "clouds_off": True, "hzb": True, "settle_seconds": 5.0, "placement": "pcg",
                 "sequence": "/Game/PlynthPerf/LS_PlynthPerf_Packaged"}
     for key, value in defaults.items():
         settings.setdefault(key, value)
@@ -709,13 +713,14 @@ def wait_for_rendering():
     return round(clock() - started, 1)
 
 
-# Returns how the project draws, as the link reads it: whether it allows baked lighting and whether its shaders
-# include shader model 6, without which Unreal draws the fallback of every Nanite mesh.
+# Returns how the project draws, as the link reads it: whether it allows baked lighting, whether its shaders include
+# shader model 6, without which Unreal draws the fallback of every Nanite mesh, and its r.HZBOcclusion.
 def project_drawing():
     def read():
         from plynth_unreal import project_settings
         return {"static_lighting": project_settings.static_lighting_allowed(),
-                "shader_model_6": project_settings.draws_nanite()}
+                "shader_model_6": project_settings.draws_nanite(),
+                "hzb_occlusion": project_settings.hzb_occlusion()}
     return optional("reading the project's drawing settings", read)
 
 
@@ -833,13 +838,12 @@ def copy_and_children(actor):
     return found
 
 
-# Counts over every placed copy: the mesh components, those without Nanite (each one costs an occlusion test) and
-# how many of them are kept out of occlusion tests, the components without distance field lighting and without
-# collision, and the unique materials they draw with, with how many are material instances and shared ones.
+# Counts over every placed copy: the mesh components, those without Nanite (each one costs a hardware occlusion query
+# while r.HZBOcclusion is 0), the components without distance field lighting and without collision, and the unique
+# materials they draw with, with how many are material instances and shared ones.
 def census():
     tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    found = dict((name, 0) for name in ("copies", "components", "not_nanite", "no_occlusion_test", "no_distance_field",
-                                        "no_collision"))
+    found = dict((name, 0) for name in ("copies", "components", "not_nanite", "no_distance_field", "no_collision"))
     unknown = set()
     materials = {}
     for actor in tools.get_all_level_actors():
@@ -853,12 +857,8 @@ def census():
                     nanite = mesh_nanite(component)[1]
                 except Exception:
                     nanite = None
-                occlusion = first_setting(component, OCCLUSION_SETTINGS)
-                if occlusion is None:
-                    unknown.add("occlusion")
                 if nanite is not True:
                     found["not_nanite"] += 1
-                    found["no_occlusion_test"] += 1 if occlusion is True else 0
                 distance = first_setting(component, DISTANCE_FIELD_SETTINGS)
                 if distance is None:
                     unknown.add("distance field lighting")
@@ -967,6 +967,8 @@ class Run:
             self.stages += [("lights", "off"), ("settle", None), ("measure", LIGHTS_OFF_LABEL), ("lights", "on")]
         if self.settings["clouds_off"]:
             self.stages += [("clouds", "off"), ("settle", None), ("measure", CLOUDS_OFF_LABEL), ("clouds", "on")]
+        if self.settings["hzb"]:
+            self.stages += [("occlusion", "hzb"), ("settle", None), ("measure", HZB_LABEL), ("occlusion", "back")]
         self.stages += [("picture", None), ("save", None)]
         self.placed = 0
         self.progress("started")
@@ -994,11 +996,14 @@ class Run:
         self.do(kind, label, now)
 
     # Does one stage of the all loaded session. The city with every copy loaded gets the ProfileGPU tree; the measures with
-    # the lights or the cloud hidden skip the memory report, which neither changes.
+    # the lights or the cloud hidden or the other occlusion test skip the memory report, which none of them changes.
     def do(self, kind, label, now):
         if kind == "measure":
             self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"],
-                                   memory=label not in (LIGHTS_OFF_LABEL, CLOUDS_OFF_LABEL), profile_gpu=label == "city")
+                                   memory=label not in (LIGHTS_OFF_LABEL, CLOUDS_OFF_LABEL, HZB_LABEL),
+                                   profile_gpu=label == "city")
+        elif kind == "occlusion":
+            self.switch_occlusion(label == "hzb")
         elif kind == "clouds":
             key = "clouds_hidden" if label == "off" else "clouds_shown"
             self.result[key] = optional("showing or hiding the template's volumetric cloud",
@@ -1034,6 +1039,17 @@ class Run:
             self.result["picture"] = take_picture(os.path.join(self.out, "city.png"), location, (0.0, 0.0, 0.0))
         elif kind == "save" and self.settings["save_level"]:
             self.result["saved_level"] = save_city(self.settings["level"])
+
+    # Tests the pieces without Nanite in one pass (r.HZBOcclusion 1), noting the value the editor had, or puts that
+    # value back.
+    def switch_occlusion(self, hzb):
+        if hzb:
+            self.result["hzb_before"] = optional(
+                "reading r.HZBOcclusion", lambda: int(unreal.SystemLibrary.get_console_variable_int_value(HZB_VARIABLE)))
+            console("%s 1" % HZB_VARIABLE)
+            self.result["hzb_set"] = True
+        else:
+            console("%s %d" % (HZB_VARIABLE, self.result.get("hzb_before") or 0))
 
     # Looks whether PCG has spawned every copy; then labels and tags them by their grid spot. Any problem takes away
     # what PCG made and leaves the copies to Python.
