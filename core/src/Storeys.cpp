@@ -387,4 +387,70 @@ SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<
     return slab;
 }
 
+namespace {
+
+// The area seen from above of the undersides of a roof section's faces, holes filled, as world paths.
+Clipper2Lib::PathsD undersideFootprint(const RoofBuild& roof)
+{
+    Clipper2Lib::PathsD paths;
+    for (const RoofFace& face : roof.faces) {
+        if (face.part != RoofPart::Underside || face.outline.size() < 3) continue;
+        std::vector<Vec2> ring;
+        for (const Vec3& p : face.outline) ring.push_back({p.x, p.y});
+        if (signedArea(ring) < 0.0) std::reverse(ring.begin(), ring.end());
+        paths.push_back(toPath(ring));
+    }
+    if (paths.empty()) return paths;
+    return clipAndTidy(Clipper2Lib::ClipType::Union, paths, {});
+}
+
+// Adds the part of the paths that lies on the slab and has no top yet to the slab's tops.
+void addTops(SlabBuild& slab, const Clipper2Lib::PathsD& wanted)
+{
+    if (wanted.empty() || slab.polygons.empty()) return;
+    Clipper2Lib::PathsD onSlab;
+    for (const WorldPolygon& polygon : slab.polygons) {
+        onSlab.push_back(toPath(polygon.outline));
+        for (const std::vector<Vec2>& hole : polygon.holes) onSlab.push_back(toPath(hole));
+    }
+    Clipper2Lib::PathsD have;
+    for (const WorldPolygon& polygon : slab.tops) {
+        have.push_back(toPath(polygon.outline));
+        for (const std::vector<Vec2>& hole : polygon.holes) have.push_back(toPath(hole));
+    }
+    Clipper2Lib::PathsD region = clipAndTidy(Clipper2Lib::ClipType::Intersection, wanted, onSlab);
+    if (!have.empty() && !region.empty()) region = clipAndTidy(Clipper2Lib::ClipType::Difference, region, have);
+    for (const PlanArea& piece : collect(region)) {
+        if (std::fabs(Clipper2Lib::Area(pathsOf({piece}))) < 1e-4) continue;
+        WorldPolygon polygon;
+        polygon.outline = piece.outline;
+        polygon.holes = piece.holes;
+        slab.tops.push_back(std::move(polygon));
+    }
+}
+
+}
+
+void openSlabTopsUnderGlazing(FloorBuild& build)
+{
+    for (const RoofBuild& roof : build.roofs) {
+        const bool glazed = std::any_of(roof.faces.begin(), roof.faces.end(),
+                                        [](const RoofFace& face) { return face.part == RoofPart::Glazing; });
+        if (glazed) addTops(build.slab, undersideFootprint(roof));
+    }
+}
+
+void openSlabTopsUnderCut(FloorBuild& build, int roofIndex, const WorldPolygon& cutter)
+{
+    if (cutter.outline.size() < 3) return;
+    for (const RoofBuild& roof : build.roofs) {
+        if (roof.index != roofIndex) continue;
+        const Clipper2Lib::PathsD under = undersideFootprint(roof);
+        if (under.empty()) continue;
+        Clipper2Lib::PathsD hole{toPath(cutter.outline)};
+        for (const std::vector<Vec2>& inner : cutter.holes) hole.push_back(toPath(inner));
+        addTops(build.slab, clipAndTidy(Clipper2Lib::ClipType::Intersection, under, hole));
+    }
+}
+
 }

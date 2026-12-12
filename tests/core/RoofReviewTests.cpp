@@ -1,3 +1,4 @@
+#include "DormerFixtures.h"
 #include "RoofShapeChecks.h"
 #include "UprightHull.h"
 
@@ -5,6 +6,7 @@
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/Collision.h>
+#include <plynth/core/Geometry.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Ruins.h>
@@ -267,4 +269,46 @@ TEST_CASE("a gable roof's upright hulls join the fills lying in one plane", "[co
     std::size_t fills = facesOf(plan.floors[0].roofs, RoofPart::Gable).size();
     const std::vector<std::vector<Vec3>> hulls = uprightHulls(plan);
     if (fills > 8) CHECK(hulls.size() * 2 < fills);
+}
+
+namespace {
+
+// The area of world polygons together, holes taken off.
+double polygonsArea(const std::vector<WorldPolygon>& polygons)
+{
+    double area = 0.0;
+    for (const WorldPolygon& polygon : polygons) {
+        area += std::fabs(signedArea(polygon.outline));
+        for (const std::vector<Vec2>& hole : polygon.holes) area -= std::fabs(signedArea(hole));
+    }
+    return area;
+}
+
+}
+
+TEST_CASE("the slab has a top under a dormer's hole in the roof and none under the closed roof", "[core][roof246][slab]")
+{
+    Project project = gableHouse();
+    const BuildPlan closed = makeBuildPlan(project, BuildAssetSource{});
+    CHECK(closed.floors[0].slab.tops.empty());
+
+    project.plan.floors[0].dormers.push_back(gableDormer());
+    const BuildPlan opened = makeBuildPlan(project, BuildAssetSource{});
+    REQUIRE(opened.roofCuts.size() == 1);
+    const double top = polygonsArea(opened.floors[0].slab.tops);
+    // The dormer is 1.6 m wide; its hole in the roof reaches back from its front, a metre or more.
+    CHECK(top > 1.0);
+    CHECK(top < 1.6 * 2.2);
+}
+
+TEST_CASE("the slab has a top under the glass of a sawtooth roof", "[core][roof246][slab]")
+{
+    Project project = makeNewProject();
+    project.plan = rectanglePlan();
+    project.plan.roof.type = "sawtooth";
+    project.plan.roof.pitch = 20.0;
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    REQUIRE_FALSE(plan.floors[0].roofs.empty());
+    if (facesOf(plan.floors[0].roofs, RoofPart::Glazing).empty()) SKIP("this sawtooth roof has no glazing");
+    CHECK(polygonsArea(plan.floors[0].slab.tops) > 6.0 * 4.0 * 0.9);
 }
