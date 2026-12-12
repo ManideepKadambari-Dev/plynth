@@ -6,11 +6,12 @@ from . import Step, part_kinds, split_meshes, will_write
 from . import glass_rules as rules
 from .hidden_faces import is_translucent
 from .instances import asset_matrix, asset_meshes
+from ..meshes import UV_NAME
 from ..registry import EXPORT_STEPS
 
 # After the checks and the wear bake, before finish_objects joins the shell, so the glass joins the shell's glass.
 ORDER = 54.8
-# The mark of a door leaf or window sash that swings (opening_pieces.PIECE): it keeps its glass, which moves with it.
+# The mark of a door leaf or window sash that swings (opening_pieces.PIECE): leaf_glass copies its glass, it keeps its own.
 PIECE = "plynth_piece"
 
 
@@ -135,10 +136,93 @@ def kit_glass(ctx, names):
     return made
 
 
+# Gives an object a UV map of leaf marks holding value in U on every corner, or sets the one it has.
+def mark_leaf_panes(obj, value):
+    layer = obj.data.uv_layers.get(rules.LEAF_UV)
+    if layer is None:
+        layer = obj.data.uv_layers.new(name=rules.LEAF_UV, do_init=False)
+    layer.data.foreach_set("uv", [float(value), 0.0] * len(obj.data.loops))
+
+
+# Puts the UV maps of a building glass mesh in the order glass_rules.glass_uv_order gives, so the leaf marks are the
+# second map whatever the joined pieces held. Blender cannot move a map, so every map is read and made again.
+def order_glass_uvs(obj):
+    mesh = obj.data
+    if rules.LEAF_UV not in mesh.uv_layers:
+        mark_leaf_panes(obj, 0.0)
+    names = [layer.name for layer in mesh.uv_layers]
+    wanted = rules.glass_uv_order(names, UV_NAME)
+    if names == wanted:
+        return
+    values = {}
+    for layer in mesh.uv_layers:
+        found = [0.0] * (2 * len(mesh.loops))
+        layer.data.foreach_get("uv", found)
+        values[layer.name] = found
+    while len(mesh.uv_layers):
+        mesh.uv_layers.remove(mesh.uv_layers[0])
+    for name in wanted:
+        mesh.uv_layers.new(name=name, do_init=False).data.foreach_set("uv", values[name])
+    main = mesh.uv_layers.get(UV_NAME) or mesh.uv_layers[0]
+    mesh.uv_layers.active = main
+    main.active_render = True
+
+
+# Copies the glass of every door leaf and window sash that swings into an object of glass for the building's glass
+# mesh, with its panes marked in the leaf UV map, and adds a still copy of the leaf without its glass to the moving
+# pieces (opening_pieces writes it beside the leaf). The engine shows the still copy, opaque and so Nanite, while
+# nobody is near, and the real door with the whole leaf near the player, when it hides the marked panes. The leaf
+# itself keeps its glass. Returns the objects of glass made.
+def leaf_glass(ctx, names):
+    held = ctx.state.get("opening_pieces")
+    if not held:
+        return []
+    made = []
+    for piece in sorted((o for o in held if o.type == "MESH" and o.get(PIECE) and o.get(rules.STILL_MARK) is None
+                         and o.get("plynth_kind") != "collision"), key=lambda o: o.name):
+        glass = used_glass(piece, names)
+        if not glass:
+            continue
+        collections = list(piece.users_collection) or [bpy.context.scene.collection]
+        pane = glass_copy(piece.data, names, piece.matrix_world.copy(), piece.name + rules.GLASS_WORD, collections)
+        if pane is None:
+            continue
+        for key in ("plynth_kind", "plynth_id", "plynth_zone"):
+            if key in piece.keys():
+                pane[key] = piece[key]
+        pane[rules.MARK] = piece.name
+        mark_leaf_panes(pane, 1.0)
+        made.append(pane)
+        still = piece.copy()
+        still.data = piece.data.copy()
+        for collection in collections:
+            collection.objects.link(still)
+        still.name = piece.name + rules.STILL_WORD
+        still.data.name = still.name
+        drop_faces(still, glass)
+        still[rules.STILL_MARK] = piece.name
+        held.append(still)
+    return made
+
+
+# Removes the faces of an object that show one of the slots named, and the slots no face uses any more.
+def drop_faces(obj, slots):
+    names = split_meshes.slot_names(obj)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    gone = [f for f in bm.faces if 0 <= f.material_index < len(names) and names[f.material_index] in slots]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    split_meshes.tidy_slots(obj)
+
+
 # With the building glass on (an Unreal send), takes the glass out of every part that never moves and of every kit
 # piece the building places, marked so finish_objects joins it into the building's glass mesh, which leaves every
-# other mesh opaque and so Nanite. Any kind of part gets this, a new one too. Door leaves and window sashes that swing
-# keep their glass. Keeps the number of objects of glass made in ctx.state["part_glass"].
+# other mesh opaque and so Nanite. Any kind of part gets this, a new one too. The glass of the door leaves and window
+# sashes that swing is copied in too, marked as theirs (leaf_glass), and each such leaf gets a still copy without its
+# glass. Keeps the number of objects of glass made in ctx.state["part_glass"].
 def run(ctx):
     ctx.state["part_glass"] = 0
     if not rules.merges(ctx.params.get("shaping") or {}) or not will_write(ctx):
@@ -154,6 +238,7 @@ def run(ctx):
         if glass is not None and glass is not obj:
             made.append(glass)
     made += kit_glass(ctx, names)
+    made += leaf_glass(ctx, names)
     ctx.state["meshes"] += made
     ctx.state["part_glass"] = len(made)
 

@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import Step, mesh_hash, sanitize, unique_name, will_write
+from . import Step, glass_rules, mesh_hash, sanitize, unique_name, will_write
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -211,12 +211,23 @@ def drop_hulls(ctx):
         bpy.data.objects.remove(obj, do_unlink=True)
 
 
+# Returns what the openings file says of the still copy of a leaf (part_glass.leaf_glass): its mesh, hash, slot names,
+# triangles and collision, the same words a piece has.
+def describe_still(still, covered=()):
+    return {"mesh": still.name, "hash": mesh_hash.object_hash(still),
+            "slots": [m.name if m is not None else "" for m in still.data.materials],
+            "triangles": scene.triangle_count([still]), "collision": "box" if still.name in covered else "none"}
+
+
 # Writes the pieces and their collision into <name>_Openings.fbx and the openings file beside it, when the
-# profile keeps them apart and the group files were written. Fills ctx.state["openings_output"], None otherwise.
+# profile keeps them apart and the group files were written. A leaf whose glass went into the building's glass mesh
+# has its still copy in the file too, named in its entry under "still". Fills ctx.state["openings_output"], None
+# otherwise.
 def write(ctx):
     ctx.state["openings_output"] = None
     objects = ctx.state.get("opening_pieces", [])
-    pieces = [o for o in objects if o.get("plynth_kind") != "collision"]
+    stills = dict((o[glass_rules.STILL_MARK], o) for o in objects if o.get(glass_rules.STILL_MARK) is not None)
+    pieces = [o for o in objects if o.get("plynth_kind") != "collision" and o.get(glass_rules.STILL_MARK) is None]
     if not own_file(ctx) or not ctx.state.get("written") or not will_write(ctx) or not pieces:
         drop_hulls(ctx)
         return
@@ -228,6 +239,9 @@ def write(ctx):
         exporters.write_file("fbx", objects, os.path.join(folder, file_name), "RELATIVE")
         covered = {o.get("plynth_collision_for") for o in objects if o.get("plynth_kind") == "collision"}
         entries = [describe(piece, covered) for piece in pieces]
+        for entry in entries:
+            if entry["mesh"] in stills:
+                entry["still"] = describe_still(stills[entry["mesh"]], covered)
         text = json.dumps({"format": SIDECAR_FORMAT, "version": SIDECAR_VERSION, "unit": "m", "file": file_name,
                            "pieces": entries}, indent=2) + "\n"
         with open(os.path.join(folder, data_name), "w", encoding="utf-8", newline="\n") as handle:

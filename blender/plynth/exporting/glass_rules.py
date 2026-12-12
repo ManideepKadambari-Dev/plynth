@@ -10,6 +10,22 @@ MARK = "plynth_glass_from"
 GLASS_WORD = "_Glass"
 # The kind of the glass a kit piece gives the building: shell, so it joins the shell's glass and no kit covers it.
 KIT_GLASS_KIND = "walls"
+# The UV map of the building's glass mesh that marks the panes of the door leaves and window sashes that swing: 1 in U
+# on their faces, 0 elsewhere. It is the second map (index LEAF_UV_INDEX), so the engine's material finds it; the
+# engine hides those panes while the real doors, which carry their own glass, stand in the leaves' place.
+LEAF_UV = "Plynth_Leaf"
+LEAF_UV_INDEX = 1
+# The mark on the copy of a door leaf or window sash without its glass, the still leaf the engine shows away from the
+# player; its value names the leaf.
+STILL_MARK = "plynth_still_of"
+STILL_WORD = "_Still"
+
+
+# Returns the names of the UV maps of the building's glass in the order they are written: the main map first, the
+# leaf marks second, then any other map in the order it had. main is the name of the main map.
+def glass_uv_order(names, main):
+    rest = [name for name in names if name not in (main, LEAF_UV)]
+    return ([main] if main in names else []) + [LEAF_UV] + rest
 
 
 # Says whether the job puts the glass of every part into the building's glass mesh: when the shell's translucent

@@ -49,6 +49,36 @@ def add_window_asset(name):
     return collection
 
 
+# Adds a Plynth window with a sash that swings, as the build makes it: a frame box and a sash box of frame and glass in
+# one mesh, the sash's faces marked as the leaf, and the hinge on the object.
+def add_opening_window(name, x):
+    import bmesh
+    bm = bmesh.new()
+    leaf = bm.faces.layers.int.new("plynth_leaf")
+    for centre, half, marked in (((x, 0.0, 1.5), (0.55, 0.06, 0.55), 0), ((x, -0.2, 1.5), (0.45, 0.02, 0.45), 1)):
+        made = bmesh.ops.create_cube(bm, size=2.0)
+        faces = sorted({f for v in made["verts"] for f in v.link_faces}, key=lambda f: f.index)
+        for vert in made["verts"]:
+            vert.co.x = vert.co.x * half[0] + centre[0]
+            vert.co.y = vert.co.y * half[1] + centre[1]
+            vert.co.z = vert.co.z * half[2] + centre[2]
+        for number, face in enumerate(faces):
+            face[leaf] = marked
+            face.material_index = number % 2 if marked else 0
+    mesh = bpy.data.meshes.new(name)
+    mesh.materials.append(sh.material("Frame_a"))
+    mesh.materials.append(sh.material("Glass_o1"))
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj["plynth_kind"] = "window"
+    obj["plynth_id"] = name
+    obj["plynth_hinge"] = (x - 0.45, -0.2, 1.05)
+    obj["plynth_hinge_open"] = 80.0
+    return obj
+
+
 class LibraryGlassTests(helpers.TempFolderTest):
     # Runs the parts step on a scene with one placed library window and returns its context.
     def run_step(self, merge=True):
@@ -129,7 +159,7 @@ class PartGlassExportTests(ExportTest):
 
     # Saves a building with a wall, a pane of shell glass, two Plynth windows of frame and glass and one library window,
     # and returns the export job params of an Unreal send with the parts apart and the building glass on.
-    def scene_params(self, merge=True):
+    def scene_params(self, merge=True, sash=False):
         scenes.empty_scene()
         scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
         pane = sh.add_box("Pane", (2.0, 1.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
@@ -140,6 +170,8 @@ class PartGlassExportTests(ExportTest):
             window["plynth_id"] = name
         add_window_asset("win_lib")
         sh.place("win_o3", "win_lib", "window", "o3", (10.0, 0.0, 1.0))
+        if sash:
+            add_opening_window("o4", 12.0)
         path = self.path("scene", "building.blend")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
@@ -191,6 +223,37 @@ class PartGlassExportTests(ExportTest):
         for summary in parts_file["meshes"]:
             self.assertFalse(summary["translucent"], summary["name"])
             self.assertEqual(summary["slot_names"], ["Frame_a"])
+
+    # A sash that swings keeps its glass in the openings file, gets a still copy there without it, and its panes join
+    # the building's glass mesh, marked 1 in its second UV map (Plynth_Leaf) while every other pane reads 0.
+    def test_sash_panes_join_the_building_glass_marked(self):
+        params = self.scene_params(sash=True)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        folder = params["output_folder"]
+        with open(os.path.join(folder, "Square_openings.json"), "r", encoding="utf-8") as handle:
+            pieces = json.load(handle)["pieces"]
+        self.assertEqual(len(pieces), 1)
+        sash = pieces[0]
+        self.assertIn("Glass_o1", sash["slots"])
+        self.assertEqual(sash["still"]["slots"], ["Frame_a"])
+        self.assertEqual(sash["still"]["collision"], "box")
+        openings = read_meshes(os.path.join(folder, "Square_Openings.fbx"))
+        self.assertEqual(sorted(openings), sorted([sash["mesh"], sash["still"]["mesh"]]))
+        self.assertTrue(any(is_glass(name) for name in openings[sash["mesh"]]))
+        self.assertFalse(any(is_glass(name) for name in openings[sash["still"]["mesh"]]))
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.fbx(filepath=os.path.join(folder, "Square.fbx"))
+        glass = bpy.data.objects["SM_Square_Glass"].data
+        self.assertEqual(glass.uv_layers[glass_rules.LEAF_UV_INDEX].name, glass_rules.LEAF_UV)
+        marks = [0.0] * (2 * len(glass.loops))
+        glass.uv_layers[glass_rules.LEAF_UV_INDEX].data.foreach_get("uv", marks)
+        marked = sum(1 for value in marks[0::2] if value > 0.5)
+        glass.calc_loop_triangles()
+        self.assertEqual(len(glass.loop_triangles), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS + HALF_GLASS)
+        self.assertGreater(marked, 0)
+        self.assertLess(marked, len(glass.loops))
+        self.assertTrue(all(value in (0.0, 1.0) for value in marks[0::2]))
 
     # Without the building glass (a plain export) a Plynth window keeps its glass, as before.
     def test_plain_export_keeps_the_glass_in_the_part(self):

@@ -5,7 +5,7 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import glass_rules, part_kinds, part_models, split_meshes, zone_rules
+from .. import glass_rules, part_glass, part_kinds, part_models, split_meshes, zone_rules
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -160,11 +160,15 @@ def floor_sum(pieces):
 
 
 # Joins the glass meshes of the floors of one zone into the one glass mesh of the building named name. Faces, UVs and
-# materials are as they were; the mesh keeps the floors' triangle counts for the performance report. Returns it.
+# materials are as they were; the mesh keeps the floors' triangle counts for the performance report, and its second UV
+# map marks the panes of the leaves that swing (glass_rules.LEAF_UV). Returns it.
 def join_glass(pieces, name, group_id, zone):
     kinds = sorted({str(kind) for piece in pieces
                     for kind in (piece.get("plynth_part_kinds") or [piece.get("plynth_kind")]) if kind})
     counts = floor_sum(pieces)
+    for piece in pieces:
+        if glass_rules.LEAF_UV not in piece.data.uv_layers:
+            part_glass.mark_leaf_panes(piece, 0.0)
     if len(pieces) == 1:
         glass = pieces[0]
         glass.name = name
@@ -173,6 +177,7 @@ def join_glass(pieces, name, group_id, zone):
         glass = join_parts(pieces, name, group_id, counts)
         split_meshes.tidy_slots(glass)
     glass["plynth_part_kinds"] = kinds
+    part_glass.order_glass_uvs(glass)
     if glass_rules.MARK in glass.keys():
         del glass[glass_rules.MARK]
     if zone:
