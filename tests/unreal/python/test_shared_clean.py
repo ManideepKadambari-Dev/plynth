@@ -115,6 +115,27 @@ class CleanSharedTests(unittest.TestCase):
             self.assertIn(path, self.assets)
             self.assertEqual(self.actions(ctx)[path], "unchanged")
 
+    # A list the user confirmed limits the delete: what is not on it stays, and so does what it needs.
+    def test_only_deletes_the_confirmed_list(self):
+        job = clean_job(False)
+        job["clean"]["only"] = [MI_FREE, T_SLATE]
+        ctx = Context(job, Result("link-0a0b0c0d"))
+        shared_clean.run(ctx)
+        self.assertNotIn(MI_FREE, self.assets)
+        self.assertNotIn(T_SLATE, self.assets)
+        self.assertIn(T_LOOSE, self.assets)
+        self.assertIn(MI_SELF, self.assets)
+        self.assertEqual(self.actions(ctx)[T_LOOSE], "unchanged")
+
+    # An asset on the list that something uses by now is kept.
+    def test_only_keeps_a_listed_asset_that_is_used_by_now(self):
+        self.users[MI_FREE] = ["/Game/Maps/Town"]
+        job = clean_job(False)
+        job["clean"]["only"] = [MI_FREE, T_SLATE]
+        shared_clean.run(Context(job, Result("link-0a0b0c0d")))
+        self.assertIn(MI_FREE, self.assets)
+        self.assertIn(T_SLATE, self.assets)
+
     # An instance that only refers to itself is held by nothing outside, so it and its texture go; the user's own asset
     # in the shared folder and the library are never touched.
     def test_user_assets_and_library_untouched(self):
@@ -165,7 +186,11 @@ class CleanJobTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             jobfile.validate(missing)
         self.assertIn("clean", caught.exception.message)
-        for broken in ({"dry_run": "yes"}, {"dry_run": True, "more": 1}, {}):
+        good = copy.deepcopy(made)
+        good["clean"] = {"dry_run": False, "only": [MI_FREE]}
+        jobfile.validate(good)
+        for broken in ({"dry_run": "yes"}, {"dry_run": True, "more": 1}, {}, {"dry_run": True, "only": [MI_FREE]},
+                       {"dry_run": False, "only": MI_FREE}, {"dry_run": False, "only": [""]}):
             bad = copy.deepcopy(made)
             bad["clean"] = broken
             with self.assertRaises(Exception):

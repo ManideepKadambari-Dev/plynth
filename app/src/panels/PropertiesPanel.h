@@ -519,6 +519,8 @@ private:
     QLabel* stripHeightLabel_ = nullptr;
     QDoubleSpinBox* stripHeight_ = nullptr;
     QDoubleSpinBox* stripPower_ = nullptr;
+    QLabel* stripLightLabel_ = nullptr;
+    QLabel* stripLight_ = nullptr;
     QLabel* stripTotalLabel_ = nullptr;
     QLabel* stripTotal_ = nullptr;
     QLabel* stripLineLabel_ = nullptr;

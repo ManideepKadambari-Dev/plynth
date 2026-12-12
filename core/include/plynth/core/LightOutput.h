@@ -52,6 +52,14 @@ double markerLumens(LightKind kind, double roomArea);
 // The lumens for each metre of a light strip of a kind at so many watts per metre.
 double stripLumensPerMetre(LightStripKind kind, double wattsPerMetre);
 
+// The most lumens a metre of a strip of a kind gives, and the watts a metre that reaches it takes. More watts give no
+// more light, so a front end limits its power box to the second and shows the first.
+double stripMaxLumensPerMetre(LightStripKind kind);
+double stripMaxWattsPerMetre(LightStripKind kind);
+
+// The most watts one ceiling fixture gives light for, whatever its room. The room's share can cut it lower.
+inline constexpr double kMaxFixtureWatts = kMaxFixtureLumens / kLumensPerWatt;
+
 // The lumens of each of count ceiling fixtures of so many watts in a room of so many square metres (0 when unknown).
 double fixtureLumens(double watts, double roomArea, std::size_t count);
 

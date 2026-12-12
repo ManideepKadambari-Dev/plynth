@@ -72,6 +72,10 @@ public:
     void lookForEditors();
     // Updates the linked Unreal project after a good build, when the building has been sent before.
     void syncAfterBuild();
+    // True while a send, a clean or the sync after a build runs.
+    bool busy() const;
+    // Asks the running send or sync to stop.
+    void cancelRun();
     // Switches the modular kit or the gameplay data of the link, as the boxes do.
     void setKitEnabled(bool enabled);
     void setGameplayEnabled(bool enabled);
@@ -95,6 +99,8 @@ signals:
     void changed();
     // The editor state or the main action changed, so the page updates the card's chip and its buttons.
     void statusChanged();
+    // A send or a sync started or ended.
+    void busyChanged();
 
 private:
     void rebuild();
@@ -148,6 +154,8 @@ private:
     QString syncLine_;                   // what the sync after the last build did
     bool syncRefusal_ = false;
     bool locked_ = false;
+    bool shownBusy_ = false;
+    std::string cleanEditor_;
     bool watching_ = false;
     bool searchedOnce_ = false;
     QTimer* pollTimer_ = nullptr;

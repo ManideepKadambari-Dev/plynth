@@ -1253,6 +1253,10 @@ void UnrealLinkSection::addRow(QWidget* host, const QString& name, const QString
 void UnrealLinkSection::updateEnabled()
 {
     const bool running = runner_->running();
+    if (running != shownBusy_) {
+        shownBusy_ = running;
+        emit busyChanged();
+    }
     const bool usable = !locked_ && !state_.projectFolder.empty() && optionsProblem_.isEmpty();
     for (const QPointer<QWidget>& widget : switches_)
         if (widget)
@@ -1443,6 +1447,8 @@ void UnrealLinkSection::cleanShared()
     request.action = plynth::EngineAction::CleanShared;
     request.cleanDelete = false;
     request.editor = chosen->id;
+    // The delete goes to this same editor, and only deletes what its list showed.
+    cleanEditor_ = chosen->id;
     lastWasSync_ = false;
     lastWasRemove_ = false;
     error_.clear();
@@ -1459,9 +1465,12 @@ void UnrealLinkSection::cleanShared()
 void UnrealLinkSection::askToDeleteShared(const plynth::EngineLinkReport& listed)
 {
     QStringList unused;
+    std::vector<std::string> confirmed;
     for (const plynth::EngineAssetResult& asset : listed.assets)
-        if (asset.action == "would_remove")
+        if (asset.action == "would_remove") {
             unused.append(fromCore(asset.path));
+            confirmed.push_back(asset.path);
+        }
     if (unused.isEmpty()) {
         emit message(tr("No unused shared materials or textures in %1.")
                          .arg(listed.target ? projectOf(*listed.target) : tr("Unreal Engine")),
@@ -1488,11 +1497,11 @@ void UnrealLinkSection::askToDeleteShared(const plynth::EngineLinkReport& listed
     request.link = kLinkId;
     request.action = plynth::EngineAction::CleanShared;
     request.cleanDelete = true;
-    if (listed.target) {
-        const std::optional<plynth::EngineEditor> chosen = chosenEditor();
-        if (chosen)
-            request.editor = chosen->id;
-    }
+    // Only what the user saw and confirmed, in the editor that made the list. Core refuses when that editor is gone or
+    // has another project open, and the editor keeps any listed asset that something uses by now.
+    request.cleanOnly = std::move(confirmed);
+    request.cleanTarget = listed.target;
+    request.editor = cleanEditor_;
     error_.clear();
     progress_ = tr("Starting");
     cleanStage_ = 2;
@@ -1612,6 +1621,18 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     lookForEditors();
     if (cleanStage == 1 && report.status.ok())
         QTimer::singleShot(0, this, [this, report]() { askToDeleteShared(report); });
+}
+
+// True while a send, a clean or the sync after a build runs.
+bool UnrealLinkSection::busy() const
+{
+    return runner_->running();
+}
+
+// Asks the running send or sync to stop.
+void UnrealLinkSection::cancelRun()
+{
+    runner_->cancel();
 }
 
 // Starts the update of the linked project after a good build. Nothing runs when the building was never sent.

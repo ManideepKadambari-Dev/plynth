@@ -189,6 +189,108 @@ std::string inspectorTabName(Inspector::Tab tab)
     return "selection";
 }
 
+// True when the floor, or the plan for site objects and ground, has an object of this kind with this id. The one
+// lookup both the selection check and the selection of a problem's object use, so they never differ.
+bool selectionExists(const plynth::Plan& plan, const plynth::Floor& floor, SelectionKind kind, const std::string& id)
+{
+    bool found = false;
+    switch (kind) {
+    case SelectionKind::Point:
+        found = plynth::findPoint(floor, id) != nullptr;
+        break;
+    case SelectionKind::Wall:
+        for (const plynth::Wall& wall : floor.walls)
+            found = found || wall.id == id;
+        break;
+    case SelectionKind::Room:
+        for (const plynth::Room& room : floor.rooms)
+            found = found || room.id == id;
+        break;
+    case SelectionKind::Opening:
+        found = plynth::findOpening(floor, id) != nullptr;
+        break;
+    case SelectionKind::Item:
+        found = plynth::findItem(floor, id) != nullptr;
+        break;
+    case SelectionKind::Stair:
+        for (const plynth::Stair& stair : floor.stairs)
+            found = found || stair.id == id;
+        break;
+    case SelectionKind::RoofSection:
+        found = id.compare(0, floor.id.size() + 1, floor.id + ":") == 0;
+        break;
+    case SelectionKind::Light:
+        found = plynth::findLight(floor, id) != nullptr;
+        break;
+    case SelectionKind::Canopy:
+        found = plynth::findCanopy(floor, id) != nullptr;
+        break;
+    case SelectionKind::LightStrip:
+        found = plynth::findLightStrip(floor, id) != nullptr;
+        break;
+    case SelectionKind::Deck:
+        found = plynth::findDeck(floor, id) != nullptr;
+        break;
+    case SelectionKind::Railing:
+        found = plynth::findRailing(floor, id) != nullptr;
+        break;
+    case SelectionKind::Dormer:
+        found = plynth::findDormer(floor, id) != nullptr;
+        break;
+    case SelectionKind::SlatScreen:
+        found = plynth::findSlatScreen(floor, id) != nullptr;
+        break;
+    case SelectionKind::Column:
+        found = plynth::findColumn(floor, id) != nullptr;
+        break;
+    case SelectionKind::Pergola:
+        found = plynth::findPergola(floor, id) != nullptr;
+        break;
+    case SelectionKind::Awning:
+        found = plynth::findAwning(floor, id) != nullptr;
+        break;
+    case SelectionKind::Band:
+        found = plynth::findBand(floor, id) != nullptr;
+        break;
+    case SelectionKind::LightWell:
+        found = plynth::findLightWell(floor, id) != nullptr;
+        break;
+    case SelectionKind::BayWindow:
+        found = plynth::findBayWindow(floor, id) != nullptr;
+        break;
+    case SelectionKind::FloorVoid:
+        found = plynth::findFloorVoid(floor, id) != nullptr;
+        break;
+    case SelectionKind::FixtureSet:
+        found = plynth::findFixtureSet(floor, id) != nullptr;
+        break;
+    case SelectionKind::Shell:
+        found = plynth::findShell(floor, id) != nullptr;
+        break;
+    case SelectionKind::Site: {
+        const bool shown = plynth::groundLevelFloor(plan).id == floor.id;
+        found = shown && (id == kGroundSelection || plynth::findBoundary(plan, id) != nullptr ||
+                          plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
+        break;
+    }
+    case SelectionKind::Cladding:
+        found = plynth::findCladding(floor, id) != nullptr;
+        break;
+    case SelectionKind::None:
+        break;
+    }
+    return found;
+}
+
+// Every kind of object a plan id can name, in the order a later match wins (ids differ by kind, so none repeat).
+constexpr SelectionKind kSelectableKinds[] = {
+    SelectionKind::Point,     SelectionKind::Wall,      SelectionKind::Room,      SelectionKind::Opening,
+    SelectionKind::Item,      SelectionKind::Stair,     SelectionKind::Light,     SelectionKind::Canopy,
+    SelectionKind::LightStrip, SelectionKind::Deck,     SelectionKind::Railing,   SelectionKind::Dormer,
+    SelectionKind::SlatScreen, SelectionKind::Column,   SelectionKind::Pergola,   SelectionKind::Awning,
+    SelectionKind::Band,      SelectionKind::LightWell, SelectionKind::BayWindow, SelectionKind::Site,
+    SelectionKind::Cladding,  SelectionKind::FloorVoid, SelectionKind::FixtureSet, SelectionKind::Shell};
+
 // The bottom panel tab a settings name stands for; an unknown name is the Terminal tab.
 BottomPanel::Tab bottomTabFromName(const std::string& name)
 {
@@ -355,9 +457,7 @@ MainWindow::MainWindow(QWidget* parent)
     setCentralWidget(central);
     // One fixed smallest size on the window and on its central widget: a widget with its own minimum is not grown by
     // its layout, so no label, panel or tool row can make the window larger by itself (issue 196).
-    const QSize smallest(Theme::instance().windowMinWidth(), Theme::instance().windowMinHeight());
-    central->setMinimumSize(smallest);
-    setMinimumSize(smallest);
+    limitMinimumSize();
     // The window's place is saved a moment after the last move or resize, so a drag is saved once.
     placeTimer_ = new QTimer(this);
     placeTimer_->setSingleShot(true);
@@ -420,6 +520,13 @@ MainWindow::MainWindow(QWidget* parent)
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
     connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
     connect(buildPanel_, &BuildPanel::checkRequested, this, &MainWindow::checkBuild);
+    connect(exportPanel_, &ExportPanel::linkBusyChanged, this, [this]() {
+        updateBuildUi();
+        if (exportAfterLink_ && !workRunning()) {
+            exportAfterLink_ = false;
+            startExport(true, false);
+        }
+    });
     connect(exportPanel_, &ExportPanel::exportRequested, this, [this]() { startExport(true, false); });
     connect(exportPanel_, &ExportPanel::checkRequested, this, [this]() { startExport(false, false); });
     connect(exportPanel_, &ExportPanel::exportAnywayRequested, this, &MainWindow::exportAnyway);
@@ -834,10 +941,28 @@ bool MainWindow::restorePlace()
     return true;
 }
 
+// Sets the smallest size the theme asks for, but never more than the screen the window is on can show, so the
+// window can always be fully on screen.
+void MainWindow::limitMinimumSize()
+{
+    const QScreen* shown = screen() != nullptr ? screen() : QGuiApplication::primaryScreen();
+    QSize smallest(Theme::instance().windowMinWidth(), Theme::instance().windowMinHeight());
+    if (shown != nullptr) {
+        const QSize room = shown->availableSize();
+        smallest = QSize((std::min)(smallest.width(), room.width()), (std::min)(smallest.height(), room.height()));
+    }
+    if (smallest == minimumSize() && centralWidget() != nullptr && smallest == centralWidget()->minimumSize())
+        return;
+    if (centralWidget() != nullptr)
+        centralWidget()->setMinimumSize(smallest);
+    setMinimumSize(smallest);
+}
+
 // Saves the place a moment after the window moved.
 void MainWindow::moveEvent(QMoveEvent* event)
 {
     QMainWindow::moveEvent(event);
+    limitMinimumSize();
     if (placeTimer_ != nullptr)
         placeTimer_->start();
 }
@@ -2167,6 +2292,12 @@ void MainWindow::showPage(Step step)
         showCentreView(step == Step::View3d);
         return;
     }
+    // After a restart the choice is restored without its window, so the step opens the window it points to.
+    if (exportPage_->inOwnWindow()) {
+        ToolWindow* window = toolWindow(QStringLiteral("export"));
+        if (window != nullptr && !window->isVisible())
+            openToolWindow(QStringLiteral("export"));
+    }
     centreStack_->setCurrentWidget(exportPage_);
     topBar_->setStep(Step::Export);
     view3dAction_->setChecked(false);
@@ -2726,96 +2857,7 @@ void MainWindow::validateSelection()
     if (selection_->isEmpty())
         return;
     const plynth::Floor* floor = focus_->floor();
-    const std::string id = selection_->id().toStdString();
-    bool found = false;
-    if (floor != nullptr) {
-        switch (selection_->kind()) {
-        case SelectionKind::Point:
-            found = plynth::findPoint(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Wall:
-            for (const plynth::Wall& wall : floor->walls)
-                found = found || wall.id == id;
-            break;
-        case SelectionKind::Room:
-            for (const plynth::Room& room : floor->rooms)
-                found = found || room.id == id;
-            break;
-        case SelectionKind::Opening:
-            found = plynth::findOpening(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Item:
-            found = plynth::findItem(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Stair:
-            for (const plynth::Stair& stair : floor->stairs)
-                found = found || stair.id == id;
-            break;
-        case SelectionKind::RoofSection:
-            found = id.compare(0, floor->id.size() + 1, floor->id + ":") == 0;
-            break;
-        case SelectionKind::Light:
-            found = plynth::findLight(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Canopy:
-            found = plynth::findCanopy(*floor, id) != nullptr;
-            break;
-        case SelectionKind::LightStrip:
-            found = plynth::findLightStrip(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Deck:
-            found = plynth::findDeck(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Railing:
-            found = plynth::findRailing(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Dormer:
-            found = plynth::findDormer(*floor, id) != nullptr;
-            break;
-        case SelectionKind::SlatScreen:
-            found = plynth::findSlatScreen(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Column:
-            found = plynth::findColumn(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Pergola:
-            found = plynth::findPergola(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Awning:
-            found = plynth::findAwning(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Band:
-            found = plynth::findBand(*floor, id) != nullptr;
-            break;
-        case SelectionKind::LightWell:
-            found = plynth::findLightWell(*floor, id) != nullptr;
-            break;
-        case SelectionKind::BayWindow:
-            found = plynth::findBayWindow(*floor, id) != nullptr;
-            break;
-        case SelectionKind::FloorVoid:
-            found = plynth::findFloorVoid(*floor, id) != nullptr;
-            break;
-        case SelectionKind::FixtureSet:
-            found = plynth::findFixtureSet(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Shell:
-            found = plynth::findShell(*floor, id) != nullptr;
-            break;
-        case SelectionKind::Site: {
-            const plynth::Plan& plan = doc_.plan();
-            const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
-            found = shown && (id == kGroundSelection || plynth::findBoundary(plan, id) != nullptr ||
-                              plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
-            break;
-        }
-        case SelectionKind::Cladding:
-            found = plynth::findCladding(*floor, id) != nullptr;
-            break;
-        case SelectionKind::None:
-            break;
-        }
-    }
+    const bool found = floor != nullptr && selectionExists(doc_.plan(), *floor, selection_->kind(), selection_->id().toStdString());
     if (!found)
         selection_->clear();
 }
@@ -2942,52 +2984,10 @@ void MainWindow::selectById(const QString& id)
     const std::string key = id == QStringLiteral("first-wall") ? plynth::firstWallId(doc_.plan()) : id.toStdString();
     for (const plynth::Floor& floor : doc_.plan().floors) {
         std::optional<SelectionKind> kind;
-        if (plynth::findPoint(floor, key) != nullptr)
-            kind = SelectionKind::Point;
-        for (const plynth::Wall& wall : floor.walls)
-            if (wall.id == key)
-                kind = SelectionKind::Wall;
-        for (const plynth::Room& room : floor.rooms)
-            if (room.id == key)
-                kind = SelectionKind::Room;
-        if (plynth::findOpening(floor, key) != nullptr)
-            kind = SelectionKind::Opening;
-        if (plynth::findItem(floor, key) != nullptr)
-            kind = SelectionKind::Item;
-        for (const plynth::Stair& stair : floor.stairs)
-            if (stair.id == key)
-                kind = SelectionKind::Stair;
-        if (plynth::findLight(floor, key) != nullptr)
-            kind = SelectionKind::Light;
-        if (plynth::findCanopy(floor, key) != nullptr)
-            kind = SelectionKind::Canopy;
-        if (plynth::findLightStrip(floor, key) != nullptr)
-            kind = SelectionKind::LightStrip;
-        if (plynth::findDeck(floor, key) != nullptr)
-            kind = SelectionKind::Deck;
-        if (plynth::findRailing(floor, key) != nullptr)
-            kind = SelectionKind::Railing;
-        if (plynth::findDormer(floor, key) != nullptr)
-            kind = SelectionKind::Dormer;
-        if (plynth::findSlatScreen(floor, key) != nullptr)
-            kind = SelectionKind::SlatScreen;
-        if (plynth::findAwning(floor, key) != nullptr)
-            kind = SelectionKind::Awning;
-        if (plynth::findPergola(floor, key) != nullptr)
-            kind = SelectionKind::Pergola;
-        if (plynth::findBayWindow(floor, key) != nullptr)
-            kind = SelectionKind::BayWindow;
-        const plynth::Plan& plan = doc_.plan();
-        if (plynth::groundLevelFloor(plan).id == floor.id &&
-            (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||
-             plynth::findGate(plan, key) != nullptr || plynth::findSiteSurface(plan, key) != nullptr))
-            kind = SelectionKind::Site;
-        if (plynth::findCladding(floor, key) != nullptr)
-            kind = SelectionKind::Cladding;
-        if (plynth::findFloorVoid(floor, key) != nullptr)
-            kind = SelectionKind::FloorVoid;
-        if (plynth::findFixtureSet(floor, key) != nullptr)
-            kind = SelectionKind::FixtureSet;
+        // A kind that has no object of this id is skipped; RoofSection ids are not looked up by name here.
+        for (const SelectionKind candidate : kSelectableKinds)
+            if (selectionExists(doc_.plan(), floor, candidate, key))
+                kind = candidate;
         // A shell is selected by its own id, or by the id of one of its openings.
         std::string selectKey = key;
         if (plynth::findShell(floor, key) != nullptr)
@@ -3066,13 +3066,17 @@ void MainWindow::renameFloor(const QString& floorId)
             floor = &candidate;
     if (floor == nullptr || doc_.isReadOnly() || screenshotMode_)
         return;
+    // The dialog lets the plan change underneath, so only copies are kept across it.
+    const std::string id = floor->id;
+    const std::string oldName = floor->name;
     bool ok = false;
     const QString name = QInputDialog::getText(dialogParent(), tr("Rename floor"), tr("Name of the floor"), QLineEdit::Normal,
-                                               fromCore(floor->name), &ok)
+                                               fromCore(oldName), &ok)
                              .trimmed();
-    if (!ok || name.isEmpty() || name.toStdString() == floor->name)
+    if (!ok || name.isEmpty() || name.toStdString() == oldName || doc_.isReadOnly() ||
+        plynth::findFloor(doc_.plan(), id) == nullptr)
         return;
-    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(floor->id, name.toStdString()));
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(id, name.toStdString()));
     if (!status.ok())
         statusBar_->showMessage(fromCore(status.message));
 }
@@ -3148,6 +3152,8 @@ void MainWindow::removeFloor(const QString& floorId)
             floor = &candidate;
     if (floor == nullptr || doc_.isReadOnly() || doc_.plan().floors.size() < 2)
         return;
+    // The dialog lets the plan change underneath, so only copies are kept across it.
+    const std::string id = floor->id;
     if (!screenshotMode_) {
         const QString name = floor->name.empty() ? floorId : fromCore(floor->name);
         QMessageBox box(dialogParent());
@@ -3165,7 +3171,9 @@ void MainWindow::removeFloor(const QString& floorId)
         if (box.clickedButton() != remove)
             return;
     }
-    const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveFloorCommand>(floor->id));
+    if (doc_.isReadOnly() || doc_.plan().floors.size() < 2 || plynth::findFloor(doc_.plan(), id) == nullptr)
+        return;
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveFloorCommand>(id));
     if (!status.ok())
         statusBar_->showMessage(fromCore(status.message));
 }
@@ -3472,15 +3480,21 @@ void MainWindow::setWallViewSide(plynth::WallSide side)
 // line session starts read only.
 bool MainWindow::openProject(const QString& folder, QString* error)
 {
+    const std::filesystem::path before = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
     const plynth::Status status = doc_.open(toPath(folder));
     if (!status.ok()) {
         if (error != nullptr)
             *error = fromCore(status.message);
         return false;
     }
+    // The shell belongs to the project it was started in.
+    if (before != doc_.folder())
+        terminal_->shutdown();
     syncWatcher();
     recordRecent();
     showWork();
+    if (!screenshotMode_)
+        QTimer::singleShot(0, this, &MainWindow::offerRecovery);
     return true;
 }
 
@@ -3500,6 +3514,7 @@ bool MainWindow::reloadFromDisk()
 {
     const plynth::Status status = doc_.reload();
     reloadPending_ = !status.ok();
+    reloadError_ = status.ok() ? QString() : fromCore(status.message);
     if (status.ok())
         watcher_->acknowledge();
     return status.ok();
@@ -3529,8 +3544,19 @@ void MainWindow::handleCheck()
     if (doc_.isReadOnly()) {
         if (outside || reloadPending_)
             reloadOrAsk();
+        // A plan that cannot be read is not edited over: the project stays read only until it loads.
+        if (reloadPending_) {
+            banner_->setProblem(reloadError_);
+            if (reloadError_ != shownReloadError_) {
+                shownReloadError_ = reloadError_;
+                statusBar_->showMessage(tr("The changed plan could not be read: %1").arg(reloadError_));
+            }
+            watcher_->setAlwaysCheck(true);
+            return;
+        }
+        shownReloadError_.clear();
         doc_.setReadOnly(false);
-        watcher_->setAlwaysCheck(reloadPending_);
+        watcher_->setAlwaysCheck(false);
         if (recoveryPending_) {
             recoveryPending_ = false;
             QTimer::singleShot(0, this, &MainWindow::offerRecovery);
@@ -3937,8 +3963,6 @@ void MainWindow::openProjectDialog()
         showError(tr("Cannot open project"), error);
         return;
     }
-    terminal_->shutdown();
-    offerRecovery();
 }
 
 // Shows the floor of the tab that was right-clicked and asks for its plan image.
@@ -4157,13 +4181,20 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
     event->ignore();
 }
 
-// Sets the first dropped file that has a plan image extension as the plan image.
+// Sets the first dropped file that has a plan image extension as the plan image, or starts a project from it on
+// the home screen.
 void MainWindow::dropEvent(QDropEvent* event)
 {
     for (const QUrl& url : event->mimeData()->urls()) {
         const QString file = url.toLocalFile();
         if (url.isLocalFile() && plynth::hasPlanImageExtension(toPath(file))) {
             event->acceptProposedAction();
+            // On the home screen the project behind it is not shown, so the image starts a new project.
+            if (pages_->currentWidget() == home_) {
+                if (!screenshotMode_)
+                    QTimer::singleShot(0, this, [this, file]() { startNewProject(file); });
+                return;
+            }
             QString error;
             if (!setPlanImage(file, &error))
                 showError(tr("Cannot open image"), error);

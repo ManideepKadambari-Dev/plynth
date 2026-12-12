@@ -3751,7 +3751,7 @@ Adds a set of ceiling fixtures to a room. Options you leave out take the default
 | `--edge-offset <metres>` | Distance in from the walls, 0 to 10. Default 0.6. |
 | `--at <x,y or none>` | The place of the one fixture of the point layout. `none` is the middle of the room. |
 | `--rotation <degrees>` | The turn of each fixture, clockwise on the plan. Default 0. |
-| `--power <watts or default>` | LED watts of each downlight, 0 to 500, about 100 lumens a watt. `default` uses the kind's own. Each fixture gives at most its share of the room at 150 lumens a square metre, from 200 to 1600 lumens. |
+| `--power <watts or default>` | LED watts of each downlight, 0 to 500, about 100 lumens a watt. More than 16 W adds no light. `default` uses the kind's own. Each fixture gives at most its share of the room at 150 lumens a square metre, from 200 to 1600 lumens. |
 | `--material <id or none>` | A library material. `none` uses the neutral look. |
 | `--asset <id or none>` | A library asset that stands at every fixture. |
 | `--library <folder>` | The library the material and the asset are checked in. |
@@ -3763,7 +3763,7 @@ plynth fixture add --room r2 --kind smoke_detector --layout point
 ```
 
 ```json
-{"ok":true,"command":"fixture add","result":{"id":"cf1","floor":"f1","room":"r2","kind":"smoke_detector","layout":"point","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":0.0,"material":null,"asset":null,"fixtures":1,"positions":[[2.0,1.5]],"problems":[]}}
+{"ok":true,"command":"fixture add","result":{"id":"cf1","floor":"f1","room":"r2","kind":"smoke_detector","layout":"point","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":0.0,"lumens_each":0.0,"material":null,"asset":null,"fixtures":1,"positions":[[2.0,1.5]],"problems":[]}}
 ```
 
 | Field | Meaning |
@@ -3771,6 +3771,7 @@ plynth fixture add --room r2 --kind smoke_detector --layout point
 | `id` | The set's id, `cf1`, `cf2` and so on. |
 | `power` | The power you set, or `null` for the kind's own. |
 | `power_used` | The watts each fixture gives: the power you set, the kind's own for a downlight, 0 for a kind that does not light. |
+| `lumens_each` | The light each fixture really gives: its watts at about 100 lumens a watt, within its share of the room (150 lumens a square metre shared by the fixtures, from 200 to 1600) and never more than 16 W gives. 0 for a kind that does not light. The app shows the same number in the Fixtures row. |
 | `fixtures`, `positions` | How many fixtures the layout places, and where, on the plan. |
 | `problems` | What the build would report for this set. |
 
@@ -3818,7 +3819,7 @@ plynth fixture list --room r1
 ```
 
 ```json
-{"ok":true,"command":"fixture list","result":{"fixtures":[{"id":"cf1","floor":"f1","room":"r1","kind":"downlight","layout":"grid","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":8.0,"material":null,"asset":null,"fixtures":6,"positions":[[0.8,0.9],[2.0,0.9],[3.2,0.9],[0.8,2.1],[2.0,2.1],[3.2,2.1]],"problems":[]}]}}
+{"ok":true,"command":"fixture list","result":{"fixtures":[{"id":"cf1","floor":"f1","room":"r1","kind":"downlight","layout":"grid","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":8.0,"lumens_each":216.0,"material":null,"asset":null,"fixtures":6,"positions":[[0.8,0.9],[2.0,0.9],[3.2,0.9],[0.8,2.1],[2.0,2.1],[3.2,2.1]],"problems":[]}]}}
 ```
 
 ### fixture kinds
@@ -3909,7 +3910,7 @@ A light strip is a line of light: an LED strip in a ceiling cove, under a cabine
 A light strip entry looks like this:
 
 ```json
-{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}
+{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0,"lumens_per_metre":300.0,"max_useful_power":3.0}
 ```
 
 - `kind` is `cove` (along a ceiling edge, shining up), `soffit` (under a cabinet, shelf or overhang, shining down), `edge` (along a wall or slab edge, shining outward to the right of the line on the plan) or `step` (the steps of a stair).
@@ -3930,7 +3931,7 @@ Adds a light strip.
 | `--points <x1,y1,x2,y2,...>` | The line, as numbers separated by commas. Needed for every kind but `step`. When the first number is negative, write it with `=`, such as `--points=-1,3,4,3`. |
 | `--z <metres>` | The height. Default: 0.05 below the ceiling for `cove`, the ceiling for `soffit`, 0 for `edge` and `step`. |
 | `--stair <id>` | The stair a `step` strip lights. Only for `step`. |
-| `--power <watts>` | Watts per metre. Default: 10. |
+| `--power <watts>` | Watts per metre, from 0 to 200. Default: 10. A strip gives at most 300 lm a metre for `cove`, `soffit` and `edge` (3 W) and 100 lm a metre for `step` (1 W), so more watts add no light. |
 | `--floor <id>` | Default: the first floor. |
 
 ```
@@ -3940,10 +3941,10 @@ plynth light-strip add --kind step --stair s1
 ```
 
 ```json
-{"ok":true,"command":"light-strip add","result":{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}}
+{"ok":true,"command":"light-strip add","result":{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0,"lumens_per_metre":300.0,"max_useful_power":3.0}}
 ```
 
-A missing `--kind`, a `--points` value that is not a number and an odd count of numbers are `bad_arguments`. An unknown kind, too few points, a line too short, points too close, a height or power out of range, a stair on a strip that is not `step` and a `step` strip without a stair or with points are `invalid_value`. An unknown floor or stair is `not_found`. Nothing changes when a strip is refused.
+The answer's `lumens_per_metre` is the light the power really gives and `max_useful_power` the watts a metre at which that stops growing, the same two numbers the app shows in the Light row. A missing `--kind`, a `--points` value that is not a number and an odd count of numbers are `bad_arguments`. An unknown kind, too few points, a line too short, points too close, a height or power out of range, a stair on a strip that is not `step` and a `step` strip without a stair or with points are `invalid_value`. An unknown floor or stair is `not_found`. Nothing changes when a strip is refused.
 
 ### light-strip set
 
@@ -3973,7 +3974,7 @@ An unknown strip is `not_found`. `item remove`, `opening remove` and the `--casc
 Lists the light strips of a floor, with `--floor <id>` (default: the first floor).
 
 ```json
-{"ok":true,"command":"light-strip list","result":{"floor":"f1","light_strips":[{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}]}}
+{"ok":true,"command":"light-strip list","result":{"floor":"f1","light_strips":[{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0,"lumens_per_metre":300.0,"max_useful_power":3.0}]}}
 ```
 
 ### Sun and sky
@@ -6144,7 +6145,7 @@ The example is written by hand from the code and the tests. It was not run.
 
 - `export` is the report of the link's export, in the shape of `export` with `profile` `unreal`. Its `kit` and `gameplay` say what happened to the kit and the gameplay data, as described under `export`. A kit that was left out, for example with no library ("No library is set, so the kit was left out.") or with a broken one, does not stop the send, and `kit.skipped` says why. Switching the kit off removes the old kit files from `build\links\unreal\out\` at the next send.
 - `blueprint`, `changed_meshes`, `unchanged_meshes`, `removed`, `old_actors_elsewhere` and `used_elsewhere` (link report version 2) are there only when set. `blueprint` is the building's Blueprint in the editor, for example `/Game/Plynth/MyApartment/BP_MyApartment`. `changed_meshes` and `unchanged_meshes` count the meshes the run imported and the ones it left as they were. `removed` is `true` when the run took the building out of the editor (`link unreal remove`). `old_actors_elsewhere` lists the levels that are not open and still hold actors of an older send: the first send of 0.5.3 replaces the loose actors of a 0.5.2 send in the open level with one copy of the Blueprint where the old building stood, and keeps the old meshes these other levels still use. Open each one in Unreal and sync to replace its actors too. `used_elsewhere` lists, after a remove, the levels and assets that still use the building, so it and what it needs were kept. A report of version 1 still reads, with these left out. The older version 1 shape is in `schema/link-report.v1.schema.json`.
-- `interior` is there only when the send split the inside off (`link unreal set --split-interior on`): `{"blueprint", "data_layer"}`, the interior Blueprint `BP_<Name>_Interior` and the data layer its copies are on. `data_layer` is null when the open level has no World Partition. Each placed copy of the building gets one interior copy named like it plus `_Interior`, at the same place and not attached to it. In a World Partition level they are on the data layer `/Game/Plynth/DataLayers/DL_Plynth_Interiors`. Furniture and set dressing that the export did not mark as made for the outside, and the inside walls, floors, ceilings and the doors and windows in inside walls, sit in the interior Blueprint. Lights stay in the building Blueprint. A send moves an interior copy to its building copy when the building copy was moved. The interior copies carry the tags `Plynth:<Building>:Interior` and `Plynth.Interior`. The self check `interior` reports the Blueprint, the copies and the data layer.
+- `interior` is there only when the send split the inside off (`link unreal set --split-interior on`): `{"blueprint", "data_layer"}`, the interior Blueprint `BP_<Name>_Interior` and the data layer its copies are on. `data_layer` is null when the open level has no World Partition. Each placed copy of the building gets one interior copy named like it plus `_Interior`, at the same place and not attached to it. In a World Partition level they are on the data layer `/Game/Plynth/DataLayers/DL_Plynth_Interiors`. Furniture that the export did not mark as made for the outside, and the inside walls, floors, ceilings and the doors and windows in inside walls, sit in the interior Blueprint. Lights stay in the building Blueprint. A send moves an interior copy to its building copy when the building copy was moved. The interior copies carry the tags `Plynth:<Building>:Interior` and `Plynth.Interior`. The self check `interior` reports the Blueprint, the copies and the data layer.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance`, `blueprint` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the copies of the building's Blueprint in the open level with `spawned` (the first send) or `kept`. `notes` says how many components of `BP_<Name>` the send added, changed, removed and kept.
 - `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning`, `fail` or `error` (the check could not run; it never blocks and adds no `check_failed` warning). Each failed one also adds a `check_failed` warning. The check `light_budget` only warns: it reports a Blueprint that holds more lights, or more lights that cast shadows, than the project's budget allows (`export budget set --lights` and `--shadow-lights`). They do not make the command fail.
 - `export.materials_file` names the materials file (`export\<Name>_materials.json`) the editor made its materials from: the classes, every material with its textures, blend and settings, and every slot with its material. The job file names it in `materials_file`, which is `null` with `--pack-materials off`.
@@ -6401,9 +6402,12 @@ Cleans the shared folder of the project open in Unreal. Buildings share material
 
 The editor's own reference lookup decides. An instance or texture is kept when anything outside the shared folder uses it (a building's Blueprint, a level, any other asset, or something the lookup could not answer for), and so is every shared asset a kept instance needs. Anything in the folder that Plynth did not make is left alone. No building is touched, the link is not changed, and `sent.json` stays. Nothing is built or exported, so it needs neither a build nor Blender. It is a link run like the others: it holds the project's build lock, so it is refused while a build, an export or a send of the project runs, and a sync never runs it. Use `--editor` when several editors are open.
 
+`--yes` deletes what the editor finds unused when it runs, which can be more than an earlier list showed. `--only <paths>` (with `--yes`) limits the delete to the package paths a dry run listed, separated by commas: an asset that is not on the list stays, and so does one on the list that something uses by now. A front end should list, let the user confirm, and delete with `--only` and the same `--editor`. `--only` without `--yes`, or with no path, is `bad_arguments`.
+
 ```
 plynth link unreal clean
 plynth link unreal clean --yes
+plynth link unreal clean --yes --only /Game/Plynth/Shared/Materials/MI_slate_1a2b3c4d,/Game/Plynth/Shared/Textures/T_slate_C_5f6a7b8c
 plynth link unreal clean --editor 2f6d0b14-a1b2 --quiet
 ```
 

@@ -60,7 +60,10 @@ std::vector<ExportBlocker> exportBlockers(const fs::path& projectFolder, const M
                                 ErrorCode::BlenderNotFound});
         }
     } else {
-        const SetupReport quick = quickSetupCheck(settings, true);
+        SetupReport own;
+        if (needs.setup == nullptr)
+            own = quickSetupCheck(settings, true);
+        const SetupReport& quick = needs.setup != nullptr ? *needs.setup : own;
         const SetupItem* blender = quick.find(kCheckBlender);
         if (blender != nullptr && blender->blocks()) {
             blockers.push_back({"no_blender", blender->detail + (blender->action.empty() ? "" : " " + blender->action),

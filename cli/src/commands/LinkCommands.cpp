@@ -33,6 +33,7 @@ struct LinkArgs {
     std::string swapProbe;
     std::string part;
     std::string what;
+    std::string only;
     std::string sendSet;
     std::string autoSync;
     std::string splitInterior;
@@ -777,6 +778,27 @@ Answer linkClean(const EngineLink& link, const RunContext& context, const LinkAr
     request.editor = args.editor;
     request.action = EngineAction::CleanShared;
     request.cleanDelete = args.yes;
+    if (!args.only.empty()) {
+        // The paths a dry run listed and the user confirmed. They only make sense together with --yes.
+        if (!args.yes) {
+            return badArguments(command, "bad_arguments", "--only goes with --yes: it limits the delete to the listed assets.");
+        }
+        std::string rest = args.only;
+        for (std::size_t at = 0; at <= rest.size();) {
+            const std::size_t comma = rest.find(',', at);
+            const std::string path = rest.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+            if (!path.empty()) {
+                request.cleanOnly.push_back(path);
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            at = comma + 1;
+        }
+        if (request.cleanOnly.empty()) {
+            return badArguments(command, "bad_arguments", "--only needs at least one asset path.");
+        }
+    }
     const SessionKeeper keeper(folder);
     const EngineLinkReport report =
         runEngineLink(request, linkProgress(args.quiet ? nullptr : context.progress, ""), stopToken(context));
@@ -888,6 +910,10 @@ void addCleanOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_flag("--yes", args.yes,
                  "Delete the shared material instances and textures nothing uses. Without it the command only lists "
                  "what would go.");
+    sub.add_option("--only", args.only,
+                   "With --yes: delete only these shared assets, the package paths a dry run listed, separated by "
+                   "commas. One that something uses by now is kept. Default: everything unused.")
+        ->type_name("paths");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 

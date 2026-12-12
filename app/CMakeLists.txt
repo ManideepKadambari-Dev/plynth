@@ -371,7 +371,7 @@ if(WIN32)
     target_sources(plynth PRIVATE
         src/window/FramelessWindow_win.h
         src/window/FramelessWindow_win.cpp)
-    target_link_libraries(plynth PRIVATE dwmapi user32 d3d11 dxgi)
+    target_link_libraries(plynth PRIVATE dwmapi user32 shell32 shcore d3d11 dxgi)
 endif()
 
 target_include_directories(plynth PRIVATE src)

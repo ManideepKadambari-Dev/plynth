@@ -1544,8 +1544,6 @@ int main(int argc, char* argv[])
         QTimer::singleShot(0, &window, [&window, updateState]() { window.showUpdateStateForCheck(updateState); });
     if (loadFailed && !quiet)
         QTimer::singleShot(0, &window, [&window, loadTitle, loadError]() { window.showError(loadTitle, loadError); });
-    else if (hasProject && !loadFailed && !quiet)
-        QTimer::singleShot(0, &window, [&window]() { window.offerRecovery(); });
 
     const bool wantsTerminal = parser.isSet(terminalOption);
     if (wantsTerminal) {

@@ -372,6 +372,7 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     connect(unreal_, &UnrealLinkSection::changed, this, &ExportPanel::afterWrite);
     connect(unreal_, &UnrealLinkSection::message, this, &ExportPanel::linkMessage);
     connect(unreal_, &UnrealLinkSection::statusChanged, this, &ExportPanel::updateMainAction);
+    connect(unreal_, &UnrealLinkSection::busyChanged, this, &ExportPanel::linkBusyChanged);
     connect(groups_, &ExportGroupsList::editorClosed, this, [this]() {
         if (refreshDue_ && !groups_->editing())
             askForReview();
@@ -535,6 +536,19 @@ void ExportPanel::setLinkContext(LinkContextSource source)
 void ExportPanel::syncLinksAfterBuild()
 {
     unreal_->syncAfterBuild();
+}
+
+// True while the Unreal Engine link sends or syncs.
+bool ExportPanel::linkBusy() const
+{
+    return unreal_ != nullptr && unreal_->busy();
+}
+
+// Asks the link's running send or sync to stop.
+void ExportPanel::cancelLink()
+{
+    if (unreal_ != nullptr)
+        unreal_->cancelRun();
 }
 
 // Says whether the Unreal Engine section has its first answer, for screenshots.

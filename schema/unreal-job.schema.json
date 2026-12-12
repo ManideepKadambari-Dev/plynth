@@ -82,11 +82,18 @@
       "properties": { "folder": { "type": "boolean" } }
     },
     "clean": {
-      "description": "Only with action clean_shared (issue 220): dry_run true lists what would be deleted from /Game/Plynth/Shared and deletes nothing; false deletes it. A clean job has no meshes section and its source folder need not exist.",
+      "description": "Only with action clean_shared (issue 220): dry_run true lists what would be deleted from /Game/Plynth/Shared and deletes nothing; false deletes it, all or only the paths in only. A clean job has no meshes section and its source folder need not exist.",
       "type": "object",
       "required": ["dry_run"],
       "additionalProperties": false,
-      "properties": { "dry_run": { "type": "boolean" } }
+      "properties": {
+        "dry_run": { "type": "boolean" },
+        "only": {
+          "description": "Only with dry_run false: the package paths of the shared assets that may be deleted, the ones a dry run listed and the user confirmed. A listed asset that something uses by now is kept. Missing: every unused shared asset may go.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
     },
     "looks": {
       "description": "Optional, written only when one of them is set. Issue 245: variation is the Blueprint's tint, wear, dirt and random amount, set as custom primitive data on every Plynth component; copies give placed copies in the open level, found by their label, their own. shape_wear: the meshes carry the baked Plynth_Shape vertex colours (bake_wear), which the master reads to place wear and dirt. Issue 253: far_glass shows window glass as an opaque twin from distance metres on. Issue 257: fake_interiors shows room pictures behind the windows from the export's interiors file.",

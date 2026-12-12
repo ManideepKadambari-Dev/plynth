@@ -92,6 +92,10 @@ public:
     void setLinkContext(LinkContextSource source);
     // Updates the linked Unreal project after a good build of the app.
     void syncLinksAfterBuild();
+    // True while the Unreal Engine link sends or syncs, work the window must not overlap with a build or an export.
+    bool linkBusy() const;
+    // Asks the link's running send or sync to stop.
+    void cancelLink();
     // For screenshots: the Unreal Engine section knows whether the editor is open.
     bool linkPictureReady() const;
     // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
@@ -136,6 +140,8 @@ signals:
     void packRequested();
     // Cancel on the export's progress line.
     void cancelRequested();
+    // The link's send or sync started or ended.
+    void linkBusyChanged();
     // A finding was clicked: the plan id of its object.
     void findingActivated(const QString& planId);
     // The groups were edited, an options file appeared or changed, or the window was shown: ask for a new review.
