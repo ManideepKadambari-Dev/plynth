@@ -146,13 +146,16 @@ def side_frame(face):
     return Vector((start.x, start.y, 0.0)), direction, length, start.z, face.loops[3].vert.co.z
 
 
-# Returns the part of the rectangle (s0, s1, z0, z1) that lies outside the cut, as up to four rectangles.
+# Returns the part of the rectangle (s0, s1, z0, z1) that lies outside the cut, as up to four rectangles. A cut that
+# does not reach the rectangle leaves it whole.
 def subtract_rect(rect, cut):
     s0, s1, z0, z1 = rect
     c0 = max(cut[0], s0)
     c1 = min(cut[1], s1)
     d0 = max(cut[2], z0)
     d1 = min(cut[3], z1)
+    if c1 - c0 <= JOIN_TOLERANCE or d1 - d0 <= JOIN_TOLERANCE:
+        return [rect]
     result = []
     if c0 > s0 + JOIN_TOLERANCE:
         result.append((s0, c0, z0, z1))
