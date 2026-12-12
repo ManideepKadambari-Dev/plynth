@@ -1,5 +1,6 @@
 #include "RoofShapeChecks.h"
 
+#include <plynth/core/Awnings.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/Canopies.h>
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -161,4 +163,33 @@ TEST_CASE("a canopy above the eaves is not cut back by the roof below it", "[cor
     CHECK(areaInSlot(*found, "Soffit") == Approx(2.0 * 2.0).margin(0.02));
     const std::vector<std::string> codes = codesFor(plan, "cn1");
     CHECK(std::find(codes.begin(), codes.end(), "canopy_cut_by_roof") == codes.end());
+}
+
+TEST_CASE("the sloped awning's rails follow the pitch of the sheet", "[core][roof246][awning]")
+{
+    const AwningStyle* style = findAwningStyle("sloped");
+    REQUIRE(style);
+    for (const double pitch : {10.0, 30.0, 45.0}) {
+        Awning awning;
+        awning.style = "sloped";
+        awning.pitch = pitch;
+        awning.projection = 1.5;
+        awning.height = 2.8;
+        awning.valance = 0.0;
+        const std::vector<AwningPiece> pieces = style->pieces(awning);
+        const double fall = std::tan(pitch * std::numbers::pi / 180.0);
+        std::size_t rails = 0;
+        for (const AwningPiece& piece : pieces) {
+            if (piece.surface != AwningSurface::Frame || piece.atEnds) continue;
+            REQUIRE(piece.section.size() == 4);
+            // The top edge of a rail runs from its third point back to its fourth, along the sheet's underside.
+            const auto& [x2, y2] = piece.section[2];
+            const auto& [x3, y3] = piece.section[3];
+            CHECK((y2 - y3) / (x2 - x3) == Approx(-fall));
+            // And it touches the underside of the sheet, which is 0.02 under the top line at the wall.
+            CHECK(y3 == Approx(awning.height - 0.02 - x3 * fall));
+            ++rails;
+        }
+        CHECK(rails == 2);
+    }
 }
