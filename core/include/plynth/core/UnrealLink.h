@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -112,7 +113,14 @@ inline constexpr int kUnrealMaxMeshSlots = 64;
 inline constexpr std::string_view kUnrealScriptsVariable = "PLYNTH_UNREAL_SCRIPTS";
 std::filesystem::path unrealScriptsFolder();
 
-// The building's folder name in Content/Plynth: exportFileStem(projectName).
+// The folders of Content/Plynth that hold what every building shares, which no building may take as its own folder
+// (any case), and what a building of such a name gets after it.
+inline constexpr std::array<std::string_view, 5> kUnrealReservedBuildingNames = {"Library", "Kit", "Shared", "Classes",
+                                                                                 "DataLayers"};
+inline constexpr std::string_view kUnrealReservedNameSuffix = "_Building";
+
+// The building's folder name in Content/Plynth: exportFileStem(projectName), with kUnrealReservedNameSuffix after a
+// name of kUnrealReservedBuildingNames.
 std::string unrealBuildingName(std::string_view projectName);
 
 // What the job asks the script to check after the import, for the headless test. Empty in a normal delivery.

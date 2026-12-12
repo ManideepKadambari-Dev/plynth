@@ -263,6 +263,21 @@ class SharedKitTests(unittest.TestCase):
         job = {"kit": {"content_path": KIT}, "content_path": "/Game/Plynth/House"}
         self.assertEqual(assembly.mesh_path(job, meshes, "kit:" + OPENING["id"]), kit_shared.piece_path(KIT, OPENING))
 
+    # A shared piece that still has its glass slot gets no Nanite once any building shows glass on it, and keeps none
+    # when a building without glass is sent after it, so the setting does not flip from building to building.
+    def test_a_shared_piece_with_glass_keeps_nanite_off(self):
+        path = kit_shared.piece_path(KIT, OPENING)
+        piece = self.store.add(StaticMesh(path, ["S0", "S1"]))
+        piece.tags[ue.TAG_SOURCE] = OPENING["hash"]
+        piece.tags[kit_shared.TAG_CONTENT] = kit_shared.CONTENT_VERSION
+        ctx = self.glass_building()
+        kit.run(ctx)
+        self.assertIs(ctx.nanite_wanted[path], False)
+        self.assertEqual(piece.tags[kit_shared.TAG_TRANSLUCENT], "1")
+        plain = self.building("Cottage", OPENING)
+        kit.run(plain)
+        self.assertIs(plain.nanite_wanted[path], False)
+
     # A piece whose fingerprint differs was changed by someone else, so it keeps the conflict whatever its version.
     def test_a_changed_piece_keeps_the_conflict(self):
         path = kit_shared.piece_path(KIT, OPENING)

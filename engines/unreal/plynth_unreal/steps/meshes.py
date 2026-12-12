@@ -1,6 +1,7 @@
 import os
 
 from .. import importing, mesh_settings, placements_file, ue, user_slots
+from .. import openings_near as near
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -10,7 +11,8 @@ from ..registry import step
 # file that has not changed, then the file of repeated meshes. The user's own slot materials are noted before a
 # mesh is imported again, so the slots step can put them back. Every mesh then gets Nanite, unless it has a
 # translucent slot or the quality target or the link turns Nanite off, and simple collision used as complex collision, or the
-# engine's default trace on its own triangles when the target asks for detailed collision.
+# engine's default trace on its own triangles when the target asks for detailed collision. The job flags no repeated
+# mesh as translucent, so one gets Nanite only when the materials file gives the blend of each of its slots.
 @step("meshes", 30, "import_failed")
 def run(ctx):
     for mesh in ctx.job["meshes"]:
@@ -20,7 +22,7 @@ def run(ctx):
     instances = ctx.job["instances"]
     if instances is not None:
         read_placements(ctx, instances["placements_file"])
-        bring_in(ctx, instances["file"], list(ctx.instance_meshes), set())
+        bring_in(ctx, instances["file"], list(ctx.instance_meshes), set(), flagged=False)
 
 
 # Reads the placements file and notes the kind of each instance mesh.
@@ -33,8 +35,9 @@ def read_placements(ctx, name):
 
 
 # Imports one FBX file holding the named meshes, unless every one of them is already what the file gives, or the
-# job's changed section says none of them changed since the last send and all are there.
-def bring_in(ctx, relative, names, translucent):
+# job's changed section says none of them changed since the last send and all are there. flagged off says the job does
+# not flag the file's translucent meshes.
+def bring_in(ctx, relative, names, translucent, flagged=True):
     filename = ctx.source(relative)
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The mesh file %s is missing." % filename)
@@ -59,9 +62,17 @@ def bring_in(ctx, relative, names, translucent):
         importing.import_fbx(filename, ctx.meshes_folder, names[0] if len(names) == 1 else None, names, **extra)
         for asset, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if asset is None else "updated", source_hash)
+            mark_leaf_glass(ctx, ue.load(path), path)
     for name, path in zip(names, paths):
-        finish(ctx, ue.load(path), path, name in translucent)
+        finish(ctx, ue.load(path), path, name in translucent, flagged)
         ctx.mesh_assets[name] = path
+
+
+# Tags a building glass mesh just imported with whether its export marks the leaves' panes in it (openings_near).
+def mark_leaf_glass(ctx, asset, path):
+    if asset is None or not near.GLASS_MESH.search(path.rsplit("/", 1)[-1]):
+        return
+    ue.set_tag(asset, near.LEAF_MARKS_TAG, "1" if near.job_marks(ctx.job) else "0")
 
 
 # Returns True when the materials file has the building's weathering, or the job sends the baked shape layer (issue
@@ -72,8 +83,13 @@ def weathered(ctx):
     return (isinstance(doc, dict) and doc.get("weathering") is not None) or bool(looks.get("shape_wear"))
 
 
-# Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it.
-def finish(ctx, asset, path, translucent):
-    mesh_settings.apply_nanite(ctx, asset, path, mesh_settings.wants_nanite(ctx, asset, translucent))
+# Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it. A mesh whose
+# translucent slots the job does not flag (flagged off) gets Nanite only when the materials file gives every slot's
+# blend, so a glass slot is never drawn by Nanite.
+def finish(ctx, asset, path, translucent, flagged=True):
+    wanted = mesh_settings.wants_nanite(ctx, asset, translucent)
+    if not flagged and asset is not None:
+        wanted = wanted and mesh_settings.blends_known(ctx, asset)
+    mesh_settings.apply_nanite(ctx, asset, path, wanted)
     if mesh_settings.set_trace_flag(ctx, asset):
         ctx.touched(asset, path)

@@ -75,9 +75,12 @@ def run(ctx):
 
 
 # Returns the materials file key of each slot of a component's mesh, in slot order, or an empty list when the mesh
-# is missing or a slot shows no material of the file.
+# is missing, the send leaves the component's group as it is (its mesh may not be in the project yet), or a slot shows
+# no material of the file.
 def mesh_keys(ctx, item):
     path = item["values"].get("mesh")
+    if bp.send_group(item["group"]) not in (getattr(ctx, "groups", None) or bp.SEND_GROUPS):
+        return []
     mesh = ue.load(path) if path else None
     if mesh is None:
         return []
@@ -248,10 +251,13 @@ def import_interiors(ctx):
 
 
 # Gives each placed copy the job names its own variation (issue 245): the custom primitive data of every Plynth
-# component of that copy, kept in the level as the copy's own values. A name no copy in the open level has is noted.
-# Still door leaves keep none, like the real doors that take their place near the player.
+# component of that copy, kept in the level as the copy's own values. The whole list is written each send, the numbers
+# after the variation as the Blueprint has them now, since a copy that keeps its own list no longer follows the
+# Blueprint's. A name no copy in the open level has is noted. Still door leaves keep none, like the real doors that
+# take their place near the player.
 @step("copy_looks", 101, "level_failed", applies=lambda ctx: bool(looks.read(ctx.job)["copies"]))
 def copies(ctx):
+    planned = planned_custom_data(ctx)
     placed = dict((actor.get_actor_label(), actor) for actor in blueprint_step.placed_copies(ctx))
     for item in looks.read(ctx.job)["copies"]:
         actor = placed.get(item["label"])
@@ -266,9 +272,19 @@ def copies(ctx):
                 tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
                 if bp.MADE_TAG not in tags or near.STATIC_TAG in tags:
                     continue
-                if components.set_copy_custom_data(component, item["custom_data"]):
+                found = components.custom_data_of(component)
+                wanted = looks.copy_custom_data(item["custom_data"], planned.get(component.get_name().lower(), found),
+                                                found)
+                if components.set_copy_custom_data(component, wanted):
                     count += 1
                 else:
                     missed += 1
         ctx.result.note("%s has its own variation on %d components%s." % (
             item["label"], count, "; %d did not take it" % missed if missed else ""))
+
+
+# Returns the custom data this send planned for each mesh component of the building's Blueprint, by lower case name.
+# A component the plan does not name keeps the numbers it has after the variation.
+def planned_custom_data(ctx):
+    return dict((item["name"].lower(), item["values"].get("custom_data") or []) for item in ctx.components
+                if item["kind"] in looks.MESH_KINDS)

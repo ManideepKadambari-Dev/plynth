@@ -62,18 +62,29 @@ def interior_problems(ctx):
     return problems
 
 
+# True for a still door leaf, which keeps no variation of its own.
+def near_static(tags):
+    from .. import openings_near
+    return openings_near.STATIC_TAG in tags
+
+
 # Returns the problems of the placed copies the job gives their own variation.
 def copy_problems(ctx):
     problems = []
     placed = dict((actor.get_actor_label(), actor) for actor in steps.placed_copies(ctx))
+    planned = dict((item["name"].lower(), item["values"].get("custom_data") or []) for item in ctx.components
+                   if item["kind"] in looks.MESH_KINDS)
     for item in ctx.looks["copies"]:
         actor = placed.get(item["label"])
         if actor is None:
             continue
         for component in actor.get_components_by_class(unreal.PrimitiveComponent):
             tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
-            wanted = item["custom_data"]
-            if bp.MADE_TAG in tags and not same(components.custom_data_of(component)[:len(wanted)], wanted):
+            if bp.MADE_TAG not in tags or near_static(tags):
+                continue
+            found = components.custom_data_of(component)
+            wanted = looks.copy_custom_data(item["custom_data"], planned.get(component.get_name().lower(), found), found)
+            if not same(found, wanted):
                 problems.append("%s of %s has the custom data %s" % (component.get_name(), item["label"],
                                                                      components.custom_data_of(component)))
                 break

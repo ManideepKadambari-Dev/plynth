@@ -61,26 +61,40 @@ def blueprint_path(ctx):
     return ctx.content_path + "/BP_" + ctx.building
 
 
-# Returns the shared kit pieces the building's Blueprint places, read from its components, before it is deleted.
+# Returns the shared kit pieces the Blueprints in the building's folder place, read from their components before they
+# are deleted: the building's own, its inside, outside only and packed versions and any other there.
 def kit_pieces_of(ctx):
-    blueprint = ue.load(blueprint_path(ctx))
-    if blueprint is None:
-        return []
     folder = (ctx.kit_folder or kit_shared.KIT_PATH) + "/"
     found = set()
-    try:
-        _, parts = components.read(blueprint)
-    except Exception as error:
-        ue.warn("could not read the components of %s to find its kit pieces: %s" % (blueprint.get_name(), error))
-        return []
-    for _, template in parts.values():
-        mesh = ue.try_get(template, "static_mesh")
-        if mesh is None:
+    for path in blueprints_in(ctx):
+        blueprint = ue.load(path)
+        if blueprint is None:
             continue
-        mesh_path = ue.package_path(mesh.get_path_name())
-        if mesh_path.startswith(folder):
-            found.add(mesh_path)
+        try:
+            _, parts = components.read(blueprint)
+        except Exception as error:
+            ue.warn("could not read the components of %s to find its kit pieces: %s" % (blueprint.get_name(), error))
+            continue
+        for _, template in parts.values():
+            mesh = ue.try_get(template, "static_mesh")
+            if mesh is None:
+                continue
+            mesh_path = ue.package_path(mesh.get_path_name())
+            if mesh_path.startswith(folder):
+                found.add(mesh_path)
     return sorted(found)
+
+
+# Returns the package paths of the Blueprints in the building's folder, the building's own first.
+def blueprints_in(ctx):
+    found = [blueprint_path(ctx)] if ue.exists(blueprint_path(ctx)) else []
+    for path in ue.list_folder(ctx.content_path):
+        if path in found:
+            continue
+        asset = ue.load(path)
+        if asset is not None and ue.kind_of(asset) == "blueprint":
+            found.append(path)
+    return found
 
 
 # Deletes the building's own assets in its content folder, and its data files beside Content when nothing is kept.

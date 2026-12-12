@@ -24,6 +24,10 @@ TAG_CONTENT = "PlynthKitContent"
 CONTENT_VERSION = "2"
 CONTENT_SUFFIX = "_c" + CONTENT_VERSION
 
+# The tag on a shared piece some building showed a translucent material on, which keeps Nanite off it for every
+# building, so the setting does not flip with each building sent.
+TAG_TRANSLUCENT = "PlynthKitTranslucent"
+
 ACTION_IMPORT = "import"
 ACTION_SKIP = "skip"
 ACTION_CONFLICT = "conflict"

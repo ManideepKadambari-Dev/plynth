@@ -2,7 +2,7 @@ import copy
 import re
 
 from . import blueprint_plan as bp
-from .parameters import CUSTOM_DATA_DEFAULT
+from .parameters import CUSTOM_DATA_DEFAULT, CUSTOM_DATA_FLOATS
 
 # The material versions a component can ask for, as a suffix on the materials file key: the opaque glass of a window
 # far away (issue 253), the interior window (issue 257) and a material on a shared kit piece.
@@ -36,6 +36,18 @@ def custom_data(variation):
     values = [tint[0], tint[1], tint[2], variation.get("wear", 0.0), variation.get("dirt", 0.0),
               variation.get("random", 0.0)]
     return [round(float(value), 4) + 0.0 for value in values]
+
+
+# Returns the whole custom data a placed copy with its own variation keeps: its six variation numbers, then the
+# Blueprint's own numbers from the seventh on (the copy values and the leaf glass switch) as this send planned them for
+# the component, then zeros, which the material reads as no change, up to the length the copy holds now, so no number
+# of an earlier send is left behind.
+def copy_custom_data(own, planned, current=()):
+    data = [float(value) for value in list(own)[:CUSTOM_DATA_FLOATS]]
+    data += list(CUSTOM_DATA_DEFAULT[len(data):])
+    data += [float(value) for value in list(planned or [])[CUSTOM_DATA_FLOATS:]]
+    data += [0.0] * (len(current or []) - len(data))
+    return data
 
 
 # True when custom data changes nothing.
@@ -73,8 +85,9 @@ def is_kit(item):
 # pairs. looks is what read gave. keys_of(item) returns the materials file key of each slot of the component's mesh
 # in slot order, for a component that names no materials; is_glass(key) says a key is see-through; needs_kit(key)
 # says a key shows differently on a kit piece. Far glass adds a twin of each component with glass, named
-# <name>_Far, shown from the distance on where the component itself stops, and the glass itself stays out of the HLOD
-# mesh, which takes the opaque twin; fake interiors swap the glass, and the keys
+# <name>_Far, shown from the distance on where the component itself stops up to the component's own farthest draw
+# distance, and the glass itself stays out of the HLOD mesh, which takes the opaque twin. A component that stops drawing
+# before the far glass distance gets no twin. Fake interiors swap the glass, and the keys
 # is_interior names (the back plane of the exterior-only version), for the interior window instead and need no twin.
 def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
     is_interior = is_interior or is_glass
@@ -101,7 +114,7 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
         if rooms and looks["fake_interiors"]:
             keys = [variant_key(split_key(key)[0], INTERIOR) if key in rooms else key for key in keys]
             changed = True
-        elif glass and distance is not None:
+        elif glass and distance is not None and not beyond_draw(values, distance):
             twin = copy.deepcopy(item)
             twin["name"] = bp.component_name(item["name"] + FAR_SUFFIX)
             twin_keys = [variant_key(split_key(key)[0], FAR) if key in glass else key for key in keys]
@@ -109,6 +122,8 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
             twin["values"]["min_distance"] = round(distance * 100.0, 2)
             # The near component keeps the glass's collision; a second copy would only double it.
             twin["values"]["collision"] = False
+            if values.get("max_draw_cm"):
+                twin["values"]["max_distance"] = round(float(values["max_draw_cm"]), 2)
             twin["values"]["tags"] = list(twin["values"].get("tags") or []) + ["Plynth.FarGlass"]
             values["max_distance"] = round(distance * 100.0, 2)
             values["hlod"] = False
@@ -125,6 +140,12 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
         out.append(item)
     bp.check_unique(out)
     return out, sorted(needed)
+
+
+# True when a component stops drawing at or before the far glass distance in metres, so its glass never shows far away.
+def beyond_draw(values, distance):
+    farthest = values.get("max_draw_cm")
+    return bool(farthest) and distance * 100.0 >= float(farthest)
 
 
 # Puts material keys on a component's values. Keys read from the mesh's slots are in slot order, so the slot names

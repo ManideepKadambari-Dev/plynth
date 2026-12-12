@@ -279,9 +279,7 @@ def write_distances(template, values, instanced):
         ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))
     if values.get("far"):
         ue.try_set(template, "cast_shadow", False)
-        none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
-        if none is not None:
-            ue.try_set(template, "collision_enabled", none)
+        set_collision(template, False)
 
 
 # Returns the slot names of a mesh in its own order.
@@ -355,8 +353,7 @@ def set_custom_data(component, data):
 
 # Sets the custom primitive data of a component of a placed copy, kept in the level as that copy's own values. The
 # engine's setter of the default data marks the change on the copy; a whole struct set on a copy is put back from
-# the Blueprint when the copy is rebuilt. Only the first numbers change: the copy values after them (issue 268) stay
-# as the Blueprint gave them. Returns True when every value reads back.
+# the Blueprint when the copy is rebuilt. Only the numbers given change. Returns True when every value reads back.
 def set_copy_custom_data(component, data):
     numbers = [float(value) for value in data]
     try:

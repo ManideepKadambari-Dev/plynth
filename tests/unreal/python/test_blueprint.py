@@ -51,6 +51,9 @@ class Template:
     def get_name(self):
         return self.class_name
 
+    def set_collision_enabled(self, value):
+        self.props["collision"] = value
+
     def clear_instances(self):
         self.instances = []
 
@@ -254,7 +257,8 @@ class PlanTests(unittest.TestCase):
             bp.spec("X", "light", "props", light="laser")
 
     # The diff keeps equal components, writes changed ones, adds new ones, removes gone ones of the groups sent,
-    # keeps gone ones of other groups, never touches the user's own, and remakes one whose class changed.
+    # never touches the user's own, and remakes one whose class changed. A component of a group the send leaves out
+    # is neither added nor changed, and one there is kept.
     def test_diff(self):
         keep = mesh_spec("Keep")
         change = mesh_spec("Change")
@@ -272,13 +276,17 @@ class PlanTests(unittest.TestCase):
             "UsersOwn": bp.read_tags(["Mine"]),
             "Root": bp.read_tags([bp.MADE_TAG]),
         }
-        plan = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell"})
+        plan = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell", "props"})
         self.assertEqual([item["name"] for item in plan["add"]], ["Lamp", "New"])
         self.assertEqual([item["name"] for item in plan["change"]], ["Change"])
-        self.assertEqual(sorted(plan["remove"]), ["GoneShell", "Lamp"])
-        self.assertIn("GoneProp", plan["keep"])
+        self.assertEqual(sorted(plan["remove"]), ["GoneProp", "GoneShell", "Lamp"])
         self.assertNotIn("UsersOwn", plan["keep"] + plan["remove"])
         self.assertTrue(bp.changes_anything(plan))
+        shell_only = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell"})
+        self.assertEqual([item["name"] for item in shell_only["add"]], ["New"])
+        self.assertEqual(sorted(shell_only["remove"]), ["GoneShell"])
+        self.assertIn("GoneProp", shell_only["keep"])
+        self.assertIn("Lamp", shell_only["keep"])
 
     # A planned name the user already uses is blocked, and a name planned twice is refused.
     def test_diff_blocks_and_refuses(self):
@@ -628,7 +636,8 @@ class StepTests(unittest.TestCase):
         ctx = self.context(job=job)
         ctx.instance_doc = {"meshes": [{"mesh": "SM_Square_Shell_f1", "cull_distance": 40.0}]}
         ctx.far_proxy = {"mesh": far_mesh, "distance_cm": 25000.0}
-        self.send(ctx)
+        with mock.patch.object(unreal, "CollisionEnabled", fake_unreal.EnumStandIn("CollisionEnabled"), create=True):
+            self.send(ctx)
         handles = dict((h.name, h.template) for h in self.blueprint().handles)
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 4000)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 4000.0)
@@ -637,6 +646,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual(far.props["min_draw_distance"], 25000.0)
         self.assertEqual(far.props["ld_max_draw_distance"], 0.0)
         self.assertFalse(far.props["cast_shadow"])
+        self.assertEqual(far.props["collision"], "CollisionEnabled.NO_COLLISION")
+        self.assertNotIn("collision_enabled", far.props)
         again = self.context(job=job)
         self.send(again)
         handles = dict((h.name, h.template) for h in self.blueprint().handles)
@@ -742,6 +753,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual([h.name for h in made.handles], ["DefaultSceneRoot", "Root", "Shell_Exterior", "Part_aaaaaa_0",
                                                           "Footprint"])
         self.assertEqual(made.handles[2].template.props["static_mesh"], "mesh SM_Square_Exterior")
+        self.assertIn("Plynth.Exterior", made.default_tags)
+        self.assertNotIn("Plynth:Square", made.default_tags)
         self.assertEqual(len(self.editor.actors), 1)
         self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square_Exterior"), "created")
         self.assertEqual(exterior_check.run(ctx)[0], "pass")

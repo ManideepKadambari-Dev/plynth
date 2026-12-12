@@ -47,7 +47,11 @@ def run(ctx):
     for piece, path, action in planned:
         asset = ue.load(path)
         shown = assembly.keys_on_slots(keys.get(piece["mesh"]), components.mesh_slot_names(asset))
-        wanted = mesh_settings.wants_nanite(ctx, asset, False, shown)
+        # Glass any building shows on the piece is kept as a tag, so a building without it does not turn Nanite back on.
+        if "translucent" in mesh_settings.key_blends(ctx, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT):
+            ue.set_tag(asset, kit_shared.TAG_TRANSLUCENT, "1")
+            ctx.touched(asset, path)
+        wanted = mesh_settings.wants_nanite(ctx, asset, False, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT)
         mesh_settings.apply_nanite(ctx, asset, path, wanted)
 
 

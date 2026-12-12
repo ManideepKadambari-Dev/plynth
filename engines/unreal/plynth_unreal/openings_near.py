@@ -35,6 +35,11 @@ HOLDER_SUFFIX = "_Openings"
 LEAF_GLASS_TAG = "Plynth.LeafGlass"
 # The asset name of a building glass mesh: SM_<Building>_Glass, with _Inside and a part number where they apply.
 GLASS_MESH = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
+# The tag the meshes step gives a building glass mesh imported from an export that marks the leaves' panes in its
+# second UV map (Plynth 0.5.6 on). An older glass mesh has its lightmap map there, which would fade its glass near the
+# doors, so only a mesh with this tag is hidden or shown by the leaf glass switch.
+LEAF_MARKS_TAG = "PlynthLeafMarks"
+LEAF_MARKS_VERSION = (0, 5, 6)
 
 
 # Returns the openings mode and the radius in metres the job asks for: near and 30 m when it says nothing.
@@ -103,7 +108,7 @@ def glass_only(item, still_of=None):
 # the Blueprint shows it closed as a still leaf, and gets a child actor component that makes the holder near the player
 # and the Openings component that decides when. Returns (components, holder components); with nothing to swap the
 # components come back as they were and the holder list is empty.
-def split(specs, radius_m, holder_path, can_swap=None, still_of=None):
+def split(specs, radius_m, holder_path, can_swap=None, still_of=None, marked=None):
     leaves = [item for item in specs if is_swappable(item) and (can_swap is None or can_swap(item))]
     if not leaves:
         return list(specs), []
@@ -120,7 +125,7 @@ def split(specs, radius_m, holder_path, can_swap=None, still_of=None):
             "HolderClass": holder_path, "Holders": [item["name"] for item in leaves],
             "Leaves": [item["name"] for item in statics],
             "Openings": [str(item["values"]["data"].get("Opening") or "") for item in leaves]}
-    out = tag_leaf_glass([item for item in specs if item["name"] not in names])
+    out = tag_leaf_glass([item for item in specs if item["name"] not in names], marked)
     out += statics
     out.append(bp.spec(HOLDER, "holder", "openings", tags=[HOLDER_TAG]))
     out.append(bp.spec(COMPONENT, "openings", "openings", component_class=gc.class_path("openings"), data=data))
@@ -128,18 +133,29 @@ def split(specs, radius_m, holder_path, can_swap=None, still_of=None):
     return out, holders
 
 
+# True when a job's Plynth version writes the leaf marks in the building glass mesh.
+def job_marks(job):
+    parts = re.findall(r"[0-9]+", str((job or {}).get("plynth_version") or ""))[:3]
+    if len(parts) < 3:
+        return False
+    return tuple(int(part) for part in parts) >= LEAF_MARKS_VERSION
+
+
 # True for a component that shows a building glass mesh, whose panes of the still leaves the near openings hide.
-def is_leaf_glass(item):
+# marked(mesh path), when given, says whether the mesh carries the leaf marks; a glass mesh without them is left alone.
+def is_leaf_glass(item, marked=None):
     mesh = str(item["values"].get("mesh") or "")
-    return item["kind"] == "mesh" and bool(GLASS_MESH.search(mesh.rsplit("/", 1)[-1].split(".")[0]))
+    if item["kind"] != "mesh" or not GLASS_MESH.search(mesh.rsplit("/", 1)[-1].split(".")[0]):
+        return False
+    return marked is None or bool(marked(mesh))
 
 
 # Returns the components with the building's glass components tagged LEAF_GLASS_TAG, which the near openings component
 # finds them by.
-def tag_leaf_glass(specs):
+def tag_leaf_glass(specs, marked=None):
     out = []
     for item in specs:
-        if is_leaf_glass(item) and LEAF_GLASS_TAG not in (item["values"].get("tags") or []):
+        if is_leaf_glass(item, marked) and LEAF_GLASS_TAG not in (item["values"].get("tags") or []):
             item = json.loads(json.dumps(item))
             item["values"]["tags"] = list(item["values"].get("tags") or []) + [LEAF_GLASS_TAG]
         out.append(item)
@@ -150,10 +166,10 @@ def tag_leaf_glass(specs):
 # windows that are real actors everywhere (openings always, or no near openings class), whose leaves carry their own
 # glass. Their custom primitive data gets 1 at LEAF_GLASS_INDEX, zeros before it where it had nothing, which the
 # material reads as no change.
-def hide_leaf_glass(specs):
+def hide_leaf_glass(specs, marked=None):
     out = []
     for item in specs:
-        if is_leaf_glass(item):
+        if is_leaf_glass(item, marked):
             item = json.loads(json.dumps(item))
             data = [float(value) for value in item["values"].get("custom_data") or []]
             data += [0.0] * (LEAF_GLASS_INDEX + 1 - len(data))

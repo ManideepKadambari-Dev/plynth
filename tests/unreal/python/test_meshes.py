@@ -158,7 +158,22 @@ class MeshTests(unittest.TestCase):
         self.assertEqual(self.imports[1], ("House_Instances.fbx", None, ["SM_ChairOak", "SM_DoorOak"]))
         self.assertEqual(ctx.instance_meshes, {"SM_ChairOak": "item", "SM_DoorOak": "door"})
         self.assertIn(MESHES + "/SM_ChairOak", ctx.job_mesh_paths())
+        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_ChairOak")),
+                         "without a materials file a repeated mesh's glass slots are not known")
+
+    # The job flags no repeated mesh as translucent, so a repeated mesh gets Nanite only when the materials file gives
+    # every slot's blend and none is translucent.
+    def test_a_repeated_mesh_gets_nanite_only_when_its_blends_are_known(self):
+        instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
+        doc = document([material("Wall"), material("Glass", blend="translucent")],
+                       [("Wall_w1", "Wall"), ("Chair_Wood", "Wall"), ("Window_w1_Glass", "Glass")])
+        SLOTS["SM_LampGlass"] = ["Wall_w1", "Window_w1_Glass"]
+        self.addCleanup(SLOTS.pop, "SM_LampGlass")
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], doc, instances=instances,
+                           pairs=[("SM_ChairOak", "item"), ("SM_LampGlass", "item")])
+        meshes.run(ctx)
         self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_ChairOak")))
+        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_LampGlass")))
 
     def test_a_missing_placements_file_stops_the_import(self):
         instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}

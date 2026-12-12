@@ -182,6 +182,22 @@ class UpgradeTests(unittest.TestCase):
         self.upgrade_send(self.context(job=made))
         self.assertEqual(self.editor.actors, before)
 
+    # Copies of every Blueprint of the building are never taken for an older send's actors, even when an earlier
+    # version gave them the level tag: the outside only, inside and packed versions are kept like the building's own.
+    def test_keeps_copies_of_every_building_blueprint(self):
+        kept = []
+        for name in ("BP_Square_Exterior", "BP_Square_Interior", "BPP_Square"):
+            made = base.Blueprint(name)
+            self.editor.assets[CONTENT + "/" + name] = made
+            copy_of = base.Actor(base.ActorClass(made))
+            copy_of.tags = ["Plynth", "Plynth:Square", "Plynth.Building"]
+            kept.append(copy_of)
+        self.editor.actors += kept
+        ctx = self.upgrade_send(self.context(job=job(self.source)))
+        for actor in kept:
+            self.assertIn(actor, self.editor.actors)
+        self.assertFalse(any(actor in kept for actor in upgrade.old_actors(ctx, None)))
+
     # The old building actor is the one labelled as the building that hangs from nothing.
     def test_building_actor(self):
         ctx = self.context(job=job(self.source))
@@ -189,6 +205,30 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(upgrade.building_actor(ctx, actors).label, "Square")
         self.assertIsNone(upgrade.building_actor(ctx, [actor for actor in actors if actor.label != "Square"
                                                        and actor.parent is None and "Plynth:Square" not in actor.tags]))
+
+
+class RegistryLoadingTests(unittest.TestCase):
+    # An empty answer while the asset registry is still finding the project's files counts as an unknown user; once it
+    # is done an empty answer means no user, and a registry that cannot say counts as still loading.
+    def test_empty_answer_while_loading(self):
+        library = mock.Mock()
+        library.find_package_referencers_for_asset.return_value = []
+        registry = mock.Mock()
+        helpers = mock.Mock()
+        helpers.get_asset_registry.return_value = registry
+        with mock.patch.object(unreal, "EditorAssetLibrary", library, create=True), \
+                mock.patch.object(unreal, "AssetRegistryHelpers", helpers, create=True):
+            registry.is_loading_assets.return_value = True
+            self.assertEqual(usage.referencers("/Game/A"), ["?"])
+            self.assertEqual(usage.referencers_in_memory("/Game/A"), ["?"])
+            registry.is_loading_assets.return_value = False
+            self.assertEqual(usage.referencers("/Game/A"), [])
+            library.find_package_referencers_for_asset.return_value = ["/Game/Maps/Town"]
+            registry.is_loading_assets.return_value = True
+            self.assertEqual(usage.referencers("/Game/A"), ["/Game/Maps/Town"])
+            registry.is_loading_assets.side_effect = RuntimeError("no registry")
+            library.find_package_referencers_for_asset.return_value = []
+            self.assertEqual(usage.referencers("/Game/A"), ["?"])
 
 
 class UsageTests(unittest.TestCase):
@@ -380,6 +420,28 @@ class RemoveTests(unittest.TestCase):
         self.assertEqual(ctx.result.to_json()["used_elsewhere"], ["/Game/Maps/Town"])
         self.assertTrue(any("Town" in note for note in ctx.result.notes))
         self.assertTrue(os.path.isdir(self.data_folder))
+
+    # A kit piece only the inside, outside only or packed Blueprint places goes with the folder too, once nothing else
+    # uses it.
+    def test_kit_pieces_of_every_blueprint_in_the_folder(self):
+        pieces = {}
+        for name in ("BP_Square_Interior", "BP_Square_Exterior", "BPP_Square"):
+            made = base.Blueprint(name)
+            made.tags = {ue.TAG_BUILDING: "Square"}
+            made.kind = "blueprint"
+            piece = "/Game/Plynth/Kit/Wall/SM_Kit_Wall_%s_0a0b0c0d0e0f" % name
+            template = base.Template("InstancedStaticMeshComponent")
+            template.props["static_mesh"] = Asset(piece, building=None)
+            made.handles.append(base.Handle("Kit", template, made.handles[0]))
+            self.assets[CONTENT + "/" + name] = made
+            self.assets[piece] = Asset(piece, building=None)
+            self.users[piece] = [CONTENT + "/" + name]
+            pieces[name] = piece
+        ctx = Context(job(self.source, "remove", True), Result("link-0a0b0c0d"))
+        self.assertEqual(remove.kit_pieces_of(ctx), sorted([KIT] + list(pieces.values())))
+        self.run_remove(True)
+        for piece in pieces.values():
+            self.assertNotIn(piece, self.assets)
 
     # The kit piece is deleted only when no other Blueprint places it.
     def test_shared_kit_piece_kept(self):

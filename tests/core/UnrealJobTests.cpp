@@ -135,6 +135,22 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
+TEST_CASE("a building named like a shared folder of Content/Plynth gets its own folder", "[core][link][unreal]")
+{
+    CHECK(unrealBuildingName("Kit") == "Kit_Building");
+    CHECK(unrealBuildingName("library") == "library_Building");
+    CHECK(unrealBuildingName("SHARED") == "SHARED_Building");
+    CHECK(unrealBuildingName("Classes") == "Classes_Building");
+    CHECK(unrealBuildingName("Data Layers") == "Data_Layers");
+    CHECK(unrealBuildingName("DataLayers") == "DataLayers_Building");
+    CHECK(unrealBuildingName("Kitchen") == "Kitchen");
+    JobFixture f;
+    f.delivery.project.settings.name = "Kit";
+    const nlohmann::json job = f.job();
+    CHECK(job["building"] == "Kit_Building");
+    CHECK(job["content_path"] == "/Game/Plynth/Kit_Building");
+}
+
 TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal][reuse]")
 {
     JobFixture f;
@@ -205,6 +221,25 @@ TEST_CASE("the Unreal job carries the cull classes of the project's budget only 
     CHECK(classes[0] == nlohmann::json{{"name", "tiny"}, {"max_side", 0.15}, {"distance", 0.0}});
     CHECK(classes[1] == nlohmann::json{{"name", "small"}, {"max_side", 0.5}, {"distance", 25.0}});
     CHECK(classes[2]["name"] == "medium");
+}
+
+TEST_CASE("the Unreal job never gives the far version a swap distance of 0", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    f.writeOut("My_Flat_Far.fbx", "FAKEFAR");
+    ExportFarOutput far;
+    far.file = "My_Flat_Far.fbx";
+    far.texture = "T_My_Flat_Far_BaseColor.png";
+    far.triangles = 500;
+    far.distance = 350.0;
+    f.exported.budget.farOutput = far;
+    CHECK(f.job()["export_choices"]["far_proxy"]["distance"] == 350.0);
+    f.exported.budget.farOutput->distance = 0.0;
+    f.exported.budget.budget.farProxy.distance = 250.0;
+    CHECK(f.job()["export_choices"]["far_proxy"]["distance"] == 250.0);
+    nlohmann::json zero = f.job();
+    zero["export_choices"]["far_proxy"]["distance"] = 0.0;
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", zero).empty());
 }
 
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
