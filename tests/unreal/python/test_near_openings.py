@@ -465,6 +465,27 @@ class NearStepTests(unittest.TestCase):
         self.assertEqual(parts["Openings"].props["Holders"], ["Window_o3"])
         self.assertTrue(any("Door_o1 stays a real actor" in note for note in ctx.result.notes))
 
+    # The outside only Blueprint has no building glass mesh, so its still leaves show the leaves' own meshes with their
+    # glass, also for a sash of glass alone, while the full building shows the still copies without glass; both pass.
+    def test_exterior_still_leaves_keep_their_glass(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "exterior", "role": "exterior", "asset": "SM_Square_Exterior", "folder": "Meshes"})
+        doc["components"].append({"name": "Shell_Exterior", "kind": "mesh", "mesh": "exterior", "group": "exterior"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Exterior"] = "mesh exterior"
+        still = CONTENT + "/Openings/SM_Square_Leaf_Door_Still"
+        self.editor.assets[still] = "mesh still door"
+        ctx = self.context(job=self.job(doc))
+        ctx.still_meshes = {CONTENT + "/Openings/SM_Square_Leaf_Door": still, CONTENT + "/Openings/SM_Square_Sash": None}
+        self.send(ctx)
+        full = self.parts()
+        self.assertEqual(full["Static_Door_o1"].props["static_mesh"], "mesh still door")
+        self.assertIs(full["Static_Window_o3"].props["visible"], False)
+        outside = self.parts(CONTENT + "/BP_Square_Exterior")
+        self.assertEqual(outside["Static_Door_o1"].props["static_mesh"], "mesh Openings/SM_Square_Leaf_Door")
+        self.assertEqual(outside["Static_Window_o3"].props["static_mesh"], "mesh Openings/SM_Square_Sash")
+        self.assertNotIn("visible", outside["Static_Window_o3"].props)
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+
     # A send without the openings leaves the doors as they are and makes no holder.
     def test_shell_send(self):
         self.send(self.context(job=self.job(send="shell")))

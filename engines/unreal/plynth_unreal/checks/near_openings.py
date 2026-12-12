@@ -50,7 +50,7 @@ def still_problems(ctx, entry):
     if any(len(values) != count for values in lists.values()):
         return ["the lists of the %s component of %s do not have %d entries each" % (near.COMPONENT, name, count)]
     problems = []
-    still_of = getattr(ctx, "still_meshes", None)
+    still_of = entry["still_of"] if "still_of" in entry else getattr(ctx, "still_meshes", None)
     none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
     for leaf, item in zip(lists["Leaves"], entry["holders"]):
         template = found.get(str(leaf))

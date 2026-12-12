@@ -17,7 +17,7 @@ def exterior_path(ctx):
 # Makes or updates BP_<Building>_Exterior beside the building's Blueprint, when the send carries the outside only
 # version: one mesh with every opening closed by a back plane, the doors and windows that face outside, the parts made
 # for the outside and the footprint and front door markers. It uses the same piece Blueprints, kit and materials as
-# the full building, and is never placed in the level: PCG or the user places it where the full building is not
+# the full building, its still door leaves showing the leaves' own meshes with their glass, and is never placed in the level: PCG or the user places it where the full building is not
 # needed. A Blueprint that is there is updated in place. Without the version in the send, an exterior Blueprint of an
 # earlier send is not claimed, so the cleanup removes it with its mesh.
 @step("exterior_blueprint", 101, "level_failed", applies=lambda ctx: bool(getattr(ctx, "exterior_components", None)))
@@ -25,7 +25,7 @@ def run(ctx):
     started = time.monotonic()
     path = exterior_path(ctx)
     name = bp.exterior_blueprint_name(ctx.building)
-    planned = opening_holders.convert(ctx, ctx.exterior_components, name)
+    planned = opening_holders.convert(ctx, ctx.exterior_components, name, leaf_glass_apart=False)
     ctx.exterior_components = planned
     blueprint_asset, action, plan = blueprint.load_or_make(ctx, ctx.content_path, name,
                                                            lambda made: blueprint.update(ctx, made, planned))

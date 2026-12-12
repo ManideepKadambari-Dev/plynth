@@ -16,8 +16,10 @@ from .. import openings_near as near
 # openings always, no near openings class (the class step notes why it could not be made) or no leaf that can swap,
 # the doors stay real everywhere and the glass components hide the leaves' panes for good; nothing to swap gives the
 # components back as they were. A send without the openings plans the same components, so the shell's glass keeps its
-# tag and values, but makes no holder: the Blueprint step leaves the openings' own components as they are.
-def convert(ctx, specs, blueprint_name):
+# tag and values, but makes no holder: the Blueprint step leaves the openings' own components as they are. Without
+# leaf_glass_apart the still leaves show the leaves' own meshes, glass and all: the outside only Blueprint has no
+# building glass mesh to show their panes.
+def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
     mode, radius = near.settings(ctx.job)
     if not specs:
         return specs
@@ -36,7 +38,8 @@ def convert(ctx, specs, blueprint_name):
         kept.append(item["name"])
         return False
 
-    out, holders = near.split(specs, radius, path, can_swap, getattr(ctx, "still_meshes", None))
+    still_of = getattr(ctx, "still_meshes", None) if leaf_glass_apart else None
+    out, holders = near.split(specs, radius, path, can_swap, still_of)
     if not holders:
         return near.hide_leaf_glass(specs)
     if not sent:
@@ -50,7 +53,7 @@ def convert(ctx, specs, blueprint_name):
     if found is None:
         found = ctx.near_openings = []
     found.append({"blueprint": blueprint_name, "holder": path, "holders": holders,
-                  "component": near.component_of(out)})
+                  "component": near.component_of(out), "still_of": still_of})
     ctx.result.note("%s: %d doors and windows are still meshes and become real actors within %g m of the player."
                     % (blueprint_name, len(holders), radius))
     return out
