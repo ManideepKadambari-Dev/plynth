@@ -41,8 +41,8 @@ import traceback
 
 import unreal
 
-from perf_numbers import (CSV_COLUMNS, GPU_PREFIX, csv_segments, frame_summary, numbers_in,  # noqa: F401
-                          parse_csv, parse_memreport, stats)
+from perf_numbers import (CSV_COLUMNS, FRAME_CAPS_MS, GPU_PREFIX, csv_segments, frame_cap,  # noqa: F401
+                          frame_summary, numbers_in, parse_csv, parse_memreport, phase_cap, stats)
 
 FORMAT = "plynth-perf-city"
 VERSION = 1
@@ -85,22 +85,28 @@ STATIC_LEAF_TAG = "Plynth.StaticLeaf"
 # in 5.8, so its default object is found by its path, and its properties may only answer to their engine names.
 # The runner also sets the first one on the command line.
 EDITOR_SETTINGS = (("throttle_cpu_when_not_foreground", "bThrottleCPUWhenNotForeground", False),
-                   ("monitor_editor_performance", "bMonitorEditorPerformance", False))
+                   ("monitor_editor_performance", "bMonitorEditorPerformance", False),
+                   ("enable_v_sync", "bEnableVSync", False))
 SETTINGS_CLASS = "/Script/UnrealEd.EditorPerformanceSettings"
 SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
-# The engine's own frame rate smoothing caps the editor at the upper end of its range, 62 frames a second by default,
-# whatever t.MaxFPS and the vsync commands say, which is why an empty level kept measuring about 60 fps. It is turned
-# off on the running editor, found by its path or by its default object, and on the command line of the runner
-# (Start-Editor in tests/unreal/perf-editor.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which is the one
-# that holds from the first frame.
-ENGINE_SETTINGS = (("smooth_frame_rate", "bSmoothFrameRate", False),)
+# Frame rate smoothing and a fixed frame rate both hold the editor at a set rate. Even with smoothing off the editor
+# caps itself at the top of SmoothedFrameRateRange (120 frames a second in 5.9) unless t.MaxFPS is above 0
+# (UEditorEngine::GetMaxTickRate). Both are turned off on the running editor, found by its path or by its default
+# object, in the project ini (perf_project.py uncap) and on the command line of the runner (Start-Editor in
+# tests/unreal/perf-editor.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which hold from
+# the first frame.
+ENGINE_SETTINGS = (("smooth_frame_rate", "bSmoothFrameRate", False), ("use_fixed_frame_rate", "bUseFixedFrameRate", False))
 ENGINE_OBJECTS = ("/Engine/Transient.UnrealEdEngine_0", "/Script/Engine.Default__Engine")
 # Half size of a building, in centimetres, used when the engine cannot give its bounds.
 FALLBACK_EXTENT_CM = 2000.0
 # The GPU stats go into the CSV profile as one GPU/<pass> column for each render pass, and ProfileGPU writes its tree to
 # the log only, without opening a window.
-CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0", "r.GPUCsvStatsEnabled 1",
+# t.MaxFPS stays above 0 and far above any frame rate the run reaches, see ENGINE_SETTINGS.
+MAX_FPS = 1000
+CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS %d" % MAX_FPS, "r.VSync 0", "r.VSyncEditor 0", "r.GPUCsvStatsEnabled 1",
                  "r.ProfileGPU.ShowUI 0")
+# The frame times that mean a limit held the frame: the usual caps and the one t.MaxFPS sets.
+CAPS_MS = FRAME_CAPS_MS + (1000.0 / MAX_FPS,)
 PROFILE_GPU = "ProfileGPU"
 LIGHTS_OFF_LABEL = "city_lights_off"
 # The measure with the open world template's volumetric cloud hidden, so the cost of the buildings reads apart from the
@@ -132,7 +138,9 @@ END_SHOT_SECONDS = 2.0
 # How long the camera stays still after ProfileGPU, so the frame it profiles is one of the fixed camera.
 PROFILE_GPU_HOLD_SECONDS = 1.0
 
-clock = time.monotonic
+# time.monotonic steps in 15.6 ms on Windows in the editor's Python 3.11 (Unreal 5.8), so the frames counted with it
+# could never pass 64 a second while the engine drew 160; perf_counter has the resolution of the engine's own clock.
+clock = time.perf_counter
 STATE = {"handle": None}
 NOTES = []
 
@@ -1386,6 +1394,7 @@ class Measure:
             entry = self.found[self.phase]
             entry["csv_file"] = path
             entry["csv"] = parse_csv(read_text(path)) if path else None
+            entry["frame_cap"] = phase_cap(entry, CAPS_MS)
             if self.profile_gpu and self.phase == "fixed":
                 console(PROFILE_GPU)
                 entry["profile_gpu"] = "editor log"

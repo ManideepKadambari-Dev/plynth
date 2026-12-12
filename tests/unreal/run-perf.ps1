@@ -58,8 +58,10 @@ param(
 # template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
 # model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
-# numbers. With -DryRun the level script runs against the stand-in editor of the Python tests instead, and nothing
-# else is started. Works in Windows PowerShell 5.1.
+# numbers. The editor starts with no frame rate limit every time (no smoothing, fixed frame rate or vsync, t.MaxFPS
+# 1000, written into the project's ini by perf_project.py uncap and given on the command line), and a step fails when
+# the empty level's frame time sits at a cap while the GPU and the game thread idle. With -DryRun the level script runs
+# against the stand-in editor of the Python tests instead, and nothing else is started. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -165,6 +167,7 @@ function Initialize-Project {
         $project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
         if ($ProjectSettings -eq 'template') { Set-TemplateRendering $project }
         Enable-ProjectPlugin $project 'PCG'
+        Invoke-PerfProject @('uncap', $project) | Out-Null
         return $project
     }
     $project = New-Folder $PerfProject
@@ -174,6 +177,7 @@ function Initialize-Project {
         Add-Step 'the kept perf project is made' $true $project
     }
     Enable-ProjectPlugin $project 'PCG'
+    Invoke-PerfProject @('uncap', $project) | Out-Null
     Invoke-PerfProject @('init', $project, $ProjectSettings) | Out-Null
     $removed = @(Get-List (Get-Value (Invoke-PerfProject @('clear-level', $project)) 'removed'))
     Write-Host "      kept project $project, the last run's level folders removed: $($removed.Count)"
@@ -210,6 +214,8 @@ function Get-PhaseLine([string]$name, $phase) {
     $csv = Get-Value $phase 'csv'
     $parts = @("${name}: $(Get-Value $phase 'frames') frames, frame $(Format-Number (Get-Value $frames 'avg') 2) ms avg, $(Format-Number (Get-Value $frames 'p95') 2) ms p95, $(Format-Number (Get-Value $phase 'fps') 1) fps")
     if ($csv) {
+        $engineFrame = Get-Value $csv 'frame_ms'
+        if ($engineFrame) { $parts += "engine frame $(Format-Number (Get-Value $engineFrame 'avg') 2) ms" }
         foreach ($pair in @(@('gpu_ms', 'GPU', 'ms'), @('game_thread_ms', 'game thread', 'ms'), @('render_thread_ms', 'render thread', 'ms'), @('draw_calls', 'draw calls', ''), @('occlusion_draw_calls', 'of them occlusion tests', ''), @('shadow_draw_calls', 'shadow draws', ''), @('translucency_draw_calls', 'translucent draws', ''), @('lights', 'lights', ''), @('primitives', 'triangles', ''))) {
             $value = Get-Value $csv $pair[0]
             if ($value) {
@@ -302,6 +308,7 @@ function Write-PerfReport($city, [string]$out) {
     $lines += "Placing the copies with $placedBy took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
+    $lines += "Frame rate limits: smoothing $(Get-Value $settingsUsed 'smooth_frame_rate'), fixed frame rate $(Get-Value $settingsUsed 'use_fixed_frame_rate'), editor vsync $(Get-Value $settingsUsed 'enable_v_sync'), console $((@(Get-List (Get-Value $settingsUsed 'console')) | Where-Object { $_ -like 't.MaxFPS*' -or $_ -like 'r.VSync*' }) -join ', ') (also in the project ini and on the command line)."
     $project = Get-Value $city 'project'
     $kept = if ($PerfProject) { "Kept project $PerfProject$(if (@($script:sends.Values | Where-Object { $_.Contains('reused') }).Count -gt 0) { ', buildings of an earlier send used again' } else { ', buildings sent in this run' })." } else { 'Fresh project copy in the run folder.' }
     $lines += $kept
@@ -333,6 +340,23 @@ function Write-PerfReport($city, [string]$out) {
         $hasProfile = $measured -and (Get-Value (Get-Value $measure 'fixed') 'csv') -and (Get-Value (Get-Value $measure 'fly') 'csv')
         Add-Step "${label}: frame times, profile and memory are measured" ($measured -and $hasMemory -and $hasProfile) "frames $([bool]$measured), profile $([bool]$hasProfile), memory $([bool]$hasMemory)"
     }
+    # An empty level that draws at 60, 120, 30 or 64 frames a second while the GPU and game thread idle is held by a limit,
+    # and every frame rate of the run would be that limit, not the buildings.
+    $capNotes = @()
+    $capped = $false
+    $emptyMeasure = Get-Value $measures 'empty'
+    foreach ($phaseName in 'fixed', 'fly') {
+        $cap = Get-Value (Get-Value $emptyMeasure $phaseName) 'frame_cap'
+        if (-not $cap -or (Get-Value $cap 'measured') -ne $true) { $capped = $true; $capNotes += "${phaseName}: not measured"; continue }
+        $at = Get-Value $cap 'cap_ms'
+        if ($null -ne $at) {
+            $capped = $true
+            $capNotes += "${phaseName}: $(Get-Value $cap 'source') frame $(Format-Number (Get-Value $cap 'frame_ms') 2) ms sits at the $(Format-Number $at 2) ms cap, GPU $(Format-Number (Get-Value $cap 'gpu_ms') 2) ms, game thread $(Format-Number (Get-Value $cap 'game_thread_ms') 2) ms"
+        } else {
+            $capNotes += "${phaseName}: no cap"
+        }
+    }
+    Add-Step 'empty: the frame time sits at no frame rate cap' (-not $capped) ($capNotes -join '; ')
     $cityFixed = Get-Value (Get-Value $measures 'city') 'fixed'
     $cityPasses = Get-Value (Get-Value $cityFixed 'csv') 'gpu_passes'
     $passCount = if ($cityPasses) { @($cityPasses.PSObject.Properties).Count } else { 0 }

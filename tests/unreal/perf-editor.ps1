@@ -265,10 +265,16 @@ function Start-Editor([string]$logName = 'editor') {
     $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
         'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
     $ini = '-ini:Engine:' + ((@($settings | ForEach-Object { $section + ':' + $_ })) -join ',')
-    # The engine's frame rate smoothing would cap the editor at 62 frames a second whatever t.MaxFPS says.
+    # Frame rate smoothing, a fixed frame rate and vsync each hold the editor at a set rate, and with t.MaxFPS at 0 the
+    # editor caps itself at the top of its smoothing range even with smoothing off. The project ini holds the same
+    # (perf_project.py uncap); the range itself has commas, which a command line entry cannot hold.
     $ini += ',[/Script/Engine.Engine]:bSmoothFrameRate=False'
+    foreach ($entry in @('[/Script/Engine.Engine]:bUseFixedFrameRate=False', '[/Script/UnrealEd.EditorEngine]:bSmoothFrameRate=False',
+            '[/Script/UnrealEd.EditorEngine]:bUseFixedFrameRate=False', '[ConsoleVariables]:t.MaxFPS=1000',
+            '[ConsoleVariables]:r.VSync=0', '[ConsoleVariables]:r.VSyncEditor=0')) { $ini += ",$entry" }
     # An editor without a window never has focus, and with this setting on it stops drawing its viewports.
-    $throttle = '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False'
+    $throttle = '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False' +
+        ',[/Script/UnrealEd.EditorPerformanceSettings]:bEnableVSync=False'
     $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), '-RenderOffscreen', '-unattended', '-nosplash',
         '-nopause', '-nosound', $ini, $throttle, ('-abslog=' + (Join-Path $script:logs "$logName.log")))
     $info = New-Object System.Diagnostics.ProcessStartInfo
