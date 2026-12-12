@@ -311,6 +311,8 @@ StairRailing stairGuard(const Floor& above, const Stair& stair, const StairLayou
     return out;
 }
 
+}
+
 // The side railings of a stair from a layout, for callers that work from a layout they built.
 StairRailing stairSideRailing(const Floor& floor, const Stair& stair, const StairLayout& layout, double elevation,
                               const TrimSettings& settings)
