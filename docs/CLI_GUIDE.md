@@ -2,7 +2,7 @@
 
 Plynth can be driven from a terminal, a script or another program. Every command prints one JSON answer, so a program can read the result without parsing text meant for people.
 
-This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, floors below ground, stairs, outside steps and ramps, decks, roofs and dormers, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms, light markers and light strips; the site round the building (ground, paths, fences, boundary walls and gates) and the foundation band; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
+This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, floors below ground, stairs, outside steps and ramps, decks, roofs and dormers, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms, light markers and light strips; the site round the building (ground, paths, fences, boundary walls and gates) and the foundation band; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
 
 The plan file is now at format version 8 and the project file at version 7. Older projects open and upgrade by themselves. See "File format version 8" and the sections after it below.
 
@@ -551,7 +551,7 @@ plynth wall draw --from-x 4 --from-y 1 --to-x 4 --to-y 5 --snap 0.1 --thickness 
 
 The answer is a wall entry plus `new_points` (points that were created), `split_walls` (walls that were cut) and `new_rooms` (rooms made by splitting a room). In the example the new wall runs across a rectangle, so the top and bottom walls were split and the new wall joins them.
 
-When the new wall runs through the inside of a room from one point of its outline to another, the room is split in two in the same step. The part with the larger area keeps the room's id. The other part is a new room with the same type, materials and dressing setting, and items and light markers standing in it move to it. A wall that touches a room at one point only, or runs outside it, does not split it. Undo makes it one room again.
+When the new wall runs through the inside of a room from one point of its outline to another, the room is split in two in the same step. The part with the larger area keeps the room's id. The other part is a new room with the same type and materials, and items and light markers standing in it move to it. A wall that touches a room at one point only, or runs outside it, does not split it. Undo makes it one room again.
 
 To draw a closed loop, start each wall at the `to` point of the last one with `--from <id>`, and end the last wall on the first point with `--to <id>`.
 
@@ -1002,7 +1002,7 @@ plynth room level r1 --offset 0
 ```
 
 ```json
-{"ok":true,"command":"room level","result":{"id":"r1","floor":"f1","type":"living","type_name":"Living room","walls":["w1","w2","w3","w4"],"closed":true,"area":14.44,"label":{"x":3.0,"y":5.0},"dressing":true,"level_offset":0.45}}
+{"ok":true,"command":"room level","result":{"id":"r1","floor":"f1","type":"living","type_name":"Living room","walls":["w1","w2","w3","w4"],"closed":true,"area":14.44,"label":{"x":3.0,"y":5.0},"level_offset":0.45}}
 ```
 
 The answer is the room entry, as for `room list`, with `level_offset`. `room list` shows `level_offset` for a room that has one. Refusals, with nothing changed: `invalid_value` for an offset outside -3 to 3, `not_found` for an unknown room, `bad_arguments` (exit code 2) when `--offset` is missing.
@@ -2945,7 +2945,7 @@ A flat entry looks like this:
 | `flat_front_door_no_corridor` | The front door does not open onto a hall outside the flat. |
 | `flat_corridor_no_stair` | The corridor does not reach a stair. |
 
-**Export groups.** With the grouped export, each flat is a group `flat_<id>` named `Flat <name>`. It holds the floor and ceiling of each of its rooms, the items in those rooms, their set dressing and the front door. It comes before the other groups, so those members are not in them. Walls stay in the structure group. Rename, merge or move members with `export groups` as for any group.
+**Export groups.** With the grouped export, each flat is a group `flat_<id>` named `Flat <name>`. It holds the floor and ceiling of each of its rooms, the items in those rooms and the front door. It comes before the other groups, so those members are not in them. Walls stay in the structure group. Rename, merge or move members with `export groups` as for any group.
 
 Deleting a room or a door takes it out of the flats that name it, and the flat stays. `delete` with a flat id removes the flat and keeps its rooms.
 
@@ -3530,7 +3530,7 @@ The `room` word is a command, so a project folder named `room` has to be given a
 A room entry looks like this:
 
 ```json
-{"id":"r1","floor":"f1","type":"living","type_name":"Living room","walls":["w1","w7","w6","w4"],"closed":true,"area":23.0706,"label":{"x":4.15,"y":5.06},"dressing":true}
+{"id":"r1","floor":"f1","type":"living","type_name":"Living room","walls":["w1","w7","w6","w4"],"closed":true,"area":23.0706,"label":{"x":4.15,"y":5.06}}
 ```
 
 - `type` is the type id, or `null` when the room has none. `type_name` is its readable name, or "Room" when there is no type.
@@ -3538,7 +3538,6 @@ A room entry looks like this:
 - `closed` is false if a wall of the room has been removed or its ring no longer closes. `area` is then 0.
 - `area` is the floor inside the walls in square metres, rounded to 4 decimals. It is the centre line area minus the band each wall covers, so a 4 m by 4 m square of 0.2 m walls gives 14.44. It is not the area between the centre lines.
 - `label` is the spot where the app writes the name and area.
-- `dressing` is true when the build may add small props to the room (books on shelves, things on tables, pictures on walls). See `room set --dressing` and `variation preview`.
 
 ### room find
 
@@ -3578,20 +3577,18 @@ The answer is a room entry. A position outside every closed area gives `not_foun
 
 ### room set
 
-Changes the type of a room, or turns its set dressing on or off. What you leave out stays. Give at least one option. Both changes are one step.
+Changes the type of a room. It is one step.
 
 | Option | Meaning |
 |---|---|
 | `<id>` | Required. The room. |
-| `--type <id\|none>` | A type id, or `none` to clear the type. |
-| `--dressing on\|off` | Whether the build adds small props to the room. On for every room until you turn it off. |
+| `--type <id\|none>` | Required. A type id, or `none` to clear the type. |
 
 ```
 plynth room set r1 --type none
-plynth room set r1 --dressing off
 ```
 
-The answer is a room entry. The first example gives `type` null and `type_name` "Room", the second `dressing` false. No option is `bad_arguments`, and so is a `--dressing` value other than `on` or `off`. An unknown room is `not_found` and an unknown type `invalid_value`. Nothing changes after a refusal.
+The answer is a room entry. The example gives `type` null and `type_name` "Room". No `--type` is `bad_arguments`. `--dressing` is `bad_arguments` too, with the message "Set dressing was removed in 0.5.6: Plynth no longer adds props. Place furniture with place or item add." An unknown room is `not_found` and an unknown type `invalid_value`. Nothing changes after a refusal.
 
 ### room remove
 
@@ -4989,7 +4986,7 @@ plynth style remove my_house
 
 ### Interior styles
 
-An interior style sets the inside look of one room, or of every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures and a light level. Put on the whole building, it also sets the trim, the weathering, the ruin amount and a window fill. Set dressing then prefers library assets tagged with the style's id or its dressing tags. Four ship with Plynth, as files in `samples/styles/interiors/`:
+An interior style sets the inside look of one room, or of every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures and a light level. Put on the whole building, it also sets the trim, the weathering, the ruin amount and a window fill. Four ship with Plynth, as files in `samples/styles/interiors/`:
 
 | Id | Look |
 |---|---|
@@ -5009,10 +5006,10 @@ plynth interior styles
 ```
 
 ```json
-{"ok":true,"command":"interior styles","result":{"styles":[{"id":"plain","name":"Plain","description":"Painted plaster walls and a flat painted ceiling, oak floors, simple square skirting and no cornice.","materials":{"floor":"oak_planks","wall":"white_paint","ceiling":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"square","height":0.08,"depth":0.012},"cornice":{"enabled":false}},"light_level":1.0,"weathering":0.0,"ruin":0.0,"window_fill":null,"dressing_tags":["plain"],"sample":true}],"refused":[]}}
+{"ok":true,"command":"interior styles","result":{"styles":[{"id":"plain","name":"Plain","description":"Painted plaster walls and a flat painted ceiling, oak floors, simple square skirting and no cornice.","materials":{"floor":"oak_planks","wall":"white_paint","ceiling":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"square","height":0.08,"depth":0.012},"cornice":{"enabled":false}},"light_level":1.0,"weathering":0.0,"ruin":0.0,"window_fill":null,"sample":true}],"refused":[]}}
 ```
 
-Each entry has the values of the style file, and `sample` is true for the styles that ship. `false_ceiling` and `fixtures` are there when the style sets them. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`.
+Each entry has the values of the style file, and `sample` is true for the styles that ship. `false_ceiling` and `fixtures` are there when the style sets them. A `dressing_tags` list in a style file is still read but does nothing. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`.
 
 ### interior show
 
@@ -5157,7 +5154,7 @@ The same placement for every surface of a material is `materials set <id> --uv-o
 
 ### Variations
 
-A seed varies a copy of the plan when it is built, never the plan you marked. Seed 0 builds the plan exactly as marked. Another seed may swap furniture for another asset of the same category and a similar size, and swap floor, wall and outside materials for others of the same material group. Doors and windows set to `auto` are picked in the same pass, and the set dressing rules add their props. `variation preview` shows all of it before a build, and the build then uses exactly that.
+A seed varies a copy of the plan when it is built, never the plan you marked. Seed 0 builds the plan exactly as marked. Another seed may swap furniture for another asset of the same category and a similar size, and swap floor, wall and outside materials for others of the same material group. Doors and windows set to `auto` are picked in the same pass. The build never adds props of its own. `variation preview` shows all of it before a build, and the build then uses exactly that.
 
 ### variation show
 
@@ -5190,19 +5187,18 @@ Shows what a build would make of the plan. It writes nothing and is never refuse
 | Option | Meaning |
 |---|---|
 | `--seed <number>` | The seed to try. Default: the project's seed. The project is not changed. |
-| `--library <folder>` | The library to choose from. Default: the one in the settings. Without a library nothing is swapped, picked or added. |
+| `--library <folder>` | The library to choose from. Default: the one in the settings. Without a library nothing is swapped or picked. |
 
 ```
 plynth variation preview --seed 7
 ```
 
 ```json
-{"ok":true,"command":"variation preview","result":{"seed":7,"furniture":true,"materials":true,"library":"D:/Plynth/Library","changes":[{"target":"item","object":"i1","from":"sofa_grey","to":"sofa_blue"},{"target":"room_floor","object":"r1","from":"oak_planks","to":"grey_tile"}],"frames":[{"opening":"o1","asset":"oak_door"}],"rooms":[{"floor":"f1","room":"r1","dressing":true,"props":[{"asset":"sea_print","rule":"pictures","host":"w1","x":3.0,"y":3.12,"z":1.25,"rotation":0.0}]}],"prop_count":1}}
+{"ok":true,"command":"variation preview","result":{"seed":7,"furniture":true,"materials":true,"library":"D:/Plynth/Library","changes":[{"target":"item","object":"i1","from":"sofa_grey","to":"sofa_blue"},{"target":"room_floor","object":"r1","from":"oak_planks","to":"grey_tile"}],"frames":[{"opening":"o1","asset":"oak_door"}]}}
 ```
 
 - `changes` lists what the seed swapped. `target` is `item`, `room_floor`, `room_wall`, `wall_inside` or `outside`. `object` is the item, room or wall, or `null` for `outside`, which is one choice for every outside face. `from` and `to` are asset or material ids.
 - `frames` lists the catalog doors and windows the build picks for openings set to `auto`. Openings set to an asset of their own are built with it and are not listed.
-- `rooms` has one entry per room, with its props. `rule` is `books`, `tabletop` or `pictures`. `host` is the item a prop stands on, or the wall a picture hangs on. `x` and `y` are plan metres of the prop's bottom centre, `z` its height above the floor and `rotation` degrees as for items. Props use assets tagged `book`, `tabletop` or `wall_art`. A room with `dressing` off has none.
 
 A seed that is not a whole number is `invalid_value`. A `--library` folder that is not a library is `no_library`.
 
@@ -5335,7 +5331,7 @@ plynth build --check
 
 Blender can find more problems while it builds (`cut_failed`, `fill_failed`, `asset_load_failed`, `bevel_failed`, `material_failed`, `slab_failed`, `stair_failed`, `roof_failed`, `preview_failed`), so a clean `--check` does not promise a clean build.
 
-**Rebuilding only what changed.** Every build records a fingerprint of each floor and of what the floors share (the settings, the material table and the images of the library materials, and the Blender version). When the last build is intact, the shared part is the same and only some floors differ, `build` opens the last `building.blend` and makes only those floors again, so a small edit is built in a few seconds. The report then lists them in `rebuilt_floors`. Anything uncertain builds everything: no earlier build, a changed setting, material or image, an added, removed or reordered floor, a building with catalog furniture, doors or windows from the library, generators, a site, set dressing or light strips, a partial build that Blender refuses or that fails, or `--full`. The result is the same as a full build.
+**Rebuilding only what changed.** Every build records a fingerprint of each floor and of what the floors share (the settings, the material table and the images of the library materials, and the Blender version). When the last build is intact, the shared part is the same and only some floors differ, `build` opens the last `building.blend` and makes only those floors again, so a small edit is built in a few seconds. The report then lists them in `rebuilt_floors`. Anything uncertain builds everything: no earlier build, a changed setting, material or image, an added, removed or reordered floor, a building with catalog furniture, doors or windows from the library, generators, a site or light strips, a partial build that Blender refuses or that fails, or `--full`. The result is the same as a full build.
 
 **Sync after the build.** After a good build, every engine link that has a linked project (see "link unreal send") and `sync_after_build` (Auto sync) on syncs that project, sending only what changed (see "link unreal sync"), when its editor is open, the same as the app does after its Build button. `--no-sync` leaves it out. When no link has a linked project, nothing is looked for and the answer is the build report alone. Otherwise the result also has a `links` list with one link report for each link that was run, in the shape of `link unreal send`:
 
@@ -5590,13 +5586,13 @@ plynth budget show
 
 #### budget parts
 
-Sets a largest texture size for the textures that only one kind of part uses: `item`, `dressing`, `door`, `window`, `railing`, `stair` or `part`. A picture a wall or any kind without a size also shows keeps its size. The surfaces you mark with `--hero` always keep their full size: their pictures never get a part cap and never the small item cap. `--streaming on` also tells the engine to import the capped pictures with mipmaps and streaming (the export report names them with `part_kind`). Nothing is lowered unless you set a size.
+Sets a largest texture size for the textures that only one kind of part uses: `item`, `door`, `window`, `railing`, `stair` or `part`. A picture a wall or any kind without a size also shows keeps its size. The surfaces you mark with `--hero` always keep their full size: their pictures never get a part cap and never the small item cap. `--streaming on` also tells the engine to import the capped pictures with mipmaps and streaming (the export report names them with `part_kind`). Nothing is lowered unless you set a size.
 
 ```
 plynth budget parts
-plynth budget parts --size item=1024 --size dressing=512
+plynth budget parts --size item=1024 --size door=512
 plynth budget parts --hero brick_red --streaming on
-plynth budget parts --clear dressing --unhero brick_red
+plynth budget parts --clear door --unhero brick_red
 plynth budget parts --reset
 ```
 
@@ -5609,7 +5605,7 @@ plynth budget parts --reset
 | `--streaming on\|off` | Import the capped pictures with mipmaps and streaming. |
 | `--reset` | Put every part texture choice back to its default first. |
 
-A kind that is not one of the seven, a size that is not a power of two from 128 to 8192 and a missing `=` are `invalid_value`, and nothing is written. The general `--texture-size` of `export budget set` still applies on top.
+A kind that is not one of the six, a size that is not a power of two from 128 to 8192 and a missing `=` are `invalid_value`, and nothing is written. The general `--texture-size` of `export budget set` still applies on top.
 
 #### budget lights
 
@@ -5815,7 +5811,7 @@ The answer's `result.budget.sheets.bake_wear` gives the `layer`, the `objects` b
 
 A game that wants to hide the rooms while the player is outside needs them as meshes of their own. `plynth export --split-interior` tells every face of the building inside or outside and cuts each mesh that has both kinds into two objects. The outside faces stay in the object under its name and the inside faces go into `<name>_Inside`. No triangle is lost: the two halves together hold exactly the triangles of an export without it. It belongs to `export` itself.
 
-A wall face is inside when it looks into a room, and a wall that looks into a room on both sides is inside whole. The cut faces of windows and doors, the tops of outside walls and the street side of every outside wall are outside. Furniture and set dressing are inside. Floors, ceilings, slabs, roofs and stairs are told face by face by rays: a face is outside when a ray from it gets out of the building, so the top of a roof is outside and the underside of a floor is inside. Doors and windows follow the wall they stand in. The Unreal Engine link joins the two halves apart, `SM_<Name>_<floor>` and `SM_<Name>_<floor>_Inside`, and gives the assembly the component groups `shell_inside` and `shell_outside` (both are sent with `shell`).
+A wall face is inside when it looks into a room, and a wall that looks into a room on both sides is inside whole. The cut faces of windows and doors, the tops of outside walls and the street side of every outside wall are outside. Furniture is inside. Floors, ceilings, slabs, roofs and stairs are told face by face by rays: a face is outside when a ray from it gets out of the building, so the top of a roof is outside and the underside of a floor is inside. Doors and windows follow the wall they stand in. The Unreal Engine link joins the two halves apart, `SM_<Name>_<floor>` and `SM_<Name>_<floor>_Inside`, and gives the assembly the component groups `shell_inside` and `shell_outside` (both are sent with `shell`).
 
 ```
 plynth export --split-interior
@@ -7978,6 +7974,12 @@ For a script on a new machine:
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
 
+## File format version 17
+
+`plan.json` is at format version 17 and `project.json` stays at version 9. The upgrade from plan 16 drops each room's `dressing` key, because Plynth no longer adds props to rooms. Nothing else changes. A `dressing` size in the texture budget of `project.json` is dropped too.
+
+- A file saved in plan 17 is refused by 0.5.5 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
+
 ## File format version 15
 
 `plan.json` is at format version 15 and `project.json` stays at version 9. The upgrade from plan 14 changes no data: every new key is optional and written only when it is used, so a plan that uses none differs from a plan 14 file only in its version number.
@@ -8032,7 +8034,7 @@ Sections below that say version 8 or 7 describe the older formats. They are kept
 `plan.json` was at format version 7 and `project.json` at version 6 before the building parts. What changed:
 
 - Every floor has `lights`, a list of light markers `{"id", "kind", "room", "x", "y", "z"}` (see "Light markers").
-- Every room has `dressing`, true when the build may add props to it.
+- Every room has `dressing`, true when the build may add props to it. Version 17 drops it again.
 - Every opening has `auto_frame`, true when the build may pick a catalog door or window for it.
 - `project.json` has `trim`, one entry per kind `{"enabled", "profile", "height", "depth"}` plus `railing_height`, and `variation`, `{"seed", "furniture", "materials"}`. Its `materials` defaults also have `trim` and `railing`.
 
@@ -8264,7 +8266,6 @@ Every action of the app that changes or checks a project or the library has a co
 | Properties: furniture, swap, mount, tilt, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item mount-ceiling`, `item unmount-ceiling`, `item tilt`, `item params` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |
-| Room set dressing | `room set --dressing` |
 | Trim | `trim set`, `trim show`, `trim profiles` |
 | Properties: Variation group and its preview, Make variations | `variation set`, `variation preview`, `variation copies` |
 | Build, Check build, Cancel build, Show build report | `build`, `build --check`, `build cancel`, `build report` |
