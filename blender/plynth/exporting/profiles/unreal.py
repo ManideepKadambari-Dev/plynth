@@ -207,6 +207,7 @@ def make_glass(shaping, base, entries, group_id, taken):
                    [max(b[1][axis] for b in seen) for axis in range(3)])
         for piece in split_meshes.cut_slots(glass, limit, namer):
             made.append(piece)
+            piece[glass_rules.BUILDING_MARK] = 1
             if box is not None:
                 bounds[piece.name] = box
     return made, bounds

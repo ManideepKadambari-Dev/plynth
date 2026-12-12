@@ -49,6 +49,16 @@ def add_window_asset(name):
     return collection
 
 
+# Cuts every edge of an object's mesh six times, so a box of twelve triangles has some six hundred.
+def densify(obj):
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=6, use_grid_fill=True)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
 # Adds a library asset of a wooden body and a box of glass, in a collection that is not part of the scene.
 def add_glass_asset(name):
     collection = bpy.data.collections.new(name)
@@ -196,11 +206,13 @@ class PartGlassExportTests(ExportTest):
 
     # Saves a building with a wall, a pane of shell glass, two Plynth windows of frame and glass and one library window,
     # and returns the export job params of an Unreal send with the parts apart and the building glass on.
-    def scene_params(self, merge=True, sash=False, glass_sash=False, glass_items=False, force=True):
+    def scene_params(self, merge=True, sash=False, glass_sash=False, glass_items=False, force=True, dense_pane=False):
         scenes.empty_scene()
         scenes.add_box("Wall_A", (0.0, -0.1, 0.0), (4.0, 0.1, 3.0), "walls", material=sh.material("Wall_a"))
         pane = sh.add_box("Pane", (2.0, 1.0, 1.5), (0.5, 0.01, 0.5), ["Glass_o1"])
         pane["plynth_kind"] = "walls"
+        if dense_pane:
+            densify(pane)
         for name, x in (("win1", 6.0), ("win2", 8.0)):
             window = sh.add_box(name, (x, 0.0, 1.5), (0.5, 0.05, 0.5), ["Frame_a", "Glass_o1"])
             window["plynth_kind"] = "window"
@@ -338,6 +350,20 @@ class PartGlassExportTests(ExportTest):
         self.assertTrue(output["written"], [c for c in output["checks"] if c["status"] == "fail"])
         glass = self.written(params)["Square.fbx"]["SM_Square_Glass"]
         self.assertEqual(len(glass), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS + 2 * ALL_GLASS)
+
+    # The building's glass mesh gets no distance versions however many triangles it has: simplifying the panes together
+    # would break them.
+    def test_building_glass_gets_no_distance_versions(self):
+        params = self.scene_params(dense_pane=True)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        lods = result["output"]["lods"]
+        self.assertEqual([e for e in lods["entries"] if "Glass" in e["mesh"]], [])
+        files = self.written(params)
+        self.assertIn("SM_Square_Glass", files["Square.fbx"])
+        for file_name, meshes in files.items():
+            self.assertEqual([n for n in meshes if "Glass_LOD" in n], [], file_name)
+        self.assertEqual([f for f in lods["files"] if "Glass" in str(f)], [])
 
     # Without the building glass (a plain export) a Plynth window keeps its glass, as before.
     def test_plain_export_keeps_the_glass_in_the_part(self):
