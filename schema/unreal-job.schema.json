@@ -253,7 +253,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "group": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-                  "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Parts\\.fbx$" },
+                  "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Parts(_[A-Za-z0-9_-]+)?\\.fbx$" },
                   "actor": { "$ref": "#/definitions/assetName" },
                   "assets": {
                     "type": "array",

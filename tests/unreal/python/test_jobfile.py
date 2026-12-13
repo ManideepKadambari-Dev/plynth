@@ -137,6 +137,25 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("wrong form", self.problem(parts=broken))
         self.assertIn("at least one mesh", self.problem(parts=dict(good, meshes=[dict(good["meshes"][0], assets=[])])))
 
+    # The merged parts of each floor come in a parts file of their own, <Stem>_Parts_<floor>.fbx, as a real export writes.
+    def test_each_floor_has_a_parts_file_of_its_own(self):
+        def floor(stem, tag):
+            return {"group": "building", "file": "%s_Parts_%s.fbx" % (stem, tag), "actor": "%s_Parts_%s" % (stem, tag),
+                    "assets": [{"asset": "SM_%s_Merged_%s" % (stem, tag), "translucent": False},
+                               {"asset": "SM_%s_Merged_%s_2" % (stem, tag), "translucent": False}]}
+        house = {"placements_file": "House_parts.json",
+                 "meshes": [{"group": "building", "file": "House_Parts.fbx", "actor": "House_Parts",
+                             "assets": [{"asset": "SM_House_Overhang_3213ae", "translucent": False}]},
+                            floor("House", "f1"), floor("House", "f008ep585")]}
+        self.assertIsNone(self.problem(parts=house))
+        apartment = {"placements_file": "Apartment_parts.json", "meshes": [floor("Apartment", "f1")]}
+        self.assertIsNone(self.problem(parts=apartment))
+        self.assertIsNone(self.problem(parts=dict(apartment, meshes=[floor("Villa_Garage", "f_2")])))
+        self.assertIsNone(self.problem(parts=dict(apartment, meshes=[floor("Villa", "Site")])))
+        for bad in ("House_Parts_.fbx", "House_Parts_f1.glb", "House_Parts_f.1.fbx", "House_f1.fbx"):
+            broken = dict(apartment, meshes=[dict(floor("House", "f1"), file=bad)])
+            self.assertIn("wrong form", self.problem(parts=broken), bad)
+
     def test_the_building_sections_are_needed(self):
         for name in ("send", "library", "blueprint", "assembly_file", "world", "action", "kit"):
             with fake_engine.temp_folder() as folder:
