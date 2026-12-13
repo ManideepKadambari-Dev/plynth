@@ -398,12 +398,20 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         entry.roughness = glass ? 0.05 : 0.5;
         entry.metallic = 0.0;
         entry.opacity = glass ? 0.25 : 1.0;
-        entry.twoSided = glass;
         const bool opacityMap = !entry.textures[4].empty();
         if (glass && (opacityMap || entry.opacity < 1.0)) entry.blend = MaterialBlend::Translucent;
         else if (opacityMap) entry.blend = MaterialBlend::Masked;
         else entry.blend = MaterialBlend::Opaque;
+        // A cut-out material of a library asset is a thin card seen from both sides (leaves, lace, a fence, hair),
+        // and a model file has no word for that except glTF, so it shows both sides, as it does in Blender.
+        entry.twoSided = glass || (!entry.asset.empty() && entry.blend == MaterialBlend::Masked);
         applyTextureValues(entry, facts.values);
+        // An opacity picture of one colour all over became a number. A cut-out has nothing to cut then: fully
+        // opaque is plain opaque, and an even part opacity (a sheer curtain) can only be shown blended.
+        if (entry.blend == MaterialBlend::Masked && entry.textures[4].empty()) {
+            entry.blend = entry.opacity >= 0.999 ? MaterialBlend::Opaque : MaterialBlend::Translucent;
+            if (entry.blend == MaterialBlend::Opaque) entry.twoSided = false;
+        }
 
         if (m.tileSize) entry.settings.worldTileSize = {m.tileSize->width, m.tileSize->height};
         else if (record) entry.settings.worldTileSize = {record->tileSize.width, record->tileSize.height};

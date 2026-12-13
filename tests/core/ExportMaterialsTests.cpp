@@ -1038,10 +1038,46 @@ TEST_CASE("glass is known by its mark or transmission, never by an asset materia
     REQUIRE(lamp);
     CHECK(lamp->materialClass != MaterialClass::Glass);
     CHECK(lamp->blend == MaterialBlend::Masked);
-    CHECK_FALSE(lamp->twoSided);
+    // A cut-out material of an asset is a thin card, so it shows both sides.
+    CHECK(lamp->twoSided);
 
     const ExportMaterial* door = materialOf(set, "Door_Pane");
     REQUIRE(door);
     CHECK(door->materialClass == MaterialClass::Glass);
     CHECK(door->blend == MaterialBlend::Translucent);
+}
+
+TEST_CASE("an opacity picture of one colour is never a cut-out", "[core][export][exportmaterials]")
+{
+    const BuiltMaterial sheer = built("Sheer", "", "", "curtain", {0, 4});
+    const BuiltMaterial solid = built("Solid", "", "", "blind", {0, 4});
+    const BuiltMaterial leaf = built("Leaf", "", "", "plant", {0, 4});
+    const std::vector<std::string> textures{"Curtain_Sheer_BaseColor.png", "Curtain_Sheer_Opacity.png",
+                                            "Blind_Solid_BaseColor.png", "Blind_Solid_Opacity.png",
+                                            "Plant_Leaf_BaseColor.png", "Plant_Leaf_Opacity.png"};
+    ExportTextureFacts facts;
+    facts.values["Curtain_Sheer_Opacity.png"] = {0.5, 0.5, 0.5};
+    facts.values["Blind_Solid_Opacity.png"] = {1.0, 1.0, 1.0};
+    const ExportMaterialSet set = exportMaterialSet({sheer, solid, leaf}, {}, {}, textures, "", std::nullopt, facts);
+
+    // An even half opacity can only be blended: as a cut-out it would be fully there or fully gone.
+    const ExportMaterial* curtain = materialOf(set, "Curtain_Sheer");
+    REQUIRE(curtain);
+    CHECK(curtain->textures[4].empty());
+    CHECK(curtain->opacity == 0.5);
+    CHECK(curtain->blend == MaterialBlend::Translucent);
+    CHECK(curtain->twoSided);
+
+    const ExportMaterial* blind = materialOf(set, "Blind_Solid");
+    REQUIRE(blind);
+    CHECK(blind->blend == MaterialBlend::Opaque);
+    CHECK_FALSE(blind->twoSided);
+
+    // A real cut-out picture stays masked and shows both sides.
+    const ExportMaterial* plant = materialOf(set, "Plant_Leaf");
+    REQUIRE(plant);
+    CHECK(plant->textures[4] == "Textures/Plant_Leaf_Opacity.png");
+    CHECK(plant->blend == MaterialBlend::Masked);
+    CHECK(plant->twoSided);
+    CHECK(fileProblem(set).empty());
 }

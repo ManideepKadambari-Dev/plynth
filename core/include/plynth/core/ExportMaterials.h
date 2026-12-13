@@ -91,8 +91,9 @@ struct ExportMaterial {
     std::string name;        // for people: the catalog name, "Neutral glass", the material name
     MaterialClass materialClass = MaterialClass::Other;
     MaterialBlend blend = MaterialBlend::Opaque; // as UnrealLink.h worked it out: translucent for glass with
-                                                 // opacity, masked for other opacity, opaque otherwise
-    bool twoSided = false;
+                                                 // opacity, masked for other opacity, opaque otherwise; an opacity
+                                                 // picture of one colour is translucent below 1 and opaque at 1
+    bool twoSided = false; // glass, and the cut-out (masked) materials of library assets
     // Texture file per channel, relative to the export folder ("Textures/OakPlanks_BaseColor.jpg"), empty when
     // there is none. Channels as MaterialMaps.h.
     std::array<std::string, 6> textures;
