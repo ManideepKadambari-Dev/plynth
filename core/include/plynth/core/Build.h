@@ -249,6 +249,10 @@ struct BuiltMaterial {
     // Issues 185 and 191: the material is glass, by its plynth_glass mark or its transmission, never by name. The
     // file's "glass": true, written only when true.
     bool glass = false;
+    // For a material of an asset: what its model file said about its sides and alpha (AssetInfo.h source). The
+    // file's "two_sided", "alpha_source" ("alpha_mode" there says whether there is an opacity map) and "alpha_cutoff",
+    // each written only when set.
+    SourceSurface source;
 
     bool operator==(const BuiltMaterial&) const = default;
 };

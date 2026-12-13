@@ -317,6 +317,7 @@ std::vector<BuildAssetMaterial> assetMaterialsOf(const fs::path& folder)
         }
         if (!material.extraMaps.empty()) material.surface = m.maps.surface;
         material.uvMap = m.uvMap;
+        material.source = m.source;
         out.push_back(std::move(material));
     }
     return out;
@@ -1143,6 +1144,7 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 if (!m["glass"].is_boolean()) throw std::string(where + "/glass");
                 built.glass = m["glass"].get<bool>();
             }
+            if (const auto problem = mapextras::sourceSurfaceFromJson(m, where, built.source, "alpha_source")) throw problem->where;
             const std::string mode = text(m, "alpha_mode", where);
             if (mode == "opaque") built.alphaMode = AlphaMode::Opaque;
             else if (mode == "blend") built.alphaMode = AlphaMode::Blend;

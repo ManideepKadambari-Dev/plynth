@@ -1081,3 +1081,67 @@ TEST_CASE("an opacity picture of one colour is never a cut-out", "[core][export]
     CHECK(plant->twoSided);
     CHECK(fileProblem(set).empty());
 }
+
+TEST_CASE("what an asset's model file says about sides and alpha reaches the materials file", "[core][export][exportmaterials]")
+{
+    BuiltMaterial cloth = built("Cloth", "", "", "flag");
+    cloth.source.twoSided = true;
+    BuiltMaterial plain = built("Plain", "", "", "flag");
+    BuiltMaterial leaf = built("Leaf", "", "", "plant", {0, 4});
+    BuiltMaterial fern = built("Fern", "", "", "plant", {0, 4});
+    fern.source.alphaMode = "mask";
+    fern.source.alphaCutoff = 0.3;
+    BuiltMaterial smoke = built("Smoke", "", "", "fire", {0, 4});
+    smoke.source.alphaMode = "blend";
+    BuiltMaterial veil = built("Veil", "", "", "fire", {0, 4});
+    veil.source.alphaMode = "blend";
+    veil.source.twoSided = true;
+    BuiltMaterial wall = built("Living_Wall", "red_brick");
+    wall.source.twoSided = true;
+    const std::vector<std::string> textures{"Plant_Leaf_Opacity.png", "Plant_Fern_Opacity.png", "Fire_Smoke_Opacity.png",
+                                            "Fire_Veil_Opacity.png"};
+    const ExportMaterialSet set = exportMaterialSet({cloth, plain, leaf, fern, smoke, veil, wall}, {}, {}, textures, "", std::nullopt);
+
+    // An opaque material the file calls double sided shows both sides; one it does not stays one sided.
+    REQUIRE(materialOf(set, "Flag_Cloth"));
+    CHECK(materialOf(set, "Flag_Cloth")->blend == MaterialBlend::Opaque);
+    CHECK(materialOf(set, "Flag_Cloth")->twoSided);
+    CHECK_FALSE(materialOf(set, "Flag_Cloth")->opacityClip.has_value());
+    REQUIRE(materialOf(set, "Flag_Plain"));
+    CHECK_FALSE(materialOf(set, "Flag_Plain")->twoSided);
+
+    // A cut-out is cut at the file's own level, or at one half when the file names none.
+    REQUIRE(materialOf(set, "Plant_Leaf"));
+    CHECK(materialOf(set, "Plant_Leaf")->blend == MaterialBlend::Masked);
+    CHECK(materialOf(set, "Plant_Leaf")->opacityClip == kAssetOpacityClip);
+    REQUIRE(materialOf(set, "Plant_Fern"));
+    CHECK(materialOf(set, "Plant_Fern")->blend == MaterialBlend::Masked);
+    CHECK(materialOf(set, "Plant_Fern")->opacityClip == 0.3);
+    CHECK(materialOf(set, "Plant_Fern")->twoSided);
+
+    // A material the file calls blended is faded, not cut, and shows both sides only when the file says so.
+    REQUIRE(materialOf(set, "Fire_Smoke"));
+    CHECK(materialOf(set, "Fire_Smoke")->blend == MaterialBlend::Translucent);
+    CHECK_FALSE(materialOf(set, "Fire_Smoke")->twoSided);
+    CHECK_FALSE(materialOf(set, "Fire_Smoke")->opacityClip.has_value());
+    REQUIRE(materialOf(set, "Fire_Veil"));
+    CHECK(materialOf(set, "Fire_Veil")->blend == MaterialBlend::Translucent);
+    CHECK(materialOf(set, "Fire_Veil")->twoSided);
+
+    // Only an asset's material takes the file's word: a building surface is as before.
+    REQUIRE(materialOf(set, "RedBrick"));
+    CHECK_FALSE(materialOf(set, "RedBrick")->twoSided);
+
+    CHECK(fileProblem(set).empty());
+    const Json file = exportMaterialsToJson(set, "House");
+    for (const Json& entry : file["materials"]) {
+        const std::string key = entry["key"].get<std::string>();
+        if (key == "Plant_Fern") {
+            CHECK(entry["opacity_clip"] == 0.3);
+        } else if (key == "Plant_Leaf") {
+            CHECK(entry["opacity_clip"] == 0.5);
+        } else {
+            CHECK_FALSE(entry.contains("opacity_clip"));
+        }
+    }
+}

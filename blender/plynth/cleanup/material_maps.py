@@ -343,6 +343,20 @@ def make_material_maps(ctx, material, key, glass=None):
     return maps
 
 
+# Returns what the model file said about a material's sides and alpha, for its entry: "two_sided", and
+# "alpha_mode" with "alpha_cutoff" only when the material has an opacity map to use them on.
+def source_surface(ctx, material, maps):
+    hints = ctx.state.get("import_hints", {}).get(material.name) or {}
+    found = {}
+    if hints.get("two_sided"):
+        found["two_sided"] = True
+    if hints.get("alpha_mode") and (maps.get("opacity") or {}).get("file"):
+        found["alpha_mode"] = hints["alpha_mode"]
+        if hints["alpha_mode"] == "mask":
+            found["alpha_cutoff"] = float(hints.get("alpha_cutoff", 0.5))
+    return found
+
+
 # Returns the absolute path of a map entry.
 def absolute(output, entry):
     return os.path.join(output, *entry["file"].split("/"))
@@ -500,6 +514,9 @@ def run(ctx):
             entry["surface"] = extra["surface"]
         if extra.get("not_exact"):
             entry["not_exact"] = extra["not_exact"]
+        entry.update(source_surface(ctx, material, maps))
+        if entry.get("two_sided"):
+            material.use_backface_culling = False
         ctx.state["material_maps"].append(entry)
     bpy.data.orphans_purge(do_recursive=True)
     update_textures(ctx)

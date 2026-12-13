@@ -82,6 +82,7 @@ def prepare_materials(ctx, asset, collection):
             continue
         listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
                   "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
+        add_source_surface(listed, mat, by_name[name])
         materials.add_extra_values(listed, maps, values)
         glow = asset.get("glow")
         if glow and name in glow["slots"]:
@@ -90,6 +91,19 @@ def prepare_materials(ctx, asset, collection):
         materials.mark_glass(listed, mat)
         entries.append(listed)
     return entries
+
+
+# Carries what the asset's model file said about a material into its materials file entry: "two_sided" when it
+# shows both sides (the material then keeps both sides in Blender too), and for a material with an opacity map
+# "alpha_source" ("mask" or "blend") with the "alpha_cutoff" a mask is cut at.
+def add_source_surface(listed, mat, entry):
+    if entry.get("two_sided"):
+        mat.use_backface_culling = False
+        listed["two_sided"] = True
+    if entry.get("alpha_mode") in ("mask", "blend") and listed["maps"].get("opacity"):
+        listed["alpha_source"] = entry["alpha_mode"]
+        if entry["alpha_mode"] == "mask" and entry.get("alpha_cutoff") is not None:
+            listed["alpha_cutoff"] = float(entry["alpha_cutoff"])
 
 
 # Moves the UV map each named material's pictures are laid out in into the first UV map of the objects' meshes, on

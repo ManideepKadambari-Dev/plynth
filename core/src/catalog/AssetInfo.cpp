@@ -318,7 +318,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         if (!list.is_array()) throw ReadProblem{"/material_maps", "Must be a list."};
         for (std::size_t i = 0; i < list.size(); ++i) {
             const std::string where = "/material_maps/" + std::to_string(i);
-            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map", "surface", "not_exact"});
+            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map", "surface", "not_exact", "two_sided", "alpha_mode", "alpha_cutoff"});
             AssetMaterial material;
             material.name = textAt(entry, "name", where);
             if (material.name.empty()) throw ReadProblem{where + "/name", "The name is empty."};
@@ -334,6 +334,9 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
                 if (const auto problem = mapextras::notExactFromJson(entry.at("not_exact"), where + "/not_exact", material.notExact)) {
                     throw ReadProblem{problem->where, problem->message};
                 }
+            }
+            if (const auto problem = mapextras::sourceSurfaceFromJson(entry, where, material.source)) {
+                throw ReadProblem{problem->where, problem->message};
             }
             info.materialMaps.push_back(std::move(material));
         }
@@ -529,6 +532,7 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
         if (!m.uvMap.empty()) entry["uv_map"] = m.uvMap;
         if (Json surface = mapextras::surfaceToJson(m.maps); !surface.is_null()) entry["surface"] = std::move(surface);
         if (!m.notExact.empty()) entry["not_exact"] = m.notExact;
+        mapextras::addSourceSurface(entry, m.source);
         materialMaps.push_back(std::move(entry));
     }
     json["material_maps"] = std::move(materialMaps);

@@ -616,6 +616,20 @@ TEST_CASE("readBuiltMaterials reads a library material with an opacity map", "[c
     REQUIRE(read.materials[0].surface.empty());
     REQUIRE(read.materials[0].opacity == fs::path("D:/Lib/e.png"));
     REQUIRE(read.materials[0].alphaMode == AlphaMode::Blend);
+    REQUIRE(read.materials[0].source == SourceSurface{});
+
+    // An asset's material carries what its model file said about its sides and alpha.
+    json["materials"][0]["two_sided"] = true;
+    json["materials"][0]["alpha_source"] = "mask";
+    json["materials"][0]["alpha_cutoff"] = 0.3;
+    std::ofstream(tmp.path() / "build" / "materials.json") << json.dump(2);
+    REQUIRE(plynth::test::schemaProblem("build-materials.schema.json", json).empty());
+    const BuiltMaterialsRead sided = readBuiltMaterials(tmp.path());
+    plynth::test::requireOk(sided.status);
+    REQUIRE(sided.materials[0].source == SourceSurface{true, "mask", 0.3});
+    json["materials"][0]["alpha_source"] = "clip";
+    std::ofstream(tmp.path() / "build" / "materials.json") << json.dump(2);
+    REQUIRE(readBuiltMaterials(tmp.path()).status.code == ErrorCode::BadFile);
 }
 
 TEST_CASE("readBuiltMaterials says not_found and bad_file", "[core][build][materials]") {

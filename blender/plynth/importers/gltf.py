@@ -9,6 +9,8 @@ from ..registry import IMPORTERS
 # Extensions whose effect the maps cannot carry, and the name each one goes by in a material's not exact list.
 NOT_EXACT = {"KHR_materials_anisotropy": "anisotropy", "KHR_materials_iridescence": "thin_film",
              "KHR_materials_dispersion": "dispersion", "KHR_materials_diffuse_transmission": "diffuse_transmission"}
+# The cutoff of a MASK material that names none, and the level an opacity map that is already cut is cut at.
+DEFAULT_CUTOFF = 0.5
 GLB_MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
 
@@ -43,6 +45,67 @@ def not_exact_of(document):
     return found
 
 
+# Returns {material name: {"two_sided": True, "alpha_mode": "mask" or "blend", "alpha_cutoff": number}} for the
+# materials of a glTF document, each key only when the file says so: doubleSided, alphaMode MASK with its
+# alphaCutoff (0.5 when it names none) and alphaMode BLEND. Materials without a name are left out.
+def surface_notes_of(document):
+    found = {}
+    for material in (document or {}).get("materials", []):
+        if not isinstance(material, dict) or not isinstance(material.get("name"), str):
+            continue
+        entry = {}
+        if material.get("doubleSided") is True:
+            entry["two_sided"] = True
+        mode = material.get("alphaMode")
+        if mode == "MASK":
+            cutoff = material.get("alphaCutoff", DEFAULT_CUTOFF)
+            if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)):
+                cutoff = DEFAULT_CUTOFF
+            entry["alpha_mode"] = "mask"
+            entry["alpha_cutoff"] = min(1.0, max(0.0, float(cutoff)))
+        elif mode == "BLEND":
+            entry["alpha_mode"] = "blend"
+        if entry:
+            found[material["name"]] = entry
+    return found
+
+
+# Takes out the two nodes Blender puts before the Alpha of a MASK material (1 - (alpha < cutoff)), so the
+# opacity map keeps the file's own alpha and the cutoff travels as a number an engine can cut at. Returns True
+# when it did; a material built another way keeps its nodes and its map comes out already cut.
+def unclip_alpha(material):
+    shader = hints.principled(material)
+    alpha = shader.inputs.get("Alpha") if shader is not None else None
+    if alpha is None or not alpha.is_linked:
+        return False
+    invert = alpha.links[0].from_node
+    if invert.type != "MATH" or invert.operation != "SUBTRACT" or not invert.inputs[1].is_linked:
+        return False
+    less = invert.inputs[1].links[0].from_node
+    if less.type != "MATH" or less.operation != "LESS_THAN" or not less.inputs[0].is_linked:
+        return False
+    tree = material.node_tree
+    tree.links.new(less.inputs[0].links[0].from_socket, alpha)
+    tree.nodes.remove(invert)
+    tree.nodes.remove(less)
+    return True
+
+
+# Notes what a glTF document says about the sides and the alpha of each material Blender made from it.
+def note_surfaces(ctx, document):
+    for name, entry in surface_notes_of(document).items():
+        material = bpy.data.materials.get(name)
+        if material is None:
+            continue
+        if entry.get("two_sided"):
+            hints.note_two_sided(ctx, material.name)
+        if entry.get("alpha_mode") == "mask":
+            kept = unclip_alpha(material)
+            hints.note_alpha(ctx, material.name, "mask", entry["alpha_cutoff"] if kept else DEFAULT_CUTOFF)
+        elif entry.get("alpha_mode") == "blend":
+            hints.note_alpha(ctx, material.name, "blend")
+
+
 # Returns (image, index) behind the Occlusion input of the glTF settings node Blender makes: the image, packed
 # for a GLB, and the colour that holds the occlusion (glTF keeps it in red), or (None, None).
 def occlusion_image(material):
@@ -56,11 +119,13 @@ def occlusion_image(material):
     return None, None
 
 
-# Imports a glTF or GLB file, then notes what the maps cannot carry (volume, anisotropy, thin film) and the
-# occlusion image of each material, for the capture to read.
+# Imports a glTF or GLB file, then notes what the maps cannot carry (volume, anisotropy, thin film), the sides and
+# alpha use the file names and the occlusion image of each material, for the capture to read.
 def load(ctx, path):
     bpy.ops.import_scene.gltf(filepath=path)
-    for name, what in not_exact_of(read_document(path)).items():
+    document = read_document(path)
+    note_surfaces(ctx, document)
+    for name, what in not_exact_of(document).items():
         material = bpy.data.materials.get(name)
         if material is not None:
             for item in what:

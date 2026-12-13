@@ -199,7 +199,10 @@
                           "name": { "description": "The material's name in asset.blend.", "type": "string", "minLength": 1 },
                           "maps": { "$ref": "#/definitions/absoluteMaps" },
                           "surface": { "$ref": "#/definitions/surface" },
-                          "uv_map": { "description": "Only for an asset cleaned before its maps were moved into the first UV map: the UV map the maps are laid out in (asset info.json material_maps uv_map). The build moves it into the first UV map of the asset's meshes on the faces of this material, so every output reads the first UV map.", "type": "string", "minLength": 1 }
+                          "uv_map": { "description": "Only for an asset cleaned before its maps were moved into the first UV map: the UV map the maps are laid out in (asset info.json material_maps uv_map). The build moves it into the first UV map of the asset's meshes on the faces of this material, so every output reads the first UV map.", "type": "string", "minLength": 1 },
+                          "two_sided": { "description": "The asset's model file says the material shows both of its sides (asset info.json material_maps two_sided). Written only when true.", "const": true },
+                          "alpha_mode": { "description": "How the asset's model file says the alpha is used (asset info.json material_maps alpha_mode). Written only when the file says so.", "enum": ["mask", "blend"] },
+                          "alpha_cutoff": { "description": "With alpha_mode mask: the level the opacity map is cut at.", "type": "number", "minimum": 0, "maximum": 1 }
                         }
                       }
                     }

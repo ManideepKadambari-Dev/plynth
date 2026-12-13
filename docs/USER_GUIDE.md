@@ -2756,6 +2756,8 @@ The Unreal Engine link makes real, adjustable materials, not flat copies. Everyt
 
 Every export, plain or for a link, writes `export\<Name>_materials.json` beside the FBX files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
 
+A cut-out material of a library model also has `opacity_clip`, the opacity level it is cut at: the model file's own level when it names one (a glTF file can), else 0.5. A model file can also say that a material shows both sides or that its see-through parts fade instead of being cut out; Plynth keeps that from import to the engine, so a double sided cloth or leaf shows both sides and a faded material is see-through.
+
 ### The master material
 
 Unreal gets one master material, `M_Plynth_Master`, in `Content/Plynth/Library/Master/`. Every Plynth material is a **material instance** of it, for example `MI_OakPlanks`, in the building's `Materials` folder, or in `Library/Materials` for a material from the library. There are no separate parents for opaque, cut out and see-through materials any more. Whether a material is opaque, cut out or see-through, whether it shows both sides, and its shading (plain, subsurface, clear coat or cloth) are set on the instance itself.

@@ -394,7 +394,10 @@
         "preview_maps": { "$ref": "#/definitions/assetMaps" },
         "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] },
         "surface": { "$ref": "#/definitions/surface" },
-        "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } }
+        "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "two_sided": { "description": "The model file says the material shows both of its sides (glTF doubleSided). Written only when true.", "const": true },
+        "alpha_mode": { "description": "How the model file says the alpha is used, only when it says so and the material has an opacity map: mask cuts it at alpha_cutoff, blend fades it. Missing: a cut-out, as before.", "enum": ["mask", "blend"] },
+        "alpha_cutoff": { "description": "With alpha_mode mask: the level the opacity map is cut at (glTF alphaCutoff, 0.5 when the file names none or the map is already cut).", "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
     "surface": {

@@ -180,6 +180,22 @@ TEST_CASE("a cleanup result with parts and a uv map is read and checked", "[core
     plynth::test::requireOk(bakedOut.header.status);
     CHECK(bakedOut.materialMaps[0].uvMap == "PlynthBake");
 
+    Json sided = result;
+    sided["output"]["material_maps"][0]["two_sided"] = true;
+    sided["output"]["material_maps"][0]["alpha_mode"] = "mask";
+    sided["output"]["material_maps"][0]["alpha_cutoff"] = 0.3;
+    CHECK(schemaProblemOf("blender-result.schema.json", sided).empty());
+    const AssetJobOutput sidedOut = readCleanupResult(sided, "chair-00000001");
+    plynth::test::requireOk(sidedOut.header.status);
+    CHECK(sidedOut.materialMaps[0].source == SourceSurface{true, "mask", 0.3});
+    CHECK(out.materialMaps[0].source == SourceSurface{});
+    Json badMode = sided;
+    badMode["output"]["material_maps"][0]["alpha_mode"] = "clip";
+    CHECK(readCleanupResult(badMode, "chair-00000001").header.status.code == ErrorCode::BadFile);
+    Json badCutoff = sided;
+    badCutoff["output"]["material_maps"][0]["alpha_cutoff"] = 1.5;
+    CHECK(readCleanupResult(badCutoff, "chair-00000001").header.status.code == ErrorCode::BadFile);
+
     Json nullUv = result;
     nullUv["output"]["material_maps"][0]["uv_map"] = nullptr;
     CHECK(readCleanupResult(nullUv, "chair-00000001").materialMaps[0].uvMap.empty());
@@ -218,8 +234,15 @@ TEST_CASE("parts and the uv map round trip through info.json and bad parts are r
     }
     material.previewMaps = material.maps;
     material.uvMap = "PlynthBake";
-    info.materials = {"Fabric"};
-    info.materialMaps = {material};
+    material.source = SourceSurface{true, "mask", 0.3};
+    AssetMaterial smoke = material;
+    smoke.name = "Smoke";
+    smoke.source = SourceSurface{false, "blend", std::nullopt};
+    AssetMaterial plain = material;
+    plain.name = "Plain";
+    plain.source = SourceSurface{};
+    info.materials = {"Fabric", "Smoke", "Plain"};
+    info.materialMaps = {material, smoke, plain};
     const fs::path file = lib.paths.assetItems / "sofa" / "info.json";
     plynth::test::requireOk(writeAssetInfo(file, info));
     const AssetInfoRead read = readAssetInfo(file, "sofa");
@@ -227,6 +250,16 @@ TEST_CASE("parts and the uv map round trip through info.json and bad parts are r
     CHECK(read.info == info);
     CHECK(read.info.materialMaps[0].uvMap == "PlynthBake");
     CHECK(plynth::test::schemaProblem("asset-info.schema.json", nlohmann::json::parse(plynth::test::readTextFile(file))).empty());
+    {
+        const Json written = Json::parse(plynth::test::readTextFile(file));
+        CHECK(written["material_maps"][0]["two_sided"] == true);
+        CHECK(written["material_maps"][0]["alpha_mode"] == "mask");
+        CHECK(written["material_maps"][0]["alpha_cutoff"] == 0.3);
+        CHECK(written["material_maps"][1]["alpha_mode"] == "blend");
+        CHECK_FALSE(written["material_maps"][1].contains("two_sided"));
+        CHECK_FALSE(written["material_maps"][1].contains("alpha_cutoff"));
+        for (const char* key : {"two_sided", "alpha_mode", "alpha_cutoff"}) CHECK_FALSE(written["material_maps"][2].contains(key));
+    }
 
     Json json = Json::parse(plynth::test::readTextFile(file));
     json["parts"][1]["name"] = "sofa_01";

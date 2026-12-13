@@ -155,6 +155,9 @@ std::vector<AssetMaterial> readMaterialMaps(const Json& list)
         const Json& uv = entry.contains("uv_map") ? entry["uv_map"] : Json(nullptr);
         if (!uv.is_null() && !uv.is_string()) throw Problem{where + "/uv_map", "Must be text or null."};
         material.uvMap = uv.is_string() ? uv.get<std::string>() : "";
+        if (const auto problem = mapextras::sourceSurfaceFromJson(entry, where, material.source)) {
+            throw Problem{problem->where, problem->message};
+        }
         out.push_back(std::move(material));
     }
     return out;

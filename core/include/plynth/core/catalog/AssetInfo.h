@@ -115,6 +115,9 @@ struct AssetMaterial {
     // Issue 167: what the import could not carry exactly, for example "anisotropy"; "not_exact", only when not
     // empty. The surface numbers of the extra maps are maps.surface, written as the entry's "surface".
     std::vector<std::string> notExact;
+    // What the model file said about the material's sides and alpha: "two_sided", "alpha_mode" and "alpha_cutoff",
+    // each written only when the file said so. The build and the export carry it to the engine.
+    SourceSurface source;
 
     bool operator==(const AssetMaterial&) const = default;
 };
