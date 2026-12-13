@@ -15,8 +15,8 @@ PRIMITIVE_COMPONENT = "/Script/Engine.PrimitiveComponent"
 INSTANCED_COMPONENT = "/Script/Engine.InstancedStaticMeshComponent"
 SET_INSTANCE_DATA = "/Script/Engine.InstancedStaticMeshComponent.SetCustomDataValue"
 # Nodes made by their menu names, the first of each list the engine knows (the names differ a little between versions).
-ARRAY_FIND = ("Utilities|Array|Find", "Utilities|Array|Find Item")
-ARRAY_SET = ("Utilities|Array|Set Array Elem", "Utilities|Array|Set")
+ARRAY_FIND = ("Utilities|Array|FindItem", "Utilities|Array|Find", "Utilities|Array|Find Item")
+ARRAY_SET = ("Utilities|Array|SetArrayElem", "Utilities|Array|Set Array Elem", "Utilities|Array|Set")
 ARRAY_LENGTH = ("Utilities|Array|Length",)
 ADD = ("Utilities|Operators|Add", "Utilities|Operators|Add(+)")
 NOT_EQUAL = ("Utilities|Operators|Not Equal(!=)", "Utilities|Operators|NotEqual(!=)")
