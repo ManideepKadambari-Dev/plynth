@@ -157,6 +157,13 @@ def side_of(normal):
 # Panes that face the same side out from the middle and come within WINDOW_GAP of each other are one window, which
 # gets one value from the middle of its bounds, so the far version's bake and the building's glass agree.
 def window_values(panes, middle):
+    return [value for value, _ in window_marks(panes, middle)]
+
+
+# Returns (lit value, room index) of each pane group, as window_values gives the value; room_of(centre, normal) gives
+# the room index of a window from the middle of its bounds and its outward normal (room_rules.room_index), 0 when it
+# is not given. Glass that faces no wall gets (None, 0).
+def window_marks(panes, middle, room_of=None):
     count = len(panes)
     boxes, normals, sides = [], [], []
     for points, normal in panes:
@@ -189,7 +196,7 @@ def window_values(panes, middle):
     windows = {}
     for i in range(count):
         windows.setdefault(find(i), []).append(i)
-    values = [None] * count
+    marks = [(None, 0)] * count
     for members in windows.values():
         if sides[members[0]] is None:
             continue
@@ -197,9 +204,10 @@ def window_values(panes, middle):
         high = tuple(max(boxes[i][1][axis] for i in members) for axis in range(3))
         centre = tuple((a + b) / 2.0 for a, b in zip(low, high))
         value = window_value(centre, normals[members[0]])
+        room = int(room_of(centre, normals[members[0]])) if room_of is not None else 0
         for i in members:
-            values[i] = value
-    return values
+            marks[i] = (value, room)
+    return marks
 
 
 # Returns the value of a room cell on a side, from 0 up to but not including 1: the master's integer hash in 32 bits.
@@ -219,9 +227,12 @@ def is_lit(value, share=LIT_SHARE):
     return value is not None and value < share
 
 
-# Returns the colour of a glow pixel: the lit value, 1 for window glass, 0 for the rest.
-def glow_colour(value):
-    return (0.0, 0.0, 0.0) if value is None else (float(value), 1.0, 0.0)
+# Returns the colour of a glow pixel: the lit value in red, 1 for window glass in green and the window's room index
+# over 255 in blue (0 for none), 0 for the rest.
+def glow_colour(value, room=0):
+    if value is None:
+        return (0.0, 0.0, 0.0)
+    return (float(value), 1.0, min(max(int(room), 0), 255) / 255.0)
 
 
 # Returns the groups of faces that touch each other, from the points of each face: one list of face numbers per window.
