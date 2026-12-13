@@ -3,7 +3,7 @@ import unittest
 import bpy
 from mathutils import Matrix, Vector
 
-from plynth import meshes
+from plynth import meshes, scene
 
 
 # Makes a flat square facing up with custom normals that also point up.
@@ -56,6 +56,31 @@ class MirroredNormalsTests(unittest.TestCase):
         mesh.normals_split_custom_set([(0.0, 0.0, -1.0)] * len(mesh.loops))
         self.assertTrue(meshes.custom_normals_outward(mesh))
         self.assertEqual(backwards_corners(mesh), 0)
+
+
+class MirroredObjectTests(unittest.TestCase):
+    def tearDown(self):
+        for obj in list(bpy.data.objects):
+            bpy.data.objects.remove(obj)
+        for mesh in list(bpy.data.meshes):
+            bpy.data.meshes.remove(mesh)
+
+    # A mirrored object with custom normals keeps its face and its normals pointing up once its transform is
+    # moved into the mesh, as the cleanup of an imported model does.
+    def test_mirrored_object_keeps_normals_outward(self):
+        mesh = bpy.data.meshes.new("mirror_object")
+        mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+        mesh.update()
+        mesh.normals_split_custom_set([(0.0, 0.0, 1.0)] * len(mesh.loops))
+        obj = bpy.data.objects.new("mirror_object", mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.matrix_world = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
+        bpy.context.view_layer.update()
+        scene.apply_object_transforms([obj])
+        self.assertGreater(obj.data.polygons[0].normal.z, 0.99)
+        for index in obj.data.polygons[0].loop_indices:
+            self.assertGreater(Vector(obj.data.corner_normals[index].vector).z, 0.99)
+        self.assertEqual(obj.matrix_world, Matrix.Identity(4))
 
 
 if __name__ == "__main__":
