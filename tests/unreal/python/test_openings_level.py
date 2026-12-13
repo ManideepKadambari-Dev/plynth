@@ -103,7 +103,8 @@ class OpeningsFileTests(Fixture):
     def test_versions(self):
         self.sidecar["pieces"][0]["still"] = {"mesh": "SM_f1_o1_Leaf_Still"}
         self.sidecar["pieces"][1]["glass_only"] = True
-        for version, kept in ((2, True), (1, False)):
+        self.sidecar["rooms"] = ["r1", "r2"]
+        for version, kept in ((3, True), (2, True), (1, False)):
             self.sidecar["version"] = version
             self.write_sidecar()
             data = openings.read_sidecar(self.source + "/Square_openings.json")
@@ -111,12 +112,20 @@ class OpeningsFileTests(Fixture):
             self.assertEqual("glass_only" in data["pieces"][1], kept)
             self.assertEqual(openings.mesh_names(data["pieces"]),
                              ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"] + (["SM_f1_o1_Leaf_Still"] if kept else []))
-        for version in (0, 3, "2"):
+            # Version 3 lists the rooms the windows' room index counts in; older files list none.
+            self.assertEqual(data["rooms"], ["r1", "r2"] if version == 3 else [])
+        for version in (0, 4, "2"):
             self.sidecar["version"] = version
             self.write_sidecar()
             with self.assertRaises(LinkError) as caught:
                 openings.read_sidecar(self.source + "/Square_openings.json")
             self.assertEqual(caught.exception.code, "bad_job")
+        self.sidecar["version"] = 3
+        for rooms in ("r1", [1], [""]):
+            self.sidecar["rooms"] = rooms
+            self.write_sidecar()
+            with self.assertRaises(LinkError):
+                openings.read_sidecar(self.source + "/Square_openings.json")
 
     # A version 1 file imports without a still copy: its leaves stay whole.
     def test_version_one_imports_whole_leaves(self):

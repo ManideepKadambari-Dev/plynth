@@ -1,17 +1,11 @@
-import json
-import os
-
 import bpy
 
-from . import Step, room_rules, will_write
-from .opening_pieces import FILE_PROFILES, export_stem
-from ..jobs import WorkerError
+from . import Step, room_rules
 from ..registry import EXPORT_STEPS
 
 # The rooms are found before the far version is baked (far_proxy, 28) and before the shell's objects are joined, while
-# each room's floor is still its own object; the file is written after the openings file.
+# each room's floor is still its own object.
 FIND_ORDER = 27.5
-WRITE_ORDER = 66.5
 
 
 # Returns the building's rooms for the room switch, worked out once from the room floors the build laid: a list of
@@ -42,30 +36,9 @@ def room_finder(ctx):
     return lambda centre, normal: room_rules.room_index(rooms, order, centre, normal)
 
 
-# Writes <name>_rooms.json beside the building for the Unreal Engine profile: the room ids in index order, so the
-# engine can match each light's Room: tag to the room index the windows carry. Nothing is written without rooms.
-def write(ctx):
-    ctx.state["rooms_output"] = None
-    if ctx.state["profile_id"] not in FILE_PROFILES or not ctx.state.get("written") or not will_write(ctx):
-        return
-    _, order = table(ctx)
-    if not order:
-        return
-    name = export_stem(ctx.params) + room_rules.ROOMS_SUFFIX
-    text = json.dumps({"format": room_rules.ROOMS_FORMAT, "version": room_rules.ROOMS_VERSION, "rooms": order},
-                      indent=2) + "\n"
-    try:
-        with open(os.path.join(ctx.params["output_folder"], name), "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-    except Exception as error:
-        raise WorkerError("export_failed", "%s could not be written: %s" % (name, error))
-    ctx.state["rooms_output"] = {"data": name, "rooms": len(order)}
-
-
 # Finds the rooms while their floors are their own objects (table).
 def find(ctx):
     table(ctx)
 
 
 EXPORT_STEPS.register("find_rooms", Step(FIND_ORDER, "Finding the rooms the windows light", find))
-EXPORT_STEPS.register("write_rooms", Step(WRITE_ORDER, "Writing the rooms the windows light", write))

@@ -1,11 +1,8 @@
 # The rules of the room switch: which room a window lights and how rooms are switched on. Plain Python with no
 # Blender, so the export and its tests share them.
 
-# The file beside the export that lists the building's rooms in index order: a window's room index is its place in the
+# The openings file lists the building's rooms in index order under "rooms": a window's room index is its place in the
 # list plus 1, 0 for a window that opens into no room. The engine finds the index of a light's room by its Room: tag.
-ROOMS_SUFFIX = "_rooms.json"
-ROOMS_FORMAT = "plynth-rooms"
-ROOMS_VERSION = 1
 # The UV map of the building's glass mesh that holds each pane's room index in U (0 for none). It comes after the leaf
 # marks, so the engine finds it as the third map (index ROOM_UV_INDEX).
 ROOM_UV = "Plynth_Room"
