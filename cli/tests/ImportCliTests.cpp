@@ -147,6 +147,11 @@ TEST_CASE("assets inbox imports what it can and lists what failed", "[cli][impor
     REQUIRE(outcome.exitCode == kExitOk);
     const auto& result = outcome.answer.at("result");
     CHECK(result.at("imported") == nlohmann::json::array({"chair"}));
+    REQUIRE(result.at("imported_details").size() == 1);
+    CHECK(result.at("imported_details").at(0).at("id") == "chair");
+    CHECK(result.at("imported_details").at(0).at("entry") == "chair.obj");
+    CHECK(result.at("imported_details").at(0).at("thumbnail_failed") == false);
+    CHECK(result.at("imported_details").at(0).at("warnings").empty());
     REQUIRE(result.at("failed").size() == 1);
     CHECK(result.at("failed").at(0).at("entry") == "bad");
     CHECK(result.at("remaining") == 0);
@@ -154,6 +159,25 @@ TEST_CASE("assets inbox imports what it can and lists what failed", "[cli][impor
 
     const auto empty = runChecked({"assets", "inbox", "--blender", utf8(fake)});
     CHECK(empty.answer.at("result").at("imported").empty());
+}
+
+TEST_CASE("assets inbox warns about an entry it could not move out of the inbox", "[cli][import]") {
+    SettingsReset reset;
+    TempFolder temp("import-inbox-stuck");
+    const auto fake = setUp(temp);
+    const auto inbox = temp.path() / "Library" / "assets" / "inbox";
+    std::filesystem::remove_all(inbox / "done");
+    makeFile(inbox / "done");
+    makeFile(inbox / "chair.obj");
+
+    const auto outcome = runChecked({"assets", "inbox", "--blender", utf8(fake)});
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("imported") == nlohmann::json::array({"chair"}));
+    const auto& warnings = result.at("imported_details").at(0).at("warnings");
+    REQUIRE(warnings.size() == 1);
+    CHECK(warnings.at(0).at("code") == "inbox_not_moved");
+    CHECK(result.at("remaining") == 0);
 }
 
 TEST_CASE("rescan refreshes a changed asset.blend, and --no-blender only lists it", "[cli][import]") {
