@@ -154,6 +154,62 @@ class NameTests(unittest.TestCase):
         for name, kind in cases.items():
             self.assertEqual(names.classify(name)[0], kind, name)
 
+    # Three or four channel words apart in a known order may name one packed map; two words and unknown orders never.
+    def test_separated_names(self):
+        orm = ("occlusion", "roughness", "metallic")
+        cases = {
+            "rock_ao_rough_metal.png": orm, "Rock_AO_Roughness_Metallic.png": orm,
+            "rock_occlusion_roughness_metallic_4k.png": orm, "Rock_Ambient_Occlusion_Roughness_Metallic.png": orm,
+            "rock_metallic_roughness_ao.png": ("metallic", "roughness", "occlusion"),
+            "rock_roughness_metallic_occlusion.png": ("roughness", "metallic", "occlusion"),
+            "rock_ao_roughness_height.png": ("occlusion", "roughness", "height"),
+            "rock_ao_roughness_metallic_height.png": orm + ("height",),
+            "Rough_Metal_AO.png": ("roughness", "metallic", "occlusion"),
+        }
+        for name, layout in cases.items():
+            self.assertEqual(names.separated_layout(name), layout, name)
+        for name in ("Rusty_Metal_Roughness.png", "Metal_Rough.png", "Rock_Metallic_Roughness.png",
+                     "rock_roughness_ao_metallic.png", "rock_ao_ao_metal.png", "rock_basecolor.png",
+                     "T_Chair_OcclusionRoughnessMetallic.png"):
+            self.assertIsNone(names.separated_layout(name), name)
+        self.assertEqual(names.packed_layout("rock_ao_rough_metal.png"),
+                         (("occlusion", 0), ("roughness", 1), ("metallic", 2)))
+        self.assertEqual(names.packed_layout("rock_metallic_roughness_ao.png"),
+                         (("metallic", 0), ("roughness", 1), ("occlusion", 2)))
+
+    # The picture decides: different colours make a name packed, a grey picture is the single map its last word names.
+    def test_split_separated(self):
+        files = ["rock_basecolor.png", "rock_ao_rough_metal.png", "Rough_Metal_AO.png", "Rusty_Metal_Roughness.png"]
+        groups, found = names.split_separated(names.group(files), lambda path: path.startswith("rock_"))
+        self.assertEqual(groups["packed"], ["rock_ao_rough_metal.png"])
+        self.assertEqual(groups["channels"]["occlusion"], ["Rough_Metal_AO.png"])
+        self.assertEqual(groups["channels"]["roughness"], ["Rusty_Metal_Roughness.png"])
+        self.assertNotIn("metallic", groups["channels"])
+        self.assertEqual([(path, packed) for path, _, packed in found],
+                         [("rock_ao_rough_metal.png", True), ("Rough_Metal_AO.png", False)])
+
+    # The warning says how the name was read.
+    def test_separated_message(self):
+        layout = ("occlusion", "roughness", "metallic")
+        packed = names.separated_message("a/rock_ao_rough_metal.png", layout, True, "metallic")
+        grey = names.separated_message("a/rock_ao_rough_metal.png", layout, False, "metallic")
+        self.assertIn("rock_ao_rough_metal.png", packed)
+        self.assertIn("read as occlusion, roughness, metallic in red, green and blue", packed)
+        self.assertIn("same grey", grey)
+        self.assertIn("read as the metallic map", grey)
+
+    # Red, green and blue that differ make a packed picture, a grey one does not, and the Fab set key drops the words.
+    def test_planes_and_fab_key(self):
+        import numpy as np
+        grey = np.full((8, 8, 3), 0.4)
+        packed = np.dstack([np.full((8, 8), 0.9), np.full((8, 8), 0.5), np.full((8, 8), 0.0)])
+        self.assertFalse(materials.map_math.planes_differ(grey))
+        self.assertFalse(materials.map_math.planes_differ(grey + 0.005))
+        self.assertTrue(materials.map_math.planes_differ(packed))
+        self.assertEqual(fab_names.packed_set_key("T_Rock_AO_Roughness_Metallic_4K.png"), "rock")
+        self.assertEqual(fab_names.packed_set_key("Rock_Ambient_Occlusion_Roughness_Metallic.png"), "rock")
+        self.assertEqual(fab_names.packed_set_key("Rock_BaseColor.png"), "rock")
+
     # Words of other tools land on their channel: a specular colour is no base color, bits after a word are left
     # out, and a transparency after a colour word is the alpha of that picture.
     def test_more_tool_words(self):

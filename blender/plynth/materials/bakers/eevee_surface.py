@@ -7,8 +7,8 @@ import bpy
 import numpy as np
 
 from . import eevee_render
-from .. import (NORMAL_CHANNELS, RGB_CHANNELS, SRGB_CHANNELS, BakerEntry, ImageMissing, coordinates, is_magenta,
-                encode, map_entry, read_pixels, write_grey, write_png)
+from .. import (NORMAL_CHANNELS, RGB_CHANNELS, SRGB_CHANNELS, BakerEntry, ImageMissing, colour_layers, coordinates,
+                is_magenta, encode, map_entry, read_pixels, write_grey, write_png)
 from ..surface_math import dilate, fill_rest, fit_into_square, generated_coordinates, loops_of
 from ... import scene
 from ...jobs import WorkerError
@@ -193,12 +193,22 @@ def texture_box(mesh):
     return centre - half, centre + half
 
 
+# Returns the linear colours of one colour layer at the given corners of a mesh, as an array of (corners, 4). corner
+# holds the point each corner of the mesh belongs to.
+def corner_colours(attribute, corner, loops):
+    values = colour_layers.layer_values(attribute)
+    return values[corner[loops]] if attribute.domain == "POINT" else values[loops]
+
+
 # Collects what the flat surface needs from every part: the new corner positions from PlynthBake, the corner
-# counts of the faces, the model's own object, generated and world coordinates at each corner and every UV map.
+# counts of the faces, the model's own object, generated and world coordinates at each corner, every UV map and
+# every colour layer of the model (white where a part has none), with the name of the one the model shows.
 def surface_data(layout):
     counts, local, generated, world = [], [], [], []
     maps = {}
+    layers = {}
     render_layer = None
+    render_colour = None
     for number, (obj, faces) in enumerate(layout.parts):
         mesh = obj.data
         starts, totals = face_loops(mesh)
@@ -220,15 +230,25 @@ def surface_data(layout):
             maps.setdefault(layer.name, {})[number] = uv.reshape(-1, 2)[loops]
             if render_layer is None and layer.active_render:
                 render_layer = layer.name
+        for attribute in mesh.color_attributes:
+            if not attribute.name.startswith(colour_layers.OWN_PREFIXES):
+                layers.setdefault(attribute.name, {})[number] = corner_colours(attribute, corner, loops)
+        if render_colour is None:
+            render_colour = colour_layers.render_name(mesh)
     filled = {}
     for name, pieces in maps.items():
         filled[name] = np.concatenate([
             pieces.get(number, np.zeros((len(local[number]), 2), dtype=np.float32))
             for number in range(len(layout.parts))])
+    colours = {}
+    for name, pieces in layers.items():
+        colours[name] = np.concatenate([
+            pieces.get(number, np.ones((len(local[number]), 4), dtype=np.float32))
+            for number in range(len(layout.parts))])
     return {
         "counts": np.concatenate(counts), "local": np.concatenate(local),
         "generated": np.concatenate(generated), "world": np.concatenate(world),
-        "maps": filled, "render_layer": render_layer,
+        "maps": filled, "render_layer": render_layer, "colours": colours, "render_colour": render_colour,
     }
 
 
@@ -238,6 +258,12 @@ def set_attribute(mesh, name, values):
     colours = np.ones((len(values), 4), dtype=np.float32)
     colours[:, :3] = values
     attribute.data.foreach_set("color", colours.reshape(-1))
+
+
+# Adds a float colour attribute to a mesh whose corners are all separate points, holding the four numbers of each.
+def set_colours(mesh, name, values):
+    attribute = mesh.color_attributes.new(name=name, type="FLOAT_COLOR", domain="POINT")
+    attribute.data.foreach_set("color", np.asarray(values, dtype=np.float32).reshape(-1))
 
 
 # Builds the object the bake renders: the model's faces laid flat where PlynthBake puts them, with the model's UV
@@ -262,6 +288,12 @@ def build_surface(layout, material):
     set_attribute(mesh, OBJECT_ATTRIBUTE, data["local"])
     set_attribute(mesh, GENERATED_ATTRIBUTE, data["generated"])
     set_attribute(mesh, POSITION_ATTRIBUTE, data["world"])
+    for name, values in data["colours"].items():
+        set_colours(mesh, name, values)
+    attributes = mesh.color_attributes
+    shown = next((i for i, a in enumerate(attributes) if a.name == data["render_colour"]), None)
+    if shown is not None:
+        attributes.render_color_index = shown
     mesh.materials.append(material)
     surface = bpy.data.objects.new(SURFACE_NAME, mesh)
     bpy.context.scene.collection.objects.link(surface)

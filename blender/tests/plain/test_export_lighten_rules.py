@@ -50,6 +50,8 @@ class Layers(unittest.TestCase):
         self.assertEqual(rules.trailing_unused(["UVMap", "Detail", "Old"], {"Old"}), [])
         self.assertEqual(rules.trailing_unused(["Col", "Plynth_Weathering"], set()), [])
         self.assertEqual(rules.trailing_unused(["Plynth_Weathering", "Col"], set()), ["Col"])
+        self.assertEqual(rules.trailing_unused(["Plynth_Weathering", "Col"], set(), ["Col"]), [])
+        self.assertEqual(rules.trailing_unused(["Col", "Spare"], set(), ["Col"]), ["Spare"])
 
 
 class Duplicates(unittest.TestCase):

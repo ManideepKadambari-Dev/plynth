@@ -202,3 +202,19 @@ def udim_tile_path(pattern, number):
         return pattern.replace("<UDIM>", str(number))
     head, found, tail = pattern.rpartition(str(UDIM_FIRST))
     return head + str(number) + tail if found else pattern
+
+
+# How far apart red, green and blue of a picture must be, on average, for it to count as a packed map and not one
+# grey channel.
+PACKED_SPREAD = 0.02
+
+
+# Says whether the red, green and blue planes of a picture differ clearly, as the three maps of a packed picture
+# do, and a grey picture's do not. rgb has shape (height, width, 3 or more), values from 0 to 1.
+def planes_differ(rgb):
+    rgb = np.asarray(rgb, dtype=np.float64)[..., :3]
+    if rgb.size == 0:
+        return False
+    spread = max(float(np.abs(rgb[..., 0] - rgb[..., 1]).mean()), float(np.abs(rgb[..., 1] - rgb[..., 2]).mean()),
+                 float(np.abs(rgb[..., 0] - rgb[..., 2]).mean()))
+    return spread > PACKED_SPREAD

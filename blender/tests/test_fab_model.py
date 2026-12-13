@@ -16,6 +16,12 @@ UNLINKED = ["Wood_BaseColor.png", "Wood_Normal.png", "Wood_Roughness.png",
             "Fabric_BaseColor.png", "Fabric_Normal.png", "Fabric_Roughness.png"]
 
 
+# Returns the warnings of a result except the ones that say how a normal map without a convention was read, which
+# these tests are not about.
+def not_convention(result):
+    return [w for w in result["warnings"] if w["code"] != "normal_convention"]
+
+
 class VariantsTests(FabTest):
     # The picked FBX gives the chair at its size, and only the listed entries are unpacked.
     def test_variants_cleanup(self):
@@ -32,7 +38,7 @@ class VariantsTests(FabTest):
         self.assertEqual(result["output"]["picked_file"], VARIANT + "Chair_LOD0.fbx")
         self.assertEqual(self.unpacked(), sorted(files))
         self.assertFalse(os.path.exists(self.path("work", "unpacked", "Chair", "FBX", "High")))
-        self.assertEqual(result["warnings"], [])
+        self.assertEqual(not_convention(result), [])
         self.assertEqual(result["output"]["materials"], ["Fabric", "Wood"])
         self.assertEqual(sorted(result["output"]["textures"]), sorted(
             "textures/maps/%s/%s.png" % (key, channel) for key in ("fabric", "wood")
@@ -74,7 +80,7 @@ class VariantsTests(FabTest):
         files = [stem + "_High.fbx"] + textures
         result = self.cleanup_fab(self.write_source(zip_file, stem + "_High.fbx", files, textures))
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(result["warnings"], [])
+        self.assertEqual(not_convention(result), [])
         self.open_asset()
         images = self.material_images(result)
         self.assertEqual(images["Wood"]["Base Color"], stem + "_High_4K_BaseColor.jpg")
@@ -94,7 +100,7 @@ class UnlinkedTests(FabTest):
         result = self.run_unlinked()
         self.assertTrue(result["ok"], result["error"])
         self.assert_result_valid(result)
-        self.assertEqual(result["warnings"], [])
+        self.assertEqual(not_convention(result), [])
         self.open_asset()
         images = self.material_images(result)
         for name in ("Wood", "Fabric"):
@@ -107,7 +113,7 @@ class UnlinkedTests(FabTest):
         textures = ["Box/Textures/T_Slate_%s_2K.png" % c for c in ("BaseColor", "Normal", "Roughness", "Metallic")]
         result = self.cleanup_fab(self.write_source(zip_file, "Box/Box.fbx", ["Box/Box.fbx"] + textures, textures))
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(result["warnings"], [])
+        self.assertEqual(not_convention(result), [])
         self.open_asset()
         self.assertEqual(self.material_images(result)["Stone"]["Base Color"], "T_Slate_BaseColor_2K.png")
 
@@ -120,7 +126,7 @@ class UnlinkedTests(FabTest):
         source = self.write_source(archive, "Chair.fbx", ["Chair.fbx"] + textures, textures)
         result = self.cleanup_fab(source)
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(self.codes(result), ["unused_image"])
+        self.assertEqual([c for c in self.codes(result) if c != "normal_convention"], ["unused_image"])
         self.assertIn("Sticker.png", result["warnings"][0]["message"])
 
     # A material with a set but no base color gives missing_texture and keeps its look.
@@ -128,7 +134,7 @@ class UnlinkedTests(FabTest):
         textures = ["Wood_BaseColor.png", "Wood_Normal.png", "Fabric_Roughness.png"]
         result = self.run_unlinked(textures)
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(self.codes(result), ["missing_texture"])
+        self.assertEqual([c for c in self.codes(result) if c != "normal_convention"], ["missing_texture"])
         self.assertIn("Fabric", result["warnings"][0]["message"])
         self.open_asset()
         self.assertEqual(self.material_images(result)["Wood"]["Base Color"], "Wood_BaseColor.png")

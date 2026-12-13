@@ -10,7 +10,7 @@ from .. import meshes, registry, scene, shading
 from ..jobs import WorkerError
 from ..importers import hints as import_hints
 from ..materials import CHANNELS, EXTRA_CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
-from ..materials import bakers, coordinates, extras, map_math, missing, udim
+from ..materials import bakers, colour_layers, coordinates, extras, map_math, missing, udim
 from ..materials.bakers import direct, eevee_surface
 from ..materials.sources import blend
 from ..registry import CLEANUP_STEPS
@@ -191,10 +191,11 @@ def surface_plan(material, channel, plan, principled, sockets):
     return blend.ChannelPlan(channel, "node", None, None, reference)
 
 
-# Says whether any channel is fed by nodes that read object or generated coordinates a surface bake can give.
-def wants_surface(material, plans):
+# Says whether any channel is fed by nodes that read object or generated coordinates or colour layers a surface bake
+# can give. colours holds the names of the colour layers of the material's models that hold something.
+def wants_surface(material, plans, colours=()):
     for plan in plans.values():
-        if plan.kind == "node" and coordinates.feedable_nodes(material.node_tree.nodes[plan.node["node"]]):
+        if plan.kind == "node" and coordinates.feedable_nodes(material.node_tree.nodes[plan.node["node"]], colours):
             return True
     return False
 
@@ -203,7 +204,8 @@ def wants_surface(material, plans):
 # None when the material needs no surface bake or could not be unwrapped (the reason is then added to reasons). Every
 # channel of the material must use the same layout, so images and values that were copied over are drawn again.
 def plan_surface(ctx, material, plans, reasons, sockets, force=False):
-    if not ctx.params.get("surface_bake", False) or not (force or wants_surface(material, plans)):
+    colours = colour_layers.live_names(material)
+    if not ctx.params.get("surface_bake", False) or not (force or wants_surface(material, plans, colours)):
         return None
     try:
         layout = eevee_surface.prepare(ctx, material)
@@ -274,6 +276,8 @@ def make_material_maps(ctx, material, key, glass=None):
     folder = os.path.join(output, *MAPS_FOLDER.split("/"), key)
     os.makedirs(folder, exist_ok=True)
     udim_reason = udim.lay_out(ctx, material) if material.use_nodes and material.node_tree is not None else None
+    colour_layers.fold_white(material)
+    colours = colour_layers.live_names(material)
     plans = plans_of(ctx, material, output, glass)
     reasons = []
     surface = False
@@ -308,8 +312,11 @@ def make_material_maps(ctx, material, key, glass=None):
             if plan.kind == "node":
                 node = material.node_tree.nodes[plan.node["node"]]
                 if surface:
-                    if coordinates.blocking_nodes(node):
+                    if coordinates.blocking_nodes(node, colours):
                         reasons.append("its %s depends on the view or on data the maps cannot keep" % label)
+                elif colours and any(n.bl_idname in coordinates.COLOUR_NODES for n in upstream(node)):
+                    reasons.append("its %s reads the model's colour layers, which only a bake over the surface "
+                                   "keeps" % label)
                 elif any(is_object_bound(n) for n in upstream(node)):
                     reasons.append("its %s uses object or generated coordinates" % label)
             try:

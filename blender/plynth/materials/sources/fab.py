@@ -198,7 +198,7 @@ def load(ctx, source):
 
     files = [local(entry) for entry in data["textures"]
              if not fab_names.is_preview(entry) and os.path.isfile(local(entry))]
-    chosen = pick_set(fab_materials.make_sets(files)) or {"channels": {}, "gloss": [], "packed": [], "ignored": []}
+    chosen = pick_set(fab_materials.make_sets(files, ctx)) or {"channels": {}, "gloss": [], "packed": [], "ignored": []}
     chosen = fab_materials.resolve_translucency(chosen, hint)
     used = set(picks.values())
     plans = {}
@@ -206,6 +206,7 @@ def load(ctx, source):
     if normal_option == "auto":
         normal_option = data["normal"]
 
+    height_file = picks.get("height") or fab_materials.quiet_best(chosen["channels"].get("height"))
     for channel in CHANNELS:
         if channel in picks:
             path = picks[channel]
@@ -218,7 +219,7 @@ def load(ctx, source):
             continue
         kind = "file"
         if channel == "normal":
-            convention = normal_option if normal_option != "auto" else (fab_names.classify(path)[1] or "opengl")
+            convention = fab_materials.normal_convention(ctx, normal_option, path, height_file)
             kind = "directx" if convention == "directx" else "file"
         plans[channel] = ChannelPlan(channel, kind, path, None, None)
 
