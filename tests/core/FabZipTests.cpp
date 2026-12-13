@@ -220,6 +220,10 @@ TEST_CASE("fab choice picks the texture resolution up to the largest size allowe
     CHECK(pick(512).textureResolution == 1024);
     CHECK(pick(std::nullopt).textureResolution == 4096);
 
+    const auto big = contentsOf({"Chair.fbx", "T_Chair_BaseColor_2K.png", "T_Chair_BaseColor_8K.png"});
+    CHECK_FALSE(FabOptions{}.maxTextureSize.has_value());
+    CHECK(chooseFabModel(big, FabOptions{}).textureResolution == 8192);
+
     const auto choice = pick(2048);
     CHECK(choice.textures == std::vector<std::string>{"T_Chair_BaseColor_2K.png", "T_Chair_Roughness.png"});
     CHECK(choice.skipped.size() == 2);
@@ -380,7 +384,7 @@ TEST_CASE("fab options read, refuse and round trip", "[fab]")
     REQUIRE(fabOptionsFromJson(fabOptionsToJson(options), false, again).ok());
     CHECK(fabOptionsToJson(again) == fabOptionsToJson(options));
     CHECK(fabOptionsToJson(FabOptions{}).dump() ==
-          R"({"formats":["fbx","gltf","obj","blend"],"quality":"medium","max_texture_size":4096,"normal":"auto","license":"royalty_free"})");
+          R"({"formats":["fbx","gltf","obj","blend"],"quality":"medium","max_texture_size":null,"normal":"auto","license":"royalty_free"})");
 
     FabOptions nullSize;
     REQUIRE(fabOptionsFromJson(Json::parse(R"({"max_texture_size":null})"), false, nullSize).ok());
