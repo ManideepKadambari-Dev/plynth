@@ -338,7 +338,11 @@ TEST_CASE("a guard stands outside its stair hole", "[railings]")
             CHECK_FALSE(insidePolygon(p, layout.footprint));
             double nearest = 1e9;
             for (std::size_t i = 0; i < layout.footprint.size(); ++i) {
-                nearest = std::min(nearest, projectOntoSegment(p, layout.footprint[i], layout.footprint[(i + 1) % layout.footprint.size()]).distance);
+                // Measured to the edge's line: at a corner the rail stands on the mitre, the same half depth from both edges.
+                const Vec2 a = layout.footprint[i];
+                const Vec2 b = layout.footprint[(i + 1) % layout.footprint.size()];
+                const double len = distance(a, b);
+                nearest = std::min(nearest, std::abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len);
             }
             CHECK_THAT(nearest, WithinAbs(half, 1e-6));
         }

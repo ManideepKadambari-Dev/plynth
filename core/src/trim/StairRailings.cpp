@@ -288,8 +288,24 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
         if (hasColumn && fromColumn[i] < fromColumn[1 - i]) continue;
         // Near the top the rail would run along the guard round the hole above, a few centimetres from it at its
         // height; it stops there and the guard carries on.
-        addRail(out, beforeGuard(sides[i], guards, settings.railing, settings.railingHeight), profile, settings.railing,
-                settings.railingHeight, true);
+        std::vector<Vec3> kept = beforeGuard(sides[i], guards, settings.railing, settings.railingHeight);
+        // A cut end between two tread points stands its post on the tread it is over, like every other post.
+        if (kept.size() >= 2) {
+            Vec3& end = kept.back();
+            const bool atVertex = std::any_of(sides[i].begin(), sides[i].end(), [&](const Vec3& v) {
+                return std::hypot(v.x - end.x, v.y - end.y) < 1e-6;
+            });
+            if (!atVertex) {
+                const Vec2 plan = worldToPlan({end.x, end.y});
+                for (const StairStep* s : steps) {
+                    if (insidePolygon(plan, s->outline)) {
+                        end.z = elevation + stairStepTopAt(*s, plan) + settings.railingHeight;
+                        break;
+                    }
+                }
+            }
+        }
+        addRail(out, kept, profile, settings.railing, settings.railingHeight, true);
     }
     return out;
 }
