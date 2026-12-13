@@ -283,9 +283,12 @@ def open_near(test):
     unreal.get_engine_subsystem(None).add_new_subobject.side_effect = add
     info = mock.Mock()
     info.get_editor_property.side_effect = lambda name: "Check"
-    other = mock.Mock()
-    other.get_editor_property.side_effect = lambda name: "OpeningActor"
-    unreal.BlueprintEditorLibrary.list_functions.return_value = [other]
+    functions = []
+    for name in ("OpeningActor", "FindParts", "UpdateRooms", "SetRoomLights", "SetBuildingLights"):
+        other = mock.Mock()
+        other.get_editor_property.side_effect = lambda _, found=name: found
+        functions.append(other)
+    unreal.BlueprintEditorLibrary.list_functions.return_value = functions
     unreal.BlueprintEditorLibrary.list_events.return_value = [info]
     patches = [mock.patch.object(unreal, "ChildActorComponent", ChildActorComponent, create=True),
                mock.patch.object(unreal, "InstancedStaticMeshComponent", InstancedStaticMeshComponent, create=True),

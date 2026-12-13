@@ -13,8 +13,10 @@ SIDECAR_SUFFIX = "_openings.json"
 SIDECAR_FORMAT = "plynth-openings"
 # Version 2 (0.6.0) adds "still" and "glass_only" to a piece: its glass is in the building's glass mesh. Version 1 files,
 # written by older builds, have neither and keep their glass in the piece, so they are read without those two words.
-SIDECAR_VERSIONS = (1, 2)
-SIDECAR_VERSION = 2
+# Version 3 (0.6.0) adds "rooms", the building's room ids in the order of the room index its windows carry (the room
+# switch, room_lights); older files have none, and their windows keep the lit share of MPC_Plynth.
+SIDECAR_VERSIONS = (1, 2, 3)
+SIDECAR_VERSION = 3
 V2_WORDS = ("still", "glass_only")
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CM = 100.0
@@ -81,6 +83,10 @@ def read_sidecar(path):
         pieces = [{key: value for key, value in piece.items() if key not in V2_WORDS} if isinstance(piece, dict) else piece
                   for piece in pieces]
     data["pieces"] = [check_piece(piece, index) for index, piece in enumerate(pieces)]
+    rooms = data.get("rooms", []) if data["version"] >= 3 else []
+    if not isinstance(rooms, list) or not all(isinstance(room, str) and room for room in rooms):
+        raise LinkError("bad_job", "The openings file %s has a rooms list that is not a list of room names." % path)
+    data["rooms"] = rooms
     return data
 
 

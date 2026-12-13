@@ -642,13 +642,22 @@ def add_opening_actor(blueprint):
 # FarDistance, or the far side of it the engine's max draw distance scale gives, it hides the lights in the game, which
 # takes them out of the scene; within NearDistance it shows them again. With KeepNear on they always show. With no
 # camera and no Watcher nothing changes. It only ever touches the hidden in game flag, so the light switch's on, off and
-# dimming stay as they are.
+# dimming stay as they are. It also runs the room switch (room_graph): the windows of each room glow while a light of
+# the room is on, and SetRoomLights and SetBuildingLights let a game switch rooms itself.
 def build_near_lights(blueprint):
+    from . import room_graph
     add_variables(blueprint, gc.NEAR_LIGHTS_VARIABLES)
     library().compile_blueprint(blueprint)
+    room_graph.add_find_parts(blueprint)
+    library().compile_blueprint(blueprint)
+    room_graph.add_update_rooms(blueprint)
+    library().compile_blueprint(blueprint)
+    room_graph.add_set_room_lights(blueprint)
+    room_graph.add_set_building_lights(blueprint)
+    library().compile_blueprint(blueprint)
     events = editor_of(library().find_event_graph(blueprint))
-    add_find_lights(blueprint, events)
-    near_pins, far_pins = add_light_check(events)
+    add_find_lights(blueprint, events, room_graph.add_room_start)
+    near_pins, far_pins = add_light_check(events, lambda flow: room_graph.add_room_look(blueprint, events, flow))
     add_show_lights(events, near_pins, True)
     add_show_lights(events, far_pins, False)
 
@@ -656,7 +665,7 @@ def build_near_lights(blueprint):
 # Adds the start of play: Lights holds the owner's light components tagged PlynthMade, Lit is on as they all show, and
 # the Check event runs every Interval seconds from then on, the first time somewhere within half an Interval either side
 # of it, so the buildings of a big level do not all look in the same frame.
-def add_find_lights(blueprint, events):
+def add_find_lights(blueprint, events, rooms_start=None):
     start = library().add_event_override(blueprint, "ReceiveBeginPlay", unreal.IntPoint(0, 0))
     if start is None:
         raise RuntimeError("the start of play event could not be added")
@@ -669,8 +678,11 @@ def add_find_lights(blueprint, events):
     lit = events.add_set_member_variable_node("Lit")
     literal(lit, "Lit", "true")
     link(keep.find_then_pin(), lit.find_execute_pin(), "the lights show")
+    flow = lit.find_then_pin()
+    if rooms_start is not None:
+        flow = rooms_start(blueprint, events, flow)
     timer = call(events, SET_TIMER)
-    link(lit.find_then_pin(), timer.find_execute_pin(), "the lights' timer")
+    link(flow, timer.find_execute_pin(), "the lights' timer")
     literal(timer, "FunctionName", "Check")
     link(read(events, "Interval"), timer.find_input_pin("Time"), "the lights' timer time")
     literal(timer, "bLooping", "true")
@@ -701,9 +713,10 @@ def distance_between(graph, one, other, what):
 # hidden, times the engine's max draw distance scale when that is above 1. Returns the flow pins that go on when the
 # lights should show (within the limit, or KeepNear on) and when they should hide; with no one to measure from, nothing
 # changes.
-def add_light_check(events):
+def add_light_check(events, look=None):
     event = events.add_custom_event_node("Check")
-    kept = branch(events, read(events, "KeepNear"), [event.find_then_pin()], "keep the lights")
+    flows = look(event.find_then_pin()) if look is not None else [event.find_then_pin()]
+    kept = branch(events, read(events, "KeepNear"), flows, "keep the lights")
     watched = branch(events, valid(events, read(events, "Watcher"), "the lights' watcher"), [kept.find_else_pin()],
                      "the lights' watcher")
     by_watcher = store(events, "Distance", distance_between(

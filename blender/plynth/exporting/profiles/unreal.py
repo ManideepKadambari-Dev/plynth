@@ -6,7 +6,7 @@ from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
 from .. import glass_rules, kit_merge, part_glass, part_kinds, part_merge, part_merge_rules, part_models, split_meshes
-from .. import zone_rules
+from .. import rooms, zone_rules
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -175,7 +175,7 @@ def glass_middle(obj):
 # materials are as they were; the mesh keeps the floors' triangle counts for the performance report, and its second UV
 # map marks the panes of the leaves that swing (glass_rules.LEAF_UV) and holds each window's lit value, found from the
 # building's middle. Returns it.
-def join_glass(pieces, name, group_id, zone, middle=None):
+def join_glass(pieces, name, group_id, zone, middle=None, room_of=None):
     kinds = sorted({str(kind) for piece in pieces
                     for kind in (piece.get("plynth_part_kinds") or [piece.get("plynth_kind")]) if kind})
     counts = floor_sum(pieces)
@@ -196,7 +196,7 @@ def join_glass(pieces, name, group_id, zone, middle=None):
         split_meshes.tidy_slots(glass)
     glass["plynth_part_kinds"] = kinds
     part_glass.order_glass_uvs(glass)
-    part_glass.mark_window_values(glass, middle if middle is not None else glass_middle(glass))
+    part_glass.mark_window_values(glass, middle if middle is not None else glass_middle(glass), room_of)
     if glass_rules.MARK in glass.keys():
         del glass[glass_rules.MARK]
     if zone:
@@ -206,7 +206,7 @@ def join_glass(pieces, name, group_id, zone, middle=None):
 
 # Joins the pooled glass of a group, one mesh for each zone (outside first), cut by the slot limit. entries lists
 # (glass mesh, zone, the bounds of the walls of its floor or None). Returns (the meshes, {name: bounds}).
-def make_glass(shaping, base, entries, group_id, taken):
+def make_glass(shaping, base, entries, group_id, taken, room_of=None):
     limit = int(shaping.get("max_mesh_slots") or 0)
     made, bounds = [], {}
 
@@ -222,7 +222,7 @@ def make_glass(shaping, base, entries, group_id, taken):
         middle = None
         if seen:
             middle = tuple((min(b[0][axis] for b in seen) + max(b[1][axis] for b in seen)) / 2.0 for axis in range(3))
-        glass = join_glass([entry[0] for entry in chosen], name, group_id, zone, middle)
+        glass = join_glass([entry[0] for entry in chosen], name, group_id, zone, middle, room_of)
         seen = [entry[2] for entry in chosen if entry[2] is not None]
         box = None
         if seen:
@@ -241,7 +241,7 @@ def make_glass(shaping, base, entries, group_id, taken):
 # of each floor had in wall_bounds for every mesh of that floor. With glass_together the translucent faces of all
 # floors are one mesh at the end, one more for the rooms' side of a split building, and the glass the part_glass step
 # took out of the parts joins it as it is.
-def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
+def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds, room_of=None):
     split_meshes.mark_parts(parts, range(len(parts)))
     number_of = {obj: number for number, obj in enumerate(parts)}
     owners = {number: names[obj] for obj, number in number_of.items()}
@@ -272,7 +272,7 @@ def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
                         wall_bounds[piece.name] = (list(box[0]), list(box[1]))
                 pieces += made
     if entries:
-        glass_pieces, glass_bounds = make_glass(shaping, base, entries, group_id, taken)
+        glass_pieces, glass_bounds = make_glass(shaping, base, entries, group_id, taken, room_of)
         for piece in glass_pieces:
             for number in sorted(split_meshes.part_numbers(piece)):
                 home.setdefault(owners.get(number), piece)
@@ -344,7 +344,7 @@ def finish_objects(ctx):
             return [], []
         if shaped:
             pieces, home = shape_group(shaping, ENGINE_MESH_PREFIX + stem, parts, names, group["id"], taken,
-                                       wall_bounds)
+                                       wall_bounds, rooms.room_finder(ctx))
         else:
             walls = [o for o in parts if o.get("plynth_kind") in glass_rules.WALL_BOUND_KINDS]
             bounds = scene.world_bounds(walls) if walls else None

@@ -2,7 +2,7 @@ import bmesh
 import bpy
 from mathutils import Matrix
 
-from . import Step, far_rules, kit_pieces, part_kinds, sanitize, split_meshes, will_write
+from . import Step, far_rules, kit_pieces, part_kinds, room_rules, sanitize, split_meshes, will_write
 from . import glass_rules as rules
 from .hidden_faces import is_translucent
 from .instances import asset_matrix, asset_meshes
@@ -198,8 +198,9 @@ def mark_leaf_panes(obj, value):
 # Writes each window's lit value into V of the leaf marks map of a building glass mesh: 1 plus the value the far
 # version's glow bakes for the window (far_rules.window_values, from the bounds of the window's panes and the way it
 # faces out from the building's middle), 0 on glass that faces no wall. The engine lights a window by it, so every pane
-# of a window is lit or dark alike and the same windows as on the far version.
-def mark_window_values(obj, middle):
+# of a window is lit or dark alike and the same windows as on the far version. With room_of (rooms.room_finder) the
+# room map (room_rules.ROOM_UV) holds the index of the room each window lights in U, 0 for none.
+def mark_window_values(obj, middle, room_of=None):
     mesh = obj.data
     layer = mesh.uv_layers.get(rules.LEAF_UV)
     if layer is None or not len(mesh.polygons):
@@ -215,16 +216,23 @@ def mark_window_values(obj, middle):
         biggest = max(members, key=lambda face: face.area)
         panes.append(([points[i] for face in members for i in face.vertices], tuple(turn @ biggest.normal)))
     found = [0.0] * len(mesh.loops)
-    for group, value in zip(groups, far_rules.window_values(panes, middle)):
+    rooms = [0.0] * (2 * len(mesh.loops))
+    for group, (value, room) in zip(groups, far_rules.window_marks(panes, middle, room_of)):
         if value is None:
             continue
         for i in group:
             for loop in faces[i].loop_indices:
                 found[loop] = 1.0 + value
+                rooms[2 * loop] = float(room)
     uvs = [0.0] * (2 * len(mesh.loops))
     layer.data.foreach_get("uv", uvs)
     uvs[1::2] = found
     layer.data.foreach_set("uv", uvs)
+    if room_of is None:
+        return
+    room_layer = mesh.uv_layers.get(room_rules.ROOM_UV) or mesh.uv_layers.new(name=room_rules.ROOM_UV, do_init=False)
+    room_layer.data.foreach_set("uv", rooms)
+    order_glass_uvs(obj)
 
 
 # Puts the UV maps of a building glass mesh in the order glass_rules.glass_uv_order gives, so the leaf marks are the

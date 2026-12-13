@@ -3,7 +3,7 @@ import unreal
 from . import night, texture_settings, ue, virtual_textures
 from .errors import LinkError
 from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, LEAF_GLASS_UV, MAP_PARAMETERS,
-                         POM_FUNCTION, SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
+                         POM_FUNCTION, ROOM_UV, SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
@@ -15,8 +15,9 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # instance (issue 268). 9: glass and masked interior windows hide the panes of the still door leaves and window sashes
 # while the real doors are there (leaf_panes_kept). 12: a window's lit choice is shifted by the copy's seed the way the
 # far version's glow is, and the cell's side and value are worked out so a pane gets one value and the far version's
-# bake the same, so the glass twin and the far version light the same windows without speckle.
-GRAPH_VERSION = "master-graph-12"
+# bake the same, so the glass twin and the far version light the same windows without speckle. 13: a window whose pane
+# carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare.
+GRAPH_VERSION = "master-graph-13"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -622,7 +623,9 @@ def interior_color(g):
 # Blender part_glass.mark_window_values), the one the far version's glow bakes, so a window is lit or dark as a whole and
 # the same as far away. Other glass works the value out by the pixel: the side is the pane's own flat face turned to the
 # camera, one of 64 directions, and the value an integer hash, as far_rules.window_value does; a smoothed vertex normal
-# or a sine of a large number gave neighbouring pixels of one pane different values, which showed as speckle. Gives the factor the room glow is multiplied by and the share of
+# or a sine of a large number gave neighbouring pixels of one pane different values, which showed as speckle. When the
+# component carries the room switch (PlynthRoomKnown 1) and the pane its room (U of ROOM_UV), the window is lit when its
+# room's bit in PlynthRoomBits is on instead: rooms with lights follow their lights and rooms without stay dark. Gives the factor the room glow is multiplied by and the share of
 # the far glass glow shown (also the share of the warm tint). At a NightAmount of 0 it gives exactly 1 and 0, so the day
 # look is the one of 0.5.4.
 NIGHT_CODE = """
@@ -651,6 +654,12 @@ if (!known) {
 if (known) {
     h = frac(value + frac(dot(Seed.yz, float2(7.31, 3.77))));
     lit = h < Share ? 1.0 : 0.0;
+}
+if (Known > 0.5 && RoomOf >= 0.5) {
+    int r = (int)floor(RoomOf + 0.5) - 1;
+    int w = r / 24;
+    float word = w == 0 ? Bits.x : (w == 1 ? Bits.y : (w == 2 ? Bits.z : Bits.w));
+    lit = fmod(floor(word / exp2((float)(r % 24))), 2.0) >= 1.0 ? 1.0 : 0.0;
 }
 float amount = saturate(Night);
 float glow = Glow * (0.7 + 0.6 * frac(h * 7.31));
@@ -685,7 +694,10 @@ def night_emissive(g, lit_room, own, collection):
                         transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
     camera = to_local(g, g.node(unreal.MaterialExpressionCameraVectorWS))
     baked = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "g")
-    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""),
+    room = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=ROOM_UV), "r")
+    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""), ("RoomOf", room, ""),
+                                 ("Known", custom_primitive(g, "PlynthRoomKnown"), ""),
+                                 ("Bits", custom_primitive(g, "PlynthRoomBits"), ""),
                                  ("Room", room_size, "RGB"), ("Seed", copy_seed(g), ""), ("Night", amount, ""),
                                  ("Share", share, ""),
                                  ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],

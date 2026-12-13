@@ -24,6 +24,8 @@ WALL_BOUND_KINDS = ("walls", KIT_GLASS_KIND)
 # engine hides those panes while the real doors, which carry their own glass, stand in the leaves' place.
 LEAF_UV = "Plynth_Leaf"
 LEAF_UV_INDEX = 1
+# The room map of the building's glass (room_rules.ROOM_UV), kept third.
+ROOM_UV = "Plynth_Room"
 # The mark on the copy of a door leaf or window sash without its glass, the still leaf the engine shows away from the
 # player; its value names the leaf.
 STILL_MARK = "plynth_still_of"
@@ -42,10 +44,12 @@ def group_kind(kind):
 
 
 # Returns the names of the UV maps of the building's glass in the order they are written: the main map first, the
-# leaf marks second, then any other map in the order it had. main is the name of the main map.
+# leaf marks second, the room map third when there is one, then any other map in the order it had. main is the name
+# of the main map.
 def glass_uv_order(names, main):
-    rest = [name for name in names if name not in (main, LEAF_UV)]
-    return ([main] if main in names else []) + [LEAF_UV] + rest
+    rest = [name for name in names if name not in (main, LEAF_UV, ROOM_UV)]
+    rooms = [ROOM_UV] if ROOM_UV in names else []
+    return ([main] if main in names else []) + [LEAF_UV] + rooms + rest
 
 
 # Says whether the job puts the glass of every part into the building's glass mesh: when the shell's translucent

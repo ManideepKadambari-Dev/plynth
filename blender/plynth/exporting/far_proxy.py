@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import Step, far_rules, glass_rules, will_write
+from . import Step, far_rules, glass_rules, rooms, will_write
 from . import exterior_only, zone_rules
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
@@ -88,8 +88,9 @@ def drop_inside(mesh):
 # Paints the window glow into a mesh in world space (issue 221): a colour on every corner, the lit value of the window
 # in red and 1 in green on the faces of a glass material, 0 on every other face. The faces of one pane touch, and the
 # panes of one window lie close together, so each window gets one value (far_rules.window_values), as the building's
-# glass mesh carries it (part_glass.mark_window_values).
-def paint_glow(mesh, middle):
+# glass mesh carries it (part_glass.mark_window_values), and the room it lights in blue (rooms.room_finder), so the
+# engine can switch the far windows room by room.
+def paint_glow(mesh, middle, room_of=None):
     glass = [far_rules.is_glass_material(m.name if m else "", bool(m and m.get("plynth_glass")))
              for m in mesh.materials]
     editor = bmesh.new()
@@ -102,12 +103,12 @@ def paint_glow(mesh, middle):
         biggest = max(members, key=lambda f: f.calc_area())
         panes.append(([tuple(v.co) for f in members for v in f.verts], tuple(biggest.normal)))
     values = {}
-    for group, value in zip(groups, far_rules.window_values(panes, middle)):
+    for group, mark in zip(groups, far_rules.window_marks(panes, middle, room_of)):
         for i in group:
-            values[faces[i].index] = value
+            values[faces[i].index] = mark
     layer = editor.loops.layers.float_color.get(GLOW_ATTRIBUTE) or editor.loops.layers.float_color.new(GLOW_ATTRIBUTE)
     for face in editor.faces:
-        colour = far_rules.glow_colour(values.get(face.index)) + (1.0,)
+        colour = far_rules.glow_colour(*values.get(face.index, (None, 0))) + (1.0,)
         for loop in face.loops:
             loop[layer] = colour
     editor.to_mesh(mesh)
@@ -118,7 +119,7 @@ def paint_glow(mesh, middle):
 # Makes one joined copy of the source objects in world space, every opening of a wall closed with a flat back plane (as
 # the outside only version does), so the place of a library door or window, whose own mesh is not in the building here,
 # is not a hole. Returns the new object. With a middle of the building it also carries the window glow colours.
-def joined_copy(sources, middle=None):
+def joined_copy(sources, middle=None, room_of=None):
     copies = []
     for source in sources:
         mesh = source.data.copy()
@@ -131,7 +132,7 @@ def joined_copy(sources, middle=None):
         bpy.context.scene.collection.objects.link(copy)
         exterior_only.close_openings(copy)
         if middle is not None:
-            paint_glow(mesh, middle)
+            paint_glow(mesh, middle, room_of)
         copies.append(copy)
     if not copies:
         raise ValueError("the building has no outside faces to make it from")
@@ -290,7 +291,7 @@ def glow_source_material(high):
 # colour, so it is not colour managed. Returns (the picture's file name, the picture, its material); the caller saves
 # the picture and removes both.
 def bake_glow(ctx, far, sources, proxy, size, reach, middle):
-    glow = joined_copy(sources, middle)
+    glow = joined_copy(sources, middle, rooms.room_finder(ctx))
     material = image = glow_material = None
     try:
         glow_material = glow_source_material(glow)

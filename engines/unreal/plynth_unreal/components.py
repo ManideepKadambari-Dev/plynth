@@ -485,12 +485,15 @@ def write_openings(template, data):
             raise LinkError("level_failed", "The near openings component could not take %s: %s" % (name, error))
 
 
-# Sets the values of the near lights component: the distances at which the building's lights show and hide, and how
-# often it looks.
+# Sets the values of the near lights component: the distances at which the building's lights show and hide, how
+# often it looks, and the rooms of the room switch (room_lights.data), each a list of names, whole numbers, numbers or
+# switches.
 def write_near_lights(template, data):
+    lists = {"RoomIds": unreal.Name, "RoomTags": unreal.Name, "RoomWords": int, "RoomBits": float, "RoomForced": bool}
     for name, value in sorted(data.items()):
+        value = [lists[name](part) for part in value] if name in lists else float(value)
         try:
-            template.set_editor_property(name, float(value))
+            template.set_editor_property(name, value)
         except Exception as error:
             raise LinkError("level_failed", "The near lights component could not take %s: %s" % (name, error))
 

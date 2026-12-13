@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import Step, glass_rules, mesh_hash, sanitize, unique_name, will_write
+from . import Step, glass_rules, mesh_hash, rooms, sanitize, unique_name, will_write
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -23,9 +23,10 @@ PIECE = "plynth_piece"
 PIECE_NAMES = {"door": ("leaf", "Leaf"), "window": ("sash", "Sash")}
 FILE_PROFILES = ("unreal",)
 SIDECAR_FORMAT = "plynth-openings"
-# Version 2 (0.6.0): a piece may carry "still" and "glass_only", as its glass is in the building's glass mesh. The reader
-# in the Unreal engine folder takes versions 1 and 2.
-SIDECAR_VERSION = 2
+# Version 2 (0.6.0): a piece may carry "still" and "glass_only", as its glass is in the building's glass mesh. Version 3
+# (0.6.0) adds "rooms", the building's room ids in the order of the room index its windows carry (room_rules). The reader
+# in the Unreal engine folder takes versions 1 to 3.
+SIDECAR_VERSION = 3
 HULL_MIN_THICKNESS = 0.02
 HULL_PREFIX = "UCX_"
 
@@ -250,8 +251,9 @@ def write(ctx):
         for entry, piece in zip(entries, pieces):
             if piece.get(glass_rules.GLASS_ONLY_MARK):
                 entry["glass_only"] = True
+        _, order = rooms.table(ctx)
         text = json.dumps({"format": SIDECAR_FORMAT, "version": SIDECAR_VERSION, "unit": "m", "file": file_name,
-                           "pieces": entries}, indent=2) + "\n"
+                           "pieces": entries, "rooms": order}, indent=2) + "\n"
         with open(os.path.join(folder, data_name), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except Exception as error:

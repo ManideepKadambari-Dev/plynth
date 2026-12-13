@@ -68,6 +68,8 @@ def far_engine(store):
         mock.patch.object(UNREAL, "MaterialExpressionTextureSample", type("Sample", (), {}), create=True),
         mock.patch.object(UNREAL, "MaterialExpressionConstant", type("Constant", (), {}), create=True),
         mock.patch.object(UNREAL, "MaterialExpressionCustom", type("Custom", (fake_engine.Obj,), {}), create=True),
+        mock.patch.object(UNREAL, "MaterialExpressionPerInstanceCustomData", type("PerInstance", (fake_engine.Obj,), {}),
+                          create=True),
         mock.patch.object(UNREAL, "MaterialExpressionActorPositionWS", type("Place", (fake_engine.Obj,), {}),
                           create=True),
         mock.patch.object(UNREAL, "MaterialExpressionCollectionParameter", type("Param", (fake_engine.Obj,), {}),
@@ -192,7 +194,13 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertIn("saturate(Night)", made.props["code"])
             self.assertIn("0.3000, 0.1410, 0.0480", made.props["code"])
             self.assertEqual([j[3] for j in MaterialLibrary.joins],
-                             ["Mask", "Place", "Night", "Share", "Base", "Mask", "Night"])
+                             ["Mask", "Place", "Night", "Share", "B0", "B1", "B2", "B3", "Known", "Base", "Mask",
+                              "Night"])
+            # The room switch comes from the far instance's per instance custom data, words 0 to 3 then the flag.
+            room = [j[0] for j in MaterialLibrary.joins if j[3] in far_proxy.ROOM_DATA]
+            self.assertEqual([node.props["data_index"] for node in room], [0, 1, 2, 3, 4])
+            self.assertIn("floor(Mask.b * 255.0 + 0.5)", made.props["code"])
+            self.assertIn("(r % 24)", made.props["code"])
             self.assertEqual([j[1] for j in MaterialLibrary.joins][:1], ["RGB"])
             # At night the window glass of the picture turns to the glass twin's dark glass; by day it is the picture.
             dark = MaterialLibrary.links[3][0]
