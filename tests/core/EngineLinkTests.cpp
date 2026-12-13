@@ -647,7 +647,7 @@ TEST_CASE("the link report reads back, and unlink forgets the target", "[core][l
 
 TEST_CASE("a send by hand does not go to another project unless that editor is chosen", "[core][link]")
 {
-    LinkFixture f("link-other-project", 6927);
+    LinkFixture f("link-other-project", 6931);
     f.openEditor("Cottage");
     requireOk(runEngineLink(f.request).status);
     REQUIRE(f.storedOptions().target);

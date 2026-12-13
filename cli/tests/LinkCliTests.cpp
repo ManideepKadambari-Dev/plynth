@@ -712,7 +712,7 @@ TEST_CASE("link unreal set stores the split and the outside only version, off by
 }
 
 TEST_CASE("link unreal set stores what to send, takes the older --sync with a note and refuses a grouped switch", "[cli][link][sync]") {
-    LinkSample flat("link-set-send", 7060);
+    LinkSample flat("link-set-send", 7071);
     const auto stored = flat.link({"set", "--send", "shell, props"});
     REQUIRE(stored.exitCode == kExitOk);
     CHECK(stored.answer.at("result").at("settings").at("send") == nlohmann::json::array({"shell", "props"}));
@@ -862,7 +862,7 @@ TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and
 }
 
 TEST_CASE("a second send updates the assets in place and keeps the actors", "[cli][link]") {
-    LinkSample flat("link-twice", 7043);
+    LinkSample flat("link-twice", 7067);
     flat.openEditor("Game");
     REQUIRE(flat.send().exitCode == kExitOk);
     const auto second = flat.send({"--quiet"});
@@ -878,7 +878,7 @@ TEST_CASE("a second send updates the assets in place and keeps the actors", "[cl
 }
 
 TEST_CASE("link unreal send --what picks the parts, --part still works with a note", "[cli][link][sync]") {
-    LinkSample flat("link-what", 7061);
+    LinkSample flat("link-what", 7072);
     flat.openEditor("Game");
     const auto shell = flat.send({"--what", "shell"});
     REQUIRE(shell.exitCode == kExitOk);
@@ -1107,7 +1107,7 @@ TEST_CASE("a build syncs only into the linked project", "[cli][link][sync]") {
 }
 
 TEST_CASE("unlink and --sync off stop the sync after a build", "[cli][link][sync]") {
-    LinkSample flat("link-unlink", 7049);
+    LinkSample flat("link-unlink", 7068);
     flat.openEditor("Game");
     REQUIRE(flat.send().exitCode == kExitOk);
 
@@ -1381,7 +1381,7 @@ TEST_CASE("link unreal remove --with-folder --yes deletes the assets and says wh
 }
 
 TEST_CASE("link unreal clean lists what would go and deletes only with --yes", "[cli][link][clean]") {
-    LinkSample flat("link-clean", 7066);
+    LinkSample flat("link-clean", 7073);
     flat.openEditor("Game");
     REQUIRE(flat.send().exitCode == kExitOk);
     const fs::path sent = flat.work() / "sent.json";
@@ -1464,7 +1464,7 @@ TEST_CASE("the link commands never change plan.json or project.json", "[cli][lin
 }
 
 TEST_CASE("the link sends the materials file by name and reports the slots kept with the user's material", "[cli][link][materials]") {
-    LinkSample flat("link-materials-file", 7052);
+    LinkSample flat("link-materials-file", 7069);
     flat.openEditor("Game");
     const auto sent = flat.send({"--self-check", "--swap-probe", "Wall_w1_Left"});
     REQUIRE(sent.exitCode == kExitOk);
@@ -1486,7 +1486,7 @@ TEST_CASE("the link sends the materials file by name and reports the slots kept 
 }
 
 TEST_CASE("a slot that is gone gives a warning and a swap probe needs the self check", "[cli][link][materials]") {
-    LinkSample flat("link-slot-gone", 7053);
+    LinkSample flat("link-slot-gone", 7070);
     flat.openEditor("Game");
     const auto refused = flat.send({"--swap-probe", "Wall_w1_Left"});
     CHECK(refused.exitCode == kExitBadArguments);
