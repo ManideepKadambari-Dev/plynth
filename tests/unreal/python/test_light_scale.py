@@ -78,8 +78,8 @@ class ScaleTests(unittest.TestCase):
 
     # Plynth's warm white is sent as a warm lamp; another colour, and the alpha of a light class colour, are kept.
     def test_warm_white_becomes_a_warm_lamp(self):
-        self.assertEqual(light_scale.lamp_colour([1.0, 0.9, 0.8]), [1.0, 0.7, 0.42])
-        self.assertEqual(light_scale.lamp_colour([1.0, 0.9, 0.8, 1.0]), [1.0, 0.7, 0.42, 1.0])
+        self.assertEqual(light_scale.lamp_colour([1.0, 0.9, 0.8]), [1.0, 0.47, 0.16])
+        self.assertEqual(light_scale.lamp_colour([1.0, 0.9, 0.8, 1.0]), [1.0, 0.47, 0.16, 1.0])
         self.assertEqual(light_scale.lamp_colour([0.2, 0.4, 1.0]), [0.2, 0.4, 1.0])
 
     # The sun is the brightest directional light that lights the sky; a light that does not wins only when no
@@ -104,8 +104,8 @@ class ScaleTests(unittest.TestCase):
             self.assertAlmostEqual(light_scale.apply(ctx, specs), 0.006)
         self.assertAlmostEqual(specs[0]["values"]["lumens"], 4.8)
         self.assertAlmostEqual(specs[1]["values"]["data"]["Intensity"], 4.8)
-        self.assertEqual(specs[0]["values"]["color"], [1.0, 0.7, 0.42])
-        self.assertEqual(specs[1]["values"]["data"]["LightColor"], [1.0, 0.7, 0.42, 1.0])
+        self.assertEqual(specs[0]["values"]["color"], [1.0, 0.47, 0.16])
+        self.assertEqual(specs[1]["values"]["data"]["LightColor"], [1.0, 0.47, 0.16, 1.0])
         self.assertEqual(specs[2]["values"]["data"], {"OpenAngle": 90.0})
         self.assertEqual(ctx.light_scale, 0.006)
         self.assertTrue(any("0.6% of their real lumens" in note and "12 lux" in note for note in ctx.result.notes))
@@ -147,7 +147,7 @@ class FixedScaleTests(unittest.TestCase):
             self.assertAlmostEqual(light_scale.apply(ctx, specs), 0.01)
         self.assertAlmostEqual(specs[0]["values"]["lumens"], 8.0)
         self.assertAlmostEqual(specs[1]["values"]["data"]["Intensity"], 8.0)
-        self.assertEqual(specs[0]["values"]["color"], [1.0, 0.7, 0.42])
+        self.assertEqual(specs[0]["values"]["color"], [1.0, 0.47, 0.16])
         self.assertEqual(ctx.light_scale, 0.01)
         self.assertTrue(any("1% of their real lumens" in note and "light scale 0.01" in note
                             for note in ctx.result.notes))

@@ -674,7 +674,7 @@ class StepTests(unittest.TestCase):
         self.assertEqual(ctx.light_scale, 0.005)
         self.assertEqual(lamp.props["outer_cone_angle"], 30.0)
         self.assertEqual(lamp.props["intensity_units"], "LightUnits.LUMENS")
-        self.assertEqual(lamp.color, (1.0, 0.7, 0.42, 1.0))
+        self.assertEqual(lamp.color, (1.0, 0.47, 0.16, 1.0))
         self.assertEqual(lights_check.count_check(ctx, "spot", 1, "spot lights")[0], "pass")
         self.assertEqual(lights_check.count_check(ctx, "spot", 2, "spot lights")[0], "warning")
 

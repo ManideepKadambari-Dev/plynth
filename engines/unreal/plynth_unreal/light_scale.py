@@ -29,9 +29,13 @@ NIGHT_MOON_SHARE = 100.0 / NIGHT_ROOM_TIMES
 DEFAULT_MOON_LUX = 0.4
 DAY_SUN_LUX = 10.0
 # Plynth's warm white, (1.0, 0.9, 0.8), comes out of Unreal's tone curve nearly white, so lights of that colour are
-# sent as a warm lamp of about 2900 K, as household lamps are. Other colours are kept.
+# sent as a warm lamp of about 2800 K, as household lamps are. Other colours are kept. Unreal takes a light's colour as
+# linear, so this is the linear colour of 2800 K, the same as the night glow of the windows far away
+# (parameters.py NightWindowColor), so lit rooms keep their colour as the building goes far. The 0.5.6 colour before,
+# (1.0, 0.7, 0.42), was that of about 2900 K written as screen values, which in linear is about 4000 K and lit white
+# walls cream instead of warm.
 PLYNTH_WARM_WHITE = (1.0, 0.9, 0.8)
-LAMP_COLOUR = (1.0, 0.7, 0.42)
+LAMP_COLOUR = (1.0, 0.47, 0.16)
 SAME_COLOUR = 0.02
 
 
