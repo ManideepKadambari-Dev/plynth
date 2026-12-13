@@ -174,6 +174,25 @@ TEST_CASE("catalogIdFromName", "[core][assetinfo]") {
     REQUIRE(checkCatalogId(catalogIdFromName("Sofa Ünï 9")).ok());
 }
 
+TEST_CASE("catalogIdFromName keeps ids ASCII and tells other scripts apart", "[core][assetinfo]") {
+    REQUIRE(catalogIdFromName("caf\xc3\xa9") == "cafe");
+    REQUIRE(catalogIdFromName("Sofa \xc3\x9cn\xc3\xaf 9") == "sofa_uni_9");
+    REQUIRE(catalogIdFromName("Stra\xc3\x9f" "e \xc3\x86on") == "strasse_aeon");
+    REQUIRE(catalogIdFromName("\xc5\x81\xc3\xb3" "d\xc5\xba") == "lodz");
+
+    const std::string chair = catalogIdFromName("\xe6\xa4\x85\xe5\xad\x90");
+    const std::string lamp = catalogIdFromName("\xe3\x83\xa9\xe3\x83\xb3\xe3\x83\x97");
+    REQUIRE(chair.rfind("asset_", 0) == 0);
+    REQUIRE(chair.size() == 14);
+    REQUIRE(checkCatalogId(chair).ok());
+    REQUIRE(chair != lamp);
+    REQUIRE(chair == catalogIdFromName("\xe6\xa4\x85\xe5\xad\x90"));
+    REQUIRE(catalogIdFromName("\xe6\xa4\x85\xe5\xad\x90", "material").rfind("material_", 0) == 0);
+    REQUIRE(catalogIdFromName("\xe6\xa4\x85\xe5\xad\x90 chair") == "chair");
+    REQUIRE(catalogIdFromName("!!!", "material") == "material");
+    REQUIRE(catalogIdFromName("bad \xff\xfe bytes") == "bad_bytes");
+}
+
 TEST_CASE("uniqueCatalogId", "[core][assetinfo]") {
     std::set<std::string> taken{"chair"};
     const auto isTaken = [&](std::string_view id) { return taken.count(std::string(id)) > 0; };

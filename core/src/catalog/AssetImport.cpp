@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/AssetImport.h"
 
 #include "ImporterChoice.h"
+#include "InboxMarker.h"
 #include "MissingImages.h"
 #include "Staging.h"
 
@@ -414,7 +415,8 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     }
 
     const LibraryPaths& library = catalog.paths();
-    const std::string jobId = newJobId(id.empty() ? std::string(importer->id()) : id);
+    // The leading "_" keeps the work folder from counting as a live import of an asset with the importer's name.
+    const std::string jobId = newJobId(id.empty() ? "_" + std::string(importer->id()) : id);
     WorkFolder work(library.assetStaging / pathFromUtf8(jobId));
     const fs::path itemFolder = work.path() / "item";
     std::error_code ec;
@@ -591,6 +593,7 @@ std::vector<fs::path> inboxEntries(const LibraryPaths& library)
         const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         if (name.empty() || name.front() == '.' || name.front() == '~') continue;
+        if (inboxmarker::alreadyImported(entry.path())) continue;
         if (entry.is_directory(ec)) {
             if (name == kLibraryInboxDoneFolder || name == kLibraryInboxFailedFolder) continue;
             out.push_back(entry.path());
@@ -625,7 +628,13 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 
     std::error_code ec;
     if (outcome.status.ok()) {
-        if (fs::exists(entry, ec)) outcome.movedTo = moveEntry(entry, library.assetInboxDone);
+        if (fs::exists(entry, ec)) {
+            outcome.movedTo = moveEntry(entry, library.assetInboxDone);
+            if (outcome.movedTo.empty()) {
+                inboxmarker::markImported(entry, outcome.assetId);
+                outcome.warnings.push_back(inboxmarker::notMovedWarning(entry, outcome.assetId));
+            }
+        }
         return outcome;
     }
     if (leavesEntryInInbox(outcome.status.code) || !fs::exists(entry, ec)) return outcome;
@@ -778,7 +787,8 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
 // Turns an asset upright by cleaning its own asset.blend again with the turns.
 ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                             int rotateX, int rotateY, int rotateZ,
-                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
+                            bool allowMissingImages)
 {
     ImportOutcome outcome;
     outcome.assetId = std::string(assetId);
@@ -805,7 +815,7 @@ ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context,
         outcome.status = read.status;
         return outcome;
     }
-    return recleanAsset(catalog, context, std::move(read.info), onProgress, stop, rotateX, rotateY, rotateZ);
+    return recleanAsset(catalog, context, std::move(read.info), onProgress, stop, rotateX, rotateY, rotateZ, allowMissingImages);
 }
 
 }

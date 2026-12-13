@@ -332,6 +332,15 @@ Json materialOutput(const Json& params, const std::string& mode)
     maps["opacity"] = opacity ? Json{{"file", "textures/opacity.png"}, {"from", "value"}, {"detail", std::to_string(values["opacity"].get<double>())}}
                               : Json{{"file", nullptr}, {"from", "none"}, {"detail", ""}};
     maps["occlusion"] = Json{{"file", nullptr}, {"from", "none"}, {"detail", ""}};
+    bool exactLost = false;
+    if (source.contains("maps") && source["maps"].is_object()) {
+        for (const char* channel : {"emission", "height", "specular", "transmission", "coat"}) {
+            if (!source["maps"].contains(channel)) continue;
+            writeFile(folder / "textures" / (std::string(channel) + ".png"), tinyPng());
+            maps[channel] = Json{{"file", std::string("textures/") + channel + ".png"}, {"from", "file"}, {"detail", "fake.png"}};
+            if (std::string(channel) == "emission") exactLost = true;
+        }
+    }
 
     const Json sourceFile = source["kind"] == "texture_set" ? readMaterialSource(pathFrom(source["path"].get<std::string>())) : Json(nullptr);
     Json info = nullptr;
@@ -357,6 +366,7 @@ Json materialOutput(const Json& params, const std::string& mode)
 
     Json out = Json::object();
     out["maps"] = maps;
+    if (exactLost) out["not_exact"] = Json::array({"fake_note"});
     out["texture_size"] = Json{{"width", 8}, {"height", 8}};
     out["tile_size"] = tile;
     out["picked_material"] = picked;

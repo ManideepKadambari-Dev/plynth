@@ -7181,7 +7181,7 @@ plynth assets import D:\Demo\in\chair.obj --scale 0.01
 Options:
 
 - `<path>`: the file, zip or folder, or the address of a BlenderKit item (see "Store imports" below). Files ending `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usd`, `.usda`, `.usdc`, `.usdz` and `.zip` are read. A USD file is read with its own units and up axis, so one in centimetres with Y up arrives in metres, standing up. A folder must hold one model. `assets importers` lists the endings.
-- `--id <id>`: the asset id. Default: made from the file name (`Red Chair (2).obj` becomes `red_chair_2`). A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
+- `--id <id>`: the asset id. Default: made from the file name (`Red Chair (2).obj` becomes `red_chair_2`). Ids stay lower case ASCII: an accented Latin letter becomes its plain letter (`café` gives `cafe`), and a name with no Latin letters or digits at all (for example Japanese or Telugu) gets `asset_` and eight hex digits made from the name, so two such names get two different ids. The name keeps the original text. A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
 - `--name <text>`: the name. Default: made from the file name.
 - `--category <id>`: a category. Repeat for several. An unknown one is `not_found`, and nothing is imported.
 - `--tag <tag>`: a tag. Repeat for several.
@@ -7313,7 +7313,7 @@ How the model is picked: the first of `formats` that the zip has. Within it, the
 `--dry-run` shows the pick. `details.picked` is the model, `details.models` lists every readable model, and the answer also lists the textures taken and every entry left out with its reason:
 
 ```json
-{"ok":true,"command":"assets import","result":{"importer":"fab_zip","integration":"fab","options":{"formats":["fbx","gltf","obj","blend"],"quality":"medium","max_texture_size":4096,"normal":"auto","license":"royalty_free"},"plan":{"format":"fab","source_kind":"fab_zip","reference":"Chair.zip","default_name":"Chair","license":"unknown","original_is_zip":true,"details":{"picked":"Chair/FBX/Medium/Chair_LOD0.fbx","models":[{"entry":"Chair/FBX/Medium/Chair_LOD0.fbx","format":"fbx","quality":"medium","lod":0,"stem":"chair"}],"textures":[],"texture_resolution":null,"metadata":null,"skipped":[],"other_models":[],"unreadable":[],"previews":[]}}}}
+{"ok":true,"command":"assets import","result":{"importer":"fab_zip","integration":"fab","options":{"formats":["fbx","gltf","obj","blend"],"quality":"medium","max_texture_size":null,"normal":"auto","license":"royalty_free"},"plan":{"format":"fab","source_kind":"fab_zip","reference":"Chair.zip","default_name":"Chair","license":"unknown","original_is_zip":true,"details":{"picked":"Chair/FBX/Medium/Chair_LOD0.fbx","models":[{"entry":"Chair/FBX/Medium/Chair_LOD0.fbx","format":"fbx","quality":"medium","lod":0,"stem":"chair"}],"textures":[],"texture_resolution":null,"metadata":null,"skipped":[],"other_models":[],"unreadable":[],"previews":[]}}}}
 ```
 
 The example is shortened. `plan.license` is the license the item gets. Here it is `unknown`, because the zip went to `fab_zip` by itself (see below).
@@ -7324,7 +7324,7 @@ The options of a Fab import. The first five can also be saved. The last two are 
 |---|---|
 | `formats` | The model formats in order of preference: `fbx`, `gltf`, `obj`, `blend`. At least one, no repeats. Default: all four in that order. |
 | `quality` | `low`, `medium`, `high` or `raw`. Default `medium`. |
-| `max_texture_size` | The largest texture to take, 256 to 16384, or `null` for no limit. Default 4096. |
+| `max_texture_size` | The largest texture to take, 256 to 16384, or `null` for no limit. Default `null`. |
 | `normal` | `auto`, `opengl` or `directx`. Default `auto`, which reads the file name and takes OpenGL when it says nothing. |
 | `license` | The license id for zips you import as Fab by hand. Default `royalty_free`. A zip that only looks like a Fab download gets `unknown`. |
 | `model` | The zip entry of the model to take. Needed for a pack that holds several models. |
@@ -7369,10 +7369,10 @@ plynth assets inbox
 ```
 
 ```json
-{"ok":true,"command":"assets inbox","result":{"imported":["office_chair"],"failed":[{"entry":"broken.obj","code":"blender_failed","message":"The file holds no model with geometry.\nThe work folder was kept for the log: D:/Demo/Library/assets/.staging/broken-2ce374cb"}],"remaining":0}}
+{"ok":true,"command":"assets inbox","result":{"imported":["office_chair"],"imported_details":[{"id":"office_chair","entry":"office_chair.fbx","thumbnail_failed":false,"warnings":[]}],"failed":[{"entry":"broken.obj","code":"blender_failed","message":"The file holds no model with geometry.\nThe work folder was kept for the log: D:/Demo/Library/assets/.staging/broken-2ce374cb"}],"remaining":0}}
 ```
 
-The answer is ok even when some entries failed. An imported zip goes to the Recycle Bin, or to `inbox\done\` when `keep_imported_zips` is on (as it was for this run). Other imported files and folders move to `inbox\done\`. A failed entry moves to `inbox\failed\` together with a `<name>.error.txt` that holds the reason. An entry never stays in the inbox, so it is never imported twice. `remaining` counts entries still waiting. A Fab zip from the inbox gets the license `unknown` (see "Which license a Fab zip gets").
+The answer is ok even when some entries failed. An imported zip goes to the Recycle Bin, or to `inbox\done\` when `keep_imported_zips` is on (as it was for this run). Other imported files and folders move to `inbox\done\`. A failed entry moves to `inbox\failed\` together with a `<name>.error.txt` that holds the reason. `imported` lists the ids. `imported_details` has one record for each imported entry: `id`, `entry` (its name in the inbox), `thumbnail_failed` and its `warnings` (`code` and `message`), and the same warnings are in the answer's top level `warnings` with the id in front. An entry never stays in the inbox, so it is never imported twice. When the move out of the inbox fails (for example `done` is a file or the entry is locked), the import still counts, the warning `inbox_not_moved` says so, and Plynth writes `<name>.imported` beside the entry so the next run skips it. Delete that note and the entry by hand. `remaining` counts entries still waiting. A Fab zip from the inbox gets the license `unknown` (see "Which license a Fab zip gets").
 
 ### assets search
 
@@ -7685,7 +7685,7 @@ plynth materials import D:\Models\chair\asset.blend --material Wood --id chair_w
 Options:
 
 - `<path>`: a folder, zip, image file, `.blend` or BlenderKit address. Repeat for several. A path whose last part has `*` or `?` is expanded by Plynth, because PowerShell does not expand wildcards for programs. The match is sorted by name and holds folders and files some importer can read, so a README beside the materials is left out. A pattern that matches nothing is `not_found`.
-- `--id <id>`: the material id, for one path only (two paths with it is `bad_arguments`). Default: the `id` of the `material.json`, otherwise made from the name. A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
+- `--id <id>`: the material id, for one path only (two paths with it is `bad_arguments`). Default: the `id` of the `material.json`, otherwise made from the name (as for assets, but a name with no Latin letters or digits gets `material_` and eight hex digits). A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
 - `--name <text>`: the name. Default: `material.json`, or made from the file name.
 - `--group <id>`: a group. Repeat for several. An unknown one is `not_found`.
 - `--tag <tag>`: a tag. Repeat for several.
@@ -7723,10 +7723,10 @@ plynth materials inbox
 ```
 
 ```json
-{"ok":true,"command":"materials inbox","result":{"imported":["red_brick_2"],"failed":[],"remaining":0}}
+{"ok":true,"command":"materials inbox","result":{"imported":["red_brick_2"],"imported_details":[{"id":"red_brick_2","entry":"red_brick.zip","thumbnail_failed":false,"warnings":[]}],"failed":[],"remaining":0}}
 ```
 
-The answer is ok even when some entries failed, and each failure is `{"entry","code","message"}`. Imported entries move to `inbox\done\`, failed ones to `inbox\failed\` with a `<name>.error.txt`. Options: `--blender`, `--quiet`.
+The answer is ok even when some entries failed, and each failure is `{"entry","code","message"}`. `imported_details` has `id`, `entry`, `thumbnail_failed` and `warnings` for each imported entry, and the warnings are also in the answer's top level `warnings`. When an imported entry cannot be moved out of the inbox, the warning `inbox_not_moved` says so and a `<name>.imported` note beside it keeps the next run from importing it again. Imported entries move to `inbox\done\`, failed ones to `inbox\failed\` with a `<name>.error.txt`. Options: `--blender`, `--quiet`.
 
 ### materials search
 

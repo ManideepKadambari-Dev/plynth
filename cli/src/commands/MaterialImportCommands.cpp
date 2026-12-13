@@ -405,7 +405,9 @@ Answer materialsInbox(const RunContext& context, const InboxOptions& options) {
     }
     const std::vector<std::filesystem::path> entries = materialInboxEntries(opened.paths);
     Json imported = Json::array();
+    Json details = Json::array();
     Json problems = Json::array();
+    std::vector<AnswerWarning> warnings;
     if (!entries.empty()) {
         ImportContext importContext;
         if (!makeMaterialImportContext(command, context, opened, options.blender, importContext, failed)) {
@@ -421,6 +423,17 @@ Answer materialsInbox(const RunContext& context, const InboxOptions& options) {
             }
             if (outcome.status.ok()) {
                 imported.push_back(outcome.materialId);
+                Json detail = Json::object();
+                detail["id"] = outcome.materialId;
+                detail["entry"] = name;
+                detail["thumbnail_failed"] = outcome.thumbnailFailed;
+                Json list = Json::array();
+                for (const BlenderWarning& warning : outcome.warnings) {
+                    list.push_back(Json{{"code", warning.code}, {"message", warning.message}});
+                    warnings.push_back({warning.code, outcome.materialId + ": " + warning.message});
+                }
+                detail["warnings"] = std::move(list);
+                details.push_back(std::move(detail));
             } else {
                 Json item = Json::object();
                 item["entry"] = name;
@@ -432,9 +445,12 @@ Answer materialsInbox(const RunContext& context, const InboxOptions& options) {
     }
     Json result = Json::object();
     result["imported"] = std::move(imported);
+    result["imported_details"] = std::move(details);
     result["failed"] = std::move(problems);
     result["remaining"] = materialInboxEntries(opened.paths).size();
-    return success(command, std::move(result));
+    Answer answer = success(command, std::move(result));
+    answer.warnings = std::move(warnings);
+    return answer;
 }
 
 // Cleans a material again and renders a new thumbnail.

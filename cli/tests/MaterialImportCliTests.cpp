@@ -251,6 +251,10 @@ TEST_CASE("materials inbox imports what waits there", "[cli][materials][import]"
     REQUIRE(outcome.exitCode == kExitOk);
     const auto& result = outcome.answer.at("result");
     CHECK(result.at("imported") == nlohmann::json::array({"tile_set"}));
+    REQUIRE(result.at("imported_details").size() == 1);
+    CHECK(result.at("imported_details").at(0).at("id") == "tile_set");
+    CHECK(result.at("imported_details").at(0).at("entry") == "tile_set");
+    CHECK(result.at("imported_details").at(0).at("thumbnail_failed") == false);
     CHECK(result.at("failed").empty());
     CHECK(result.at("remaining") == 0);
 
