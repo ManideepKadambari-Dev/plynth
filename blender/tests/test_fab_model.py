@@ -127,7 +127,7 @@ class UnlinkedTests(FabTest):
         result = self.cleanup_fab(source)
         self.assertTrue(result["ok"], result["error"])
         self.assertEqual([c for c in self.codes(result) if c != "normal_convention"], ["unused_image"])
-        self.assertIn("Sticker.png", result["warnings"][0]["message"])
+        self.assertIn("Sticker.png", not_convention(result)[0]["message"])
 
     # A material with a set but no base color gives missing_texture and keeps its look.
     def test_missing_base_color(self):
