@@ -2,7 +2,7 @@ import os
 
 import unreal
 
-from .. import importing, jobfile, master, mesh_settings, night, parameters, texture_settings, ue
+from .. import importing, instance_plan, jobfile, master, mesh_settings, night, parameters, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -13,7 +13,7 @@ ROUGHNESS = 0.9
 # value of each window in red and the window glass in green. The material glows lit windows at night only.
 GLOW_SUFFIX = "_Glow.png"
 GLOW_TAG = "PlynthFarGlow"
-GLOW_VERSION = "far-glow-1"
+GLOW_VERSION = "far-glow-2"
 # The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
 # values by it so a street of copies is lit differently.
 GLOW_CODE = """
@@ -21,6 +21,11 @@ float3 seed = frac(Place * 0.00731);
 float shift = frac(dot(seed.yz, float2(7.31, 3.77)));
 float lit = frac(Mask.r + shift) < Share ? 1.0 : 0.0;
 return float3(%s) * (Mask.g * lit * saturate(Night));
+"""
+# At night the window glass of the far picture, baked by day, turns to the dark colour of the glass twin, so a lit
+# window shows only its warm glow and an unlit one reads dark, as the twin nearer by shows them. By day it is the picture.
+DARK_GLASS_CODE = """
+return lerp(Base, float3(%s), Mask.g * saturate(Night));
 """
 
 
@@ -163,7 +168,7 @@ def make_material(ctx, name, texture, glow=None):
         raise LinkError("material_failed", "Unreal Engine could not connect the far picture to the material %s." % name)
     if roughness is not None:
         library.connect_material_property(rough, "", roughness)
-    lit = glow_at_night(ctx, material, glow) if glow is not None else False
+    lit = glow_at_night(ctx, material, glow, sample) if glow is not None else False
     library.recompile_material(material)
     ue.set_tag(material, GLOW_TAG, GLOW_VERSION if lit else "")
     ctx.claim(material, path, action, ue.get_tag(texture, ue.TAG_SOURCE) or None)
@@ -172,9 +177,10 @@ def make_material(ctx, name, texture, glow=None):
 
 # Gives the material the glow of the lit windows: the glow picture says which pixels are window glass and each
 # window's lit value, a window is lit when its value (shifted by the copy's place) is under LitShare, and the glow
-# shows only as much as NightAmount. At a night amount of 0 the emissive colour is 0, so the day look does not change.
+# shows only as much as NightAmount. The window glass of the picture (base) darkens as much (DARK_GLASS_CODE). At a
+# night amount of 0 the emissive colour is 0 and the base colour the picture, so the day look does not change.
 # Returns False, leaving the material as it was, when there is no night collection or a link could not be made.
-def glow_at_night(ctx, material, glow):
+def glow_at_night(ctx, material, glow, base):
     collection = night.ensure_mpc(ctx)
     if collection is None:
         ctx.result.note("The far version has window glow, but this project has no night collection, so it keeps its "
@@ -206,4 +212,25 @@ def glow_at_night(ctx, material, glow):
         if not library.connect_material_expressions(source, output, made, name):
             return False
     glow_property = ue.enum_value("MaterialProperty", "MP_EMISSIVE_COLOR")
-    return glow_property is not None and library.connect_material_property(made, "", glow_property)
+    if glow_property is None or not library.connect_material_property(made, "", glow_property):
+        return False
+    return dark_glass_at_night(material, base, sample, amount)
+
+
+# Makes the base colour the picture by day and the glass twin's dark glass on the window pixels at night. Returns False
+# when a link could not be made.
+def dark_glass_at_night(material, base, mask, amount):
+    library = unreal.MaterialEditingLibrary
+    shade = [round(instance_plan.FAR_GLASS_SCALE + part, 4) for part in instance_plan.FAR_GLASS_SHADE]
+    made = library.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 300)
+    if made is None:
+        return False
+    made.set_editor_property("code", DARK_GLASS_CODE % ", ".join("%.4f" % part for part in shade))
+    made.set_editor_property("description", "Plynth far glass at night")
+    made.set_editor_property("output_type", ue.enum_value("CustomMaterialOutputType", "CMOT_FLOAT3"))
+    made.set_editor_property("inputs", [master.custom_input(name) for name in ("Base", "Mask", "Night")])
+    for source, output, name in ((base, "RGB", "Base"), (mask, "RGB", "Mask"), (amount, "", "Night")):
+        if not library.connect_material_expressions(source, output, made, name):
+            return False
+    color = ue.enum_value("MaterialProperty", "MP_BASE_COLOR")
+    return color is not None and library.connect_material_property(made, "", color)
