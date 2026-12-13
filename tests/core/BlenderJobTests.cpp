@@ -361,7 +361,7 @@ TEST_CASE("jobs validate against the job schema", "[core][blenderjob][schema]") 
     cleanup.format = "zip";
     cleanup.thumbnail.render = false;
     REQUIRE(problemWith("blender-job.schema.json", makeCleanupJob(cleanup, "chair-1a2b3c4d", result)).empty());
-    REQUIRE(makeCleanupJob(cleanup, "chair-1a2b3c4d", result)["params"]["bake_size"] == 1024);
+    REQUIRE(makeCleanupJob(cleanup, "chair-1a2b3c4d", result)["params"]["bake_size"] == 0);
     for (const int size : {0, 256, 512, 2048, 4096, 8192}) {
         cleanup.bakeSize = size;
         const Json sized = makeCleanupJob(cleanup, "chair-1a2b3c4d", result);

@@ -102,7 +102,8 @@ struct CleanupJob {
     int rotateZ = 0;    // degrees, 0, 90, 180 or 270, turned before the pivot is set
     long long triangleWarning = kDefaultTriangleWarning;
     ThumbnailSpec thumbnail;
-    int bakeSize = 1024; // pixels across a baked material map; the same limits as kDefaultBakeSize in MaterialJobs.h
+    int bakeSize = 0; // pixels across a baked material map, 0 to follow the source images as kDefaultBakeSize in
+                      // MaterialJobs.h does, so cleaning an asset again never lowers its maps; the same limits
     bool surfaceBake = true;
     // Issue 167. False: an image a material uses that cannot be found stops the job with images_missing, naming
     // every missing image. True: the job goes on, each missing image's channel gets a neutral value and the warning
