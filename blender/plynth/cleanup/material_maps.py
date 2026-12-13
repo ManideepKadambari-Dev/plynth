@@ -10,7 +10,7 @@ from .. import meshes, registry, scene, shading
 from ..jobs import WorkerError
 from ..importers import hints as import_hints
 from ..materials import CHANNELS, EXTRA_CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
-from ..materials import bakers, colour_layers, coordinates, extras, map_math, missing, udim
+from ..materials import bakers, colour_layers, coordinates, extras, map_math, missing, normal_source, udim
 from ..materials.bakers import direct, eevee_surface
 from ..materials.sources import blend
 from ..registry import CLEANUP_STEPS
@@ -293,11 +293,13 @@ def make_material_maps(ctx, material, key, glass=None):
             occlusion = occlusion_plan(hints["occlusion"])
             if occlusion is not None:
                 plans["occlusion"] = occlusion
+        flips = normal_source.decide(ctx, material, plans, principled_of(material), sockets)
         laid_out = plan_surface(ctx, material, plans, reasons, sockets)
         if laid_out is None:
             laid_out = plan_uv_maps(ctx, material, plans, reasons, sockets, not_exact)
         if laid_out is not None:
             plans, surface = laid_out, True
+        normal_source.apply(material, plans, flips)
     if plans is None:
         plans = constant_plans(material)
         reasons.append("it has no Principled BSDF")
@@ -525,6 +527,7 @@ def run(ctx):
         if entry.get("two_sided"):
             material.use_backface_culling = False
         ctx.state["material_maps"].append(entry)
+    normal_source.warn_unnamed(ctx)
     bpy.data.orphans_purge(do_recursive=True)
     update_textures(ctx)
     print("Made the maps of %d materials in %.2f s" % (len(made), time.monotonic() - started))

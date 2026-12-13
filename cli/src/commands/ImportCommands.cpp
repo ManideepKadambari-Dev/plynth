@@ -32,6 +32,7 @@ struct ImportOptions {
     int rotateY = 0;
     int bakeSize = kDefaultBakeSize;
     bool noSurfaceBake = false;
+    std::string normal = "auto";
     bool allowMissingImages = false;
     bool keepOriginal = false;
     std::string importer;
@@ -125,6 +126,10 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
                                                                   std::to_string(kMinBakeSize) + " to " +
                                                                   std::to_string(kMaxBakeSize) + "."));
     }
+    const auto normal = normalConventionFromName(options.normal);
+    if (!normal) {
+        return failure(command, fail(ErrorCode::InvalidValue, "--normal is auto, opengl or directx."));
+    }
     Json importerOptions;
     if (!parseOptionPairs(command, options.optionPairs, importerOptions, failed)) {
         return failed;
@@ -149,6 +154,7 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     request.rotateY = options.rotateY;
     request.bakeSize = options.bakeSize;
     request.surfaceBake = !options.noSurfaceBake;
+    request.normal = *normal;
     request.allowMissingImages = options.allowMissingImages;
     if (options.keepOriginal) {
         request.keepOriginal = true;
@@ -200,6 +206,7 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     result["original_removed"] = outcome.originalRemoved;
     if (!outcome.missingImages.empty()) result["missing_images"] = outcome.missingImages;
     if (!outcome.comparePicture.empty()) result["compare_picture"] = pathToUtf8(outcome.comparePicture);
+    if (outcome.sourceNotes) result["source_notes"] = sourceNotesToJson(*outcome.sourceNotes);
     for (const BlenderWarning& warning : outcome.warnings) {
         if (warning.code == "maybe_lying") {
             result["orient_command"] = "plynth assets orient " + outcome.assetId + " --x 90";
@@ -586,6 +593,9 @@ std::vector<CommandSpec> importCommands() {
             ->type_name("pixels");
         sub.add_flag("--no-surface-bake", options->noSurfaceBake,
                      "Bake over the material's own UV square instead of the model's surface.");
+        sub.add_option("--normal", options->normal,
+                       "How the model's normal maps are read. directx flips their green. Default: auto.")
+            ->type_name("auto|opengl|directx");
         sub.add_flag("--allow-missing-images", options->allowMissingImages,
                      "Go on when an image a material uses cannot be found, giving it a neutral colour and a warning. "
                      "Without it the import stops and names the images.");

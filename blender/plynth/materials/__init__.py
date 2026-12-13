@@ -154,20 +154,27 @@ def read_small(path, side=512):
     return np.flipud(buffer.reshape(height, width, 4))
 
 
+# Returns the convention a height map shows for the normal map of the same surface: "opengl", "directx", or None
+# when there is no height map, a picture cannot be read or the two do not agree clearly enough to tell.
+def convention_from_height(normal, height):
+    if not height:
+        return None
+    try:
+        pixels = read_small(normal)
+        relief = read_small(height)
+    except ValueError:
+        return None
+    if pixels.shape != relief.shape:
+        return None
+    return map_math.normal_convention(pixels[:, :, :3], relief[:, :, 0])
+
+
 # Reads the convention of a normal map whose name does not say it from the height map of the same set, and says
 # what was done as a normal_convention warning: its green is flipped when the height shows it is DirectX, and it is
 # read as OpenGL with a word on how to change that when nothing can tell. Returns "opengl" or "directx".
 def detect_normal_convention(ctx, normal, height):
     name = os.path.basename(normal)
-    found = None
-    if height:
-        try:
-            pixels = read_small(normal)
-            relief = read_small(height)
-            if pixels.shape == relief.shape:
-                found = map_math.normal_convention(pixels[:, :, :3], relief[:, :, 0])
-        except ValueError:
-            found = None
+    found = convention_from_height(normal, height)
     if found == "directx":
         ctx.warn("normal_convention", "%s does not name its convention; its height map shows it is DirectX, so its "
                  "green was flipped. Import with the normal option opengl if that is wrong." % name)

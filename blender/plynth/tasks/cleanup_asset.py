@@ -4,6 +4,7 @@ from ..jobs import WorkerError, progress
 from ..registry import TASKS
 
 BAKE_SIZES = (0, 256, 512, 1024, 2048, 4096, 8192)
+NORMAL_CHOICES = ("auto", "opengl", "directx")
 
 
 # Checks the params of the job and fills in nothing: a missing or wrong field is a bad_job.
@@ -29,11 +30,15 @@ def check_params(params):
     if params.get("bake_size", 0) not in BAKE_SIZES:
         raise WorkerError("bad_job", "The bake size must be 0 (match the source), 256, 512, 1024, 2048, 4096 or "
                           "8192.")
+    if params.get("normal", "auto") not in NORMAL_CHOICES:
+        raise WorkerError("bad_job", "normal must be auto, opengl or directx.")
     if params.get("missing_images", "neutral") != "neutral":
         raise WorkerError("bad_job", "missing_images must be neutral when it is given.")
     folders = params.get("search_folders", [])
     if not isinstance(folders, list) or not all(isinstance(f, str) and f for f in folders):
         raise WorkerError("bad_job", "search_folders must be a list of folder paths.")
+    if not isinstance(params.get("source_folder", ""), str):
+        raise WorkerError("bad_job", "source_folder must be a folder path.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 
@@ -71,6 +76,8 @@ def run(ctx):
         ctx.output["look"] = ctx.state["look"]
     if ctx.state.get("collision_hulls"):
         ctx.output["collision_hulls"] = ctx.state["collision_hulls"]
+    if ctx.state.get("source_info"):
+        ctx.output["source_info"] = ctx.state["source_info"]
 
 
 TASKS.register("cleanup_asset", run)

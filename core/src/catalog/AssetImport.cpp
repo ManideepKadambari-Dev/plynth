@@ -273,6 +273,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateX = rotateX;
     cleanup.rotateY = rotateY;
     cleanup.rotateZ = rotateZ;
+    cleanup.normal = NormalConvention::OpenGl;
     cleanup.allowMissingImages = allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -473,8 +474,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.rotateY = request.rotateY;
     cleanup.bakeSize = request.bakeSize;
     cleanup.surfaceBake = request.surfaceBake;
+    cleanup.normal = plan.fetch && request.normal == NormalConvention::Auto ? NormalConvention::OpenGl : request.normal;
     cleanup.allowMissingImages = request.allowMissingImages;
     cleanup.searchFolders = plan.searchFolders;
+    if (!request.source.file.empty() && fs::is_directory(request.source.file, ec)) cleanup.sourceFolder = request.source.file;
     cleanup.triangleWarning = context.settings.triangleWarning;
     cleanup.thumbnail = ThumbnailSpec{};
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -518,6 +521,16 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
                    : (!plan.license.empty() && licenseKnown(catalog, plan.license)) ? plan.license
                                                                                     : std::string(kUnknownLicenseId);
     if (checkAuthor(plan.author).ok()) info.author = plan.author;
+    if (out.sourceInfo) {
+        const AssetSourceNotes& said = *out.sourceInfo;
+        if (info.license == kUnknownLicenseId && request.license.empty()) {
+            const std::string found = licenseIdFromSource(said.licenseText, said.licenseUrl);
+            if (!found.empty() && licenseKnown(catalog, found)) info.license = found;
+        }
+        if (info.author.empty()) info.author = authorFromSource(said.author);
+        info.sourceNotes = said;
+        outcome.sourceNotes = said;
+    }
     info.source = {plan.sourceKind, plan.reference, sessionNow()};
     info.size = out.size;
     info.triangles = out.triangles;

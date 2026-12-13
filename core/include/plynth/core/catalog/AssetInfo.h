@@ -7,6 +7,7 @@
 #include "AssetSupports.h"
 #include "CatalogNames.h"
 #include "MaterialMaps.h"
+#include "SourceNotes.h"
 
 #include <filesystem>
 #include <functional>
@@ -166,6 +167,9 @@ struct AssetInfo {
     // like), kept in asset.blend in the collection "<id>_collision". The build and the exports use them as the
     // asset's collision in place of the one hull Plynth makes. 0, and not written: it brought none.
     int collisionHulls = 0;
+    // info.json "source_notes" (SourceNotes.h): what the model's own files said about its title, author, license
+    // and address, word for word. Empty: they said nothing. Cleaning the asset again keeps them.
+    std::optional<AssetSourceNotes> sourceNotes;
 
     bool operator==(const AssetInfo&) const = default;
 };

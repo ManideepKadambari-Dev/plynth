@@ -204,6 +204,20 @@
           }
         },
         "collision_hulls": { "description": "How many collision shapes of the model file were kept as closed convex meshes in asset.blend, in the collection <asset id>_collision. Written only when there are some.", "type": "integer", "minimum": 1 },
+        "source_info": {
+          "description": "What the model's own files say about where it is from, word for word (catalog/SourceNotes.h): a glTF's asset block, a license file or readme of the zip or folder, a USD layer's custom data. file is the file that gave the license. Missing when they say nothing.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string", "maxLength": 2000 },
+            "author": { "type": "string", "maxLength": 2000 },
+            "license_text": { "type": "string", "maxLength": 2000 },
+            "license_url": { "type": "string", "maxLength": 2000 },
+            "source_url": { "type": "string", "maxLength": 2000 },
+            "copyright": { "type": "string", "maxLength": 2000 },
+            "file": { "type": "string", "maxLength": 2000 }
+          }
+        },
         "parts": {
           "description": "One per mesh object of asset.blend, by name, with the material names of its slots in slot order. Missing from workers before 0.3.0.",
           "type": "array",

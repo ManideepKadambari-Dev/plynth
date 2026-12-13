@@ -235,12 +235,14 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
     params["triangle_warning"] = job.triangleWarning;
     params["bake_size"] = job.bakeSize;
     params["surface_bake"] = job.surfaceBake;
+    if (job.normal != NormalConvention::Auto) params["normal"] = std::string(normalConventionName(job.normal));
     if (job.allowMissingImages) params["missing_images"] = "neutral";
     if (!job.searchFolders.empty()) {
         Json folders = Json::array();
         for (const std::filesystem::path& folder : job.searchFolders) folders.push_back(pathToUtf8(folder));
         params["search_folders"] = std::move(folders);
     }
+    if (!job.sourceFolder.empty()) params["source_folder"] = pathToUtf8(job.sourceFolder);
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupAssetTask, jobId, resultFile, std::move(params));
 }
@@ -295,6 +297,15 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             }
             if (!flagged.is_boolean()) throw Problem{"/output/look/flagged", "Must be true or false."};
             out.look = AssetLookResult{difference.get<double>(), flagged.get<bool>()};
+        }
+        if (output.contains("source_info")) {
+            AssetSourceNotes notes;
+            std::string badKey;
+            std::string message;
+            if (!sourceNotesFromJson(output["source_info"], notes, badKey, message, true)) {
+                throw Problem{"/output/source_info" + (badKey.empty() ? std::string() : "/" + badKey), message};
+            }
+            if (!notes.empty()) out.sourceInfo = std::move(notes);
         }
         readThumbnailPart(output, out);
     } catch (const Problem& p) {

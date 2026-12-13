@@ -24,6 +24,7 @@
 // Every job also appends one JSON line to fake_extensions.log: {"task", "marker", "user_default"}. marker says
 // whether the folder BLENDER_USER_EXTENSIONS names holds .plynth-prepared, user_default lists the sorted names
 // in that folder's user_default. Without the variable no folder is looked at.
+// A cleanup_asset job whose source file has a <file>.source_info.json beside it reports that JSON as source_info.
 // The version comes from fake_version.txt next to the program, else 5.2.0.
 // Probe add-ons come from FAKE_BLENDER_ADDONS (comma separated modules) and FAKE_BLENDER_BLENDERKIT
 // (none, installed, enabled or signed_in).
@@ -1049,6 +1050,8 @@ int main()
         for (const char* key : {"blend_file", "fbx_file", "picked_file", "size", "triangles", "objects", "materials", "textures", "missing_textures", "material_maps", "thumbnail", "supports", "parts"}) {
             ordered[key] = output[key];
         }
+        const std::string notes = readSmallFile(pathFrom(params["source"]["file"].get<std::string>() + ".source_info.json"));
+        if (!notes.empty()) ordered["source_info"] = Json::parse(notes);
         result["output"] = ordered;
     } else if (task == "render_thumbnail") {
         const fs::path file = pathFrom(params["output_file"].get<std::string>());

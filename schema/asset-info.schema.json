@@ -52,6 +52,20 @@
     "triangles": { "type": "integer", "minimum": 0 },
     "objects": { "type": "integer", "minimum": 0 },
     "materials": { "type": "array", "items": { "type": "string" } },
+    "source_notes": {
+      "description": "What the model's own files said about where it is from, kept word for word (catalog/SourceNotes.h): the title, author, license text and addresses and the copyright found in a glTF's asset block, a license file or readme, or a USD layer. file is the file that gave the license. The license report of an export prints them. Written only when the source said something; every key is optional.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "maxLength": 2000 },
+        "author": { "type": "string", "maxLength": 2000 },
+        "license_text": { "type": "string", "maxLength": 2000 },
+        "license_url": { "type": "string", "maxLength": 2000 },
+        "source_url": { "type": "string", "maxLength": 2000 },
+        "copyright": { "type": "string", "maxLength": 2000 },
+        "file": { "type": "string", "maxLength": 2000 }
+      }
+    },
     "light": {
       "description": "A real light the asset carries, such as the bulb of a lamp or a pendant. Placed items of the asset get it at their own place, following the item and its tilt. Positions and directions are in the asset's own frame: x right, y back (the front faces -y), z up, metres from the pivot (bottom centre). Written only when set.",
       "type": "object",

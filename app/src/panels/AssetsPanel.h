@@ -136,6 +136,7 @@ private:
     QListWidget* categories_ = nullptr;
     QLineEdit* tags_ = nullptr;
     QLabel* problems_ = nullptr;
+    QLabel* sourceNotes_ = nullptr;
     InspectorSection* categoriesSection_ = nullptr;
     // The Light section: the real light the asset carries (info.json "light", AssetLight).
     InspectorSection* lightSection_ = nullptr;
