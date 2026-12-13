@@ -85,3 +85,6 @@ samples/projects/*/autosave/
 
 # Private signing keys never belong in the repo
 *.key
+
+# Working drawings stay local
+docs/architecture/*.excalidraw
