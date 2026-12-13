@@ -76,6 +76,10 @@ std::string newJobId(std::string_view stem);
 // Import codes of 0.5.0: geometry_not_kept (an instance, hair, curve or other copy the cleanup step
 // realize_instances could not make a mesh, named in the message), value_out_of_range (a material.json or sidecar
 // value clamped to core's range, named with the value).
+// normal_convention (a normal map of a texture set whose name does not say OpenGL or DirectX: told from the height
+// map of the set and flipped when that shows DirectX, else read as OpenGL; the message says which).
+// removed_objects also names the lower levels of detail and the collision shapes a model file made for a game
+// engine carried beside the model (Chair_LOD1, UCX_Chair), which are left out.
 struct BlenderWarning {
     std::string code;
     std::string message;

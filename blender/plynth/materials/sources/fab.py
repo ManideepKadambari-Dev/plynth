@@ -2,7 +2,7 @@ import json
 import os
 import re
 
-from .. import ChannelPlan, Loaded, SourceEntry, names
+from .. import ChannelPlan, Loaded, SourceEntry, names, packed_channel_held
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
 from ...registry import MATERIAL_SOURCES
@@ -248,7 +248,12 @@ def load(ctx, source):
     if chosen["packed"]:
         packed = fab_materials.best_file(ctx, "packed", chosen["packed"], used)
         for channel, index in names.packed_layout(packed):
-            if channel in PACKED_CHANNELS and channel not in plans:
+            if not packed_channel_held(packed, index):
+                ctx.warn("unused_image", "%s has no alpha, so its %s was not read." % (
+                    os.path.basename(packed), "smoothness" if channel == "gloss" else channel))
+            elif channel == "gloss" and "roughness" not in plans:
+                plans["roughness"] = ChannelPlan("roughness", "packed_gloss", packed, None, index)
+            elif channel in PACKED_CHANNELS and channel not in plans:
                 plans[channel] = ChannelPlan(channel, "packed", packed, None,
                                              fab_materials.packed_node(channel, index, packed, values))
     used.update(chosen["ignored"])

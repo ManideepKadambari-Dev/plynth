@@ -9,29 +9,49 @@ ROUGHNESS = {"roughness", "rough", "rgh"}
 GLOSSINESS = {"gloss", "glossiness", "smoothness", "smooth"}
 METALLIC = {"metallic", "metalness", "metal", "mtl"}
 OPACITY = {"opacity", "alpha", "mask"}
+# A word that names the opacity only right after a colour word, in the alpha of that picture (AlbedoTransparency).
+ALPHA_ONLY = {"transparency"}
 OCCLUSION = {"ao", "ambientocclusion", "occlusion", "ambient"}
-PACKED = {"arm", "orm", "mra", "rma", "ordp"}
+PACKED = {"arm", "orm", "mra", "rma", "ordp", "mrao", "aorm", "rmo", "mro", "ord", "orh", "ormh", "maskmap"}
 IGNORED = {"preview", "thumb", "thumbnail", "cavity", "curvature", "curv"}
 EMISSION = {"emission", "emissive", "emit", "glow"}
 HEIGHT = {"height", "displacement", "disp", "bump"}
-SPECULAR = {"specular", "spec"}
+SPECULAR = {"specular", "spec", "refl", "reflection"}
 TRANSMISSION = {"transmission"}
 TRANSLUCENCY = {"translucency"}
-SUBSURFACE = {"subsurface", "sss"}
+SUBSURFACE = {"subsurface", "sss", "scattering"}
 SHEEN = {"sheen", "fuzz"}
 COAT = {"coat", "clearcoat"}
 DIRECTX = {"dx", "directx"}
-OPENGL = {"gl", "opengl"}
+OPENGL = {"gl", "ogl", "opengl"}
 # Words that stand in for a better one of the same channel: a diffuse beside a base color, a bump beside a
 # displacement map.
 LOW_RANK = {"diffuse", "diff", "bump"}
 # Short channel words of Unreal style names (T_Rock_BC, T_Rock_N). They count only as the last word of a name
 # with words before it, so a leading T or M is never read as one.
-SHORT = {"bc": "base_color", "d": "base_color", "n": "normal", "r": "roughness", "m": "metallic"}
-# Which channel each colour of a packed map holds: red, green, blue.
+SHORT = {"bc": "base_color", "d": "base_color", "n": "normal", "r": "roughness", "m": "metallic", "h": "height",
+         "e": "emission"}
+# Which channel each colour of a packed map holds: red, green, blue and, for four, alpha. None is a colour that
+# holds nothing Plynth reads; gloss is a smoothness, which becomes the roughness as one minus its value. MaskMap is
+# Unity's: metallic, occlusion, a detail mask and smoothness.
 PACKED_LAYOUTS = {"arm": ("occlusion", "roughness", "metallic"), "orm": ("occlusion", "roughness", "metallic"),
                   "mra": ("metallic", "roughness", "occlusion"), "rma": ("roughness", "metallic", "occlusion"),
-                  "ordp": ("occlusion", "roughness", "height")}
+                  "ordp": ("occlusion", "roughness", "height"), "mrao": ("metallic", "roughness", "occlusion"),
+                  "aorm": ("occlusion", "roughness", "metallic"), "rmo": ("roughness", "metallic", "occlusion"),
+                  "mro": ("metallic", "roughness", "occlusion"), "ord": ("occlusion", "roughness", "height"),
+                  "orh": ("occlusion", "roughness", "height"), "ormh": ("occlusion", "roughness", "metallic", "height"),
+                  "maskmap": ("metallic", "occlusion", None, "gloss")}
+# The channel each word of a packed name written as one word stands for (OcclusionRoughnessMetallic,
+# metallicRoughness, MetallicSmoothness), and the words that count when only two are joined: the short ones are
+# too often a material's own name (RoughMetal).
+SEQUENCE_WORDS = {"occlusion": "occlusion", "ao": "occlusion", "roughness": "roughness", "rough": "roughness",
+                  "metallic": "metallic", "metalness": "metallic", "metal": "metallic", "smoothness": "gloss",
+                  "glossiness": "gloss", "height": "height", "displacement": "height"}
+SEQUENCE_FULL = {"roughness", "metallic", "metalness", "smoothness", "glossiness"}
+SEQUENCE_PAIRS = {("metallic", "roughness"), ("roughness", "metallic"), ("metallic", "gloss")}
+SEQUENCE_PATTERN = re.compile(r"occlusion|roughness|metallic|gloss|height")
+# A channel word with the bits of its file after it (DISP16, NRM16).
+BITS_PATTERN = re.compile(r"([a-z]+)(?:8|16|32)")
 # Words at the end of a name that say nothing about the channel: conventions, sizes, versions, LODs and UDIMs.
 TRAILING = DIRECTX | OPENGL | {"map", "tex", "texture", "srgb", "linear", "udim"}
 TRAILING_PATTERN = re.compile(r"\d+(?:\.\d+)?k?|k|v\d+|lod\d*|\d+x\d+")
@@ -53,7 +73,9 @@ PAIRS = {("coat", "roughness"): "coat_roughness", ("coat", "rough"): "coat_rough
          ("coat", "normal"): "coat_normal", ("clearcoat", "normal"): "coat_normal",
          ("sheen", "roughness"): "sheen_roughness", ("sheen", "rough"): "sheen_roughness",
          ("sheen", "tint"): "sheen_tint", ("specular", "tint"): "specular_tint", ("spec", "tint"): "specular_tint",
-         ("subsurface", "radius"): "subsurface_radius", ("sss", "radius"): "subsurface_radius"}
+         ("subsurface", "radius"): "subsurface_radius", ("sss", "radius"): "subsurface_radius",
+         ("specular", "color"): "specular", ("specular", "colour"): "specular", ("spec", "color"): "specular",
+         ("spec", "colour"): "specular"}
 
 
 JOINED = {("clear", "coat"): "clearcoat", ("direct", "x"): "directx", ("open", "gl"): "opengl", ("or", "dp"): "ordp"}
@@ -61,14 +83,52 @@ JOINED = {("clear", "coat"): "clearcoat", ("direct", "x"): "directx", ("open", "
 COMPOUNDS = {("base", "color"), ("base", "colour"), ("ambient", "occlusion")}
 
 
+# Returns the channels a packed name written as one word holds, in the order of its colours, or None when the
+# word is no such name. A metallic and roughness pair is glTF's: roughness in green, metallic in blue. A metallic
+# and smoothness pair is Unity's: metallic in red, smoothness in alpha.
+def sequence_layout(word):
+    kinds = SEQUENCE_PATTERN.findall(word or "")
+    if len(kinds) < 2 or "".join(kinds) != word:
+        return None
+    if set(kinds) == {"metallic", "roughness"}:
+        return (None, "roughness", "metallic")
+    if kinds == ["metallic", "gloss"]:
+        return ("metallic", None, None, "gloss")
+    return tuple(kinds)
+
+
+# Joins the last words of one part of a name when they name a packed map together: MaskMap, or two to four
+# channel words such as OcclusionRoughnessMetallic. Returns the words with those joined into one.
+def join_packed(words):
+    if len(words) >= 2 and words[-2:] == ["mask", "map"]:
+        return words[:-2] + ["maskmap"]
+    for count in (5, 4, 3, 2):
+        tail = words[-count:]
+        if len(tail) != count:
+            continue
+        plain = tail
+        if plain[:2] == ["ambient", "occlusion"]:
+            plain = plain[1:]
+        kinds = [SEQUENCE_WORDS.get(word) for word in plain]
+        if None in kinds or len(set(kinds)) != len(kinds) or not 2 <= len(kinds) <= 4:
+            continue
+        if len(kinds) == 2 and (tuple(kinds) not in SEQUENCE_PAIRS or not all(w in SEQUENCE_FULL for w in plain)):
+            continue
+        return words[:-count] + ["".join(kinds)]
+    return words
+
+
 # Splits a file name into lower case tokens at _ - space and dot, and where a lower case letter or digit
 # meets a capital (NormalDX gives normal and dx). Words split at a capital inside one word are joined again:
-# clear coat, direct x, open gl and or dp (ORDp).
+# clear coat, direct x, open gl and or dp (ORDp). Channel words written as one word that name a packed map
+# become one token (OcclusionRoughnessMetallic gives occlusionroughnessmetallic).
 def tokens(filename):
     stem = os.path.splitext(os.path.basename(filename))[0]
-    stem = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", stem)
-    stem = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", stem)
-    parts = [part.lower() for part in re.split(r"[_\-\s.]+", stem) if part]
+    parts = []
+    for piece in re.split(r"[_\-\s.]+", stem):
+        piece = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", piece)
+        piece = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", piece)
+        parts.extend(join_packed([word.lower() for word in piece.split("_") if word]))
     merged = []
     for part in parts:
         if merged and (merged[-1], part) in JOINED:
@@ -98,9 +158,13 @@ def find_channel(parts, table=None):
     word = parts[last]
     if last > 0 and (parts[last - 1], word) in PAIRS:
         return PAIRS[(parts[last - 1], word)], last - 1, last
-    kind = table.get(word)
+    kind = "packed" if sequence_layout(word) else table.get(word)
     if kind is None and last > 0:
         kind = SHORT.get(word)
+    if kind is None and BITS_PATTERN.fullmatch(word):
+        kind = table.get(BITS_PATTERN.fullmatch(word).group(1))
+    if kind is None and word in ALPHA_ONLY and last > 0 and table.get(parts[last - 1]) == "base_color":
+        kind = "opacity"
     if kind is None:
         return None, None, None
     first = last
@@ -116,7 +180,8 @@ def find_channel(parts, table=None):
 def alpha_is_opacity(filename, table=None):
     parts = tokens(filename)
     kind, first, last = find_channel(parts, table)
-    return kind == "base_color" and first != last and (table or TABLE).get(parts[last]) == "opacity"
+    return kind == "base_color" and first != last and (
+        (table or TABLE).get(parts[last]) == "opacity" or parts[last] in ALPHA_ONLY)
 
 
 # Returns 0 when the channel word of a name stands in for a better one (diffuse, bump), else 1.
@@ -127,13 +192,15 @@ def word_rank(filename, table=None):
 
 
 # Returns the channels a packed map holds as ((channel, colour index), ...): ARM and ORM hold occlusion,
-# roughness and metallic in red, green and blue, MRA, RMA and ORDp their own orders. A packed name without
-# a known order is read as ORM.
+# roughness and metallic in red, green and blue, the other packed words and the names written as one word their
+# own orders, with index 3 for the alpha. The channel gloss is a smoothness. A packed name without a known order
+# is read as ORM.
 def packed_layout(filename):
     parts = tokens(filename)
     _, _, last = find_channel(parts)
-    order = PACKED_LAYOUTS.get(parts[last] if last is not None else None, PACKED_LAYOUTS["orm"])
-    return tuple((channel, index) for index, channel in enumerate(order))
+    word = parts[last] if last is not None else None
+    order = sequence_layout(word) or PACKED_LAYOUTS.get(word, PACKED_LAYOUTS["orm"])
+    return tuple((channel, index) for index, channel in enumerate(order) if channel is not None)
 
 
 # Says what a file name means: (kind, convention). kind is base_color, normal, roughness, gloss, metallic,

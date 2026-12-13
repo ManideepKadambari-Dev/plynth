@@ -571,7 +571,7 @@ def run(ctx, found):
 MATERIAL_CHECKS.register("roughness_file", CheckEntry(ORDER, run))
 ```
 
-Worker codes of this task: errors `import_failed`, `no_base_color`, `several_materials`, `bake_failed`, `unpack_failed`, `save_failed`; warnings `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution` and `picked_material`. The files and conventions every cleaned material follows are described at the top of `core/include/plynth/core/catalog/MaterialInfo.h`. Image names are matched in `materials/names.py`, a plain table you can extend. The tests are `blender/tests/test_materials.py` and `test_materials_blend.py`.
+Worker codes of this task: errors `import_failed`, `no_base_color`, `several_materials`, `bake_failed`, `unpack_failed`, `save_failed`; warnings `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material` and `normal_convention`. The files and conventions every cleaned material follows are described at the top of `core/include/plynth/core/catalog/MaterialInfo.h`. Image names are matched in `materials/names.py`, a plain table you can extend. The tests are `blender/tests/test_materials.py` and `test_materials_blend.py`.
 
 ### Adding an exporter
 

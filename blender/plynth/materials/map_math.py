@@ -11,6 +11,8 @@ MAX_EMISSION_STRENGTH = 1000.0
 LUMINANCE = (0.2126, 0.7152, 0.0722)
 # How far apart red, green and blue of a specular map may be and still count as grey.
 GREY_TOLERANCE = 2.0 / 255.0
+# How well a normal map's red and green must follow the slopes of a height map before the two decide its convention.
+NORMAL_AGREEMENT = 0.25
 UDIM_FIRST = 1001
 UDIM_LAST = 1999
 
@@ -81,6 +83,32 @@ def looks_like_normal(rgb):
     red, green, blue = (float(rgb[..., index].mean()) for index in range(3))
     grey = float(np.abs(rgb - rgb[..., :1]).max()) <= GREY_TOLERANCE
     return not grey and blue > 0.7 and 0.3 <= red <= 0.7 and 0.3 <= green <= 0.7
+
+
+# Says which convention a tangent space normal map follows by comparing it with the height map of the same
+# surface: "opengl" when its green rises where the height rises towards the top of the picture, "directx" when it
+# falls there, None when the two do not agree clearly enough to tell. rgb is (height, width, 3) and height
+# (height, width), floats from 0 to 1 of the same size, top row first. The red, which both conventions share, must
+# follow the height too, so a height that belongs to another surface decides nothing.
+def normal_convention(rgb, height, least=NORMAL_AGREEMENT):
+    rgb = np.asarray(rgb, dtype=np.float64)
+    height = np.asarray(height, dtype=np.float64)
+    if rgb.ndim != 3 or height.shape != rgb.shape[:2] or min(height.shape) < 4:
+        return None
+    down, across = np.gradient(height)
+
+    # Returns how well two planes follow each other, from -1 to 1, or 0 when one of them is flat.
+    def agreement(left, right):
+        left = left - left.mean()
+        right = right - right.mean()
+        size = float(np.sqrt((left * left).sum() * (right * right).sum()))
+        return float((left * right).sum()) / size if size > 1e-12 else 0.0
+
+    red = agreement(rgb[:, :, 0], across)
+    green = agreement(rgb[:, :, 1], down)
+    if red > -least or abs(green) < least:
+        return None
+    return "opengl" if green > 0 else "directx"
 
 
 # Picks the UV map a material's maps are laid out in from the UV maps its images read (None for the mesh's own

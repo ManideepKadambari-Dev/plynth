@@ -1,7 +1,8 @@
 import os
 import shutil
 
-from .. import (CHANNELS, IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, image_rank, names, sidecar)
+from .. import (CHANNELS, IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, detect_normal_convention, image_rank,
+                names, packed_channel_held, sidecar)
 from ... import shading
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
@@ -67,8 +68,18 @@ def require_file(path, where):
     return path
 
 
-# Returns the normal map convention to use: the job's, then material.json's, then the file name's.
-def normal_convention(source, side, filename):
+# Returns the normal map convention to use: the job's, then material.json's, then the file name's, then what the
+# height map of the set shows. A map that says nothing anywhere is read as OpenGL, with a warning.
+def normal_convention(ctx, source, side, filename, height=None):
+    if source.get("normal", "auto") != "auto":
+        return source["normal"]
+    if side is not None and side.get("normal", "auto") != "auto":
+        return side["normal"]
+    return names.classify(filename)[1] or detect_normal_convention(ctx, filename, height)
+
+
+# Returns the convention of a coat normal map: the job's, then material.json's, then the file name's, else OpenGL.
+def coat_convention(source, side, filename):
     if source.get("normal", "auto") != "auto":
         return source["normal"]
     if side is not None and side.get("normal", "auto") != "auto":
@@ -129,6 +140,11 @@ def load(ctx, source):
     def value_plan(channel, value):
         return ChannelPlan(channel, "value", None, value, None)
 
+    # The height map of the set, which can show the convention of a normal map whose name does not say it.
+    heights = groups["channels"].get("height", [])
+    height_file = request_maps.get("height") or side_maps.get("height") or (
+        max(heights, key=lambda path: (names.word_rank(path), names.udim_rank(path), path)) if heights else None)
+
     for channel in ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion"):
         path = request_maps.get(channel) or side_maps.get(channel)
         if path is None and channel in request_values:
@@ -144,7 +160,7 @@ def load(ctx, source):
         if path is None:
             continue
         kind = "file"
-        if channel == "normal" and normal_convention(source, side, path) == "directx":
+        if channel == "normal" and normal_convention(ctx, source, side, path, height_file) == "directx":
             kind = "directx"
         plans[channel] = file_plan(channel, path, kind)
 
@@ -161,7 +177,7 @@ def load(ctx, source):
         if path is None:
             continue
         kind = "file"
-        if channel == "coat_normal" and normal_convention(source, side, path) == "directx":
+        if channel == "coat_normal" and coat_convention(source, side, path) == "directx":
             kind = "directx"
         elif channel == "specular" and not named:
             # A specular map found by its name holds the reflectance (F0); one named by material.json or the job
@@ -174,7 +190,12 @@ def load(ctx, source):
     packed = max(groups["packed"], key=lambda path: (rank(path), path)) if groups["packed"] else None
     if packed is not None:
         for channel, index in names.packed_layout(packed):
-            if channel in PACKED_CHANNELS and channel not in plans:
+            if not packed_channel_held(packed, index):
+                ctx.warn("unused_image", "%s has no alpha, so its %s was not read." % (
+                    os.path.basename(packed), "smoothness" if channel == "gloss" else channel))
+            elif channel == "gloss" and "roughness" not in plans:
+                plans["roughness"] = file_plan("roughness", packed, "packed_gloss", index)
+            elif channel in PACKED_CHANNELS and channel not in plans:
                 plans[channel] = file_plan(channel, packed, "packed", fab_materials.packed_node(
                     channel, index, packed, all_values))
 

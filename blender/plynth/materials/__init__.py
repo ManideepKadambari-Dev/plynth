@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 
 from ..jobs import WorkerError
+from . import map_math
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 # The extra channels of issue 167, in the order core lists them. Colour maps are written as RGB (sRGB for base color,
@@ -34,7 +35,7 @@ IGNORE_ALPHA = "ignore alpha"
 # How much each of red, green and blue counts when Blender turns a colour into one value.
 LUMINANCE = (0.2126, 0.7152, 0.0722)
 
-# What a source says about one channel. kind is file, directx, gloss, packed, alpha, value, color or node;
+# What a source says about one channel. kind is file, directx, gloss, packed, packed_gloss, alpha, value, color or node;
 # file is an image path, value a number or an sRGB triple, node something only the source understands.
 ChannelPlan = namedtuple("ChannelPlan", "channel kind file value node")
 # A source: the job source kinds it reads and load(ctx, source) -> Loaded.
@@ -125,6 +126,53 @@ def read_pixels(path):
     return read_image(path)[0]
 
 
+# Loads an image file and returns its pixels scaled so its longest side is at most side, as floats, shape (height,
+# width, 4), top row first, with no colour space applied. For a look at a picture, never for a map.
+def read_small(path, side=512):
+    try:
+        image = bpy.data.images.load(path, check_existing=False)
+    except Exception as error:
+        raise ValueError("%s could not be read: %s" % (os.path.basename(path), error))
+    try:
+        image.colorspace_settings.name = "Non-Color"
+        image.alpha_mode = "CHANNEL_PACKED"
+        width, height = image.size
+        if width == 0 or height == 0:
+            raise ValueError("%s has no pixels." % os.path.basename(path))
+        if max(width, height) > side:
+            factor = side / float(max(width, height))
+            width, height = max(1, int(round(width * factor))), max(1, int(round(height * factor)))
+            image.scale(width, height)
+        buffer = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(buffer)
+    finally:
+        bpy.data.images.remove(image)
+    return np.flipud(buffer.reshape(height, width, 4))
+
+
+# Reads the convention of a normal map whose name does not say it from the height map of the same set, and says
+# what was done as a normal_convention warning: its green is flipped when the height shows it is DirectX, and it is
+# read as OpenGL with a word on how to change that when nothing can tell. Returns "opengl" or "directx".
+def detect_normal_convention(ctx, normal, height):
+    name = os.path.basename(normal)
+    found = None
+    if height:
+        try:
+            pixels = read_small(normal)
+            relief = read_small(height)
+            if pixels.shape == relief.shape:
+                found = map_math.normal_convention(pixels[:, :, :3], relief[:, :, 0])
+        except ValueError:
+            found = None
+    if found == "directx":
+        ctx.warn("normal_convention", "%s does not name its convention; its height map shows it is DirectX, so its "
+                 "green was flipped. Import with the normal option opengl if that is wrong." % name)
+    elif found is None:
+        ctx.warn("normal_convention", "%s does not name its convention and was read as OpenGL. If bumps look pushed "
+                 "in, import with the normal option directx." % name)
+    return found or "opengl"
+
+
 # Returns (width, height, bits) of an image file. Raises ValueError when it cannot be read.
 def read_info(path):
     try:
@@ -155,6 +203,17 @@ def image_rank(path):
         width = height = bits = 0
     lossless = os.path.splitext(path)[1].lower() in LOSSLESS_SUFFIXES
     return width * height, bits, lossless, os.path.getsize(path) if os.path.isfile(path) else 0
+
+
+# Says whether one colour of a packed map holds anything: red, green and blue always do, the alpha (index 3) only
+# when the file has one that is not full everywhere. A file that cannot be read holds nothing.
+def packed_channel_held(path, index):
+    if index < 3:
+        return True
+    try:
+        return bool(np.any(read_pixels(path)[:, :, 3] < 0.999))
+    except ValueError:
+        return False
 
 
 # Says whether an image file holds linear values (EXR, HDR).

@@ -309,6 +309,76 @@ class SourceTests(MaterialTest):
             self.assertEqual(maps[channel]["detail"], "x_arm.png")
             self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
 
+    # Unity's metallic picture holds the smoothness in its alpha: the red becomes the metallic map and one minus
+    # the alpha the roughness map.
+    def test_metallic_smoothness_alpha(self):
+        folder = self.make_set("unity", {"x_Albedo.png": noise_image(16)})
+        rgba = np.zeros((16, 16, 4), dtype=np.uint8)
+        rgba[:, :] = (30, 30, 30, 200)
+        write_png(os.path.join(folder, "x_MetallicSmoothness.png"), rgba)
+        result = self.clean_ok(folder)
+        maps = result["output"]["maps"]
+        for channel, value in (("metallic", 30), ("roughness", 55)):
+            self.assertEqual(maps[channel]["detail"], "x_MetallicSmoothness.png")
+            self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
+        self.assertNotIn("unused_image", [w["code"] for w in result["warnings"]])
+
+    # A paint tool's packed export named with whole words is split like an ORM map, and a metallic picture
+    # without an alpha says that its smoothness was not read.
+    def test_joined_packed_names(self):
+        packed = np.zeros((16, 16, 3), dtype=np.uint8)
+        packed[:, :] = (255, 100, 30)
+        folder = self.make_set("words", {"T_x_BaseColor.png": noise_image(16),
+                                         "T_x_OcclusionRoughnessMetallic.png": packed})
+        result = self.clean_ok(folder)
+        for channel, value in (("occlusion", 255), ("roughness", 100), ("metallic", 30)):
+            self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
+        folder = self.make_set("noalpha", {"y_Albedo.png": noise_image(16), "y_MetallicSmoothness.png": packed})
+        result = self.clean_ok(folder)
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "unused_image"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("smoothness", messages[0])
+        self.assertEqual(result["output"]["maps"]["roughness"]["from"], "value")
+
+    # Returns a bumpy height picture and the normal map of it, OpenGL or DirectX, as bytes.
+    @staticmethod
+    def relief(directx=False, size=64):
+        rows, columns = np.mgrid[0:size, 0:size] / float(size)
+        height = 0.5 + 0.3 * np.sin(rows * 12.0) * np.cos(columns * 9.0)
+        down, across = np.gradient(height)
+        x, y, z = -across * 8.0, down * 8.0 * (-1.0 if directx else 1.0), np.ones_like(height)
+        length = np.sqrt(x * x + y * y + z * z)
+        normal = np.stack([x / length, y / length, z / length], axis=2) * 0.5 + 0.5
+        grey = np.repeat((height * 255.0).astype(np.uint8)[:, :, None], 3, axis=2)
+        return grey, (normal * 255.0).round().astype(np.uint8)
+
+    # A normal map whose name says nothing is told from the height map of its set: a DirectX one is flipped and
+    # says so, an OpenGL one is used as it is without a word.
+    def test_normal_told_from_height(self):
+        height, normal = self.relief(directx=True)
+        folder = self.make_set("dxh", {"s_col.png": noise_image(64), "s_normal.png": normal, "s_height.png": height})
+        result = self.clean_ok(folder)
+        made = self.pixels(self.map_path(result, "normal"))
+        self.assertTrue(np.array_equal(made[:, :, 1], 255 - normal[:, :, 1]))
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "normal_convention"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("DirectX", messages[0])
+        height, normal = self.relief()
+        folder = self.make_set("glh", {"s_col.png": noise_image(64), "s_normal.png": normal, "s_height.png": height})
+        result = self.clean_ok(folder)
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        self.assertNotIn("normal_convention", [w["code"] for w in result["warnings"]])
+
+    # A normal map that says nothing and has no height beside it is read as OpenGL, and the import says so.
+    def test_normal_assumed_is_said(self):
+        _, normal = self.relief()
+        folder = self.make_set("bare", {"s_col.png": noise_image(64), "s_normal.png": normal})
+        result = self.clean_ok(folder)
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "normal_convention"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("OpenGL", messages[0])
+
     # The alpha of a base color becomes the opacity map, and an opaque base color gives none.
     def test_alpha_becomes_opacity(self):
         folder = self.make_set("alpha", {})

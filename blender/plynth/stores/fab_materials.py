@@ -5,8 +5,8 @@ import bpy
 from . import fab_names
 from .. import shading
 from ..importers import hints
-from ..materials import (image_rank, is_linear_file, map_math, names, read_image, srgb_to_linear, to_bytes,
-                         to_words, write_grey, write_png)
+from ..materials import (image_rank, is_linear_file, map_math, names, packed_channel_held, read_image,
+                         srgb_to_linear, to_bytes, to_words, write_grey, write_png)
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 ALL_CHANNELS = CHANNELS + shading.EXTRA_CHANNELS
@@ -224,11 +224,13 @@ def write_flipped_normal(path, folder, stem):
     return target
 
 
-# Writes one channel of a packed map as a grey image and returns its path, 16 bit for a deeper source.
-def write_packed_channel(path, folder, stem, channel, index):
+# Writes one channel of a packed map as a grey image and returns its path, 16 bit for a deeper source. With
+# inverted the map is one minus the channel, as a roughness from a smoothness is.
+def write_packed_channel(path, folder, stem, channel, index, inverted=False):
     pixels, bits = read_image(path)
     target = os.path.join(folder, "%s_%s.png" % (stem, channel))
-    write_grey(target, pixels[:, :, index], bits > 8)
+    plane = pixels[:, :, index]
+    write_grey(target, 1.0 - plane.clip(0.0, 1.0) if inverted else plane, bits > 8)
     return target
 
 
@@ -249,7 +251,12 @@ def maps_from_set(ctx, entry, folder, stem, used, hint="", lod=0):
     if entry["packed"]:
         packed = best_file(ctx, "packed", entry["packed"], used, lod)
         for channel, index in names.packed_layout(packed):
-            if channel in PACKED_CHANNELS and channel not in chosen:
+            if not packed_channel_held(packed, index):
+                ctx.warn("unused_image", "%s has no alpha, so its %s was not read." % (
+                    os.path.basename(packed), "smoothness" if channel == "gloss" else channel))
+            elif channel == "gloss" and "roughness" not in chosen:
+                chosen["roughness"] = write_packed_channel(packed, folder, stem, "roughness", index, True)
+            elif channel in PACKED_CHANNELS and channel not in chosen:
                 chosen[channel] = write_packed_channel(packed, folder, stem, channel, index)
     if "specular" in chosen:
         ior = DEFAULT_GLASS_IOR if "transmission" in chosen else DEFAULT_IOR

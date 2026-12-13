@@ -119,6 +119,54 @@ class NameTests(unittest.TestCase):
         self.assertEqual(names.packed_layout("T_Rock_MRA.png"), (("metallic", 0), ("roughness", 1), ("occlusion", 2)))
         self.assertEqual(names.packed_layout("T_Rock_RMA.png"), (("roughness", 0), ("metallic", 1), ("occlusion", 2)))
         self.assertEqual(names.packed_layout("T_Rock_ORDp.png"), (("occlusion", 0), ("roughness", 1), ("height", 2)))
+        self.assertEqual(names.packed_layout("T_Rock_MRAO.png"), (("metallic", 0), ("roughness", 1), ("occlusion", 2)))
+        self.assertEqual(names.packed_layout("T_Rock_RMO.png"), (("roughness", 0), ("metallic", 1), ("occlusion", 2)))
+        self.assertEqual(names.packed_layout("T_Rock_ORD.png"), (("occlusion", 0), ("roughness", 1), ("height", 2)))
+        self.assertEqual(names.packed_layout("T_Rock_ORMH.png"),
+                         (("occlusion", 0), ("roughness", 1), ("metallic", 2), ("height", 3)))
+
+    # Channel words written as one word name a packed map: the packed export of a paint tool, glTF's metallic and
+    # roughness picture and Unity's two, whose smoothness sits in the alpha.
+    def test_joined_packed_names(self):
+        orm = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
+        gltf = (("roughness", 1), ("metallic", 2))
+        cases = {
+            "T_Chair_OcclusionRoughnessMetallic.png": orm, "Chair_AmbientOcclusionRoughnessMetallic_4K.png": orm,
+            "ChairAoRoughMetal.png": orm, "Chair_metallicRoughness.png": gltf, "Chair_RoughnessMetallic_2k.png": gltf,
+            "chair_metallicroughness.png": gltf,
+            "Wood_MetallicSmoothness.png": (("metallic", 0), ("gloss", 3)),
+            "Wood_MaskMap.png": (("metallic", 0), ("occlusion", 1), ("gloss", 3)),
+        }
+        for name, layout in cases.items():
+            self.assertEqual(names.classify(name)[0], "packed", name)
+            self.assertEqual(names.packed_layout(name), layout, name)
+            self.assertEqual(fab_names.classify(name)[0], "packed", name)
+        self.assertEqual(fab_names.set_key("T_Chair_OcclusionRoughnessMetallic.png"), "chair")
+
+    # A material's own name is never read as a packed map: words apart keep their last word, and two short words
+    # written as one are a name.
+    def test_names_that_are_not_packed(self):
+        cases = {
+            "Rusty_Metal_Roughness.png": "roughness", "Metal_Rough.png": "roughness", "Leaf_Mask.png": "opacity",
+            "Leaf_Mask_Map.png": "opacity", "RoughMetal_BaseColor.png": "base_color",
+            "Rock_Metallic_Roughness.png": "roughness",
+        }
+        for name, kind in cases.items():
+            self.assertEqual(names.classify(name)[0], kind, name)
+
+    # Words of other tools land on their channel: a specular colour is no base color, bits after a word are left
+    # out, and a transparency after a colour word is the alpha of that picture.
+    def test_more_tool_words(self):
+        cases = {
+            "Rock_SpecularColor.png": ("specular", None), "rock_REFL_2K.jpg": ("specular", None),
+            "rock_DISP16_2K.tif": ("height", None), "rock_NRM16_2K.tif": ("normal", None),
+            "Rock_Scattering.png": ("subsurface", None), "rock_normal-ogl.png": ("normal", "opengl"),
+            "T_Rock_H.png": ("height", None), "T_Rock_E.png": ("emission", None), "H.png": (None, None),
+            "Wood_AlbedoTransparency.png": ("base_color", None), "Rock_Transparency.png": (None, None),
+        }
+        for name, expected in cases.items():
+            self.assertEqual(names.classify(name), expected, name)
+        self.assertTrue(names.alpha_is_opacity("Wood_AlbedoTransparency.png"))
 
     # The names that worked before still work.
     def test_old_names(self):
