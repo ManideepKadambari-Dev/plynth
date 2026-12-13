@@ -572,7 +572,7 @@ TEST_CASE("picking a quality target keeps the budget choices", "[core][budget][c
     CHECK(project.settings.budget == choices);
 }
 
-TEST_CASE("a saved texture size for set dressing, removed in 0.5.6, is dropped when read", "[core][budget][choices]")
+TEST_CASE("a saved texture size for set dressing, removed in 0.6.0, is dropped when read", "[core][budget][choices]")
 {
     PartTextureBudget read;
     const Json saved = Json::parse(R"({"sizes": {"item": 1024, "dressing": 512}})");

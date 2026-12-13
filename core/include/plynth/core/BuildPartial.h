@@ -33,7 +33,7 @@ inline constexpr std::string_view kBuildPrintsFormat = "plynth-build-prints";
 // Raised whenever the layout of the prints changes, so old prints never match. The worker's own code is part of the
 // shared print (workerCodeHash), so a change to a worker script needs no raise.
 // 2: 0.5.0 shell triangulation (issue 188).
-// 3: 0.5.6 the worker code hash joins the shared print.
+// 3: 0.6.0 the worker code hash joins the shared print.
 inline constexpr int kBuildPrintsVersion = 3;
 inline constexpr std::string_view kPartialStateFileName = "partial-state.json";
 // The worker's code for a refused partial build.
@@ -100,7 +100,7 @@ inline constexpr std::string_view kExportPrintsFormat = "plynth-export-prints";
 // Raised whenever the layout of the kept records changes, so older builds and exports are made again. A change to a
 // worker script needs no raise: the worker code hash is part of the build's shared print and of the export's job print.
 // 2: 0.5.0 export cuts, weight and glass (issues 182, 185) and shell triangulation (issue 188).
-// 3: 0.5.6 the worker code hash joins the prints.
+// 3: 0.6.0 the worker code hash joins the prints.
 inline constexpr int kKeptVersion = 3;
 
 // A file's name below a folder (forward slashes) with its size and write time.

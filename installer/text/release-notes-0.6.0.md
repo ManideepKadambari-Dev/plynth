@@ -1,8 +1,10 @@
+# Plynth 0.6.0 alpha: closer looks, faster open worlds
+
 Plynth turns a 2D floor plan image into a game-ready 3D building for Unreal Engine. Load a plan, mark walls, rooms, openings and furniture, and press Build. Blender builds the building in the background and Plynth exports it as FBX or GLB with textures. Everything the app does is also available from the command line, so scripts can make buildings without the window.
 
+This is the 0.6.0 alpha, the second alpha. The version number stays plain 0.6.0, and the app, the installer and the update dialog say "alpha". It works end to end, but expect rough edges and keep a copy of projects you care about. It is free and open source.
 
-
-This is the second alpha. The version number stays plain 0.5.6, and the app, the installer and the update dialog say "alpha". It works end to end, but expect rough edges and keep a copy of projects you care about. It is free and open source.
+This release is about three things. Buildings look better up close and inside: walls, floors, ceilings, roofs, trims and stairs are built without gaps, overlaps and flicker, and lights have real brightness. Big open worlds run faster in Unreal Engine 5.9 and 5.8: one glass mesh for each building, small parts joined for each floor, and lights that only exist near the camera. And the whole code went through a full review, which brought dozens of fixes to builds, saves, exports and the Unreal Engine link, listed below.
 
 ## Rooms
 
@@ -36,7 +38,7 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 ## Performance
 
-- **Occlusion tests.** The 0.5.5 marks on glass and small pieces did not stop Unreal's occlusion queries (about 9,900 a frame in the 500 building test), so sends no longer set them and the first send puts them back to the engine's defaults. Each mesh without Nanite, such as glass, costs Unreal one query a frame. A send to a project with Unreal's default `r.HZBOcclusion 0` now says how many the building has, and `r.HZBOcclusion=1` under `[SystemSettings]` in the project's `Config/DefaultEngine.ini` tests them all in one pass with the same picture. Plynth changes no project setting.
+- **Occlusion tests.** The 0.5.5 marks on glass and small pieces did not stop Unreal's occlusion queries (about 9,900 a frame in the 500 building test), so sends no longer set them and the first send puts them back to the engine's defaults. Each mesh without Nanite, such as glass, costs one query a frame. A send to a project with Unreal's default `r.HZBOcclusion 0` now says how many the building has, and `r.HZBOcclusion=1` under `[SystemSettings]` in the project's `Config/DefaultEngine.ini` tests them all in one pass with the same picture. Plynth changes no project setting.
 
 - **Glass in one mesh.** A send to Unreal Engine now puts the glass of every window, door, railing and other part, of library assets, of placed kit pieces and of the closed door leaves and window sashes into the building's one glass mesh. Everything else keeps only its frames and draws with Nanite, which never takes an occlusion query, so a building has one or two components without Nanite instead of one for each piece with glass (about 23 in the house before). When the real doors appear near the player, the building's glass hides the leaves' panes and each real leaf carries its own, so glass moves with an opening door; the doors stay real while one stands open. The near openings component is the new class `BPC_PlynthNearOpenings`, and the occlusion note now appears only for a building with more than 8 meshes without Nanite. Up close nothing looks different. Kit wall pieces no longer hold a door or window of their own as well as the building's, so every opening has one frame and one pane, and the next send gives the building new kit pieces without them (see Reliability).
 
@@ -108,17 +110,17 @@ This is the second alpha. The version number stays plain 0.5.6, and the app, the
 
 
 
-- `PlynthSetup.exe`: the installer. It installs for your user only, needs no administrator rights, adds a Start menu entry and puts `plynth` on your command line path. Also on the mirror at https://pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev/releases/v0.5.6/PlynthSetup.exe
+- `PlynthSetup.exe`: the installer. It installs for your user only, needs no administrator rights, adds a Start menu entry and puts `plynth` on your command line path. Also on the mirror at https://pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev/releases/v0.6.0/PlynthSetup.exe
 
-- `Plynth-0.5.6-windows-x64.zip`: the portable copy. Unpack it anywhere and run `plynth.exe`. It changes no PATH.
+- `Plynth-0.6.0-windows-x64.zip`: the portable copy. Unpack it anywhere and run `plynth.exe`. It changes no PATH.
 
-- `Plynth-0.5.6-third-party-sources.zip`: the exact sources of the libraries Plynth uses. It holds no program.
+- `Plynth-0.6.0-third-party-sources.zip`: the exact sources of the libraries Plynth uses. It holds no program.
 
 - `SHA256SUMS.txt`: checksums of the files above. To check one in PowerShell, run `Get-FileHash <file>` and compare the result with the line in this file.
 
 
 
-Plynth's own source code is the tag `v0.5.6` of this repository.
+Plynth's own source code is the tag `v0.6.0` of this repository.
 
 
 

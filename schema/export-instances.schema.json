@@ -53,7 +53,7 @@
             }
           },
           "merged": {
-            "description": "0.5.6: set on a mesh that joins the small parts of one floor (the job's shaping merge_parts), with model.kind merged and one placement at the building's frame. floor is the floor id, parts the plan ids of the parts it holds, kinds their part kinds.",
+            "description": "0.6.0: set on a mesh that joins the small parts of one floor (the job's shaping merge_parts), with model.kind merged and one placement at the building's frame. floor is the floor id, parts the plan ids of the parts it holds, kinds their part kinds.",
             "type": "object",
             "required": ["floor", "parts", "kinds"],
             "additionalProperties": false,

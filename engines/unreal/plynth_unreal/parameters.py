@@ -131,7 +131,7 @@ VARIATION = Feature(None, [
 CUSTOM_DATA_INDEX = {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5}
 CUSTOM_DATA_INDEX.update((name, CUSTOM_DATA_FLOATS + lane * COPY_LANE_FLOATS)
                          for lane, name in enumerate(COPY_VALUE_NAMES))
-# 0.5.6: 1 in the building glass component's custom primitive data while its real doors and windows stand in for the
+# 0.6.0: 1 in the building glass component's custom primitive data while its real doors and windows stand in for the
 # still leaves, which hides the leaves' panes in the glass mesh (those marked with 1 in UV channel LEAF_GLASS_UV).
 LEAF_GLASS_INDEX = CUSTOM_DATA_FLOATS + COPY_LANES * COPY_LANE_FLOATS
 CUSTOM_DATA_INDEX["PlynthLeafGlass"] = LEAF_GLASS_INDEX
@@ -236,7 +236,7 @@ FEATURES = {
     # light temperature colour). A game's night exposure is about 2 times its day exposure (the test level's, 1 stop),
     # where a room picture at its own brightness is already near white, so a lit room glows at most about 0.4 of it to
     # stay under white and keep its colour (bright colours wash out to white in the tone curve), and a dark room 0.03
-    # so it reads dark. Far glass matches a lit room. The 0.5.6 run measured the lit rooms warm and under white at 0.1
+    # so it reads dark. Far glass matches a lit room. The 0.6.0 run measured the lit rooms warm and under white at 0.1
     # with an exposure 5.7 times the day's, the same brightness as 0.3 at 2 times.
     "night_windows": Feature("UseNightWindows", [
         Param("NightLitGlow", "scalar", 0.3),

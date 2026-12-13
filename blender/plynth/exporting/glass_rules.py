@@ -1,6 +1,6 @@
 import math
 
-# The rules of the building glass (0.5.6): in an Unreal send the glass of every part that never moves, Plynth-made or a
+# The rules of the building glass (0.6.0): in an Unreal send the glass of every part that never moves, Plynth-made or a
 # library asset, and of the kit pieces placed in the building goes into the building's one glass mesh, so every
 # opaque mesh can be Nanite and only the glass and the leaves that swing draw without it. Plain Python with no Blender.
 

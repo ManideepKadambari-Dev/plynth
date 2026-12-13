@@ -80,7 +80,7 @@ Answer roomSet(const RunContext& context, const SetOptions& options) {
     const std::string name = "room set";
     if (!options.dressing.empty()) {
         return badArguments(name, "bad_arguments",
-                            "Set dressing was removed in 0.5.6: Plynth no longer adds props. Place furniture with place "
+                            "Set dressing was removed in 0.6.0: Plynth no longer adds props. Place furniture with place "
                             "or item add.");
     }
     if (options.type.empty()) {
@@ -252,7 +252,7 @@ std::vector<CommandSpec> roomCommands() {
         addProjectOption(sub, options->project);
         sub.add_option("id", options->id, "Id of the room.")->type_name("id")->required();
         sub.add_option("--type", options->type, "Room type id, or none to clear it.")->type_name("id|none");
-        sub.add_option("--dressing", options->dressing, "Removed in 0.5.6 with set dressing; refused.")
+        sub.add_option("--dressing", options->dressing, "Removed in 0.6.0 with set dressing; refused.")
             ->type_name("on|off");
         return [options](const RunContext& context) { return roomSet(context, *options); };
     };

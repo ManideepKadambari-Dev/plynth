@@ -40,7 +40,7 @@ def shows_opaque(ctx, mesh):
 
 # Returns the names of the mesh components of the send whose mesh draws without Nanite while it shows an opaque
 # surface: glass left in an opaque piece, which costs the piece Nanite and an occlusion query each frame. The export
-# puts the glass of every part that never moves into the building's glass mesh (0.5.6), so this finds none unless
+# puts the glass of every part that never moves into the building's glass mesh (0.6.0), so this finds none unless
 # that went wrong. No mesh component draws without Nanite on purpose while it shows an opaque surface: the real door
 # leaves near the player keep their glass, but they are child actors, and away from the player each shows as a still
 # copy without its glass. Glass meshes, far glass twins and decals show no opaque slot of their own. Empty when the

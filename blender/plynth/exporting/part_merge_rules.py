@@ -1,4 +1,4 @@
-# The rules behind the merged parts of an Unreal send (0.5.6), without Blender, so they are tested on their own
+# The rules behind the merged parts of an Unreal send (0.6.0), without Blender, so they are tested on their own
 # (tests/plain/test_part_merge_rules.py). exporting/part_merge.py and exporting/kit_merge.py read and change the scene
 # and apply them.
 #

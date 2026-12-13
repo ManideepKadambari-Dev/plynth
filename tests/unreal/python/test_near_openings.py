@@ -328,7 +328,7 @@ class NearStepTests(unittest.TestCase):
     def job(self, doc=None, **changes):
         return near_job(self, doc, **changes)
 
-    # Says every building glass mesh of the test carries the leaf marks, as one a 0.5.6 export made does.
+    # Says every building glass mesh of the test carries the leaf marks, as one a 0.6.0 export made does.
     def marked(self):
         patch = mock.patch.object(opening_holders, "has_leaf_marks", lambda path: True)
         patch.start()
@@ -353,7 +353,7 @@ class NearStepTests(unittest.TestCase):
     def test_glass_mesh_marked_by_its_export_version(self):
         tags = {}
         with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__(tag, value)):
-            for version, wanted in (("0.5.5", "0"), ("0.5.6", "1"), ("0.6.0", "1"), ("0.6.0-alpha", "1")):
+            for version, wanted in (("0.5.5", "0"), ("0.5.9", "0"), ("0.6.0", "1"), ("0.6.1", "1"), ("0.6.0-alpha", "1")):
                 ctx = type("Ctx", (), {"job": {"plynth_version": version}})()
                 meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_Glass")
                 self.assertEqual(tags[near.LEAF_MARKS_TAG], wanted, version)
@@ -744,7 +744,7 @@ CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.G
                "/Script/Engine.SceneComponent.K2_GetComponentToWorld",
                "/Script/Engine.SceneComponent.SetVisibility",
                "/Script/Engine.PrimitiveComponent.SetCollisionEnabled",
-               # 0.5.6, checked against the Unreal 5.9 headers: the leaf panes and the open leaf test.
+               # 0.6.0, checked against the Unreal 5.9 headers: the leaf panes and the open leaf test.
                "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat",
                "/Script/Engine.SceneComponent.K2_GetComponentRotation",
                "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator",

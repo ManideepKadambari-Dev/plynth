@@ -755,7 +755,7 @@ def glass_opacity(g, own, coordinates):
 
 
 # Returns what keeps a pane: 0 on the panes of the still door leaves and window sashes while the building's real doors
-# are there (0.5.6), 1 everywhere else. The building's glass mesh marks those panes with 1 in UV channel LEAF_GLASS_UV,
+# are there (0.6.0), 1 everywhere else. The building's glass mesh marks those panes with 1 in UV channel LEAF_GLASS_UV,
 # and the near openings component sets PlynthLeafGlass in the glass component's custom primitive data to 1 while the
 # real doors, which carry their own glass, stand in the leaves' place. Any other mesh or component reads 0 and keeps
 # everything. It multiplies the glass opacity and the opacity mask, so an interior window, which is masked, hides the
