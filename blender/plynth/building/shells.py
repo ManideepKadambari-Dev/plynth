@@ -77,11 +77,18 @@ def make_shell(ctx, part, collection):
     return obj
 
 
-# Takes a shell that failed part way out of the scene, so no half built object or mesh is left behind. The temporary
-# materials are removed by the caller once nothing uses them.
+# Takes a shell that failed part way out of the scene, so no half built object or mesh is left behind. A cut swaps the
+# object's mesh for a new one and removes the first, so the mesh the object holds now is removed as well as the first
+# one when it is still there. The temporary materials are removed by the caller once nothing uses them.
 def remove_half_built(obj, mesh):
+    held = [obj.data, mesh]
     bpy.data.objects.remove(obj)
-    bpy.data.meshes.remove(mesh)
+    for item in held:
+        try:
+            if item.users == 0:
+                bpy.data.meshes.remove(item)
+        except ReferenceError:
+            pass
 
 
 # Returns the point of a place on an opening's own frame: lateral u, height v above the sill and w along the
@@ -337,11 +344,22 @@ def add_pane(bm, recipe, opening, pane):
 
 
 # Returns a function that sets the UVs of a face of the two big surfaces, in metres: u round the centre at the true
-# distance from it (one radius for the whole face, so a face is not sheared), v the way up the surface from the foot.
-# The inner surface is turned round so a texture is not mirrored when seen from inside.
+# distance from it (one radius for the whole face, so a face is not sheared), v the way up the surface from the foot,
+# found from the nearest point of the profile so the steep foot of a dome gets its true height too. The inner surface
+# is turned round so a texture is not mirrored when seen from inside.
 def polar_mapper(recipe, kind):
     cx, cy = recipe["centre"]
-    length = _frame.length_table(kind.profile, _frame.mean_radius(recipe), recipe["rise"])
+    base = recipe["base"]
+    mean = _frame.mean_radius(recipe)
+    locate = _frame.length_locator(kind.profile, mean, recipe["rise"])
+    heights = {}
+
+    def way_up(vert, rho, r):
+        key = vert
+        if key not in heights:
+            x = min(1.0, r / rho) * mean if rho > 1e-9 else 0.0
+            heights[key] = locate(x, vert.co.z - base)
+        return heights[key]
 
     def mapper(face, layer, inside):
         centre = face.calc_center_median()
@@ -354,9 +372,8 @@ def polar_mapper(recipe, kind):
             theta = math.atan2(dy, dx)
             theta += _frame.TAU * round((look - theta) / _frame.TAU)
             rho = _frame.radius_at(recipe, theta)
-            t = min(1.0, r / rho) if rho > 1e-9 else 0.0
             u = theta * across
-            loop[layer].uv = (-u if inside else u, length(t))
+            loop[layer].uv = (-u if inside else u, way_up(loop.vert, rho, r))
     return mapper
 
 

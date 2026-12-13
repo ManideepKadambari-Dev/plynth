@@ -68,7 +68,7 @@ class PaneTests(ShellBase):
         bm = bmesh.new()
         try:
             shells.add_pane(bm, recipe, opening, (Vector((3.0, 0.0, 1.5)), Vector((0.0, 0.0, 1.0))))
-            self.assertGreater(len(bm.faces), 8)
+            self.assertEqual(len(bm.faces), 8)
             for vert in bm.verts:
                 self.assertTrue(all(math.isfinite(c) and abs(c) < 1000.0 for c in vert.co))
         finally:
