@@ -850,8 +850,9 @@ TEST_CASE("a room's floor is the room less its walls as built, and an open wall 
     const double solid = roomShape(squareWithRoom(), squareWithRoom().rooms[0]).area;
     const RoomShape shape = roomShape(open, open.rooms[0]);
     REQUIRE(shape.area == Approx(asBuiltArea(open, true)).margin(1e-6));
-    // The inner half of the open wall's band, 0.1 by 3.8 between the corner bands, is floor now.
-    CHECK(shape.area == Approx(solid + 0.38).margin(1e-3));
+    // The inner half of the open wall's band, 0.1 by 3.8 between the corner bands, is floor now, and so is the half
+    // of each inner corner square on the open wall's side of the mitre that the solid walls end on, 0.1 by 0.1 over two.
+    CHECK(shape.area == Approx(solid + 0.38 + 2.0 * 0.005).margin(1e-3));
 }
 
 TEST_CASE("an opening that reaches the wall top gets a head in the room's ceiling", "[core][build][rooms]") {

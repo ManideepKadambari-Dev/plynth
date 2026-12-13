@@ -353,7 +353,7 @@ TEST_CASE("a band follows a leaning wall's face", "[slope][band]") {
     for (const Sweep& s : made.sweeps) {
         for (const auto& section : s.sections) {
             for (const Vec3& p : section) {
-                if (std::fabs(p.z - 1.0) < 1e-6 && p.x > 1.0 && p.x < 3.0) outermost = std::max(outermost, p.y);
+                if (std::fabs(p.z - 1.0) < 1e-6) outermost = std::max(outermost, p.y);
             }
         }
     }

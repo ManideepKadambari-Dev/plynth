@@ -436,7 +436,12 @@ TEST_CASE("the slab leaves out the band of a wall that rises through it", "[core
     const BuildPlan plain = makeBuildPlan(house(3.0, 3.0), {});
     CHECK(inSlab(plain, planToWorld({3.0, 0.05})));
 
-    Project tall = house(3.0);
+    // A wall set taller than its storey rises through the slab where no floor stands over it, and is held to the
+    // ceiling, so the slab covers it, where the floor above does.
+    Project tall = house(3.0, 3.0);
     tall.plan.floors[0].walls[0].height = 4.0;
     CHECK_FALSE(inSlab(makeBuildPlan(tall, {}), planToWorld({3.0, 0.05})));
+    Project covered = house(3.0);
+    covered.plan.floors[0].walls[0].height = 4.0;
+    CHECK(inSlab(makeBuildPlan(covered, {}), planToWorld({3.0, 0.05})));
 }

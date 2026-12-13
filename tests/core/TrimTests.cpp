@@ -261,7 +261,8 @@ TEST_CASE("A casing narrows where a wall meets the face beside the door", "[trim
     // A door that fills the free face leaves no room for a casing on that face.
     Project tight = squareRoom();
     addOpening(tight, "o1", "w1", OpeningType::Door, 0.56, 0.9, 2.1, 0.0);
-    const TrimBuild* tightCasing = kindOf(trimOf(tight), TrimKind::Casing);
+    const std::vector<TrimBuild> tightAll = trimOf(tight);
+    const TrimBuild* tightCasing = kindOf(tightAll, TrimKind::Casing);
     REQUIRE(tightCasing != nullptr);
     REQUIRE(tightCasing->sweeps.size() == 1);
     CHECK(pathOf(tightCasing->sweeps.front()).front().y > 0.0);
