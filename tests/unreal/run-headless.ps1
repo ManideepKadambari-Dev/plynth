@@ -453,22 +453,33 @@ function Measure-NightPicture([string]$path, [bool]$withSky = $true) {
 }
 
 # The lit windows of the fake interiors night picture must glow warm and stay under white. Lit pixels are those at
-# 120 or more on a dark night; at most NightWindowWhiteLimit percent of them may be near white (every channel at 235
-# or more) and their red must be at least NightWindowWarmth above their blue. In the 0.5.6 run before the warm glow
-# 17 percent were near white and red was 25 above blue.
+# 120 or more on a dark night that the building's night light made at least NightWindowGain brighter than the unlit
+# picture of the same view (night_picture's <name>-unlit.png: its lights off, NightAmount 0), so moonlit trims and
+# walls, the same in both, do not count; at most NightWindowWhiteLimit percent of them may be near white (every
+# channel at 235 or more) and their red must be at least NightWindowWarmth above their blue. In an earlier run before
+# the warm glow 17 percent were near white and red was 25 above blue. The night pictures from NightWindowDistances
+# metres show the building as it draws there: room lights (50 m), the far glass twin (120 m) and the far version (300 m).
 $script:NightWindowWhiteLimit = 8.0
 $script:NightWindowWarmth = 40.0
+$script:NightWindowGain = 24.0
+$script:NightWindowDistances = @(50, 120, 300)
 
 function Measure-NightWindows([string]$path) {
     if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    $unlitPath = $path.Substring(0, $path.Length - 4) + '-unlit.png'
+    if (-not (Test-Path $unlitPath)) { return @{ Passed = $false; Note = "no unlit picture at $unlitPath" } }
     Add-Type -AssemblyName System.Drawing
     $bitmap = New-Object System.Drawing.Bitmap $path
+    $unlit = New-Object System.Drawing.Bitmap $unlitPath
     try {
         $lit = 0; $white = 0; $red = 0.0; $blue = 0.0
         for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
             for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
                 $pixel = $bitmap.GetPixel($x, $y)
-                if ((0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B) -lt 120) { continue }
+                $bright = 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                if ($bright -lt 120) { continue }
+                $before = $unlit.GetPixel($x, $y)
+                if ($bright - (0.2126 * $before.R + 0.7152 * $before.G + 0.0722 * $before.B) -lt $script:NightWindowGain) { continue }
                 $lit++
                 $red += $pixel.R; $blue += $pixel.B
                 if ([Math]::Min($pixel.R, [Math]::Min($pixel.G, $pixel.B)) -ge 235) { $white++ }
@@ -479,7 +490,7 @@ function Measure-NightWindows([string]$path) {
         $warmth = ($red - $blue) / $lit
         $passed = $whitePercent -le $script:NightWindowWhiteLimit -and $warmth -ge $script:NightWindowWarmth
         return @{ Passed = $passed; Note = ('{0} lit samples, {1:N1}% near white (at most {2}), red {3:N1} above blue (at least {4})' -f $lit, $whitePercent, $script:NightWindowWhiteLimit, $warmth, $script:NightWindowWarmth) }
-    } finally { $bitmap.Dispose() }
+    } finally { $bitmap.Dispose(); $unlit.Dispose() }
 }
 
 # A lived-in night street shows warm lamp light: rooms behind the windows and the washes of downlights and soffits.
@@ -883,11 +894,24 @@ try {
             Add-Step "${label}: day picture at NightAmount 0" ($day -and (Test-Path $dayShot)) $dayShot
             $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+            # Lights are scaled to the level's sun or moon at the send, so a level turned to night is sent again, as a
+            # user does; the day send's lamps are scaled to the golden hour sun and leave the rooms dark at night.
+            $atNight = if ($dark) { Invoke-Send "$label-at-night" $first[$sample] } else { $null }
+            $dark = $dark -and $atNight -and -not (Get-AnswerProblem $atNight)
             $lit = $dark -and (Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$nightShot', 1.0, r'$scripts')")
             Add-Step "${label}: night picture at NightAmount 1" ($lit -and (Test-Path $nightShot)) $nightShot
             if ($lit) {
                 $windows = Measure-NightWindows $nightShot
                 Add-Step "${label}: the lit windows glow warm and under white" $windows.Passed $windows.Note
+                # The same building framed from where the room lights would fade by the default 40 m light distance
+                # (50 m), from where the far glass twin shows (120 m) and from where the far version shows (300 m):
+                # the windows must glow warm at every distance, so nothing goes dark or pops on the way out.
+                foreach ($metres in $script:NightWindowDistances) {
+                    $farShot = Join-Path $script:shots "$label-night-${metres}m.png"
+                    $made = Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$farShot', 1.0, r'$scripts', $metres)"
+                    $farWindows = if ($made) { Measure-NightWindows $farShot } else { @{ Passed = $false; Note = "no picture at $farShot" } }
+                    Add-Step "${label}: the lit windows glow warm and under white at $metres m" $farWindows.Passed $farWindows.Note
+                }
             }
             $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
