@@ -63,7 +63,8 @@ def close_all(left, right):
 # Works out what a material's instance sets, from its entry in the materials file and the texture asset names
 # by file. Anything at its default is left out, so the master decides it. The result holds only plain
 # values: switches, scalars and vectors by parameter name, textures by parameter name to asset name, the master's
-# default textures by parameter name to asset name, the property overrides (blend, shading model, two sided) and
+# default textures by parameter name to asset name, the property overrides (blend, shading model, two sided, and
+# for a cut-out the opacity level it is cut at when the file gives one) and
 # the names of what the master cannot show ("not_exact"). weathering says the file has the
 # building's weathering, which every building material that is not furniture blends. Nothing here needs the
 # engine.
@@ -106,6 +107,8 @@ def plan(entry, texture_assets, weathering=False, shape_wear=False):
              "two_sided": bool(overrides["two_sided"]),
              "overrides": {"blend": blend, "model": model, "two_sided": bool(overrides["two_sided"])},
              "not_exact": not_exact}
+    if blend == "masked" and entry.get("opacity_clip") is not None:
+        found["overrides"]["opacity_clip"] = round(float(entry["opacity_clip"]), 5)
     if defaults:
         found["defaults"] = defaults
     return found

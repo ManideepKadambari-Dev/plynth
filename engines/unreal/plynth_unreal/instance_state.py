@@ -57,8 +57,9 @@ def switch_value(target, name):
 
 
 # Returns what an instance sets itself: its parent, its scalar, color and texture overrides, the static
-# switches whose value differs from its parent's and the two sided override. Returns None when the engine will
-# not show it.
+# switches whose value differs from its parent's and the property overrides. The opacity level of a cut-out is
+# listed only when the instance sets it, so an instance made before that setting keeps its fingerprint. Returns None
+# when the engine will not show it.
 def snapshot(instance):
     try:
         parent = ue.try_get(instance, "parent")
@@ -81,6 +82,8 @@ def snapshot(instance):
                           str(ue.try_get(sides, "blend_mode", ""))]
         state["model"] = [bool(ue.try_get(sides, "override_shading_model", False)),
                           str(ue.try_get(sides, "shading_model", ""))]
+        if ue.try_get(sides, "override_opacity_mask_clip_value", False):
+            state["opacity_clip"] = scalar_value(ue.try_get(sides, "opacity_mask_clip_value", 0.0))
         return state
     except Exception as error:
         ue.warn("could not read the parameters of %s: %s" % (instance.get_name(), error))
