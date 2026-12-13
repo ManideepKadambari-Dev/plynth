@@ -13,8 +13,10 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # night from MPC_Plynth (issue 270). 8: an instance whose CopyLane names a lane reads its colour and roughness from
 # that lane of the component's custom primitive data, so building materials that differ only in those share one
 # instance (issue 268). 9: glass and masked interior windows hide the panes of the still door leaves and window sashes
-# while the real doors are there (leaf_panes_kept).
-GRAPH_VERSION = "master-graph-11"
+# while the real doors are there (leaf_panes_kept). 12: a window's lit choice is shifted by the copy's seed the way the
+# far version's glow is, and the cell's side and value are worked out so a pane gets one value and the far version's
+# bake the same, so the glass twin and the far version light the same windows without speckle.
+GRAPH_VERSION = "master-graph-12"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -614,21 +616,40 @@ def interior_color(g):
 
 # The night of issue 270 as material code. The window is cut into the same cells as the interior rooms; each cell is
 # lit or dark by its place, the side it faces (so a room seen from the front and from the side need not match) and
-# the copy's seed, with LitShare of them lit, and a lit room glows between 0.7 and 1.3 times NightLitGlow by the same
-# hash, so windows differ. Gives the factor the room glow is multiplied by and the share of the far glass glow shown
-# (also the share of the warm tint). At a NightAmount of 0 it gives exactly 1 and 0, so the day look is the one of 0.5.4.
+# the copy's seed, which shifts the cell's value as the far version's glow shifts its baked one (far_proxy GLOW_CODE),
+# with LitShare of them lit, and a lit room glows between 0.7 and 1.3 times NightLitGlow by the same hash, so windows
+# differ. A pane of the building's glass mesh carries its window's value in V of the leaf marks map (1 plus the value,
+# Blender part_glass.mark_window_values), the one the far version's glow bakes, so a window is lit or dark as a whole and
+# the same as far away. Other glass works the value out by the pixel: the side is the pane's own flat face turned to the
+# camera, one of 64 directions, and the value an integer hash, as far_rules.window_value does; a smoothed vertex normal
+# or a sine of a large number gave neighbouring pixels of one pane different values, which showed as speckle. Gives the factor the room glow is multiplied by and the share of
+# the far glass glow shown (also the share of the warm tint). At a NightAmount of 0 it gives exactly 1 and 0, so the day
+# look is the one of 0.5.4.
 NIGHT_CODE = """
 if (Night <= 0.0) return float2(1.0, 0.0);
 float lit = 0.0;
 float h = 0.0;
-float3 n = float3(Nrm.x, Nrm.y, 0.0);
-float len = length(n);
-if (len >= 0.3) {
-    n /= len;
-    float3 side = cross(n, float3(0.0, 0.0, 1.0));
-    float2 cell = floor(float2(dot(Pos, side) / Room.x, Pos.z / Room.y));
-    float facing = dot(n.xy, float2(1.7, 3.1));
-    h = frac(sin(dot(cell + Seed.yz * 131.0 + facing * 17.0, float2(41.27, 19.93))) * 24634.6345);
+bool known = Win >= 0.5;
+float value = Win - 1.0;
+if (!known) {
+    float3 face = cross(ddy(Pos), ddx(Pos));
+    if (dot(face, Cam) < 0.0) face = -face;
+    float len = length(face);
+    if (len > 0.0 && length(face.xy) >= 0.3 * len) {
+        int k = ((int)floor(atan2(face.y, face.x) * 10.18591636 + 0.5) + 64) % 64;
+        float a = (float)k * 0.09817477;
+        float2 cell = floor(float2((Pos.x * sin(a) - Pos.y * cos(a)) / Room.x, Pos.z / Room.y));
+        uint v = ((uint)((int)cell.x + 65536) * 73856093u) ^ ((uint)((int)cell.y + 65536) * 19349663u);
+        v ^= (uint)k * 83492791u;
+        v ^= v >> 13;
+        v *= 1540483477u;
+        v ^= v >> 15;
+        value = (float)(v & 16777215u) / 16777216.0;
+        known = true;
+    }
+}
+if (known) {
+    h = frac(value + frac(dot(Seed.yz, float2(7.31, 3.77))));
     lit = h < Share ? 1.0 : 0.0;
 }
 float amount = saturate(Night);
@@ -662,9 +683,11 @@ def night_emissive(g, lit_room, own, collection):
     position = g.single(unreal.MaterialExpressionTransformPosition, g.node(unreal.MaterialExpressionWorldPosition),
                         transform_source_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_WORLD"),
                         transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
-    normal = to_local(g, g.node(unreal.MaterialExpressionVertexNormalWS))
-    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Nrm", normal, ""), ("Room", room_size, "RGB"),
-                                 ("Seed", copy_seed(g), ""), ("Night", amount, ""), ("Share", share, ""),
+    camera = to_local(g, g.node(unreal.MaterialExpressionCameraVectorWS))
+    baked = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "g")
+    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""),
+                                 ("Room", room_size, "RGB"), ("Seed", copy_seed(g), ""), ("Night", amount, ""),
+                                 ("Share", share, ""),
                                  ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],
                  "CMOT_FLOAT2", "Plynth night")
     mul = unreal.MaterialExpressionMultiply

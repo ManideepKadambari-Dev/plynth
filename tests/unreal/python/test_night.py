@@ -191,6 +191,10 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(fed[name].properties["parameter_name"], parameter)
         self.assertEqual(label(fed["Glow"]), "NightLitGlow")
         self.assertEqual(label(fed["Dark"]), "NightDarkGlow")
+        # A pane of the building glass brings its window's baked value in V of the leaf marks map.
+        self.assertEqual(type(fed["Win"]).__name__, "MaterialExpressionComponentMask")
+        self.assertIn("bool known = Win >= 0.5;", master_graph.NIGHT_CODE)
+        self.assertIn("float value = Win - 1.0;", master_graph.NIGHT_CODE)
 
     # At night a lit room is tinted by the warm window colour of the far glass, by the night code's window share, so
     # At night the room picture of an interior window takes no moonlight as a surface: its base colour fades with
@@ -255,12 +259,19 @@ class GraphTests(unittest.TestCase):
         self.assertIs(parameters.default_of("UseNightWindows"), False)
 
 
-# The lit choice of the night code, in Python, to check the formula: a cell's place, the side it faces and the seed.
+# The lit choice of the night code, in Python, to check the formula: a cell's place, the side it faces (one of 64
+# directions) and the seed, with the code's integer hash in 32 bits.
 def lit(cell_x, cell_y, normal, seed, share):
-    facing = normal[0] * 1.7 + normal[1] * 3.1
-    x = cell_x + seed[1] * 131.0 + facing * 17.0
-    y = cell_y + seed[2] * 131.0 + facing * 17.0
-    value = math.sin(x * 41.27 + y * 19.93) * 24634.6345
+    mask = 0xFFFFFFFF
+    side = (int(math.floor(math.atan2(normal[1], normal[0]) * 10.18591636 + 0.5)) + 64) % 64
+    value = (((cell_x + 65536) & mask) * 73856093) & mask
+    value ^= (((cell_y + 65536) & mask) * 19349663) & mask
+    value ^= (side * 83492791) & mask
+    value ^= value >> 13
+    value = (value * 1540483477) & mask
+    value ^= value >> 15
+    shift = seed[1] * 7.31 + seed[2] * 3.77
+    value = (value & 16777215) / 16777216.0 + shift - math.floor(shift)
     return (value - math.floor(value)) < share
 
 
@@ -274,15 +285,35 @@ class FormulaTests(unittest.TestCase):
         self.assertEqual(sum(lit(x, y, (1.0, 0.0), seed, 0.0) for x, y in cells), 0)
         self.assertEqual(sum(lit(x, y, (1.0, 0.0), seed, 1.0) for x, y in cells), len(cells))
 
-    # A room seen from the front and the same cell seen from the side are lit apart, and so are two copies.
+    # A room seen from the front and the same cell seen from the side are lit apart, and so are two copies: a copy's
+    # seed shifts every window's value, as the far version's glow does, so copies whose shifts lie apart differ.
     def test_front_side_and_copies_differ(self):
         cells = [(x, y) for x in range(0, 40) for y in range(0, 4)]
         seed = (0.3, 0.61, 0.17)
         front = [lit(x, y, (1.0, 0.0), seed, 0.5) for x, y in cells]
         side = [lit(x, y, (0.0, 1.0), seed, 0.5) for x, y in cells]
-        other = [lit(x, y, (1.0, 0.0), (0.3, 0.12, 0.88), 0.5) for x, y in cells]
+        other = [lit(x, y, (1.0, 0.0), (0.3, 0.5, 0.0), 0.5) for x, y in cells]
         self.assertGreater(sum(a != b for a, b in zip(front, side)), len(cells) // 4)
         self.assertGreater(sum(a != b for a, b in zip(front, other)), len(cells) // 4)
+
+    # The glass twin and the far version shift a window's value by the same seed, so they light the same windows.
+    def test_near_and_far_shift_alike(self):
+        from plynth_unreal.steps import far_proxy
+        self.assertIn("frac(dot(seed.yz, float2(7.31, 3.77)))", far_proxy.GLOW_CODE)
+        self.assertIn("frac(dot(Seed.yz, float2(7.31, 3.77)))", master_graph.NIGHT_CODE)
+        self.assertNotIn("131.0", master_graph.NIGHT_CODE)
+
+    # A pane's side comes from its own flat face turned to the camera, not from the smoothed vertex normal, and its
+    # value from an integer hash, so one pane never mixes lit and dark pixels.
+    def test_one_value_for_a_pane(self):
+        code = master_graph.NIGHT_CODE
+        self.assertIn("cross(ddy(Pos), ddx(Pos))", code)
+        self.assertIn("dot(face, Cam) < 0.0", code)
+        self.assertNotIn("Nrm", code)
+        self.assertNotIn("sin(dot(", code)
+        self.assertTrue(lit(3, 1, (1.0, 0.0), (0.0, 0.0, 0.0), 1.0))
+        tilted = [lit(x, 1, (1.0, 0.03), (0.0, 0.2, 0.4), 0.5) for x in range(40)]
+        self.assertEqual(tilted, [lit(x, 1, (1.0, 0.0), (0.0, 0.2, 0.4), 0.5) for x in range(40)])
 
 
 class Library:

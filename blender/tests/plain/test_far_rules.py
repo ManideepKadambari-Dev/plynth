@@ -1,5 +1,6 @@
 """Tests of the far version rules in plain Python, with no Blender: python -I test_far_rules.py"""
 import importlib.util
+import math
 import os
 import unittest
 
@@ -127,10 +128,36 @@ class FarRuleTests(unittest.TestCase):
             text = handle.read()
         night = text[text.index("NIGHT_CODE = "):]
         night = night[:night.index('"""', 20)]
-        for number in ("41.27", "19.93", "24634.6345", "131.0", "17.0", "1.7", "3.1", "0.3", "h < Share"):
+        for number in ("65536", "73856093u", "19349663u", "83492791u", "1540483477u", ">> 13", ">> 15", "16777215u",
+                       "16777216.0", "% 64", "10.18591636", "0.09817477", "7.31, 3.77", "0.3 * len", "h < Share"):
             self.assertIn(number, night)
-        self.assertEqual((rules.HASH_DOT, rules.HASH_SCALE, rules.SEED_SCALE, rules.FACING_SCALE, rules.FACING_DOT,
-                          rules.MIN_SIDEWAYS), ((41.27, 19.93), 24634.6345, 131.0, 17.0, (1.7, 3.1), 0.3))
+        self.assertEqual((rules.HASH_OFFSET, rules.HASH_PRIMES, rules.HASH_MIX, rules.HASH_BITS, rules.DIRECTIONS,
+                          rules.SEED_DOT, rules.MIN_SIDEWAYS),
+                         (65536, (73856093, 19349663, 83492791), 1540483477, 24, 64, (7.31, 3.77), 0.3))
+        self.assertAlmostEqual(rules.DIRECTIONS / (2.0 * math.pi), 10.18591636, places=7)
+        self.assertAlmostEqual(2.0 * math.pi / rules.DIRECTIONS, 0.09817477, places=7)
+
+    # A fixed pane and a sash beside it on one side are one window with one value even across a room cell's edge; a
+    # window on another side or far away keeps its own, and glass facing no wall gets none.
+    def test_window_values(self):
+        def pane(x0, x1, z0=1.0, z1=2.0, y=5.0, normal=(0.0, 1.0, 0.0)):
+            return ([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], normal)
+        middle = (0.0, 0.0, 0.0)
+        values = rules.window_values([pane(3.2, 3.95), pane(4.05, 4.8), pane(9.0, 10.0),
+                                      pane(3.2, 4.8, y=-5.0, normal=(0.0, 1.0, 0.0)),
+                                      ([(0.0, 0.0, 3.0), (1.0, 0.0, 3.0), (1.0, 1.0, 3.0)], (0.0, 0.0, 1.0))], middle)
+        self.assertEqual(values[0], values[1])
+        self.assertEqual(values[0], rules.window_value((4.0, 5.0, 1.5), (0.0, 1.0, 0.0)))
+        self.assertEqual(values[2], rules.window_value((9.5, 5.0, 1.5), (0.0, 1.0, 0.0)))
+        self.assertEqual(values[3], rules.window_value((4.0, -5.0, 1.5), (0.0, -1.0, 0.0)))
+        self.assertNotEqual(values[3], values[0])
+        self.assertIsNone(values[4])
+
+    # A pane seen a little off its true direction, as a smoothed or rounded normal gives, keeps its value.
+    def test_value_is_steady(self):
+        base = rules.window_value((1.0, 5.0, 1.5), (0.0, 1.0, 0.0))
+        self.assertEqual(base, rules.window_value((1.0, 5.0, 1.5), (0.02, 0.9998, 0.0)))
+        self.assertEqual(base, rules.window_value((1.0, 5.0, 1.5), (0.0, 0.99, 0.1)))
         parameters = os.path.join(HERE, "..", "..", "..", "engines", "unreal", "plynth_unreal", "parameters.py")
         with open(parameters, encoding="utf8") as handle:
             self.assertIn("(400.0, 300.0, 400.0, 0.0)", handle.read())

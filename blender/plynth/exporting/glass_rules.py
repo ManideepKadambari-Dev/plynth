@@ -20,7 +20,7 @@ KIT_GLASS_KIND = "kit_glass"
 # The kinds whose faces give the bounds a floor's meshes are checked against.
 WALL_BOUND_KINDS = ("walls", KIT_GLASS_KIND)
 # The UV map of the building's glass mesh that marks the panes of the door leaves and window sashes that swing: 1 in U
-# on their faces, 0 elsewhere. It is the second map (index LEAF_UV_INDEX), so the engine's material finds it; the
+# on their faces, 0 elsewhere; V holds 1 plus each window's lit value (part_glass.mark_window_values), 0 where none. It is the second map (index LEAF_UV_INDEX), so the engine's material finds it; the
 # engine hides those panes while the real doors, which carry their own glass, stand in the leaves' place.
 LEAF_UV = "Plynth_Leaf"
 LEAF_UV_INDEX = 1

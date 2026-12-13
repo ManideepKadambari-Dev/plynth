@@ -86,24 +86,25 @@ def drop_inside(mesh):
 
 
 # Paints the window glow into a mesh in world space (issue 221): a colour on every corner, the lit value of the window
-# in red and 1 in green on the faces of a glass material, 0 on every other face. The faces of one window touch, so each
-# group of glass faces that touch gets one value, from its middle and the way it faces.
+# in red and 1 in green on the faces of a glass material, 0 on every other face. The faces of one pane touch, and the
+# panes of one window lie close together, so each window gets one value (far_rules.window_values), as the building's
+# glass mesh carries it (part_glass.mark_window_values).
 def paint_glow(mesh, middle):
     glass = [far_rules.is_glass_material(m.name if m else "", bool(m and m.get("plynth_glass")))
              for m in mesh.materials]
     editor = bmesh.new()
     editor.from_mesh(mesh)
     faces = [f for f in editor.faces if f.material_index < len(glass) and glass[f.material_index]]
-    values = {}
-    for group in far_rules.face_groups([[v.index for v in f.verts] for f in faces]):
+    groups = far_rules.face_groups([[v.index for v in f.verts] for f in faces])
+    panes = []
+    for group in groups:
         members = [faces[i] for i in group]
-        points = [v.co for f in members for v in f.verts]
-        centre = sum(points, Vector()) / len(points)
         biggest = max(members, key=lambda f: f.calc_area())
-        normal = far_rules.outward(tuple(biggest.normal), tuple(centre), middle)
-        value = far_rules.window_value(tuple(centre), normal)
-        for face in members:
-            values[face.index] = value
+        panes.append(([tuple(v.co) for f in members for v in f.verts], tuple(biggest.normal)))
+    values = {}
+    for group, value in zip(groups, far_rules.window_values(panes, middle)):
+        for i in group:
+            values[faces[i].index] = value
     layer = editor.loops.layers.float_color.get(GLOW_ATTRIBUTE) or editor.loops.layers.float_color.new(GLOW_ATTRIBUTE)
     for face in editor.faces:
         colour = far_rules.glow_colour(values.get(face.index)) + (1.0,)

@@ -165,10 +165,17 @@ def floor_sum(pieces):
     return counts
 
 
+# Returns the middle of an object's corners in world space, for a building whose walls gave no bounds.
+def glass_middle(obj):
+    points = [obj.matrix_world @ v.co for v in obj.data.vertices] or [obj.matrix_world.translation]
+    return tuple((min(p[axis] for p in points) + max(p[axis] for p in points)) / 2.0 for axis in range(3))
+
+
 # Joins the glass meshes of the floors of one zone into the one glass mesh of the building named name. Faces, UVs and
 # materials are as they were; the mesh keeps the floors' triangle counts for the performance report, and its second UV
-# map marks the panes of the leaves that swing (glass_rules.LEAF_UV). Returns it.
-def join_glass(pieces, name, group_id, zone):
+# map marks the panes of the leaves that swing (glass_rules.LEAF_UV) and holds each window's lit value, found from the
+# building's middle. Returns it.
+def join_glass(pieces, name, group_id, zone, middle=None):
     kinds = sorted({str(kind) for piece in pieces
                     for kind in (piece.get("plynth_part_kinds") or [piece.get("plynth_kind")]) if kind})
     counts = floor_sum(pieces)
@@ -189,6 +196,7 @@ def join_glass(pieces, name, group_id, zone):
         split_meshes.tidy_slots(glass)
     glass["plynth_part_kinds"] = kinds
     part_glass.order_glass_uvs(glass)
+    part_glass.mark_window_values(glass, middle if middle is not None else glass_middle(glass))
     if glass_rules.MARK in glass.keys():
         del glass[glass_rules.MARK]
     if zone:
@@ -210,7 +218,11 @@ def make_glass(shaping, base, entries, group_id, taken):
         if not chosen:
             continue
         name = unique_name(rules.glass_mesh_name(base, inside=zone == zone_rules.INSIDE), taken)
-        glass = join_glass([entry[0] for entry in chosen], name, group_id, zone)
+        seen = [entry[2] for entry in entries if entry[2] is not None]
+        middle = None
+        if seen:
+            middle = tuple((min(b[0][axis] for b in seen) + max(b[1][axis] for b in seen)) / 2.0 for axis in range(3))
+        glass = join_glass([entry[0] for entry in chosen], name, group_id, zone, middle)
         seen = [entry[2] for entry in chosen if entry[2] is not None]
         box = None
         if seen:

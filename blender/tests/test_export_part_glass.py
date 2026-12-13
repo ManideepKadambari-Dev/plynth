@@ -436,6 +436,10 @@ class PartGlassExportTests(ExportTest):
         self.assertGreater(marked, 0)
         self.assertLess(marked, len(glass.loops))
         self.assertTrue(all(value in (0.0, 1.0) for value in marks[0::2]))
+        # V holds 1 plus each window's lit value, the one the far version bakes, on every upright pane.
+        values = marks[1::2]
+        self.assertTrue(all(value == 0.0 or 1.0 <= value < 2.0 for value in values))
+        self.assertGreater(sum(1 for value in values if value >= 1.0), 0)
 
     # A sash of glass alone, as every Plynth window has, gets no still copy and no empty mesh: the openings file says it is
     # glass only, the openings FBX holds the sash with its glass and its collision, and its panes join the building's

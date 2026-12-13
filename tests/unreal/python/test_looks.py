@@ -303,14 +303,15 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-11")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-12")
 
     # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
     def test_leaf_panes(self):
         recorder = self.build()
         reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionTextureCoordinate"
                  and made.properties.get("coordinate_index") == parameters.LEAF_GLASS_UV]
-        self.assertEqual(len(reads), 1)
+        # One for the leaf marks in U, one for the window values in V that the night code reads.
+        self.assertEqual(len(reads), 2)
         self.assertEqual(parameters.LEAF_GLASS_UV, 1)
         self.assertEqual(parameters.LEAF_GLASS_INDEX, 22)
         kept = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionOneMinus"
