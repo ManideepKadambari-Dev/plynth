@@ -23,7 +23,7 @@ using Json = nlohmann::ordered_json;
 // parts file names (exporting/part_kinds.py).
 inline constexpr std::string_view kPartTextureKinds[] = {"item", "door", "window", "railing", "stair", "part"};
 
-// The kind set dressing had before 0.5.6 removed it. A saved size for it is dropped when the project is read.
+// The kind set dressing had before 0.6.0 removed it. A saved size for it is dropped when the project is read.
 inline constexpr std::string_view kRemovedDressingKind = "dressing";
 
 // True for a kind of part a texture size can be set for.

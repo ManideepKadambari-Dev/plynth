@@ -37,7 +37,7 @@ using Json = nlohmann::ordered_json;
 //                              surfacesApart), what the kit does not cover, and one glass mesh for the whole building
 //                              (glassTogether)
 //   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part that stays apart,
-//                              and SM_<Building>_Merged_<floor>[_<n>], the small parts of each floor joined (0.5.6,
+//                              and SM_<Building>_Merged_<floor>[_<n>], the small parts of each floor joined (0.6.0,
 //                              ExportShaping mergeParts)
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
 //   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
@@ -173,13 +173,13 @@ struct UnrealJobChecks {
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
 //              fields and tiny ones keep their collision),
-//    "merge_parts": false (0.5.6, only when the link turns it off: every small part and placed kit piece keeps a
+//    "merge_parts": false (0.6.0, only when the link turns it off: every small part and placed kit piece keeps a
 //              component of its own),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
 //              BPP_<Building> in the building's folder),
-//    "light_scale": 0.005 (0.5.6, only when the link sets one: every light gets that share of its real lumens instead
+//    "light_scale": 0.005 (0.6.0, only when the link sets one: every light gets that share of its real lumens instead
 //              of the share the editor side takes from the level's sun or moon),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
 //                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the

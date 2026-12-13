@@ -301,7 +301,7 @@ def night_picture(tag, picture_path, amount, scripts=None):
         night_amount(0.0)
 
 
-# What the leaf glass test (0.5.6) found so far, kept between the editor commands of one run while the play session
+# What the leaf glass test (0.6.0) found so far, kept between the editor commands of one run while the play session
 # runs: the building's tag, the report file and each step's result.
 LEAF_TEST = {}
 LEAF_GLASS_TAG = "Plynth.LeafGlass"

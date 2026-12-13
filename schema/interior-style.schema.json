@@ -178,7 +178,7 @@
       "default": null
     },
     "dressing_tags": {
-      "description": "Read and ignored. Set dressing used it before 0.5.6 removed it; Plynth no longer writes it.",
+      "description": "Read and ignored. Set dressing used it before 0.6.0 removed it; Plynth no longer writes it.",
       "type": "array",
       "items": {
         "type": "string",

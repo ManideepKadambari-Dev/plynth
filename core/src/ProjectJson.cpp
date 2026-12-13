@@ -2961,7 +2961,7 @@ Status migratePlan15To16(Json&)
     return {};
 }
 
-// Version 16 to 17: set dressing was removed (0.5.6), so every room loses its "dressing" switch.
+// Version 16 to 17: set dressing was removed (0.6.0), so every room loses its "dressing" switch.
 Status migratePlan16To17(Json& json)
 {
     if (!json.is_object()) return {};

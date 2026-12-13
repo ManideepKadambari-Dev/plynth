@@ -1031,7 +1031,7 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
             if (!readText(item, "kind", entry.member.kind) || !isWellFormedRuleId(entry.member.kind)) {
                 return fail(ErrorCode::BadFile, "\"kind\" must be a kind name.", at + "/kind");
             }
-            // Set dressing was removed in 0.5.6, so a saved move of its members has nothing to move and is dropped.
+            // Set dressing was removed in 0.6.0, so a saved move of its members has nothing to move and is dropped.
             if (entry.member.kind == kRemovedDressingKind) return {};
             const auto id = item.find("id");
             if (id == item.end()) return fail(ErrorCode::BadFile, "\"id\" is missing.", at + "/id");

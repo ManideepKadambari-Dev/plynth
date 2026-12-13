@@ -48,7 +48,7 @@ using Json = nlohmann::ordered_json;
 // the step from 14 adds nothing, and an older plan reads with every value at its default, which builds as before.
 // Version 16 of the plan adds the optional decal key "style" (0.5.4), the id of the style preset that laid the decal,
 // written only when set; the step from 15 adds nothing, and an older decal reads as one the user placed.
-// Version 17 of the plan (0.5.6) removes set dressing: the step from 16 drops every room's "dressing" switch.
+// Version 17 of the plan (0.6.0) removes set dressing: the step from 16 drops every room's "dressing" switch.
 // The plan is written as version 17 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older

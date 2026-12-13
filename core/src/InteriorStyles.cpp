@@ -533,7 +533,7 @@ InteriorStyleParse parseInteriorStyle(std::string_view text)
             return refused("\"window_fill\" must be a fill name or null.", "/window_fill");
         }
     }
-    // "dressing_tags" served set dressing, removed in 0.5.6; an older file keeps opening and the field is ignored.
+    // "dressing_tags" served set dressing, removed in 0.6.0; an older file keeps opening and the field is ignored.
     if (const Status s = checkInteriorStyle(style); !s.ok()) return refused(s.message);
     return out;
 }

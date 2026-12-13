@@ -29,17 +29,17 @@ STATIC_TAG = "Plynth.StaticLeaf"
 STATIC_PREFIX = "Static_"
 # The ending of the name of the Blueprint that holds a building's real doors and windows.
 HOLDER_SUFFIX = "_Openings"
-# The tag of the building's glass components, whose mesh holds the panes of the still leaves (0.5.6): the near openings
+# The tag of the building's glass components, whose mesh holds the panes of the still leaves (0.6.0): the near openings
 # component sets their custom primitive data PlynthLeafGlass to 1 while the real doors are there, which hides those
 # panes, and back to 0 when the still leaves show again.
 LEAF_GLASS_TAG = "Plynth.LeafGlass"
 # The asset name of a building glass mesh: SM_<Building>_Glass, with _Inside and a part number where they apply.
 GLASS_MESH = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
 # The tag the meshes step gives a building glass mesh imported from an export that marks the leaves' panes in its
-# second UV map (Plynth 0.5.6 on). An older glass mesh has its lightmap map there, which would fade its glass near the
+# second UV map (Plynth 0.6.0 on). An older glass mesh has its lightmap map there, which would fade its glass near the
 # doors, so only a mesh with this tag is hidden or shown by the leaf glass switch.
 LEAF_MARKS_TAG = "PlynthLeafMarks"
-LEAF_MARKS_VERSION = (0, 5, 6)
+LEAF_MARKS_VERSION = (0, 6, 0)
 
 
 # Returns the openings mode and the radius in metres the job asks for: near and 30 m when it says nothing.

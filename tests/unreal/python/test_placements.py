@@ -178,7 +178,7 @@ class LevelTests(unittest.TestCase):
 
 
 class MergedRecordTests(unittest.TestCase):
-    # A parts file with the merged small parts of a floor (0.5.6) reads: one placement at the building's frame with no
+    # A parts file with the merged small parts of a floor (0.6.0) reads: one placement at the building's frame with no
     # plan id, the kind part and a merged entry naming the floor, the parts and their kinds.
     def test_a_merged_record_reads(self):
         identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]

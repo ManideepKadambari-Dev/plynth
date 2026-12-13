@@ -58,7 +58,7 @@ def check_piece(piece, index):
 
 
 # Returns the mesh names of the openings file: every piece's, then the still copy of each leaf whose glass went into
-# the building's glass mesh (0.5.6).
+# the building's glass mesh (0.6.0).
 def mesh_names(pieces):
     return [piece["mesh"] for piece in pieces] + [piece["still"]["mesh"] for piece in pieces if piece.get("still")]
 

@@ -5,10 +5,10 @@ CLASSES_PATH = "/Game/Plynth/Classes"
 DOOR = "BP_PlynthDoor"
 WINDOW = "BP_PlynthWindow"
 SWITCH = "BPC_PlynthLightSwitch"
-# 0.5.6: a new class, since a class that is there is never changed and the one before 0.5.6 (BPC_PlynthOpenings, left
+# 0.6.0: a new class, since a class that is there is never changed and the one before 0.6.0 (BPC_PlynthOpenings, left
 # for the buildings sent with it) does not hide the still leaves' panes in the building's glass.
 OPENINGS = "BPC_PlynthNearOpenings"
-# 0.5.6: the component that hides a building's lights in the game while the camera is too far for them to show.
+# 0.6.0: the component that hides a building's lights in the game while the camera is too far for them to show.
 NEAR_LIGHTS = "BPC_PlynthNearLights"
 LEAF = "Leaf"
 # The tag of the component that is the leaf of a door or window class, Plynth's or the user's.

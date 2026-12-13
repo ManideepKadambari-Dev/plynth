@@ -342,7 +342,7 @@ struct EngineLinkOptions {
     // Issue 274 (0.5.5), on by default. cheapSmallProps: props up to 0.5 m stay out of Lumen's distance fields and
     // props up to 0.15 m have no collision ("cheap_small_props", written only when off; stays in file version 6).
     bool cheapSmallProps = true;
-    // 0.5.6, on by default. mergeParts: the small parts that never move are joined into one mesh for each floor and the
+    // 0.6.0, on by default. mergeParts: the small parts that never move are joined into one mesh for each floor and the
     // placed kit pieces into the shell's meshes (ExportShaping mergeParts). Off keeps a component for each part and kit
     // piece, for games that look them up one by one ("merge_parts", written only when off; stays in file version 6).
     bool mergeParts = true;
@@ -357,7 +357,7 @@ struct EngineLinkOptions {
     // buildings nobody enters. It holds no lights, no real doors or windows and no interior Blueprint. BP_<Building> is
     // sent as always. File key "packed_level", written only when on; stays in file version 6.
     bool packedLevel = false;
-    // 0.5.6, auto by default. lightScale: a fixed multiplier on the real lumens of every light the link sends, above 0
+    // 0.6.0, auto by default. lightScale: a fixed multiplier on the real lumens of every light the link sends, above 0
     // and up to kMaxLightScale, in place of the rule that scales lights to the level's sun or moon; empty is that rule.
     // File key "light_scale", written only when set; stays in file version 6.
     std::optional<double> lightScale;
@@ -388,7 +388,7 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
 // and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
 // missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4), "packed_level" and
-// "cheap_small_props" (0.5.5), "light_scale" and "merge_parts" (0.5.6).
+// "cheap_small_props" (0.5.5), "light_scale" and "merge_parts" (0.6.0).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".

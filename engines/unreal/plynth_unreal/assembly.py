@@ -564,10 +564,10 @@ def cheap_small_props(ctx):
 
 
 # The most mesh components without Nanite a building has before the send notes the project's occlusion setting. Since
-# 0.5.6 the glass of every part that never moves and the panes of the still door leaves and window sashes are in the
+# 0.6.0 the glass of every part that never moves and the panes of the still door leaves and window sashes are in the
 # building's glass mesh, so what draws without Nanite is that glass (one mesh, two with the inside apart) and its far
 # glass twins: at most 4. Their hardware queries cost less than the switch is worth, so only a building with more, such
-# as one exported before 0.5.6, gets the note.
+# as one exported before 0.6.0, gets the note.
 OCCLUSION_NOTE_MIN = 8
 
 

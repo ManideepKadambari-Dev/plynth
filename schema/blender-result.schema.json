@@ -846,7 +846,7 @@
                 "triangles": { "type": "integer", "minimum": 0 },
                 "meshes": { "description": "Each piece mesh with its slots and triangles, for the performance report. Missing means not measured.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } },
                 "covers": { "description": "The kinds of build object the group files do not hold because the kit does. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } },
-                "merged_pieces": { "description": "0.5.6, with the job's shaping merge_parts: the ids of the pieces whose placements the worker joined into the shell's walls, floors and ceilings meshes, so the engine places none of them. Missing means none.", "type": "array", "items": { "type": "string" } }
+                "merged_pieces": { "description": "0.6.0, with the job's shaping merge_parts: the ids of the pieces whose placements the worker joined into the shell's walls, floors and ceilings meshes, so the engine places none of them. Missing means none.", "type": "array", "items": { "type": "string" } }
               }
             }
           ]

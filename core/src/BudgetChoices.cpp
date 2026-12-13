@@ -234,7 +234,7 @@ Status partTextureBudgetFromJson(const Json& json, PartTextureBudget& out)
     if (auto it = json.find("sizes"); it != json.end()) {
         if (!it->is_object()) return bad("The part texture sizes must be an object of kind to size.", where + "/sizes");
         for (const auto& [kind, size] : it->items()) {
-            // Set dressing was removed in 0.5.6; an older project's size for it is dropped.
+            // Set dressing was removed in 0.6.0; an older project's size for it is dropped.
             if (kind == kRemovedDressingKind) continue;
             if (!size.is_number_integer()) return bad("The texture size for " + kind + " must be a whole number.", where + "/sizes/" + kind);
             out.sizes[kind] = static_cast<int>(std::clamp(size.get<long long>(), 0LL, 1000000LL));

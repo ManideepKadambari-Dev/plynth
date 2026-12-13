@@ -122,7 +122,7 @@ struct ExportShaping {
     int fakeInteriorsCell = 1024;
     // Issue 275 (0.5.5). The translucent faces of the shell of every floor go into one glass mesh for the whole
     // building, named as the floor meshes are with "Glass" in place of the floor id (shape_rules.floor_mesh_name), instead
-    // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Since 0.5.6 the glass of
+    // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Since 0.6.0 the glass of
     // every part that never moves (Plynth-made or a library asset) and of every kit piece the building places joins it
     // too, so every other mesh is opaque and Nanite. The panes of the door leaves and window sashes that swing are copied
     // in, marked in the glass mesh's second UV map, and each such leaf gets a still copy without its glass beside it in
@@ -133,7 +133,7 @@ struct ExportShaping {
     // floor id and before _Inside and the part number (shape_rules.floor_mesh_name), so the engine's lighting sees each surface as its own mesh. No face
     // changes. The Unreal link sets it; plain never does. Job shaping "surfaces_apart", written only when true.
     bool surfacesApart = false;
-    // 0.5.6. The small parts that never move (trims, frames, bands, rails, posts and the like) are joined into one mesh
+    // 0.6.0. The small parts that never move (trims, frames, bands, rails, posts and the like) are joined into one mesh
     // for each floor of a group, at most four materials each so every material keeps its own colour lane, written into
     // a parts file of their own for each floor, <Stem>[_<Group>]_Parts_<floor>.fbx, so a change to one part imports
     // its floor's file again and no other. With a kit that replaces the walls, every wall, corner, opening, floor and

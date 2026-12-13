@@ -21,7 +21,7 @@ inline std::string readTextFile(const std::filesystem::path& path)
     return out.str();
 }
 
-// A saved plan text without the rooms' "dressing" lines, as plan format 17 (0.5.6, set dressing removed) saves it.
+// A saved plan text without the rooms' "dressing" lines, as plan format 17 (0.6.0, set dressing removed) saves it.
 inline std::string withoutRoomDressing(const std::string& text)
 {
     const std::string last = std::regex_replace(text, std::regex(",(\r?\n)[ ]*\"dressing\": (true|false)(\r?\n)"), "$3");

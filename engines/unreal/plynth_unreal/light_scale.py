@@ -20,7 +20,7 @@ PHYSICAL_SUN_LUX = 2000.0
 # 100 lux gets NIGHT_ROOM_TIMES the moon's light (moon / NIGHT_MOON_SHARE of the real lumens, 16 percent with a 0.4 lux
 # moon). Real rooms get 1000 times the moon or more, which no exposure shows without burning the rooms out or losing
 # the street; at 40 times lit rooms read warm and bright under white while moonlit rooms and walls stay dim and blue.
-# At 5 times (0.5.6 before) moonlight through the glass lit unlit rooms as brightly as the lamps lit the others.
+# At 5 times (0.6.0 before) moonlight through the glass lit unlit rooms as brightly as the lamps lit the others.
 # A moon of 0 counts as DEFAULT_MOON_LUX. A level with no directional light is scaled like a DAY_SUN_LUX day, the sun
 # of Unreal's templates.
 NIGHT_SUN_LUX = 3.0

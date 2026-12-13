@@ -59,7 +59,7 @@ TEST_CASE("room set refuses the removed dressing switch, no option, an unknown r
     const auto dressing = sample.run({"room", "set", "r1", "--dressing", "on"});
     CHECK(dressing.exitCode == kExitBadArguments);
     CHECK(errorCode(dressing) == "bad_arguments");
-    CHECK(dressing.answer.at("error").at("message").get<std::string>().find("Set dressing was removed in 0.5.6") !=
+    CHECK(dressing.answer.at("error").at("message").get<std::string>().find("Set dressing was removed in 0.6.0") !=
           std::string::npos);
     CHECK(errorCode(sample.run({"room", "set", "r1", "--dressing", "off", "--type", "kitchen"})) == "bad_arguments");
     CHECK(errorCode(sample.run({"room", "set", "r9", "--type", "kitchen"})) == "not_found");

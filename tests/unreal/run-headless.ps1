@@ -414,7 +414,7 @@ function Start-Editor {
     return $proc
 }
 
-# At night the strips and lit windows burn out to white, but lights that wash the walls make far more: the 0.5.6 run
+# At night the strips and lit windows burn out to white, but lights that wash the walls make far more: the 0.6.0 run
 # with real lumens had 15 percent of the night street picture white, the fake interiors night picture 1 percent.
 $script:NightWhiteLimit = 4.0
 
@@ -454,7 +454,7 @@ function Measure-NightPicture([string]$path, [bool]$withSky = $true) {
 
 # The lit windows of the fake interiors night picture must glow warm and stay under white. Lit pixels are those at
 # 120 or more on a dark night; at most NightWindowWhiteLimit percent of them may be near white (every channel at 235
-# or more) and their red must be at least NightWindowWarmth above their blue. In the 0.5.6 run before the warm glow
+# or more) and their red must be at least NightWindowWarmth above their blue. In the 0.6.0 run before the warm glow
 # 17 percent were near white and red was 25 above blue.
 $script:NightWindowWhiteLimit = 8.0
 $script:NightWindowWarmth = 40.0
@@ -484,7 +484,7 @@ function Measure-NightWindows([string]$path) {
 
 # A lived-in night street shows warm lamp light: rooms behind the windows and the washes of downlights and soffits.
 # At least WarmLightLimit percent of the close night picture must be lit and warm (red 120 or more and at least 40
-# above blue). The 0.5.6 run with lamps at half a percent at night scored 0.05 percent.
+# above blue). The 0.6.0 run with lamps at half a percent at night scored 0.05 percent.
 $script:WarmLightLimit = 3.0
 
 function Measure-WarmLight([string]$path) {
@@ -620,7 +620,7 @@ function Measure-Look([string]$picture, [string]$reference) {
 
 # The glare check fails when the building's own lights wash out its front by day: the brightest tenth of the look box
 # of the street picture with the lights on may be at most GlareTopLimit brighter than the same box with them off, and
-# at most GlareClipLimit percent more of its pixels may burn out to white. In the 0.5.6 run with real lumens beside a
+# at most GlareClipLimit percent more of its pixels may burn out to white. In the 0.6.0 run with real lumens beside a
 # 12 lux sun the modern villa scored 19.4 brighter and 7.0 percent more white; a run without glare differs by about 1.
 $script:GlareTopLimit = 8.0
 $script:GlareClipLimit = 1.0
@@ -662,7 +662,7 @@ function Measure-Glare([string]$lit, [string]$off, [string]$sample) {
     return @{ Passed = $passed; Note = ('brightest tenth {0:N1} with the lights on, {1:N1} off ({2:N1} more, at most {3}); white {4:N2}% on, {5:N2}% off ({6:N2} more, at most {7})' -f $on.Top, $without.Top, $top, $script:GlareTopLimit, $on.White, $without.White, $white, $script:GlareClipLimit) }
 }
 
-# Plays a sent sample in the editor with its real doors kept near (0.5.6): the still leaves hide and the building's
+# Plays a sent sample in the editor with its real doors kept near (0.6.0): the still leaves hide and the building's
 # glass hides their panes, a door opens and turns, the building stays near while it is open, and once it is shut and the
 # building far the real doors go, the still leaves show and the panes show again, so the glass is never doubled or
 # missing. Each check is read from the report the editor writes and recorded as a step. Without a building to play (its

@@ -14,7 +14,7 @@ LAYOUT_FORMAT = "plynth-kit-layout"
 LAYOUT_VERSION = 2
 LAYOUT_SUFFIX = "_Kit_layout.json"
 
-# The tag that holds the content version of a piece. Version 2 (Plynth 0.5.6): a piece the building places holds no door,
+# The tag that holds the content version of a piece. Version 2 (Plynth 0.6.0): a piece the building places holds no door,
 # window or glass, as the building sends those itself and puts the glass in its glass mesh. A piece made before has them.
 # Pieces of the two versions never share an asset: every piece of this version is made under a name that ends with
 # CONTENT_SUFFIX, so a building sent before keeps the older piece with its doors, windows and glass, and a building

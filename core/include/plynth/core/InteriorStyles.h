@@ -27,7 +27,7 @@ namespace plynth {
 //    "materials": {"floor": "oak_planks", "wall": "white_paint", "ceiling": "white_paint"},
 //    "false_ceiling": {"style": "cove", "drop": 0.3}, "fixtures": [{"kind": "downlight", "layout": "grid",
 //    "spacing": 1.2}], "trim": {...}, "light_level": 1.0, "weathering": 0.0, "ruin": 0.0, "window_fill": null}
-// A file may still carry "dressing_tags" from before 0.5.6, when set dressing was removed; it is read and ignored.
+// A file may still carry "dressing_tags" from before 0.6.0, when set dressing was removed; it is read and ignored.
 // The presets that ship with Plynth are in samples/styles/interiors/, the user's own in the library's
 // styles/interiors/ folder.
 

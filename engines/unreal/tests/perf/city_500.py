@@ -85,7 +85,7 @@ STREAM_FORMAT = "plynth-perf-stream"
 OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
-# The near lights of Plynth's buildings (0.5.6): the component class that hides a copy's lights in the game while the
+# The near lights of Plynth's buildings (0.6.0): the component class that hides a copy's lights in the game while the
 # camera is too far for them to show, the measure that stands in for it in the editor and the engine setting that
 # scales every light's max draw distance.
 NEAR_LIGHTS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearLights"
@@ -101,7 +101,7 @@ FAR_TAG = "Plynth.Far"
 KIT_FOLDER = "/Game/Plynth/Kit/"
 LIBRARY_FOLDER = "/Game/Plynth/Library/"
 GLASS_NAME = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
-# What tells the kinds of mesh component of a copy apart in the count of what it draws (0.5.6): the tag of a Plynth-made
+# What tells the kinds of mesh component of a copy apart in the count of what it draws (0.6.0): the tag of a Plynth-made
 # part, the tag of one that joins the small parts of a floor, and the name start of a shared kit piece's mesh.
 PART_TAG = "Plynth.Part"
 MERGED_TAG = "Part.Kind:merged"
