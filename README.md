@@ -230,6 +230,8 @@ No sponsors yet. Yours could be the first name here.
 
 Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers what to install, how a change is checked and the rules the code follows.
 
+New here? Start with an issue labelled [good first issue](https://github.com/ManideepKadambari-Dev/plynth/labels/good%20first%20issue), or ask in [Discussions](https://github.com/ManideepKadambari-Dev/plynth/discussions). Your first pull request asks you to agree to the [Contributor License Agreement](CLA.md) once. Security problems go through the private report described in [SECURITY.md](SECURITY.md), not a public issue.
+
 To report a bug, [open an issue](https://github.com/ManideepKadambari-Dev/plynth/issues/new/choose) with the Plynth version (Help, About Plynth, or `plynth version`), the steps, what you expected and what happened. A project or plan image that shows the problem helps a lot.
 
 ### Building from source
