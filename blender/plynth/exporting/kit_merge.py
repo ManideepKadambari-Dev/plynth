@@ -8,8 +8,10 @@ from ..building import materials as build_materials
 
 # The plynth kind a hull copy of a kit piece gets, so the groups place it with the copy it belongs to.
 COLLISION_KIND = "collision"
-# A face whose normal points up by more than this (the z of its unit normal) faces up.
+# A corner whose shading normal points up by more than this (the z of its unit normal) faces up, as the ceilings check
+# counts; a face whose own normal points up by more than FLAT faces up at all.
 UP = 0.5
+FLAT = 0.01
 
 
 # Says whether the job asks for the small parts and the placed kit pieces to be merged (an Unreal send).
@@ -82,15 +84,20 @@ def show_slots(ctx, copy, spot, materials):
     data.update()
 
 
-# Removes the faces of a placed ceiling piece that face up: they lie inside the floor slab above, and the building's
-# own ceilings face only down into their rooms, as the ceilings check asks.
+# Removes the faces of a placed ceiling piece that face up at all, or have a corner whose shading normal points up: they
+# lie inside the floor slab above, and the building's own ceilings face only down into their rooms, as the ceilings
+# check asks. The rounded edges of a piece leave side faces whose corners lean up.
 def drop_upward_faces(data):
+    normals = [n.vector.z for n in data.corner_normals]
+    gone = {p.index for p in data.polygons
+            if p.normal.z > FLAT or any(normals[i] > UP for i in p.loop_indices)}
+    if not gone:
+        return
     bm = bmesh.new()
     bm.from_mesh(data)
-    gone = [f for f in bm.faces if f.normal.z > UP]
-    if gone:
-        bmesh.ops.delete(bm, geom=gone, context="FACES")
-        bm.to_mesh(data)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in sorted(gone)], context="FACES")
+    bm.to_mesh(data)
     bm.free()
     data.update()
 

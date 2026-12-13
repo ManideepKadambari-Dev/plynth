@@ -357,6 +357,8 @@ class KitMergeExportTests(ExportTest):
         faces = [p for p in ceilings.data.polygons if (ceilings.matrix_world @ p.center).z > 2.79]
         self.assertTrue(faces)
         self.assertFalse([p for p in faces if (normal @ p.normal).normalized().z > 0.5])
+        corners = ceilings.data.corner_normals
+        self.assertFalse([p for p in faces for i in p.loop_indices if (normal @ corners[i].vector).normalized().z > 0.5])
 
     # Without merge_parts nothing is joined and the result names no piece.
     def test_off_joins_nothing(self):
