@@ -151,7 +151,7 @@ CALLS_IN_59 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.G
                # custom data and the visibility SetRoomLights and SetBuildingLights give the lights.
                "/Script/Engine.ActorComponent.ComponentHasTag",
                "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat",
-               "/Script/Engine.SceneComponent.SetVisibility"}
+               "/Script/Engine.SceneComponent.SetVisibility", "/Script/Engine.SceneComponent.ToggleVisibility"}
 # The light properties the room switch reads, each BlueprintReadOnly in the Unreal 5.9 headers.
 READS_IN_59 = {("bVisible", "/Script/Engine.SceneComponent"), ("Intensity", "/Script/Engine.LightComponentBase")}
 

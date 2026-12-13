@@ -9,6 +9,9 @@ from .parameters import ROOM_KNOWN_INDEX, ROOM_WORDS
 # is what SetVisibility and the light switch change, while the near lights component's own hiding sets Hidden in Game,
 # so a light it hid far from the camera still counts as on.
 SCENE_COMPONENT = "/Script/Engine.SceneComponent"
+# Turning a component's visibility over twice leaves it as it was and makes its render state again, which an instanced
+# component (the far version) needs to show new custom primitive data; a plain mesh shows it without.
+TOGGLE_VISIBILITY = "/Script/Engine.SceneComponent.ToggleVisibility"
 VISIBLE = "bVisible"
 INTENSITY = "Intensity"
 PRIMITIVE_COMPONENT = "/Script/Engine.PrimitiveComponent"
@@ -221,6 +224,11 @@ def add_write(graph, flow):
             cg.link(cg.read(graph, value), node.find_input_pin("Value"), "the glass room word")
         else:
             cg.literal(node, "Value", value)
+        step = node.find_then_pin()
+    for turn in range(2):
+        node = cg.call(graph, TOGGLE_VISIBILITY)
+        cg.link(step, node.find_execute_pin(), "the glass made again %d" % turn)
+        cg.link(each_glass.find_output_pin("Array Element"), node.find_self_pin(), "the glass to make again")
         step = node.find_then_pin()
     flow = each_glass.find_output_pin("Completed")
     for index in range(ROOM_WORDS):
