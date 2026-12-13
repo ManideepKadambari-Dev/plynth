@@ -69,6 +69,8 @@ def run(ctx):
     }
     if "look" in ctx.state:
         ctx.output["look"] = ctx.state["look"]
+    if ctx.state.get("collision_hulls"):
+        ctx.output["collision_hulls"] = ctx.state["collision_hulls"]
 
 
 TASKS.register("cleanup_asset", run)

@@ -189,6 +189,7 @@ Answer assetsInfo(const RunContext& context, const IdOptions& options) {
         parts.push_back(std::move(item));
     }
     entry["parts"] = std::move(parts);
+    entry["collision_hulls"] = read.info.collisionHulls;
     entry["warnings"] = std::move(warnings);
     entry["blender_version"] = read.info.blenderVersion;
     return success(command, std::move(entry));

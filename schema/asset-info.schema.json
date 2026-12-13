@@ -107,6 +107,7 @@
         }
       }
     },
+    "collision_hulls": { "description": "How many convex collision shapes the model file brought (UCX_ meshes and the like), kept in asset.blend in the collection <id>_collision and used as the asset's collision in every export. Missing: it brought none and Plynth makes one hull.", "type": "integer", "minimum": 1 },
     "parts": {
       "description": "The mesh objects of asset.blend by name, with the material names of their slots. Missing in files written before 0.3.0; such an asset is cleaned once more when it is refreshed.",
       "type": "array",

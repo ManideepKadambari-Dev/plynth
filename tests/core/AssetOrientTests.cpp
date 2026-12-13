@@ -196,6 +196,16 @@ TEST_CASE("a cleanup result with parts and a uv map is read and checked", "[core
     badCutoff["output"]["material_maps"][0]["alpha_cutoff"] = 1.5;
     CHECK(readCleanupResult(badCutoff, "chair-00000001").header.status.code == ErrorCode::BadFile);
 
+    CHECK(out.collisionHulls == 0);
+    Json hulls = result;
+    hulls["output"]["collision_hulls"] = 2;
+    CHECK(schemaProblemOf("blender-result.schema.json", hulls).empty());
+    const AssetJobOutput hullsOut = readCleanupResult(hulls, "chair-00000001");
+    plynth::test::requireOk(hullsOut.header.status);
+    CHECK(hullsOut.collisionHulls == 2);
+    hulls["output"]["collision_hulls"] = 0;
+    CHECK(readCleanupResult(hulls, "chair-00000001").header.status.code == ErrorCode::BadFile);
+
     Json nullUv = result;
     nullUv["output"]["material_maps"][0]["uv_map"] = nullptr;
     CHECK(readCleanupResult(nullUv, "chair-00000001").materialMaps[0].uvMap.empty());
@@ -243,6 +253,7 @@ TEST_CASE("parts and the uv map round trip through info.json and bad parts are r
     plain.source = SourceSurface{};
     info.materials = {"Fabric", "Smoke", "Plain"};
     info.materialMaps = {material, smoke, plain};
+    info.collisionHulls = 2;
     const fs::path file = lib.paths.assetItems / "sofa" / "info.json";
     plynth::test::requireOk(writeAssetInfo(file, info));
     const AssetInfoRead read = readAssetInfo(file, "sofa");
@@ -252,6 +263,7 @@ TEST_CASE("parts and the uv map round trip through info.json and bad parts are r
     CHECK(plynth::test::schemaProblem("asset-info.schema.json", nlohmann::json::parse(plynth::test::readTextFile(file))).empty());
     {
         const Json written = Json::parse(plynth::test::readTextFile(file));
+        CHECK(written["collision_hulls"] == 2);
         CHECK(written["material_maps"][0]["two_sided"] == true);
         CHECK(written["material_maps"][0]["alpha_mode"] == "mask");
         CHECK(written["material_maps"][0]["alpha_cutoff"] == 0.3);
@@ -259,6 +271,15 @@ TEST_CASE("parts and the uv map round trip through info.json and bad parts are r
         CHECK_FALSE(written["material_maps"][1].contains("two_sided"));
         CHECK_FALSE(written["material_maps"][1].contains("alpha_cutoff"));
         for (const char* key : {"two_sided", "alpha_mode", "alpha_cutoff"}) CHECK_FALSE(written["material_maps"][2].contains(key));
+    }
+
+    {
+        AssetInfo none = info;
+        none.collisionHulls = 0;
+        plynth::test::requireOk(writeAssetInfo(file, none));
+        CHECK_FALSE(Json::parse(plynth::test::readTextFile(file)).contains("collision_hulls"));
+        CHECK(readAssetInfo(file, "sofa").info.collisionHulls == 0);
+        plynth::test::requireOk(writeAssetInfo(file, info));
     }
 
     Json json = Json::parse(plynth::test::readTextFile(file));

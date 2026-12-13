@@ -2,7 +2,7 @@ import math
 
 from mathutils import Matrix
 
-from . import Step
+from . import Step, keep_collision
 from .. import scene
 from ..registry import CLEANUP_STEPS
 
@@ -28,6 +28,7 @@ def run(ctx):
     change = user_matrix(factor, *turns)
     for obj in scene.scene_objects():
         obj.matrix_world = change @ obj.matrix_world
+    keep_collision.move(ctx, change)
 
 
 CLEANUP_STEPS.register("user_transform", Step(ORDER, "Applying scale and rotation", run))

@@ -203,6 +203,7 @@
             "flagged": { "type": "boolean" }
           }
         },
+        "collision_hulls": { "description": "How many collision shapes of the model file were kept as closed convex meshes in asset.blend, in the collection <asset id>_collision. Written only when there are some.", "type": "integer", "minimum": 1 },
         "parts": {
           "description": "One per mesh object of asset.blend, by name, with the material names of its slots in slot order. Missing from workers before 0.3.0.",
           "type": "array",

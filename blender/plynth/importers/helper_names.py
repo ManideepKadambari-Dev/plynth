@@ -22,6 +22,26 @@ def is_collision(name):
     return bool(COLLISION_PREFIX.match(name) or COLLISION_SUFFIX.search(name))
 
 
+# Shapes with volume a convex hull can stand for: Unreal's convex, box, sphere and capsule shapes and Godot's convex
+# one. Godot's -colonly is a hollow triangle mesh, which a hull would fill, so it is not one of them.
+SOLID_PREFIX = COLLISION_PREFIX
+SOLID_SUFFIX = re.compile(r"-convcolonly$", re.IGNORECASE)
+# Shapes the author drew as a convex mesh, which must be closed and convex to be used as they are.
+DRAWN_PREFIX = re.compile(r"^(ucx|mcdcx)_", re.IGNORECASE)
+
+
+# Says whether a collision shape can be kept as a convex hull of its points.
+def is_solid_shape(name):
+    name = plain_name(name)
+    return bool(SOLID_PREFIX.match(name) or SOLID_SUFFIX.search(name))
+
+
+# Says whether a collision shape is one the author drew as a convex mesh, and not a box, sphere or capsule.
+def is_drawn_convex(name):
+    name = plain_name(name)
+    return bool(DRAWN_PREFIX.match(name) or SOLID_SUFFIX.search(name))
+
+
 # Returns (base, level) for a name that ends in a level of detail, or None.
 def lod_of(name):
     found = LOD.match(plain_name(name))

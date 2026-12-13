@@ -34,6 +34,19 @@ class HelperNameTests(unittest.TestCase):
         self.assertEqual(collisions, ["UBX_Chair.001", "UCP_Chair", "UCX_Chair", "USP_Chair", "Wall-colonly",
                                       "Wall-convcolonly", "ucx_chair_01"])
 
+    # Shapes with volume can be kept as hulls; a hollow triangle shape cannot, and only the drawn convex ones must
+    # be convex themselves.
+    def test_shape_kinds(self):
+        for name in ("UCX_Chair", "ucx_chair_01", "UBX_Chair.001", "USP_Chair", "UCP_Chair", "MCDCX_Chair",
+                     "Wall-convcolonly"):
+            self.assertTrue(rules.is_solid_shape(name), name)
+        for name in ("Wall-colonly", "Chair", "Succulent"):
+            self.assertFalse(rules.is_solid_shape(name), name)
+        for name in ("UCX_Chair", "mcdcx_chair", "Wall-convcolonly"):
+            self.assertTrue(rules.is_drawn_convex(name), name)
+        for name in ("UBX_Chair", "USP_Chair", "UCP_Chair", "Wall-colonly"):
+            self.assertFalse(rules.is_drawn_convex(name), name)
+
     # A file of collision shapes alone keeps them, and their levels are still sorted out.
     def test_shapes_alone(self):
         self.assertEqual(rules.helpers(["UCX_A", "UCX_B"]), ([], []))

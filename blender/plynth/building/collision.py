@@ -26,6 +26,9 @@ CHECK_MARGIN = 0.25
 HULL_EPSILON = 1e-7
 HULL_CACHE_VERSION = 2
 LIBRARY_HULL_KIND = "hulls"
+# The mark on a collision mesh that came with an asset's own model file, so the export can tell it from a hull
+# Plynth made.
+OWN_HULL = "plynth_own_hull"
 active_job = None
 
 
@@ -464,10 +467,45 @@ def hull_mesh(name, asset_collection, hidden=()):
     return hull_points_mesh(name, np.concatenate(parts))
 
 
-# Makes the hull object of one item, sharing the mesh of its asset's hull, placed where the item is.
+# Returns the collision meshes an asset's own model file brought (ctx.state["asset_hulls"], in the asset's own
+# space), made once for the build, or an empty list when it brought none or one of them is not a closed solid.
+def own_hull_meshes(ctx, asset):
+    made = ctx.state.setdefault("own_hull_meshes", {})
+    if asset not in made:
+        meshes = []
+        for number, stored in enumerate(ctx.state.get("asset_hulls", {}).get(asset, [])):
+            mesh = mesh_from_stored("%s_%s_%02d" % (asset, COLLISION_WORD, number), stored)
+            if mesh is None:
+                for other in meshes:
+                    bpy.data.meshes.remove(other)
+                meshes = []
+                break
+            meshes.append(mesh)
+        made[asset] = meshes
+    return made[asset]
+
+
+# Gives a placed asset the collision its own model file brought: one object for each hull, sharing the asset's
+# hull meshes, placed by the matrix. Returns how many were made, 0 when the asset brought none. An asset shown
+# without some of its parts gets none either, since its author's hulls stand for the whole of it.
+def add_own_hulls(ctx, asset, hidden, target_name, plan_id, matrix, collection):
+    meshes = own_hull_meshes(ctx, asset) if not hidden else []
+    for number, mesh in enumerate(meshes):
+        obj = add_object(collision_name(target_name, number), mesh, collection, target_name, plan_id)
+        obj[OWN_HULL] = 1
+        obj.matrix_world = matrix.copy()
+    return len(meshes)
+
+
+# Makes the collision of one item, placed where the item is: the hulls its asset's own model file brought, or
+# else one hull object sharing the mesh of its asset's hull.
 def make_item_hull(ctx, floor, item, empty, collection, hulls):
     asset = item["asset"]
     hidden = tuple(sorted(plain_name(name) for name in item.get("hidden_parts", [])))
+    own = add_own_hulls(ctx, asset, hidden, empty.name, item["id"], empty.matrix_world, collection)
+    if own:
+        count(ctx, "collision", own, floor=floor["id"])
+        return
     key = (asset, hidden)
     if key not in hulls:
         source = ctx.state.get("asset_collections", {}).get(asset)

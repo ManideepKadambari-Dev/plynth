@@ -281,6 +281,11 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             if (!out.supports) throw Problem{"/output/supports", "Must be a list of supports."};
         }
         if (output.contains("parts")) out.parts = readParts(output["parts"]);
+        if (output.contains("collision_hulls")) {
+            const Json& hulls = output["collision_hulls"];
+            if (!hulls.is_number_integer() || hulls.get<long long>() < 1) throw Problem{"/output/collision_hulls", "Must be a whole number of at least 1."};
+            out.collisionHulls = static_cast<int>(hulls.get<long long>());
+        }
         if (output.contains("look")) {
             const Json& look = output["look"];
             const Json& difference = field(look, "difference", "/output/look");

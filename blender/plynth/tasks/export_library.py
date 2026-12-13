@@ -176,6 +176,32 @@ def make_hull(obj, target):
     return hull
 
 
+# Makes the collision an asset's own model file brought for a mesh, named UCX_<mesh>_<NN> from 01. Returns the
+# hull objects, or an empty list when the asset brought none, one of them is not a closed solid, or the variant
+# hides parts, since the author's hulls stand for the whole asset.
+def make_own_hulls(obj, params, target):
+    if params["variant"]["hidden_parts"]:
+        return []
+    stored = build_assets.load_hulls({"blend_file": params["blend_file"], "collection": params["collection"]})
+    hulls = []
+    for number, shape in enumerate(stored, start=1):
+        name = "%s%s_%02d" % (HULL_PREFIX, obj.name, number)
+        mesh = build_collision.mesh_from_stored(name, shape)
+        if mesh is None:
+            for hull in hulls:
+                made = hull.data
+                bpy.data.objects.remove(hull, do_unlink=True)
+                bpy.data.meshes.remove(made)
+            return []
+        hull = bpy.data.objects.new(name, mesh)
+        hull["plynth_kind"] = "collision"
+        hull["plynth_collision_for"] = obj.name
+        hull.display_type = "WIRE"
+        target.objects.link(hull)
+        hulls.append(hull)
+    return hulls
+
+
 # Returns the small item flag of a plan entry from the size of the asset.
 def small_flag(obj, budget):
     if obj is None:
@@ -246,8 +272,13 @@ def export_one(ctx, report):
     main, glass = split_meshes.split_translucent(obj, translucent, "%s_%s" % (params["mesh_name"], GLASS_WORD))
     objects = [o for o in (main, glass) if o is not None]
     written = []
-    for mesh_object in objects:
+    # The asset's own collision goes with its first mesh; glass split off into a mesh of its own keeps one hull.
+    own = make_own_hulls(objects[0], params, target) if objects else []
+    for index, mesh_object in enumerate(objects):
         written.append(mesh_object)
+        if index == 0 and own:
+            written += own
+            continue
         hull = make_hull(mesh_object, target)
         if hull is not None:
             written.append(hull)

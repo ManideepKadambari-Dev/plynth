@@ -257,7 +257,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "categories", "tags", "license", "source", "size",
                         "triangles", "objects", "materials", "textures", "blend", "thumbnail", "cleanup"},
-              {"material_maps", "supports", "author", "parts", "light"});
+              {"material_maps", "supports", "author", "parts", "light", "collision_hulls"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kAssetInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth asset file."};
     }
@@ -358,6 +358,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         info.parts = std::move(parts);
     }
     if (json.contains("light")) info.light = lightFromJson(json.at("light"), "/light");
+    if (json.contains("collision_hulls")) info.collisionHulls = static_cast<int>(countAt(json, "collision_hulls", ""));
     if (json.contains("supports")) {
         const auto supports = assetSupportsFromJson(json.at("supports"));
         if (!supports) throw ReadProblem{"/supports", "The supports are not a valid list of flat places."};
@@ -538,6 +539,7 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
     json["material_maps"] = std::move(materialMaps);
     if (info.supports) json["supports"] = assetSupportsToJson(*info.supports);
     if (info.light) json["light"] = lightToJson(*info.light);
+    if (info.collisionHulls > 0) json["collision_hulls"] = info.collisionHulls;
     if (info.parts) {
         Json parts = Json::array();
         for (const AssetPart& p : *info.parts) parts.push_back(Json{{"name", p.name}, {"materials", p.materials}, {"triangles", p.triangles}});

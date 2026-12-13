@@ -162,6 +162,10 @@ struct AssetInfo {
     std::optional<std::vector<AssetPart>> parts;
     // info.json "light" (plan 0.5.3): the real light the asset carries. Empty: none.
     std::optional<AssetLight> light;
+    // info.json "collision_hulls": how many convex collision shapes the model file brought (UCX_ meshes and the
+    // like), kept in asset.blend in the collection "<id>_collision". The build and the exports use them as the
+    // asset's collision in place of the one hull Plynth makes. 0, and not written: it brought none.
+    int collisionHulls = 0;
 
     bool operator==(const AssetInfo&) const = default;
 };

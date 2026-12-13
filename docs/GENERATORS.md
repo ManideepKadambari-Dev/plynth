@@ -457,7 +457,7 @@ The order numbers. The gaps are for new steps, and the reserved ones belong to l
 | 70 | `generators` | Runs the generator of each generator item and puts what it makes at the item's place as one mesh. One whose add-on cannot be switched on is left out with a warning |
 | 80 | `materials` | The library material of every surface, built from its image maps, with UVs at the material's tile size. A surface without one gets its neutral look |
 | 90 | reserved | Trim |
-| 110 | `collision` | A closed convex mesh named `<object>_Collision_<NN>` for each collision shape core worked out, and one convex hull for each furniture item. They go in a `Collision` collection and are left out of `building.fbx`. The plain export leaves them out too |
+| 110 | `collision` | A closed convex mesh named `<object>_Collision_<NN>` for each collision shape core worked out, and for each furniture item one convex hull, or the collision shapes its model file brought. They go in a `Collision` collection and are left out of `building.fbx`. The plain export leaves them out too |
 | 120 | `save_blend` | Saves `building.blend` |
 | 130 | `export_fbx` | Makes the item copies real objects, exports `building.fbx` and writes `materials.json` beside it |
 | 135 | `preview_parts` | Writes the preview folder for the 3D view: for each floor one file for the floor, one for its slab and one for its roofs, and `parts.json` that lists them. Collision is left out |
