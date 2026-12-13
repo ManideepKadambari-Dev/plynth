@@ -28,8 +28,9 @@ namespace plynth {
 inline constexpr std::string_view kMaterialSourceTextureSet = "texture_set";
 inline constexpr std::string_view kMaterialSourceBlend = "blend";
 
-// Image endings a texture set may hold, lower case with the dot.
-// .png .jpg .jpeg .tga .tif .tiff .bmp .exr
+// Image endings a texture set may hold, lower case with the dot. The one list for core, the worker and the app's
+// file dialog. A KTX2 picture is not on it, since Blender cannot read it: the worker stops an import that needs one.
+// .png .jpg .jpeg .tga .tif .tiff .bmp .exr .hdr .webp .dds
 std::span<const std::string_view> textureImageSuffixes();
 
 // What an importer decided.

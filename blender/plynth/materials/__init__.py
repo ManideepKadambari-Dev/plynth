@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 
 from ..jobs import WorkerError
-from . import map_math
+from . import map_math, names
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 # The extra channels of issue 167, in the order core lists them. Colour maps are written as RGB (sRGB for base color,
@@ -21,7 +21,11 @@ SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
 RGB_CHANNELS = SRGB_CHANNELS + ("subsurface_radius",)
 NORMAL_CHANNELS = ("normal", "coat_normal")
 REQUIRED_CHANNELS = ("base_color", "normal", "roughness", "metallic")
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr")
+# The picture endings a texture set may hold. core/src/catalog/MaterialImporterRegistry.cpp keeps the same list for
+# core and the app, and a test checks that the lists are equal.
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr", ".webp", ".dds")
+# Pictures that Blender cannot read, with the name shown for each. An import that needs one stops and says so.
+UNREADABLE_SUFFIXES = {".ktx2": "KTX2", ".basis": "Basis Universal"}
 KEEP_SUFFIXES = (".png", ".jpg", ".jpeg")
 # Files that hold linear values: their colour maps are turned into sRGB when they are written.
 LINEAR_SUFFIXES = (".exr", ".hdr")
@@ -173,6 +177,14 @@ def detect_normal_convention(ctx, normal, height):
     return found or "opengl"
 
 
+# Returns the sentence that tells a user how to go on with a picture Blender cannot read: its format by name, given
+# or taken from the ending of the file name.
+def unreadable_note(name, format_name=None):
+    ending = os.path.splitext(name)[1].lower()
+    return "%s is a %s picture, which Blender cannot read. Convert it to PNG or EXR and import again." % (
+        name, format_name or UNREADABLE_SUFFIXES.get(ending, ending.lstrip(".").upper() or "unknown"))
+
+
 # Returns (width, height, bits) of an image file. Raises ValueError when it cannot be read.
 def read_info(path):
     try:
@@ -214,6 +226,24 @@ def packed_channel_held(path, index):
         return bool(np.any(read_pixels(path)[:, :, 3] < 0.999))
     except ValueError:
         return False
+
+
+# Says whether the colours of a picture differ clearly, as the three maps of a packed picture do: a grey picture is one
+# map. A file that cannot be read is not packed.
+def picture_is_packed(path):
+    try:
+        return map_math.planes_differ(read_small(path, 256))
+    except ValueError:
+        return False
+
+
+# Splits the separated packed names of a set (rock_ao_rough_metal) by looking at each picture, and warns
+# ambiguous_map with how each was read. groups is as names.group returns it; the same dictionary is returned.
+def resolve_separated(ctx, groups):
+    groups, found = names.split_separated(groups, picture_is_packed)
+    for path, layout, packed in found:
+        ctx.warn("ambiguous_map", names.separated_message(path, layout, packed, names.classify(path)[0]))
+    return groups
 
 
 # Says whether an image file holds linear values (EXR, HDR).

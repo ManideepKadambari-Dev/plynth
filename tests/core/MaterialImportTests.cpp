@@ -145,7 +145,12 @@ TEST_CASE("the material importers are registered and sorted", "[core][materialim
         REQUIRE(std::find(suffixes.begin(), suffixes.end(), s) != suffixes.end());
     }
     REQUIRE(std::is_sorted(suffixes.begin(), suffixes.end()));
-    REQUIRE(textureImageSuffixes().size() == 8);
+    const auto pictures = textureImageSuffixes();
+    REQUIRE(pictures.size() == 11);
+    for (const char* s : {".png", ".exr", ".hdr", ".webp", ".dds"}) {
+        REQUIRE(std::find(pictures.begin(), pictures.end(), s) != pictures.end());
+    }
+    REQUIRE(std::find(pictures.begin(), pictures.end(), ".ktx2") == pictures.end());
 }
 
 TEST_CASE("importer scores pick folders with images, zips, images and .blend files", "[core][materialimport]") {

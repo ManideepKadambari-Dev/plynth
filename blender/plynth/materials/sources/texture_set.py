@@ -1,8 +1,9 @@
 import os
 import shutil
 
-from .. import (CHANNELS, IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, detect_normal_convention, image_rank,
-                names, packed_channel_held, sidecar)
+from .. import (CHANNELS, IMAGE_SUFFIXES, UNREADABLE_SUFFIXES, ChannelPlan, Loaded, SourceEntry,
+                detect_normal_convention, image_rank, names, packed_channel_held, resolve_separated, sidecar,
+                unreadable_note)
 from ... import shading
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
@@ -22,9 +23,10 @@ def is_image(path):
     return os.path.splitext(path)[1].lower() in IMAGE_SUFFIXES
 
 
-# Returns every image under a folder, and the material.json nearest the top, if any.
+# Returns every image under a folder, the material.json nearest the top, if any, and the pictures Blender cannot read.
 def scan_folder(folder):
     images = []
+    unreadable = []
     sidecars = []
     for current, directories, files in os.walk(folder):
         directories[:] = sorted(d for d in directories if not d.startswith(".") and d != "__MACOSX")
@@ -37,15 +39,18 @@ def scan_folder(folder):
                 sidecars.append((depth, path))
             elif is_image(name):
                 images.append(path)
+            elif os.path.splitext(name)[1].lower() in UNREADABLE_SUFFIXES:
+                unreadable.append(path)
     sidecars.sort()
-    return images, (sidecars[0][1] if sidecars else None)
+    return images, (sidecars[0][1] if sidecars else None), unreadable
 
 
-# Finds what the source path holds. Returns (images, sidecar path or None, true when it is one image file).
+# Finds what the source path holds. Returns (images, sidecar path or None, true when it is one image file, the
+# pictures Blender cannot read).
 def locate(ctx, path):
     if os.path.isdir(path):
-        images, side = scan_folder(path)
-        return images, side, False
+        images, side, unreadable = scan_folder(path)
+        return images, side, False, unreadable
     if not os.path.isfile(path):
         raise WorkerError("import_failed", "%s does not exist." % path)
     suffix = os.path.splitext(path)[1].lower()
@@ -54,10 +59,12 @@ def locate(ctx, path):
         shutil.rmtree(folder, ignore_errors=True)
         ctx.state.setdefault("temp_folders", []).append(folder)
         zip_importer.unpack(path, folder)
-        images, side = scan_folder(folder)
-        return images, side, False
+        images, side, unreadable = scan_folder(folder)
+        return images, side, False, unreadable
     if suffix in IMAGE_SUFFIXES:
-        return [path], None, True
+        return [path], None, True, []
+    if suffix in UNREADABLE_SUFFIXES:
+        raise WorkerError("import_failed", unreadable_note(os.path.basename(path)))
     raise WorkerError("import_failed", "%s is not a folder, a zip or an image file." % os.path.basename(path))
 
 
@@ -90,13 +97,35 @@ def coat_convention(source, side, filename):
 LIBRARY_FILES = ("thumb.png", "info.json", "material.json")
 
 
+# Deals with the pictures of a set that Blender cannot read (KTX2). One that stands for a channel nothing else fills
+# stops the import with import_failed, naming the file and its format. One beside a readable picture of its channel is
+# said to be left out with unused_image.
+def refuse_unreadable(ctx, files, plans):
+    groups = names.group(files)
+    filled = {channel for channel, plan in plans.items() if plan.kind not in ("value", "color")}
+    for kind, found in groups["channels"].items():
+        for path in found:
+            if kind not in filled:
+                raise WorkerError("import_failed", unreadable_note(os.path.basename(path)))
+            ctx.warn("unused_image", "%s was not used: Blender cannot read it, and a readable picture of the channel "
+                     "was used." % os.path.basename(path))
+    for path in groups["packed"] + groups["gloss"]:
+        if not filled & {"roughness", "metallic", "occlusion"}:
+            raise WorkerError("import_failed", unreadable_note(os.path.basename(path)))
+        ctx.warn("unused_image", "%s was not used: Blender cannot read it." % os.path.basename(path))
+    for path in groups["ignored"] + groups["unmatched"]:
+        ctx.warn("unused_image", "%s matched no channel and was not used." % os.path.basename(path))
+
+
 # Reads the source, decides which image or value feeds each channel and returns Loaded. Warns ambiguous_map
 # and unused_image. Raises import_failed and no_base_color.
 def load(ctx, source):
-    images, sidecar_path, single = locate(ctx, source["path"])
+    images, sidecar_path, single, unreadable = locate(ctx, source["path"])
     side = sidecar.read(sidecar_path) if sidecar_path else None
     side_folder = os.path.dirname(sidecar_path) if sidecar_path else None
     if not images and side is None:
+        if unreadable:
+            raise WorkerError("import_failed", unreadable_note(os.path.basename(unreadable[0])))
         raise WorkerError("import_failed", "%s holds no image files." % os.path.basename(source["path"]))
 
     sizes = {}
@@ -113,7 +142,7 @@ def load(ctx, source):
                  if c in sidecar.MAP_CHANNELS + shading.EXTRA_CHANNELS}
     side_values = sidecar.clamp_with_warnings(ctx, (side or {}).get("values", {}),
                                               os.path.basename(sidecar_path) if sidecar_path else "material.json")
-    groups = names.group(images)
+    groups = resolve_separated(ctx, names.group(images))
     hint = " ".join([str((side or {}).get("class", "")), str((side or {}).get("name", ""))])
     groups = fab_materials.resolve_translucency(groups, hint)
     used = set()
@@ -198,6 +227,14 @@ def load(ctx, source):
             elif channel in PACKED_CHANNELS and channel not in plans:
                 plans[channel] = file_plan(channel, packed, "packed", fab_materials.packed_node(
                     channel, index, packed, all_values))
+
+    refuse_unreadable(ctx, unreadable, plans)
+
+    for plan in plans.values():
+        if plan.file and rank(plan.file)[0] == 0:
+            raise WorkerError("import_failed", "%s could not be read as a %s picture. Convert it to PNG or EXR and "
+                              "import again." % (os.path.basename(plan.file),
+                                                 os.path.splitext(plan.file)[1].lstrip(".").upper()))
 
     if "base_color" not in plans and side is not None and "base_color_value" in side:
         plans["base_color"] = ChannelPlan("base_color", "color", None, list(side["base_color_value"]), None)
