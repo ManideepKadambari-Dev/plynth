@@ -197,7 +197,7 @@ class GraphTests(unittest.TestCase):
         self.assertNotIn(class_graphs.SET_INTENSITY, every)
         self.assertEqual(graphs["UpdateRooms"]["reads"] & READS_IN_59, READS_IN_59)
         self.assertEqual(record["macros"], {class_graphs.FOR_EACH})
-        self.assertEqual(record["menus"], {class_graphs.GREATER, class_graphs.MULTIPLY, room_graph.ADD,
+        self.assertEqual(record["menus"], {class_graphs.GREATER, class_graphs.MULTIPLY, room_graph.ADD[0],
                                            class_graphs.BOOL_OR})
         added = [call.args[1] for call in library.add_member_variable.call_args_list]
         self.assertEqual(added, [name for name, _, _ in gc.NEAR_LIGHTS_VARIABLES])

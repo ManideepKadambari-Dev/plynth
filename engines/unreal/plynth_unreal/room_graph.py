@@ -14,16 +14,35 @@ INTENSITY = "Intensity"
 PRIMITIVE_COMPONENT = "/Script/Engine.PrimitiveComponent"
 INSTANCED_COMPONENT = "/Script/Engine.InstancedStaticMeshComponent"
 SET_INSTANCE_DATA = "/Script/Engine.InstancedStaticMeshComponent.SetCustomDataValue"
-ARRAY_FIND = "Utilities|Array|Find"
-ARRAY_SET = "Utilities|Array|Set Array Elem"
-ARRAY_LENGTH = "Utilities|Array|Length"
-ADD = "Utilities|Operators|Add"
-NOT_EQUAL = "Utilities|Operators|Not Equal(!=)"
-BOOL_AND = "Math|Boolean|ANDBoolean"
+# Nodes made by their menu names, the first of each list the engine knows (the names differ a little between versions).
+ARRAY_FIND = ("Utilities|Array|Find", "Utilities|Array|Find Item")
+ARRAY_SET = ("Utilities|Array|Set Array Elem", "Utilities|Array|Set")
+ARRAY_LENGTH = ("Utilities|Array|Length",)
+ADD = ("Utilities|Operators|Add", "Utilities|Operators|Add(+)")
+NOT_EQUAL = ("Utilities|Operators|Not Equal(!=)", "Utilities|Operators|NotEqual(!=)")
+BOOL_AND = ("Math|Boolean|ANDBoolean", "Math|Boolean|AND")
 # Far from the camera the room switch looks every LOOK_EVERY looks of the near lights component (8 seconds at its half
 # second), near it at every look, so a city of buildings far away costs next to nothing.
 LOOK_EVERY = 16
 FAR_TAG = "Plynth.Far"
+
+
+# Returns a node made by the first menu name of a list the engine knows, or fails naming the menu names it has that
+# end like the first, so a renamed node is easy to find.
+def menu_node(graph, names):
+    if isinstance(names, str):
+        names = (names,)
+    for name in names:
+        node = graph.create_node_from_name(name, unreal.Vector2D(0.0, 0.0), [])
+        if node is not None:
+            return node
+    try:
+        found = graph.list_available_nodes([])
+    except Exception:
+        found = []
+    word = names[0].rsplit("|", 1)[-1].split("(")[0].lower()
+    near = [str(item) for item in found or [] if word in str(item).lower()][:12]
+    raise RuntimeError("none of the nodes %s could be made; the engine has %s" % (", ".join(names), ", ".join(near)))
 
 
 # Returns a node that calls one of the component's own functions.
@@ -56,7 +75,7 @@ def property_of(graph, component, name, owner_class, what):
 
 # Returns the output pin of an operator of two pins or values.
 def two(graph, menu, a, b, what):
-    node = cg.operator(graph, menu)
+    node = menu_node(graph, menu)
     for name, value in (("A", a), ("B", b)):
         if isinstance(value, str):
             cg.literal(node, name, value)
@@ -67,9 +86,7 @@ def two(graph, menu, a, b, what):
 
 # Adds a node that sets an item of a list variable after a flow pin and returns the pin the flow goes on from.
 def set_item(graph, flow, array, index, value, what):
-    node = graph.create_node_from_name(ARRAY_SET, unreal.Vector2D(0.0, 0.0), [])
-    if node is None:
-        raise RuntimeError("the node %s could not be made" % ARRAY_SET)
+    node = menu_node(graph, ARRAY_SET)
     cg.link(flow, node.find_execute_pin(), what)
     cg.link(array, cg.pin_of(node, ("TargetArray", "Array")), what + " list")
     cg.link(index, cg.pin_of(node, ("Index",)), what + " index")
@@ -147,7 +164,7 @@ def add_room_look(blueprint, events, flow):
 # words, then 1). Nothing happens without rooms.
 def add_update_rooms(blueprint):
     graph = unreal.BlueprintGraphEditor.create_and_edit_function_graph(blueprint, "UpdateRooms")
-    length = cg.operator(graph, ARRAY_LENGTH)
+    length = menu_node(graph, ARRAY_LENGTH)
     cg.link(cg.read(graph, "RoomTags"), cg.pin_of(length, ("TargetArray", "Array")), "the number of rooms")
     rooms = cg.branch(graph, two(graph, cg.GREATER, cg.pin_of(length, ("ReturnValue",), True), "0", "any room"),
                       ready(graph, blueprint, graph.find_graph_entry_pin()), "rooms to switch")
@@ -237,9 +254,7 @@ def add_set_room_lights(blueprint):
     graph.add_graph_input_parameter("Room", cg.pin_type("name"))
     graph.add_graph_input_parameter("On", cg.pin_type("bool"))
     entry = graph.find_graph_entry_pin().get_owning_node()
-    find = graph.create_node_from_name(ARRAY_FIND, unreal.Vector2D(0.0, 0.0), [])
-    if find is None:
-        raise RuntimeError("the node %s could not be made" % ARRAY_FIND)
+    find = menu_node(graph, ARRAY_FIND)
     cg.link(cg.read(graph, "RoomIds"), cg.pin_of(find, ("TargetArray", "Array")), "the room ids")
     cg.link(entry.find_output_pin("Room"), cg.pin_of(find, ("ItemToFind", "Item")), "the room to find")
     index = cg.pin_of(find, ("ReturnValue", "Index"), True)
