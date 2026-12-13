@@ -82,8 +82,10 @@ struct ThumbnailSpec {
 // surface_bake, baked over the model's own surface instead: every object using it gets the UV map "PlynthBake"
 // (a smart projection of all of them packed together, kBakeMarginPixels apart at bake_size), and each channel is
 // drawn with Eevee from the surface laid out in that UV map, with the coordinates the nodes read taken from the
-// surface's real place, so the maps match the material as it looked on the model. Its maps entry then has
-// "uv_map": "PlynthBake" (null or left out: the model's first UV map). Without surface_bake, or for nodes that
+// surface's real place, so the maps match the material as it looked on the model. That layout is then moved into
+// the first UV map of each mesh on the faces of the material, since engines read the first UV map for every
+// material; what the first UV map held is kept in the UV map "PlynthSource". So "uv_map" is left out of every
+// entry made now; an asset cleaned earlier may still have "uv_map": "PlynthBake". Without surface_bake, or for nodes that
 // depend on the view (Fresnel, Layer Weight, Light Path, Camera Data, Ambient Occlusion, Bevel), the result
 // still looks different (warning material_approximated). Cycles is never used. A material that cannot be baked
 // at all keeps a constant image of its base color value (warning material_approximated too). Never fails the job.

@@ -95,8 +95,12 @@ def asset_object(params, collection_target):
     by_plain = {}
     for entry in params["materials"]:
         by_plain[plain_name(entry["name"])] = entry
-    for mat in sorted({m for obj in loaded.all_objects if obj.type == "MESH" for m in obj.data.materials if m is not None},
-                     key=lambda m: m.name):
+    used = sorted({m for obj in loaded.all_objects if obj.type == "MESH" for m in obj.data.materials if m is not None},
+                  key=lambda m: m.name)
+    # The engine reads the first UV map for every material, so a material that names another one has it moved there.
+    build_assets.first_uv_maps(loaded.all_objects, {
+        mat.name: (by_plain.get(plain_name(mat.name)) or {}).get("uv_map") or None for mat in used})
+    for mat in used:
         plain = plain_name(mat.name)
         if plain in overrides:
             continue
@@ -107,7 +111,7 @@ def asset_object(params, collection_target):
         mat.name = final
         shading_maps = {k: (v.replace("\\", "/") if v else None) for k, v in entry["maps"].items()}
         try:
-            shading.apply_maps(mat, shading_maps, entry.get("uv_map") or None, entry.get("surface"))
+            shading.apply_maps(mat, shading_maps, None, entry.get("surface"))
         except shading.MapError as error:
             raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (plain, asset_id, error))
         made[plain] = mat

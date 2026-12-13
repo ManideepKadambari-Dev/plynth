@@ -59,16 +59,23 @@ def prepare_materials(ctx, asset, collection):
             if mat is not None and mat not in found:
                 found.append(mat)
     entries = []
+    # An asset cleaned before its maps were moved into the first UV map names the UV map of a material. The same
+    # move is made here, so the build, the exports and the engines all read the first UV map.
+    named = {}
+    for mat in found:
+        name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
+        if name in wanted:
+            named[mat.name] = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
+    first_uv_maps(collection.all_objects, named)
     for mat in found:
         name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
         if name not in wanted:
             continue
         maps = {k: (v.replace("\\", "/") if v else None) for k, v in wanted[name].items() if k != "uv_map"}
-        uv_map = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
-        ctx.state["asset_uv_maps"][(asset["id"], name)] = uv_map
+        ctx.state["asset_uv_maps"][(asset["id"], name)] = None
         values = by_name[name].get("surface")
         try:
-            shading.apply_maps(mat, maps, uv_map, values)
+            shading.apply_maps(mat, maps, None, values)
         except shading.MapError as error:
             report(ctx, "material_failed", "warning", "The material %s of asset %s could not be loaded: %s" % (
                 name, asset["id"], error), None, None)
@@ -83,6 +90,12 @@ def prepare_materials(ctx, asset, collection):
         materials.mark_glass(listed, mat)
         entries.append(listed)
     return entries
+
+
+# Moves the UV map each named material's pictures are laid out in into the first UV map of the objects' meshes, on
+# the faces of that material. named is {material name: UV map name or None}.
+def first_uv_maps(objects, named):
+    meshes.unify_object_uv_maps(objects, named)
 
 
 # Makes a material glow with a lamp's colour at its strength: the emission of its principled shader, so the bulb, tube or

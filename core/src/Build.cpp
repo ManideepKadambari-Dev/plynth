@@ -316,6 +316,7 @@ std::vector<BuildAssetMaterial> assetMaterialsOf(const fs::path& folder)
             if (map.origin != MapOrigin::None && !map.file.empty()) material.extraMaps[channel] = file(map);
         }
         if (!material.extraMaps.empty()) material.surface = m.maps.surface;
+        material.uvMap = m.uvMap;
         out.push_back(std::move(material));
     }
     return out;

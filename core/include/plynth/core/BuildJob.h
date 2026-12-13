@@ -313,6 +313,10 @@ struct BuildAssetMaterial {
     // the channel names as optional keys, and the entry gains "surface" (only the keys whose map is there).
     std::map<MapChannel, std::filesystem::path> extraMaps;
     MaterialSurface surface; // used only with extraMaps
+    // The UV map the maps are laid out in, for an asset cleaned before its maps were moved into the first UV map
+    // (AssetInfo.h uvMap); empty: the first UV map. Written to the job as "uv_map" only when set. The build moves it
+    // into the first UV map on the faces of this material.
+    std::string uvMap;
 
     bool operator==(const BuildAssetMaterial&) const = default;
 };

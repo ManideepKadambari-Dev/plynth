@@ -198,7 +198,8 @@
                         "properties": {
                           "name": { "description": "The material's name in asset.blend.", "type": "string", "minLength": 1 },
                           "maps": { "$ref": "#/definitions/absoluteMaps" },
-                          "surface": { "$ref": "#/definitions/surface" }
+                          "surface": { "$ref": "#/definitions/surface" },
+                          "uv_map": { "description": "Only for an asset cleaned before its maps were moved into the first UV map: the UV map the maps are laid out in (asset info.json material_maps uv_map). The build moves it into the first UV map of the asset's meshes on the faces of this material, so every output reads the first UV map.", "type": "string", "minLength": 1 }
                         }
                       }
                     }

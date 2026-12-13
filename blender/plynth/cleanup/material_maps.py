@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 
 from . import Step, compare_look
-from .. import registry, shading
+from .. import meshes, registry, scene, shading
 from ..jobs import WorkerError
 from ..importers import hints as import_hints
 from ..materials import CHANNELS, EXTRA_CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
@@ -450,6 +450,17 @@ def update_textures(ctx):
     ctx.state["textures"] = sorted(used)
 
 
+# Puts the UV map each material's maps are laid out in (a bake over the surface, a file's second set of UVs) into
+# the first UV map of every mesh, on the faces of that material, so no material names a UV map any more. A game
+# engine reads the first UV map for every material, and so does every build that places the asset.
+def first_uv_map(ctx):
+    named = ctx.state.get("uv_maps", {})
+    if not named:
+        return
+    meshes.unify_object_uv_maps(scene.mesh_objects(scene.scene_objects()), named)
+    named.clear()
+
+
 # Makes the maps of every material of the asset, rebuilds the materials from them and writes the preview copies.
 def run(ctx):
     registry.discover(bakers)
@@ -471,6 +482,7 @@ def run(ctx):
                 made.append((material, key, make_material_maps(ctx, material, key, glass), glass))
     finally:
         restore()
+    first_uv_map(ctx)
     for material, key, maps, glass in made:
         uv_map = ctx.state.get("uv_maps", {}).get(material.name)
         try:

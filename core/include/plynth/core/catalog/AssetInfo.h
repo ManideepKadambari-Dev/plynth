@@ -109,7 +109,9 @@ struct AssetMaterial {
     std::string name;        // the material's name in asset.blend, one of AssetInfo::materials
     MaterialMaps maps;       // files under kAssetMapsFolder
     MaterialMaps previewMaps;
-    std::string uvMap; // "PlynthBake" when the maps were baked over the surface; empty: the first UV map
+    std::string uvMap; // empty: the first UV map, as every cleanup now leaves it. An asset cleaned before the maps
+                       // were moved into the first UV map names the UV map they are laid out in ("PlynthBake" for a
+                       // bake over the surface), and the build and the library export move it there themselves
     // Issue 167: what the import could not carry exactly, for example "anisotropy"; "not_exact", only when not
     // empty. The surface numbers of the extra maps are maps.surface, written as the entry's "surface".
     std::vector<std::string> notExact;

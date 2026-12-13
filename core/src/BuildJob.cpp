@@ -2677,6 +2677,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
             material["name"] = m.name;
             addExtraMaps(maps, material, m.extraMaps, m.surface);
             material["maps"] = std::move(maps);
+            if (!m.uvMap.empty()) material["uv_map"] = m.uvMap;
             assetMaterials.push_back(std::move(material));
         }
         asset["materials"] = std::move(assetMaterials);
