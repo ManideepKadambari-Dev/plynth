@@ -27,6 +27,8 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr std::array<double, 3> kWarmWhite{1.0, 0.9, 0.8};
 // A rotation below this many degrees counts as none.
 constexpr double kFlatDegrees = 1e-6;
+// A facing whose level part is shorter than this looks straight up or down.
+constexpr double kVerticalFacing = 1e-9;
 constexpr std::size_t kHashLettersInName = 6;
 // The ground floor areas, in square metres, at which a building's size tag becomes Medium and then Large.
 constexpr double kMediumArea = 100.0;
@@ -177,6 +179,22 @@ AssemblyTransform aimedTransform(const Vec3& place, const Vec3& facing)
     const double pitch = -std::asin(std::clamp(facing.z, -1.0, 1.0)) * 180.0 / kPi;
     t.rotationZDegrees = turnDegrees(yaw);
     if (std::abs(pitch) > kFlatDegrees) t.rotation = Vec3{0.0, pitch, yaw};
+    return t;
+}
+
+// The transform of a strip light piece: it looks along facing and its width axis (+Y) runs along the piece. Facing
+// straight up or down gives no turn about Z of its own, so the piece's direction sets it; without that every cove and
+// soffit light lay across the building and its long side ran through walls and slabs.
+AssemblyTransform stripTransform(const Vec3& place, const Vec3& facing, const Vec3& along)
+{
+    AssemblyTransform t = aimedTransform(place, facing);
+    const double level = std::hypot(facing.x, facing.y);
+    const double alongLevel = std::hypot(along.x, along.y);
+    if (level > kVerticalFacing || alongLevel < kVerticalFacing) return t;
+    const double yaw = std::atan2(-along.x, along.y) * 180.0 / kPi;
+    const double pitch = facing.z > 0.0 ? -90.0 : 90.0;
+    t.rotationZDegrees = turnDegrees(yaw);
+    t.rotation = Vec3{0.0, pitch, yaw};
     return t;
 }
 
@@ -750,7 +768,8 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
             c.group = "props";
             c.light = AssemblyLightKind::Rect;
             const Vec3 middle{(strip.start.x + strip.end.x) / 2.0, (strip.start.y + strip.end.y) / 2.0, (strip.start.z + strip.end.z) / 2.0};
-            c.transform = aimedTransform(middle, strip.facing);
+            c.transform = stripTransform(middle, strip.facing,
+                                         Vec3{strip.end.x - strip.start.x, strip.end.y - strip.start.y, strip.end.z - strip.start.z});
             c.intensityLm = lumensOfBlenderWatts(strip.power);
             c.color = {strip.colour.x, strip.colour.y, strip.colour.z};
             const std::optional<Id> room = roomOfLight(stripRooms, stripIndex++, strip.id);

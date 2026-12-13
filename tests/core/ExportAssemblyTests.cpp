@@ -485,7 +485,7 @@ TEST_CASE("light strips export at realistic lumens, with ranges inside their roo
     LightStrip cove;
     cove.id = "ls1";
     cove.kind = LightStripKind::Cove;
-    cove.points = {{0.5, 0.5}, {2.5, 0.5}};
+    cove.points = {{0.5, 0.5}, {2.5, 0.5}, {2.5, 2.0}};
     cove.z = 2.4;
     cove.power = 16.0;
     LightStrip soffit = cove;
@@ -510,6 +510,27 @@ TEST_CASE("light strips export at realistic lumens, with ranges inside their roo
     CHECK(outside.castShadows);
     CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(lightReach(900.0), 1e-6));
     CHECK(std::find(outside.tags.begin(), outside.tags.end(), "Room:Outside") != outside.tags.end());
+
+    // A cove shines up and a soffit down; both lie along their piece, the cove's second piece along Y.
+    const auto axes = [](const AssemblyComponent& c) {
+        REQUIRE(c.transform.rotation.has_value());
+        const Vec3 r = *c.transform.rotation;
+        CHECK_THAT(r.x, Catch::Matchers::WithinAbs(0.0, 1e-9));
+        const double pitch = r.y * 3.14159265358979323846 / 180.0;
+        const double yaw = r.z * 3.14159265358979323846 / 180.0;
+        return std::pair<Vec3, Vec3>{Vec3{std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), -std::sin(pitch)},
+                                     Vec3{-std::sin(yaw), std::cos(yaw), 0.0}};
+    };
+    const auto [coveFacing, coveWidth] = axes(inside);
+    CHECK_THAT(coveFacing.z, Catch::Matchers::WithinAbs(1.0, 1e-9));
+    CHECK_THAT(std::abs(coveWidth.x), Catch::Matchers::WithinAbs(1.0, 1e-9));
+    const auto [soffitFacing, soffitWidth] = axes(outside);
+    CHECK_THAT(soffitFacing.z, Catch::Matchers::WithinAbs(-1.0, 1e-9));
+    CHECK_THAT(std::abs(soffitWidth.x), Catch::Matchers::WithinAbs(1.0, 1e-9));
+    const auto [turnedFacing, turnedWidth] = axes(componentNamed(assembly, "Light_ls1_2"));
+    CHECK_THAT(turnedFacing.z, Catch::Matchers::WithinAbs(1.0, 1e-9));
+    CHECK_THAT(std::abs(turnedWidth.y), Catch::Matchers::WithinAbs(1.0, 1e-9));
+    CHECK_THAT(componentNamed(assembly, "Light_ls1_2").rectSize[0], Catch::Matchers::WithinAbs(1.5, 1e-9));
 }
 
 TEST_CASE("a sample building gives its shell, part, library, door, light, footprint and front door components", "[core][assembly]")

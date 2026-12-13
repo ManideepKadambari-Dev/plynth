@@ -196,7 +196,7 @@ struct ExportAssembly {
 //   kit      every piece of the kit, id "kit:<piece id>", folder "Kit/<Kind>"; Kit_<piece id>_<m> instanced
 //            components only when ExportKitReport::replacesWalls says the shell no longer holds the walls the kit
 //            covers (placing them before would draw every wall twice)
-// Light components come from the plan's light markers (point), light strips (rect, "rect_size" = piece length by strip width) and downlights (spot, "cone_angles" = inner and outer half angles, the inner half the outer), a
+// Light components come from the plan's light markers (point), light strips (rect, "rect_size" = piece length by strip width, turned about its facing so its width axis +Y runs along the piece) and downlights (spot, "cone_angles" = inner and outer half angles, the inner half the outer), a
 // Footprint spline from the ground floor's slab outline and a FrontDoor marker from its first door with outside on
 // one side. Transforms are in the building's frame: "rotation_z_degrees" is the yaw and "rotation" [roll, pitch, yaw]
 // in degrees of R = Rz * Ry * Rx, so a light or marker looks along +X turned by it. Everything is "changed" until
