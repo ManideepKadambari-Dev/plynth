@@ -489,8 +489,22 @@ function Measure-NightWindows([string]$path) {
         $whitePercent = 100.0 * $white / $lit
         $warmth = ($red - $blue) / $lit
         $passed = $whitePercent -le $script:NightWindowWhiteLimit -and $warmth -ge $script:NightWindowWarmth
-        return @{ Passed = $passed; Note = ('{0} lit samples, {1:N1}% near white (at most {2}), red {3:N1} above blue (at least {4})' -f $lit, $whitePercent, $script:NightWindowWhiteLimit, $warmth, $script:NightWindowWarmth) }
+        return @{ Passed = $passed; Lit = $lit; Note = ('{0} lit samples, {1:N1}% near white (at most {2}), red {3:N1} above blue (at least {4})' -f $lit, $whitePercent, $script:NightWindowWhiteLimit, $warmth, $script:NightWindowWarmth) }
     } finally { $bitmap.Dispose(); $unlit.Dispose() }
+}
+
+# The room switch (0.6.0): with the lights of one room turned off by SetRoomLights, that room's windows go dark and the
+# other rooms stay lit, near by, where the room lights fade, on the far glass twin and on the far version. The lit
+# samples of each view must fall to at most RoomOffShare of what they were and stay at least RoomOffKept of it.
+$script:RoomOffShare = 0.9
+$script:RoomOffKept = 0.2
+
+function Measure-RoomOff([string]$before, [string]$after) {
+    $lit = Measure-NightWindows $before
+    $off = Measure-NightWindows $after
+    if (-not $lit.Lit -or $null -eq $off.Lit) { return @{ Passed = $false; Note = "lit: $($lit.Note); room off: $($off.Note)" } }
+    $passed = $off.Lit -le $lit.Lit * $script:RoomOffShare -and $off.Lit -ge $lit.Lit * $script:RoomOffKept
+    return @{ Passed = $passed; Note = ('{0} lit samples with every room on, {1} with one room off (from {2:N0} to {3:N0})' -f $lit.Lit, $off.Lit, ($lit.Lit * $script:RoomOffKept), ($lit.Lit * $script:RoomOffShare)) }
 }
 
 # A lived-in night street shows warm lamp light: rooms behind the windows and the washes of downlights and soffits.
@@ -911,6 +925,16 @@ try {
                     $made = Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$farShot', 1.0, r'$scripts', $metres)"
                     $farWindows = if ($made) { Measure-NightWindows $farShot } else { @{ Passed = $false; Note = "no picture at $farShot" } }
                     Add-Step "${label}: the lit windows glow warm and under white at $metres m" $farWindows.Passed $farWindows.Note
+                }
+                # One room's lights off: its windows go dark at every distance while the other rooms stay lit.
+                $stem = $nightShot.Substring(0, $nightShot.Length - 4)
+                $distances = ($script:NightWindowDistances | ForEach-Object { "$_" }) -join ', '
+                $room = Invoke-EditorPython "import plynth_test_level; plynth_test_level.room_off_pictures(r'$tag', r'$stem', r'$scripts', [$distances])"
+                Add-Step "${label}: one room's lights turned off with SetRoomLights" ([bool]$room) "$stem-roomoff.json"
+                foreach ($view in @('') + @($script:NightWindowDistances | ForEach-Object { "-${_}m" })) {
+                    $where = if ($view) { "at $($view.Substring(1, $view.Length - 2)) m" } else { 'up close' }
+                    $off = if ($room) { Measure-RoomOff "$stem$view.png" "$stem$view-roomoff.png" } else { @{ Passed = $false; Note = 'no room was turned off' } }
+                    Add-Step "${label}: that room's windows go dark $where and the others stay lit" $off.Passed $off.Note
                 }
             }
             $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and

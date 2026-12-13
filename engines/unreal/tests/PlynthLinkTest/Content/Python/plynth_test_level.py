@@ -320,6 +320,52 @@ def night_picture(tag, picture_path, amount, scripts=None, distance_m=None):
         night_amount(0.0)
 
 
+# Turns the lights of one room of the building with the tag off with its near lights component's SetRoomLights (the
+# room switch, 0.6.0), takes the night pictures again (near and from each distance in metres) named <stem>-roomoff
+# and <stem>-<distance>m-roomoff, then turns the room back on. The room is the one of the building's light nearest the
+# usual corner view, so its windows face the camera. Writes <stem>-roomoff.json with the room and returns it.
+def room_off_pictures(tag, stem, scripts=None, distances=()):
+    import json
+    import sys
+    if scripts and scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from plynth_unreal import screenshot
+
+    ours = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+            if tag in [str(t) for t in a.tags]]
+    switch = None
+    lights = []
+    for actor in ours:
+        for component in actor.get_components_by_class(unreal.ActorComponent):
+            if component.get_class().get_name().startswith("BPC_PlynthNearLights"):
+                switch = component
+        lights.extend(actor.get_components_by_class(unreal.LightComponent))
+    if switch is None:
+        raise RuntimeError("the building has no near lights component")
+    center, _ = screenshot.view_of(ours)
+    direction = screenshot.view_direction()
+    eye = unreal.Vector(*[center[i] + direction[i] * 100000.0 for i in range(3)])
+    rooms = []
+    for light in lights:
+        names = [str(t)[len("Room:"):] for t in light.get_editor_property("component_tags") or []
+                 if str(t).startswith("Room:") and str(t) != "Room:Outside"]
+        if names:
+            rooms.append(((light.get_world_location() - eye).length(), names[0]))
+    if not rooms:
+        raise RuntimeError("the building has no light in a room")
+    room = sorted(rooms)[0][1]
+    switch.call_method("SetRoomLights", (unreal.Name(room), False))
+    try:
+        night_picture(tag, stem + "-roomoff.png", 1.0, scripts)
+        for metres in distances:
+            night_picture(tag, "%s-%dm-roomoff.png" % (stem, metres), 1.0, scripts, metres)
+    finally:
+        switch.call_method("SetRoomLights", (unreal.Name(room), True))
+    with open(stem + "-roomoff.json", "w") as handle:
+        json.dump({"room": room}, handle)
+    return room
+
+
 # Returns the path of the unlit picture that goes with a night picture: house-night.png gives house-night-unlit.png.
 def unlit_path(picture_path):
     return picture_path[:-len(".png")] + "-unlit.png"
