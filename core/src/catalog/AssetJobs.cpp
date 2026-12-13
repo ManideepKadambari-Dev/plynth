@@ -155,6 +155,9 @@ std::vector<AssetMaterial> readMaterialMaps(const Json& list)
         const Json& uv = entry.contains("uv_map") ? entry["uv_map"] : Json(nullptr);
         if (!uv.is_null() && !uv.is_string()) throw Problem{where + "/uv_map", "Must be text or null."};
         material.uvMap = uv.is_string() ? uv.get<std::string>() : "";
+        if (const auto problem = mapextras::sourceSurfaceFromJson(entry, where, material.source)) {
+            throw Problem{problem->where, problem->message};
+        }
         out.push_back(std::move(material));
     }
     return out;
@@ -232,12 +235,14 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
     params["triangle_warning"] = job.triangleWarning;
     params["bake_size"] = job.bakeSize;
     params["surface_bake"] = job.surfaceBake;
+    if (job.normal != NormalConvention::Auto) params["normal"] = std::string(normalConventionName(job.normal));
     if (job.allowMissingImages) params["missing_images"] = "neutral";
     if (!job.searchFolders.empty()) {
         Json folders = Json::array();
         for (const std::filesystem::path& folder : job.searchFolders) folders.push_back(pathToUtf8(folder));
         params["search_folders"] = std::move(folders);
     }
+    if (!job.sourceFolder.empty()) params["source_folder"] = pathToUtf8(job.sourceFolder);
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupAssetTask, jobId, resultFile, std::move(params));
 }
@@ -278,6 +283,11 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             if (!out.supports) throw Problem{"/output/supports", "Must be a list of supports."};
         }
         if (output.contains("parts")) out.parts = readParts(output["parts"]);
+        if (output.contains("collision_hulls")) {
+            const Json& hulls = output["collision_hulls"];
+            if (!hulls.is_number_integer() || hulls.get<long long>() < 1) throw Problem{"/output/collision_hulls", "Must be a whole number of at least 1."};
+            out.collisionHulls = static_cast<int>(hulls.get<long long>());
+        }
         if (output.contains("look")) {
             const Json& look = output["look"];
             const Json& difference = field(look, "difference", "/output/look");
@@ -287,6 +297,15 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             }
             if (!flagged.is_boolean()) throw Problem{"/output/look/flagged", "Must be true or false."};
             out.look = AssetLookResult{difference.get<double>(), flagged.get<bool>()};
+        }
+        if (output.contains("source_info")) {
+            AssetSourceNotes notes;
+            std::string badKey;
+            std::string message;
+            if (!sourceNotesFromJson(output["source_info"], notes, badKey, message, true)) {
+                throw Problem{"/output/source_info" + (badKey.empty() ? std::string() : "/" + badKey), message};
+            }
+            if (!notes.empty()) out.sourceInfo = std::move(notes);
         }
         readThumbnailPart(output, out);
     } catch (const Problem& p) {

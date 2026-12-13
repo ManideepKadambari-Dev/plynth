@@ -27,6 +27,8 @@ def run(ctx):
         else:
             loaded[asset["id"]] = collection
     ctx.state["asset_collections"] = loaded
+    ctx.state["asset_hulls"] = {asset["id"]: load_hulls(asset) for asset in ctx.params["assets"]
+                                if asset["id"] in loaded}
     ctx.state["asset_materials"] = [entry for asset in ctx.params["assets"] if asset["id"] in loaded
                                     for entry in prepare_materials(ctx, asset, loaded[asset["id"]])]
     for floor in ctx.params["floors"]:
@@ -59,22 +61,30 @@ def prepare_materials(ctx, asset, collection):
             if mat is not None and mat not in found:
                 found.append(mat)
     entries = []
+    # An asset cleaned before its maps were moved into the first UV map names the UV map of a material. The same
+    # move is made here, so the build, the exports and the engines all read the first UV map.
+    named = {}
+    for mat in found:
+        name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
+        if name in wanted:
+            named[mat.name] = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
+    first_uv_maps(collection.all_objects, named)
     for mat in found:
         name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
         if name not in wanted:
             continue
         maps = {k: (v.replace("\\", "/") if v else None) for k, v in wanted[name].items() if k != "uv_map"}
-        uv_map = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
-        ctx.state["asset_uv_maps"][(asset["id"], name)] = uv_map
+        ctx.state["asset_uv_maps"][(asset["id"], name)] = None
         values = by_name[name].get("surface")
         try:
-            shading.apply_maps(mat, maps, uv_map, values)
+            shading.apply_maps(mat, maps, None, values)
         except shading.MapError as error:
             report(ctx, "material_failed", "warning", "The material %s of asset %s could not be loaded: %s" % (
                 name, asset["id"], error), None, None)
             continue
         listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
                   "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
+        add_source_surface(listed, mat, by_name[name])
         materials.add_extra_values(listed, maps, values)
         glow = asset.get("glow")
         if glow and name in glow["slots"]:
@@ -83,6 +93,25 @@ def prepare_materials(ctx, asset, collection):
         materials.mark_glass(listed, mat)
         entries.append(listed)
     return entries
+
+
+# Carries what the asset's model file said about a material into its materials file entry: "two_sided" when it
+# shows both sides (the material then keeps both sides in Blender too), and for a material with an opacity map
+# "alpha_source" ("mask" or "blend") with the "alpha_cutoff" a mask is cut at.
+def add_source_surface(listed, mat, entry):
+    if entry.get("two_sided"):
+        mat.use_backface_culling = False
+        listed["two_sided"] = True
+    if entry.get("alpha_mode") in ("mask", "blend") and listed["maps"].get("opacity"):
+        listed["alpha_source"] = entry["alpha_mode"]
+        if entry["alpha_mode"] == "mask" and entry.get("alpha_cutoff") is not None:
+            listed["alpha_cutoff"] = float(entry["alpha_cutoff"])
+
+
+# Moves the UV map each named material's pictures are laid out in into the first UV map of the objects' meshes, on
+# the faces of that material. named is {material name: UV map name or None}.
+def first_uv_maps(objects, named):
+    meshes.unify_object_uv_maps(objects, named)
 
 
 # Makes a material glow with a lamp's colour at its strength: the emission of its principled shader, so the bulb, tube or
@@ -121,6 +150,38 @@ def load_asset(asset):
             if mesh_needs_viewer_fix(obj.data):
                 meshes.make_viewer_safe(obj.data)
     return collection, ""
+
+
+# Returns the collision an asset's own model file brought, which the cleanup keeps in its blend file in a
+# collection named <collection>_collision that is in no scene: each hull's corners and faces in the asset's own
+# space, in the form the hull cache keeps. Nothing of it stays loaded. An asset without one gives an empty list.
+def load_hulls(asset):
+    name = asset["collection"] + "_collision"
+    try:
+        with bpy.data.libraries.load(asset["blend_file"], link=False, relative=False) as (source, target):
+            if name not in source.collections:
+                return []
+            target.collections = [name]
+    except Exception:
+        return []
+    holder = target.collections[0]
+    if holder is None:
+        return []
+    found = []
+    for obj in sorted(holder.all_objects, key=lambda o: o.name):
+        if obj.type != "MESH" or not obj.data.polygons:
+            continue
+        mesh = obj.data
+        mesh.transform(Matrix.Translation(-holder.instance_offset) @ obj.matrix_world)
+        found.append({"vertices": [[float(c) for c in v.co] for v in mesh.vertices],
+                      "faces": [[int(i) for i in p.vertices] for p in mesh.polygons]})
+    for obj in list(holder.all_objects):
+        mesh = obj.data if obj.type == "MESH" else None
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    bpy.data.collections.remove(holder)
+    return found
 
 
 # Places the posts and panels of the railings that use catalog assets, each as an instance of its asset's

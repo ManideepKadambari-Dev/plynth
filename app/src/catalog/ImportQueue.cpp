@@ -190,6 +190,17 @@ void ImportQueue::importAnyway(int id)
         startNext();
         return;
     }
+    if (item->kind == QueueItem::Kind::Inbox) {
+        if (item->movedTo.empty())
+            return;
+        plynth::ImportRequest request;
+        request.source.file = item->movedTo;
+        request.allowMissingImages = true;
+        const QString origin = item->origin;
+        dismiss(id);
+        enqueueRequest(request, origin);
+        return;
+    }
     if (item->kind != QueueItem::Kind::Import)
         return;
     plynth::ImportRequest request = item->request;
@@ -272,7 +283,7 @@ void ImportQueue::startNext()
                 else if (kind == QueueItem::Kind::Inbox)
                     outcome = plynth::importInboxEntry(*catalog, context, entry, progress, stop);
                 else if (turn)
-                    outcome = plynth::reorientAsset(*catalog, context, assetId, turnX, turnY, turnZ, progress, stop);
+                    outcome = plynth::reorientAsset(*catalog, context, assetId, turnX, turnY, turnZ, progress, stop, request.allowMissingImages);
                 else
                     outcome = plynth::refreshAsset(*catalog, context, assetId, progress, stop, request.allowMissingImages);
             }
@@ -342,8 +353,12 @@ void ImportQueue::onDone(int id, const plynth::ImportOutcome& outcome)
     if (outcome.status.ok() || cancelled) {
         items_.erase(found);
         emit itemsChanged();
+        QString note;
+        for (const plynth::BlenderWarning& warning : outcome.warnings)
+            if (warning.code == "inbox_not_moved")
+                note = fromCore(warning.message);
         if (!cancelled)
-            emit finished(kind, true, assetId, QString(), outcome.thumbnailFailed, origin);
+            emit finished(kind, true, assetId, note, outcome.thumbnailFailed, origin);
         startNext();
         return;
     }

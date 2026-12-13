@@ -9,13 +9,14 @@ class QComboBox;
 
 namespace plynth::app {
 
-// The import options every way of importing a model offers: two quarter turns, the bake size and the surface
-// bake. The values are the ones the Fab zip window and the command line use.
+// The import options every way of importing a model offers: two quarter turns, the bake size, the surface
+// bake and the normal map type. The values are the ones the Fab zip window and the command line use.
 struct ImportOptions {
     int rotateX = 0;
     int rotateY = 0;
     int bakeSize = 0; // 0 follows the largest source image
     bool surfaceBake = true;
+    QString normal = QStringLiteral("auto"); // auto, opengl or directx
 };
 
 // A small dialog shown before files are queued for import. It starts from the options used last in this
@@ -37,6 +38,7 @@ private:
     QComboBox* turnY_ = nullptr;
     QComboBox* bake_ = nullptr;
     QCheckBox* surface_ = nullptr;
+    QComboBox* normal_ = nullptr;
 };
 
 }

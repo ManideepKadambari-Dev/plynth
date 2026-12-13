@@ -65,10 +65,17 @@ def place(ctx, floor, entry, collection):
     return obj
 
 
-# Makes the convex hull of one copy from its asset without the hidden parts, shared by every copy of the same asset
-# and hidden parts, placed where the copy is. An asset with no solid hull gets a warning and no hull.
+# Makes the collision of one copy, placed where the copy is: the hulls its asset's own model file brought, or else
+# the convex hull of its asset without the hidden parts, shared by every copy of the same asset and hidden parts.
+# An asset with no solid hull gets a warning and no hull.
 def make_hull(ctx, floor, entry, obj, source, hulls):
     hidden = tuple(sorted(assets.plain_name(name) for name in entry.get("hidden_parts", [])))
+    placed = Matrix.LocRotScale(Vector(obj.location), Euler(obj.rotation_euler), Vector(obj.scale))
+    own = collision.add_own_hulls(ctx, entry["asset"], hidden, obj.name, entry["part"], placed,
+                                  collision.collision_collection())
+    if own:
+        count(ctx, "collision", own, floor=floor["id"])
+        return
     key = (entry["asset"], hidden)
     if key not in hulls:
         hulls[key] = collision.hull_mesh("%s_%s" % (entry["asset"], collision.COLLISION_WORD), source, hidden)

@@ -1626,9 +1626,9 @@ You can bring in models three ways.
 
 1. **The Import button** (or **Catalog > Import asset...**, Ctrl+I). A file dialog opens. You can pick several files at once.
 2. **Drag and drop.** Drop files, zips or folders on the Assets window. This is also the way to import a folder.
-3. **The inbox folder.** Copy files into `Library\assets\inbox\`. Plynth notices within a few seconds and imports them, while it is running. If Plynth is closed, `plynth assets inbox` imports what is waiting.
+3. **The inbox folder.** Copy files into `Library\assets\inbox\`. Plynth notices within a few seconds and imports them, while it is running. If Plynth is closed, `plynth assets inbox` imports what is waiting. If an imported file cannot be moved out of the inbox, the status bar says so and Plynth leaves a `<name>.imported` note beside it so it is not imported a second time; delete both by hand.
 
-Plynth reads `.blend`, `.fbx`, `.obj`, `.gltf` and `.glb` files, zips that hold one model, and folders that hold one model. A zip with more than one model is refused, and the message lists them. Zips downloaded from Fab and items from BlenderKit have their own way in: see [Importing from stores](#importing-from-stores).
+Plynth reads `.blend`, `.fbx`, `.obj`, `.gltf`, `.glb` and USD (`.usd`, `.usda`, `.usdc`, `.usdz`) files, zips that hold one model, and folders that hold one model. A USD file is read with its own units and up axis. A zip with more than one model is refused, and the message lists them. Zips downloaded from Fab and items from BlenderKit have their own way in: see [Importing from stores](#importing-from-stores).
 
 Each import joins a list under the grid. A row shows the name, what Blender is doing, a progress bar and a **Cancel** button. Imports run one after another. When one finishes, the new asset is selected, and the status bar says "Imported Chair. Pick its categories." Tick its categories so it shows up in the right rooms.
 
@@ -1646,9 +1646,14 @@ Models from different places differ in size, orientation and where their middle 
 - **Transforms are applied.** Every object has its scale and rotation baked in, so nothing is hidden.
 - **One collection, tidy names.** All objects sit in one collection named after the asset id, named in order, such as `chair_01`, `chair_02`.
 - **Cameras, lights and empties are removed.** Objects that hang from them stay where they were.
+- **Engine helpers are left out.** A file made for a game engine often holds lower levels of detail on top of the model (`Chair_LOD1`, `Chair_LOD2`) and collision shapes around it (`UCX_Chair`). Only the finest level is kept, and Plynth makes its own lower levels for every export. Collision shapes never show as part of the model. Convex ones (`UCX_`, and the box, sphere and capsule shapes `UBX_`, `USP_` and `UCP_`) are kept as the model's own collision, so the shapes its author made stop the player in the engine in place of the one hull Plynth would make. When a shape cannot be used (a `UCX_` mesh that is open or not convex, or a hollow triangle shape), all of them are left out and Plynth makes the collision. A warning says what was left out and what was kept.
+- **One UV map for the pictures.** When a material's pictures use a second UV map, or were drawn over the model's surface, that layout is moved into the first UV map on the faces of that material, because game engines read the first UV map. What the first UV map held there is kept in a UV map named `PlynthSource`.
 - **Textures are copied.** Every picture a model uses is copied into the asset's own `textures` folder and linked by a relative path, so the asset folder is complete on its own. Pictures packed inside a `.blend` are unpacked there. A texture that cannot be found stops the import (see "Missing images" below).
 - **Every channel is kept.** Besides base color, normal, roughness, metallic, opacity and occlusion, the model's glow, height, specular, glass (transmission), subsurface, sheen and clear coat are kept as maps, at the size of the source, whether the model came from BlenderKit, Fab or Megascans, glTF, FBX, OBJ or a `.blend`. A TV keeps its glowing screen. A channel is only kept when the source sets it to something other than the plain default.
+- **Normal maps are OpenGL.** A DirectX normal map has its green channel flipped while it is copied, so every asset in the library uses the same kind. See "Normal maps" under "Import options and Turn upright".
 - **Every piece has a material.** A piece that had none gets a material called `Default`, the plain grey surface Blender itself would show. It looks as it did in the source.
+
+**License and author from the model's own files.** Many models carry their own credit. Plynth reads the `asset` block of a glTF or GLB (the title, author, license and address a site such as Sketchfab writes there), a `license.txt`, `LICENSE` or `README` in a zip or in a folder you import as a folder, and the custom data of a USD file. What it finds is kept word for word and shown under the warnings in the asset's details. The author is filled in when it was empty. The license is filled in only when the text names exactly a license of the catalog: CC0, CC BY 4.0 (Sketchfab's "CC Attribution") or a royalty free store license. Any other license, such as CC BY-NC or CC BY-SA, stays "Unknown" with its text kept, so you can read it and pick the license yourself. A license or author you set always wins. A single file is never matched with a license file that happens to lie beside it.
 
 Your original file is not changed. The cleaned model is saved as `asset.blend` in `Library\assets\items\<id>\`, with `asset.fbx` for the live preview, `thumb.png` and an `info.json` that holds the name, categories, tags and license.
 
@@ -1656,7 +1661,7 @@ Your original file is not changed. The cleaned model is saved as `asset.blend` i
 
 When a model uses a picture that cannot be found, Plynth does not guess. The import stops, nothing is added to the library, and the row in the import list names every missing picture. Find the files, put them beside the model and import again.
 
-If you want the model anyway, press **Import anyway** on the row (or in the box that says which images are missing). The missing picture's channel gets a plain neutral value, a mid grey base color for example, and the asset's details show a warning that names the picture and the material. A model is never left with pink surfaces. The same goes for refreshing a thumbnail. On the command line the flag is `--allow-missing-images`. Imports from the inbox folder always stop.
+If you want the model anyway, press **Import anyway** on the row (or in the box that says which images are missing). The missing picture's channel gets a plain neutral value, a mid grey base color for example, and the asset's details show a warning that names the picture and the material. A model is never left with pink surfaces. The same goes for refreshing a thumbnail. On the command line the flag is `--allow-missing-images`. A stopped import from the inbox folder has the button too: it imports the file again from `inbox\failed`, with neutral values for the missing pictures. Turning an asset upright and refreshing a thumbnail take the same choice.
 
 ### The look check and Compare
 
@@ -1666,11 +1671,12 @@ After the cleanup, Blender renders the model twice, with its original materials 
 
 A model that lies on its back or its side, such as one made with Y up, can be turned while it is imported, or later.
 
-**Options on every import.** The Import button and drag and drop open a small **Import options** window before anything is queued. It starts from the options you used last in this session. The Fab zip window has the same options for each zip, and `plynth assets import` has them as `--rotate-x`, `--rotate-y`, `--bake-size` and `--no-surface-bake`. Files that arrive in the inbox folder are imported with the default options. The options are:
+**Options on every import.** The Import button and drag and drop open a small **Import options** window before anything is queued. It starts from the options you used last in this session. The Fab zip window has the same options for each zip, and `plynth assets import` has them as `--rotate-x`, `--rotate-y`, `--bake-size`, `--no-surface-bake` and `--normal`. Files that arrive in the inbox folder are imported with the default options. The options are:
 
 - **Turn X** and **Turn Y.** 0, 90, 180 or 270 degrees. The model is turned about X first, then about Y, before it is cleaned. A model lying on its back usually needs Turn X at 90. When a model comes in as a flat panel with its thin side up, as a picture lying on its back does, the import adds the warning "maybe lying" with the turn to use; it changes nothing by itself, since a rug lies flat on purpose. The usual turn about Z (`--rotate`) still comes last.
 - **Bake size.** The pixels across a texture that Plynth makes by baking a material, from 256 to 4096. The default is 1024. Larger is sharper and slower.
-- **Bake over the model's surface.** On by default. A material whose nodes use object or generated coordinates, such as a procedural brick, is baked over the model itself, so the maps look as the material did on the model. Off, it is baked over a flat square and the asset keeps the warning "material approximated". A material that depends on the view, such as a Fresnel mix, is still approximated.
+- **Bake over the model's surface.** On by default. A material whose nodes use object or generated coordinates, such as a procedural brick, is baked over the model itself, so the maps look as the material did on the model. Off, it is baked over a flat square and the asset keeps the warning "material approximated". A material that depends on the view, such as a Fresnel mix, is still approximated. Vertex colours are drawn into the maps this way too: a model that multiplies its base color by its vertex colours (a glTF with `COLOR_0`, a low poly model that keeps all its color there) gets them in its base color map. With the option off the material is approximated and the warning says that the colour layers were not drawn. Plain white vertex colours change nothing and need no surface bake. Besides being drawn into the maps, the colour layers stay on the asset's mesh, in `asset.blend`, in `building.blend` and in the plain FBX of an export. The glTF (`.glb`) export leaves them out because the colours are already in the base color map and a viewer would multiply them in twice. In the Unreal Engine file the layers come after the ones Plynth writes (`Plynth_Weathering`, `Plynth_Shape`), and are left out when any mesh carries one of those, because Unreal reads only the first colour layer of a file.
+- **Normal maps.** Automatic, OpenGL or DirectX. A normal map comes in one of two kinds, and a model made for Unreal often has the DirectX kind, which makes bumps look pushed in. **DirectX** flips the green channel of every normal map of the model. **OpenGL** leaves them alone. **Automatic** goes by the file names: a picture named with `dx` or `directx` is flipped, one with `gl` or `opengl` is not. When a name says nothing, the material's height map decides if it has one. Otherwise the map is taken as OpenGL, and an FBX, OBJ, `.blend` or zip gets one warning that says so. A glTF or USD model gets no warning, because those are always OpenGL. If the bumps of an imported model look pushed in, import it again with DirectX.
 
 **Turn upright, for an asset already in the library.** Select the asset in the Assets window and press **Turn upright**. Pick Turn X, Turn Y and Turn Z (0, 90, 180 or 270; at least one must not be 0) and press **Turn**. The turn joins the import queue. Blender cleans the model again from its own `asset.blend`, then the size, the live 3D model and the thumbnail are made again. The name, categories, tags and license stay.
 
@@ -1694,7 +1700,7 @@ If it fails, the tile says "Render failed". Select the asset and press **Retry r
 
 ### Details, and editing an asset
 
-Click a tile to see the asset's details under the grid: the live 3D model (drag to orbit it, wheel to zoom; see "The live asset preview"), or its thumbnail when there is no model to show, the name, the id and size in metres, the triangle count, where it came from, and the warnings. Every edit is saved at once.
+Click a tile to see the asset's details under the grid: the live 3D model (drag to orbit it, wheel to zoom; see "The live asset preview"), or its thumbnail when there is no model to show, the name, the id and size in metres, the triangle count, where it came from, the warnings, and under them what the model's own files said about its title, author and license, when they said anything. Every edit is saved at once.
 
 - **Name.** Type a new name and press Enter.
 - **License.** Pick one from the list: Unknown, CC0, CC BY 4.0, Royalty free, Personal use only or Own work. Plynth does not check it, so set it from the terms you got the model under.
@@ -1795,7 +1801,7 @@ There are three ways in.
 
 1. **The Import materials window.** Press **Import** in the Materials window, or use **Catalog > Import materials...**. Add folders (**Add folder...**) and files (**Add files...**), or drop them on the window. Fill in what you want, then press **Import**.
 2. **Drag and drop** on the Materials window.
-3. **The inbox folder.** Copy folders, zips, images or `.blend` files into `Library\materials\inbox\`. Plynth notices within a few seconds and imports them while it runs. Imported entries move to `inbox\done`, failed ones to `inbox\failed` with a text file that says why. If Plynth is closed, `plynth materials inbox` imports what is waiting.
+3. **The inbox folder.** Copy folders, zips, images or `.blend` files into `Library\materials\inbox\`. Plynth notices within a few seconds and imports them while it runs. Imported entries move to `inbox\done`, failed ones to `inbox\failed` with a text file that says why. If Plynth is closed, `plynth materials inbox` imports what is waiting. If an imported entry cannot be moved out of the inbox, the status bar says so and Plynth leaves a `<name>.imported` note beside it so it is not imported a second time.
 
 Imports run one after another in a list under the grid, with progress and **Cancel**, as asset imports do. When an import finishes, Plynth shows the new material's thumbnail. If you ticked no group, it asks for one.
 
@@ -1810,7 +1816,7 @@ The Import materials window has these fields. Only the sources are needed.
 
 ### Texture sets
 
-A texture set is the pictures that make one material. Plynth reads a **folder**, a **zip file**, or one **image file** (`.png`, `.jpg`, `.jpeg`, `.tga`, `.tif`, `.tiff`, `.bmp` or `.exr`). A folder may hold the pictures one folder down. A single image becomes the base color of a material.
+A texture set is the pictures that make one material. Plynth reads a **folder**, a **zip file**, or one **image file** (`.png`, `.jpg`, `.jpeg`, `.tga`, `.tif`, `.tiff`, `.bmp`, `.exr`, `.hdr`, `.webp` or `.dds`). The folder dialog of the material import offers the same endings. A KTX2 picture (`.ktx2`) cannot be read by Blender: if a map has no other picture the import stops and names the file and its format, and says to convert it to PNG or EXR; a KTX2 file beside a readable picture of the same map is left out with a warning. A folder may hold the pictures one folder down. A single image becomes the base color of a material.
 
 Plynth matches pictures to maps by their names. It splits a name at `_`, `-`, spaces, dots and where a lower case letter meets a capital, so `NormalDX` becomes `normal` and `dx`. The last word it knows decides:
 
@@ -1833,7 +1839,7 @@ Plynth matches pictures to maps by their names. It splits a name at `_`, `-`, sp
 | Clear coat | coat, clearcoat (with `roughness` or `normal`: those maps) |
 | Ignored | preview, thumb, thumbnail |
 
-`brick_nor_gl.png`, `oak_Roughness.png` and `wood_painted_rgh.png` all match. Glow, height, specular, glass, subsurface, sheen and clear coat images are kept as maps too, and the build and the engine links use them. A normal map named with `dx` or `directx` is DirectX and gets its green channel flipped. One with `gl` or `opengl` is OpenGL. With neither word it is taken as OpenGL, and bumps that look inverted mean it was DirectX: import again with "DirectX" or `--normal directx`. A material needs a base color, as an image or as a color in `material.json`, or the import fails with "no base color".
+`brick_nor_gl.png`, `oak_Roughness.png` and `wood_painted_rgh.png` all match. Glow, height, specular, glass, subsurface, sheen and clear coat images are kept as maps too, and the build and the engine links use them. A normal map named with `dx` or `directx` is DirectX and gets its green channel flipped. One with `gl` or `opengl` is OpenGL. With neither word Plynth compares the map with the height map of the set, which shows the convention, and says so when it flips a DirectX map. With no height map either it is taken as OpenGL and the import says so (`normal_convention`); bumps that look inverted mean it was DirectX: import again with "DirectX" or `--normal directx`. Packed maps are read by their name: `ORM`, `ARM`, `MRA`, `RMA`, `MRAO`, `RMO`, `AORM`, `ORD`, `ORDp` and `ORMH`, a paint tool's `OcclusionRoughnessMetallic`, glTF's `metallicRoughness` (roughness in green, metallic in blue) and Unity's `MetallicSmoothness` and `MaskMap`, whose smoothness in the alpha becomes the roughness. Channel words standing apart can name a packed map too, such as `rock_ao_rough_metal.png`, `Rock_AO_Roughness_Metallic.png` or `rock_metallic_roughness_ao.png`: three or four channel words in a row in a known order (occlusion, roughness, metallic; metallic, roughness, occlusion; roughness, metallic, occlusion; occlusion, roughness, height; each with an optional height after it). Because a name like `Rough_Metal_AO.png` can also be three names of one grey map, Plynth looks at the picture: red, green and blue that differ clearly make a packed map, a grey picture is the one map its last word names. Either way an `ambiguous_map` warning says how the name was read. Two words such as `Rusty_Metal_Roughness.png` or `Rock_Metallic_Roughness.png` are never read as packed. A material needs a base color, as an image or as a color in `material.json`, or the import fails with "no base color".
 
 Plynth warns, and still imports, when:
 
@@ -1943,7 +1949,7 @@ Fab items download as a zip from fab.com in your browser. Plynth never goes to F
 3. A window opens that shows, for each zip, what Plynth would take. Use **Previous** and **Next** with several zips. Tick **Leave this zip out** to skip one.
 4. Press **Import**. The zips are imported one after another, and each shows on the Fab card (see "Where imports from the Sources window show").
 
-**How a version is picked.** Plynth reads the model format first: FBX, then glTF, then OBJ, then Blend, as set in the card's **Preferred format**. Among the models of that format it takes the **Quality** you set (Medium by default), or the nearest one if there is none. It takes the lowest level of detail (LOD). Textures come from the folder next to the model. When they come in several sizes, it takes the largest up to **Largest texture** (4096 px by default), or the smallest if all are larger. Pictures that only show a preview are never used as textures.
+**How a version is picked.** Plynth reads the model format first: FBX, then glTF, then OBJ, then Blend, as set in the card's **Preferred format**. Among the models of that format it takes the **Quality** you set (Medium by default), or the nearest one if there is none. It takes the lowest level of detail (LOD). Textures come from the folder next to the model. When they come in several sizes, it takes the largest up to **Largest texture** (no limit by default, so the largest there is), or the smallest if all are larger. Pictures that only show a preview are never used as textures.
 
 **In the window.**
 
@@ -2675,7 +2681,7 @@ The build makes simple shapes that stop the player walking through things. Each 
 - **Stairs** get one piece for each step, landing and column.
 - **Roofs** get sloped convex shapes under the covering, so you can walk on a roof. A flat roof's parapet gets a piece for each face that looks up. Gables and glazing get a thin upright shape 0.1 m deep.
 - **Door leaves and window fills** get none.
-- **Furniture** gets one convex hull around each item.
+- **Furniture** gets one convex hull around each item. A model that was imported with collision shapes of its own (see "Engine helpers are left out" under importing models) gets those in place of the hull, placed and turned with each copy. An item shown without some of its parts gets the one hull, since its author's shapes stand for the whole model.
 
 The collision meshes are in `building.blend` and not in `building.fbx`, which the 3D view loads. If you open `building.blend` you will see a closed top over the building. That is the backs of the ceilings and the collision slabs.
 
@@ -2753,6 +2759,10 @@ The Unreal Engine link makes real, adjustable materials, not flat copies. Everyt
 ### The materials file
 
 Every export, plain or for a link, writes `export\<Name>_materials.json` beside the FBX files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
+
+A cut-out material of a library model also has `opacity_clip`, the opacity level it is cut at: the model file's own level when it names one (a glTF file can), else 0.5. A model file can also say that a material shows both sides or that its see-through parts fade instead of being cut out; Plynth keeps that from import to the engine, so a double sided cloth or leaf shows both sides and a faded material is see-through.
+
+A normal map with 16 bits a channel stays 16 bit from the import to the export, which copies the file as it is. Unreal Engine keeps every normal map in its own two channel normal map format and makes it from the 16 bit values.
 
 ### The master material
 
@@ -2938,7 +2948,7 @@ Plynth comes with samples drawn for it: plan images, furniture models, materials
 
 The assets and materials catalogs have an **Author** field under License. Type who made the item and press Enter. It is empty when unknown. Items imported from BlenderKit get their author from the store.
 
-**Also write the license report** on the Export page makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. The switch is saved with the project and is off for a new one.
+**Also write the license report** on the Export page makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. An asset whose own files named a title, author or license has those words in the report as well, so the credit a license such as CC BY asks for can be copied from it. The switch is saved with the project and is off for a new one.
 
 - The report describes the last build, so build again after you change the plan. Without a build the export goes on and the tab says why no report was written.
 - Notes in amber point at items with an unknown license, a CC BY item with no author, an item that is no longer in the library, or a personal use license. They never block an export.

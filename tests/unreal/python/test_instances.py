@@ -71,6 +71,11 @@ class InstanceTests(unittest.TestCase):
         self.assertEqual(len(found), 1, name)
         return found[0]
 
+    # Returns the one shared instance a send of a single material makes.
+    def shared_after(self, entry):
+        self.send(document([entry], []))
+        return self.shared("MI_" + entry["key"])
+
     def test_the_first_send_makes_the_material_instances(self):
         ctx = self.send()
         self.assertEqual(self.actions(ctx), {"MI_OakPlanks": "created", "MI_Plaster": "created",
@@ -110,6 +115,20 @@ class InstanceTests(unittest.TestCase):
         self.assertFalse(glass["override_shading_model"])
         plaster = self.shared("MI_Plaster").props["base_property_overrides"].props
         self.assertFalse(plaster["override_blend_mode"])
+
+    # A cut-out with a clip level sets it as an override, and a plan that gives none clears it again. Only an
+    # instance that sets it lists it in its fingerprint.
+    def test_the_opacity_clip_of_a_cut_out_is_an_override(self):
+        self.send(document([material("Leaf", blend="masked", klass="other", two_sided=True, opacity_clip=0.5)], []))
+        leaf = self.shared("MI_Leaf")
+        sets = leaf.props["base_property_overrides"]
+        self.assertTrue(sets.props["override_opacity_mask_clip_value"])
+        self.assertEqual(sets.props["opacity_mask_clip_value"], 0.5)
+        self.assertEqual(instance_state.snapshot(leaf)["opacity_clip"], 0.5)
+        instances.set_opacity_clip(sets, None)
+        self.assertFalse(sets.props["override_opacity_mask_clip_value"])
+        self.assertNotIn("opacity_clip", instance_state.snapshot(leaf))
+        self.assertNotIn("opacity_clip", instance_state.snapshot(self.shared_after(material("Plain"))))
 
     def test_a_clear_coat_material_overrides_the_shading_model(self):
         paint = material("Paint", klass="other", textures={"coat": "Textures/Paint_Coat.png"},

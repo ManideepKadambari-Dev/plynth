@@ -6,11 +6,11 @@ import bpy
 import numpy as np
 
 from . import Step, compare_look
-from .. import registry, shading
+from .. import meshes, registry, scene, shading
 from ..jobs import WorkerError
 from ..importers import hints as import_hints
 from ..materials import CHANNELS, EXTRA_CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
-from ..materials import bakers, coordinates, extras, map_math, missing, udim
+from ..materials import bakers, colour_layers, coordinates, extras, map_math, missing, normal_source, udim
 from ..materials.bakers import direct, eevee_surface
 from ..materials.sources import blend
 from ..registry import CLEANUP_STEPS
@@ -191,10 +191,11 @@ def surface_plan(material, channel, plan, principled, sockets):
     return blend.ChannelPlan(channel, "node", None, None, reference)
 
 
-# Says whether any channel is fed by nodes that read object or generated coordinates a surface bake can give.
-def wants_surface(material, plans):
+# Says whether any channel is fed by nodes that read object or generated coordinates or colour layers a surface bake
+# can give. colours holds the names of the colour layers of the material's models that hold something.
+def wants_surface(material, plans, colours=()):
     for plan in plans.values():
-        if plan.kind == "node" and coordinates.feedable_nodes(material.node_tree.nodes[plan.node["node"]]):
+        if plan.kind == "node" and coordinates.feedable_nodes(material.node_tree.nodes[plan.node["node"]], colours):
             return True
     return False
 
@@ -203,7 +204,8 @@ def wants_surface(material, plans):
 # None when the material needs no surface bake or could not be unwrapped (the reason is then added to reasons). Every
 # channel of the material must use the same layout, so images and values that were copied over are drawn again.
 def plan_surface(ctx, material, plans, reasons, sockets, force=False):
-    if not ctx.params.get("surface_bake", False) or not (force or wants_surface(material, plans)):
+    colours = colour_layers.live_names(material)
+    if not ctx.params.get("surface_bake", False) or not (force or wants_surface(material, plans, colours)):
         return None
     try:
         layout = eevee_surface.prepare(ctx, material)
@@ -274,6 +276,8 @@ def make_material_maps(ctx, material, key, glass=None):
     folder = os.path.join(output, *MAPS_FOLDER.split("/"), key)
     os.makedirs(folder, exist_ok=True)
     udim_reason = udim.lay_out(ctx, material) if material.use_nodes and material.node_tree is not None else None
+    colour_layers.fold_white(material)
+    colours = colour_layers.live_names(material)
     plans = plans_of(ctx, material, output, glass)
     reasons = []
     surface = False
@@ -289,11 +293,13 @@ def make_material_maps(ctx, material, key, glass=None):
             occlusion = occlusion_plan(hints["occlusion"])
             if occlusion is not None:
                 plans["occlusion"] = occlusion
+        flips = normal_source.decide(ctx, material, plans, principled_of(material), sockets)
         laid_out = plan_surface(ctx, material, plans, reasons, sockets)
         if laid_out is None:
             laid_out = plan_uv_maps(ctx, material, plans, reasons, sockets, not_exact)
         if laid_out is not None:
             plans, surface = laid_out, True
+        normal_source.apply(material, plans, flips)
     if plans is None:
         plans = constant_plans(material)
         reasons.append("it has no Principled BSDF")
@@ -308,8 +314,11 @@ def make_material_maps(ctx, material, key, glass=None):
             if plan.kind == "node":
                 node = material.node_tree.nodes[plan.node["node"]]
                 if surface:
-                    if coordinates.blocking_nodes(node):
+                    if coordinates.blocking_nodes(node, colours):
                         reasons.append("its %s depends on the view or on data the maps cannot keep" % label)
+                elif colours and any(n.bl_idname in coordinates.COLOUR_NODES for n in upstream(node)):
+                    reasons.append("its %s reads the model's colour layers, which only a bake over the surface "
+                                   "keeps" % label)
                 elif any(is_object_bound(n) for n in upstream(node)):
                     reasons.append("its %s uses object or generated coordinates" % label)
             try:
@@ -341,6 +350,20 @@ def make_material_maps(ctx, material, key, glass=None):
         ctx.warn("material_not_exact", "%s is not exact as maps: %s." % (material.name, ", ".join(not_exact)))
     ctx.state.setdefault("map_extras", {})[material.name] = {"surface": numbers, "not_exact": not_exact}
     return maps
+
+
+# Returns what the model file said about a material's sides and alpha, for its entry: "two_sided", and
+# "alpha_mode" with "alpha_cutoff" only when the material has an opacity map to use them on.
+def source_surface(ctx, material, maps):
+    hints = ctx.state.get("import_hints", {}).get(material.name) or {}
+    found = {}
+    if hints.get("two_sided"):
+        found["two_sided"] = True
+    if hints.get("alpha_mode") and (maps.get("opacity") or {}).get("file"):
+        found["alpha_mode"] = hints["alpha_mode"]
+        if hints["alpha_mode"] == "mask":
+            found["alpha_cutoff"] = float(hints.get("alpha_cutoff", 0.5))
+    return found
 
 
 # Returns the absolute path of a map entry.
@@ -450,6 +473,17 @@ def update_textures(ctx):
     ctx.state["textures"] = sorted(used)
 
 
+# Puts the UV map each material's maps are laid out in (a bake over the surface, a file's second set of UVs) into
+# the first UV map of every mesh, on the faces of that material, so no material names a UV map any more. A game
+# engine reads the first UV map for every material, and so does every build that places the asset.
+def first_uv_map(ctx):
+    named = ctx.state.get("uv_maps", {})
+    if not named:
+        return
+    meshes.unify_object_uv_maps(scene.mesh_objects(scene.scene_objects()), named)
+    named.clear()
+
+
 # Makes the maps of every material of the asset, rebuilds the materials from them and writes the preview copies.
 def run(ctx):
     registry.discover(bakers)
@@ -471,6 +505,7 @@ def run(ctx):
                 made.append((material, key, make_material_maps(ctx, material, key, glass), glass))
     finally:
         restore()
+    first_uv_map(ctx)
     for material, key, maps, glass in made:
         uv_map = ctx.state.get("uv_maps", {}).get(material.name)
         try:
@@ -488,7 +523,11 @@ def run(ctx):
             entry["surface"] = extra["surface"]
         if extra.get("not_exact"):
             entry["not_exact"] = extra["not_exact"]
+        entry.update(source_surface(ctx, material, maps))
+        if entry.get("two_sided"):
+            material.use_backface_culling = False
         ctx.state["material_maps"].append(entry)
+    normal_source.warn_unnamed(ctx)
     bpy.data.orphans_purge(do_recursive=True)
     update_textures(ctx)
     print("Made the maps of %d materials in %.2f s" % (len(made), time.monotonic() - started))

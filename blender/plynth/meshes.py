@@ -8,6 +8,10 @@ from mathutils.geometry import tessellate_polygon
 from . import surfaces
 
 UV_NAME = "UVMap"
+# The UV map that keeps what the first UV map held before unify_uv_maps changed it, and the most UV maps a mesh
+# can have.
+SOURCE_UV_NAME = "PlynthSource"
+MAX_UV_MAPS = 8
 # An upright face whose normal is this close to a world axis (sine of the angle) is laid on that axis plane.
 AXIS_TOLERANCE = 0.01
 # The most passes heal_t_junctions makes; each pass splits every crack it can find.
@@ -26,6 +30,64 @@ def transform_mesh(mesh, matrix):
     mesh.flip_normals()
     if mesh.has_custom_normals:
         custom_normals_outward(mesh)
+
+
+# Makes the first UV map of a mesh hold, on the faces of each material, the UV map that material's pictures are
+# laid out in. names is {slot number: UV map name}. A game engine reads the first UV map for every material, so a
+# material laid out in a second map (a bake over the surface, a file's second set of UVs) would show its pictures
+# with the wrong UVs there. Each face has one material, so the first map can hold the right UVs for all of them.
+# The UVs the first map had on those faces are kept in a map named SOURCE_UV_NAME when there is room for one.
+# Returns True when the first map was changed.
+def unify_uv_maps(mesh, names):
+    layers = mesh.uv_layers
+    if not len(layers) or not len(mesh.polygons):
+        return False
+    first = layers[0].name
+    wanted = {slot: name for slot, name in names.items() if name and name != first and layers.get(name) is not None}
+    if not wanted:
+        return False
+    slots = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("material_index", slots)
+    totals = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_total", totals)
+    starts = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_start", starts)
+    corner_slots = np.empty(len(mesh.loops), dtype=np.int32)
+    for start, total, slot in zip(starts, totals, slots):
+        corner_slots[start:start + total] = slot
+    target = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+    layers[first].uv.foreach_get("vector", target)
+    target = target.reshape(-1, 2)
+    before = target.copy()
+    for slot, name in wanted.items():
+        source = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+        layers[name].uv.foreach_get("vector", source)
+        mask = corner_slots == slot
+        target[mask] = source.reshape(-1, 2)[mask]
+    if np.array_equal(before, target):
+        return False
+    if layers.get(SOURCE_UV_NAME) is None and len(layers) < MAX_UV_MAPS:
+        kept = layers.new(name=SOURCE_UV_NAME, do_init=False)
+        kept.uv.foreach_set("vector", before.ravel())
+    layers[first].uv.foreach_set("vector", target.ravel())
+    layers.active = layers[first]
+    layers[first].active_render = True
+    mesh.update()
+    return True
+
+
+# Unifies the UV maps of every mesh among the objects for the materials that name one. uv_of is {material name:
+# UV map name}; afterwards each of those materials reads its pictures from the first UV map of every mesh.
+def unify_object_uv_maps(objects, uv_of):
+    done = set()
+    for obj in objects:
+        if obj.type != "MESH" or obj.data.name in done:
+            continue
+        done.add(obj.data.name)
+        names = {slot: uv_of.get(material.name) for slot, material in enumerate(obj.data.materials)
+                 if material is not None and uv_of.get(material.name)}
+        if names:
+            unify_uv_maps(obj.data, names)
 
 
 # Turns a mesh's custom normals round when most of them point into their faces. Returns True when it did.

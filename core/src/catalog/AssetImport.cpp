@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/AssetImport.h"
 
 #include "ImporterChoice.h"
+#include "InboxMarker.h"
 #include "MissingImages.h"
 #include "Staging.h"
 
@@ -272,6 +273,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateX = rotateX;
     cleanup.rotateY = rotateY;
     cleanup.rotateZ = rotateZ;
+    cleanup.normal = NormalConvention::OpenGl;
     cleanup.allowMissingImages = allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -324,6 +326,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
+    info.collisionHulls = out.collisionHulls;
     info.blendBytes = static_cast<long long>(fs::file_size(blend, ec));
     info.blendModified = fileTime(blend);
     info.thumbnail.rendered = rendered;
@@ -413,7 +416,8 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     }
 
     const LibraryPaths& library = catalog.paths();
-    const std::string jobId = newJobId(id.empty() ? std::string(importer->id()) : id);
+    // The leading "_" keeps the work folder from counting as a live import of an asset with the importer's name.
+    const std::string jobId = newJobId(id.empty() ? "_" + std::string(importer->id()) : id);
     WorkFolder work(library.assetStaging / pathFromUtf8(jobId));
     const fs::path itemFolder = work.path() / "item";
     std::error_code ec;
@@ -470,8 +474,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.rotateY = request.rotateY;
     cleanup.bakeSize = request.bakeSize;
     cleanup.surfaceBake = request.surfaceBake;
+    cleanup.normal = plan.fetch && request.normal == NormalConvention::Auto ? NormalConvention::OpenGl : request.normal;
     cleanup.allowMissingImages = request.allowMissingImages;
     cleanup.searchFolders = plan.searchFolders;
+    if (!request.source.file.empty() && fs::is_directory(request.source.file, ec)) cleanup.sourceFolder = request.source.file;
     cleanup.triangleWarning = context.settings.triangleWarning;
     cleanup.thumbnail = ThumbnailSpec{};
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -515,6 +521,16 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
                    : (!plan.license.empty() && licenseKnown(catalog, plan.license)) ? plan.license
                                                                                     : std::string(kUnknownLicenseId);
     if (checkAuthor(plan.author).ok()) info.author = plan.author;
+    if (out.sourceInfo) {
+        const AssetSourceNotes& said = *out.sourceInfo;
+        if (info.license == kUnknownLicenseId && request.license.empty()) {
+            const std::string found = licenseIdFromSource(said.licenseText, said.licenseUrl);
+            if (!found.empty() && licenseKnown(catalog, found)) info.license = found;
+        }
+        if (info.author.empty()) info.author = authorFromSource(said.author);
+        info.sourceNotes = said;
+        outcome.sourceNotes = said;
+    }
     info.source = {plan.sourceKind, plan.reference, sessionNow()};
     info.size = out.size;
     info.triangles = out.triangles;
@@ -524,6 +540,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
+    info.collisionHulls = out.collisionHulls;
     const fs::path blend = itemFolder / pathFromUtf8(kAssetBlendFileName);
     if (!fs::is_regular_file(blend, ec)) {
         outcome.status = fail(ErrorCode::BlenderFailed, "Blender did not save asset.blend.");
@@ -589,6 +606,7 @@ std::vector<fs::path> inboxEntries(const LibraryPaths& library)
         const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         if (name.empty() || name.front() == '.' || name.front() == '~') continue;
+        if (inboxmarker::alreadyImported(entry.path())) continue;
         if (entry.is_directory(ec)) {
             if (name == kLibraryInboxDoneFolder || name == kLibraryInboxFailedFolder) continue;
             out.push_back(entry.path());
@@ -623,7 +641,13 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 
     std::error_code ec;
     if (outcome.status.ok()) {
-        if (fs::exists(entry, ec)) outcome.movedTo = moveEntry(entry, library.assetInboxDone);
+        if (fs::exists(entry, ec)) {
+            outcome.movedTo = moveEntry(entry, library.assetInboxDone);
+            if (outcome.movedTo.empty()) {
+                inboxmarker::markImported(entry, outcome.assetId);
+                outcome.warnings.push_back(inboxmarker::notMovedWarning(entry, outcome.assetId));
+            }
+        }
         return outcome;
     }
     if (leavesEntryInInbox(outcome.status.code) || !fs::exists(entry, ec)) return outcome;
@@ -635,6 +659,21 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
         std::ofstream(note, std::ios::binary | std::ios::trunc) << outcome.status.message << "\n";
     }
     return outcome;
+}
+
+// Returns the warnings an asset keeps after its thumbnail was rendered again: what the import said about its
+// materials and geometry stays, since a render cannot judge that again, and fbx_failed, the one thing a refresh
+// does judge, is replaced by what the refresh said.
+static std::vector<BlenderWarning> warningsAfterRefresh(const std::vector<BlenderWarning>& kept,
+                                                        const std::vector<BlenderWarning>& fresh) {
+    std::vector<BlenderWarning> result;
+    for (const BlenderWarning& warning : kept) {
+        if (warning.code != "fbx_failed") result.push_back(warning);
+    }
+    for (const BlenderWarning& warning : fresh) {
+        if (std::find(result.begin(), result.end(), warning) == result.end()) result.push_back(warning);
+    }
+    return result;
 }
 
 // Measures an asset again and renders its thumbnail.
@@ -749,10 +788,10 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         info.thumbnail.error = out.thumbnailError.empty() ? "The thumbnail was not rendered." : out.thumbnailError;
     }
     info.blenderVersion = out.header.blenderVersion;
-    info.warnings = out.header.warnings;
+    info.warnings = warningsAfterRefresh(info.warnings, out.header.warnings);
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
-    outcome.warnings = info.warnings;
+    outcome.warnings = out.header.warnings;
     outcome.thumbnailFailed = !rendered;
     report(ImportStage::Done);
     return outcome;
@@ -761,7 +800,8 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
 // Turns an asset upright by cleaning its own asset.blend again with the turns.
 ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                             int rotateX, int rotateY, int rotateZ,
-                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
+                            bool allowMissingImages)
 {
     ImportOutcome outcome;
     outcome.assetId = std::string(assetId);
@@ -788,7 +828,7 @@ ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context,
         outcome.status = read.status;
         return outcome;
     }
-    return recleanAsset(catalog, context, std::move(read.info), onProgress, stop, rotateX, rotateY, rotateZ);
+    return recleanAsset(catalog, context, std::move(read.info), onProgress, stop, rotateX, rotateY, rotateZ, allowMissingImages);
 }
 
 }

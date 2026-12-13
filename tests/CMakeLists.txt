@@ -287,6 +287,8 @@ add_executable(plynth_core_tests
     core/ExportFormatTests.cpp
     core/ExportWeightTests.cpp
     core/ImportSearchFoldersTests.cpp
+    core/ImportNormalTests.cpp
+    core/SourceNotesTests.cpp
     core/CrashReportTests.cpp
     core/FolderSafetyTests.cpp
     core/ProjectLockTests.cpp

@@ -7,7 +7,7 @@ from ..jobs import WorkerError
 from ..registry import IMPORTERS
 
 MAX_UNPACKED_BYTES = 4 * 1024 * 1024 * 1024
-PREFERENCE = [".blend", ".fbx", ".glb", ".gltf", ".obj"]
+PREFERENCE = [".blend", ".fbx", ".glb", ".gltf", ".usd", ".usda", ".usdc", ".usdz", ".obj"]
 
 
 DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$"} | {

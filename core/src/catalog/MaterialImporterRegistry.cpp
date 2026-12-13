@@ -35,11 +35,14 @@ bool isWellFormedId(std::string_view id)
 
 }
 
-// The picture endings a texture set may hold.
+// The picture endings a texture set may hold. The Blender worker keeps the same list in
+// blender/plynth/materials/__init__.py (IMAGE_SUFFIXES) and a test checks that the two are equal.
+static constexpr std::array<std::string_view, 11> kTextureImageSuffixes = {
+    ".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr", ".webp", ".dds"};
+
 std::span<const std::string_view> textureImageSuffixes()
 {
-    static constexpr std::array<std::string_view, 8> suffixes = {".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr"};
-    return suffixes;
+    return kTextureImageSuffixes;
 }
 
 // Adds an importer unless its id is taken or badly formed.

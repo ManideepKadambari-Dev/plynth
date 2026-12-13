@@ -78,7 +78,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "file": { "type": "string", "minLength": 1 },
-                  "format": { "description": "An importer of the worker's importer registry (blender/plynth/importers/). fab: file is a Fab source file (schema/fab-source.schema.json).", "enum": ["blend", "fbx", "obj", "gltf", "zip", "fab"] }
+                  "format": { "description": "An importer of the worker's importer registry (blender/plynth/importers/). fab: file is a Fab source file (schema/fab-source.schema.json).", "enum": ["blend", "fbx", "obj", "gltf", "usd", "zip", "fab"] }
                 }
               },
               "asset_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
@@ -90,6 +90,8 @@
               "triangle_warning": { "type": "integer", "minimum": 1 },
               "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps). 0 follows the largest image of each material, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "surface_bake": { "description": "Bake materials that use object or generated coordinates over the model's own surface (UV map PlynthBake) instead of its UV square.", "type": "boolean" },
+              "normal": { "description": "The convention of the model's normal maps. directx flips the green of every normal map, opengl leaves them. Missing means auto: by each image's file name, then the material's height map.", "enum": ["opengl", "directx"] },
+              "source_folder": { "description": "The folder the user picked when the source is a folder. The worker looks in it for a license file and a readme (output source_info). Missing for a single file, which is given no folder to search.", "type": "string", "minLength": 1 },
               "search_folders": { "description": "Issue 193. Absolute folders the texture search looks in after the model's own folder, written by core when the model sits one level below the folder the user picked. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "missing_images": { "description": "Issue 167. Only neutral is written: an image a material uses that cannot be found gets a neutral value for its channel (warning image_missing). Missing: such an image stops the job with images_missing.", "const": "neutral" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
@@ -198,7 +200,11 @@
                         "properties": {
                           "name": { "description": "The material's name in asset.blend.", "type": "string", "minLength": 1 },
                           "maps": { "$ref": "#/definitions/absoluteMaps" },
-                          "surface": { "$ref": "#/definitions/surface" }
+                          "surface": { "$ref": "#/definitions/surface" },
+                          "uv_map": { "description": "Only for an asset cleaned before its maps were moved into the first UV map: the UV map the maps are laid out in (asset info.json material_maps uv_map). The build moves it into the first UV map of the asset's meshes on the faces of this material, so every output reads the first UV map.", "type": "string", "minLength": 1 },
+                          "two_sided": { "description": "The asset's model file says the material shows both of its sides (asset info.json material_maps two_sided). Written only when true.", "const": true },
+                          "alpha_mode": { "description": "How the asset's model file says the alpha is used (asset info.json material_maps alpha_mode). Written only when the file says so.", "enum": ["mask", "blend"] },
+                          "alpha_cutoff": { "description": "With alpha_mode mask: the level the opacity map is cut at.", "type": "number", "minimum": 0, "maximum": 1 }
                         }
                       }
                     }

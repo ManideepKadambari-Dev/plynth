@@ -194,5 +194,37 @@ class FabTests(unittest.TestCase):
         self.assertEqual(packed["height_scale"], fab_materials.DEFAULT_HEIGHT_SCALE)
 
 
+class NormalConventionTests(unittest.TestCase):
+    # Returns a bumpy height plane and the OpenGL normal map of it, top row first.
+    @staticmethod
+    def surface(size=64):
+        rows, columns = np.mgrid[0:size, 0:size] / float(size)
+        height = 0.5 + 0.25 * np.sin(rows * 12.0) * np.cos(columns * 9.0) + 0.1 * np.sin(columns * 31.0 + rows * 5.0)
+        down, across = np.gradient(height)
+        strength = 8.0
+        x, y, z = -across * strength, down * strength, np.ones_like(height)
+        length = np.sqrt(x * x + y * y + z * z)
+        normal = np.stack([x / length, y / length, z / length], axis=2) * 0.5 + 0.5
+        return height, normal
+
+    # A normal map made from the height reads as OpenGL, and as DirectX once its green is flipped.
+    def test_told_from_the_height(self):
+        height, normal = self.surface()
+        self.assertEqual(map_math.normal_convention(normal, height), "opengl")
+        flipped = normal.copy()
+        flipped[:, :, 1] = 1.0 - flipped[:, :, 1]
+        self.assertEqual(map_math.normal_convention(flipped, height), "directx")
+
+    # A flat map, a height of another surface and planes of other sizes decide nothing.
+    def test_nothing_to_tell(self):
+        height, normal = self.surface()
+        flat = np.zeros_like(normal) + (0.5, 0.5, 1.0)
+        self.assertIsNone(map_math.normal_convention(flat, height))
+        self.assertIsNone(map_math.normal_convention(normal, np.full_like(height, 0.5)))
+        other = np.random.default_rng(7).random(height.shape)
+        self.assertIsNone(map_math.normal_convention(normal, other))
+        self.assertIsNone(map_math.normal_convention(normal, height[:32, :32]))
+
+
 if __name__ == "__main__":
     unittest.main()

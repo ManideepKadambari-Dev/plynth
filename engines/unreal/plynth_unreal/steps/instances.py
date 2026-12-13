@@ -191,8 +191,9 @@ def fill(ctx, instance, wanted, parent, mode=None):
     library.update_material_instance(instance)
 
 
-# Sets the instance's property overrides: the blend mode and two sided setting, and the shading model when the master
-# lets instances choose it. An override that is not needed is cleared, so the master's value shows.
+# Sets the instance's property overrides: the blend mode and two sided setting, the opacity level a cut-out is cut
+# at, and the shading model when the master lets instances choose it. An override that is not needed is cleared, so
+# the master's value shows.
 def set_overrides(instance, wanted, mode):
     overrides = ue.try_get(instance, "base_property_overrides")
     if overrides is None:
@@ -206,9 +207,22 @@ def set_overrides(instance, wanted, mode):
         ue.try_set(overrides, "blend_mode", blend)
     ue.try_set(overrides, "override_two_sided", bool(wanted["two_sided"]))
     ue.try_set(overrides, "two_sided", bool(wanted["two_sided"]))
+    set_opacity_clip(overrides, wanted.get("opacity_clip"))
     if mode != MODE_EXPRESSION:
         model = ue.enum_value("MaterialShadingModel", SHADING_MODELS[wanted["model"]])
         ue.try_set(overrides, "override_shading_model", wanted["model"] != "standard")
         if model is not None:
             ue.try_set(overrides, "shading_model", model)
     ue.try_set(instance, "base_property_overrides", overrides)
+
+
+# Sets the opacity level a cut-out is cut at, or clears it so the master's level shows. An engine without the
+# setting keeps the master's level.
+def set_opacity_clip(overrides, clip):
+    if ue.try_get(overrides, "override_opacity_mask_clip_value") is None:
+        if clip is not None:
+            ue.warn("this engine has no opacity clip override, so a cut-out keeps the master's level")
+        return
+    ue.try_set(overrides, "override_opacity_mask_clip_value", clip is not None)
+    if clip is not None:
+        ue.try_set(overrides, "opacity_mask_clip_value", float(clip))

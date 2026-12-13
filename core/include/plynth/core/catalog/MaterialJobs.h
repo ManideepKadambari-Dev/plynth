@@ -84,12 +84,6 @@ inline constexpr int kLowResolutionPixelsPerMetre = 256;
 // material shows at real world size; the asset thumbnail's lights, background and view transform; square PNG,
 // kThumbnailSize, rendered with Eevee only.
 
-enum class NormalConvention { Auto, OpenGl, DirectX };
-
-// "auto", "opengl" or "directx", and back. Empty for an unknown name.
-std::string_view normalConventionName(NormalConvention convention);
-std::optional<NormalConvention> normalConventionFromName(std::string_view name);
-
 struct MaterialCleanupJob {
     std::string workerSource;            // kMaterialSourceTextureSet, kMaterialSourceBlend or kMaterialSourceFab
     std::filesystem::path path;

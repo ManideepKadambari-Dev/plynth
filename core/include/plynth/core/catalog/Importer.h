@@ -62,6 +62,10 @@ struct ImportRequest {
     // Bake materials whose nodes use object or generated coordinates over the model's own surface (see AssetJobs.h).
     // False keeps the bake over the material's UV square, with the warning material_approximated.
     bool surfaceBake = true;
+    // How the model's normal maps are read (CleanupJob::normal in AssetJobs.h): Auto goes by each image's file
+    // name and the material's height map, DirectX flips the green of every one, OpenGl leaves them alone. A model
+    // fetched from a store that keeps Blender files is read as OpenGl when this is Auto.
+    NormalConvention normal = NormalConvention::Auto;
     std::optional<bool> keepOriginal; // empty: the keepImportedZips setting
     // The importer to use by id; empty picks the one with the highest score (pickImporter).
     // NotFound for an unknown id, InvalidValue "<name> cannot read this." when its score is 0.

@@ -89,6 +89,15 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(texture_settings.wanted_compression(Texture(source="TSF_RGBA16"), "height"), "TC_HDR")
         self.assertEqual(texture_settings.wanted_compression(Texture(source="TSF_G8"), "height"), "TC_GRAYSCALE")
 
+    # A 16 bit normal map keeps the normal map compression. The engine's own importers do the same: the two
+    # channel block format takes its end points from the 16 bit source, and an uncompressed normal map costs four
+    # to eight times the memory.
+    def test_a_16_bit_normal_map_stays_a_normal_map(self):
+        for channel in ("normal", "coat_normal"):
+            self.assertEqual(texture_settings.wanted_compression(Texture(source="TSF_RGBA16"), channel),
+                             "TC_NORMALMAP")
+            self.assertEqual(texture_settings.wanted_compression(Texture(source="TSF_BGRA8"), channel), "TC_NORMALMAP")
+
     def test_no_virtual_streaming_while_the_master_uses_normal_samplers(self):
         big, small = Texture(4096), Texture(2048)
         self.virtual = True

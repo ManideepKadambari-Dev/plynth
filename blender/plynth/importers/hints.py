@@ -9,7 +9,8 @@ SEPARATE_OUTPUTS = {"Red": 0, "Green": 1, "Blue": 2, "R": 0, "G": 1, "B": 2}
 
 
 # Returns the notes importers leave for the material capture: {material name: {"not_exact": [names],
-# "occlusion": {"image", "path", "index"}}}. Each key is there only when the importer found something.
+# "occlusion": {"image", "path", "index"}, "two_sided": True, "alpha_mode": "mask" or "blend",
+# "alpha_cutoff": number}}. Each key is there only when the importer found something.
 def notes(ctx):
     return ctx.state.setdefault(STATE_KEY, {})
 
@@ -19,6 +20,19 @@ def note_not_exact(ctx, material_name, what):
     entry = notes(ctx).setdefault(material_name, {})
     if what not in entry.setdefault("not_exact", []):
         entry["not_exact"].append(what)
+
+
+# Records that the file says a material shows both of its sides.
+def note_two_sided(ctx, material_name):
+    notes(ctx).setdefault(material_name, {})["two_sided"] = True
+
+
+# Records how the file says a material's alpha is used: "mask" cuts it at the cutoff, "blend" fades it.
+def note_alpha(ctx, material_name, mode, cutoff=None):
+    entry = notes(ctx).setdefault(material_name, {})
+    entry["alpha_mode"] = mode
+    if mode == "mask" and cutoff is not None:
+        entry["alpha_cutoff"] = float(cutoff)
 
 
 # Records the image a material uses for ambient occlusion, which Principled has no input for: the Blender image

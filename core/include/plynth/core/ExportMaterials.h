@@ -80,6 +80,11 @@ enum class MaterialBlend { Opaque, Masked, Translucent }; // "opaque", "masked",
 
 std::string_view materialBlendName(MaterialBlend blend);
 
+// The opacity level a cut-out of a library asset is cut at when its model file names none. Blender shows such a
+// map blended, where a pixel covers what is behind it by its opacity, so the edge sits at one half; that is also
+// glTF's own default.
+inline constexpr double kAssetOpacityClip = 0.5;
+
 // One Plynth material of an export.
 struct ExportMaterial {
     std::string key;         // unique in the export, PascalCase: the catalog id (OakPlanks), Neutral_<Surface>,
@@ -91,8 +96,14 @@ struct ExportMaterial {
     std::string name;        // for people: the catalog name, "Neutral glass", the material name
     MaterialClass materialClass = MaterialClass::Other;
     MaterialBlend blend = MaterialBlend::Opaque; // as UnrealLink.h worked it out: translucent for glass with
-                                                 // opacity, masked for other opacity, opaque otherwise
-    bool twoSided = false;
+                                                 // opacity, masked for other opacity, opaque otherwise; an opacity
+                                                 // picture of one colour is translucent below 1 and opaque at 1
+    bool twoSided = false; // glass, the cut-out (masked) materials of library assets, and an asset material
+                           // whose model file says it shows both sides
+    // For a masked material of a library asset: the opacity level it is cut at, "opacity_clip" in the file. The
+    // model file's own cutoff when it names one, else kAssetOpacityClip. Empty for every other material, and the
+    // engine then uses its own level.
+    std::optional<double> opacityClip;
     // Texture file per channel, relative to the export folder ("Textures/OakPlanks_BaseColor.jpg"), empty when
     // there is none. Channels as MaterialMaps.h.
     std::array<std::string, 6> textures;

@@ -2111,6 +2111,7 @@ void MainWindow::importPathsFrom(const QStringList& paths, const QString& origin
         request.rotateY = options.rotateY;
         request.bakeSize = options.bakeSize;
         request.surfaceBake = options.surfaceBake;
+        request.normal = plynth::normalConventionFromName(toCore(options.normal)).value_or(plynth::NormalConvention::Auto);
         queue_->enqueueRequest(request, origin);
     }
 }
@@ -2144,6 +2145,8 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
         statusBar_->showMessage(isRefresh ? tr("The render failed. %1").arg(message) : tr("Import failed. %1").arg(message));
         return;
     }
+    if (!message.isEmpty())
+        statusBar_->showMessage(message);
     const std::optional<plynth::AssetRecord> record =
         host_->catalog() ? host_->catalog()->asset(assetId.toStdString()) : std::nullopt;
     if (isRefresh || !record)
@@ -3391,6 +3394,8 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
         statusBar_->showMessage(tr("Material import failed. %1").arg(message));
         return;
     }
+    if (!message.isEmpty())
+        statusBar_->showMessage(message);
     if (materialId.isEmpty() || host_->materialCatalog() == nullptr || (skipped && origin.isEmpty()))
         return;
     const std::optional<plynth::MaterialRecord> record = host_->materialCatalog()->material(materialId.toStdString());

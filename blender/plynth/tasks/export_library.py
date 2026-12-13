@@ -95,8 +95,12 @@ def asset_object(params, collection_target):
     by_plain = {}
     for entry in params["materials"]:
         by_plain[plain_name(entry["name"])] = entry
-    for mat in sorted({m for obj in loaded.all_objects if obj.type == "MESH" for m in obj.data.materials if m is not None},
-                     key=lambda m: m.name):
+    used = sorted({m for obj in loaded.all_objects if obj.type == "MESH" for m in obj.data.materials if m is not None},
+                  key=lambda m: m.name)
+    # The engine reads the first UV map for every material, so a material that names another one has it moved there.
+    build_assets.first_uv_maps(loaded.all_objects, {
+        mat.name: (by_plain.get(plain_name(mat.name)) or {}).get("uv_map") or None for mat in used})
+    for mat in used:
         plain = plain_name(mat.name)
         if plain in overrides:
             continue
@@ -107,7 +111,7 @@ def asset_object(params, collection_target):
         mat.name = final
         shading_maps = {k: (v.replace("\\", "/") if v else None) for k, v in entry["maps"].items()}
         try:
-            shading.apply_maps(mat, shading_maps, entry.get("uv_map") or None, entry.get("surface"))
+            shading.apply_maps(mat, shading_maps, None, entry.get("surface"))
         except shading.MapError as error:
             raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (plain, asset_id, error))
         made[plain] = mat
@@ -170,6 +174,32 @@ def make_hull(obj, target):
     hull.display_type = "WIRE"
     target.objects.link(hull)
     return hull
+
+
+# Makes the collision an asset's own model file brought for a mesh, named UCX_<mesh>_<NN> from 01. Returns the
+# hull objects, or an empty list when the asset brought none, one of them is not a closed solid, or the variant
+# hides parts, since the author's hulls stand for the whole asset.
+def make_own_hulls(obj, params, target):
+    if params["variant"]["hidden_parts"]:
+        return []
+    stored = build_assets.load_hulls({"blend_file": params["blend_file"], "collection": params["collection"]})
+    hulls = []
+    for number, shape in enumerate(stored, start=1):
+        name = "%s%s_%02d" % (HULL_PREFIX, obj.name, number)
+        mesh = build_collision.mesh_from_stored(name, shape)
+        if mesh is None:
+            for hull in hulls:
+                made = hull.data
+                bpy.data.objects.remove(hull, do_unlink=True)
+                bpy.data.meshes.remove(made)
+            return []
+        hull = bpy.data.objects.new(name, mesh)
+        hull["plynth_kind"] = "collision"
+        hull["plynth_collision_for"] = obj.name
+        hull.display_type = "WIRE"
+        target.objects.link(hull)
+        hulls.append(hull)
+    return hulls
 
 
 # Returns the small item flag of a plan entry from the size of the asset.
@@ -242,8 +272,13 @@ def export_one(ctx, report):
     main, glass = split_meshes.split_translucent(obj, translucent, "%s_%s" % (params["mesh_name"], GLASS_WORD))
     objects = [o for o in (main, glass) if o is not None]
     written = []
-    for mesh_object in objects:
+    # The asset's own collision goes with its first mesh; glass split off into a mesh of its own keeps one hull.
+    own = make_own_hulls(objects[0], params, target) if objects else []
+    for index, mesh_object in enumerate(objects):
         written.append(mesh_object)
+        if index == 0 and own:
+            written += own
+            continue
         hull = make_hull(mesh_object, target)
         if hull is not None:
             written.append(hull)

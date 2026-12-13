@@ -153,13 +153,14 @@ class LeafTests(FixtureTest):
                 self.assertTrue(principled(material).inputs["Alpha"].is_linked)
                 self.assertTrue(is_blended(material))
 
-    # A leaf read through a UV map by name bakes its colour from the leaf, not from the black of a corner.
-    def test_named_uv_bakes_the_leaf_colour(self):
+    # A leaf read through a UV map by name keeps its picture as it is, copied and not drawn again, so its colour
+    # is the leaf's and not the black of a corner.
+    def test_named_uv_keeps_the_leaf_colour(self):
         source = self.path("in", "leaf_uv", "model.blend")
         fixtures.make_leaf_card(source, "named_uv")
         result = self.clean(source, "leaf_uv")
         base = self.entry(result, "Leaf")["maps"]["base_color"]
-        self.assertEqual(base["from"], "baked")
+        self.assertEqual(base["from"], "file")
         pixels = read_pixels(self.path("item_leaf_uv", *base["file"].split("/")))
         size = pixels.shape[0]
         green = pixels[size // 2, size // 2, :3]

@@ -16,7 +16,7 @@ namespace {
 // The endings of model files, best first. A folder with several kinds uses the first kind that is there.
 const std::vector<std::string>& modelSuffixes()
 {
-    static const std::vector<std::string> suffixes = {".blend", ".fbx", ".glb", ".gltf", ".obj"};
+    static const std::vector<std::string> suffixes = {".blend", ".fbx", ".glb", ".gltf", ".usd", ".usda", ".usdc", ".usdz", ".obj"};
     return suffixes;
 }
 
@@ -35,6 +35,7 @@ std::string formatOf(const std::string& suffix)
     if (suffix == ".fbx") return std::string(kFormatFbx);
     if (suffix == ".obj") return std::string(kFormatObj);
     if (suffix == ".gltf" || suffix == ".glb") return std::string(kFormatGltf);
+    if (suffix == ".usd" || suffix == ".usda" || suffix == ".usdc" || suffix == ".usdz") return std::string(kFormatUsd);
     if (suffix == ".zip") return std::string(kFormatZip);
     return {};
 }
@@ -87,9 +88,12 @@ public:
     std::string_view name() const override { return "Own files"; }
     std::string_view description() const override
     {
-        return "Model files (.blend, .fbx, .obj, .gltf, .glb), zip files and folders that hold a model.";
+        return "Model files (.blend, .fbx, .obj, .gltf, .glb, .usd, .usda, .usdc, .usdz), zip files and folders that hold a model.";
     }
-    std::vector<std::string> fileSuffixes() const override { return {".blend", ".fbx", ".glb", ".gltf", ".obj", ".zip"}; }
+    std::vector<std::string> fileSuffixes() const override
+    {
+        return {".blend", ".fbx", ".glb", ".gltf", ".obj", ".usd", ".usda", ".usdc", ".usdz", ".zip"};
+    }
 
     int score(const ImportSource& source) const override
     {

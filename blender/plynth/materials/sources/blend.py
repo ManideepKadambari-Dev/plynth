@@ -402,10 +402,23 @@ def image_file(ctx, image, blend_folder):
     return found
 
 
-# Returns the image file of an image texture node that is used as it is: no vector input, flat projection,
-# repeating, and the colour space the channel needs. None otherwise.
+# Says whether an image node reads the plain UVs of a UV map: nothing feeds its Vector input, or a UV Map node or
+# the UV output of a Texture Coordinate node feeds it directly, as the USD importer and many hand made materials
+# do. Which UV map that is, is worked out with the UV maps of the other images (udim.uv_choice).
+def reads_plain_uvs(node):
+    socket = node.inputs["Vector"]
+    if not socket.is_linked:
+        return True
+    link = socket.links[0]
+    if link.from_node.bl_idname == "ShaderNodeUVMap":
+        return True
+    return link.from_node.bl_idname == "ShaderNodeTexCoord" and link.from_socket.name == "UV"
+
+
+# Returns the image file of an image texture node that is used as it is: plain UVs, flat projection, repeating,
+# and the colour space the channel needs, so the file is copied and never drawn again. None otherwise.
 def plain_texture(ctx, node, colorspace, blend_folder):
-    if node.bl_idname != "ShaderNodeTexImage" or node.inputs["Vector"].is_linked:
+    if node.bl_idname != "ShaderNodeTexImage" or not reads_plain_uvs(node):
         return None
     if node.projection != "FLAT" or node.extension != "REPEAT" or node.image is None:
         return None

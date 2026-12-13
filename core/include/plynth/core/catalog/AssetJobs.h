@@ -18,8 +18,9 @@ namespace plynth {
 using Json = nlohmann::ordered_json;
 
 // The two asset tasks of the Blender worker. File formats the worker reads, each one file in the worker's
-// importer registry, blender/plynth/importers/: "blend", "fbx", "obj", "gltf" (.gltf and .glb), "zip" (unpacked first, then
-// the model inside is read; with several models the order of preference is blend, fbx, glb, gltf, obj, and
+// importer registry, blender/plynth/importers/: "blend", "fbx", "obj", "gltf" (.gltf and .glb), "usd" (.usd, .usda,
+// .usdc and .usdz, read with the stage's own units and up axis), "zip" (unpacked first, then
+// the model inside is read; with several models the order of preference is blend, fbx, glb, gltf, usd, obj, and
 // two of the same best kind give several_models), and "fab" (kFormatFab in FabZip.h: the file is a Fab source
 // file, schema/fab-source.schema.json, naming the zip, the one model to read and the entries to unpack; the
 // materials are built from the textures by file name when the model is read, so the step material_maps below
@@ -28,6 +29,7 @@ inline constexpr std::string_view kFormatBlend = "blend";
 inline constexpr std::string_view kFormatFbx = "fbx";
 inline constexpr std::string_view kFormatObj = "obj";
 inline constexpr std::string_view kFormatGltf = "gltf";
+inline constexpr std::string_view kFormatUsd = "usd";
 inline constexpr std::string_view kFormatZip = "zip";
 
 // The thumbnail look: three quarter view from the front right (camera 45 degrees
@@ -48,6 +50,13 @@ inline constexpr std::string_view kComparePictureName = "compare.png";
 // Margin in pixels round each island of the PlynthBake UV map, at bake_size.
 inline constexpr int kBakeMarginPixels = 4;
 
+// How normal maps are read, for models here and for materials in MaterialJobs.h.
+enum class NormalConvention { Auto, OpenGl, DirectX };
+
+// "auto", "opengl" or "directx", and back. Empty for an unknown name.
+std::string_view normalConventionName(NormalConvention convention);
+std::optional<NormalConvention> normalConventionFromName(std::string_view name);
+
 struct ThumbnailSpec {
     bool render = true;
     int size = kThumbnailSize;
@@ -65,6 +74,10 @@ struct ThumbnailSpec {
 //          "size": {"width": 0.45, "depth": 0.5, "height": 0.9}, "triangles": 1200, "objects": 2,
 //          "materials": ["Wood"], "textures": ["textures/wood.png"], "missing_textures": ["oak.png"],
 //          "thumbnail": {"file": "thumb.png", "engine": "eevee", "error": null}}
+//          "source_info": {"title": "Old Crate", "author": "Tessa Maker (https://...)", "license_text": "CC-BY-4.0
+//                          (http://creativecommons.org/licenses/by/4.0/)", "license_url": "http://...",
+//                          "source_url": "https://...", "copyright": "...", "file": "license.txt"}
+//          (only when the model's own files say where it is from, SourceNotes.h; every key optional)
 //          "bake_size": 1024,
 //          "parts": [{"name": "sofa_01", "materials": ["Fabric", "Wood"], "triangles": 800}, ...]
 //          (one per mesh object of asset.blend, by name, the names of AssetInfo.h, materials by slot order)
@@ -82,8 +95,10 @@ struct ThumbnailSpec {
 // surface_bake, baked over the model's own surface instead: every object using it gets the UV map "PlynthBake"
 // (a smart projection of all of them packed together, kBakeMarginPixels apart at bake_size), and each channel is
 // drawn with Eevee from the surface laid out in that UV map, with the coordinates the nodes read taken from the
-// surface's real place, so the maps match the material as it looked on the model. Its maps entry then has
-// "uv_map": "PlynthBake" (null or left out: the model's first UV map). Without surface_bake, or for nodes that
+// surface's real place, so the maps match the material as it looked on the model. That layout is then moved into
+// the first UV map of each mesh on the faces of the material, since engines read the first UV map for every
+// material; what the first UV map held is kept in the UV map "PlynthSource". So "uv_map" is left out of every
+// entry made now; an asset cleaned earlier may still have "uv_map": "PlynthBake". Without surface_bake, or for nodes that
 // depend on the view (Fresnel, Layer Weight, Light Path, Camera Data, Ambient Occlusion, Bevel), the result
 // still looks different (warning material_approximated). Cycles is never used. A material that cannot be baked
 // at all keeps a constant image of its base color value (warning material_approximated too). Never fails the job.
@@ -102,8 +117,17 @@ struct CleanupJob {
     int rotateZ = 0;    // degrees, 0, 90, 180 or 270, turned before the pivot is set
     long long triangleWarning = kDefaultTriangleWarning;
     ThumbnailSpec thumbnail;
-    int bakeSize = 1024; // pixels across a baked material map; the same limits as kDefaultBakeSize in MaterialJobs.h
+    int bakeSize = 0; // pixels across a baked material map, 0 to follow the source images as kDefaultBakeSize in
+                      // MaterialJobs.h does, so cleaning an asset again never lowers its maps; the same limits
     bool surfaceBake = true;
+    // The convention of the model's normal maps, written as the param "normal" ("opengl" or "directx") and left
+    // out for Auto. DirectX: the green of every normal and coat normal map is flipped, so the maps Plynth keeps are
+    // always OpenGL. OpenGl: none is. Auto: a map with dx or directx in its image's file name is flipped, one with
+    // gl or opengl is not, and one whose name says nothing follows the material's height map when it has one. A
+    // model with normal maps nothing speaks for is read as OpenGL with one normal_convention warning for the whole
+    // import, and none for gltf and usd, which are OpenGL by their format. Cleaning an asset's own asset.blend
+    // again always passes OpenGl, so a map is never flipped twice.
+    NormalConvention normal = NormalConvention::Auto;
     // Issue 167. False: an image a material uses that cannot be found stops the job with images_missing, naming
     // every missing image. True: the job goes on, each missing image's channel gets a neutral value and the warning
     // image_missing names it; written as the param "missing_images": "neutral", absent when false.
@@ -111,6 +135,10 @@ struct CleanupJob {
     // Issue 193. Folders the texture search looks in after the model's own folder, written as the param
     // "search_folders" only when not empty. Filled from ImportPlan::searchFolders.
     std::vector<std::filesystem::path> searchFolders;
+    // The folder the user picked when the source is a folder, written as the param "source_folder" only when not
+    // empty. The worker looks in it for a license file and a readme. A single file gets none, so a license that
+    // happens to lie beside it is never taken for its own.
+    std::filesystem::path sourceFolder;
 };
 
 // render_thumbnail: open an existing asset.blend without changing it, measure it when asked, render
@@ -163,7 +191,11 @@ struct AssetJobOutput {
     // are not a valid list
     std::optional<std::vector<AssetSupport>> supports;
     std::vector<AssetPart> parts; // cleanup only: empty when the worker wrote none (an older worker)
+    int collisionHulls = 0;       // cleanup only: output "collision_hulls", the model's own collision shapes kept
     std::optional<AssetLookResult> look; // cleanup only: the look check's result, empty when it did not run
+    // cleanup only: what the model's own files said about its source, cut to kMaxSourceNoteLength; empty when
+    // they said nothing. BadFile when it is not an object of texts.
+    std::optional<AssetSourceNotes> sourceInfo;
     bool thumbnailRendered = false;
     std::string thumbnailEngine;
     std::string thumbnailError;

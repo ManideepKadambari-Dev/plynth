@@ -6037,7 +6037,7 @@ plynth export gameplay off
 
 ### export licenses
 
-Shows or changes the license report switch, which is saved in `export-options.json`. With it on, `export` also writes `export\<Name>_licenses.json` and `export\<Name>_licenses.txt`, which list every asset and material the last build used with its source, author and license. `export licenses` also prints that report, looked up in the library (the `--library` value, or the settings).
+Shows or changes the license report switch, which is saved in `export-options.json`. With it on, `export` also writes `export\<Name>_licenses.json` and `export\<Name>_licenses.txt`, which list every asset and material the last build used with its source, author and license. An asset whose own files named a title, author or license (`source_notes` in `assets info`) has those words in the report too, as `source_notes` in the JSON and under "From the source's own files" in the text, so the credit a license asks for can be copied from it. `export licenses` also prints that report, looked up in the library (the `--library` value, or the settings).
 
 ```
 plynth export licenses
@@ -7180,17 +7180,18 @@ plynth assets import D:\Demo\in\chair.obj --scale 0.01
 
 Options:
 
-- `<path>`: the file, zip or folder, or the address of a BlenderKit item (see "Store imports" below). Files ending `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj` and `.zip` are read. A folder must hold one model. `assets importers` lists the endings.
-- `--id <id>`: the asset id. Default: made from the file name (`Red Chair (2).obj` becomes `red_chair_2`). A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
+- `<path>`: the file, zip or folder, or the address of a BlenderKit item (see "Store imports" below). Files ending `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usd`, `.usda`, `.usdc`, `.usdz` and `.zip` are read. A USD file is read with its own units and up axis, so one in centimetres with Y up arrives in metres, standing up. A folder must hold one model. `assets importers` lists the endings.
+- `--id <id>`: the asset id. Default: made from the file name (`Red Chair (2).obj` becomes `red_chair_2`). Ids stay lower case ASCII: an accented Latin letter becomes its plain letter (`café` gives `cafe`), and a name with no Latin letters or digits at all (for example Japanese or Telugu) gets `asset_` and eight hex digits made from the name, so two such names get two different ids. The name keeps the original text. A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
 - `--name <text>`: the name. Default: made from the file name.
 - `--category <id>`: a category. Repeat for several. An unknown one is `not_found`, and nothing is imported.
 - `--tag <tag>`: a tag. Repeat for several.
-- `--license <id>`: a license from `assets licenses`. It wins over any license an importer gives. Default: the importer's license, otherwise `unknown`. See "Which license a Fab zip gets" below.
+- `--license <id>`: a license from `assets licenses`. It wins over any license an importer gives and over what the model's own files say. Default: the importer's license, otherwise the license the model's own files name when it is exactly one of the catalog (see "License and author from the source" below), otherwise `unknown`. See "Which license a Fab zip gets" below.
 - `--scale <number>`: multiply the size of the model. Use it when the file has other units, for example `--scale 0.01` for a model drawn in centimetres.
 - `--rotate <0|90|180|270>`: turn the model about the vertical axis. Use it when the front of the model does not face the way Plynth expects (see the user guide).
 - `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
 - `--bake-size <pixels>`: the width of a material map that Blender makes by baking, 0 or a power of two from 256 to 8192. Default: 0, which makes each baked map as large as the largest image the material reads (4K stays 4K, 8K stays 8K), and at least 2048 for a material with no image. Only a new import changes an item already in the library.
-- `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`.
+- `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`. A material that multiplies its colour by the model's vertex colours (a glTF `COLOR_0`) is drawn into the maps the same way, so with `--no-surface-bake` its warning says the colour layers were not drawn. The colour layers stay on the mesh in `asset.blend`, in `building.blend` and in the plain FBX of an export, behind the `Plynth_` layers; the GLB export leaves them out (they are in the base color map), and the Unreal Engine file leaves them out when any mesh carries a `Plynth_` layer, since Unreal reads only the first colour layer.
+- `--normal <auto|opengl|directx>`: how the model's normal maps are read. `directx` flips the green channel of every normal map of the model. Use it when bumps look pushed in, which is common for an FBX made for Unreal. `opengl` leaves every map as it is. `auto`, the default, goes by each image's file name: `dx` or `directx` is flipped, `gl`, `ogl` or `opengl` is not. When the name says nothing and the material has a height map, the slopes of the height tell the convention. When nothing tells, the map is read as OpenGL, and an FBX, OBJ, `.blend` or zip gets one `normal_convention` warning for the whole model that names this option. A glTF or USD model gets none, because those formats are OpenGL by their own rules, and neither does a BlenderKit model. The maps Plynth keeps are always OpenGL, so `assets orient` and `assets thumbnail` never flip a map again. For a Fab zip the value replaces the importer's own `normal` option.
 - `--allow-missing-images`: go on when an image a material uses cannot be found. The missing image's channel gets a neutral value (mid grey base color, a flat normal, the shader's own value for every other channel) and the warning `image_missing` names the image and the material. Without it the import stops, nothing is added to the library, and the error lists every missing image, so you can find the files and import again. A model is never left with pink surfaces. The app's **Import anyway** button does the same.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
@@ -7201,7 +7202,29 @@ Options:
 {"ok":true,"command":"assets import","result":{"asset":{"id":"chair","name":"Chair","categories":["chair"],"tags":["oak"],"license":"unknown","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":0.45,"depth":0.5,"height":0.9},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair"},"importer":"local_file","thumbnail_failed":false,"original_removed":false}}
 ```
 
-The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`.
+The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`. `source_notes` is only there when the model's own files say where it is from (next section).
+
+**License and author from the source.** Many models carry their own credit, and the import reads it:
+
+- a glTF or GLB: the `asset` block of the file, its `copyright` and the `title`, `author`, `license` and `source` a model site such as Sketchfab writes into `asset.extras`
+- a zip, or a folder you import as a folder: `license.txt`, `LICENSE`, `LICENSE.md` or `COPYING` (Sketchfab's `license.txt` with its `title`, `source`, `author`, `license type` and `requirements` lines is read line by line, any other license file is kept as it is, up to 2000 characters), then the `Author:`, `License:` and `Source:` lines of a `README`. Files up to two folders down are found
+- a USD file: `copyright`, `license` and `author` in the custom data of its layer
+
+A single model file is never given a folder to search, so a license that happens to lie beside it is not taken for its own. Fab zips and BlenderKit items keep the license their importer gives.
+
+What was found is kept word for word in the asset's `info.json` and shown as `source_notes` in the answer and in `assets info`:
+
+```json
+"source_notes":{"title":"Old Crate","author":"Tessa Maker (https://models.example/tessa)","license_text":"CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)\nAuthor must be credited. Commercial use is allowed.","license_url":"http://creativecommons.org/licenses/by/4.0/","source_url":"https://models.example/3d-models/old-crate-0123abcd","file":"license.txt"}
+```
+
+Every key is optional: `title`, `author`, `license_text`, `license_url`, `source_url`, `copyright`, and `file`, the file that gave the license. The notes fill only what nothing else gave:
+
+- The author, when the importer has none. Line breaks are taken out and a text over 120 characters is cut; the note keeps it whole.
+- The license, when you gave no `--license` and the importer has none, and only when the text or its address is exactly a license of the catalog: `cc0` for CC0, CC0-1.0 and `creativecommons.org/publicdomain/zero`; `cc_by_4` for CC-BY-4.0, CC BY 4.0, "CC Attribution" and `creativecommons.org/licenses/by/4.0` (CC BY with no version number counts as 4.0); `royalty_free` for Sketchfab's "Standard" license and "Royalty free".
+- Every other license stays `unknown`: CC BY-SA, BY-NC, BY-ND, BY-NC-SA and BY-NC-ND, CC BY before 4.0, "Editorial" and any other text. The catalog has no license that is exactly one of these, so Plynth does not guess. The text is still in `source_notes`, and you can set a license with `assets set <id> --license <id>`.
+
+The license report of an export prints the notes of every asset the build used, so the credit a license such as CC BY asks for can be copied from it.
 
 Problems with the model are warnings in the top level `warnings` list. The import still works. This one is from `--scale 0.01`:
 
@@ -7211,9 +7234,15 @@ Problems with the model are warnings in the top level `warnings` list. The impor
 
 **Everything the source has is kept.** Cleanup reads each material of the model, whatever the source is (BlenderKit, Fab or Megascans, glTF, FBX, OBJ with its MTL, or a `.blend`), and keeps these channels as maps in `asset.blend`, at the size of the source: base color, normal, roughness, metallic, opacity, occlusion, and also glow (`emission`), `height`, `specular` and `specular_tint`, `transmission` (glass), `subsurface` and `subsurface_radius`, `sheen`, `sheen_tint` and `sheen_roughness`, and clear coat (`coat`, `coat_roughness` and `coat_normal`). A channel is listed only when the source sets it to something other than the plain default. The numbers that go with them (glow strength, depth of the height map, index of refraction, subsurface scale) are kept too. The build and the export carry them on to Blender's own material and to the engines. A piece that had no material gets one called `Default`, the plain grey surface Blender itself would show, so it looks as it did in the source.
 
+**Sides and cut-outs.** A glTF or GLB file says more about a material than its pictures, and the import keeps it in the asset's `info.json`, in the material's entry of `material_maps`: `"two_sided": true` when the file calls the material double sided, and for a material with an opacity map `"alpha_mode"`, `"mask"` (cut out at the level `"alpha_cutoff"`, 0.5 when the file names none) or `"blend"` (faded). Each key is written only when the file says so. The build and the export carry them on: a double sided material shows both sides in the engine even when it is opaque, a `blend` one is see-through (translucent) and not cut out, and a `mask` one is cut at its own level. The opacity map of a `mask` material keeps the file's own alpha, so the engine cuts it exactly where the file says. Other formats have no word for this, so their materials are as before: a material with an opacity map is a cut-out that shows both sides, cut at 0.5. The export's materials file gives the level of every cut-out of an asset as `opacity_clip`, and the Unreal Engine link sets it on the material instance (Opacity Mask Clip Value).
+
+**The model's own collision.** Convex collision shapes in the file (`UCX_` meshes, the box, sphere and capsule shapes `UBX_`, `USP_` and `UCP_`, and their older `MCD` names) never show as part of the model and are not counted in its size or triangles. They are kept in `asset.blend` as closed convex meshes in a collection named `<id>_collision` that is in no scene, and `info.json` says how many there are in `collision_hulls` (the key is left out when there are none; `plynth assets info` prints 0). Every place the asset is used takes them as its collision in place of the one hull Plynth makes: the build (`<object>_Collision_<NN>`, one for each shape, placed and turned with the item), the export of repeated assets and the library that the Unreal Engine link sends (`UCX_<mesh>_<NN>`). A `UCX_` shape must be closed and convex; when one is not, or the file holds a hollow triangle shape, all of them are left out, the warning says so, and the asset gets the one hull. An item shown without some of its parts gets the one hull too.
+
+**Deep normal maps.** A normal map with 16 bits a channel stays 16 bit in the library, also when a DirectX one has its green turned over, and every export copies the file as it is. Unreal Engine keeps normal maps in its two channel normal map format whatever the depth of the file, and makes that from the 16 bit values.
+
 **Look check.** After the rebuild, Blender renders the model with its original materials and again with the rebuilt ones, with the camera and light of the thumbnail. When they differ clearly, the warning `look_changed` names the materials that differ and the import saves `compare.png` in the asset's folder, the original on the left and the result on the right. The app shows it with the **Compare** button in the Assets window. A model whose look matches has no such file. Anything the maps cannot carry exactly, for example anisotropy, thin film or volume, gives the warning `material_not_exact` with the names. Neither warning stops the import.
 
-Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `image_missing` (with `--allow-missing-images`: the image a neutral value stands in for), `material_not_exact` (something the maps cannot carry exactly), `look_changed` (the rebuilt look differs from the original, see `compare.png`), `removed_objects` (cameras, lights or empties were removed), `maybe_lying` (a flat panel 2 cm or more high and at most 4 percent of its shorter side (0.15 to 1.8 m) lies with its thin side up, as a picture lying on its back does; nothing is changed, and the message names the asset and the turn, `assets orient <id> --x 90`; it is left out when `--rotate-x` or `--rotate-y` was given), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
+Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `image_missing` (with `--allow-missing-images`: the image a neutral value stands in for), `material_not_exact` (something the maps cannot carry exactly), `normal_convention` (the model has normal maps whose names do not say OpenGL or DirectX: they were read as OpenGL, or flipped because the material's height map shows DirectX; the message says which, and `--normal directx` or `--normal opengl` decides it), `look_changed` (the rebuilt look differs from the original, see `compare.png`), `removed_objects` (cameras, lights or empties were removed, and the lower levels of detail of a file made for a game engine, such as `Chair_LOD1`, were left out: only the finest level is kept and Plynth makes its own for every export. The same warning says what became of the file's collision shapes, such as `UCX_Chair`: convex ones are kept as the asset's own collision, and when one of them cannot be used all are left out and Plynth makes the collision), `maybe_lying` (a flat panel 2 cm or more high and at most 4 percent of its shorter side (0.15 to 1.8 m) lies with its thin side up, as a picture lying on its back does; nothing is changed, and the message names the asset and the turn, `assets orient <id> --x 90`; it is left out when `--rotate-x` or `--rotate-y` was given), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
 
 Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not 0 or a power of two from 256 to 8192. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
 
@@ -7307,7 +7336,7 @@ How the model is picked: the first of `formats` that the zip has. Within it, the
 `--dry-run` shows the pick. `details.picked` is the model, `details.models` lists every readable model, and the answer also lists the textures taken and every entry left out with its reason:
 
 ```json
-{"ok":true,"command":"assets import","result":{"importer":"fab_zip","integration":"fab","options":{"formats":["fbx","gltf","obj","blend"],"quality":"medium","max_texture_size":4096,"normal":"auto","license":"royalty_free"},"plan":{"format":"fab","source_kind":"fab_zip","reference":"Chair.zip","default_name":"Chair","license":"unknown","original_is_zip":true,"details":{"picked":"Chair/FBX/Medium/Chair_LOD0.fbx","models":[{"entry":"Chair/FBX/Medium/Chair_LOD0.fbx","format":"fbx","quality":"medium","lod":0,"stem":"chair"}],"textures":[],"texture_resolution":null,"metadata":null,"skipped":[],"other_models":[],"unreadable":[],"previews":[]}}}}
+{"ok":true,"command":"assets import","result":{"importer":"fab_zip","integration":"fab","options":{"formats":["fbx","gltf","obj","blend"],"quality":"medium","max_texture_size":null,"normal":"auto","license":"royalty_free"},"plan":{"format":"fab","source_kind":"fab_zip","reference":"Chair.zip","default_name":"Chair","license":"unknown","original_is_zip":true,"details":{"picked":"Chair/FBX/Medium/Chair_LOD0.fbx","models":[{"entry":"Chair/FBX/Medium/Chair_LOD0.fbx","format":"fbx","quality":"medium","lod":0,"stem":"chair"}],"textures":[],"texture_resolution":null,"metadata":null,"skipped":[],"other_models":[],"unreadable":[],"previews":[]}}}}
 ```
 
 The example is shortened. `plan.license` is the license the item gets. Here it is `unknown`, because the zip went to `fab_zip` by itself (see below).
@@ -7318,7 +7347,7 @@ The options of a Fab import. The first five can also be saved. The last two are 
 |---|---|
 | `formats` | The model formats in order of preference: `fbx`, `gltf`, `obj`, `blend`. At least one, no repeats. Default: all four in that order. |
 | `quality` | `low`, `medium`, `high` or `raw`. Default `medium`. |
-| `max_texture_size` | The largest texture to take, 256 to 16384, or `null` for no limit. Default 4096. |
+| `max_texture_size` | The largest texture to take, 256 to 16384, or `null` for no limit. Default `null`. |
 | `normal` | `auto`, `opengl` or `directx`. Default `auto`, which reads the file name and takes OpenGL when it says nothing. |
 | `license` | The license id for zips you import as Fab by hand. Default `royalty_free`. A zip that only looks like a Fab download gets `unknown`. |
 | `model` | The zip entry of the model to take. Needed for a pack that holds several models. |
@@ -7363,10 +7392,10 @@ plynth assets inbox
 ```
 
 ```json
-{"ok":true,"command":"assets inbox","result":{"imported":["office_chair"],"failed":[{"entry":"broken.obj","code":"blender_failed","message":"The file holds no model with geometry.\nThe work folder was kept for the log: D:/Demo/Library/assets/.staging/broken-2ce374cb"}],"remaining":0}}
+{"ok":true,"command":"assets inbox","result":{"imported":["office_chair"],"imported_details":[{"id":"office_chair","entry":"office_chair.fbx","thumbnail_failed":false,"warnings":[]}],"failed":[{"entry":"broken.obj","code":"blender_failed","message":"The file holds no model with geometry.\nThe work folder was kept for the log: D:/Demo/Library/assets/.staging/broken-2ce374cb"}],"remaining":0}}
 ```
 
-The answer is ok even when some entries failed. An imported zip goes to the Recycle Bin, or to `inbox\done\` when `keep_imported_zips` is on (as it was for this run). Other imported files and folders move to `inbox\done\`. A failed entry moves to `inbox\failed\` together with a `<name>.error.txt` that holds the reason. An entry never stays in the inbox, so it is never imported twice. `remaining` counts entries still waiting. A Fab zip from the inbox gets the license `unknown` (see "Which license a Fab zip gets").
+The answer is ok even when some entries failed. An imported zip goes to the Recycle Bin, or to `inbox\done\` when `keep_imported_zips` is on (as it was for this run). Other imported files and folders move to `inbox\done\`. A failed entry moves to `inbox\failed\` together with a `<name>.error.txt` that holds the reason. `imported` lists the ids. `imported_details` has one record for each imported entry: `id`, `entry` (its name in the inbox), `thumbnail_failed` and its `warnings` (`code` and `message`), and the same warnings are in the answer's top level `warnings` with the id in front. An entry never stays in the inbox, so it is never imported twice. When the move out of the inbox fails (for example `done` is a file or the entry is locked), the import still counts, the warning `inbox_not_moved` says so, and Plynth writes `<name>.imported` beside the entry so the next run skips it. Delete that note and the entry by hand. `remaining` counts entries still waiting. A Fab zip from the inbox gets the license `unknown` (see "Which license a Fab zip gets").
 
 ### assets search
 
@@ -7428,14 +7457,14 @@ plynth assets list --category chair
 
 ### assets info
 
-Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup and the Blender version that cleaned it. `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
+Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup, the Blender version that cleaned it, and `source_notes`: what the model's own files said about its title, author, license and address, word for word, or `null` when they said nothing (see "License and author from the source" under `assets import`). `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
 
 ```
 plynth assets info chair_2
 ```
 
 ```json
-{"ok":true,"command":"assets info","result":{"id":"chair_2","name":"Tiny chair","categories":[],"tags":["small"],"license":"own_work","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:58Z"},"size":{"width":0.0045,"depth":0.005,"height":0.009},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair_2/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair_2","objects":6,"materials":["Fabric","Wood"],"textures":["textures/chair_wood.png"],"parts":[{"name":"chair_seat","materials":["Fabric"],"triangles":36},{"name":"chair_legs","materials":["Wood"],"triangles":36}],"warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}],"blender_version":"5.2.0"}}
+{"ok":true,"command":"assets info","result":{"id":"chair_2","name":"Tiny chair","categories":[],"tags":["small"],"license":"own_work","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:58Z"},"size":{"width":0.0045,"depth":0.005,"height":0.009},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair_2/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair_2","objects":6,"materials":["Fabric","Wood"],"textures":["textures/chair_wood.png"],"parts":[{"name":"chair_seat","materials":["Fabric"],"triangles":36},{"name":"chair_legs","materials":["Wood"],"triangles":36}],"collision_hulls":0,"warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}],"blender_version":"5.2.0"}}
 ```
 
 An unknown id is `not_found`.
@@ -7656,7 +7685,7 @@ plynth assets importers
 ```
 
 ```json
-{"ok":true,"command":"assets importers","result":{"importers":[{"id":"blenderkit","name":"BlenderKit","description":"A BlenderKit item address. Blender downloads the model through your own BlenderKit add-on.","suffixes":[]},{"id":"fab_zip","name":"Fab zip","description":"A zip file downloaded from fab.com. Picks the model version and the textures that go with it.","suffixes":[".zip"]},{"id":"local_file","name":"Own files","description":"Model files (.blend, .fbx, .obj, .gltf, .glb), zip files and folders that hold a model.","suffixes":[".blend",".fbx",".glb",".gltf",".obj",".zip"]}]}}
+{"ok":true,"command":"assets importers","result":{"importers":[{"id":"blenderkit","name":"BlenderKit","description":"A BlenderKit item address. Blender downloads the model through your own BlenderKit add-on.","suffixes":[]},{"id":"fab_zip","name":"Fab zip","description":"A zip file downloaded from fab.com. Picks the model version and the textures that go with it.","suffixes":[".zip"]},{"id":"local_file","name":"Own files","description":"Model files (.blend, .fbx, .obj, .gltf, .glb, .usd, .usda, .usdc, .usdz), zip files and folders that hold a model.","suffixes":[".blend",".fbx",".glb",".gltf",".obj",".usd",".usda",".usdc",".usdz",".zip"]}]}}
 ```
 
 ## The materials catalog
@@ -7679,7 +7708,7 @@ plynth materials import D:\Models\chair\asset.blend --material Wood --id chair_w
 Options:
 
 - `<path>`: a folder, zip, image file, `.blend` or BlenderKit address. Repeat for several. A path whose last part has `*` or `?` is expanded by Plynth, because PowerShell does not expand wildcards for programs. The match is sorted by name and holds folders and files some importer can read, so a README beside the materials is left out. A pattern that matches nothing is `not_found`.
-- `--id <id>`: the material id, for one path only (two paths with it is `bad_arguments`). Default: the `id` of the `material.json`, otherwise made from the name. A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
+- `--id <id>`: the material id, for one path only (two paths with it is `bad_arguments`). Default: the `id` of the `material.json`, otherwise made from the name (as for assets, but a name with no Latin letters or digits gets `material_` and eight hex digits). A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
 - `--name <text>`: the name. Default: `material.json`, or made from the file name.
 - `--group <id>`: a group. Repeat for several. An unknown one is `not_found`.
 - `--tag <tag>`: a tag. Repeat for several.
@@ -7689,7 +7718,7 @@ Options:
 - `--material <name>`: which material to take from a `.blend`. Needed when it holds several.
 - `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity`, `occlusion`, and the extra ones `emission`, `height`, `specular`, `specular_tint`, `transmission`, `subsurface`, `subsurface_radius`, `sheen`, `sheen_tint`, `sheen_roughness`, `coat`, `coat_roughness` and `coat_normal`. It beats the file names and `material.json`.
 - `--value <channel=number>`: use a number from 0 to 1 for roughness, metallic, opacity or occlusion. Repeat. It beats `material.json`.
-- `--normal <auto|opengl|directx>`: the convention of the normal map. `auto` reads `gl` or `dx` from the file name and takes OpenGL when neither is there. DirectX maps get their green channel flipped. Maps are always stored as OpenGL.
+- `--normal <auto|opengl|directx>`: the convention of the normal map. `auto` reads `gl`, `ogl`, `opengl`, `dx` or `directx` from the file name. When the name says nothing and the set has a height map, the slopes of the height tell the convention. This holds for texture sets and for Fab and Megascans zips alike, as long as the option is `auto` (a Fab zip's saved normal choice and an explicit `--normal` always win). When nothing tells, the map is read as OpenGL. Both cases that are not plain OpenGL give the warning `normal_convention`, which says what was done. DirectX maps get their green channel flipped. Maps are always stored as OpenGL.
 - `--bake-size <pixels>`: the size of images drawn from a `.blend` material that is not plain image textures. Default 0, which follows the largest image the material reads (at least 2048 when it reads none). Otherwise a power of two from 256 to 8192.
 - `--allow-missing-images`: go on when an image the material uses cannot be found, giving that channel a neutral value and a warning. Without it the import stops and the error names the images.
 - `--keep`: keep a zip after the import. Without it the imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched.
@@ -7704,7 +7733,7 @@ Paths are imported in order. The first failure stops the run, and its message en
 {"ok":true,"command":"materials import","result":{"imported":[{"id":"oak_planks","importer":"texture_set","skipped":false,"warnings":[],"thumbnail_failed":false,"original_removed":false}]}}
 ```
 
-`importer` is `texture_set`, `blend_material`, `blenderkit` or `fab_zip`. BlenderKit addresses and Fab zips work as described under "Store imports" in `assets import`, with the material sentence for an item of the wrong kind. `skipped` is true when `--skip-existing` found the id taken, and nothing was done. `thumbnail_failed` is true when the render failed. The material is still imported, with its thumbnail state `failed`. Problems with the maps are in `warnings` and again in the top level `warnings` list: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution` and `picked_material`.
+`importer` is `texture_set`, `blend_material`, `blenderkit` or `fab_zip`. BlenderKit addresses and Fab zips work as described under "Store imports" in `assets import`, with the material sentence for an item of the wrong kind. `skipped` is true when `--skip-existing` found the id taken, and nothing was done. `thumbnail_failed` is true when the render failed. The material is still imported, with its thumbnail state `failed`. Problems with the maps are in `warnings` and again in the top level `warnings` list: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material` and `normal_convention` (a normal map whose name does not say OpenGL or DirectX: the message says whether the height map showed it or OpenGL was taken).
 
 Refusals: `no_library`, `not_found` for a path, group or importer that is not there, `invalid_value` for a bad `--tile`, `--map`, `--value` or `--normal` and for an ending no importer reads, `already_exists`, `blender_not_found`, and `blender_failed` with the reason when Blender cannot make the material, such as "no base color" (a set with no base color image or color), "several materials" (a `.blend` with more than one, listing them, when `--material` is not given) or a failed bake. Nothing is left in the library after a failed import.
 
@@ -7717,10 +7746,10 @@ plynth materials inbox
 ```
 
 ```json
-{"ok":true,"command":"materials inbox","result":{"imported":["red_brick_2"],"failed":[],"remaining":0}}
+{"ok":true,"command":"materials inbox","result":{"imported":["red_brick_2"],"imported_details":[{"id":"red_brick_2","entry":"red_brick.zip","thumbnail_failed":false,"warnings":[]}],"failed":[],"remaining":0}}
 ```
 
-The answer is ok even when some entries failed, and each failure is `{"entry","code","message"}`. Imported entries move to `inbox\done\`, failed ones to `inbox\failed\` with a `<name>.error.txt`. Options: `--blender`, `--quiet`.
+The answer is ok even when some entries failed, and each failure is `{"entry","code","message"}`. `imported_details` has `id`, `entry`, `thumbnail_failed` and `warnings` for each imported entry, and the warnings are also in the answer's top level `warnings`. When an imported entry cannot be moved out of the inbox, the warning `inbox_not_moved` says so and a `<name>.imported` note beside it keeps the next run from importing it again. Imported entries move to `inbox\done\`, failed ones to `inbox\failed\` with a `<name>.error.txt`. Options: `--blender`, `--quiet`.
 
 ### materials search
 
@@ -7887,7 +7916,7 @@ plynth materials importers
 ```
 
 ```json
-{"ok":true,"command":"materials importers","result":{"importers":[{"id":"blend_material","name":"Material from a .blend file","description":"One material of a Blender file, made into texture maps.","suffixes":[".blend"]},{"id":"blenderkit","name":"BlenderKit","description":"A BlenderKit material address. Blender downloads it through your own BlenderKit add-on.","suffixes":[]},{"id":"fab_zip","name":"Fab zip","description":"A zip file of texture maps downloaded from fab.com. Takes the largest resolution the options allow.","suffixes":[".zip"]},{"id":"texture_set","name":"Texture set","description":"A folder, zip file or picture file of texture maps such as base color, normal and roughness.","suffixes":[".png",".jpg",".jpeg",".tga",".tif",".tiff",".bmp",".exr",".zip"]}]}}
+{"ok":true,"command":"materials importers","result":{"importers":[{"id":"blend_material","name":"Material from a .blend file","description":"One material of a Blender file, made into texture maps.","suffixes":[".blend"]},{"id":"blenderkit","name":"BlenderKit","description":"A BlenderKit material address. Blender downloads it through your own BlenderKit add-on.","suffixes":[]},{"id":"fab_zip","name":"Fab zip","description":"A zip file of texture maps downloaded from fab.com. Takes the largest resolution the options allow.","suffixes":[".zip"]},{"id":"texture_set","name":"Texture set","description":"A folder, zip file or picture file of texture maps such as base color, normal and roughness.","suffixes":[".png",".jpg",".jpeg",".tga",".tif",".tiff",".bmp",".exr",".hdr",".webp",".dds",".zip"]}]}}
 ```
 
 ## Generators
@@ -7983,8 +8012,8 @@ An answer can have a top level `warnings` list next to `result`. It appears only
 Codes in use:
 
 - `image_missing`: a plan image of the project could not be found. Edits are still saved and the image path is kept. Put the file back, or set another image.
-- The cleanup codes listed under `assets import`: `high_polycount`, `scale_suspicious`, `missing_texture`, `removed_objects`, `unsupported_object`, `fbx_failed`.
-- The material import codes listed under `materials import`: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material`.
+- The cleanup codes listed under `assets import`: `high_polycount`, `scale_suspicious`, `missing_texture`, `normal_convention`, `removed_objects`, `unsupported_object`, `fbx_failed`.
+- The material import codes listed under `materials import`: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material`, `normal_convention`.
 - The build codes listed under `build`, including `missing_material`, `material_broken`, `material_failed`, the stair and roof codes. `build` puts one warning in the list for every problem it found, whether its severity is `error` or `warning`.
 - The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.

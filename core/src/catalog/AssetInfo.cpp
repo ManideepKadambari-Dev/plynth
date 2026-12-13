@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -257,7 +259,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "categories", "tags", "license", "source", "size",
                         "triangles", "objects", "materials", "textures", "blend", "thumbnail", "cleanup"},
-              {"material_maps", "supports", "author", "parts", "light"});
+              {"material_maps", "supports", "author", "parts", "light", "collision_hulls", "source_notes"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kAssetInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth asset file."};
     }
@@ -318,7 +320,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         if (!list.is_array()) throw ReadProblem{"/material_maps", "Must be a list."};
         for (std::size_t i = 0; i < list.size(); ++i) {
             const std::string where = "/material_maps/" + std::to_string(i);
-            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map", "surface", "not_exact"});
+            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map", "surface", "not_exact", "two_sided", "alpha_mode", "alpha_cutoff"});
             AssetMaterial material;
             material.name = textAt(entry, "name", where);
             if (material.name.empty()) throw ReadProblem{where + "/name", "The name is empty."};
@@ -334,6 +336,9 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
                 if (const auto problem = mapextras::notExactFromJson(entry.at("not_exact"), where + "/not_exact", material.notExact)) {
                     throw ReadProblem{problem->where, problem->message};
                 }
+            }
+            if (const auto problem = mapextras::sourceSurfaceFromJson(entry, where, material.source)) {
+                throw ReadProblem{problem->where, problem->message};
             }
             info.materialMaps.push_back(std::move(material));
         }
@@ -355,6 +360,16 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         info.parts = std::move(parts);
     }
     if (json.contains("light")) info.light = lightFromJson(json.at("light"), "/light");
+    if (json.contains("collision_hulls")) info.collisionHulls = static_cast<int>(countAt(json, "collision_hulls", ""));
+    if (json.contains("source_notes")) {
+        AssetSourceNotes notes;
+        std::string badKey;
+        std::string message;
+        if (!sourceNotesFromJson(json.at("source_notes"), notes, badKey, message)) {
+            throw ReadProblem{"/source_notes" + (badKey.empty() ? std::string() : "/" + badKey), message};
+        }
+        info.sourceNotes = std::move(notes);
+    }
     if (json.contains("supports")) {
         const auto supports = assetSupportsFromJson(json.at("supports"));
         if (!supports) throw ReadProblem{"/supports", "The supports are not a valid list of flat places."};
@@ -529,11 +544,14 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
         if (!m.uvMap.empty()) entry["uv_map"] = m.uvMap;
         if (Json surface = mapextras::surfaceToJson(m.maps); !surface.is_null()) entry["surface"] = std::move(surface);
         if (!m.notExact.empty()) entry["not_exact"] = m.notExact;
+        mapextras::addSourceSurface(entry, m.source);
         materialMaps.push_back(std::move(entry));
     }
     json["material_maps"] = std::move(materialMaps);
     if (info.supports) json["supports"] = assetSupportsToJson(*info.supports);
     if (info.light) json["light"] = lightToJson(*info.light);
+    if (info.collisionHulls > 0) json["collision_hulls"] = info.collisionHulls;
+    if (info.sourceNotes) json["source_notes"] = sourceNotesToJson(*info.sourceNotes);
     if (info.parts) {
         Json parts = Json::array();
         for (const AssetPart& p : *info.parts) parts.push_back(Json{{"name", p.name}, {"materials", p.materials}, {"triangles", p.triangles}});
@@ -619,27 +637,89 @@ Status checkAuthor(std::string_view author)
     return {};
 }
 
+namespace {
+
+// Reads the next UTF-8 character of text at pos. A broken sequence gives 0xFFFD and moves one byte.
+char32_t nextCodePoint(std::string_view text, std::size_t& pos)
+{
+    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(text[i]); };
+    const unsigned char lead = byte(pos);
+    int extra = 0;
+    char32_t cp = lead;
+    if (lead >= 0xF0 && lead <= 0xF4) { extra = 3; cp = lead & 0x07; }
+    else if (lead >= 0xE0 && lead < 0xF0) { extra = 2; cp = lead & 0x0F; }
+    else if (lead >= 0xC2 && lead < 0xE0) { extra = 1; cp = lead & 0x1F; }
+    else if (lead >= 0x80) { ++pos; return 0xFFFD; }
+    if (extra > 0 && pos + static_cast<std::size_t>(extra) >= text.size()) { ++pos; return 0xFFFD; }
+    for (int i = 1; i <= extra; ++i) {
+        if ((byte(pos + i) & 0xC0) != 0x80) { ++pos; return 0xFFFD; }
+        cp = (cp << 6) | (byte(pos + i) & 0x3F);
+    }
+    pos += static_cast<std::size_t>(extra) + 1;
+    return cp;
+}
+
+// The plain letters a Latin letter with an accent stands for, or an empty string when there is none.
+std::string plainLetters(char32_t cp)
+{
+    static const std::string_view latin1Upper = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTs";
+    static const std::string_view latin1Lower = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    static const std::string_view extendedA =
+        "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    if (cp == 0xC6 || cp == 0xE6) return "ae";
+    if (cp == 0xDF) return "ss";
+    if (cp == 0xDE || cp == 0xFE) return "th";
+    if (cp >= 0xC0 && cp <= 0xDF) {
+        const char c = latin1Upper[cp - 0xC0];
+        return c == '*' ? std::string() : std::string(1, c);
+    }
+    if (cp >= 0xE0 && cp <= 0xFF) {
+        const char c = latin1Lower[cp - 0xE0];
+        return c == '/' ? std::string() : std::string(1, c);
+    }
+    if (cp >= 0x100 && cp < 0x100 + extendedA.size()) return std::string(1, extendedA[cp - 0x100]);
+    return {};
+}
+
+}
+
 // Makes an id from text.
-std::string catalogIdFromName(std::string_view text)
+std::string catalogIdFromName(std::string_view text, std::string_view kind)
 {
     std::string id;
     bool pendingSeparator = false;
-    for (const char raw : text) {
-        char c = raw;
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        if (isLower(c) || isDigit(c)) {
-            if (pendingSeparator && !id.empty()) id.push_back('_');
-            pendingSeparator = false;
-            id.push_back(c);
-        } else {
-            pendingSeparator = true;
+    bool nonAscii = false;
+    const auto addLetter = [&](char c) {
+        if (pendingSeparator && !id.empty()) id.push_back('_');
+        pendingSeparator = false;
+        id.push_back(c);
+    };
+    for (std::size_t pos = 0; pos < text.size();) {
+        const char32_t cp = nextCodePoint(text, pos);
+        if (cp >= 0x80) nonAscii = true;
+        if (cp < 0x80) {
+            char c = static_cast<char>(cp);
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            if (isLower(c) || isDigit(c)) addLetter(c);
+            else pendingSeparator = true;
+            continue;
         }
+        const std::string plain = plainLetters(cp);
+        if (plain.empty()) pendingSeparator = true;
+        else for (const char c : plain) addLetter(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
     }
-    if (id.empty()) return "asset";
+    if (id.empty()) {
+        if (!nonAscii) return std::string(kind);
+        std::uint32_t hash = 2166136261u;
+        for (const char raw : text) hash = (hash ^ static_cast<unsigned char>(raw)) * 16777619u;
+        char digits[16];
+        std::snprintf(digits, sizeof digits, "_%08x", static_cast<unsigned>(hash));
+        return std::string(kind) + digits;
+    }
     if (isDigit(id.front())) id = "a_" + id;
     if (id.size() > kMaxAssetIdLength) id.resize(kMaxAssetIdLength);
     while (!id.empty() && id.back() == '_') id.pop_back();
-    return id.empty() ? "asset" : id;
+    return id.empty() ? std::string(kind) : id;
 }
 
 // Makes an id that is not taken.

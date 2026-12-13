@@ -169,6 +169,25 @@ def set_key(filename):
     return join_key(parts)
 
 
+# Returns the key of a file whose name is a separated packed name (rock_ao_rough_metal) that its picture shows is
+# packed: the key of the set without those channel words.
+def packed_set_key(filename):
+    parts = words(filename)
+    layout = names.separated_layout(filename)
+    last = names.find_channel(parts, TABLE)[2]
+    if layout is None or last is None:
+        return set_key(filename)
+    position = last + 1
+    taken = 0
+    while position > 0 and taken < len(layout):
+        position -= 1
+        if parts[position] in names.SEQUENCE_WORDS:
+            taken += 1
+    if position > 0 and parts[position - 1] == "ambient" and parts[position] == "occlusion":
+        position -= 1
+    return join_key(parts[:position] + parts[last + 1:])
+
+
 # Splits a plain name (not a file name) into words.
 def words_of(name):
     return words(name + ".x")

@@ -398,12 +398,30 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         entry.roughness = glass ? 0.05 : 0.5;
         entry.metallic = 0.0;
         entry.opacity = glass ? 0.25 : 1.0;
-        entry.twoSided = glass;
         const bool opacityMap = !entry.textures[4].empty();
-        if (glass && (opacityMap || entry.opacity < 1.0)) entry.blend = MaterialBlend::Translucent;
+        // A model file that calls an asset's material blended (glTF alphaMode BLEND) gets it faded, not cut out.
+        const bool faded = !entry.asset.empty() && m.source.alphaMode == "blend";
+        if (opacityMap && (glass || faded)) entry.blend = MaterialBlend::Translucent;
+        else if (glass && entry.opacity < 1.0) entry.blend = MaterialBlend::Translucent;
         else if (opacityMap) entry.blend = MaterialBlend::Masked;
         else entry.blend = MaterialBlend::Opaque;
+        // A cut-out material of a library asset is a thin card seen from both sides (leaves, lace, a fence, hair),
+        // and a model file has no word for that except glTF, so it shows both sides, as it does in Blender.
+        // The model file's own word for two sides (glTF doubleSided) counts for an opaque material too.
+        const bool bothSides = !entry.asset.empty() && m.source.twoSided;
+        entry.twoSided = glass || bothSides || (!entry.asset.empty() && entry.blend == MaterialBlend::Masked);
         applyTextureValues(entry, facts.values);
+        // An opacity picture of one colour all over became a number. A cut-out has nothing to cut then: fully
+        // opaque is plain opaque, and an even part opacity (a sheer curtain) can only be shown blended.
+        if (entry.blend == MaterialBlend::Masked && entry.textures[4].empty()) {
+            entry.blend = entry.opacity >= 0.999 ? MaterialBlend::Opaque : MaterialBlend::Translucent;
+            if (entry.blend == MaterialBlend::Opaque) entry.twoSided = glass || bothSides;
+        } else if (faded && !glass && entry.textures[4].empty() && entry.opacity >= 0.999) {
+            entry.blend = MaterialBlend::Opaque;
+        }
+        if (!entry.asset.empty() && entry.blend == MaterialBlend::Masked) {
+            entry.opacityClip = m.source.alphaMode == "mask" && m.source.alphaCutoff ? *m.source.alphaCutoff : kAssetOpacityClip;
+        }
 
         if (m.tileSize) entry.settings.worldTileSize = {m.tileSize->width, m.tileSize->height};
         else if (record) entry.settings.worldTileSize = {record->tileSize.width, record->tileSize.height};
@@ -537,6 +555,7 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         entry["class"] = std::string(materialClassName(m.materialClass));
         entry["blend"] = std::string(materialBlendName(m.blend));
         entry["two_sided"] = m.twoSided;
+        if (m.opacityClip) entry["opacity_clip"] = *m.opacityClip;
         entry["textures"] = std::move(textures);
         entry["values"] = std::move(values);
         entry["settings"] = std::move(settings);

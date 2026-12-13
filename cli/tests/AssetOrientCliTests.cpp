@@ -58,6 +58,20 @@ TEST_CASE("assets import takes turns and bake options", "[cli][orient]") {
     CHECK(text.find("turn=90,180,0") != std::string::npos);
 }
 
+TEST_CASE("assets import takes the normal map convention", "[cli][orient]") {
+    SettingsReset reset;
+    TempFolder temp("orient-import-normal");
+    const auto fake = importChair(temp, {"--normal", "directx"});
+    std::ifstream log(fake.parent_path() / "fake_jobs.log", std::ios::binary);
+    nlohmann::json params;
+    for (std::string line; std::getline(log, line);) {
+        if (line.empty()) continue;
+        const auto job = nlohmann::json::parse(line);
+        if (job.at("task") == "cleanup_asset") params = job.at("params");
+    }
+    CHECK(params.at("normal") == "directx");
+}
+
 TEST_CASE("assets import refuses bad turns and bake sizes", "[cli][orient]") {
     SettingsReset reset;
     TempFolder temp("orient-import-bad");
@@ -75,6 +89,7 @@ TEST_CASE("assets import refuses bad turns and bake sizes", "[cli][orient]") {
     CHECK(errorCode(run({"--bake-size", "100"})) == "invalid_value");
     CHECK(errorCode(run({"--bake-size", "300"})) == "invalid_value");
     CHECK(errorCode(run({"--bake-size", "16384"})) == "invalid_value");
+    CHECK(errorCode(run({"--normal", "sideways"})) == "invalid_value");
     CHECK(runChecked({"assets", "search"}).answer.at("result").at("count") == 0);
 }
 

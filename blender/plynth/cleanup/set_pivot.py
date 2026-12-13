@@ -1,7 +1,7 @@
 import bpy
 from mathutils import Matrix, Vector
 
-from . import Step
+from . import Step, keep_collision
 from .. import scene
 from ..registry import CLEANUP_STEPS
 
@@ -18,6 +18,7 @@ def run(ctx):
     for obj in scene.mesh_objects(objects):
         obj.data.transform(move)
         obj.data.update()
+    keep_collision.move(ctx, move)
 
 
 CLEANUP_STEPS.register("set_pivot", Step(ORDER, "Setting the pivot", run))
