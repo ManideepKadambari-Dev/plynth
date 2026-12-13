@@ -124,7 +124,7 @@ class PackedTests(unittest.TestCase):
         job["kit"] = {"content_path": "/Game/Plynth/Kit"}
         job["blueprint"] = {"name": "BP_Square", "route": "blueprint", "classes": {"door": None, "window": None, "light": None}}
         for path in (CONTENT + "/Meshes/SM_Square_Shell_f1", CONTENT + "/Openings/SM_Square_Leaf_o3",
-                     "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6"):
+                     "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2"):
             self.editor.assets.setdefault(path, "mesh " + path)
         return job
 
@@ -230,6 +230,73 @@ class PackedTests(unittest.TestCase):
         self.assertIn("Shell_f1", names)
         self.assertIn("Kit_Wall_0", names)
         self.assertNotIn("Door_o3", names)
+
+    # A second send that makes the level again, with the packed copy placed and the level there from the first send,
+    # opens that level and swaps its pieces instead of asking the engine for a new level where one is.
+    def test_a_second_send_fills_the_level_that_is_there(self):
+        made = {}
+        level_actors = []
+        loaded = mock.Mock(get_outermost=lambda: "package")
+
+        class Piece:
+            def __init__(self, level):
+                self.level = level
+
+            def get_level(self):
+                return self.level
+
+            def set_actor_scale3d(self, scale):
+                pass
+
+            def set_actor_label(self, label):
+                pass
+
+            def get_editor_property(self, name):
+                return mock.Mock()
+
+        def create(kind, path, add):
+            if path in made:
+                return None
+            made[path] = True
+            return mock.Mock(get_loaded_level=lambda: loaded)
+
+        def add(world, path, kind):
+            return mock.Mock(get_loaded_level=lambda: loaded) if path in made else None
+
+        def spawn(cls, location, rotation):
+            piece = Piece(loaded)
+            level_actors.append(piece)
+            return piece
+
+        self.run_send(self.job())
+        self.assertEqual(len(self.packed_copies()), 1)
+        utils = mock.Mock(create_new_streaming_level=mock.Mock(side_effect=create),
+                          add_level_to_world=mock.Mock(side_effect=add))
+        actors = mock.Mock(get_all_level_actors=lambda: list(level_actors), spawn_actor_from_class=spawn,
+                           destroy_actor=level_actors.remove)
+        entries = [{"name": "Shell_f1", "item": {"values": {}},
+                    "transform": {"location": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}}]
+        with mock.patch.object(unreal, "EditorLevelUtils", utils, create=True), \
+                mock.patch.object(unreal, "LevelStreamingAlwaysLoaded", "always", create=True), \
+                mock.patch.object(unreal, "StaticMeshActor", Piece, create=True), \
+                mock.patch.object(unreal, "EditorLoadingAndSavingUtils", mock.Mock(), create=True), \
+                mock.patch.object(unreal, "Vector", lambda *v: v, create=True), \
+                mock.patch.object(unreal, "Rotator", lambda *v: v, create=True), \
+                mock.patch.object(ue, "actors", lambda: actors), \
+                mock.patch.object(ue, "exists", lambda path: path in made), \
+                mock.patch.object(ue, "editor_world", lambda: "world"), \
+                mock.patch.object(ue, "make_folder", lambda path: None), \
+                mock.patch.object(packed.components, "write_mesh", lambda *a: None), \
+                mock.patch.object(packed.components, "write_draw", lambda *a: None), \
+                mock.patch.object(packed.components, "write_looks", lambda *a: None):
+            engine = packed.Engine()
+            engine.make_level(None, LEVEL, entries)
+            first = list(level_actors)
+            engine.make_level(None, LEVEL, entries + [dict(entries[0], name="Kit_Wall_0_0000")])
+        self.assertEqual(utils.create_new_streaming_level.call_count, 1)
+        self.assertEqual(utils.add_level_to_world.call_count, 1)
+        self.assertEqual(len(level_actors), 2)
+        self.assertFalse(any(piece in level_actors for piece in first))
 
     def test_a_missing_engine_class_is_said_plainly(self):
         with mock.patch.object(unreal, "PackedLevelActor", None, create=True):

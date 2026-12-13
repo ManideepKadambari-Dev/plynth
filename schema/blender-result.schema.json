@@ -42,7 +42,7 @@
         "required": ["code", "message"],
         "additionalProperties": false,
         "properties": {
-          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range", "maybe_lying"] },
+          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range", "maybe_lying", "normal_convention"] },
           "message": { "type": "string", "minLength": 1 }
         }
       }
@@ -203,6 +203,21 @@
             "flagged": { "type": "boolean" }
           }
         },
+        "collision_hulls": { "description": "How many collision shapes of the model file were kept as closed convex meshes in asset.blend, in the collection <asset id>_collision. Written only when there are some.", "type": "integer", "minimum": 1 },
+        "source_info": {
+          "description": "What the model's own files say about where it is from, word for word (catalog/SourceNotes.h): a glTF's asset block, a license file or readme of the zip or folder, a USD layer's custom data. file is the file that gave the license. Missing when they say nothing.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string", "maxLength": 2000 },
+            "author": { "type": "string", "maxLength": 2000 },
+            "license_text": { "type": "string", "maxLength": 2000 },
+            "license_url": { "type": "string", "maxLength": 2000 },
+            "source_url": { "type": "string", "maxLength": 2000 },
+            "copyright": { "type": "string", "maxLength": 2000 },
+            "file": { "type": "string", "maxLength": 2000 }
+          }
+        },
         "parts": {
           "description": "One per mesh object of asset.blend, by name, with the material names of its slots in slot order. Missing from workers before 0.3.0.",
           "type": "array",
@@ -294,7 +309,6 @@
             "generators": { "description": "Items built by generators. Missing when the job had none.", "type": "integer", "minimum": 0 },
             "opening_assets": { "description": "Catalog doors and windows placed. Missing when none was.", "type": "integer", "minimum": 0 },
             "trim": { "description": "Trim, railing and guard meshes made. Missing when none was.", "type": "integer", "minimum": 0 },
-            "dressing": { "description": "Set dressing props placed. Missing when none was.", "type": "integer", "minimum": 0 },
             "lights": { "description": "Point lights made at light markers. Missing when none was.", "type": "integer", "minimum": 0 },
             "wall_breaks_cut": { "description": "Breaks of a ruin cut into the walls. Missing when none was.", "type": "integer", "minimum": 0 }
           }
@@ -395,7 +409,10 @@
         "preview_maps": { "$ref": "#/definitions/assetMaps" },
         "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] },
         "surface": { "$ref": "#/definitions/surface" },
-        "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } }
+        "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "two_sided": { "description": "The model file says the material shows both of its sides (glTF doubleSided). Written only when true.", "const": true },
+        "alpha_mode": { "description": "How the model file says the alpha is used, only when it says so and the material has an opacity map: mask cuts it at alpha_cutoff, blend fades it. Missing: a cut-out, as before.", "enum": ["mask", "blend"] },
+        "alpha_cutoff": { "description": "With alpha_mode mask: the level the opacity map is cut at (glTF alphaCutoff, 0.5 when the file names none or the map is already cut).", "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
     "surface": {
@@ -846,7 +863,8 @@
                 "objects": { "description": "Piece meshes and their collision.", "type": "integer", "minimum": 1 },
                 "triangles": { "type": "integer", "minimum": 0 },
                 "meshes": { "description": "Each piece mesh with its slots and triangles, for the performance report. Missing means not measured.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } },
-                "covers": { "description": "The kinds of build object the group files do not hold because the kit does. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } }
+                "covers": { "description": "The kinds of build object the group files do not hold because the kit does. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } },
+                "merged_pieces": { "description": "0.6.0, with the job's shaping merge_parts: the ids of the pieces whose placements the worker joined into the shell's walls, floors and ceilings meshes, so the engine places none of them. Missing means none.", "type": "array", "items": { "type": "string" } }
               }
             }
           ]

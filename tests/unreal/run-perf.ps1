@@ -1,6 +1,7 @@
 param(
     [string]$Build = '',
-    [string]$Editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe',
+    [string]$Editor = '',
+    [string]$Engine = '',
     [string]$Config = 'Debug',
     [string]$Plynth = '',
     [string]$Tools = '',
@@ -24,7 +25,9 @@ param(
     [ValidateSet('on', 'off')][string]$Far = 'on',
     [string]$FarGlass = 'on',
     [ValidateSet('on', 'off')][string]$LightsOff = 'on',
+    [ValidateSet('on', 'off')][string]$NearLights = 'on',
     [ValidateSet('on', 'off')][string]$CloudsOff = 'on',
+    [ValidateSet('on', 'off')][string]$Hzb = 'on',
     [ValidateSet('pcg', 'python')][string]$Placement = 'pcg',
     [string]$PerfProject = '',
     [switch]$Resend,
@@ -45,21 +48,31 @@ param(
 # link's far glass distance: on, off or metres) are both on by default, as in a new project, so the Unreal sends make
 # the far version at its default swap distance and the far glass at 60 m; -Far off and -FarGlass off measure without. The CSV profiles hold the GPU time of every render pass, the fixed camera over the full city
 # writes one ProfileGPU tree to the editor log, and with -LightsOff on (the default) the city is measured once more
-# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. With -CloudsOff on (the default)
+# with the copies' own lights hidden, so the cost of Plynth's lights shows on its own. With -NearLights on (the
+# default) it is measured once more with only the lights each copy's near lights component keeps in the scene in the
+# game, those of the copies near the camera, and the lights in the scene are counted at the fixed camera (the editor does
+# not run the component, so the level script stands in for it with the same rule); the streaming session, which does run
+# it, counts them too. With -CloudsOff on (the default)
 # it is measured once more with the template's volumetric cloud hidden, so the buildings' own cost reads apart from the
-# sky. Each measure with the buildings also lists their unique materials and how many mesh components are kept out of
-# occlusion tests, distance field lighting and collision, counted once the copies are placed. -Placement pcg (the default)
+# sky. With -Hzb on (the default) it is measured once more with r.HZBOcclusion 1, which tests the pieces without Nanite
+# in one pass instead of one hardware occlusion query each, and the editor's own value is put back after it. Each
+# measure with the buildings also lists their unique materials and how many mesh components draw without Nanite, without
+# distance field lighting and without collision, counted once the copies are placed. -Placement pcg (the default)
 # scatters the copies with a PCG graph on the same grid spots, with Python placement as the fallback; python places
 # them from Python only. The project copy gets the PCG plugin. With -PerfProject <folder> the run keeps one project
 # there instead of a fresh copy in the run folder, so its derived data and compiled shaders stay between runs: it is
 # made on the first run, each run removes only the last run's level, and the buildings sent before are used again
 # unless plynth.com, the samples, the Unreal scripts or the send switches changed (perf_project.py) or -Resend is
 # given. With -ProjectSettings
-# template the project copy gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader
-# model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor runs at below normal priority, and the whole run stops after
+# template the project copy gets the renderer settings of Unreal's own templates (no baked lighting, shader
+# model 6, virtual shadow maps); test keeps the test project's, which has shader model 5 only, so no Nanite. The editor is
+# -Editor, else the Unreal Engine 5 that -Engine names (a version such as 5.9 or an install folder), else the newest one
+# installed; the engine's version is part of the kept project's send key. The editor runs at below normal priority, and the whole run stops after
 # TimeoutMinutes. Every answer, profile and report lands in one run folder, with perf.json and perf.md holding the
-# numbers. With -DryRun the level script runs against the stand-in editor of the Python tests instead, and nothing
-# else is started. Works in Windows PowerShell 5.1.
+# numbers. The editor starts with no frame rate limit every time (no smoothing, fixed frame rate or vsync, t.MaxFPS
+# 1000, written into the project's ini by perf_project.py uncap and given on the command line), and a step fails when
+# the empty level's frame time sits at a cap while the GPU and the game thread idle. With -DryRun the level script runs
+# against the stand-in editor of the Python tests instead, and nothing else is started. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -72,6 +85,7 @@ $script:answerCount = 0
 $script:deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 . (Join-Path $PSScriptRoot 'template-rendering.ps1')
 . (Join-Path $PSScriptRoot 'perf-editor.ps1')
+. (Join-Path $PSScriptRoot 'find-engine.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Finds plynth.com in the build folder.
@@ -151,7 +165,8 @@ function Get-SendKey {
     $inputs = [ordered]@{ plynth = $script:plynthExe
         samples = $pairs
         scripts = @((Join-Path $repo 'engines\unreal\plynth_link.py'), (Join-Path $repo 'engines\unreal\plynth_unreal'))
-        switches = [ordered]@{ nanite = $Nanite; lods = $Lods; openings = $Openings; far = $Far; far_glass = $FarGlass } }
+        switches = [ordered]@{ nanite = $Nanite; lods = $Lods; openings = $Openings; far = $Far; far_glass = $FarGlass
+            engine = (Get-EditorVersion) } }
     $file = Join-Path $script:run 'send-key-inputs.json'
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json -Depth 5 $inputs), $utf8)
     return [string](Get-Value (Invoke-PerfProject @('key', $file)) 'key')
@@ -163,8 +178,10 @@ function Initialize-Project {
     if (-not $PerfProject) {
         Copy-Item -Recurse $sourceProject $script:run
         $project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+        Set-EngineAssociation (Join-Path $project 'PlynthLinkTest.uproject') $Editor
         if ($ProjectSettings -eq 'template') { Set-TemplateRendering $project }
         Enable-ProjectPlugin $project 'PCG'
+        Invoke-PerfProject @('uncap', $project) | Out-Null
         return $project
     }
     $project = New-Folder $PerfProject
@@ -174,6 +191,8 @@ function Initialize-Project {
         Add-Step 'the kept perf project is made' $true $project
     }
     Enable-ProjectPlugin $project 'PCG'
+    Set-EngineAssociation (Join-Path $project 'PlynthLinkTest.uproject') $Editor
+    Invoke-PerfProject @('uncap', $project) | Out-Null
     Invoke-PerfProject @('init', $project, $ProjectSettings) | Out-Null
     $removed = @(Get-List (Get-Value (Invoke-PerfProject @('clear-level', $project)) 'removed'))
     Write-Host "      kept project $project, the last run's level folders removed: $($removed.Count)"
@@ -210,6 +229,8 @@ function Get-PhaseLine([string]$name, $phase) {
     $csv = Get-Value $phase 'csv'
     $parts = @("${name}: $(Get-Value $phase 'frames') frames, frame $(Format-Number (Get-Value $frames 'avg') 2) ms avg, $(Format-Number (Get-Value $frames 'p95') 2) ms p95, $(Format-Number (Get-Value $phase 'fps') 1) fps")
     if ($csv) {
+        $engineFrame = Get-Value $csv 'frame_ms'
+        if ($engineFrame) { $parts += "engine frame $(Format-Number (Get-Value $engineFrame 'avg') 2) ms" }
         foreach ($pair in @(@('gpu_ms', 'GPU', 'ms'), @('game_thread_ms', 'game thread', 'ms'), @('render_thread_ms', 'render thread', 'ms'), @('draw_calls', 'draw calls', ''), @('occlusion_draw_calls', 'of them occlusion tests', ''), @('shadow_draw_calls', 'shadow draws', ''), @('translucency_draw_calls', 'translucent draws', ''), @('lights', 'lights', ''), @('primitives', 'triangles', ''))) {
             $value = Get-Value $csv $pair[0]
             if ($value) {
@@ -234,13 +255,28 @@ function Get-GpuPassLine([string]$name, $phase, [int]$top = 12) {
     return "${name} GPU by pass: $($parts -join ', ')"
 }
 
-# Gives the two lines of perf.md on what the copies hold: their mesh components, those without Nanite and how many of
-# them are kept out of occlusion tests, without distance field lighting and without collision, and their unique
-# materials, material instances and shared instances. None without a census.
+# Gives the lines of perf.md on what the copies hold: their mesh components, those hidden for good (never drawn, so
+# never tested), those drawn without Nanite, without distance field lighting and without collision, the reasons of
+# those drawn without Nanite, and their unique materials, material instances and shared instances. None without a
+# census.
 function Get-CensusLines($census) {
     if (-not $census) { return @() }
-    return @("- $(Get-Value $census 'components') mesh components in $(Get-Value $census 'copies') copies, $(Get-Value $census 'not_nanite') without Nanite ($(Get-Value $census 'no_occlusion_test') of them kept out of occlusion tests), $(Get-Value $census 'no_distance_field') without distance field lighting, $(Get-Value $census 'no_collision') without collision",
-        "- $(Get-Value $census 'materials') unique materials, $(Get-Value $census 'material_instances') of them material instances, $(Get-Value $census 'shared_material_instances') shared between buildings")
+    $lines = @("- $(Get-Value $census 'components') mesh components in $(Get-Value $census 'copies') copies, $(Get-Value $census 'hidden') of them hidden for good ($(Get-Value $census 'hidden_not_nanite') of those without Nanite, never drawn and never tested), $(Get-Value $census 'not_nanite') drawn without Nanite, $(Get-Value $census 'no_distance_field') without distance field lighting, $(Get-Value $census 'no_collision') without collision")
+    $reasons = Get-Value $census 'not_nanite_by_reason'
+    if ($reasons) {
+        $parts = @($reasons.PSObject.Properties | ForEach-Object { "$($_.Name) $($_.Value)" })
+        if ($parts.Count) { $lines += "- drawn without Nanite by reason: $($parts -join ', ')" }
+    }
+    $lines += "- $(Get-Value $census 'materials') unique materials, $(Get-Value $census 'material_instances') of them material instances, $(Get-Value $census 'shared_material_instances') shared between buildings"
+    return $lines
+}
+
+# Gives the line of perf.md that counts the lights the near lights keep in the scene: at the fixed camera as the engine
+# holds them and as the rule gives them, and the fewest, mean and most along the fly path.
+function Get-NearLightsLine($near) {
+    if (-not $near) { return '- near lights: not counted' }
+    $fly = Get-Value $near 'fly'
+    return "- near lights: $(Get-Value $near 'registered_fixed') of $(Get-Value $near 'lights') lights in the scene at the fixed camera ($(Get-Value $near 'rule_fixed') by the rule), $(Get-Value $fly 'fewest') to $(Get-Value $fly 'most') along the fly path (mean $(Get-Value $fly 'mean')), $(Get-Value $near 'copies') copies with the component, max draw distance scale $(Get-Value $near 'draw_scale')"
 }
 
 # Writes perf.json and perf.md in the run folder from the level script's result, the sends and the memory notes,
@@ -248,7 +284,7 @@ function Get-CensusLines($census) {
 function Write-PerfReport($city, [string]$out) {
     $files = New-Folder (Join-Path $out 'files')
     $measures = Get-Value $city 'measures'
-    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_no_clouds') {
+    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_near_lights', 'city_no_clouds', 'city_hzb') {
         $measure = Get-Value $measures $label
         foreach ($phase in 'fixed', 'fly') {
             $file = Get-Value (Get-Value $measure $phase) 'csv_file'
@@ -267,13 +303,15 @@ function Write-PerfReport($city, [string]$out) {
         "Unreal $($script:engineVersion), editor viewport without a window, every copy loaded (no streaming, no HLOD). $(Get-Value $city 'count') Blueprint copies of $mix on a grid $(Format-Number (Get-Value $city 'grid_m') 0) m across, $(Format-Number (Get-Value $city 'spacing_m') 1) m apart, random turns (seed $(Get-Value $city 'seed')).",
         "The open world template's landscape is taken out ($(Get-Value $city 'landscape_removed') landscape actors), so no copy stands inside its hills, and a flat ground $(Format-Number (Get-Value $city 'ground_m') 0) m across lies under the grid.",
         "Each state measured for $MeasureSeconds s from a fixed camera over a corner and $MeasureSeconds s on a fly path across the roofs; memory from memreport -full and the editor process.", '')
-    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_no_clouds') {
+    foreach ($label in 'empty', 'city', 'city_lights_off', 'city_near_lights', 'city_no_clouds', 'city_hzb') {
         $measure = Get-Value $measures $label
         if ($label -ne 'empty' -and $label -ne 'city' -and -not $measure) { continue }
         $title = switch ($label) {
             'empty' { 'Empty level' }
             'city' { "$(Get-Value $city 'placed') buildings" }
             'city_lights_off' { "$(Get-Value $city 'placed') buildings with their $(Get-Value $city 'lights_hidden') lights hidden" }
+            'city_near_lights' { "$(Get-Value $city 'placed') buildings with only the lights their near lights keep in the scene" }
+            'city_hzb' { "$(Get-Value $city 'placed') buildings with r.HZBOcclusion 1 (one occlusion pass instead of a query for each piece without Nanite)" }
             default { "$(Get-Value $city 'placed') buildings with the template's volumetric cloud hidden ($(Get-Value $city 'clouds_hidden') cloud components)" }
         }
         $lines += "## $title"
@@ -284,6 +322,7 @@ function Write-PerfReport($city, [string]$out) {
             if ($gpu) { $lines += "  - $gpu" }
         }
         if (Get-Value (Get-Value $measure 'fixed') 'profile_gpu') { $lines += '- a ProfileGPU tree of one frame of the fixed camera is in logs/editor.log' }
+        if ($label -eq 'city_near_lights') { $lines += Get-NearLightsLine (Get-Value $city 'near_lights') }
         if ($label -ne 'empty') { $lines += Get-CensusLines (Get-Value $city 'census') }
         if ($label -eq 'empty' -or $label -eq 'city') {
             $memory = Get-Value $measure 'memory'
@@ -302,10 +341,11 @@ function Write-PerfReport($city, [string]$out) {
     $lines += "Placing the copies with $placedBy took $(Format-Number (Get-Value $city 'place_seconds') 1) s; shaders and textures were ready $(Format-Number (Get-Value $city 'wait_for_rendering_seconds') 1) s after."
     $settingsUsed = Get-Value $city 'editor_settings'
     $lines += "Editor setting Use Less CPU when in Background: $(Get-Value $settingsUsed 'throttle_cpu_when_not_foreground') (also set off on the command line)."
+    $lines += "Frame rate limits: smoothing $(Get-Value $settingsUsed 'smooth_frame_rate'), fixed frame rate $(Get-Value $settingsUsed 'use_fixed_frame_rate'), editor vsync $(Get-Value $settingsUsed 'enable_v_sync'), console $((@(Get-List (Get-Value $settingsUsed 'console')) | Where-Object { $_ -like 't.MaxFPS*' -or $_ -like 'r.VSync*' }) -join ', ') (also in the project ini and on the command line)."
     $project = Get-Value $city 'project'
     $kept = if ($PerfProject) { "Kept project $PerfProject$(if (@($script:sends.Values | Where-Object { $_.Contains('reused') }).Count -gt 0) { ', buildings of an earlier send used again' } else { ', buildings sent in this run' })." } else { 'Fresh project copy in the run folder.' }
     $lines += $kept
-    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings, far version $Far, far glass $FarGlass. Project renderer settings: $ProjectSettings (baked lighting allowed $(Get-Value $project 'static_lighting'), shader model 6 $(Get-Value $project 'shader_model_6'))."
+    $lines += "Link switches of the sends: Nanite $Nanite, distance versions $Lods, doors and windows $Openings, far version $Far, far glass $FarGlass. Project renderer settings: $ProjectSettings (baked lighting allowed $(Get-Value $project 'static_lighting'), shader model 6 $(Get-Value $project 'shader_model_6'), r.HZBOcclusion $(Get-Value $project 'hzb_occlusion'))."
     $levelCounts = Get-Value $city 'level_counts'
     $lines += "The level holds $(Get-Value $levelCounts 'actors') actors in the editor, with $(Get-Value $levelCounts 'real_openings') real door and window actors in the copies."
     $costs = Get-Value $city 'per_blueprint_cost'
@@ -315,7 +355,7 @@ function Write-PerfReport($city, [string]$out) {
         foreach ($path in @(Get-List (Get-Value $city 'blueprints'))) {
             $cost = Get-Value $costs $path
             if (-not $cost) { $lines += "- $(($path -split '/')[-1]): not counted"; continue }
-            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances, $(Get-Value $cost 'still_openings') of them still doors and windows), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
+            $lines += "- $(($path -split '/')[-1]): $(Get-Value $cost 'meshes') mesh components ($(Get-Value $cost 'nanite') Nanite, $(Get-Value $cost 'static') static, $(Get-Value $cost 'no_shadow') without shadow, $(Get-Value $cost 'instanced') instanced with $(Get-Value $cost 'instances') instances, $(Get-Value $cost 'still_openings') of them still doors and windows, $(Get-Value $cost 'hidden') hidden for good, $(Get-Value $cost 'parts') parts of which $(Get-Value $cost 'merged') merged small parts, $(Get-Value $cost 'kit') kit pieces), $(Get-Value $cost 'child_actors') door and window actors with $(Get-Value $cost 'child_meshes') meshes ($(Get-Value $cost 'child_nanite') Nanite), $(Get-Value $cost 'nanite_mesh_assets') of $(Get-Value $cost 'mesh_assets') mesh assets Nanite, $(Get-Value $cost 'lights') lights ($(Get-Value $cost 'shadowed_lights') with shadows, $(Get-Value $cost 'faded_lights') fading out)"
         }
     }
     foreach ($note in @(Get-List (Get-Value $city 'notes'))) { $lines += "Skipped engine call: $note" }
@@ -333,6 +373,23 @@ function Write-PerfReport($city, [string]$out) {
         $hasProfile = $measured -and (Get-Value (Get-Value $measure 'fixed') 'csv') -and (Get-Value (Get-Value $measure 'fly') 'csv')
         Add-Step "${label}: frame times, profile and memory are measured" ($measured -and $hasMemory -and $hasProfile) "frames $([bool]$measured), profile $([bool]$hasProfile), memory $([bool]$hasMemory)"
     }
+    # An empty level that draws at 60, 120, 30 or 64 frames a second while the GPU and game thread idle is held by a limit,
+    # and every frame rate of the run would be that limit, not the buildings.
+    $capNotes = @()
+    $capped = $false
+    $emptyMeasure = Get-Value $measures 'empty'
+    foreach ($phaseName in 'fixed', 'fly') {
+        $cap = Get-Value (Get-Value $emptyMeasure $phaseName) 'frame_cap'
+        if (-not $cap -or (Get-Value $cap 'measured') -ne $true) { $capped = $true; $capNotes += "${phaseName}: not measured"; continue }
+        $at = Get-Value $cap 'cap_ms'
+        if ($null -ne $at) {
+            $capped = $true
+            $capNotes += "${phaseName}: $(Get-Value $cap 'source') frame $(Format-Number (Get-Value $cap 'frame_ms') 2) ms sits at the $(Format-Number $at 2) ms cap, GPU $(Format-Number (Get-Value $cap 'gpu_ms') 2) ms, game thread $(Format-Number (Get-Value $cap 'game_thread_ms') 2) ms"
+        } else {
+            $capNotes += "${phaseName}: no cap"
+        }
+    }
+    Add-Step 'empty: the frame time sits at no frame rate cap' (-not $capped) ($capNotes -join '; ')
     $cityFixed = Get-Value (Get-Value $measures 'city') 'fixed'
     $cityPasses = Get-Value (Get-Value $cityFixed 'csv') 'gpu_passes'
     $passCount = if ($cityPasses) { @($cityPasses.PSObject.Properties).Count } else { 0 }
@@ -345,6 +402,16 @@ function Write-PerfReport($city, [string]$out) {
         $gpuDark = Get-Value (Get-Value (Get-Value (Get-Value $dark 'fixed') 'csv') 'gpu_ms') 'avg'
         Add-Step "city with the copies' lights hidden: frame times and profile are measured" ([bool]$measured -and $hidden -gt 0) "$hidden lights hidden and $(Get-Value $city 'lights_shown') shown again, fixed camera GPU $(Format-Number $gpuLit 2) ms with them, $(Format-Number $gpuDark 2) ms without"
     }
+    if ($NearLights -eq 'on') {
+        $few = Get-Value $measures 'city_near_lights'
+        $measured = $few -and (Get-Value (Get-Value $few 'fixed') 'csv') -and (Get-Value (Get-Value $few 'fly') 'csv')
+        $near = Get-Value $city 'near_lights'
+        $inScene = Get-Value $near 'registered_fixed'
+        $all = Get-Value $near 'lights'
+        $counted = $null -ne $inScene -and $inScene -eq (Get-Value $near 'rule_fixed') -and $inScene -lt $all
+        $gpuFew = Get-Value (Get-Value (Get-Value (Get-Value $few 'fixed') 'csv') 'gpu_ms') 'avg'
+        Add-Step "city with the near lights: frame times are measured and only the lights near the camera stay in the scene" ([bool]$measured -and $counted) "$inScene of $all lights in the scene at the fixed camera, $(Get-Value $near 'copies') copies with the component, fixed camera GPU $(Format-Number $gpuFew 2) ms"
+    }
     if ($CloudsOff -eq 'on') {
         $clear = Get-Value $measures 'city_no_clouds'
         $measured = $clear -and (Get-Value (Get-Value $clear 'fixed') 'csv') -and (Get-Value (Get-Value $clear 'fly') 'csv')
@@ -352,6 +419,13 @@ function Write-PerfReport($city, [string]$out) {
         $gpuSky = Get-Value (Get-Value (Get-Value $cityFixed 'csv') 'gpu_ms') 'avg'
         $gpuClear = Get-Value (Get-Value (Get-Value (Get-Value $clear 'fixed') 'csv') 'gpu_ms') 'avg'
         Add-Step "city with the template's cloud hidden: frame times and profile are measured" ([bool]$measured -and $hidden -gt 0) "$hidden cloud components hidden and $(Get-Value $city 'clouds_shown') shown again, fixed camera GPU $(Format-Number $gpuSky 2) ms with it, $(Format-Number $gpuClear 2) ms without"
+    }
+    if ($Hzb -eq 'on') {
+        $tested = Get-Value $measures 'city_hzb'
+        $measured = $tested -and (Get-Value (Get-Value $tested 'fixed') 'csv') -and (Get-Value (Get-Value $tested 'fly') 'csv')
+        $queries = Get-Value (Get-Value (Get-Value $cityFixed 'csv') 'occlusion_draw_calls') 'avg'
+        $left = Get-Value (Get-Value (Get-Value (Get-Value $tested 'fixed') 'csv') 'occlusion_draw_calls') 'avg'
+        Add-Step 'city with r.HZBOcclusion 1: frame times and profile are measured' ([bool]$measured -and (Get-Value $city 'hzb_set') -eq $true) "fixed camera occlusion tests $(Format-Number $queries 0) with hardware queries, $(Format-Number $left 0) with one pass, r.HZBOcclusion $(Get-Value $city 'hzb_before') put back"
     }
     $census = Get-Value $city 'census'
     Add-Step 'the components and materials of the copies are counted' ($null -ne $census -and (Get-Value $census 'copies') -eq (Get-Value $city 'placed')) "$(Get-Value $census 'copies') copies, $(Get-Value $census 'components') mesh components, $(Get-Value $census 'materials') unique materials"
@@ -392,7 +466,7 @@ function Write-StreamReport($stream, [string]$out) {
         $measure = Get-Value $measures $label
         $count = Get-Value $counts $label
         $title = if ($label -eq 'street') { 'street' } else { 'above the roofs' }
-        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded, $(Get-Value $count 'actors') actors in all; $(Get-Value $count 'near_copies') copies near the watched copy $(Get-Value (Get-Value (Get-Value $stream 'watch') $label) 'watcher') with $(Get-Value $count 'real_openings') real door and window actors"
+        $lines += "- ${title}: $(Get-Value $count 'copies') copies and $(Get-Value $count 'hlod_actors') HLOD actors loaded, $(Get-Value $count 'actors') actors in all; $(Get-Value $count 'near_copies') copies near the watched copy $(Get-Value (Get-Value (Get-Value $stream 'watch') $label) 'watcher') with $(Get-Value $count 'real_openings') real door and window actors; $(Get-Value $count 'registered_lights') of their $(Get-Value $count 'lights') lights in the scene"
         $lines += '  - ' + (Get-PhaseLine 'standing' (Get-Value $measure 'fixed'))
         $lines += '  - ' + (Get-PhaseLine 'moving' (Get-Value $measure 'fly'))
     }
@@ -411,6 +485,12 @@ function Write-StreamReport($stream, [string]$out) {
             $realDoors = Get-Value $count 'real_openings'
             Add-Step "streaming ${label}: only the copies near the watched one have real doors and windows" ($nearCopies -ge 1 -and $nearCopies -lt (Get-Value $count 'copies') -and $realDoors -gt 0) "$nearCopies of $(Get-Value $count 'copies') copies near, $realDoors real door and window actors"
         }
+        if ($NearLights -eq 'on') {
+            $count = Get-Value $counts $label
+            $inScene = Get-Value $count 'registered_lights'
+            $loaded = Get-Value $count 'lights'
+            Add-Step "streaming ${label}: the near lights keep only the lights near the watched copy in the scene" ($null -ne $inScene -and $inScene -lt $loaded) "$inScene of $loaded loaded lights in the scene"
+        }
     }
     return $lines
 }
@@ -423,6 +503,7 @@ $script:engineVersion = ''
 
 if (-not $DryRun) {
     if (-not $Build -and -not $Plynth) { throw 'Give the build folder with -Build, or plynth.com with -Plynth.' }
+    $Editor = Resolve-UnrealEditor $Editor $Engine
     if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
     if (-not (Test-Path (Join-Path $sourceProject 'PlynthLinkTest.uproject'))) { throw "The test project is missing in $sourceProject." }
     $script:plynthExe = if ($Plynth) { (Resolve-Path $Plynth).Path } else { Find-Plynth }
@@ -569,7 +650,7 @@ try {
 
     $settings = [ordered]@{ blueprints = $blueprints; out = ($out -replace '\\', '/'); count = $Count; seed = $Seed
         warmup_seconds = $WarmupSeconds; measure_seconds = $MeasureSeconds; lights_off = ($LightsOff -eq 'on')
-        clouds_off = ($CloudsOff -eq 'on'); placement = $Placement }
+        near_lights = ($NearLights -eq 'on'); clouds_off = ($CloudsOff -eq 'on'); hzb = ($Hzb -eq 'on'); placement = $Placement }
     $settingsFile = Join-Path $script:run 'perf-settings.json'
     [System.IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8)
     $folder = $scripts -replace '\\', '/'

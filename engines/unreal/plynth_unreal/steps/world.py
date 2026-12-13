@@ -28,6 +28,12 @@ NIGHT_TAG = "PlynthHlodNight"
 NIGHT_VERSION = "hlod-night-1"
 # The engine's modifier that sets a parameter of a material parameter collection while the layer's meshes are baked.
 NIGHT_MODIFIER = "MaterialParameterCollectionHLODModifier"
+# The modifier's property names as the engine's headers give them (OverrideValue, MPC), then the names Plynth used before.
+MODIFIER_VALUE = ("override_value", "parameter_value")
+MODIFIER_COLLECTION = ("mpc", "material_parameter_collection")
+# Plynth's Blueprint child of the engine's modifier, which keeps the collection and NightAmount at 1 as its defaults in
+# the saved asset. The engine's own class only keeps them in memory for the editor session.
+MODIFIER_PATH = "/Game/Plynth/Classes/BP_PlynthNightHLODModifier"
 
 
 # Returns the job's World Partition settings: (spatially loaded, HLOD layer path or None).
@@ -142,14 +148,16 @@ def parent_settings(ctx, parent, report):
 
 # Makes the parent layer bake its meshes with NightAmount at 1, so the lit windows of the far version are in the baked
 # glow picture; the HLOD material then multiplies that glow by the real night amount (issue 221). Done once per night
-# version. Records on the report whether it is on; an engine without the modifier keeps the far cells dark at night, which
-# is said once in the send's notes.
+# version, and again when the layer was tagged by an earlier version that set the engine's class itself, or Plynth's
+# modifier class is gone. Records on the report whether it is on; an engine without the modifier keeps the far cells
+# dark at night, which is said once in the send's notes.
 def night_bake(ctx, parent, report):
-    if ue.get_tag(parent, NIGHT_TAG) == NIGHT_VERSION:
+    if ue.get_tag(parent, NIGHT_TAG) == NIGHT_VERSION and uses_night_class(parent):
+        claim_modifier(ctx)
         report["night_bake"] = True
         return
     collection = hlod_material.night_collection(ctx)
-    report["night_bake"] = collection is not None and set_night_modifier(parent, collection)
+    report["night_bake"] = collection is not None and set_night_modifier(ctx, parent, collection)
     if report["night_bake"]:
         ue.set_tag(parent, NIGHT_TAG, NIGHT_VERSION)
         ctx.touched(parent, assembly.FAR_HLOD_PARENT_LAYER)
@@ -158,21 +166,102 @@ def night_bake(ctx, parent, report):
                         "there by day only up to the far layer's range.")
 
 
-# Gives the layer the modifier class that sets NightAmount to 1 while baking. Returns False when the engine has no such
-# modifier or one of its settings.
-def set_night_modifier(parent, collection):
+# True when the layer's modifier class is Plynth's night modifier Blueprint and that Blueprint is there.
+def uses_night_class(parent):
+    found = ue.try_get(parent, "hlod_modifier_class")
+    if found is None or not ue.exists(MODIFIER_PATH):
+        return False
+    try:
+        return ue.package_path(found.get_path_name()) == MODIFIER_PATH
+    except Exception:
+        return False
+
+
+# Marks Plynth's night modifier Blueprint as one this send keeps.
+def claim_modifier(ctx):
+    found = ue.load(MODIFIER_PATH)
+    if found is not None:
+        ctx.claim_shared(found, MODIFIER_PATH, "unchanged", TAG)
+
+
+# Gives the layer Plynth's modifier class that sets NightAmount to 1 while baking. Returns False when the engine has no
+# such modifier or one of its settings, or the class could not be made.
+def set_night_modifier(ctx, parent, collection):
     modifier = getattr(unreal, NIGHT_MODIFIER, None)
     parameter = getattr(unreal, "HLODModifierScalarParameter", None)
     if modifier is None or parameter is None:
         return False
     if ue.try_get(parent, "hlod_modifier_class", MISSING) is MISSING:
         return False
-    default = unreal.get_default_object(modifier)
-    made = parameter()
-    if not (ue.try_set(made, "parameter_name", night.NIGHT_AMOUNT) and ue.try_set(made, "parameter_value", 1.0)):
+    made_class = night_modifier_class(ctx, modifier, parameter, collection)
+    return made_class is not None and ue.try_set(parent, "hlod_modifier_class", made_class)
+
+
+# Returns the class of Plynth's night modifier Blueprint, a child of the engine's modifier whose defaults name the
+# collection and NightAmount at 1, making the Blueprint when it is missing and putting its defaults right when they
+# are not. Returns None when it could not be made or its defaults could not be set.
+def night_modifier_class(ctx, modifier, parameter, collection):
+    blueprint = ue.load(MODIFIER_PATH)
+    action = "unchanged"
+    if blueprint is None:
+        folder, _, name = MODIFIER_PATH.rpartition("/")
+        ue.make_folder(folder)
+        try:
+            factory = unreal.BlueprintFactory()
+            factory.set_editor_property("parent_class", modifier)
+            blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Blueprint, factory)
+        except Exception as error:
+            ue.warn("the night HLOD modifier could not be made: %s" % error)
+            blueprint = None
+        if blueprint is None:
+            return None
+        unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        action = "created"
+    try:
+        made_class = unreal.EditorAssetLibrary.load_blueprint_class(MODIFIER_PATH)
+        default = unreal.get_default_object(made_class)
+    except Exception as error:
+        ue.warn("the night HLOD modifier's defaults could not be read: %s" % error)
+        return None
+    if not night_defaults_right(default, collection):
+        made = parameter()
+        if not (ue.try_set(made, "parameter_name", night.NIGHT_AMOUNT) and set_first(made, MODIFIER_VALUE, 1.0)):
+            return None
+        if not (set_first(default, MODIFIER_COLLECTION, collection) and ue.try_set(default, "scalar_parameters", [made])):
+            return None
+        ue.try_call(blueprint, "modify")
+        if action == "unchanged":
+            action = "updated"
+    ctx.claim_shared(blueprint, MODIFIER_PATH, action, TAG)
+    return made_class
+
+
+# True when the modifier's defaults name the collection and set NightAmount to 1.
+def night_defaults_right(default, collection):
+    found = None
+    for name in MODIFIER_COLLECTION:
+        found = ue.try_get(default, name, MISSING)
+        if found is not MISSING:
+            break
+    if found is MISSING or found != collection:
         return False
-    return (ue.try_set(default, "material_parameter_collection", collection)
-            and ue.try_set(default, "scalar_parameters", [made]) and ue.try_set(parent, "hlod_modifier_class", modifier))
+    parameters = ue.try_get(default, "scalar_parameters") or []
+    if len(parameters) != 1:
+        return False
+    value = None
+    for name in MODIFIER_VALUE:
+        value = ue.try_get(parameters[0], name, MISSING)
+        if value is not MISSING:
+            break
+    return str(ue.try_get(parameters[0], "parameter_name", "")) == night.NIGHT_AMOUNT and value == 1.0
+
+
+# Sets the first of the property names the object has. Returns False when it has none of them.
+def set_first(obj, names, value):
+    for name in names:
+        if ue.try_get(obj, name, MISSING) is not MISSING:
+            return ue.try_set(obj, name, value)
+    return False
 
 
 # Returns the class name of an engine object.

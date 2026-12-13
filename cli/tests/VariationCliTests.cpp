@@ -32,17 +32,6 @@ std::string projectBytes(const Sample& sample) {
     return readFile(sample.folder / "plan.json") + readFile(sample.folder / "project.json");
 }
 
-// The room entry of a preview answer.
-nlohmann::json previewRoom(const Outcome& preview, const std::string& room) {
-    nlohmann::json found = nlohmann::json::object();
-    for (const auto& entry : preview.answer.at("result").at("rooms")) {
-        if (entry.at("room") == room) {
-            found = entry;
-        }
-    }
-    return found;
-}
-
 // The asset the preview swaps item i1 to, or empty when the seed leaves it.
 std::string swappedItem(const Outcome& preview) {
     std::string to;
@@ -138,18 +127,15 @@ TEST_CASE("variation preview without a library changes nothing and writes nothin
     CHECK(result.at("library").is_null());
     CHECK(result.at("changes").empty());
     CHECK(result.at("frames").empty());
-    CHECK(result.at("prop_count") == 0);
-    const auto room = previewRoom(preview, "r1");
-    CHECK(room.at("floor") == "f1");
-    CHECK(room.at("dressing") == true);
-    CHECK(room.at("props").empty());
+    CHECK_FALSE(result.contains("rooms"));
+    CHECK_FALSE(result.contains("prop_count"));
 
     CHECK(projectBytes(sample) == before);
     CHECK_FALSE(fs::exists(sample.folder / "build"));
     CHECK(sample.run({"variation", "show"}).answer.at("result").at("seed") == 0);
 }
 
-TEST_CASE("variation preview picks the fitting door and hangs pictures, and dressing off leaves a room bare",
+TEST_CASE("variation preview picks the fitting door and adds no props, even with wall art in the library",
           "[cli][variation]") {
     const FinishSample finish("variation-preview");
     const std::string before = projectBytes(finish.sample);
@@ -163,25 +149,11 @@ TEST_CASE("variation preview picks the fitting door and hangs pictures, and dres
     REQUIRE(result.at("frames").size() == 1);
     CHECK(result.at("frames").at(0).at("opening") == "o1");
     CHECK(result.at("frames").at(0).at("asset") == "oak_door");
-    const auto room = previewRoom(preview, "r1");
-    REQUIRE_FALSE(room.at("props").empty());
-    for (const auto& prop : room.at("props")) {
-        CHECK(prop.at("asset") == "sea_print");
-        CHECK(prop.at("rule") == "pictures");
-        CHECK(prop.at("host").get<std::string>().starts_with("w"));
-        CHECK(prop.at("z").is_number());
-    }
-    CHECK(result.at("prop_count") == room.at("props").size());
+    CHECK_FALSE(result.contains("rooms"));
+    CHECK_FALSE(result.contains("prop_count"));
     CHECK(finish.run({"variation", "preview"}).answer.at("result") == result);
     CHECK(projectBytes(finish.sample) == before);
     CHECK_FALSE(fs::exists(finish.sample.folder / "build"));
-
-    REQUIRE(finish.run({"room", "set", "r1", "--dressing", "off"}).exitCode == kExitOk);
-    const auto bare = finish.run({"variation", "preview"});
-    REQUIRE(bare.exitCode == kExitOk);
-    CHECK(previewRoom(bare, "r1").at("dressing") == false);
-    CHECK(previewRoom(bare, "r1").at("props").empty());
-    CHECK(bare.answer.at("result").at("prop_count") == 0);
 
     const std::string marked = projectBytes(finish.sample);
     REQUIRE(finish.run({"opening", "set", "o1", "--frame", "generated"}).exitCode == kExitOk);

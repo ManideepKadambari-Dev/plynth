@@ -10,7 +10,7 @@ from . import interior_blueprint, upgrade
 LAYER_PATH = "/Game/Plynth/DataLayers/DL_Plynth_Interiors"
 # The library tag of a data layer Plynth made, so no building counts it as its own.
 TAG = "Plynth.DataLayers"
-# The engine names the data layer calls need, in the editor of Unreal 5.8.
+# The engine names the data layer calls need, in the editor of Unreal 5.8 and 5.9.
 CLASSES = ("DataLayerEditorSubsystem", "DataLayerAsset", "DataLayerFactory", "DataLayerCreationParameters")
 CALLS = ("get_data_layer_instance", "create_data_layer_instance", "add_actors_to_data_layer",
          "get_actors_from_data_layer")
@@ -49,7 +49,9 @@ def subsystem():
     return found
 
 
-# Returns the data layer asset, making it once when it is missing. Fails the send when something else is there.
+# Returns the data layer asset, making it once when it is missing, as a runtime data layer: a new data layer asset is
+# an editor one, which the game never loads or unloads. One made as an editor layer by an earlier send is turned into a
+# runtime one. Fails the send when something else is there.
 def layer_asset(ctx):
     found = ue.load(LAYER_PATH)
     if found is not None:
@@ -57,6 +59,10 @@ def layer_asset(ctx):
             raise LinkError("level_failed", "%s is a %s, not a data layer. Move or rename it." % (
                 LAYER_PATH, found.get_class().get_name()))
         ctx.claim_shared(found, LAYER_PATH, "unchanged", TAG)
+        if not is_runtime(found):
+            set_runtime(found)
+            ctx.touched(found, LAYER_PATH)
+            ue.save_folder(LAYER_PATH.rpartition("/")[0])
         return found
     folder, _, name = LAYER_PATH.rpartition("/")
     ue.make_folder(folder)
@@ -64,9 +70,28 @@ def layer_asset(ctx):
                                                                   unreal.DataLayerFactory())
     if made is None:
         raise LinkError("level_failed", "The data layer %s could not be made." % LAYER_PATH)
+    set_runtime(made)
     ctx.claim_shared(made, LAYER_PATH, "created", TAG)
     ue.save_folder(folder)
     return made
+
+
+# Returns the engine's runtime data layer type, or None when this engine does not name it.
+def runtime_type():
+    return ue.enum_value("DataLayerType", "RUNTIME")
+
+
+# True when a data layer asset is a runtime data layer.
+def is_runtime(asset):
+    wanted = runtime_type()
+    return wanted is not None and ue.try_get(asset, "data_layer_type") == wanted
+
+
+# Makes a data layer asset a runtime data layer. Warns when this engine does not let Plynth.
+def set_runtime(asset):
+    wanted = runtime_type()
+    if wanted is None or not ue.try_set(asset, "data_layer_type", wanted):
+        ue.warn("could not make %s a runtime data layer; set its type to Runtime by hand" % LAYER_PATH)
 
 
 # Returns the level's instance of the data layer asset, adding it to the level when the level has none yet.

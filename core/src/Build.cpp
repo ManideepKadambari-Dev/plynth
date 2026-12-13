@@ -116,8 +116,7 @@ Json pathOrNull(const fs::path& path)
 // The error code with this stable name. None when unknown.
 ErrorCode errorCodeFromName(std::string_view name)
 {
-    for (int i = 0; i <= static_cast<int>(ErrorCode::DatabaseError); ++i) {
-        const ErrorCode code = static_cast<ErrorCode>(i);
+    for (const ErrorCode code : allErrorCodes()) {
         if (errorCodeName(code) == name) return code;
     }
     return ErrorCode::None;
@@ -317,6 +316,8 @@ std::vector<BuildAssetMaterial> assetMaterialsOf(const fs::path& folder)
             if (map.origin != MapOrigin::None && !map.file.empty()) material.extraMaps[channel] = file(map);
         }
         if (!material.extraMaps.empty()) material.surface = m.maps.surface;
+        material.uvMap = m.uvMap;
+        material.source = m.source;
         out.push_back(std::move(material));
     }
     return out;
@@ -548,7 +549,7 @@ int BuildReport::warningCount() const
 
 namespace {
 
-// True when the job has furniture, set dressing or catalog assets, the work a step cache saves.
+// True when the job has furniture or catalog assets, the work a step cache saves.
 bool jobHasItemsOrAssets(const Json& params)
 {
     if (params.contains("assets") && params["assets"].is_array() && !params["assets"].empty()) return true;
@@ -598,14 +599,15 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         report.status = fail(ErrorCode::CannotWrite, "The folder " + pathToUtf8(folder) + " could not be created.");
         return report;
     }
-    // Made before the lock, so it ends after the lock is gone and no cancel marker outlives the job.
-    const lockfile::CancelWatch cancelWatch(folder, stop);
-    stop = cancelWatch.token();
     BuildLock lock;
     if (!lock.take(folder / pathFromUtf8(kBuildLockFileName))) {
         report.status = fail(ErrorCode::InUse, "Another build of this project is running.");
         return report;
     }
+    // Made only once this job holds the lock: a second attempt that is turned away never touches the cancel marker of
+    // the job that runs. It ends before the lock is released, so no marker outlives the job.
+    const lockfile::CancelWatch cancelWatch(folder, stop);
+    stop = cancelWatch.token();
 
     report.jobId = newJobId("build");
     report.startedAt = sessionNow();
@@ -721,7 +723,8 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
 
     // Rebuilding only the changed floors. The prints of the last build go before Blender starts, so a build that
     // dies halfway is never taken for a good one; the new prints are written when this build is done.
-    BuildPrints prints = buildPrintsOf(job, report.blenderVersion);
+    const std::string workerCode = workerCodeHash(request.run.scriptsFolder.empty() ? blenderScriptsFolder() : request.run.scriptsFolder);
+    BuildPrints prints = buildPrintsOf(job, report.blenderVersion, workerCode);
     prints.jobId = report.jobId;
     const std::optional<BuildPrints> before = readBuildPrints(folder);
     PartialDecision decision = decidePartialBuild(job, prints, before, partialStartFilesExist(folder, request.settings.writeFbx), request.full);
@@ -1141,6 +1144,7 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 if (!m["glass"].is_boolean()) throw std::string(where + "/glass");
                 built.glass = m["glass"].get<bool>();
             }
+            if (const auto problem = mapextras::sourceSurfaceFromJson(m, where, built.source, "alpha_source")) throw problem->where;
             const std::string mode = text(m, "alpha_mode", where);
             if (mode == "opaque") built.alphaMode = AlphaMode::Opaque;
             else if (mode == "blend") built.alphaMode = AlphaMode::Blend;

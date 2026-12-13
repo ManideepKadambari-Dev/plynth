@@ -163,7 +163,6 @@ add_executable(plynth_core_tests
     core/GameplayDataTests.cpp
     core/OpeningAssetsTests.cpp
     core/OpeningFitTests.cpp
-    core/DressingTests.cpp
     core/TrimTests.cpp
     core/VariationTests.cpp
     core/FinishFormatTests.cpp
@@ -183,6 +182,7 @@ add_executable(plynth_core_tests
     core/BuildFinishTests.cpp
     core/LightCommandTests.cpp
     core/CanopyTests.cpp
+    core/RoofReviewTests.cpp
     core/CanopyCommandTests.cpp
     core/SlatScreenTests.cpp
     core/FlatTests.cpp
@@ -202,6 +202,7 @@ add_executable(plynth_core_tests
     core/FacadeTrimTests.cpp
     core/BelowGroundTests.cpp
     core/LightStripTests.cpp
+    core/LightOutputTests.cpp
     core/GameplayExportTests.cpp
     core/LicenseExportTests.cpp
     core/SampleItemsTests.cpp
@@ -272,6 +273,7 @@ add_executable(plynth_core_tests
     core/ShellTests.cpp
     core/SlopedWallTests.cpp
     core/DoubleHeightTests.cpp
+    core/WallCapTests.cpp
     core/AssetLightTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp
@@ -285,8 +287,11 @@ add_executable(plynth_core_tests
     core/ExportFormatTests.cpp
     core/ExportWeightTests.cpp
     core/ImportSearchFoldersTests.cpp
+    core/ImportNormalTests.cpp
+    core/SourceNotesTests.cpp
     core/CrashReportTests.cpp
     core/FolderSafetyTests.cpp
+    core/ProjectLockTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core
@@ -294,6 +299,7 @@ target_link_libraries(plynth_core_tests PRIVATE
     Clipper2::Clipper2
     unofficial::sqlite3::sqlite3
     nlohmann_json_schema_validator::validator)
+target_include_directories(plynth_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
 plynth_use_pch(plynth_core_tests PchTests.h)
 target_compile_definitions(plynth_core_tests PRIVATE
     PLYNTH_EXPECTED_VERSION="${PROJECT_VERSION}"

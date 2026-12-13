@@ -237,6 +237,11 @@ public:
             }
         }
         const std::vector<RoofArea> areas = roofAreasOf(input.project->plan, floor.id);
+        std::vector<RoofBuild> shaping;
+        if (input.levels && input.floorIndex < input.levels->size()) {
+            shaping = dormers::shapingRoofs(input.project->plan, input.floorIndex, *input.levels, roofs);
+            roofs = &shaping;
+        }
 
         const std::vector<Shape> shapes = dormers::floorShapes(floor, *roofs, areas);
         for (std::size_t i = 0; i < shapes.size(); ++i) {

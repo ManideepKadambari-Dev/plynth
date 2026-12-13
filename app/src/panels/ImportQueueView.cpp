@@ -41,7 +41,7 @@ ImportQueueView::ImportQueueView(ImportQueue& queue, QWidget* parent, const QStr
             row.message = item.message;
             row.workFolder = item.workFolder;
             row.canPick = item.pickable;
-            row.canImportAnyway = item.missingImages && row.failed;
+            row.canImportAnyway = item.missingImages && row.failed && (item.kind != QueueItem::Kind::Inbox || !item.movedTo.empty());
             rows.push_back(row);
         }
         return rows;

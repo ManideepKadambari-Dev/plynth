@@ -287,7 +287,7 @@ Wall readWall(const Json& j, const std::string& where)
 // Reads one room.
 Room readRoom(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "type", "walls", "floor_material", "wall_material", "ceiling_material", "dressing",
+    expectObject(j, where, {"id", "type", "walls", "floor_material", "wall_material", "ceiling_material",
                             "false_ceiling", "interior_style", "level_offset", "ceiling_height", "gallery_railing",
                             "gallery_railing_style"});
     Room r;
@@ -302,7 +302,6 @@ Room readRoom(const Json& j, const std::string& where)
     r.floorMaterial = getOptionalString(j, "floor_material", where);
     r.wallMaterial = getOptionalString(j, "wall_material", where);
     r.ceilingMaterial = getOptionalString(j, "ceiling_material", where);
-    r.dressing = getBoolOr(j, "dressing", where, true);
     if (auto fit = j.find("false_ceiling"); fit != j.end() && !fit->is_null()) r.falseCeiling = readFalseCeiling(*fit, child(where, "false_ceiling"));
     r.interiorStyle = getOptionalString(j, "interior_style", where);
     r.levelOffset = getNumberOr(j, "level_offset", where, 0.0);
@@ -2082,7 +2081,6 @@ Json planToJson(const Plan& plan)
             jr["floor_material"] = optString(r.floorMaterial);
             jr["wall_material"] = optString(r.wallMaterial);
             jr["ceiling_material"] = optString(r.ceilingMaterial);
-            jr["dressing"] = r.dressing;
             if (r.falseCeiling) jr["false_ceiling"] = falseCeilingToJson(*r.falseCeiling);
             if (r.interiorStyle) jr["interior_style"] = *r.interiorStyle;
             if (r.levelOffset != 0.0) jr["level_offset"] = r.levelOffset;
@@ -2963,6 +2961,23 @@ Status migratePlan15To16(Json&)
     return {};
 }
 
+// Version 16 to 17: set dressing was removed (0.6.0), so every room loses its "dressing" switch.
+Status migratePlan16To17(Json& json)
+{
+    if (!json.is_object()) return {};
+    auto floors = json.find("floors");
+    if (floors == json.end() || !floors->is_array()) return {};
+    for (Json& floor : *floors) {
+        if (!floor.is_object()) continue;
+        auto rooms = floor.find("rooms");
+        if (rooms == floor.end() || !rooms->is_array()) continue;
+        for (Json& room : *rooms) {
+            if (room.is_object()) room.erase("dressing");
+        }
+    }
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -3047,7 +3062,8 @@ std::span<const Migration> planMigrations()
 {
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
                                                   {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12},
-                                                  {12, migratePlan12To13}, {13, migratePlan13To14}, {14, migratePlan14To15}, {15, migratePlan15To16}};
+                                                  {12, migratePlan12To13}, {13, migratePlan13To14}, {14, migratePlan14To15}, {15, migratePlan15To16},
+                                                  {16, migratePlan16To17}};
     return steps;
 }
 

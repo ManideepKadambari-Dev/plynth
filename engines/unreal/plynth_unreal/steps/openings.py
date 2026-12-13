@@ -11,7 +11,13 @@ from ..registry import step
 
 SIDECAR_SUFFIX = "_openings.json"
 SIDECAR_FORMAT = "plynth-openings"
-SIDECAR_VERSION = 1
+# Version 2 (0.6.0) adds "still" and "glass_only" to a piece: its glass is in the building's glass mesh. Version 1 files,
+# written by older builds, have neither and keep their glass in the piece, so they are read without those two words.
+# Version 3 (0.6.0) adds "rooms", the building's room ids in the order of the room index its windows carry (the room
+# switch, room_lights); older files have none, and their windows keep the lit share of MPC_Plynth.
+SIDECAR_VERSIONS = (1, 2, 3)
+SIDECAR_VERSION = 3
+V2_WORDS = ("still", "glass_only")
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CM = 100.0
 LEAF = "Leaf"
@@ -44,7 +50,19 @@ def check_piece(piece, index):
     angle = piece.get("open_angle")
     if isinstance(angle, bool) or not isinstance(angle, (int, float)):
         raise LinkError("bad_job", "The %s has no open_angle." % where)
+    still = piece.get("still")
+    if still is not None and (not isinstance(still, dict) or not isinstance(still.get("mesh"), str)
+                              or not ASSET_NAME.match(still["mesh"])):
+        raise LinkError("bad_job", "The %s has a still copy without a mesh name that is allowed." % where)
+    if not isinstance(piece.get("glass_only", False), bool) or (piece.get("glass_only") and still is not None):
+        raise LinkError("bad_job", "The %s says glass_only with something other than true alone." % where)
     return piece
+
+
+# Returns the mesh names of the openings file: every piece's, then the still copy of each leaf whose glass went into
+# the building's glass mesh (0.6.0).
+def mesh_names(pieces):
+    return [piece["mesh"] for piece in pieces] + [piece["still"]["mesh"] for piece in pieces if piece.get("still")]
 
 
 # Reads the openings file and returns its description of the pieces. Raises bad_job when it is not valid.
@@ -54,28 +72,37 @@ def read_sidecar(path):
             data = json.load(handle)
     except (OSError, ValueError) as error:
         raise LinkError("bad_job", "The openings file %s could not be read: %s" % (path, error))
-    if not isinstance(data, dict) or data.get("format") != SIDECAR_FORMAT or data.get("version") != SIDECAR_VERSION:
+    if not isinstance(data, dict) or data.get("format") != SIDECAR_FORMAT or data.get("version") not in SIDECAR_VERSIONS:
         raise LinkError("bad_job", "The openings file %s is not a Plynth openings file of this version." % path)
     if not isinstance(data.get("file"), str) or not re.match(r"^[A-Za-z0-9_-]+\.fbx$", data["file"]):
         raise LinkError("bad_job", "The openings file %s names no FBX file." % path)
     pieces = data.get("pieces")
     if not isinstance(pieces, list):
         raise LinkError("bad_job", "The openings file %s has no pieces list." % path)
+    if data["version"] == 1:
+        pieces = [{key: value for key, value in piece.items() if key not in V2_WORDS} if isinstance(piece, dict) else piece
+                  for piece in pieces]
     data["pieces"] = [check_piece(piece, index) for index, piece in enumerate(pieces)]
+    rooms = data.get("rooms", []) if data["version"] >= 3 else []
+    if not isinstance(rooms, list) or not all(isinstance(room, str) and room for room in rooms):
+        raise LinkError("bad_job", "The openings file %s has a rooms list that is not a list of room names." % path)
+    data["rooms"] = rooms
     return data
 
 
-# Imports the file of the door leaves and window sashes into Openings/, one mesh per piece, and remembers each
-# piece with the package path of its mesh. Skips the import when nothing in the file changed. A door leaf gets Nanite
-# when the materials file shows every slot is opaque or masked; a window sash with glass, or a piece whose materials
-# the job does not carry, stays an ordinary mesh.
+# Imports the file of the door leaves and window sashes into Openings/, one mesh per piece and one for each still copy,
+# and remembers each piece with the package path of its mesh and of its still copy (still_path, None without one).
+# ctx.still_meshes maps a leaf's path to its still copy's, or to None for a leaf of glass alone (glass_only), whose
+# panes the building's glass mesh shows, so its still leaf is the leaf hidden for good, kept for its collision. Skips the import when nothing in the file changed. A mesh
+# gets Nanite when the materials file shows every slot is opaque or masked, as a still copy without its glass does; a
+# window sash with glass, or a piece whose materials the job does not carry, stays an ordinary mesh.
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
 def import_pieces(ctx):
     data = read_sidecar(ctx.source(sidecar_name(ctx)))
     filename = ctx.source(data["file"])
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The openings file %s is missing." % filename)
-    names = [piece["mesh"] for piece in data["pieces"]]
+    names = mesh_names(data["pieces"])
     if not names:
         return
     paths = [ctx.openings_folder + "/" + name for name in names]
@@ -88,7 +115,11 @@ def import_pieces(ctx):
         importing.import_fbx(filename, ctx.openings_folder, None, names)
         for old, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
-    ctx.pieces = [dict(piece, path=path) for piece, path in zip(data["pieces"], paths)]
+    ctx.pieces = [dict(piece, path=path, still_path=(ctx.openings_folder + "/" + piece["still"]["mesh"]
+                                                     if piece.get("still") else None))
+                  for piece, path in zip(data["pieces"], paths)]
+    ctx.still_meshes = dict((piece["path"], piece["still_path"]) for piece in ctx.pieces
+                            if piece["still_path"] or piece.get("glass_only"))
     for path in paths:
         mesh = ue.load(path)
         if mesh is not None:
@@ -220,7 +251,7 @@ def set_up_hinge(hinge, angle):
 
 
 # Returns the constraint's name of the leaf component. UE 5.8 takes no values when it is made (its "call() takes
-# at most 0 arguments" broke the Blueprint, issue 187), so the name is set after.
+# at most 0 arguments" broke the Blueprint, issue 187), so the name is set after. 5.9 is the same.
 def leaf_name():
     value = unreal.ConstrainComponentPropName()
     value.set_editor_property("component_name", LEAF)

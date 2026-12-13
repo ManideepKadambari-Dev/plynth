@@ -1,6 +1,7 @@
 #include "plynth/core/BuildFinish.h"
 
 #include "plynth/core/Items.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/Rooms.h"
 #include "plynth/core/SplitLevels.h"
 
@@ -8,15 +9,10 @@
 
 namespace plynth {
 
-// The power of a light of a kind.
-double lightPower(LightKind kind)
+// The Blender power of a light of a kind in a room of so many square metres.
+double lightPower(LightKind kind, double roomArea)
 {
-    switch (kind) {
-    case LightKind::Ceiling: return kCeilingLightPower;
-    case LightKind::Wall: return kWallLightPower;
-    case LightKind::Standing: return kStandingLightPower;
-    }
-    return kCeilingLightPower;
+    return blenderWatts(markerLumens(kind, roomArea));
 }
 
 // The lights of a floor at a level. A light above the false ceiling of its room comes down by the drop, so it
@@ -37,7 +33,8 @@ std::vector<LightBuild> floorLights(const Floor& floor, double elevation)
             if (holder && holder->ceilingHeight) z += std::max(0.0, roomLevel(floor, *holder).ceiling - floor.ceilingHeight);
         }
         if (room && room->falseCeiling && z > underside) z = std::max(0.0, z - room->falseCeiling->drop);
-        out.push_back({marker.id, marker.kind, {world.x, world.y, elevation + lift + z}, lightPower(marker.kind)});
+        const double area = room ? roomShape(floor, *room).area : 0.0;
+        out.push_back({marker.id, marker.kind, {world.x, world.y, elevation + lift + z}, lightPower(marker.kind, area)});
     }
     return out;
 }

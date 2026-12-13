@@ -14,6 +14,8 @@ public:
     explicit ReadOnlyBanner(QWidget* parent = nullptr);
 
     void setTool(const QString& tool);
+    // Says the plan could not be read after the session and that the project stays read only.
+    void setProblem(const QString& why);
 
 signals:
     void unlockRequested();

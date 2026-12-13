@@ -501,6 +501,16 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return finish();
     }
     report.target = chosen->target;
+    if (cleaning && !request.cleanOnly.empty() && !request.cleanDelete) {
+        report.status = fail(ErrorCode::InvalidValue, "A list of shared assets to delete only goes with a clean that deletes.");
+        return finish();
+    }
+    if (cleaning && request.cleanTarget && !sameTarget(*request.cleanTarget, chosen->target)) {
+        report.status = fail(ErrorCode::InvalidValue,
+                             "The list of shared assets came from the project " + request.cleanTarget->projectName + ", but " +
+                                 name + " has " + chosen->target.projectName + " open. List them again before deleting.");
+        return finish();
+    }
 
     const fs::path work = linkFolder(request.projectFolder, request.link);
     if (removing) {
@@ -528,6 +538,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         delivery.action = request.action;
         delivery.removeFolder = request.removeFolder;
         delivery.cleanDelete = request.cleanDelete;
+        delivery.cleanOnly = request.cleanOnly;
         delivery.reuse = false;
         report.jobId = delivery.jobId;
         progress(EngineLinkStage::Delivering, cleaning ? "Looking for unused shared materials in " + name + "." : "Taking the building out of " + name + ".");
@@ -561,6 +572,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.settings = request.settings;
     prepare.settings.profile = link->profile();
     prepare.settings.shaping = link->shaping();
+    prepare.settings.shaping.mergeParts = prepare.settings.shaping.mergeParts && options.mergeParts;
     prepare.settings.shaping.atlas = options.atlas;
     prepare.settings.shaping.trimSheet = options.trimSheets;
     prepare.settings.shaping.bakeWear = options.bakeWear;

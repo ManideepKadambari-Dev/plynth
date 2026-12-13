@@ -1,6 +1,7 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Columns.h"
 #include "plynth/core/PartAssets.h"
+#include "plynth/core/SplitLevels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,15 +56,17 @@ public:
         if (!input.levels || input.floorIndex >= input.levels->size()) return out;
         const double elevation = (*input.levels)[input.floorIndex];
         for (const Column& column : floor.columns) {
-            const double top = elevation + columnHeight(floor, column);
+            const RoomLevel room = roomLevelAt(floor, {column.x, column.y});
+            const double foot = elevation + room.floor;
+            const double top = column.height ? foot + *column.height : elevation + room.ceiling;
             PartAssetFitResult fitted = fitPartAsset(input, column.id, "column", "column", column.asset, PartAssetFit::Post,
-                                                     {columnBox(column, elevation, top)});
+                                                     {columnBox(column, foot, top)});
             for (BuildProblem& problem : fitted.problems) out.problems.push_back(std::move(problem));
             if (!fitted.usePlynthPart) {
                 for (PartAssetPlacement& placement : fitted.placements) out.assets.push_back(std::move(placement));
                 continue;
             }
-            BuildPart part = columnPart(*input.project, column, elevation, top,
+            BuildPart part = columnPart(*input.project, column, foot, top,
                                         plain(floor.id) + "_" + plain(column.id) + "_Column");
             if (part.prisms.empty() && part.faces.empty()) continue;
             out.parts.push_back(std::move(part));

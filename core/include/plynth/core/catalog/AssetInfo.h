@@ -7,6 +7,7 @@
 #include "AssetSupports.h"
 #include "CatalogNames.h"
 #include "MaterialMaps.h"
+#include "SourceNotes.h"
 
 #include <filesystem>
 #include <functional>
@@ -109,10 +110,15 @@ struct AssetMaterial {
     std::string name;        // the material's name in asset.blend, one of AssetInfo::materials
     MaterialMaps maps;       // files under kAssetMapsFolder
     MaterialMaps previewMaps;
-    std::string uvMap; // "PlynthBake" when the maps were baked over the surface; empty: the first UV map
+    std::string uvMap; // empty: the first UV map, as every cleanup now leaves it. An asset cleaned before the maps
+                       // were moved into the first UV map names the UV map they are laid out in ("PlynthBake" for a
+                       // bake over the surface), and the build and the library export move it there themselves
     // Issue 167: what the import could not carry exactly, for example "anisotropy"; "not_exact", only when not
     // empty. The surface numbers of the extra maps are maps.surface, written as the entry's "surface".
     std::vector<std::string> notExact;
+    // What the model file said about the material's sides and alpha: "two_sided", "alpha_mode" and "alpha_cutoff",
+    // each written only when the file said so. The build and the export carry it to the engine.
+    SourceSurface source;
 
     bool operator==(const AssetMaterial&) const = default;
 };
@@ -157,6 +163,13 @@ struct AssetInfo {
     std::optional<std::vector<AssetPart>> parts;
     // info.json "light" (plan 0.5.3): the real light the asset carries. Empty: none.
     std::optional<AssetLight> light;
+    // info.json "collision_hulls": how many convex collision shapes the model file brought (UCX_ meshes and the
+    // like), kept in asset.blend in the collection "<id>_collision". The build and the exports use them as the
+    // asset's collision in place of the one hull Plynth makes. 0, and not written: it brought none.
+    int collisionHulls = 0;
+    // info.json "source_notes" (SourceNotes.h): what the model's own files said about its title, author, license
+    // and address, word for word. Empty: they said nothing. Cleaning the asset again keeps them.
+    std::optional<AssetSourceNotes> sourceNotes;
 
     bool operator==(const AssetInfo&) const = default;
 };
@@ -196,9 +209,12 @@ Status checkAuthor(std::string_view author);
 Status checkCatalogName(std::string_view name);
 
 // An id made from a file name: lower case, every run of other characters becomes one "_", trimmed, cut to
-// the length limit, "a_" in front when it starts with a digit, "asset" when nothing is left.
+// the length limit, "a_" in front when it starts with a digit. Latin letters with accents become their plain
+// letter ("café" gives "cafe"). When nothing is left, the id is the kind word ("asset" or "material"), with
+// "_" and eight hex digits of a hash of the text when the text had letters of another script, so two such
+// names get two ids that do not depend on the order of import.
 // "Red Chair (2).obj" stem "Red Chair (2)" gives "red_chair_2".
-std::string catalogIdFromName(std::string_view text);
+std::string catalogIdFromName(std::string_view text, std::string_view kind = "asset");
 
 // The base id when taken returns false for it, otherwise base_2, base_3 and so on (cut so it stays within
 // the length limit).

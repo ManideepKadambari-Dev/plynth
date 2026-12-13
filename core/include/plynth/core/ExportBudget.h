@@ -82,7 +82,7 @@ struct ExportShaping {
     std::string collision = "simple"; // "simple": collision meshes answer traces too; "detailed": traces hit the mesh
     std::vector<std::string> extras;  // further switches of the target, for the engine to read
     // Issue 169. Every part (everything but walls, floors, slabs, ceilings and roofs) leaves the shell's group
-    // files. A library asset placement (item, dressing, opening asset, stair, railing or part asset) goes into the
+    // files. A library asset placement (item, opening asset, stair, railing or part asset) goes into the
     // parts file as a slot with its library asset and variant; the Plynth-made parts go into one parts file per
     // group, <Stem>[_<Group>]_Parts.fbx. The Unreal link sets it; plain never does. Job shaping "parts_apart" and
     // "parts_file", written only when on.
@@ -122,14 +122,25 @@ struct ExportShaping {
     int fakeInteriorsCell = 1024;
     // Issue 275 (0.5.5). The translucent faces of the shell of every floor go into one glass mesh for the whole
     // building, named as the floor meshes are with "Glass" in place of the floor id (shape_rules.floor_mesh_name), instead
-    // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Door leaves and window sashes that swing keep their own glass. Nothing moves and no face
-    // changes. The Unreal link sets it; plain never does. Job shaping "glass_together", written only when true.
+    // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Since 0.6.0 the glass of
+    // every part that never moves (Plynth-made or a library asset) and of every kit piece the building places joins it
+    // too, so every other mesh is opaque and Nanite. The panes of the door leaves and window sashes that swing are copied
+    // in, marked in the glass mesh's second UV map, and each such leaf gets a still copy without its glass beside it in
+    // the openings file; the leaf keeps its glass for the real door near the player. No face changes. The Unreal link sets it; plain never does. Job shaping "glass_together", written only when true.
     bool glassTogether = false;
     // Issue 271 (0.5.5). The opaque shell of each floor is cut by surface into walls, floors and ceilings (slabs go with
     // floors, roofs with ceilings of the top floor): the floor mesh's name with _Walls, _Floors or _Ceilings after the
     // floor id and before _Inside and the part number (shape_rules.floor_mesh_name), so the engine's lighting sees each surface as its own mesh. No face
     // changes. The Unreal link sets it; plain never does. Job shaping "surfaces_apart", written only when true.
     bool surfacesApart = false;
+    // 0.6.0. The small parts that never move (trims, frames, bands, rails, posts and the like) are joined into one mesh
+    // for each floor of a group, at most four materials each so every material keeps its own colour lane, written into
+    // a parts file of their own for each floor, <Stem>[_<Group>]_Parts_<floor>.fbx, so a change to one part imports
+    // its floor's file again and no other. With a kit that replaces the walls, every wall, corner, opening, floor and
+    // ceiling piece it places joins the shell's walls, floors and ceilings meshes of its floor. Library assets, props,
+    // stairs, gates, glowing parts and lights keep components of their own. The Unreal link sets it; plain never
+    // does. Job shaping "merge_parts", written only when true.
+    bool mergeParts = false;
 
     bool operator==(const ExportShaping&) const = default;
 };
@@ -254,7 +265,7 @@ struct ExportLightOutput {
 // One placement of an instanced mesh. matrix is the 4 by 4 transform, row by row, in the building's frame (metres,
 // Z up, as building.blend), always with a positive determinant: a mirrored placement uses the mirrored mesh.
 struct ExportPlacement {
-    std::string id;             // the plan id of the item, opening or railing; empty for set dressing
+    std::string id;             // the plan id of the item, opening or railing
     std::string group;          // the export group the placement belongs to
     std::array<double, 16> matrix{};
     std::string floor;          // the plan floor it was built on; empty when the result has none
@@ -266,7 +277,7 @@ struct ExportPlacement {
 struct ExportInstanceMesh {
     ExportMeshOutput mesh;
     std::string asset;          // the asset id
-    std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "dressing", "railing"
+    std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "railing"
     bool mirrored = false;      // the asset mirrored on its own X axis, for mirrored placements
     double cullDistance = 0.0;  // issue 258: metres beyond which the engine stops drawing it; 0 when the budget gives none
     std::vector<ExportPlacement> placements;

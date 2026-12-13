@@ -6,7 +6,10 @@
 #include <plynth/core/detection/Detector.h>
 #include <plynth/core/detection/GrayImage.h>
 
+#include <plynth/core/ProjectLock.h>
+
 #include <cmath>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -191,6 +194,11 @@ Answer detect(const RunContext& context, const DetectOptions& given) {
     }
 
     const std::filesystem::path folder = resolveProjectFolder(context, options.project);
+    std::optional<ProjectWriteLock> writeLock;
+    if (options.apply) {
+        writeLock.emplace(folder);
+        if (!writeLock->status().ok()) return failure(name, writeLock->status());
+    }
     Document document;
     Answer failed;
     if (!openProject(name, folder, document, failed, !options.apply)) {

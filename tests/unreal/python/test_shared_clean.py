@@ -15,6 +15,7 @@ unreal = fake_unreal.install()
 import test_remove_upgrade as base  # noqa: E402
 from plynth_unreal import jobfile, library_manifest, link, shared_clean, ue, usage  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 
 MI_USED = "/Game/Plynth/Shared/Materials/MI_brick_0a1b2c3d"
@@ -115,6 +116,27 @@ class CleanSharedTests(unittest.TestCase):
             self.assertIn(path, self.assets)
             self.assertEqual(self.actions(ctx)[path], "unchanged")
 
+    # A list the user confirmed limits the delete: what is not on it stays, and so does what it needs.
+    def test_only_deletes_the_confirmed_list(self):
+        job = clean_job(False)
+        job["clean"]["only"] = [MI_FREE, T_SLATE]
+        ctx = Context(job, Result("link-0a0b0c0d"))
+        shared_clean.run(ctx)
+        self.assertNotIn(MI_FREE, self.assets)
+        self.assertNotIn(T_SLATE, self.assets)
+        self.assertIn(T_LOOSE, self.assets)
+        self.assertIn(MI_SELF, self.assets)
+        self.assertEqual(self.actions(ctx)[T_LOOSE], "unchanged")
+
+    # An asset on the list that something uses by now is kept.
+    def test_only_keeps_a_listed_asset_that_is_used_by_now(self):
+        self.users[MI_FREE] = ["/Game/Maps/Town"]
+        job = clean_job(False)
+        job["clean"]["only"] = [MI_FREE, T_SLATE]
+        shared_clean.run(Context(job, Result("link-0a0b0c0d")))
+        self.assertIn(MI_FREE, self.assets)
+        self.assertIn(T_SLATE, self.assets)
+
     # An instance that only refers to itself is held by nothing outside, so it and its texture go; the user's own asset
     # in the shared folder and the library are never touched.
     def test_user_assets_and_library_untouched(self):
@@ -131,6 +153,22 @@ class CleanSharedTests(unittest.TestCase):
         self.run_clean(False)
         self.assertIn(MI_FREE, self.assets)
         self.assertIn(T_SLATE, self.assets)
+
+    # A level or asset with unsaved changes may use a shared asset the lookup cannot see, so a clean that deletes is
+    # refused and deletes nothing, while a dry run still lists and says so.
+    def test_unsaved_changes_refuse_a_clean(self):
+        utils = type("Utils", (), {
+            "get_dirty_map_packages": staticmethod(lambda: [mock.Mock(get_name=lambda: "/Game/Maps/Street")]),
+            "get_dirty_content_packages": staticmethod(lambda: [])})
+        with mock.patch.object(unreal, "EditorLoadingAndSavingUtils", utils, create=True):
+            with self.assertRaises(LinkError) as caught:
+                self.run_clean(False)
+            self.assertIn("unsaved changes", str(caught.exception))
+            self.assertIn("Street", str(caught.exception))
+            self.assertEqual(self.deleted, [])
+            ctx = self.run_clean(True)
+        self.assertEqual(self.actions(ctx)[MI_FREE], "would_remove")
+        self.assertTrue(any("unsaved changes" in note for note in ctx.result.notes))
 
     # A user that cannot be read counts as a use, so nothing is deleted on a guess.
     def test_unknown_user_keeps_asset(self):
@@ -165,7 +203,11 @@ class CleanJobTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             jobfile.validate(missing)
         self.assertIn("clean", caught.exception.message)
-        for broken in ({"dry_run": "yes"}, {"dry_run": True, "more": 1}, {}):
+        good = copy.deepcopy(made)
+        good["clean"] = {"dry_run": False, "only": [MI_FREE]}
+        jobfile.validate(good)
+        for broken in ({"dry_run": "yes"}, {"dry_run": True, "more": 1}, {}, {"dry_run": True, "only": [MI_FREE]},
+                       {"dry_run": False, "only": MI_FREE}, {"dry_run": False, "only": [""]}):
             bad = copy.deepcopy(made)
             bad["clean"] = broken
             with self.assertRaises(Exception):

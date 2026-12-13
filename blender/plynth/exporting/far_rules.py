@@ -101,11 +101,19 @@ LIT_SHARE = 0.6
 # A face pointing less sideways than this (the length of its normal without the height) is a roof or a floor, which
 # has no lit windows.
 MIN_SIDEWAYS = 0.3
-HASH_DOT = (41.27, 19.93)
-HASH_SCALE = 24634.6345
-SEED_SCALE = 131.0
-FACING_SCALE = 17.0
-FACING_DOT = (1.7, 3.1)
+# The side a window faces is one of this many directions, and its value an integer hash of its cell and side, as the
+# master's night code works them out (NIGHT_CODE), so both give a window exactly the same value.
+DIRECTIONS = 64
+HASH_OFFSET = 65536
+HASH_PRIMES = (73856093, 19349663, 83492791)
+HASH_MIX = 1540483477
+HASH_BITS = 24
+# The engine shifts a window's value by the copy's seed with these, near (master NIGHT_CODE) and far (far_proxy
+# GLOW_CODE) alike; the picture holds the value of a copy with no seed.
+SEED_DOT = (7.31, 3.77)
+# Panes that face the same way and come closer than this, in metres, belong to one window (a fixed pane and a sash on
+# either side of a mullion), so the window is lit or dark as a whole.
+WINDOW_GAP = 0.25
 
 
 # Returns the name of the glow picture that goes with a far picture: Name_Far_BaseColor.png gives Name_Far_Glow.png.
@@ -126,19 +134,92 @@ def is_glass_material(name, marked=False):
 # building's own axes as Blender has them; the engine's Y runs the other way, so both are turned over first. The value
 # is the one the master gives a room cell of the same place for a copy with no seed.
 def window_value(position, normal, room_width=ROOM_WIDTH, room_height=ROOM_HEIGHT):
-    nx, ny = float(normal[0]), -float(normal[1])
-    length = math.hypot(nx, ny)
-    if length < MIN_SIDEWAYS:
+    side = side_of(normal)
+    if side is None:
         return None
-    nx, ny = nx / length, ny / length
+    angle = side * 2.0 * math.pi / DIRECTIONS
     px, py, pz = float(position[0]), -float(position[1]), float(position[2])
-    along = px * ny + py * -nx
-    cell_x = math.floor(along / room_width)
-    cell_y = math.floor(pz / room_height)
-    facing = nx * FACING_DOT[0] + ny * FACING_DOT[1]
-    shift = facing * FACING_SCALE
-    value = math.sin((cell_x + shift) * HASH_DOT[0] + (cell_y + shift) * HASH_DOT[1]) * HASH_SCALE
-    return value - math.floor(value)
+    cell_x = int(math.floor((px * math.sin(angle) - py * math.cos(angle)) / room_width))
+    cell_y = int(math.floor(pz / room_height))
+    return cell_hash(cell_x, cell_y, side)
+
+
+# Returns which of the DIRECTIONS a normal in Blender's axes faces in the engine's axes, or None when it faces no wall.
+def side_of(normal):
+    nx, ny, nz = float(normal[0]), -float(normal[1]), float(normal[2])
+    length = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if length == 0.0 or math.hypot(nx, ny) < MIN_SIDEWAYS * length:
+        return None
+    return (int(math.floor(math.atan2(ny, nx) * DIRECTIONS / (2.0 * math.pi) + 0.5)) + DIRECTIONS) % DIRECTIONS
+
+
+# Returns the lit value of each pane group: panes is a list of (corner points, normal of its biggest face), in metres.
+# Panes that face the same side out from the middle and come within WINDOW_GAP of each other are one window, which
+# gets one value from the middle of its bounds, so the far version's bake and the building's glass agree.
+def window_values(panes, middle):
+    return [value for value, _ in window_marks(panes, middle)]
+
+
+# Returns (lit value, room index) of each pane group, as window_values gives the value; room_of(centre, normal) gives
+# the room index of a window from the middle of its bounds and its outward normal (room_rules.room_index), 0 when it
+# is not given. Glass that faces no wall gets (None, 0).
+def window_marks(panes, middle, room_of=None):
+    count = len(panes)
+    boxes, normals, sides = [], [], []
+    for points, normal in panes:
+        low = tuple(min(p[axis] for p in points) for axis in range(3))
+        high = tuple(max(p[axis] for p in points) for axis in range(3))
+        centre = tuple((a + b) / 2.0 for a, b in zip(low, high))
+        turned = outward(normal, centre, middle)
+        boxes.append((low, high))
+        normals.append(turned)
+        sides.append(side_of(turned))
+    parent = list(range(count))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(count):
+        if sides[i] is None:
+            continue
+        for j in range(i + 1, count):
+            if sides[j] != sides[i]:
+                continue
+            if all(boxes[i][0][axis] - WINDOW_GAP <= boxes[j][1][axis] and
+                   boxes[j][0][axis] - WINDOW_GAP <= boxes[i][1][axis] for axis in range(3)):
+                a, b = find(i), find(j)
+                if a != b:
+                    parent[a] = b
+    windows = {}
+    for i in range(count):
+        windows.setdefault(find(i), []).append(i)
+    marks = [(None, 0)] * count
+    for members in windows.values():
+        if sides[members[0]] is None:
+            continue
+        low = tuple(min(boxes[i][0][axis] for i in members) for axis in range(3))
+        high = tuple(max(boxes[i][1][axis] for i in members) for axis in range(3))
+        centre = tuple((a + b) / 2.0 for a, b in zip(low, high))
+        value = window_value(centre, normals[members[0]])
+        room = int(room_of(centre, normals[members[0]])) if room_of is not None else 0
+        for i in members:
+            marks[i] = (value, room)
+    return marks
+
+
+# Returns the value of a room cell on a side, from 0 up to but not including 1: the master's integer hash in 32 bits.
+def cell_hash(cell_x, cell_y, side):
+    mask = 0xFFFFFFFF
+    value = (((cell_x + HASH_OFFSET) & mask) * HASH_PRIMES[0]) & mask
+    value ^= (((cell_y + HASH_OFFSET) & mask) * HASH_PRIMES[1]) & mask
+    value ^= (side * HASH_PRIMES[2]) & mask
+    value ^= value >> 13
+    value = (value * HASH_MIX) & mask
+    value ^= value >> 15
+    return (value & ((1 << HASH_BITS) - 1)) / float(1 << HASH_BITS)
 
 
 # Says whether a window of this value is lit when the share of lit windows is as given.
@@ -146,9 +227,12 @@ def is_lit(value, share=LIT_SHARE):
     return value is not None and value < share
 
 
-# Returns the colour of a glow pixel: the lit value, 1 for window glass, 0 for the rest.
-def glow_colour(value):
-    return (0.0, 0.0, 0.0) if value is None else (float(value), 1.0, 0.0)
+# Returns the colour of a glow pixel: the lit value in red, 1 for window glass in green and the window's room index
+# over 255 in blue (0 for none), 0 for the rest.
+def glow_colour(value, room=0):
+    if value is None:
+        return (0.0, 0.0, 0.0)
+    return (float(value), 1.0, min(max(int(room), 0), 255) / 255.0)
 
 
 # Returns the groups of faces that touch each other, from the points of each face: one list of face numbers per window.

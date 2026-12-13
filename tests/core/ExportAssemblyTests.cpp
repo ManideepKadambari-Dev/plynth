@@ -5,6 +5,8 @@
 
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportAssembly.h>
+#include <plynth/core/LightOutput.h>
+#include <plynth/core/Rooms.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -476,6 +478,61 @@ const AssemblyMesh& meshWithId(const ExportAssembly& assembly, const std::string
 
 }
 
+TEST_CASE("light strips export at realistic lumens, with ranges inside their room and shadows along walls", "[core][assembly][lights]")
+{
+    TempDir tmp("assembly-strips");
+    Project project = houseProject();
+    LightStrip cove;
+    cove.id = "ls1";
+    cove.kind = LightStripKind::Cove;
+    cove.points = {{0.5, 0.5}, {2.5, 0.5}, {2.5, 2.0}};
+    cove.z = 2.4;
+    cove.power = 16.0;
+    LightStrip soffit = cove;
+    soffit.id = "ls2";
+    soffit.kind = LightStripKind::Soffit;
+    soffit.points = {{0.5, -1.0}, {3.5, -1.0}};
+    project.plan.floors[0].lightStrips = {cove, soffit};
+    const ExportReport report = houseReport(tmp.path());
+    const ExportAssembly assembly = makeExportAssembly(report, nullptr, project);
+
+    // 16 W a metre would be 1600 lm a metre; a cove gives at most 300, so 2 m give 600 lm, not 3200.
+    const AssemblyComponent& inside = componentNamed(assembly, "Light_ls1_1");
+    CHECK(inside.light == AssemblyLightKind::Rect);
+    CHECK_THAT(inside.intensityLm, Catch::Matchers::WithinAbs(600.0, 1e-6));
+    CHECK(inside.castShadows);
+    CHECK(inside.radius >= kMinLightReach);
+    CHECK(inside.radius <= lightReach(600.0) + 1e-6);
+    CHECK(std::find(inside.tags.begin(), inside.tags.end(), "Room:r1") != inside.tags.end());
+
+    const AssemblyComponent& outside = componentNamed(assembly, "Light_ls2_1");
+    CHECK_THAT(outside.intensityLm, Catch::Matchers::WithinAbs(900.0, 1e-6));
+    CHECK(outside.castShadows);
+    CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(lightReach(900.0), 1e-6));
+    CHECK(std::find(outside.tags.begin(), outside.tags.end(), "Room:Outside") != outside.tags.end());
+
+    // A cove shines up and a soffit down; both lie along their piece, the cove's second piece along Y.
+    const auto axes = [](const AssemblyComponent& c) {
+        REQUIRE(c.transform.rotation.has_value());
+        const Vec3 r = *c.transform.rotation;
+        CHECK_THAT(r.x, Catch::Matchers::WithinAbs(0.0, 1e-9));
+        const double pitch = r.y * 3.14159265358979323846 / 180.0;
+        const double yaw = r.z * 3.14159265358979323846 / 180.0;
+        return std::pair<Vec3, Vec3>{Vec3{std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), -std::sin(pitch)},
+                                     Vec3{-std::sin(yaw), std::cos(yaw), 0.0}};
+    };
+    const auto [coveFacing, coveWidth] = axes(inside);
+    CHECK_THAT(coveFacing.z, Catch::Matchers::WithinAbs(1.0, 1e-9));
+    CHECK_THAT(std::abs(coveWidth.x), Catch::Matchers::WithinAbs(1.0, 1e-9));
+    const auto [soffitFacing, soffitWidth] = axes(outside);
+    CHECK_THAT(soffitFacing.z, Catch::Matchers::WithinAbs(-1.0, 1e-9));
+    CHECK_THAT(std::abs(soffitWidth.x), Catch::Matchers::WithinAbs(1.0, 1e-9));
+    const auto [turnedFacing, turnedWidth] = axes(componentNamed(assembly, "Light_ls1_2"));
+    CHECK_THAT(turnedFacing.z, Catch::Matchers::WithinAbs(1.0, 1e-9));
+    CHECK_THAT(std::abs(turnedWidth.y), Catch::Matchers::WithinAbs(1.0, 1e-9));
+    CHECK_THAT(componentNamed(assembly, "Light_ls1_2").rectSize[0], Catch::Matchers::WithinAbs(1.5, 1e-9));
+}
+
 TEST_CASE("a sample building gives its shell, part, library, door, light, footprint and front door components", "[core][assembly]")
 {
     TempDir tmp("assembly-make");
@@ -541,6 +598,13 @@ TEST_CASE("a sample building gives its shell, part, library, door, light, footpr
     CHECK_THAT(light.transform.location.x, Catch::Matchers::WithinAbs(1.5, 1e-9));
     CHECK_THAT(light.transform.location.z, Catch::Matchers::WithinAbs(2.4, 1e-9));
     CHECK(light.tags == std::vector<std::string>{"Plynth.Light", "Room:r1"});
+    const Floor& ground = project.plan.floors[0];
+    CHECK_THAT(light.intensityLm, Catch::Matchers::WithinAbs(markerLumens(LightKind::Ceiling, roomShape(ground, ground.rooms[0]).area), 1e-6));
+    CHECK(light.intensityLm >= kMinCeilingLumens);
+    CHECK(light.intensityLm <= kMaxCeilingLumens);
+    CHECK(light.castShadows);
+    CHECK(light.radius >= kMinLightReach);
+    CHECK(light.radius <= lightReach(light.intensityLm) + 1e-9);
 
     const AssemblyComponent& footprint = componentNamed(assembly, "Footprint");
     CHECK(footprint.kind == AssemblyComponentKind::Spline);
@@ -638,6 +702,16 @@ TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds
     const AssemblyComponent& one = componentNamed(placed, "Kit_Wall_300x300x20_a1b2c3d4e5f6_1");
     CHECK(one.materials == std::vector<std::string>{"Plaster", "Plaster"});
     CHECK(one.instances.size() == 1);
+    // Placed pieces give their glass to the building's glass mesh, so their hash differs from the listed kit's.
+    const AssemblyMesh& placedMesh = meshWithId(placed, "kit:Wall_300x300x20_a1b2c3d4e5f6");
+    CHECK(placedMesh.hash.size() == 40);
+    CHECK(placedMesh.hash != mesh.hash);
+
+    // A piece the worker joined into the shell's meshes (mergeParts) is still listed, but placed nowhere.
+    report.kit.mergedPieces = {piece.id};
+    const ExportAssembly merged = makeExportAssembly(report, &kit, houseProject());
+    CHECK(meshWithId(merged, "kit:Wall_300x300x20_a1b2c3d4e5f6").hash == placedMesh.hash);
+    for (const AssemblyComponent& c : merged.components) CHECK(c.name.rfind("Kit_", 0) != 0);
 }
 
 TEST_CASE("a building with its inside apart and an outside only version gives the shell halves, the exterior mesh and the tags the Blueprint reads", "[core][assembly]")

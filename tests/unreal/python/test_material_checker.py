@@ -151,10 +151,33 @@ class CeilingTests(unittest.TestCase):
 
     # Room ceilings are found by their slot names, the building's own and the parts'.
     def test_slot_names(self):
-        for name in ("Ceiling_r3aszkjhe", "Living_Ceiling", "ceiling"):
+        for name in ("Ceiling_r3aszkjhe", "Living_Ceiling", "ceiling", "RoofSoffit_f1_00", "SlabSoffit_f1",
+                     "Soffit_f8r2bb73x_cn8kx00x4r_Canopy"):
             self.assertTrue(ceilings.CEILING_SLOT.search(name), name)
-        for name in ("CeilingLight", "Floor_r3aszkjhe", "Exterior_Wall"):
+        for name in ("CeilingLight", "Floor_r3aszkjhe", "Exterior_Wall", "Fascia_f1_00", "SoffitLight"):
             self.assertFalse(ceilings.CEILING_SLOT.search(name), name)
+
+    # Kit ceiling pieces are found by their mesh name, other kit pieces are not.
+    def test_kit_ceiling_names(self):
+        self.assertTrue(ceilings.KIT_CEILING.search("SM_Kit_Ceiling_50x2x9_0919aa72ca7b"))
+        self.assertFalse(ceilings.KIT_CEILING.search("SM_Kit_Floor_50x2x9_f80b906daef8"))
+
+    # A distance field setting the engine does not read back counts as unknown, not as two sided.
+    def test_unread_distance_field_is_unknown(self):
+        class Settings:
+            def get_editor_property(self, name):
+                raise AttributeError(name)
+
+        class Tools:
+            def get_lod_build_settings(self, mesh, level):
+                return Settings()
+
+        original = ceilings.ue.mesh_tools
+        ceilings.ue.mesh_tools = lambda: Tools()
+        try:
+            self.assertIsNone(ceilings.two_sided_field(object()))
+        finally:
+            ceilings.ue.mesh_tools = original
 
     # A ceiling that faces down into its room has no faults.
     def test_a_ceiling_facing_down_passes(self):

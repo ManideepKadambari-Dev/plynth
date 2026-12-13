@@ -59,27 +59,41 @@ def stations(profile, radius, rise, rings):
     return out
 
 
-# Returns the arc length from the foot to fraction t on the same curve, for the polar UVs: a function of t.
-def length_table(profile, radius, rise):
+# Returns a function (x, z) -> arc length from the foot to the nearest point of the same curve, where x is the distance
+# from the axis scaled to the mean radius and z the height above the foot. A point of a steep part of the dome has
+# almost the same x all the way up, so its place along the surface has to come from the nearest point and not from x
+# alone. The inner surface lies a thickness inside the curve, so its nearest points are the ones the outer face has.
+def length_locator(profile, radius, rise):
     ts = [math.sin(0.5 * math.pi * (1.0 - j / FINE)) for j in range(FINE + 1)]
+    xs = [t * radius for t in ts]
+    zs = [profile(t) * rise for t in ts]
     lengths = [0.0]
-    for a, b in zip(ts, ts[1:]):
-        lengths.append(lengths[-1] + math.hypot((a - b) * radius, (profile(a) - profile(b)) * rise))
+    for j in range(FINE):
+        lengths.append(lengths[-1] + math.hypot(xs[j + 1] - xs[j], zs[j + 1] - zs[j]))
+    step = 25
 
-    def length(t):
-        t = min(1.0, max(0.0, t))
-        # ts runs from 1 down to 0, so search from the end
-        lo, hi = 0, FINE
-        while hi - lo > 1:
-            mid = (lo + hi) // 2
-            if ts[mid] >= t:
-                lo = mid
-            else:
-                hi = mid
-        span = ts[lo] - ts[hi]
-        f = 0.0 if span <= 0 else (ts[lo] - t) / span
-        return lengths[lo] + (lengths[hi] - lengths[lo]) * f
-    return length
+    def squared(j, x, z):
+        return (xs[j] - x) ** 2 + (zs[j] - z) ** 2
+
+    def locate(x, z):
+        best = min(range(0, FINE + 1, step), key=lambda j: squared(j, x, z))
+        lo, hi = max(0, best - step), min(FINE, best + step)
+        best = min(range(lo, hi + 1), key=lambda j: squared(j, x, z))
+        found, gap = lengths[best], squared(best, x, z)
+        for other in (best - 1, best + 1):
+            if other < 0 or other > FINE:
+                continue
+            a, b = (other, best) if other < best else (best, other)
+            dx, dz = xs[b] - xs[a], zs[b] - zs[a]
+            size = dx * dx + dz * dz
+            if size <= 0.0:
+                continue
+            f = max(0.0, min(1.0, ((x - xs[a]) * dx + (z - zs[a]) * dz) / size))
+            distance = (xs[a] + dx * f - x) ** 2 + (zs[a] + dz * f - z) ** 2
+            if distance < gap:
+                found, gap = lengths[a] + (lengths[b] - lengths[a]) * f, distance
+        return found
+    return locate
 
 
 # Returns the inner curve of an outer curve: points (r, z) from the foot to the top, moved inward by d. The foot is

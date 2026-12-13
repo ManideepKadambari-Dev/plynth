@@ -1,15 +1,19 @@
 import os
 
-from .. import assembly, importing, kit_shared, mesh_settings, ue
+from .. import assembly, components, importing, kit_shared, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
 
 # Puts the building's kit pieces in the shared kit folder, which every building of the project uses. A piece that is
 # already there with the same fingerprint is left alone, a piece that is missing is imported, and a piece that is there
-# with another fingerprint stops the send, because a shared piece is never overwritten. Nothing is ever deleted
-# here: a piece another building uses stays whatever this building holds. Every piece then gets Nanite, unless the
-# link or the quality target turns it off or a component of this building shows a translucent material on it.
+# with another fingerprint stops the send, because a shared piece is never overwritten. Pieces are made under a name
+# with the content version (kit_shared.CONTENT_SUFFIX), so a piece an older send made, with its doors, windows and
+# glass, stays for the buildings that still use it and is never changed under them. Nothing is ever deleted here: a
+# piece another building uses stays whatever this building holds, and "link unreal clean" removes the older pieces
+# once no building uses them. Every piece then gets Nanite, unless the
+# link or the quality target turns it off or a component of this building shows a translucent material on a slot the
+# piece has.
 @step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
 def run(ctx):
     layout = ctx.read_kit_layout()
@@ -24,6 +28,8 @@ def run(ctx):
         asset = ue.load(path)
         if asset is not None:
             existing[path] = ue.get_tag(asset, ue.TAG_SOURCE)
+    keys = assembly.keys_by_asset(ctx)
+    placed = set(keys)
     planned = kit_shared.plan_pieces(layout, ctx.kit_folder, existing)
     for piece, path, action in planned:
         if action == kit_shared.ACTION_CONFLICT:
@@ -38,10 +44,14 @@ def run(ctx):
             raise LinkError("import_failed", "The kit piece %s is not in Unreal after the import." % path)
         claim(ctx, asset, path, "created" if path in created else "unchanged", piece["hash"])
         ctx.mesh_assets[piece["mesh"]] = path
-    keys = assembly.keys_by_asset(ctx)
-    for piece, path, _ in planned:
+    for piece, path, action in planned:
         asset = ue.load(path)
-        wanted = mesh_settings.wants_nanite(ctx, asset, False, keys.get(piece["mesh"], ()))
+        shown = assembly.keys_on_slots(keys.get(piece["mesh"]), components.mesh_slot_names(asset))
+        # Glass any building shows on the piece is kept as a tag, so a building without it does not turn Nanite back on.
+        if "translucent" in mesh_settings.key_blends(ctx, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT):
+            ue.set_tag(asset, kit_shared.TAG_TRANSLUCENT, "1")
+            ctx.touched(asset, path)
+        wanted = mesh_settings.wants_nanite(ctx, asset, False, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT)
         mesh_settings.apply_nanite(ctx, asset, path, wanted)
 
 
@@ -70,12 +80,13 @@ def clear_folder(folder):
     ue.delete_folder_if_empty(folder)
 
 
-# Records a shared kit piece. A piece this send made gets the fingerprint, the kit tag and the job; it is not tagged
-# as one building's, so no building's cleanup ever looks at it.
+# Records a shared kit piece. A piece this send made gets the fingerprint, the kit tag, the job and the content version;
+# it is not tagged as one building's, so no building's cleanup ever looks at it.
 def claim(ctx, asset, path, action, full_hash):
     ctx.expected.add(path)
     if action == "created":
         ue.set_tag(asset, ue.TAG_SOURCE, full_hash)
         ue.set_tag(asset, kit_shared.TAG_KIT, "1")
         ue.set_tag(asset, ue.TAG_JOB, ctx.job["job_id"])
+        ue.set_tag(asset, kit_shared.TAG_CONTENT, kit_shared.CONTENT_VERSION)
     ctx.result.asset(path, ue.kind_of(asset), action)

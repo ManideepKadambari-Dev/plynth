@@ -21,7 +21,10 @@ using Json = nlohmann::ordered_json;
 
 // Issue 249: a largest texture size for the textures that only one kind of part uses. The kinds are the ones the
 // parts file names (exporting/part_kinds.py).
-inline constexpr std::string_view kPartTextureKinds[] = {"item", "dressing", "door", "window", "railing", "stair", "part"};
+inline constexpr std::string_view kPartTextureKinds[] = {"item", "door", "window", "railing", "stair", "part"};
+
+// The kind set dressing had before 0.6.0 removed it. A saved size for it is dropped when the project is read.
+inline constexpr std::string_view kRemovedDressingKind = "dressing";
 
 // True for a kind of part a texture size can be set for.
 bool isPartTextureKind(std::string_view kind);

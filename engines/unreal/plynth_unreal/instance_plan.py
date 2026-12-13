@@ -63,7 +63,8 @@ def close_all(left, right):
 # Works out what a material's instance sets, from its entry in the materials file and the texture asset names
 # by file. Anything at its default is left out, so the master decides it. The result holds only plain
 # values: switches, scalars and vectors by parameter name, textures by parameter name to asset name, the master's
-# default textures by parameter name to asset name, the property overrides (blend, shading model, two sided) and
+# default textures by parameter name to asset name, the property overrides (blend, shading model, two sided, and
+# for a cut-out the opacity level it is cut at when the file gives one) and
 # the names of what the master cannot show ("not_exact"). weathering says the file has the
 # building's weathering, which every building material that is not furniture blends. Nothing here needs the
 # engine.
@@ -106,6 +107,8 @@ def plan(entry, texture_assets, weathering=False, shape_wear=False):
              "two_sided": bool(overrides["two_sided"]),
              "overrides": {"blend": blend, "model": model, "two_sided": bool(overrides["two_sided"])},
              "not_exact": not_exact}
+    if blend == "masked" and entry.get("opacity_clip") is not None:
+        found["overrides"]["opacity_clip"] = round(float(entry["opacity_clip"]), 5)
     if defaults:
         found["defaults"] = defaults
     return found
@@ -222,7 +225,9 @@ SEE_THROUGH_SCALARS = ("Opacity", "Transmission")
 
 # Returns the plan of the opaque version of a see-through material (issue 253): the same instance settings with the
 # see-through parts taken out, a dark glass colour, a smooth surface and a strong reflection. It lights up at night
-# (issue 270), as does the interior window made from it.
+# (issue 270), as does the interior window made from it. It is masked like the interior window, so it hides the panes
+# of the still door leaves and window sashes when the building's glass component asks for that (the master's opacity
+# mask is 1 everywhere else, so it looks as an opaque one).
 def opaque_glass_plan(entry, wanted):
     found = copy.deepcopy(wanted)
     for name in SEE_THROUGH_SWITCHES:
@@ -238,14 +243,15 @@ def opaque_glass_plan(entry, wanted):
     found["switches"]["UseSpecular"] = True
     found["scalars"]["Specular"] = FAR_GLASS_SPECULAR
     found["switches"]["UseNightWindows"] = True
-    found["overrides"] = {"blend": "opaque", "model": "standard", "two_sided": found["two_sided"]}
+    found["overrides"] = {"blend": "masked", "model": "standard", "two_sided": found["two_sided"]}
     found["not_exact"] = []
     return found
 
 
 # Returns the plan of the interior window version of a see-through material (issue 257): the opaque glass with the
-# room pictures of the interiors atlas behind it. interiors holds the atlas asset name, its columns, rows and room
-# count, the back wall fraction and the room size in metres.
+# room pictures of the interiors atlas behind it, masked as the opaque glass is.
+# interiors holds the atlas asset name, its columns, rows and room count, the back wall fraction and the room size in
+# metres.
 def interior_plan(entry, wanted, interiors):
     found = opaque_glass_plan(entry, wanted)
     found["switches"]["UseInteriorMapping"] = True

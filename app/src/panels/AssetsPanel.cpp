@@ -395,6 +395,15 @@ void AssetsPanel::buildDetails()
     Theme::setTone(problems_, Tone::Warning);
     problems_->setToolTip(tr("Warnings from the import and the last render"));
     box->addWidget(problems_);
+
+    sourceNotes_ = new QLabel(body);
+    sourceNotes_->setTextFormat(Qt::PlainText);
+    sourceNotes_->setWordWrap(true);
+    sourceNotes_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    t.setText(sourceNotes_, TextRole::Small);
+    sourceNotes_->setToolTip(tr("What the model's own files say about its title, author and license, word for word. "
+                                "The license report of an export prints it"));
+    box->addWidget(sourceNotes_);
     box->addSpacing(t.gapTight());
 
     auto* fields = new InspectorSection(tr("Details"), body);
@@ -486,8 +495,8 @@ void AssetsPanel::buildDetails()
         shownColour_ = {picked.redF(), picked.greenF(), picked.blueF()};
         saveLight();
     });
-    lightPower_ = spin(0.0, 100000.0, 1.0, tr("Power in watts"));
-    lightSection_->addRow(tr("Power (W)"), lightPower_);
+    lightPower_ = spin(0.0, 100000.0, 1.0, tr("Power in LED watts, the same as light strips and fixtures"));
+    lightSection_->addRow(tr("Power (LED W)"), lightPower_);
     lightAngle_ = spin(1.0, 180.0, 5.0, tr("Spot: the full cone in degrees"));
     lightSection_->addRow(tr("Angle"), lightAngle_);
     lightWidth_ = spin(0.01, 100.0, 0.05, tr("Rect: width in metres"));
@@ -872,6 +881,23 @@ void AssetsPanel::showDetails()
             problems << fromCore(warning.message);
     problems_->setText(breakable(problems.join(QLatin1Char('\n'))));
     problems_->setVisible(!problems.isEmpty());
+    QStringList notes;
+    if (info.status.ok() && info.info.sourceNotes) {
+        const plynth::AssetSourceNotes& said = *info.info.sourceNotes;
+        const auto add = [&](const QString& label, const std::string& text) {
+            if (!text.empty())
+                notes << label + QStringLiteral(": ") + fromCore(text);
+        };
+        add(tr("Title in the source"), said.title);
+        add(tr("Author in the source"), said.author);
+        add(tr("License in the source"), said.licenseText);
+        add(tr("License address"), said.licenseUrl);
+        add(tr("Source address"), said.sourceUrl);
+        add(tr("Copyright"), said.copyright);
+        add(tr("Read from"), said.file);
+    }
+    sourceNotes_->setText(breakable(notes.join(QLatin1Char('\n'))));
+    sourceNotes_->setVisible(!notes.isEmpty());
     std::error_code compareError;
     compare_->setVisible(std::filesystem::is_regular_file(
         record.folder / plynth::pathFromUtf8(plynth::kComparePictureName), compareError));

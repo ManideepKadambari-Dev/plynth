@@ -195,8 +195,9 @@ class UdimTests(LayoutTest):
 
 
 class SecondUvTests(LayoutTest):
-    # A material whose image reads the second UV map "Detail" through a node that needs a bake keeps that UV map
-    # for its maps, and the bake reads the image through it, not through a squashed first UV map.
+    # A material whose image reads the second UV map "Detail" through a node that needs a bake has its maps laid
+    # out in that UV map: the bake reads the image through it, not through a squashed first UV map. The layout is
+    # then moved into the first UV map, which every engine reads, and what that held is kept beside it.
     def test_bake_through_second_uv(self):
         picture = halves_png(self.path("in", "detail.png"))
         material, principled = new_material("Painted")
@@ -215,7 +216,7 @@ class SecondUvTests(LayoutTest):
         self.assertTrue(result["ok"], result["error"])
         self.assert_result_valid(result)
         entry = self.entry(result, "Painted")
-        self.assertEqual(entry.get("uv_map"), "Detail")
+        self.assertIsNone(entry.get("uv_map"))
         left, right = half_means(self.map_file(entry, "base_color"))
         self.assert_near(left, RED, "the left half")
         self.assert_near(right, BLUE, "the right half")
@@ -223,7 +224,16 @@ class SecondUvTests(LayoutTest):
         self.open_asset()
         rebuilt = bpy.data.materials["Painted"]
         names = {n.uv_map for n in rebuilt.node_tree.nodes if n.bl_idname == "ShaderNodeUVMap"}
-        self.assertEqual(names, {"Detail"})
+        self.assertEqual(names, set())
+        layers = next(obj for obj in bpy.data.objects if obj.type == "MESH").data.uv_layers
+        self.assertEqual([layer.name for layer in layers], ["UVMap", "Detail", "PlynthSource"])
+
+        # Returns the UVs of a layer, rounded.
+        def uvs(layer):
+            return [tuple(round(value, 4) for value in item.vector) for item in layer.uv]
+
+        self.assertEqual(uvs(layers["UVMap"]), uvs(layers["Detail"]))
+        self.assertEqual(set(uvs(layers["PlynthSource"])), {(0.1, 0.1)})
 
 
 class MtlBumpTests(LayoutTest):

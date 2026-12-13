@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -80,7 +81,9 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(parameters.CUSTOM_DATA_FLOATS, len(parameters.CUSTOM_DATA_DEFAULT))
         self.assertEqual(parameters.CUSTOM_DATA_INDEX, {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5,
                                                         "PlynthCopyValues0": 6, "PlynthCopyValues1": 10,
-                                                        "PlynthCopyValues2": 14, "PlynthCopyValues3": 18})
+                                                        "PlynthCopyValues2": 14, "PlynthCopyValues3": 18,
+                                                        "PlynthLeafGlass": 22, "PlynthRoomKnown": 23,
+                                                        "PlynthRoomBits": 24})
         self.assertEqual(parameters.default_of("PlynthVariation"), (1.0, 1.0, 1.0, 0.0))
 
 
@@ -122,8 +125,24 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(far["values"]["min_distance"], 8000.0)
         self.assertEqual(far["values"]["materials"], ["frame", "glass_clear@far"])
         self.assertIn("Plynth.FarGlass", far["values"]["tags"])
+        self.assertIs(far["values"]["collision"], False)
+        self.assertNotIn("collision", near["values"])
         self.assertNotIn("max_distance", wall["values"])
         self.assertEqual(needed, [("glass_clear", "far")])
+
+    # A glass component with a farthest draw distance, such as one the far version takes over from, keeps it: the twin
+    # stops there too, and a component that stops before the far glass distance gets no twin and no far glass limit.
+    def test_far_glass_keeps_the_draw_limit(self):
+        near_glass = bp.spec("Shell_f1_Glass", "mesh", "shell", mesh="/Game/G", materials=[], max_draw_cm=20000.0)
+        short_glass = bp.spec("Shed_Glass", "mesh", "shell", mesh="/Game/G2", materials=[], max_draw_cm=5000.0)
+        out, _ = looks.apply([near_glass, short_glass], looks.read(job_looks(far_glass={"distance": 80})),
+                             lambda item: ["glass_clear"], lambda key: key in GLASS, lambda key: False)
+        self.assertEqual([item["name"] for item in out], ["Shell_f1_Glass", "Shell_f1_Glass_Far", "Shed_Glass"])
+        glass, twin, shed = out
+        self.assertEqual(glass["values"]["max_distance"], 8000.0)
+        self.assertEqual((twin["values"]["min_distance"], twin["values"]["max_distance"]), (8000.0, 20000.0))
+        self.assertNotIn("max_distance", shed["values"])
+        self.assertNotIn("min_distance", shed["values"])
 
     # Fake interiors swap the glass for the interior window and make no twin, even with far glass on.
     def test_interiors(self):
@@ -178,13 +197,14 @@ class ApplyTests(unittest.TestCase):
 
 
 class PlanTests(unittest.TestCase):
-    # The far glass is opaque, dark, smooth and reflective, and takes out every see-through part.
+    # The far glass is opaque, dark, smooth and reflective, and takes out every see-through part. It is masked, so the
+    # glass component's leaf glass switch hides the still leaves' panes in it too.
     def test_opaque_glass(self):
         glass = entry("glass_clear", "translucent")
         wanted = instance_plan.plan(glass, {})
         self.assertEqual(wanted["overrides"]["blend"], "translucent")
         far = instance_plan.opaque_glass_plan(glass, wanted)
-        self.assertEqual(far["overrides"]["blend"], "opaque")
+        self.assertEqual(far["overrides"]["blend"], "masked")
         self.assertNotIn("Opacity", far["scalars"])
         self.assertTrue(far["switches"]["UseSpecular"])
         self.assertEqual(far["scalars"]["Roughness"], instance_plan.FAR_GLASS_ROUGHNESS)
@@ -203,7 +223,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(found["textures"]["InteriorAtlas"], "/Game/Plynth/V/Textures/T_V_Interiors")
         self.assertEqual(found["vectors"]["InteriorGrid"], [4.0, 2.0, 6.0, 0.5])
         self.assertEqual(found["vectors"]["InteriorRoomSize"], [400.0, 280.0, 500.0, 0.0])
-        self.assertEqual(found["overrides"]["blend"], "opaque")
+        self.assertEqual(found["overrides"]["blend"], "masked", "masked, so it hides the still leaves' panes")
+        far = instance_plan.opaque_glass_plan(glass, instance_plan.plan(glass, {}))
+        self.assertEqual(far["overrides"]["blend"], "masked")
 
     # A kit piece's material gets its tile size into the tiling; one metre tiles and world mapping need nothing.
     def test_kit_tiling(self):
@@ -252,7 +274,8 @@ class GraphTests(unittest.TestCase):
         found = dict((made.properties.get("parameter_name"), made) for made in recorder.made
                      if made.properties.get("use_custom_primitive_data"))
         self.assertEqual(sorted(found), ["PlynthCopyValues0", "PlynthCopyValues1", "PlynthCopyValues2",
-                                         "PlynthCopyValues3", "PlynthDirt", "PlynthRandom", "PlynthVariation"])
+                                         "PlynthCopyValues3", "PlynthDirt", "PlynthLeafGlass", "PlynthRandom",
+                                         "PlynthRoomBits", "PlynthRoomKnown", "PlynthVariation"])
         for name, index in parameters.CUSTOM_DATA_INDEX.items():
             self.assertEqual(found[name].properties["primitive_data_index"], index)
         reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionPerInstanceCustomData"]
@@ -281,7 +304,24 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-8")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-14")
+
+    # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
+    def test_leaf_panes(self):
+        recorder = self.build()
+        reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionTextureCoordinate"
+                 and made.properties.get("coordinate_index") == parameters.LEAF_GLASS_UV]
+        # One for the leaf marks in U, one for the window values in V that the night code reads.
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(parameters.LEAF_GLASS_UV, 1)
+        self.assertEqual(parameters.LEAF_GLASS_INDEX, 22)
+        kept = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionOneMinus"
+                and any(link[0] is not made and link[2] is made for link in recorder.links)]
+        self.assertTrue(kept)
+        mask = recorder.outputs["MaterialProperty.MP_OPACITY_MASK"]
+        self.assertEqual(type(mask).__name__, "MaterialExpressionMultiply",
+                         "the opacity mask, which a masked interior window uses, also hides the leaves' panes")
+        self.assertTrue(any(link[0] in kept and link[2] is mask for link in recorder.links))
 
     # A component without custom data reads a tint of 0, which must leave the colour as it is, never black.
     def test_zero_tint_is_no_tint(self):
@@ -332,6 +372,108 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(many.props["instance_start_cull_distance"], 6000)
         self.assertEqual(many.props["instance_end_cull_distance"], 0)
         self.assertEqual(components.custom_data_of(many), [])
+
+    # The far version, one instance, draws from its swap distance on: Nanite keeps an instance's nearest distance only
+    # with an end, so the end lies past any level. The looks check reads the same range back with no problem.
+    def test_far_version_instance_distances(self):
+        from plynth_unreal.checks import looks as looks_check
+        far = bp.spec(assembly.FAR_NAME, "instanced", "shell", mesh="/Game/Far", instances=[bp.transform()],
+                      min_draw_cm=20000.0, far=True)
+        template = Template("InstancedStaticMeshComponent")
+        components.write_looks(template, far["values"], True)
+        self.assertEqual(template.props["instance_min_draw_distance"], 20000)
+        self.assertEqual(template.props["instance_end_cull_distance"], components.NO_END_CM)
+
+        class Context:
+            components = [far]
+            groups = ["shell"]
+
+        self.assertEqual(looks_check.template_problems(Context(), {far["name"]: template}), [])
+        template.props["instance_end_cull_distance"] = 0
+        self.assertEqual(len(looks_check.template_problems(Context(), {far["name"]: template})), 1)
+
+
+class CopyComponent:
+    # A Plynth component of a placed copy, holding its own custom data as the engine keeps it on the copy.
+    def __init__(self, name, data, tags=(bp.MADE_TAG,)):
+        self.name = name
+        self.data = list(data)
+        self.tags = list(tags)
+
+    def get_name(self):
+        return self.name
+
+    def get_editor_property(self, name):
+        if name == "component_tags":
+            return self.tags
+        if name == "custom_primitive_data":
+            return type("Data", (), {"get_editor_property": lambda inner, key: self.data})()
+        raise AttributeError(name)
+
+    def modify(self):
+        pass
+
+    def set_default_custom_primitive_data_float(self, index, value):
+        self.data += [0.0] * (index + 1 - len(self.data))
+        self.data[index] = value
+
+
+class CopyActor:
+    # A placed copy of the building with its components.
+    def __init__(self, label, parts):
+        self.label = label
+        self.parts = parts
+
+    def get_actor_label(self):
+        return self.label
+
+    def modify(self):
+        pass
+
+    def get_components_by_class(self, cls):
+        return self.parts
+
+
+class CopyLooksTests(unittest.TestCase):
+    # The whole list: the copy's six, the planned numbers after them, zeros over what an earlier send left beyond.
+    def test_copy_custom_data(self):
+        own = [0.5, 0.6, 0.7, 0.1, 0.2, 0.3]
+        self.assertEqual(looks.copy_custom_data(own, None), own)
+        planned = [1.0] * 6 + [0.25] * 16 + [1.0]
+        self.assertEqual(looks.copy_custom_data(own, planned), own + [0.25] * 16 + [1.0])
+        self.assertEqual(looks.copy_custom_data(own, [1.0] * 6, own + [0.25] * 16 + [1.0]), own + [0.0] * 17)
+
+    # A copy with its own variation gets the numbers after its six as the Blueprint has them this send, so a leaf glass
+    # switch or copy values of an earlier send do not stay on it; the looks check reads the same list.
+    def test_copy_keeps_no_stale_numbers(self):
+        from plynth_unreal.checks import looks as looks_check
+        stale = [1.0] * 6 + [0.5] * 16 + [1.0]
+        glass = CopyComponent("Shell_Glass", stale)
+        wall = CopyComponent("Shell_f1", stale)
+        leaf = CopyComponent("Static_Door_o1", [1.0] * 6, tags=(bp.MADE_TAG, "Plynth.StaticLeaf"))
+        actor = CopyActor("Villa2", [glass, wall, leaf])
+
+        class Context:
+            job = {"looks": {"copies": [{"label": "Villa2", "tint": [0.5, 0.5, 0.5], "wear": 0, "dirt": 0,
+                                         "random": 0}]}}
+            components = [bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/G", materials=[],
+                                  custom_data=[1.0] * 6 + [0.0] * 16 + [1.0]),
+                          bp.spec("Shell_f1", "mesh", "shell", mesh="/Game/S", materials=[])]
+            result = type("Result", (), {"note": lambda inner, text: None})()
+            looks = None
+        ctx = Context()
+        ctx.looks = looks.read(ctx.job)
+        with mock.patch.object(looks_step.blueprint_step, "placed_copies", lambda c: [actor]), \
+                mock.patch.object(looks_check.steps, "placed_copies", lambda c: [actor]), \
+                mock.patch.object(unreal, "ScopedEditorTransaction", mock.MagicMock(), create=True), \
+                mock.patch.object(unreal, "PrimitiveComponent", object, create=True):
+            looks_step.copies(ctx)
+            self.assertEqual(glass.data, [0.5, 0.5, 0.5, 0.0, 0.0, 0.0] + [0.0] * 16 + [1.0])
+            self.assertEqual(wall.data, [0.5, 0.5, 0.5, 0.0, 0.0, 0.0] + [0.0] * 17)
+            self.assertEqual(leaf.data, [1.0] * 6)
+            self.assertEqual(looks_check.copy_problems(ctx), [])
+            wall.data[22] = 1.0
+            self.assertEqual(len(looks_check.copy_problems(ctx)), 1)
 
 
 class InteriorsFileTests(unittest.TestCase):

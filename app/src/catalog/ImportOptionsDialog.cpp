@@ -15,7 +15,7 @@
 
 namespace plynth::app {
 
-// Builds the four controls from the options used last, in two sections on one label grid.
+// Builds the five controls from the options used last, in two sections on one label grid.
 ImportOptionsDialog::ImportOptionsDialog(const QString& what, QWidget* parent)
     : DialogFrame(tr("Import options"),
                   tr("Options for %1. Turn a model that lies on its back or its side upright, and choose how "
@@ -60,6 +60,17 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& what, QWidget* parent)
     surface_->setToolTip(tr("On: a material that uses object or generated coordinates is baked over the model, so the "
                             "maps match how it looked. Off: it is baked over a flat square and may look different."));
     baking->addWide(surface_);
+
+    normal_ = new QComboBox(this);
+    normal_->setStyle(t.controlStyle());
+    normal_->addItem(tr("Automatic (from the file names)"), QStringLiteral("auto"));
+    normal_->addItem(tr("OpenGL"), QStringLiteral("opengl"));
+    normal_->addItem(tr("DirectX (flips green)"), QStringLiteral("directx"));
+    normal_->setCurrentIndex(std::max(0, normal_->findData(last.normal)));
+    normal_->setToolTip(tr("The type of the model's normal maps. Pick DirectX when bumps look pushed in, as with many "
+                           "models made for Unreal. A map with dx in its name is found by itself"));
+    WheelGuard::guard(normal_);
+    baking->addRow(tr("Normal maps"), normal_);
     content()->addWidget(baking);
     content()->addStretch(1);
 
@@ -78,6 +89,7 @@ ImportOptions ImportOptionsDialog::options() const
     out.rotateY = turnY_->currentData().toInt();
     out.bakeSize = bake_->currentData().toInt();
     out.surfaceBake = surface_->isChecked();
+    out.normal = normal_->currentData().toString();
     return out;
 }
 

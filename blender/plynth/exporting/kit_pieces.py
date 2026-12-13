@@ -7,7 +7,7 @@ import bmesh
 import bpy
 from mathutils import Matrix
 
-from . import Step, sanitize
+from . import Step, kit_rules, sanitize
 from .. import fills as fills_package
 from .. import meshes, registry, surfaces
 from ..building import bevel as build_bevel
@@ -71,6 +71,8 @@ def run(ctx):
         ctx.state["meshes"].append(made)
         ctx.state["collision"] += hulls
     ctx.state["kit_problems"] = shim.state["problems"]
+    from . import kit_merge
+    kit_merge.register_slots(ctx)
 
 
 # Returns the Kit collection, linked under the scene (not under the building's collections), made on first use.
@@ -278,9 +280,7 @@ def asset_parts(asset, collection):
             continue
         copy = bpy.data.objects.new(part.name + "_kit", part.data.copy())
         matrix = placement @ part.matrix_world
-        copy.data.transform(matrix)
-        if matrix.determinant() < 0:
-            copy.data.flip_normals()
+        meshes.transform_mesh(copy.data, matrix)
         collection.objects.link(copy)
         parts.append(copy)
     return parts
@@ -326,7 +326,8 @@ def make_collision(piece, collection):
 
 
 # Makes one piece: walls, the openings cut, the sharp edges rounded, big faces triangulated, doors and windows
-# fitted, and its collision. Returns the mesh object and the collision objects.
+# fitted when the kit's pieces get them (kit_rules.pieces_get_fills), and its collision. Returns the mesh object and
+# the collision objects.
 def make_piece(ctx, shim, kit, piece, collection):
     obj = make_walls(ctx, piece, collection)
     bpy.context.view_layer.update()
@@ -341,7 +342,7 @@ def make_piece(ctx, shim, kit, piece, collection):
         build_bevel.bevel(shim, "kit", obj, width, kit["bevel"]["segments"], weighted=True)
     shim.state["walls_objects"] = {"kit": obj}
     triangulate.run(shim)
-    if kit["fill_openings"]:
+    if kit_rules.pieces_get_fills(kit):
         add_fills(ctx, shim, piece, obj)
     build_materials.scale_uvs([obj], tile_sizes(ctx), placements(ctx))
     drop_helpers(obj)

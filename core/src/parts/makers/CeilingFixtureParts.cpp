@@ -1,5 +1,7 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/CeilingFixtures.h"
+#include "plynth/core/LightOutput.h"
+#include "plynth/core/Rooms.h"
 #include "plynth/core/PartAssets.h"
 
 #include "ceilings/CeilingShapes.h"
@@ -108,7 +110,7 @@ public:
             const bool own = set.asset ? placeAsset(input, set, size, places, out) : true;
             if (own) out.parts.push_back(makePart(floor, *room, set, *kind, places));
             const std::size_t first = out.spots.size();
-            if (kind->lights()) addSpots(set, *kind, places, out);
+            if (kind->lights()) addSpots(set, *kind, places, roomShape(floor, *room).area, out);
             if (!own) moveToBulbs(input, set, placedBefore, first, out);
         }
         return out;
@@ -194,10 +196,12 @@ private:
         }
     }
 
-    // A spot light just under each fixture, shining straight down as wide as its kind spreads light.
-    static void addSpots(const FixtureSet& set, const FixtureKind& kind, const std::vector<Placed>& places, PartOutput& out)
+    // A spot light just under each fixture, shining straight down as wide as its kind spreads light, as bright as its
+    // watts give within its share of the room's area.
+    static void addSpots(const FixtureSet& set, const FixtureKind& kind, const std::vector<Placed>& places, double roomArea,
+                         PartOutput& out)
     {
-        const double power = set.power.value_or(kind.defaultPower());
+        const double power = blenderWatts(fixtureLumens(set.power.value_or(kind.defaultPower()), roomArea, places.size()));
         const double drop = kind.size().height + ceilings::kLightBelow;
         for (const Placed& place : places) {
             const Vec2 c = planToWorld({place.at.x, place.at.y});

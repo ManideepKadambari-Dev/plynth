@@ -2,7 +2,7 @@ import os
 
 import unreal
 
-from .. import importing, jobfile, master, mesh_settings, night, parameters, texture_settings, ue
+from .. import importing, instance_plan, jobfile, master, mesh_settings, night, parameters, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -13,14 +13,36 @@ ROUGHNESS = 0.9
 # value of each window in red and the window glass in green. The material glows lit windows at night only.
 GLOW_SUFFIX = "_Glow.png"
 GLOW_TAG = "PlynthFarGlow"
-GLOW_VERSION = "far-glow-1"
+GLOW_VERSION = "far-glow-5"
 # The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
 # values by it so a street of copies is lit differently.
+# When the far version carries the room switch (its component's custom primitive data, as the building's glass:
+# PlynthRoomKnown, the four room words, then PlynthRoomLamps, the rooms with lights at the send), its windows glow as
+# much as the share of those rooms that are lit now (every window of a room, the others by the lit share), so turning
+# rooms off dims the building far away as a whole. The far version's windows are not switched room by room: its bake
+# does not place every window in the room the building glass does, so a room's windows would stay lit far away. The
+# glow picture's blue holds each window's room index, which says which windows belong to a room.
 GLOW_CODE = """
 float3 seed = frac(Place * 0.00731);
 float shift = frac(dot(seed.yz, float2(7.31, 3.77)));
 float lit = frac(Mask.r + shift) < Share ? 1.0 : 0.0;
-return float3(%s) * (Mask.g * lit * saturate(Night));
+float dim = 1.0;
+if (Known > 0.5 && Lamps > 0.5 && Mask.b * 255.0 >= 0.5) {
+    uint on = countbits((uint)B0) + countbits((uint)B1) + countbits((uint)B2) + countbits((uint)B3);
+    lit = 1.0;
+    dim = saturate((float)on / Lamps);
+}
+return float3(%s) * (Mask.g * lit * dim * saturate(Night));
+"""
+# The room switch's inputs of the far glow and their custom primitive data index: the flag, the four room words, then
+# the number of rooms with lights.
+ROOM_DATA = (("Known", parameters.ROOM_KNOWN_INDEX),) + tuple(
+    ("B%d" % index, parameters.ROOM_BITS_INDEX + index) for index in range(parameters.ROOM_WORDS)) + (
+    ("Lamps", parameters.ROOM_LAMPS_INDEX),)
+# At night the window glass of the far picture, baked by day, turns to the dark colour of the glass twin, so a lit
+# window shows only its warm glow and an unlit one reads dark, as the twin nearer by shows them. By day it is the picture.
+DARK_GLASS_CODE = """
+return lerp(Base, float3(%s), Mask.g * saturate(Night));
 """
 
 
@@ -163,7 +185,7 @@ def make_material(ctx, name, texture, glow=None):
         raise LinkError("material_failed", "Unreal Engine could not connect the far picture to the material %s." % name)
     if roughness is not None:
         library.connect_material_property(rough, "", roughness)
-    lit = glow_at_night(ctx, material, glow) if glow is not None else False
+    lit = glow_at_night(ctx, material, glow, sample) if glow is not None else False
     library.recompile_material(material)
     ue.set_tag(material, GLOW_TAG, GLOW_VERSION if lit else "")
     ctx.claim(material, path, action, ue.get_tag(texture, ue.TAG_SOURCE) or None)
@@ -172,9 +194,10 @@ def make_material(ctx, name, texture, glow=None):
 
 # Gives the material the glow of the lit windows: the glow picture says which pixels are window glass and each
 # window's lit value, a window is lit when its value (shifted by the copy's place) is under LitShare, and the glow
-# shows only as much as NightAmount. At a night amount of 0 the emissive colour is 0, so the day look does not change.
+# shows only as much as NightAmount. The window glass of the picture (base) darkens as much (DARK_GLASS_CODE). At a
+# night amount of 0 the emissive colour is 0 and the base colour the picture, so the day look does not change.
 # Returns False, leaving the material as it was, when there is no night collection or a link could not be made.
-def glow_at_night(ctx, material, glow):
+def glow_at_night(ctx, material, glow, base):
     collection = night.ensure_mpc(ctx)
     if collection is None:
         ctx.result.note("The far version has window glow, but this project has no night collection, so it keeps its "
@@ -199,11 +222,40 @@ def glow_at_night(ctx, material, glow):
     made.set_editor_property("code", text)
     made.set_editor_property("description", "Plynth far glow")
     made.set_editor_property("output_type", ue.enum_value("CustomMaterialOutputType", "CMOT_FLOAT3"))
-    names = ("Mask", "Place", "Night", "Share")
+    names = ("Mask", "Place", "Night", "Share") + tuple(name for name, _ in ROOM_DATA)
     made.set_editor_property("inputs", [master.custom_input(name) for name in names])
-    for source, output, name in ((sample, "RGB", "Mask"), (place, "", "Place"), (amount, "", "Night"),
-                                 (share, "", "Share")):
+    sources = [(sample, "RGB", "Mask"), (place, "", "Place"), (amount, "", "Night"), (share, "", "Share")]
+    for row, (name, index) in enumerate(ROOM_DATA):
+        data = library.create_material_expression(material, unreal.MaterialExpressionScalarParameter,
+                                                  -700, 1200 + 100 * row)
+        if data is None or not (ue.try_set(data, "parameter_name", "PlynthRoom" + name) and
+                                ue.try_set(data, "use_custom_primitive_data", True) and
+                                ue.try_set(data, "primitive_data_index", index)):
+            return False
+        sources.append((data, "", name))
+    for source, output, name in sources:
         if not library.connect_material_expressions(source, output, made, name):
             return False
     glow_property = ue.enum_value("MaterialProperty", "MP_EMISSIVE_COLOR")
-    return glow_property is not None and library.connect_material_property(made, "", glow_property)
+    if glow_property is None or not library.connect_material_property(made, "", glow_property):
+        return False
+    return dark_glass_at_night(material, base, sample, amount)
+
+
+# Makes the base colour the picture by day and the glass twin's dark glass on the window pixels at night. Returns False
+# when a link could not be made.
+def dark_glass_at_night(material, base, mask, amount):
+    library = unreal.MaterialEditingLibrary
+    shade = [round(instance_plan.FAR_GLASS_SCALE + part, 4) for part in instance_plan.FAR_GLASS_SHADE]
+    made = library.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 300)
+    if made is None:
+        return False
+    made.set_editor_property("code", DARK_GLASS_CODE % ", ".join("%.4f" % part for part in shade))
+    made.set_editor_property("description", "Plynth far glass at night")
+    made.set_editor_property("output_type", ue.enum_value("CustomMaterialOutputType", "CMOT_FLOAT3"))
+    made.set_editor_property("inputs", [master.custom_input(name) for name in ("Base", "Mask", "Night")])
+    for source, output, name in ((base, "RGB", "Base"), (mask, "RGB", "Mask"), (amount, "", "Night")):
+        if not library.connect_material_expressions(source, output, made, name):
+            return False
+    color = ue.enum_value("MaterialProperty", "MP_BASE_COLOR")
+    return color is not None and library.connect_material_property(made, "", color)

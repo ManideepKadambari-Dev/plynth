@@ -1,5 +1,6 @@
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector, kdtree
 KDTree = kdtree.KDTree
 from mathutils.geometry import tessellate_polygon
@@ -7,6 +8,109 @@ from mathutils.geometry import tessellate_polygon
 from . import surfaces
 
 UV_NAME = "UVMap"
+# The UV map that keeps what the first UV map held before unify_uv_maps changed it, and the most UV maps a mesh
+# can have.
+SOURCE_UV_NAME = "PlynthSource"
+MAX_UV_MAPS = 8
+# An upright face whose normal is this close to a world axis (sine of the angle) is laid on that axis plane.
+AXIS_TOLERANCE = 0.01
+# The most passes heal_t_junctions makes; each pass splits every crack it can find.
+MAX_HEAL_PASSES = 1000
+# A face whose normal leans this little up or down (the z of the unit normal) counts as upright.
+UPRIGHT = 0.25
+
+
+# Moves a mesh's points by a matrix. A mirroring matrix turns the faces inside out, so their winding is turned back,
+# and custom normals are made to point out of their faces again: the move already mirrors them and turning the
+# faces back turns them round once more, which left mirrored copies lit from behind and black in Unreal.
+def transform_mesh(mesh, matrix):
+    mesh.transform(matrix)
+    if matrix.determinant() >= 0:
+        return
+    mesh.flip_normals()
+    if mesh.has_custom_normals:
+        custom_normals_outward(mesh)
+
+
+# Makes the first UV map of a mesh hold, on the faces of each material, the UV map that material's pictures are
+# laid out in. names is {slot number: UV map name}. A game engine reads the first UV map for every material, so a
+# material laid out in a second map (a bake over the surface, a file's second set of UVs) would show its pictures
+# with the wrong UVs there. Each face has one material, so the first map can hold the right UVs for all of them.
+# The UVs the first map had on those faces are kept in a map named SOURCE_UV_NAME when there is room for one.
+# Returns True when the first map was changed.
+def unify_uv_maps(mesh, names):
+    layers = mesh.uv_layers
+    if not len(layers) or not len(mesh.polygons):
+        return False
+    first = layers[0].name
+    wanted = {slot: name for slot, name in names.items() if name and name != first and layers.get(name) is not None}
+    if not wanted:
+        return False
+    slots = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("material_index", slots)
+    totals = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_total", totals)
+    starts = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_start", starts)
+    corner_slots = np.empty(len(mesh.loops), dtype=np.int32)
+    for start, total, slot in zip(starts, totals, slots):
+        corner_slots[start:start + total] = slot
+    target = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+    layers[first].uv.foreach_get("vector", target)
+    target = target.reshape(-1, 2)
+    before = target.copy()
+    for slot, name in wanted.items():
+        source = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+        layers[name].uv.foreach_get("vector", source)
+        mask = corner_slots == slot
+        target[mask] = source.reshape(-1, 2)[mask]
+    if np.array_equal(before, target):
+        return False
+    if layers.get(SOURCE_UV_NAME) is None and len(layers) < MAX_UV_MAPS:
+        kept = layers.new(name=SOURCE_UV_NAME, do_init=False)
+        kept.uv.foreach_set("vector", before.ravel())
+    layers[first].uv.foreach_set("vector", target.ravel())
+    layers.active = layers[first]
+    layers[first].active_render = True
+    mesh.update()
+    return True
+
+
+# Unifies the UV maps of every mesh among the objects for the materials that name one. uv_of is {material name:
+# UV map name}; afterwards each of those materials reads its pictures from the first UV map of every mesh.
+def unify_object_uv_maps(objects, uv_of):
+    done = set()
+    for obj in objects:
+        if obj.type != "MESH" or obj.data.name in done:
+            continue
+        done.add(obj.data.name)
+        names = {slot: uv_of.get(material.name) for slot, material in enumerate(obj.data.materials)
+                 if material is not None and uv_of.get(material.name)}
+        if names:
+            unify_uv_maps(obj.data, names)
+
+
+# Turns a mesh's custom normals round when most of them point into their faces. Returns True when it did.
+def custom_normals_outward(mesh):
+    count = len(mesh.loops)
+    if count == 0 or not mesh.polygons:
+        return False
+    corner = np.empty(count * 3)
+    mesh.corner_normals.foreach_get("vector", corner)
+    corner = corner.reshape(-1, 3)
+    totals = np.empty(len(mesh.polygons), dtype=np.int64)
+    mesh.polygons.foreach_get("loop_total", totals)
+    face = np.empty(len(mesh.polygons) * 3)
+    mesh.polygons.foreach_get("normal", face)
+    starts = np.empty(len(mesh.polygons), dtype=np.int64)
+    mesh.polygons.foreach_get("loop_start", starts)
+    order = np.argsort(starts)
+    per_corner = np.repeat(face.reshape(-1, 3)[order], totals[order], axis=0)
+    backwards = int((np.einsum("ij,ij->i", corner, per_corner) < 0.0).sum())
+    if backwards * 2 <= count:
+        return False
+    mesh.normals_split_custom_set([tuple(-n) for n in corner])
+    return True
 
 
 # Returns triangles (index triples) that fill a polygon with holes, over the points of the outline followed by
@@ -116,15 +220,42 @@ def uv_layer(bm):
     return bm.loops.layers.uv.get(UV_NAME) or bm.loops.layers.uv.new(UV_NAME)
 
 
-# Gives the face UVs in metres on the world plane its normal is closest to: X and Y for faces that look up or
-# down, Y and Z for faces that look along X, X and Z for the rest.
-def project_face(face, layer):
+# Returns the level unit direction of u in a frame given as a function from (u, v, w) to world points, or None when u
+# does not run level.
+def frame_along(place):
+    a = Vector(place(0.0, 0.0, 0.0))
+    b = Vector(place(1.0, 0.0, 0.0))
+    flat = Vector((b.x - a.x, b.y - a.y, 0.0))
+    return flat.normalized() if flat.length > 1e-6 else None
+
+
+# Gives the face UVs in metres on the world plane its normal is closest to: X and Y for faces that look up or down,
+# Y and Z for faces that look along X, X and Z for the rest. A face on a diagonal wall would be squeezed that way, so
+# along (the level direction of the wall or frame the face belongs to, when known) turns the top and bottom faces to
+# it, and an upright face that is not square to an axis is laid on its own level direction (along itself when the face
+# runs the way along does) with v the height.
+def project_face(face, layer, along=None):
     normal = face.normal
     ax, ay, az = abs(normal.x), abs(normal.y), abs(normal.z)
+    turned = along is not None and min(abs(along.x), abs(along.y)) > AXIS_TOLERANCE
+    level = Vector((normal.x, normal.y, 0.0))
+    if az <= UPRIGHT:
+        if level.length > 1e-9 and min(abs(level.x), abs(level.y)) / level.length > AXIS_TOLERANCE:
+            tangent = Vector((-level.y, level.x, 0.0)).normalized()
+            if turned and abs(tangent.dot(along)) > 1.0 - 1e-4:
+                tangent = along
+            elif tangent.x < 0.0 or (abs(tangent.x) < 1e-9 and tangent.y < 0.0):
+                tangent = -tangent
+            for loop in face.loops:
+                loop[layer].uv = (loop.vert.co.dot(tangent), loop.vert.co.z)
+            return
     for loop in face.loops:
         co = loop.vert.co
         if az >= ax and az >= ay:
-            loop[layer].uv = (co.x, co.y)
+            if turned:
+                loop[layer].uv = (co.x * along.x + co.y * along.y, -co.x * along.y + co.y * along.x)
+            else:
+                loop[layer].uv = (co.x, co.y)
         elif ax >= ay:
             loop[layer].uv = (co.y, co.z)
         else:
@@ -167,6 +298,15 @@ def world_uvs(bm, faces, flip_y=False):
 def add_slots(obj, names):
     for name in names:
         surfaces.slot_index(obj, name)
+
+
+# Removes the vertices added after the first `kept` of the mesh (its vertex count before the piece was added), with
+# the faces on them, so a piece that failed half way leaves nothing behind.
+def drop_new_verts(bm, kept):
+    bm.verts.ensure_lookup_table()
+    fresh = [bm.verts[i] for i in range(kept, len(bm.verts))]
+    if fresh:
+        bmesh.ops.delete(bm, geom=fresh, context="VERTS")
 
 
 # Returns the area of a polygon given as (u, v) points, positive when anticlockwise.
@@ -212,28 +352,31 @@ def add_prism_uv(bm, outline, holes, w0, w1, place, slot):
             faces.append(bm.faces.new([ring_back[i], ring_back[j], ring_front[j], ring_front[i]]))
     bmesh.ops.recalc_face_normals(bm, faces=faces)
     layer = uv_layer(bm)
+    along = frame_along(place)
     for face in faces:
         face.material_index = slot
-        project_face(face, layer)
+        project_face(face, layer, along)
     return faces
 
 
 # Closes the cracks an Exact Boolean can leave where a merged face skips a vertex that its neighbour still has.
-# Each boundary edge with a vertex lying on it is split there and the new vertex is welded to the old one.
-# Returns true when the mesh is closed afterwards.
+# Each boundary edge with a vertex lying on it is split there and the new vertex is welded to the old one. Every pass
+# splits every such edge at every vertex that lies on it and the passes go on until none is left to split, so a mesh
+# with many cracks is healed whole. Returns true when the mesh is closed afterwards.
 def heal_t_junctions(obj, tolerance=1e-5):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    for _ in range(500):
+    for _ in range(MAX_HEAL_PASSES):
         bad = [edge for edge in bm.edges if len(edge.link_faces) == 1]
         if not bad:
             break
+        bm.verts.index_update()
         bm.verts.ensure_lookup_table()
         tree = KDTree(len(bm.verts))
         for vert in bm.verts:
             tree.insert(vert.co, vert.index)
         tree.balance()
-        split = False
+        splits = []
         for edge in bad:
             a, b = edge.verts[0], edge.verts[1]
             direction = b.co - a.co
@@ -250,14 +393,26 @@ def heal_t_junctions(obj, tolerance=1e-5):
                     continue
                 if (a.co + direction * t - vert.co).length <= tolerance:
                     found.append((t, vert))
-            if not found:
-                continue
-            t, vert = min(found, key=lambda pair: pair[0])
-            _, fresh = bmesh.utils.edge_split(edge, a, t)
-            bmesh.ops.weld_verts(bm, targetmap={fresh: vert})
-            split = True
-            break
-        if not split:
+            if found:
+                splits.append((a, b, [vert for _, vert in sorted(found, key=lambda pair: pair[0])]))
+        done = 0
+        for start, end, verts in splits:
+            current = start
+            for vert in verts:
+                if not (current.is_valid and end.is_valid and vert.is_valid):
+                    break
+                edge = bm.edges.get((current, end))
+                if edge is None:
+                    break
+                span = end.co - current.co
+                fraction = (vert.co - current.co).dot(span) / max(span.length_squared, 1e-18)
+                if fraction <= 1e-6 or fraction >= 1.0 - 1e-6:
+                    continue
+                _, fresh = bmesh.utils.edge_split(edge, current, fraction)
+                bmesh.ops.weld_verts(bm, targetmap={fresh: vert})
+                current = vert
+                done += 1
+        if not done:
             break
     closed = all(len(edge.link_faces) == 2 for edge in bm.edges)
     bm.to_mesh(obj.data)

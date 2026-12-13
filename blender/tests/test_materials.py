@@ -2,11 +2,12 @@ import json
 import os
 import unittest
 
+import bpy
 import numpy as np
 
-import helpers  # noqa: F401
+import helpers
 from material_helpers import (BACKGROUND, CHANNELS, SAMPLES, MaterialTest, flat_image, gradient_image,
-                              noise_image, tileable_image)
+                              noise_image, tileable_image, write_dds)
 from plynth import registry
 from plynth.materials import bakers, checks, names, sources, write_png
 
@@ -309,6 +310,140 @@ class SourceTests(MaterialTest):
             self.assertEqual(maps[channel]["detail"], "x_arm.png")
             self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
 
+    # Unity's metallic picture holds the smoothness in its alpha: the red becomes the metallic map and one minus
+    # the alpha the roughness map.
+    def test_metallic_smoothness_alpha(self):
+        folder = self.make_set("unity", {"x_Albedo.png": noise_image(16)})
+        rgba = np.zeros((16, 16, 4), dtype=np.uint8)
+        rgba[:, :] = (30, 30, 30, 200)
+        write_png(os.path.join(folder, "x_MetallicSmoothness.png"), rgba)
+        result = self.clean_ok(folder)
+        maps = result["output"]["maps"]
+        for channel, value in (("metallic", 30), ("roughness", 55)):
+            self.assertEqual(maps[channel]["detail"], "x_MetallicSmoothness.png")
+            self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
+        self.assertNotIn("unused_image", [w["code"] for w in result["warnings"]])
+
+    # A paint tool's packed export named with whole words is split like an ORM map, and a metallic picture
+    # without an alpha says that its smoothness was not read.
+    def test_joined_packed_names(self):
+        packed = np.zeros((16, 16, 3), dtype=np.uint8)
+        packed[:, :] = (255, 100, 30)
+        folder = self.make_set("words", {"T_x_BaseColor.png": noise_image(16),
+                                         "T_x_OcclusionRoughnessMetallic.png": packed})
+        result = self.clean_ok(folder)
+        for channel, value in (("occlusion", 255), ("roughness", 100), ("metallic", 30)):
+            self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
+        folder = self.make_set("noalpha", {"y_Albedo.png": noise_image(16), "y_MetallicSmoothness.png": packed})
+        result = self.clean_ok(folder)
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "unused_image"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("smoothness", messages[0])
+        self.assertEqual(result["output"]["maps"]["roughness"]["from"], "value")
+
+    # Pictures of the newer endings are read: a WebP made by Blender, a Radiance HDR, a hand made DDS.
+    def test_webp_hdr_and_dds(self):
+        folder = self.make_set("formats", {})
+        for name, fmt in (("x_col.webp", "WEBP"), ("x_nor.hdr", "HDR")):
+            image = bpy.data.images.new("t", 16, 16)
+            image.pixels.foreach_set(np.random.RandomState(4).rand(16 * 16 * 4).astype(np.float32))
+            image.file_format = fmt
+            image.filepath_raw = os.path.join(folder, name)
+            image.save()
+            bpy.data.images.remove(image)
+        write_dds(os.path.join(folder, "x_rough.dds"), np.full((16, 16, 4), 90, dtype=np.uint8))
+        result = self.clean_ok(folder)
+        maps = result["output"]["maps"]
+        self.assertEqual(maps["base_color"]["detail"], "x_col.webp")
+        self.assertEqual(maps["normal"]["detail"], "x_nor.hdr")
+        self.assertEqual(maps["roughness"]["detail"], "x_rough.dds")
+        self.assertNotIn("unused_image", self.codes(result))
+
+    # A KTX2 picture cannot be read: it stops the import with its file name and format when nothing else fills its
+    # map, and is left out with a warning when a readable picture does.
+    def test_ktx2_stops_or_is_left_out(self):
+        header = b"\xabKTX 20\xbb\r\n\x1a\n"
+        folder = self.make_set("ktx", {"x_col.png": noise_image(16), "x_nor.ktx2": header + bytes(40)})
+        result = self.clean(folder)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "import_failed")
+        for word in ("x_nor.ktx2", "KTX2", "PNG or EXR"):
+            self.assertIn(word, result["error"]["message"])
+        folder = self.make_set("ktx_beside", {"x_col.png": noise_image(16), "x_nor.png": noise_image(16),
+                                              "x_nor.ktx2": bytes(40)})
+        result = self.clean_ok(folder)
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "unused_image"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("x_nor.ktx2", messages[0])
+        only = self.make_set("ktx_only", {"x_col.ktx2": bytes(40)})
+        result = self.clean(only)
+        self.assertEqual(result["error"]["code"], "import_failed")
+        self.assertIn("x_col.ktx2", result["error"]["message"])
+        result = self.clean(os.path.join(only, "x_col.ktx2"))
+        self.assertEqual(result["error"]["code"], "import_failed")
+        self.assertIn("KTX2", result["error"]["message"])
+
+    # Channel words apart in a known order are one packed picture when its colours differ, and the single map the
+    # last word names when it is grey. Both say how they were read.
+    def test_separated_packed_names(self):
+        packed = np.zeros((16, 16, 3), dtype=np.uint8)
+        packed[:, :] = (255, 100, 30)
+        folder = self.make_set("apart", {"x_BaseColor.png": noise_image(16), "x_AO_Roughness_Metallic.png": packed})
+        result = self.clean_ok(folder)
+        for channel, value in (("occlusion", 255), ("roughness", 100), ("metallic", 30)):
+            self.assertEqual(result["output"]["maps"][channel]["detail"], "x_AO_Roughness_Metallic.png")
+            self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "ambiguous_map"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("red, green and blue", messages[0])
+        folder = self.make_set("grey", {"x_BaseColor.png": noise_image(16),
+                                        "x_rough_metal_ao.png": flat_image((90, 90, 90), 16)})
+        result = self.clean_ok(folder)
+        self.assertEqual(result["output"]["maps"]["occlusion"]["detail"], "x_rough_metal_ao.png")
+        self.assertEqual(result["output"]["maps"]["roughness"]["from"], "value")
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "ambiguous_map"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("same grey", messages[0])
+
+    # Returns a bumpy height picture and the normal map of it, OpenGL or DirectX, as bytes.
+    @staticmethod
+    def relief(directx=False, size=64):
+        rows, columns = np.mgrid[0:size, 0:size] / float(size)
+        height = 0.5 + 0.3 * np.sin(rows * 12.0) * np.cos(columns * 9.0)
+        down, across = np.gradient(height)
+        x, y, z = -across * 8.0, down * 8.0 * (-1.0 if directx else 1.0), np.ones_like(height)
+        length = np.sqrt(x * x + y * y + z * z)
+        normal = np.stack([x / length, y / length, z / length], axis=2) * 0.5 + 0.5
+        grey = np.repeat((height * 255.0).astype(np.uint8)[:, :, None], 3, axis=2)
+        return grey, (normal * 255.0).round().astype(np.uint8)
+
+    # A normal map whose name says nothing is told from the height map of its set: a DirectX one is flipped and
+    # says so, an OpenGL one is used as it is without a word.
+    def test_normal_told_from_height(self):
+        height, normal = self.relief(directx=True)
+        folder = self.make_set("dxh", {"s_col.png": noise_image(64), "s_normal.png": normal, "s_height.png": height})
+        result = self.clean_ok(folder)
+        made = self.pixels(self.map_path(result, "normal"))
+        self.assertTrue(np.array_equal(made[:, :, 1], 255 - normal[:, :, 1]))
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "normal_convention"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("DirectX", messages[0])
+        height, normal = self.relief()
+        folder = self.make_set("glh", {"s_col.png": noise_image(64), "s_normal.png": normal, "s_height.png": height})
+        result = self.clean_ok(folder)
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        self.assertNotIn("normal_convention", [w["code"] for w in result["warnings"]])
+
+    # A normal map that says nothing and has no height beside it is read as OpenGL, and the import says so.
+    def test_normal_assumed_is_said(self):
+        _, normal = self.relief()
+        folder = self.make_set("bare", {"s_col.png": noise_image(64), "s_normal.png": normal})
+        result = self.clean_ok(folder)
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "normal_convention"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("OpenGL", messages[0])
+
     # The alpha of a base color becomes the opacity map, and an opaque base color gives none.
     def test_alpha_becomes_opacity(self):
         folder = self.make_set("alpha", {})
@@ -449,16 +584,16 @@ class ThumbnailTests(MaterialTest):
 
 
 class NoOtherEngine(unittest.TestCase):
-    # The material code never uses the engine that bakes, and never calls Blender's bake operator.
+    # The Blender code never uses the engine that bakes and never calls Blender's bake operator, except the far
+    # version's bake function.
     def test_source_has_no_forbidden_words(self):
-        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plynth")
+        root = os.path.join(helpers.BLENDER_FOLDER, "plynth")
         word = "".join(["cy", "cles"])
         call = ".".join(["ops", "object", "bake"])
         for folder, _, files in os.walk(root):
             for name in files:
                 if name.endswith(".py"):
-                    with open(os.path.join(folder, name), "r", encoding="utf-8") as handle:
-                        text = handle.read().lower()
+                    text = helpers.source_for_word_check(os.path.join(folder, name))
                     self.assertNotIn(word, text, name)
                     self.assertNotIn(call, text, name)
 

@@ -528,7 +528,7 @@ TEST_CASE("an open L shaped railing has one post at its corner and posts at both
     }
 }
 
-TEST_CASE("a closed railing has a post at every corner once and mitred rails", "[railings][parts]")
+TEST_CASE("a closed railing has a post at every corner once and rails that stop at it", "[railings][parts]")
 {
     const Project p = railingProject({railingOf({{5.0, 0.0}, {7.0, 0.0}, {7.0, 2.0}, {5.0, 2.0}}, "posts_rails", 1.0, true)});
     const PartOutput out = railingParts(p);
@@ -540,11 +540,13 @@ TEST_CASE("a closed railing has a post at every corner once and mitred rails", "
         CHECK(countAt(posts, corner) == 1);
     }
 
-    // The top rails of both runs at the corner (7, 0) end on its mitre: the outer corner 0.04 m out on both sides.
+    // The top rails of both runs end on the faces of the 0.08 m corner post at (7, 0), so no rail runs through a post.
     int meeting = 0;
     for (const PartPrism& prism : part.prisms) {
         if (prism.top != Approx(1.0) || prism.bottom != Approx(0.95)) continue;
-        if (hasCorner(prism, {7.04, 0.04}) && hasCorner(prism, {6.96, -0.04})) ++meeting;
+        if (hasCorner(prism, {6.96, 0.04}) && hasCorner(prism, {6.96, -0.04})) ++meeting;
+        if (hasCorner(prism, {7.04, -0.04}) && hasCorner(prism, {6.96, -0.04})) ++meeting;
+        for (const Vec2& p : prism.outline) CHECK_FALSE((std::fabs(p.x - 7.0) < 0.04 - 1e-6 && std::fabs(p.y) < 0.04 - 1e-6));
     }
     CHECK(meeting == 2);
     CHECK(part.collision.size() == 4);

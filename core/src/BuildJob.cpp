@@ -4,6 +4,7 @@
 #include "plynth/core/BayWindows.h"
 #include "plynth/core/BelowGround.h"
 #include "plynth/core/BuildPreview.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/Facade.h"
 #include "plynth/core/Flats.h"
 #include "plynth/core/Items.h"
@@ -35,6 +36,7 @@
 #include <variant>
 #include "plynth/core/Columns.h"
 #include "plynth/core/DoubleHeight.h"
+#include "plynth/core/WallCap.h"
 #include "plynth/core/FloorVoids.h"
 
 namespace plynth {
@@ -717,7 +719,7 @@ SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, dou
     spot.id = id;
     spot.position = {location.x + offset.x, location.y + offset.y, location.z + offset.z};
     spot.facing = facing;
-    spot.power = light.power;
+    spot.power = blenderWatts(assetLightLumens(light.power));
     spot.angle = light.angle;
     spot.colour = {light.colour[0], light.colour[1], light.colour[2]};
     spot.type = light.type;
@@ -830,29 +832,6 @@ Json finishTrimJson(const FloorFinish& finish)
     return list;
 }
 
-// The set dressing props of a floor at its level as the worker reads them, numbered per room.
-Json finishDressingJson(const FloorFinish& finish, double elevation)
-{
-    Json list = Json::array();
-    std::map<Id, int> numbers;
-    for (const DressingPlacement& p : finish.dressing) {
-        const int number = ++numbers[p.room];
-        std::string id = p.room + "_d" + (number < 10 ? "0" : "") + std::to_string(number);
-        const Vec2 world = planToWorld(p.position);
-        Json entry = Json::object();
-        entry["id"] = std::move(id);
-        entry["room"] = p.room;
-        entry["rule"] = p.rule;
-        entry["host"] = p.host;
-        entry["asset"] = p.asset;
-        entry["location"] = xyz({world.x, world.y, elevation + p.z});
-        entry["rotation_z"] = -p.rotation * 3.14159265358979323846 / 180.0;
-        entry["size"] = Json{{"width", p.size.width}, {"depth", p.size.depth}, {"height", p.size.height}};
-        list.push_back(std::move(entry));
-    }
-    return list;
-}
-
 // The lights of a floor as the worker reads them.
 Json finishLightsJson(const FloorFinish& finish)
 {
@@ -951,7 +930,6 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
     json["collision"] = collisionJson(collision);
     json["generator_items"] = generators ? generatorJobItems(*generators, usable) : Json::array();
     if (finish && (!finish->trim.empty() || !finish->railings.empty())) json["trim"] = finishTrimJson(*finish);
-    if (finish && !finish->dressing.empty()) json["dressing"] = finishDressingJson(*finish, f.elevation);
     if (finish && !finish->lights.empty()) json["lights"] = finishLightsJson(*finish);
     if (parts && !parts->empty()) {
         Json list = Json::array();
@@ -2018,7 +1996,14 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         levelled = afterBays;
         levelled->plan = std::move(*limitedPlan);
     }
-    const Project& afterLevels = levelled ? *levelled : afterBays;
+    const Project& afterLevelsRaw = levelled ? *levelled : afterBays;
+    // Walls set taller than their storey under a floor above are held to it (WallCap.h).
+    std::optional<Project> capped;
+    if (std::optional<Plan> cappedPlan = withCappedWalls(afterLevelsRaw.plan)) {
+        capped = afterLevelsRaw;
+        capped->plan = std::move(*cappedPlan);
+    }
+    const Project& afterLevels = capped ? *capped : afterLevelsRaw;
     // Double height rooms (DoubleHeight.h): the floor above is opened over them and their walls rise to their ceiling.
     std::optional<Project> tall;
     if (std::optional<Plan> tallPlan = withDoubleHeight(afterLevels.plan)) {
@@ -2050,6 +2035,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
 
     for (BuildProblem& problem : levelProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
     for (BuildProblem& problem : doubleHeightProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
+    for (BuildProblem& problem : cappedWallProblems(afterLevelsRaw.plan)) plan.problems.push_back(std::move(problem));
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
@@ -2330,6 +2316,10 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.spotLights.emplace_back();
         plan.spotLights.back() = std::move(assetLights);
         applyRoofCuts(current, plan.roofCuts);
+        openSlabTopsUnderGlazing(current);
+        for (const RoofCut& cut : plan.roofCuts) {
+            if (cut.floor == current.id) openSlabTopsUnderCut(current, cut.index, {cut.cutter.outline, cut.cutter.holes});
+        }
         {
             std::vector<std::size_t> recut;
             for (const PartMaker* maker : makers) {
@@ -2344,7 +2334,9 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                                     &plan.spotLights.back()};
                 for (RoofCut& cut : takeMakerOutput(maker->floorParts(input), *maker, sink, partObjects, plan.problems)) {
                     for (std::size_t k = 0; k < plan.floors.size(); ++k) {
-                        if (plan.floors[k].id == cut.floor && applyRoofCuts(plan.floors[k], {cut}) && k < index) recut.push_back(k);
+                        if (plan.floors[k].id != cut.floor || !applyRoofCuts(plan.floors[k], {cut})) continue;
+                        openSlabTopsUnderCut(plan.floors[k], cut.index, {cut.cutter.outline, cut.cutter.holes});
+                        if (k < index) recut.push_back(k);
                     }
                     plan.roofCuts.push_back(std::move(cut));
                 }
@@ -2428,18 +2420,6 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             placement.repeats.assign(copies.begin() + 1, copies.end());
             finish.openingAssets.push_back(std::move(placement));
             used.emplace(*chosen, BuildAsset{*chosen, state->blendFile, state->materials});
-        }
-        if (choices && assets) {
-            for (const RoomBuild& built : current.rooms) {
-                const Room* room = findRoom(floor, built.id);
-                if (!room || !room->dressing) continue;
-                for (DressingPlacement& prop : dressRoom(floor, *room, choices->assets, seed)) {
-                    const std::optional<BuildAssetState> state = assets(prop.asset);
-                    if (!state || state->broken) continue;
-                    used.emplace(prop.asset, BuildAsset{prop.asset, state->blendFile, state->materials});
-                    finish.dressing.push_back(std::move(prop));
-                }
-            }
         }
         finish.lights = floorLights(floor, level);
         plan.finish.push_back(std::move(finish));
@@ -2697,6 +2677,8 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
             material["name"] = m.name;
             addExtraMaps(maps, material, m.extraMaps, m.surface);
             material["maps"] = std::move(maps);
+            if (!m.uvMap.empty()) material["uv_map"] = m.uvMap;
+            mapextras::addSourceSurface(material, m.source);
             assetMaterials.push_back(std::move(material));
         }
         asset["materials"] = std::move(assetMaterials);

@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "RoomFixtures.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -675,6 +676,7 @@ HullCheck checkRoofHulls(const Plan& plan)
             for (const CollisionShape& shape : shapes) {
                 if (shape.kind != CollisionTargetKind::Roof || shape.index != roof.index) continue;
                 for (std::size_t h = 0; h < shape.hulls.size(); ++h) {
+                    if (isUprightHull(shape.hulls[h])) continue;
                     ++out.hulls;
                     std::ostringstream what;
                     what.precision(10);

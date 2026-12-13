@@ -1,5 +1,6 @@
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -107,12 +108,23 @@ class MeshTests(unittest.TestCase):
 
     def test_a_masked_slot_keeps_nanite_off_before_engine_5_1_only(self):
         doc = document([material("Fence", blend="masked")], [("Wall_w1", "Fence")])
-        for version, expected in (("5.0.3", False), ("5.1.0", True), ("5.8.0", True)):
+        for version, expected in (("5.0.3", False), ("5.1.0", True), ("5.8.0", True), ("5.9.0", True), ("5.10.0", True)):
             self.version = version
             self.store.assets.clear()
             ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], doc)
             meshes.run(ctx)
             self.assertEqual(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")), expected, version)
+
+    def test_the_engine_version_is_read_the_same_on_unreal_5_8_and_5_9(self):
+        self.patches[1].stop()
+        self.patches.pop(1)
+        for full, short, numbers in (("5.8.4-45893201+++UE5+Release-5.8", "5.8.4", (5, 8)),
+                                     ("5.9.0-46012345+++UE5+Release-5.9", "5.9.0", (5, 9)),
+                                     ("5.10.1-1+++UE5+Release-5.10", "5.10.1", (5, 10))):
+            library = types.SimpleNamespace(get_engine_version=lambda full=full: full)
+            with mock.patch.object(ue.unreal, "SystemLibrary", library, create=True):
+                self.assertEqual(ue.engine_version(), short)
+                self.assertEqual(mesh_settings.engine_numbers(), numbers)
 
     def test_every_mesh_uses_simple_collision_as_complex(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
@@ -146,7 +158,22 @@ class MeshTests(unittest.TestCase):
         self.assertEqual(self.imports[1], ("House_Instances.fbx", None, ["SM_ChairOak", "SM_DoorOak"]))
         self.assertEqual(ctx.instance_meshes, {"SM_ChairOak": "item", "SM_DoorOak": "door"})
         self.assertIn(MESHES + "/SM_ChairOak", ctx.job_mesh_paths())
+        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_ChairOak")),
+                         "without a materials file a repeated mesh's glass slots are not known")
+
+    # The job flags no repeated mesh as translucent, so a repeated mesh gets Nanite only when the materials file gives
+    # every slot's blend and none is translucent.
+    def test_a_repeated_mesh_gets_nanite_only_when_its_blends_are_known(self):
+        instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
+        doc = document([material("Wall"), material("Glass", blend="translucent")],
+                       [("Wall_w1", "Wall"), ("Chair_Wood", "Wall"), ("Window_w1_Glass", "Glass")])
+        SLOTS["SM_LampGlass"] = ["Wall_w1", "Window_w1_Glass"]
+        self.addCleanup(SLOTS.pop, "SM_LampGlass")
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], doc, instances=instances,
+                           pairs=[("SM_ChairOak", "item"), ("SM_LampGlass", "item")])
+        meshes.run(ctx)
         self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_ChairOak")))
+        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_LampGlass")))
 
     def test_a_missing_placements_file_stops_the_import(self):
         instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}

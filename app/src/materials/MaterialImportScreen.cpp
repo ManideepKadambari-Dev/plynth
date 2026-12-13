@@ -58,6 +58,15 @@ std::filesystem::path toPath(const QString& text)
     return std::filesystem::path(text.toStdWString());
 }
 
+// The file dialog's patterns for the pictures a texture set may hold, from core's one list.
+QString imageFilterPatterns()
+{
+    QStringList patterns;
+    for (const std::string_view suffix : plynth::textureImageSuffixes())
+        patterns << QStringLiteral("*") + QString::fromUtf8(suffix.data(), static_cast<qsizetype>(suffix.size()));
+    return patterns.join(QLatin1Char(' '));
+}
+
 // The name a channel has on screen.
 QString channelTitle(plynth::MapChannel channel)
 {
@@ -351,7 +360,7 @@ QWidget* MaterialImportScreen::buildForm()
         browse->setToolTip(tr("Pick the image file for %1").arg(channelTitle(channel).toLower()));
         connect(browse, &QPushButton::clicked, this, [this, edit]() {
             const QString file = QFileDialog::getOpenFileName(this, tr("Pick an image"), lastFolder_,
-                                                              tr("Images (*.png *.jpg *.jpeg *.tga *.tif *.tiff *.bmp *.exr)"));
+                                                              tr("Images (%1)").arg(imageFilterPatterns()));
             if (!file.isEmpty()) {
                 lastFolder_ = QFileInfo(file).absolutePath();
                 edit->setText(QDir::toNativeSeparators(file));

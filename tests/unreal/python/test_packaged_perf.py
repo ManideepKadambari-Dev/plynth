@@ -186,7 +186,9 @@ class ReportTests(unittest.TestCase):
             self.assertIn("fixed camera GPU by pass: Lumen 2.50 ms, Basepass 1.50 ms", text)
             self.assertIn("of them occlusion tests 900", text)
             self.assertIn("private bytes 6100 MB at most", text)
-            self.assertIn("2500 mesh components in 500 copies", text)
+            self.assertIn("4000 mesh components in 500 copies, 500 of them hidden for good", text)
+            self.assertIn("1000 drawn without Nanite", text)
+            self.assertIn("- drawn without Nanite by reason: far glass twin 500, other 500", text)
             self.assertIn("3 unique materials, 2 of them material instances, 1 shared between buildings", text)
             self.assertIn("Cooking and staging took 40.0 minutes.", text)
             with open(os.path.join(folder, "perf-packaged.json"), "r", encoding="utf-8") as handle:

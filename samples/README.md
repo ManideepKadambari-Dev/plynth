@@ -34,7 +34,7 @@ To open a copy you can change, use either way:
 
 The samples folder itself is never changed.
 
-`tools/make_sample_projects.py` rebuilds both projects from the sample plans using `plynth` commands: scale, detection, room types, furniture, materials, a door from the catalog, lights, set dressing, and for the house the upper floor, the stair and the roofs. It needs Blender, because it adds the sample items to a scratch library first. Run it with the program and an empty scratch folder:
+`tools/make_sample_projects.py` rebuilds both projects from the sample plans using `plynth` commands: scale, detection, room types, furniture, materials, a door from the catalog, lights, and for the house the upper floor, the stair and the roofs. It needs Blender, because it adds the sample items to a scratch library first. Run it with the program and an empty scratch folder:
 
 ```
 python samples/tools/make_sample_projects.py --plynth <plynth.com> --scratch <empty folder>

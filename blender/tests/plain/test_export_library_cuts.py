@@ -49,6 +49,7 @@ def load_library():
                       write_plan=write_plan, put_values=put_values)
     texture_budget = module(PACKAGE + ".exporting.texture_budget", merge_same_content=lambda entries, key: entries,
                             content_key=None)
+    hidden_faces = module(PACKAGE + ".exporting.hidden_faces", is_translucent=lambda material, names: False)
 
     class WorkerError(Exception):
         def __init__(self, code, message):
@@ -76,6 +77,7 @@ def load_library():
         PACKAGE + ".building.collision": building.collision, PACKAGE + ".exporters": exporters,
         PACKAGE + ".exporters.fbx": exporters.fbx, PACKAGE + ".exporting": exporting,
         PACKAGE + ".exporting.textures": textures, PACKAGE + ".exporting.texture_budget": texture_budget,
+        PACKAGE + ".exporting.hidden_faces": hidden_faces,
         PACKAGE + ".jobs": module(PACKAGE + ".jobs", WorkerError=WorkerError, progress=lambda *args: None),
     }
     saved = {name: sys.modules.get(name) for name in list(stubs) + [PACKAGE + ".tasks.export_library"]}

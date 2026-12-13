@@ -5,6 +5,8 @@
 #include <plynth/core/CeilingFixtures.h>
 #include <plynth/core/FalseCeilings.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/LightOutput.h>
+#include <plynth/core/Rooms.h>
 #include <plynth/core/commands/CeilingFixtureCommands.h>
 #include <plynth/core/commands/FalseCeilingCommands.h>
 #include <plynth/core/commands/RemoveObjectCommands.h>
@@ -110,6 +112,13 @@ Json fixtureEntry(const Project& project, const Floor& floor, const FixtureSet& 
     entry["power"] = set.power ? Json(*set.power) : Json(nullptr);
     const FixtureKind* kind = findFixtureKind(set.kind);
     entry["power_used"] = kind && kind->lights() ? Json(set.power.value_or(kind->defaultPower())) : Json(0.0);
+    // The light each fixture really gives: its watts within its share of the room, as the build lights it.
+    const std::vector<PlanXY> placed = fixturePositions(floor, set);
+    const Room* inRoom = findRoom(floor, set.room);
+    entry["lumens_each"] = kind && kind->lights() && inRoom != nullptr && !placed.empty()
+                               ? Json(rounded(fixtureLumens(set.power.value_or(kind->defaultPower()), roomShape(floor, *inRoom).area,
+                                                            placed.size())))
+                               : Json(0.0);
     entry["material"] = optionalJson(set.material);
     entry["asset"] = partAssetJson(set.asset);
     Json places = Json::array();
@@ -499,7 +508,7 @@ void addFixtureOptions(CLI::App& sub, FixtureOptions& options, bool adding) {
         ->type_name("x,y|none");
     sub.add_option("--rotation", options.rotation, "Turn of each fixture, degrees clockwise on the plan. Default: 0.")
         ->type_name("degrees");
-    sub.add_option("--power", options.power, "Watts of each downlight, 0 to 500, or default for the kind's. Default: default.")
+    sub.add_option("--power", options.power, "Watts of each downlight, 0 to 500, or default for the kind's. Default: default. A fixture gives light for up to 16 W, and less when its share of the room is smaller.")
         ->type_name("watts|default");
     sub.add_option("--material", options.material, "Material id for the fixtures, or none for the neutral look.")->type_name("id");
     addPartAssetOption(sub, "--asset", options.asset, "each fixture");

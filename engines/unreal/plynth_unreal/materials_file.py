@@ -103,6 +103,11 @@ def validate_material(entry, where):
         fail(where + ".blend", "is not opaque, masked or translucent")
     if not isinstance(entry["two_sided"], bool):
         fail(where + ".two_sided", "is not true or false")
+    clip = entry.get("opacity_clip")
+    if clip is not None:
+        number(clip, where + ".opacity_clip")
+        if not 0.0 <= float(clip) <= 1.0:
+            fail(where + ".opacity_clip", "is not between 0 and 1")
     need(entry["textures"], where + ".textures", CHANNELS)
     for channel in CHANNELS:
         file = entry["textures"][channel]

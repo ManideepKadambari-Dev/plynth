@@ -24,6 +24,8 @@ constexpr double kInset = 0.01;
 constexpr double kMinOverhang = 0.05;
 // How far a point of the underside under a rafter may be off one flat slope, in metres.
 constexpr double kOffSlope = 5e-4;
+// How far, in metres, the underside may stand off a straight rafter under lifted eaves.
+constexpr double kBend = 0.03;
 
 // Says whether a value is a finite number from low to high.
 bool within(double value, double low, double high)
@@ -170,6 +172,16 @@ std::vector<RafterPlace> rafterLayout(const RoofInput& input, const std::vector<
                     const std::optional<double> end = liftedHeight(at(overhang - kInset, 0.0));
                     if (!top || !end) continue;
                     const double drop = (*top - *end) / (overhang - 2.0 * kInset);
+                    // A rafter is straight, so where lifted eaves curve the underside under it, it would float off it
+                    // or run into it: it is left out there.
+                    bool bent = false;
+                    for (const double t : ts) {
+                        for (const double u : {-half, 0.0, half}) {
+                            const std::optional<double> h = liftedHeight(at(t, u));
+                            if (!h || std::fabs(*h - (*top - drop * (t - kInset))) > kBend) bent = true;
+                        }
+                    }
+                    if (bent) continue;
                     const double reach = overhang + rafters.tail;
                     Footprint print{foot, out2, reach, half};
                     if (std::any_of(placed.begin(), placed.end(), [&](const Footprint& f) { return overlap(f, print); })) {

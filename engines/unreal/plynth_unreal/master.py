@@ -2,8 +2,8 @@ import unreal
 
 from . import night, texture_settings, ue, virtual_textures
 from .errors import LinkError
-from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION,
-                         SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
+from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FEATURES, LEAF_GLASS_UV, MAP_PARAMETERS,
+                         POM_FUNCTION, ROOM_UV, SHADING_MODELS, VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
 # 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place. 4: per copy
@@ -12,8 +12,13 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # need (USAGES). 7: glass draws without the refraction pass (issue 273) and interior windows and far glass light up at
 # night from MPC_Plynth (issue 270). 8: an instance whose CopyLane names a lane reads its colour and roughness from
 # that lane of the component's custom primitive data, so building materials that differ only in those share one
-# instance (issue 268).
-GRAPH_VERSION = "master-graph-8"
+# instance (issue 268). 9: glass and masked interior windows hide the panes of the still door leaves and window sashes
+# while the real doors are there (leaf_panes_kept). 12: a window's lit choice is shifted by the copy's seed the way the
+# far version's glow is, and the cell's side and value are worked out so a pane gets one value and the far version's
+# bake the same, so the glass twin and the far version light the same windows without speckle. 13: a window whose pane
+# carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare. 14: the night
+# code gets all four room words (13 gave it three and did not compile).
+GRAPH_VERSION = "master-graph-14"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -613,23 +618,53 @@ def interior_color(g):
 
 # The night of issue 270 as material code. The window is cut into the same cells as the interior rooms; each cell is
 # lit or dark by its place, the side it faces (so a room seen from the front and from the side need not match) and
-# the copy's seed, with LitShare of them lit. Gives the factor the room glow is multiplied by and the share of the far
-# glass glow shown. At a NightAmount of 0 it gives exactly 1 and 0, so the day look is the one of 0.5.4.
+# the copy's seed, which shifts the cell's value as the far version's glow shifts its baked one (far_proxy GLOW_CODE),
+# with LitShare of them lit, and a lit room glows between 0.7 and 1.3 times NightLitGlow by the same hash, so windows
+# differ. A pane of the building's glass mesh carries its window's value in V of the leaf marks map (1 plus the value,
+# Blender part_glass.mark_window_values), the one the far version's glow bakes, so a window is lit or dark as a whole and
+# the same as far away. Other glass works the value out by the pixel: the side is the pane's own flat face turned to the
+# camera, one of 64 directions, and the value an integer hash, as far_rules.window_value does; a smoothed vertex normal
+# or a sine of a large number gave neighbouring pixels of one pane different values, which showed as speckle. When the
+# component carries the room switch (PlynthRoomKnown 1) and the pane its room (U of ROOM_UV), the window is lit when its
+# room's bit in PlynthRoomBits is on instead: rooms with lights follow their lights and rooms without stay dark. Gives the factor the room glow is multiplied by and the share of
+# the far glass glow shown (also the share of the warm tint). At a NightAmount of 0 it gives exactly 1 and 0, so the day
+# look is the one of 0.5.4.
 NIGHT_CODE = """
 if (Night <= 0.0) return float2(1.0, 0.0);
 float lit = 0.0;
-float3 n = float3(Nrm.x, Nrm.y, 0.0);
-float len = length(n);
-if (len >= 0.3) {
-    n /= len;
-    float3 side = cross(n, float3(0.0, 0.0, 1.0));
-    float2 cell = floor(float2(dot(Pos, side) / Room.x, Pos.z / Room.y));
-    float facing = dot(n.xy, float2(1.7, 3.1));
-    float h = frac(sin(dot(cell + Seed.yz * 131.0 + facing * 17.0, float2(41.27, 19.93))) * 24634.6345);
+float h = 0.0;
+bool known = Win >= 0.5;
+float value = Win - 1.0;
+if (!known) {
+    float3 face = cross(ddy(Pos), ddx(Pos));
+    if (dot(face, Cam) < 0.0) face = -face;
+    float len = length(face);
+    if (len > 0.0 && length(face.xy) >= 0.3 * len) {
+        int k = ((int)floor(atan2(face.y, face.x) * 10.18591636 + 0.5) + 64) % 64;
+        float a = (float)k * 0.09817477;
+        float2 cell = floor(float2((Pos.x * sin(a) - Pos.y * cos(a)) / Room.x, Pos.z / Room.y));
+        uint v = ((uint)((int)cell.x + 65536) * 73856093u) ^ ((uint)((int)cell.y + 65536) * 19349663u);
+        v ^= (uint)k * 83492791u;
+        v ^= v >> 13;
+        v *= 1540483477u;
+        v ^= v >> 15;
+        value = (float)(v & 16777215u) / 16777216.0;
+        known = true;
+    }
+}
+if (known) {
+    h = frac(value + frac(dot(Seed.yz, float2(7.31, 3.77))));
     lit = h < Share ? 1.0 : 0.0;
 }
+if (Known > 0.5 && RoomOf >= 0.5) {
+    int r = (int)floor(RoomOf + 0.5) - 1;
+    int w = r / 24;
+    float word = w == 0 ? Bits.x : (w == 1 ? Bits.y : (w == 2 ? Bits.z : Bits.w));
+    lit = fmod(floor(word / exp2((float)(r % 24))), 2.0) >= 1.0 ? 1.0 : 0.0;
+}
 float amount = saturate(Night);
-return float2(lerp(1.0, lit > 0.5 ? Glow : Dark, amount), amount * lit);
+float glow = Glow * (0.7 + 0.6 * frac(h * 7.31));
+return float2(lerp(1.0, lit > 0.5 ? glow : Dark, amount), amount * lit);
 """
 
 
@@ -641,21 +676,37 @@ def night_inputs(g, collection):
                  for name in (night.NIGHT_AMOUNT, night.LIT_SHARE))
 
 
+# Returns how much of the outside light the room picture of an interior window takes as a surface: all of it by day,
+# none at night when UseNightWindows is on. The picture sits on the window, where the moon falls on it as fully as on
+# the facade, but a real room gets only a little of it; at night a room shows by its own lamps (the night glow), so an
+# unlit room reads dim and a lit one keeps its warm colour. At a NightAmount of 0 nothing changes.
+def room_daylight(g, collection):
+    amount, _ = night_inputs(g, collection)
+    return g.switch("UseNightWindows", g.single(unreal.MaterialExpressionOneMinus, amount), g.number(1.0))
+
+
 # Returns the emissive colour: the room glow of an interior window or the material's own glow, each lit at night by
-# the night code when UseNightWindows is on (far glass adds a warm window glow). With the switch off both are as before.
+# the night code when UseNightWindows is on, a lit room in the warm window colour (far glass adds a warm window glow). With the switch off both are as before.
 def night_emissive(g, lit_room, own, collection):
     amount, share = night_inputs(g, collection)
     room_size = g.vector("InteriorRoomSize")
     position = g.single(unreal.MaterialExpressionTransformPosition, g.node(unreal.MaterialExpressionWorldPosition),
                         transform_source_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_WORLD"),
                         transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
-    normal = to_local(g, g.node(unreal.MaterialExpressionVertexNormalWS))
-    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Nrm", normal, ""), ("Room", room_size, "RGB"),
-                                 ("Seed", copy_seed(g), ""), ("Night", amount, ""), ("Share", share, ""),
+    camera = to_local(g, g.node(unreal.MaterialExpressionCameraVectorWS))
+    baked = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "g")
+    room = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=ROOM_UV), "r")
+    state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""), ("RoomOf", room, ""),
+                                 ("Known", custom_primitive(g, "PlynthRoomKnown"), ""),
+                                 ("Bits", custom_primitive(g, "PlynthRoomBits"), "RGBA"),
+                                 ("Room", room_size, "RGB"), ("Seed", copy_seed(g), ""), ("Night", amount, ""),
+                                 ("Share", share, ""),
                                  ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],
                  "CMOT_FLOAT2", "Plynth night")
     mul = unreal.MaterialExpressionMultiply
-    room = g.switch("UseNightWindows", g.math(mul, lit_room, g.mask(state, "r")), lit_room)
+    # A lit room takes the warm colour of the far glass glow, so near and far windows match; by day it stays white.
+    tint = g.lerp(g.triple(1.0, 1.0, 1.0), g.vector("NightWindowColor"), g.mask(state, "g"))
+    room = g.switch("UseNightWindows", g.math(mul, g.math(mul, lit_room, g.mask(state, "r")), tint), lit_room)
     window = g.math(mul, g.math(mul, g.vector("NightWindowColor"), g.scalar("NightWindowStrength"), "RGB"),
                     g.mask(state, "g"))
     glass = g.switch("UseNightWindows", g.math(unreal.MaterialExpressionAdd, own, window), own)
@@ -716,10 +767,23 @@ def glass_opacity(g, own, coordinates):
     return g.switch("UseTransmission", lowest, own)
 
 
+# Returns what keeps a pane: 0 on the panes of the still door leaves and window sashes while the building's real doors
+# are there (0.6.0), 1 everywhere else. The building's glass mesh marks those panes with 1 in UV channel LEAF_GLASS_UV,
+# and the near openings component sets PlynthLeafGlass in the glass component's custom primitive data to 1 while the
+# real doors, which carry their own glass, stand in the leaves' place. Any other mesh or component reads 0 and keeps
+# everything. It multiplies the glass opacity and the opacity mask, so an interior window, which is masked, hides the
+# panes too.
+def leaf_panes_kept(g):
+    marks = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "r")
+    hidden = g.math(unreal.MaterialExpressionMultiply, marks, custom_primitive(g, "PlynthLeafGlass"))
+    return g.single(unreal.MaterialExpressionOneMinus, hidden)
+
+
 # Makes the outputs of the surface models and the extra channels: subsurface, sheen (cloth), clear coat, specular,
 # transmission. The model itself is chosen by each instance's shading model override, or by this material's own
-# switches in the expression mode. Returns the names of the features this engine would not take.
-def surface_outputs(g, material, coordinates, mode, opacity, problems):
+# switches in the expression mode. kept (leaf_panes_kept) takes the still leaves' panes out of the glass opacity.
+# Returns the names of the features this engine would not take.
+def surface_outputs(g, material, coordinates, mode, opacity, problems, kept):
     mul = unreal.MaterialExpressionMultiply
     black = g.triple(0.0, 0.0, 0.0)
     strength = g.single(unreal.MaterialExpressionSaturate, g.math(
@@ -736,8 +800,8 @@ def surface_outputs(g, material, coordinates, mode, opacity, problems):
                 material, problems, "custom_data")
     soft_output(g.switch("UseClearCoat", coat_rough, g.number(0.0)), "MP_CUSTOM_DATA_1", material, problems,
                 "custom_data")
-    soft_output(g.switch("UseSubsurface", strength, glass_opacity(g, opacity, coordinates)), "MP_OPACITY", material,
-                problems, "opacity")
+    shown = g.math(mul, glass_opacity(g, opacity, coordinates), kept)
+    soft_output(g.switch("UseSubsurface", strength, shown), "MP_OPACITY", material, problems, "opacity")
     plain = g.number(0.5)
     shown = g.switch("UseSpecularMap", read(g, "SpecularMap", coordinates), g.scalar("Specular"), on_output="R")
     soft_output(g.switch("UseSpecular", shown, plain), "MP_SPECULAR", material, problems, "specular")
@@ -817,7 +881,8 @@ def build_graph(material, defaults, mode, collection=None):
     scaled = unreal.MaterialExpressionMultiply
     room = interior_color(g)
     shown = g.math(unreal.MaterialExpressionAdd, g.vector("InteriorReflection"), g.math(
-        unreal.MaterialExpressionMultiply, room, g.number(0.08)), "RGB")
+        unreal.MaterialExpressionMultiply, g.math(unreal.MaterialExpressionMultiply, room, g.number(0.08)),
+        room_daylight(g, collection)), "RGB")
     values = copy_values(g)
     to_output(g.switch("UseInteriorMapping", shown, base_color(g, coordinates, values)), OUTPUTS["base_color"],
               material)
@@ -833,12 +898,13 @@ def build_graph(material, defaults, mode, collection=None):
     occlusion = with_packed(g, packed, "R", channel_source(g, "occlusion", coordinates))
     to_output(g.lerp(g.number(1.0), occlusion, g.scalar("OcclusionStrength")), OUTPUTS["occlusion"], material)
     opacity = channel_source(g, "opacity", coordinates)
-    to_output(opacity, "MP_OPACITY_MASK", material)
+    kept = leaf_panes_kept(g)
+    to_output(g.math(unreal.MaterialExpressionMultiply, opacity, kept), "MP_OPACITY_MASK", material)
     lit_room = g.math(unreal.MaterialExpressionMultiply, room, g.scalar("InteriorLight"))
     if collection is None:
         problems.append("night")
     to_output(night_emissive(g, lit_room, emissive(g, coordinates), collection), "MP_EMISSIVE_COLOR", material)
-    surface_outputs(g, material, coordinates, mode, opacity, problems)
+    surface_outputs(g, material, coordinates, mode, opacity, problems, kept)
     unreal.MaterialEditingLibrary.layout_material_expressions(material)
     unreal.MaterialEditingLibrary.recompile_material(material)
     return problems

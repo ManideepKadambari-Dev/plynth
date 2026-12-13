@@ -22,7 +22,7 @@ LEVEL_TAG = re.compile(r"^Plynth:[A-Za-z0-9_-]+$")
 LIBRARY_PATH = "/Game/Plynth/Library"
 LIBRARY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_library\.json$")
 PARTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_parts\.json$")
-PARTS_MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+_Parts\.fbx$")
+PARTS_MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+_Parts(_[A-Za-z0-9_-]+)?\.fbx$")
 SEND_KEYS = ("shell", "openings", "props")
 ACTIONS = ("send", "remove", "clean_shared")
 ROUTES = ("blueprint", "level_instance")
@@ -32,6 +32,10 @@ CONTENT_REF = re.compile(r"^/[A-Za-z0-9_./-]+$")
 BUILDING_TYPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$")
 KIT_PATH = "/Game/Plynth/Kit"
 
+# The folders of /Game/Plynth that hold what every building shares, which no building may take as its own (any case;
+# core UnrealLink.h, kUnrealReservedBuildingNames).
+RESERVED_BUILDINGS = ("library", "kit", "shared", "classes", "datalayers")
+
 # The keys every version 4 job has. The meshes, instances and parts sections are transitional: the building's
 # meshes are listed in the assembly file, and these stay optional until the steps read the assembly alone.
 TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
@@ -39,7 +43,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
             "materials_file", "world", "data_files", "level", "checks", "result_file")
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "clean", "looks",
                  "nanite", "lods", "light_distance", "openings", "openings_radius",
-                 "cheap_small_props", "packed_level")
+                 "cheap_small_props", "packed_level", "light_scale", "merge_parts")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -56,6 +60,8 @@ CULL_CLASS = re.compile(r"^[a-z][a-z0-9_]*$")
 # How doors and windows reach the game and the largest radius around the player, in metres (core ExportGroups.h).
 OPENINGS_MODES = ("near", "always")
 MAX_OPENINGS_RADIUS = 10000.0
+# The largest fixed light scale a job may carry, as core's kMaxLightScale.
+MAX_LIGHT_SCALE = 100.0
 
 
 # Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not. A job of
@@ -172,6 +178,9 @@ def validate(job):
     text(job["job_id"], "job_id", JOB_ID)
     text(job["plynth_version"], "plynth_version")
     asset_name(job["building"], "building")
+    if job["building"].lower() in RESERVED_BUILDINGS:
+        fail("building", "is the name of a folder Plynth keeps for what every building shares in /Game/Plynth; Plynth "
+             "sends such a building as %s_Building, so update Plynth" % job["building"])
     text(job["project_folder"], "project_folder", min_length=1)
     text(job["content_path"], "content_path", CONTENT_PATH)
     if job["content_path"] != "/Game/Plynth/" + job["building"]:
@@ -209,6 +218,8 @@ def validate(job):
         boolean(job["lods"], "lods")
     if "cheap_small_props" in optional:
         boolean(job["cheap_small_props"], "cheap_small_props")
+    if "merge_parts" in optional:
+        boolean(job["merge_parts"], "merge_parts")
     if "packed_level" in optional:
         boolean(job["packed_level"], "packed_level")
     if "light_distance" in optional:
@@ -222,6 +233,10 @@ def validate(job):
         radius = job["openings_radius"]
         if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not 0.0 < radius <= MAX_OPENINGS_RADIUS:
             fail("openings_radius", "is not a number of metres above 0 and up to %d" % MAX_OPENINGS_RADIUS)
+    if "light_scale" in optional:
+        scale = job["light_scale"]
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0.0 < scale <= MAX_LIGHT_SCALE:
+            fail("light_scale", "is not a number above 0 and up to %d" % MAX_LIGHT_SCALE)
     if "export_choices" in optional:
         validate_export_choices(job["export_choices"])
     if "changed" in optional:
@@ -267,8 +282,9 @@ def validate_export_choices(choices):
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             fail("export_choices.far_proxy.triangles", "is not a whole number of at least 0")
         distance = far["distance"]
-        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or distance < 0:
-            fail("export_choices.far_proxy.distance", "is not a number of at least 0")
+        if isinstance(distance, bool) or not isinstance(distance, (int, float)) or not distance > 0:
+            fail("export_choices.far_proxy.distance", "is not a number above 0, so the far version would stand over "
+                 "the building")
 
 
 # Checks the cull classes of the budget: smallest first, each with a name, the largest side it holds and its distance
@@ -307,7 +323,17 @@ def validate_remove(remove):
 
 # Checks the clean object of a clean_shared job (issue 220): whether it only lists what it would delete.
 def validate_clean(clean):
-    keys(clean, "clean", ("dry_run",))
+    if not isinstance(clean, dict):
+        fail("clean", "is not an object")
+    if "only" in clean:
+        keys(clean, "clean", ("dry_run", "only"))
+        only = clean["only"]
+        if clean["dry_run"] is not False:
+            fail("clean.only", "goes only with dry_run false")
+        if not isinstance(only, list) or not all(isinstance(path, str) and path for path in only):
+            fail("clean.only", "is not a list of asset paths")
+    else:
+        keys(clean, "clean", ("dry_run",))
     boolean(clean["dry_run"], "clean.dry_run")
 
 

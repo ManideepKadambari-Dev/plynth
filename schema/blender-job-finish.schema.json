@@ -2,12 +2,11 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:blender-job-finish:1",
   "title": "Plynth build job finishing fields",
-  "description": "The optional fields a build job's floors carry for catalog doors and windows, trim, set dressing and lights. They are joined to blender-job.schema.json by reference, so a job without them stays valid. Positions are world metres (X plan x, Y minus plan y, Z up from the first floor's level). The root accepts one floor's finishing fields, for tests.",
+  "description": "The optional fields a build job's floors carry for catalog doors and windows, trim and lights. They are joined to blender-job.schema.json by reference, so a job without them stays valid. Positions are world metres (X plan x, Y minus plan y, Z up from the first floor's level). The root accepts one floor's finishing fields, for tests.",
   "type": "object",
   "properties": {
     "openings": { "type": "array", "items": { "$ref": "#/definitions/openingFinish" } },
     "trim": { "$ref": "#/definitions/trimList" },
-    "dressing": { "$ref": "#/definitions/dressingList" },
     "lights": { "$ref": "#/definitions/lightList" }
   },
   "definitions": {
@@ -74,22 +73,6 @@
         "height": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
-    "dressingEntry": {
-      "type": "object",
-      "required": ["id", "room", "rule", "host", "asset", "location", "rotation_z", "size"],
-      "additionalProperties": false,
-      "properties": {
-        "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
-        "room": { "$ref": "#/definitions/planId" },
-        "rule": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-        "host": { "$ref": "#/definitions/planId" },
-        "asset": { "$ref": "#/definitions/catalogId" },
-        "location": { "$ref": "#/definitions/vec3" },
-        "rotation_z": { "type": "number" },
-        "size": { "$ref": "#/definitions/size" }
-      }
-    },
-    "dressingList": { "type": "array", "items": { "$ref": "#/definitions/dressingEntry" } },
     "lightEntry": {
       "type": "object",
       "required": ["id", "kind", "location", "power", "color"],

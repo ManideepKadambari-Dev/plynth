@@ -38,6 +38,7 @@
           "class": { "$ref": "#/definitions/class" },
           "blend": { "enum": ["opaque", "masked", "translucent"] },
           "two_sided": { "type": "boolean" },
+          "opacity_clip": { "description": "For a masked material of a library asset: the opacity level it is cut at, from 0 to 1 (the model file's own cutoff, else 0.5). Missing: the engine's own level.", "type": "number", "minimum": 0, "maximum": 1 },
           "textures": {
             "type": "object",
             "required": ["base_color", "normal", "roughness", "metallic", "opacity", "occlusion"],

@@ -456,8 +456,9 @@ class QualityTests(ExportTest):
         self.assertEqual(checks["fbx_scale"]["status"], "skipped")
         self.assertEqual(checks["kit_file"]["status"], "skipped")
         self.assertEqual(checks["instances_file"]["status"], "skipped")
-        for check_id in CHECK_IDS[:-3]:
-            self.assertEqual(checks[check_id]["status"], "pass", checks[check_id])
+        for check_id in CHECK_IDS:
+            if check_id not in ("fbx_scale", "kit_file", "instances_file", "part_collision"):
+                self.assertEqual(checks[check_id]["status"], "pass", checks[check_id])
         self.assertFalse(self.output["written"])
 
     # With force the files are written and the failing checks still say fail.

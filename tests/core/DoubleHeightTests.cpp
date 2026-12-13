@@ -416,3 +416,32 @@ TEST_CASE("the gallery rail is saved only when it is not the default and set by 
     test::requireOk(SetRoomGalleryCommand("f1r1", true, std::string()).apply(p));
     CHECK_FALSE(p.plan.floors[0].rooms[0].galleryRailingStyle);
 }
+
+TEST_CASE("the slab leaves out the band of a wall that rises through it", "[core][doubleheight][build]")
+{
+    const Project p = house(6.2, 3.0);
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const auto inSlab = [&](const BuildPlan& built, Vec2 world) {
+        for (const WorldPolygon& poly : built.floors[0].slab.polygons) {
+            if (!insidePolygon(world, poly.outline)) continue;
+            bool inHole = false;
+            for (const std::vector<Vec2>& hole : poly.holes) inHole = inHole || insidePolygon(world, hole);
+            if (!inHole) return true;
+        }
+        return false;
+    };
+    // The raised wall f1w1 runs along y = 0 and nothing stands over it; f1w3 is under the floor above.
+    CHECK_FALSE(inSlab(plan, planToWorld({3.0, 0.05})));
+    CHECK(inSlab(plan, planToWorld({3.0, 5.95})));
+    const BuildPlan plain = makeBuildPlan(house(3.0, 3.0), {});
+    CHECK(inSlab(plain, planToWorld({3.0, 0.05})));
+
+    // A wall set taller than its storey rises through the slab where no floor stands over it, and is held to the
+    // ceiling, so the slab covers it, where the floor above does.
+    Project tall = house(3.0, 3.0);
+    tall.plan.floors[0].walls[0].height = 4.0;
+    CHECK_FALSE(inSlab(makeBuildPlan(tall, {}), planToWorld({3.0, 0.05})));
+    Project covered = house(3.0);
+    covered.plan.floors[0].walls[0].height = 4.0;
+    CHECK(inSlab(makeBuildPlan(covered, {}), planToWorld({3.0, 0.05})));
+}

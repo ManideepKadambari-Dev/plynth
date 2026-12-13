@@ -189,8 +189,10 @@ Answer assetsInfo(const RunContext& context, const IdOptions& options) {
         parts.push_back(std::move(item));
     }
     entry["parts"] = std::move(parts);
+    entry["collision_hulls"] = read.info.collisionHulls;
     entry["warnings"] = std::move(warnings);
     entry["blender_version"] = read.info.blenderVersion;
+    entry["source_notes"] = read.info.sourceNotes ? sourceNotesToJson(*read.info.sourceNotes) : Json(nullptr);
     return success(command, std::move(entry));
 }
 
@@ -700,7 +702,7 @@ std::vector<CommandSpec> assetCommands() {
             ->type_name("point|spot|rect")
             ->check(CLI::IsMember({"point", "spot", "rect"}));
         sub.add_option("--colour", options->colour, "Red, green and blue from 0 to 1. Default: 1,0.9,0.8.")->type_name("r,g,b");
-        sub.add_option("--power", options->power, "Power in watts, 0 to 100000. Default: 10.")->type_name("watts");
+        sub.add_option("--power", options->power, "LED watts (about 100 lumens each), 0 to 100000. Default: 10.")->type_name("watts");
         sub.add_option("--angle", options->angle, "Spot: the full cone in degrees, above 0 up to 180. Default: 60.")
             ->type_name("degrees");
         sub.add_option("--size", options->size, "Rect: width and height in metres. Default: 0.2,0.2.")->type_name("w,h");

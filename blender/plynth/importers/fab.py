@@ -51,6 +51,8 @@ def load(ctx, path):
     ctx.state["picked_file"] = source["model"]
     ctx.state.setdefault("search_folders", []).append(folder)
     importer.load(ctx, os.path.join(folder, *source["model"].split("/")))
+    if ctx.params.get("normal", "auto") != "auto":
+        source = dict(source, normal=ctx.params["normal"])
     ctx.state["fab_materials"] = fab_materials.apply(ctx, source, folder)
 
 

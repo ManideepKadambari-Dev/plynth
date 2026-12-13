@@ -129,6 +129,8 @@ def realize(objects, name):
         if mesh is None or not len(mesh.vertices):
             continue
         mesh.transform(obj.matrix_world)
+        if obj.matrix_world.determinant() < 0:
+            mesh.flip_normals()
         first = len(combined.faces)
         combined.from_mesh(mesh)
         combined.faces.ensure_lookup_table()

@@ -3,6 +3,8 @@
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Kit.h>
+#include <plynth/core/LightOutput.h>
+#include <plynth/core/Rooms.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -142,18 +144,20 @@ TEST_CASE("lights stand at their floor's level with their power", "[buildjob][fi
     const BuildPlan plan = makeBuildPlan(p, test::sampleAssetSource());
     REQUIRE(plan.finish.size() == 2);
     REQUIRE(plan.finish[0].lights.size() == 1);
-    CHECK(plan.finish[0].lights[0].power == kCeilingLightPower);
+    // The 4 m square room is below 16 square metres, so its ceiling light is an 800 lm bulb: 60 Blender watts.
+    CHECK(plan.finish[0].lights[0].power == 60.0);
+    CHECK(plan.finish[0].lights[0].power == lightPower(LightKind::Ceiling, roomShape(p.plan.floors[0], p.plan.floors[0].rooms[0]).area));
     CHECK_THAT(plan.finish[0].lights[0].location.z, WithinAbs(2.9, 1e-12));
     CHECK_THAT(plan.finish[0].lights[0].location.y, WithinAbs(-2.0, 1e-12));
     REQUIRE(plan.finish[1].lights.size() == 1);
-    CHECK(plan.finish[1].lights[0].power == kStandingLightPower);
+    CHECK(plan.finish[1].lights[0].power == blenderWatts(kStandingLumens));
     CHECK_THAT(plan.finish[1].lights[0].location.z, WithinAbs(3.2 + 1.4, 1e-12));
 
     const Json job = checkedJob(p, plan);
     const Json& light = job["params"]["floors"][1]["lights"][0];
     CHECK(light["id"] == "l2");
     CHECK(light["kind"] == "standing");
-    CHECK(light["power"] == 30.0);
+    CHECK(light["power"] == 60.0);
     CHECK(light["color"].size() == 3);
 }
 
@@ -197,7 +201,7 @@ TEST_CASE("a named door asset is fitted, listed once, and refused when missing o
     CHECK(plan.finish[0].openingAssets.empty());
 }
 
-TEST_CASE("with choices, doors are picked and rooms are dressed", "[buildjob][finish]")
+TEST_CASE("with choices, doors are picked and nothing is added to the rooms", "[buildjob][finish]")
 {
     Project p = finishProject();
     Item shelf = test::buildItem("i1", "shelf", 1.0, 0.5, {0.8, 0.3, 1.8});
@@ -222,28 +226,18 @@ TEST_CASE("with choices, doors are picked and rooms are dressed", "[buildjob][fi
     BuildPlan plan = makeBuildPlan(p, sizedSource(), {}, nullptr, std::nullopt, &choices);
     REQUIRE(plan.finish[0].openingAssets.size() == 1);
     CHECK(plan.finish[0].openingAssets[0].build.asset == "door_a");
-    REQUIRE_FALSE(plan.finish[0].dressing.empty());
-    for (const DressingPlacement& prop : plan.finish[0].dressing) {
-        CHECK(prop.asset == "books");
-        CHECK(prop.room == "r1");
-        CHECK(prop.host == "i1");
-    }
-    CHECK(std::any_of(plan.assets.begin(), plan.assets.end(), [](const BuildAsset& a) { return a.id == "books"; }));
+    // Books tagged for shelves are in the library, but the build never puts props the user did not place.
+    CHECK_FALSE(std::any_of(plan.assets.begin(), plan.assets.end(), [](const BuildAsset& a) { return a.id == "books"; }));
     const Json job = checkedJob(p, plan);
-    const Json& dressing = job["params"]["floors"][0]["dressing"];
-    REQUIRE_FALSE(dressing.empty());
-    CHECK(dressing[0]["id"] == "r1_d01");
-    CHECK(dressing[0]["rule"] == "books");
+    CHECK_FALSE(job["params"]["floors"][0].contains("dressing"));
+    CHECK(job["params"]["floors"][0]["items"].size() == 1);
 
     p.plan.floors[0].openings[0].autoFrame = false;
-    p.plan.floors[0].rooms[0].dressing = false;
     plan = makeBuildPlan(p, sizedSource(), {}, nullptr, std::nullopt, &choices);
     CHECK(plan.finish[0].openingAssets.empty());
-    CHECK(plan.finish[0].dressing.empty());
 
     const BuildPlan without = makeBuildPlan(finishProject(), sizedSource());
     CHECK(without.finish[0].openingAssets.empty());
-    CHECK(without.finish[0].dressing.empty());
 }
 
 TEST_CASE("the kit carries a door's catalog asset and tells doors with other assets apart", "[kit][finish]")

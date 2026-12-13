@@ -53,6 +53,14 @@ struct Shape {
 // Says whether a dormer type is one Plynth builds: "gable" or "shed".
 bool knownType(std::string_view type);
 
+// The roofs a dormer is shaped on: as floorRoofs makes them, except that a section with a covering such as thatch
+// (no covering faces of its own) or with lifted eaves (covering in small tilted pieces) is read as the plain roof of its
+// type, so a dormer is judged by the roof plane under it and not refused for what the finish did to the faces. With
+// built given, the sections that need it are swapped in the floor's built roofs, the rest, with the cuts already made
+// in them, are kept; without it, every section is the plain one.
+std::vector<RoofBuild> shapingRoofs(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels,
+                                    const std::vector<RoofBuild>* built);
+
 // Works out a dormer of the floor from that floor's roofs (floorRoofs) and roof sections (roofAreasOf).
 Shape shapeOf(const Dormer& dormer, const Id& floorId, const std::vector<RoofBuild>& roofs,
               const std::vector<RoofArea>& areas);

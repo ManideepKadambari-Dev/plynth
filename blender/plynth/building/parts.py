@@ -78,6 +78,11 @@ def build_part(ctx, part, collection, floor_id, made):
             part.get("plynth_kind", "part"), part.get("object", ""), error), floor_id, part.get("plynth_id"))
         return
     made[part["object"]] = obj
+    skipped = ctx.state.get("part_skips", {}).pop(part["object"], [])
+    if skipped:
+        report(ctx, "part_piece_skipped", "warning", "The %s %s was built without %d of its pieces that could not be "
+               "built (%s)." % (part.get("plynth_kind", "part"), part.get("object", ""), len(skipped), "; ".join(skipped[:3])),
+               floor_id, part.get("plynth_id"))
     clean_faces.clean_object(obj, triangulate=False)
     round_edges(ctx, obj, part, floor_id)
     meshes.make_viewer_safe(obj.data)
@@ -110,14 +115,17 @@ def make_part(ctx, part, collection):
         uv = meshes.uv_layer(bm)
         plain = []
         swept = []
-        for prism in part["prisms"]:
-            plain += add_prism(bm, prism, index)
-        for face in part["faces"]:
-            plain += add_face(bm, face, index[face["slot"]])
-        for sweep in part["sweeps"]:
-            swept += add_sweep(bm, sweep, index[sweep["slot"]], uv)
+        skipped = []
+        for number, prism in enumerate(part["prisms"]):
+            plain += add_piece(bm, skipped, "prism", number, add_prism, bm, prism, index)
+        for number, face in enumerate(part["faces"]):
+            plain += add_piece(bm, skipped, "face", number, add_face, bm, face, index[face["slot"]])
+        for number, sweep in enumerate(part["sweeps"]):
+            swept += add_piece(bm, skipped, "sweep", number, add_sweep, bm, sweep, index[sweep["slot"]], uv)
         if not plain and not swept:
-            raise ValueError("it has no faces")
+            raise ValueError(skipped[0] if skipped else "it has no faces")
+        if skipped:
+            ctx.state.setdefault("part_skips", {})[part["object"]] = skipped
         bm.normal_update()
         if part.get("plynth_kind") in ROUND_KINDS:
             smooth_round(swept)
@@ -129,7 +137,7 @@ def make_part(ctx, part, collection):
             for face in plain + swept:
                 grain_uv(face, uv)
         else:
-            for face in plain + swept:
+            for face in plain:
                 meshes.project_face(face, uv)
         obj = meshes.make_object(part["object"], bm, collection, part["plynth_id"], part["plynth_kind"])
     except Exception:
@@ -138,6 +146,19 @@ def make_part(ctx, part, collection):
         raise
     meshes.add_slots(obj, [slot_name(ctx, name) for name in names])
     return obj
+
+
+# Adds one piece of a part with the given function. A piece that cannot be built (a ring with no area, a number that is
+# not finite) is left out with what it added, its place and reason noted in skipped, and the part goes on with the
+# rest. Returns the faces the piece made.
+def add_piece(bm, skipped, kind, number, add, *args):
+    before = len(bm.verts)
+    try:
+        return add(*args)
+    except Exception as error:
+        meshes.drop_new_verts(bm, before)
+        skipped.append("%s %d: %s" % (kind, number, error))
+        return []
 
 
 # Returns a ring of points as tuples, without a repeated closing point or points that repeat the one before.

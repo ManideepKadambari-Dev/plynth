@@ -313,19 +313,25 @@ TEST_CASE("a hip roof leaves out rafters that would cross its valley line", "[co
     }
 }
 
-TEST_CASE("rafters follow lifted eaves up at the corners", "[core][rafters][eaves]")
+TEST_CASE("rafters are left out where lifted eaves curve the underside away from a straight line", "[core][rafters][eaves][roof246]")
 {
     const std::vector<Seen> plain = rafters(*raftersOf(makeBuildPlan(house("hip"), {}), "roof"));
-    const BuildPlan plan = makeBuildPlan(house("hip", true, 0.8), {});
+    // The most lift, where the curve under a corner rafter stands more than kBend off a straight line.
+    const BuildPlan plan = makeBuildPlan(house("hip", true, 1.5), {});
     const BuildPart* part = raftersOf(plan, "roof");
     REQUIRE(part != nullptr);
     const std::vector<Seen> lifted = rafters(*part);
-    CHECK(lifted.size() == plain.size());
-    double plainFall = 1e300;
-    double liftedFall = 1e300;
-    for (const Seen& r : plain) plainFall = std::min(plainFall, r.top - r.low);
-    for (const Seen& r : lifted) liftedFall = std::min(liftedFall, r.top - r.low);
-    CHECK(liftedFall < plainFall - 0.05);
+    // The rafters along the middle of each edge, where the eaves stay level, are kept; those on the lifted corners
+    // are left out.
+    CHECK_FALSE(lifted.empty());
+    CHECK(lifted.size() < plain.size());
+    for (const Seen& r : lifted) {
+        bool matched = false;
+        for (const Seen& p : plain) {
+            if (std::hypot(p.middle.x - r.middle.x, p.middle.y - r.middle.y) < 1e-6) matched = true;
+        }
+        CHECK(matched);
+    }
 }
 
 TEST_CASE("a canopy's rafters run out from the wall under its underside", "[core][rafters]")

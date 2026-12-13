@@ -68,6 +68,8 @@ def far_engine(store):
         mock.patch.object(UNREAL, "MaterialExpressionTextureSample", type("Sample", (), {}), create=True),
         mock.patch.object(UNREAL, "MaterialExpressionConstant", type("Constant", (), {}), create=True),
         mock.patch.object(UNREAL, "MaterialExpressionCustom", type("Custom", (fake_engine.Obj,), {}), create=True),
+        mock.patch.object(UNREAL, "MaterialExpressionScalarParameter", type("Scalar", (fake_engine.Obj,), {}),
+                          create=True),
         mock.patch.object(UNREAL, "MaterialExpressionActorPositionWS", type("Place", (fake_engine.Obj,), {}),
                           create=True),
         mock.patch.object(UNREAL, "MaterialExpressionCollectionParameter", type("Param", (fake_engine.Obj,), {}),
@@ -187,19 +189,35 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertIn(base + "/Textures/T_House_Far_Glow", ctx.far_owned)
             material = store.assets[base + "/Materials/M_House_Far"]
             self.assertEqual(material.tags[far_proxy.GLOW_TAG], far_proxy.GLOW_VERSION)
-            self.assertEqual([link[2] for link in MaterialLibrary.links], ["base", "rough", "glow"])
+            self.assertEqual([link[2] for link in MaterialLibrary.links], ["base", "rough", "glow", "base"])
             made = MaterialLibrary.links[2][0]
             self.assertIn("saturate(Night)", made.props["code"])
-            self.assertIn("2.0000, 1.4400, 0.9000", made.props["code"])
-            self.assertEqual([j[3] for j in MaterialLibrary.joins], ["Mask", "Place", "Night", "Share"])
+            self.assertIn("0.3000, 0.1410, 0.0480", made.props["code"])
+            self.assertEqual([j[3] for j in MaterialLibrary.joins],
+                             ["Mask", "Place", "Night", "Share", "Known", "B0", "B1", "B2", "B3", "Lamps", "Base",
+                              "Mask", "Night"])
+            # The room switch comes from the far version's custom primitive data, as the building glass's: the flag,
+            # the four room words, then the number of rooms with lights.
+            room = [j[0] for j in MaterialLibrary.joins if j[3] in ("Known", "B0", "B1", "B2", "B3", "Lamps")]
+            self.assertEqual([node.props["primitive_data_index"] for node in room], [23, 24, 25, 26, 27, 28])
+            self.assertTrue(all(node.props["use_custom_primitive_data"] for node in room))
+            self.assertIn("Mask.b * 255.0 >= 0.5", made.props["code"])
+            self.assertIn("countbits((uint)B3)", made.props["code"])
             self.assertEqual([j[1] for j in MaterialLibrary.joins][:1], ["RGB"])
-            parameters = [j[0].props for j in MaterialLibrary.joins if j[3] in ("Night", "Share")]
+            # At night the window glass of the picture turns to the glass twin's dark glass; by day it is the picture.
+            dark = MaterialLibrary.links[3][0]
+            self.assertIn("lerp(Base, float3(0.0600, 0.0620, 0.0660), Mask.g * saturate(Night))", dark.props["code"])
+            fed = dict((j[3], j[0]) for j in MaterialLibrary.joins if j[2] is dark)
+            self.assertIs(fed["Base"], MaterialLibrary.links[0][0])
+            self.assertIs(fed["Mask"], MaterialLibrary.joins[0][0])
+            self.assertIs(fed["Night"], MaterialLibrary.joins[2][0])
+            parameters = [j[0].props for j in MaterialLibrary.joins[:4] if j[3] in ("Night", "Share")]
             self.assertEqual([p["parameter_name"] for p in parameters], [night.NIGHT_AMOUNT, night.LIT_SHARE])
 
     # The glow code lights nothing at a night amount of 0, so the day look is the one of the picture alone.
     def test_day_adds_no_glow(self):
         code = far_proxy.GLOW_CODE
-        self.assertIn("Mask.g * lit * saturate(Night)", code)
+        self.assertIn("Mask.g * lit * dim * saturate(Night)", code)
         self.assertIn("Mask.r + shift) < Share", code)
 
     # Without the night collection the glow picture is imported but the material keeps its day look, with a note.
@@ -225,7 +243,7 @@ class FarProxyStepTests(unittest.TestCase):
             store, _, _ = self.run_step(folder)
             _, ctx, calls = self.run_step(folder, store=store, glow=True, keep_uses=True)
             self.assertEqual(len(calls["texture"]), 1)
-            self.assertEqual(MaterialLibrary.links[-1][2], "glow")
+            self.assertEqual([link[2] for link in MaterialLibrary.links[-2:]], ["glow", "base"])
             self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Materials/M_House_Far"), "updated")
             _, ctx, calls = self.run_step(folder, store=store, glow=True, keep_uses=True)
             self.assertEqual(calls, {"fbx": [], "texture": []})
@@ -332,6 +350,8 @@ class FarJobFileTests(unittest.TestCase):
         self.assertIn("wrong form", self.problem({"far_proxy": dict(FAR, texture="House.png")}))
         self.assertIn("triangles", self.problem({"far_proxy": dict(FAR, triangles=-1)}))
         self.assertIn("distance", self.problem({"far_proxy": dict(FAR, distance="far")}))
+        self.assertIn("stand over the building", self.problem({"far_proxy": dict(FAR, distance=0)}))
+        self.assertIn("distance", self.problem({"far_proxy": dict(FAR, distance=-5)}))
         self.assertIn("no field distance", self.problem({"far_proxy": {k: v for k, v in FAR.items() if k != "distance"}}))
         self.assertIn("unknown field", self.problem({"far_proxy": dict(FAR, extra=1)}))
 

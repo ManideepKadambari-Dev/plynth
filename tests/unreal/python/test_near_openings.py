@@ -23,10 +23,11 @@ from plynth_unreal import components, jobfile, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal import openings_near as near  # noqa: E402
+from plynth_unreal import parameters  # noqa: E402
 from plynth_unreal.checks import near_openings as near_check  # noqa: E402
 from plynth_unreal.checks import openings as openings_check  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
-from plynth_unreal.steps import classes  # noqa: E402
+from plynth_unreal.steps import classes, meshes, opening_holders, packed_level  # noqa: E402
 
 CONTENT = base.CONTENT
 HOLDER = CONTENT + "/BP_Square_Openings"
@@ -138,6 +139,56 @@ class SplitTests(unittest.TestCase):
         self.assertNotIn("Indexes", data)
         self.assertIs(near.component_of(out), named["Openings"])
 
+    # A leaf whose glass went into the building's glass mesh shows its still copy without glass, and the building's glass
+    # components, its far glass twin among them, get the tag the near openings component finds them by.
+    def test_still_copy_and_glass_tag(self):
+        glass = bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/M/SM_Square_Glass", materials=[])
+        inside = bp.spec("Shell_Glass_Inside", "mesh", "shell_inside", mesh="/Game/M/SM_Square_Glass_Inside_2",
+                         materials=[])
+        walls = bp.spec("Shell_f1_Walls", "mesh", "shell", mesh="/Game/M/SM_Square_f1_Walls", materials=[])
+        window = leaf("Window_o3", mesh="/Game/M/SM_Sash", x=0.0, tags=["Plynth.Window"])
+        out, _ = near.split([glass, inside, walls, window], 30.0, "/Game/P/BP_X_Openings",
+                            still_of={"/Game/M/SM_Sash": "/Game/M/SM_Sash_Still"})
+        named = dict((item["name"], item) for item in out)
+        self.assertEqual(named["Static_Window_o3"]["values"]["mesh"], "/Game/M/SM_Sash_Still")
+        self.assertIn(near.LEAF_GLASS_TAG, named["Shell_Glass"]["values"]["tags"])
+        self.assertIn(near.LEAF_GLASS_TAG, named["Shell_Glass_Inside"]["values"]["tags"])
+        self.assertNotIn(near.LEAF_GLASS_TAG, named["Shell_f1_Walls"]["values"]["tags"])
+        self.assertNotIn(near.LEAF_GLASS_TAG, glass["values"]["tags"])
+
+    # A sash of glass alone has no still copy: its still leaf is the sash itself hidden for good, without shadow,
+    # distance field or HLOD, kept for its collision, while a door beside it is an ordinary still leaf.
+    def test_glass_only_leaf(self):
+        door = leaf("Door_o1")
+        window = leaf("Window_o3", mesh="/Game/M/SM_Sash", x=0.0, tags=["Plynth.Window"])
+        still_of = {"/Game/M/SM_Sash": None}
+        out, holders = near.split([door, window], 30.0, "/Game/P/BP_X_Openings", still_of=still_of)
+        named = dict((item["name"], item) for item in out)
+        sash = named["Static_Window_o3"]["values"]
+        self.assertEqual(sash["mesh"], "/Game/M/SM_Sash")
+        self.assertEqual((sash["hidden"], sash["cast_shadow"], sash["distance_field"], sash["hlod"]),
+                         (True, False, False, False))
+        self.assertNotIn("collision", sash)
+        self.assertEqual(named["Static_Door_o1"]["values"]["mesh"], "/Game/M/SM_Leaf")
+        self.assertNotIn("hidden", named["Static_Door_o1"]["values"])
+        self.assertEqual([near.glass_only(item, still_of) for item in holders], [False, True])
+        self.assertFalse(near.glass_only(window, None))
+        self.assertFalse(near.glass_only(window, {"/Game/M/SM_Sash": "/Game/M/SM_Sash_Still"}))
+
+    # Doors that are real everywhere carry their own glass, so the glass components hide the leaves' panes for good:
+    # 1 at the leaf glass index of their custom data, after what they had.
+    def test_hide_for_good(self):
+        glass = bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/M/SM_Square_Glass", materials=[],
+                        custom_data=[0.9, 1.0, 1.0, 0.1, 0.0, 0.2])
+        walls = bp.spec("Shell_f1_Walls", "mesh", "shell", mesh="/Game/M/SM_Square_f1_Walls", materials=[])
+        out = near.hide_leaf_glass([glass, walls])
+        data = out[0]["values"]["custom_data"]
+        self.assertEqual(len(data), parameters.LEAF_GLASS_INDEX + 1)
+        self.assertEqual(data[:6], [0.9, 1.0, 1.0, 0.1, 0.0, 0.2])
+        self.assertEqual(data[parameters.LEAF_GLASS_INDEX], 1.0)
+        self.assertEqual(set(data[6:parameters.LEAF_GLASS_INDEX]), {0.0})
+        self.assertNotIn("custom_data", out[1]["values"])
+
     # The reach is the farthest leaf from the building's origin, so the radius counts from every door.
     def test_reach(self):
         self.assertEqual(near.reach_cm([leaf("Door_o1", x=300.0), leaf("Door_o2", x=-400.0)]), 447.21)
@@ -182,7 +233,7 @@ class SplitTests(unittest.TestCase):
         del ctx.components[0]["values"]["data"]["LeafMesh"]
         self.assertEqual(classes.wanted(ctx), {"door"})
         self.assertTrue(gc.uses_classes([bp.spec("Openings", "openings", "openings", data={})]))
-        self.assertEqual(gc.class_path("openings"), "/Game/Plynth/Classes/BPC_PlynthOpenings")
+        self.assertEqual(gc.class_path("openings"), "/Game/Plynth/Classes/BPC_PlynthNearOpenings")
 
 
 class WriteTests(unittest.TestCase):
@@ -232,9 +283,12 @@ def open_near(test):
     unreal.get_engine_subsystem(None).add_new_subobject.side_effect = add
     info = mock.Mock()
     info.get_editor_property.side_effect = lambda name: "Check"
-    other = mock.Mock()
-    other.get_editor_property.side_effect = lambda name: "OpeningActor"
-    unreal.BlueprintEditorLibrary.list_functions.return_value = [other]
+    functions = []
+    for name in ("OpeningActor", "FindParts", "UpdateRooms", "SetRoomLights", "SetBuildingLights"):
+        other = mock.Mock()
+        other.get_editor_property.side_effect = lambda _, found=name: found
+        functions.append(other)
+    unreal.BlueprintEditorLibrary.list_functions.return_value = functions
     unreal.BlueprintEditorLibrary.list_events.return_value = [info]
     patches = [mock.patch.object(unreal, "ChildActorComponent", ChildActorComponent, create=True),
                mock.patch.object(unreal, "InstancedStaticMeshComponent", InstancedStaticMeshComponent, create=True),
@@ -276,6 +330,40 @@ class NearStepTests(unittest.TestCase):
     # Writes the assembly and returns a job of it with the changes given.
     def job(self, doc=None, **changes):
         return near_job(self, doc, **changes)
+
+    # Says every building glass mesh of the test carries the leaf marks, as one a 0.6.0 export made does.
+    def marked(self):
+        patch = mock.patch.object(opening_holders, "has_leaf_marks", lambda path: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    # A glass mesh an older export made has no leaf marks, so it is neither tagged nor given the leaf glass switch:
+    # its second UV map is its lightmap map, which would fade its glass near the doors.
+    def test_glass_without_leaf_marks_is_left_alone(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
+        doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        ctx = self.send(self.context(job=self.job(doc)))
+        self.assertIn("Openings", self.parts())
+        glass = [item for item in ctx.components if item["name"] == "Shell_Glass"][0]["values"]
+        self.assertNotIn(near.LEAF_GLASS_TAG, glass["tags"])
+        always = self.send(self.context(job=self.job(doc, openings="always")))
+        glass = [item for item in always.components if item["name"] == "Shell_Glass"][0]["values"]
+        self.assertNotIn("custom_data", glass)
+
+    # The meshes step tags a building glass mesh with whether the export that made it writes the leaf marks.
+    def test_glass_mesh_marked_by_its_export_version(self):
+        tags = {}
+        with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__(tag, value)):
+            for version, wanted in (("0.5.5", "0"), ("0.5.9", "0"), ("0.6.0", "1"), ("0.6.1", "1"), ("0.6.0-alpha", "1")):
+                ctx = type("Ctx", (), {"job": {"plynth_version": version}})()
+                meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_Glass")
+                self.assertEqual(tags[near.LEAF_MARKS_TAG], wanted, version)
+            tags.clear()
+            meshes.mark_leaf_glass(type("Ctx", (), {"job": {"plynth_version": "0.6.0"}})(), object(),
+                                   CONTENT + "/Meshes/SM_Square_f1")
+            self.assertEqual(tags, {})
 
     def parts(self, path=CONTENT + "/BP_Square"):
         return dict((h.name, h.template) for h in self.editor.assets[path].handles)
@@ -357,6 +445,29 @@ class NearStepTests(unittest.TestCase):
         del self.editor.assets[HOLDER]
         self.assertIn("BP_Square_Openings is missing", near_check.run(ctx)[1])
 
+    # The still leaf of a sash of glass alone shows the sash's mesh hidden for good with its collision, so a shut window
+    # far from the player still blocks, and is left out of the packed level; the check fails when it would draw or has
+    # no collision.
+    def test_glass_only_still_leaf_collides_unseen(self):
+        ctx = self.context(job=self.job())
+        sash = CONTENT + "/Openings/SM_Square_Sash"
+        ctx.still_meshes = {sash: None}
+        self.send(ctx)
+        template = self.parts()["Static_Window_o3"]
+        self.assertEqual(template.props["static_mesh"], "mesh Openings/SM_Square_Sash")
+        self.assertIs(template.props["hidden_in_game"], True)
+        self.assertIs(template.props["visible"], False)
+        self.assertIs(template.props["cast_shadow"], False)
+        self.assertNotIn("hidden_in_game", self.parts()["Static_Door_o1"].props)
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+        self.assertNotIn("Static_Window_o3", [entry["name"] for entry in packed_level.pieces(ctx)])
+        template.props["visible"] = True
+        self.assertIn("Static_Window_o3 is drawn although its leaf is glass alone", near_check.run(ctx)[1])
+        template.props["visible"] = False
+        with mock.patch.object(ue, "enum_value", return_value="off"), \
+                mock.patch.object(components, "collision_of", return_value="off"):
+            self.assertIn("Static_Window_o3 has no collision", near_check.run(ctx)[1])
+
     # The radius of the job moves the distances; openings always puts the real doors back in the building and takes the
     # still ones, the holder and the Openings component away.
     def test_radius_and_always(self):
@@ -391,10 +502,90 @@ class NearStepTests(unittest.TestCase):
         self.assertEqual(parts["Openings"].props["Holders"], ["Window_o3"])
         self.assertTrue(any("Door_o1 stays a real actor" in note for note in ctx.result.notes))
 
+    # The outside only Blueprint has no building glass mesh, so its still leaves show the leaves' own meshes with their
+    # glass, also for a sash of glass alone, while the full building shows the still copies without glass; both pass.
+    def test_exterior_still_leaves_keep_their_glass(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "exterior", "role": "exterior", "asset": "SM_Square_Exterior", "folder": "Meshes"})
+        doc["components"].append({"name": "Shell_Exterior", "kind": "mesh", "mesh": "exterior", "group": "exterior"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Exterior"] = "mesh exterior"
+        still = CONTENT + "/Openings/SM_Square_Leaf_Door_Still"
+        self.editor.assets[still] = "mesh still door"
+        ctx = self.context(job=self.job(doc))
+        ctx.still_meshes = {CONTENT + "/Openings/SM_Square_Leaf_Door": still, CONTENT + "/Openings/SM_Square_Sash": None}
+        self.send(ctx)
+        full = self.parts()
+        self.assertEqual(full["Static_Door_o1"].props["static_mesh"], "mesh still door")
+        self.assertIs(full["Static_Window_o3"].props["visible"], False)
+        outside = self.parts(CONTENT + "/BP_Square_Exterior")
+        self.assertEqual(outside["Static_Door_o1"].props["static_mesh"], "mesh Openings/SM_Square_Leaf_Door")
+        self.assertEqual(outside["Static_Window_o3"].props["static_mesh"], "mesh Openings/SM_Square_Sash")
+        self.assertNotIn("visible", outside["Static_Window_o3"].props)
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+
+    # A user's door class without the PlynthLeaf tag whose panes the export put in the building's glass mesh would show
+    # its panes twice beside swapped leaves, so every door and window stays a real actor and the glass hides every
+    # leaf pane for good, with a note.
+    def test_kept_leaf_with_panes_in_the_glass(self):
+        self.editor.assets["/Game/Mine/BP_MyDoor"] = base.Blueprint("BP_MyDoor")
+        doc = near_assembly()
+        doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
+        doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        self.marked()
+        job = self.job(doc)
+        job["blueprint"] = {"name": "BP_Square", "route": "blueprint",
+                            "classes": {"door": "/Game/Mine/BP_MyDoor", "window": None, "light": None}}
+        ctx = self.context(job=job)
+        ctx.still_meshes = {CONTENT + "/Openings/SM_Square_Leaf_Door": None, CONTENT + "/Openings/SM_Square_Sash": None}
+        self.send(ctx)
+        parts = self.parts()
+        for name in ("Door_o1", "Door_o2", "Window_o3"):
+            self.assertEqual(parts[name].class_name, "ChildActorComponent")
+        self.assertNotIn("Openings", parts)
+        self.assertEqual(ctx.components[[c["name"] for c in ctx.components].index("Shell_Glass")]["values"]["custom_data"][
+            near.LEAF_GLASS_INDEX], 1.0)
+        self.assertTrue(any("every door and window of BP_Square stays a real actor" in note for note in ctx.result.notes))
+        self.assertEqual(near_check.run(ctx)[0], "pass", near_check.run(ctx))
+
     # A send without the openings leaves the doors as they are and makes no holder.
     def test_shell_send(self):
         self.send(self.context(job=self.job(send="shell")))
         self.assertNotIn(HOLDER, self.editor.assets)
+
+    # A first send of the shell alone needs no leaf mesh: none is in the project yet, and the Blueprint gets the shell
+    # without any door, still leaf or Openings component; the near openings check says the doors were left alone.
+    def test_first_shell_send_without_leaf_meshes(self):
+        for name in ("Openings/SM_Square_Leaf_Door", "Openings/SM_Square_Sash"):
+            del self.editor.assets[CONTENT + "/" + name]
+        ctx = self.send(self.context(job=self.job(send="shell")))
+        parts = self.parts()
+        self.assertIn("Shell_f1", parts)
+        for name in ("Door_o1", "Static_Door_o1", "Openings", "OpeningsHolder"):
+            self.assertNotIn(name, parts)
+        self.assertEqual(near_check.run(ctx)[0], "pass")
+        self.assertEqual(base.blueprint_check.run(ctx)[0], "pass", base.blueprint_check.run(ctx))
+
+    # A shell send after a full send keeps every still leaf, the holder and the Openings component, never puts the real
+    # doors back into the building, and keeps the glass tagged for the near openings.
+    def test_shell_send_after_full_send(self):
+        doc = near_assembly()
+        doc["meshes"].append({"id": "glass", "role": "shell", "asset": "SM_Square_Glass", "folder": "Meshes/Shell"})
+        doc["components"].append({"name": "Shell_Glass", "kind": "mesh", "mesh": "glass", "group": "shell"})
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Glass"] = "mesh glass"
+        self.marked()
+        self.send(self.context(job=self.job(doc)))
+        before = dict((name, list(template.props.get("component_tags") or [])) for name, template in self.parts().items())
+        ctx = self.send(self.context(job=self.job(doc, send="shell")))
+        parts = self.parts()
+        for name in ("Static_Door_o1", "Static_Window_o3", "Openings", "OpeningsHolder"):
+            self.assertIn(name, parts)
+        self.assertNotIn("Door_o1", parts)
+        self.assertIn(near.LEAF_GLASS_TAG, [str(tag) for tag in parts["Shell_Glass"].props["component_tags"]])
+        self.assertEqual(ctx.blueprint_plan["add"], [])
+        self.assertEqual(ctx.blueprint_plan["change"], [])
+        self.assertEqual(ctx.blueprint_plan["remove"], [])
+        self.assertEqual(before["Shell_Glass"], list(parts["Shell_Glass"].props["component_tags"]))
 
 
 class NearInteriorTests(unittest.TestCase):
@@ -547,15 +738,23 @@ class Graph:
 
 
 # The engine calls the near openings class uses, each checked against the Unreal 5.8 headers: a function with a
-# UFUNCTION of that name on that class.
+# UFUNCTION of that name on that class. The 5.9 headers still need the same check.
 CALLS_IN_58 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.GetComponentsByTag",
                "/Script/Engine.Actor.GetDistanceTo", "/Script/Engine.KismetSystemLibrary.IsValid",
-               "/Script/Engine.KismetSystemLibrary.K2_SetTimer", "/Script/Engine.GameplayStatics.GetPlayerPawn",
+               "/Script/Engine.KismetSystemLibrary.K2_SetTimer",
                "/Script/Engine.ChildActorComponent.SetChildActorClass",
                "/Script/Engine.SceneComponent.K2_SetWorldTransform",
                "/Script/Engine.SceneComponent.K2_GetComponentToWorld",
                "/Script/Engine.SceneComponent.SetVisibility",
-               "/Script/Engine.PrimitiveComponent.SetCollisionEnabled"}
+               "/Script/Engine.PrimitiveComponent.SetCollisionEnabled",
+               # 0.6.0, checked against the Unreal 5.9 headers: the leaf panes and the open leaf test.
+               "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat",
+               "/Script/Engine.SceneComponent.K2_GetComponentRotation",
+               "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator",
+               # 0.6.0, checked against the Unreal 5.9 headers: every player's pawn and the sliding leaf test.
+               "/Script/Engine.GameplayStatics.GetGameState", "/Script/Engine.PlayerState.GetPawn",
+               "/Script/Engine.SceneComponent.K2_GetComponentLocation",
+               "/Script/Engine.KismetMathLibrary.NotEqual_VectorVector"}
 
 
 class NearGraphTests(unittest.TestCase):
@@ -577,6 +776,29 @@ class NearGraphTests(unittest.TestCase):
         self.assertIn(("ChildActor", "/Script/Engine.ChildActorComponent"), record["reads"])
         self.assertEqual(record["macros"], {class_graphs.FOR_EACH})
         self.assertEqual(record["menus"], {class_graphs.ARRAY_GET, class_graphs.GREATER})
+        for path in (class_graphs.SET_CUSTOM_DATA, class_graphs.COMPONENT_ROTATION, class_graphs.NOT_EQUAL_ROTATORS,
+                     class_graphs.COMPONENT_LOCATION, class_graphs.NOT_EQUAL_VECTORS, class_graphs.GAME_STATE,
+                     class_graphs.STATE_PAWN):
+            self.assertIn(path, record["calls"])
+
+    # Every player's pawn is measured from, through the game state's list of players, not only the first player's; a
+    # leaf that slid open counts as open as well as one that turned.
+    def test_every_player_and_sliding_leaves(self):
+        record = {"calls": set(), "reads": set(), "macros": set(), "menus": set()}
+        library = mock.Mock()
+        library.list_member_variable_names.return_value = []
+        library.add_event_override.return_value = Node()
+        editor = mock.Mock()
+        editor.get_graph_editor.side_effect = lambda graph: Graph(record)
+        editor.create_and_edit_function_graph.side_effect = lambda blueprint, name: Graph(record)
+        with mock.patch.object(unreal, "BlueprintEditorLibrary", library, create=True), \
+                mock.patch.object(unreal, "BlueprintGraphEditor", editor, create=True):
+            class_graphs.build_near(object())
+        self.assertNotIn("/Script/Engine.GameplayStatics.GetPlayerPawn", record["calls"])
+        self.assertIn((class_graphs.PLAYER_ARRAY, class_graphs.GAME_STATE_CLASS), record["reads"])
+        names = [name for name, _kind, _edit in gc.NEAR_VARIABLES]
+        self.assertIn("Someone", names)
+        self.assertIn("Close", names)
 
 
 class FallbackTests(unittest.TestCase):

@@ -50,13 +50,13 @@ def read_state(ctx, partial):
 
 
 # Returns the reason a job cannot be built in parts, or None. Furniture, catalog doors and windows, generator
-# items, dressing and the site share assets and collections between floors, so they always build everything.
+# items and the site share assets and collections between floors, so they always build everything.
 def unsuitable(params):
     if params.get("assets") or params.get("site_parts") or params.get("generators"):
         return "The job uses catalog assets, generators or a site."
     for floor in params["floors"]:
-        if floor.get("items") or floor.get("generator_items") or floor.get("dressing"):
-            return "A floor holds furniture, generator items or set dressing."
+        if floor.get("items") or floor.get("generator_items"):
+            return "A floor holds furniture or generator items."
         if any(opening.get("asset") for opening in floor.get("openings", [])):
             return "An opening uses a catalog asset."
         if floor.get("strip_lights"):

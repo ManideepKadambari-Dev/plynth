@@ -1,12 +1,15 @@
 import json
 import os
 import unittest
+import zipfile
+
+import numpy as np
 
 import fab_helpers
 import helpers  # noqa: F401
-from material_helpers import BACKGROUND, MaterialTest
+from material_helpers import BACKGROUND, MaterialTest, flat_image, noise_image, relief_images
 from plynth import registry
-from plynth.materials import sources, read_size
+from plynth.materials import sources, read_size, write_png
 from plynth.stores import fab_materials
 
 OAK_2K = ["Oak/T_Oak_%s_2K.png" % c for c in ("BaseColor", "Normal", "Roughness")]
@@ -35,9 +38,9 @@ class FabMaterialTest(MaterialTest):
         return self.clean(path, kind="fab", **kwargs)
 
     # Returns the warning codes that are about matching textures, leaving out the quality checks that tiny
-    # test images always trigger.
+    # test images always trigger and the notes on how a normal map was read.
     def matching_warnings(self, result):
-        return [c for c in self.codes(result) if c not in ("visible_seams", "low_resolution")]
+        return [c for c in self.codes(result) if c not in ("visible_seams", "low_resolution", "normal_convention")]
 
     # Returns the files under the unpack folder as entry names.
     def unpacked(self):
@@ -167,6 +170,83 @@ class FlatTests(FabMaterialTest):
         original = self.pixels(self.path("work", "unpacked", *OAK_2K[1].split("/")))
         self.assertEqual(entries[OAK_2K[1]][:4], b"\x89PNG")
         self.assertTrue((made[:, :, 1] == 255 - original[:, :, 1]).all())
+
+
+class DetectTests(FabMaterialTest):
+    # Makes a Fab zip of 64 pixel pictures with the given names, writes its source file and returns the path.
+    def make_zip(self, pictures, **fields):
+        folder = self.path("set")
+        os.makedirs(folder, exist_ok=True)
+        entries = []
+        for name, picture in pictures.items():
+            write_png(os.path.join(folder, name), picture)
+            entries.append("Rock/" + name)
+        zip_file = self.path("in", "rock.zip")
+        os.makedirs(os.path.dirname(zip_file), exist_ok=True)
+        with zipfile.ZipFile(zip_file, "w") as archive:
+            for name in pictures:
+                archive.write(os.path.join(folder, name), "Rock/" + name)
+        return self.write_material_source(zip_file, entries, entries, **fields)
+
+    # A normal map that says nothing is told from the height map of the Fab set: DirectX is flipped and said, OpenGL
+    # is used as it is without a word.
+    def test_normal_told_from_height(self):
+        height, normal = relief_images(directx=True)
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(64), "T_Rock_Normal.png": normal,
+                                "T_Rock_Height.png": height})
+        result = self.clean_ok(source, kind="fab")
+        made = self.pixels(self.map_path(result, "normal"))
+        self.assertTrue(np.array_equal(made[:, :, 1], 255 - normal[:, :, 1]))
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "normal_convention"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("DirectX", messages[0])
+        height, normal = relief_images()
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(64), "T_Rock_Normal.png": normal,
+                                "T_Rock_Height.png": height})
+        result = self.clean_ok(source, kind="fab")
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        self.assertNotIn("normal_convention", self.codes(result))
+
+    # An explicit normal choice is never overridden by the height map, and a name that says it wins too.
+    def test_explicit_choice_wins(self):
+        height, normal = relief_images(directx=True)
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(64), "T_Rock_Normal.png": normal,
+                                "T_Rock_Height.png": height}, normal="opengl")
+        result = self.clean_ok(source, kind="fab")
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        self.assertNotIn("normal_convention", self.codes(result))
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(64), "T_Rock_Normal_GL.png": normal,
+                                "T_Rock_Height.png": height})
+        result = self.clean_ok(source, kind="fab")
+        self.assertTrue(np.array_equal(self.pixels(self.map_path(result, "normal"))[:, :, :3], normal))
+        self.assertNotIn("normal_convention", self.codes(result))
+
+    # Without a height map nothing tells, so the map is read as OpenGL and the import says so.
+    def test_no_height_is_said(self):
+        _, normal = relief_images()
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(64), "T_Rock_Normal.png": normal})
+        result = self.clean_ok(source, kind="fab")
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "normal_convention"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("OpenGL", messages[0])
+
+    # Channel words apart in a packed order are looked at: a picture with different colours is a packed map of the
+    # set, a grey one the single map its last word names.
+    def test_separated_packed_name(self):
+        packed = np.zeros((16, 16, 3), dtype=np.uint8)
+        packed[:, :] = (255, 100, 30)
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(16), "T_Rock_AO_Roughness_Metallic.png": packed})
+        result = self.clean_ok(source, kind="fab")
+        for channel, value in (("occlusion", 255), ("roughness", 100), ("metallic", 30)):
+            self.assertTrue(np.all(self.pixels(self.map_path(result, channel))[:, :, :3] == value), channel)
+        messages = [w["message"] for w in result["warnings"] if w["code"] == "ambiguous_map"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("red, green and blue", messages[0])
+        grey = flat_image((90, 90, 90), 16)
+        source = self.make_zip({"T_Rock_BaseColor.png": noise_image(16), "T_Rock_Rough_Metal_AO.png": grey})
+        result = self.clean_ok(source, kind="fab")
+        self.assertTrue(np.all(self.pixels(self.map_path(result, "occlusion"))[:, :, :3] == 90))
+        self.assertIn("same grey", [w["message"] for w in result["warnings"] if w["code"] == "ambiguous_map"][0])
 
 
 class UnitsTests(unittest.TestCase):

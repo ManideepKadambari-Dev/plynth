@@ -70,6 +70,9 @@ TEST_CASE("fixture add, set, list and remove work on a room's ceiling", "[cli][f
     CHECK(set.at("kind") == "downlight");
     CHECK(set.at("layout") == "grid");
     CHECK_THAT(set.at("power_used").get<double>(), WithinAbs(6.0, 1e-9));
+    // 6 W is 600 lm, less when the room's share of light is smaller; never below the least a fixture gets.
+    CHECK(set.at("lumens_each").get<double>() > 0.0);
+    CHECK(set.at("lumens_each").get<double>() <= 600.0);
     CHECK(set.at("fixtures").get<int>() > 0);
     CHECK(set.at("positions").size() == set.at("fixtures").get<std::size_t>());
 
@@ -80,6 +83,7 @@ TEST_CASE("fixture add, set, list and remove work on a room's ceiling", "[cli][f
     REQUIRE(changed.exitCode == kExitOk);
     CHECK(changed.answer.at("result").at("fixtures") == 1);
     CHECK_THAT(changed.answer.at("result").at("power_used").get<double>(), WithinAbs(0.0, 1e-9));
+    CHECK_THAT(changed.answer.at("result").at("lumens_each").get<double>(), WithinAbs(0.0, 1e-9));
 
     CHECK(sample.run({"fixture", "set", "cf1"}).exitCode == kExitBadArguments);
     CHECK(sample.run({"fixture", "set", "cf1", "--at", "here"}).exitCode == kExitBadArguments);

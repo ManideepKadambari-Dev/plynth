@@ -156,11 +156,15 @@ TEST_CASE("a failed write leaves the old options file", "[core][exportoptions]")
     plynth::test::requireOk(writeExportOptions(dir.path(), busyOptions()));
     const std::string before = readTextFile(dir.path() / "export-options.json");
 
-    // A folder where the temporary file goes makes the write fail before the rename.
-    fs::create_directory(dir.path() / "export-options.json.tmp");
+    // Another program holding the file open makes the replacing step fail.
+    const HANDLE holder = CreateFileW((dir.path() / "export-options.json").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(holder != INVALID_HANDLE_VALUE);
     ExportOptions other;
     other.links[std::string(kUnrealLinkId)].gameplay = true;
-    REQUIRE_FALSE(writeExportOptions(dir.path(), other).ok());
+    const bool written = writeExportOptions(dir.path(), other).ok();
+    CloseHandle(holder);
+    REQUIRE_FALSE(written);
     REQUIRE(readTextFile(dir.path() / "export-options.json") == before);
 }
 
@@ -690,6 +694,27 @@ TEST_CASE("the small props switch stays in version 6 and is written only when of
     CHECK(bad.status.where == "/links/unreal/cheap_small_props");
 }
 
+TEST_CASE("the merge parts switch stays in version 6 and is written only when off", "[core][exportoptions][draw]") {
+    CHECK(EngineLinkOptions{}.mergeParts);
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].mergeParts = false;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["merge_parts"] == false);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+    ExportOptions plainOptions;
+    plainOptions.links[std::string(kUnrealLinkId)].lightDistance = 25.0;
+    CHECK_FALSE(exportOptionsToJson(plainOptions)["links"]["unreal"].contains("merge_parts"));
+
+    const std::string text = R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"merge_parts": "off"}}})";
+    const ExportOptionsRead bad = exportOptionsFromJson(Json::parse(text));
+    CHECK(bad.status.code == ErrorCode::BadFile);
+    CHECK(bad.status.where == "/links/unreal/merge_parts");
+}
+
 TEST_CASE("the openings settings stay in version 6 and are written only when changed", "[core][exportoptions][openings]") {
     CHECK(EngineLinkOptions{}.openingsNear);
     CHECK(EngineLinkOptions{}.openingsRadius == kDefaultOpeningsRadius);
@@ -892,4 +917,46 @@ TEST_CASE("the packed level switch stays in version 6, is written only when on a
         Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"packed_level": "yes"}}})"));
     CHECK(bad.status.code == ErrorCode::BadFile);
     CHECK(bad.status.where == "/links/unreal/packed_level");
+}
+
+TEST_CASE("the light scale stays in version 6, is written only when set and must be auto or a number up to 100", "[core][exportoptions][lights]") {
+    CHECK_FALSE(EngineLinkOptions{}.lightScale.has_value());
+    ExportOptions other;
+    other.links[std::string(kUnrealLinkId)].nanite = false;
+    CHECK_FALSE(exportOptionsToJson(other)["links"]["unreal"].contains("light_scale"));
+
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].lightScale = 0.005;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == 6);
+    CHECK(json["links"]["unreal"]["light_scale"] == 0.005);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    const auto autoRead = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"light_scale": "auto"}}})"));
+    REQUIRE(autoRead.status.ok());
+    CHECK_FALSE(engineLinkOptions(autoRead.options, kUnrealLinkId).lightScale.has_value());
+
+    for (const char* value : {"0", "-1", "101", "\"bright\"", "true", "null"}) {
+        INFO(value);
+        const auto bad = exportOptionsFromJson(Json::parse(
+            std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"light_scale": )") + value + "}}}"));
+        CHECK(bad.status.code == ErrorCode::BadFile);
+        CHECK(bad.status.where == "/links/unreal/light_scale");
+    }
+}
+
+TEST_CASE("a saved move of the removed dressing members is dropped when read", "[core][exportoptions]") {
+    Json json = Json::parse(R"({"format": "plynth-export-options", "groups": {
+        "added": [{"id": "group_1", "name": "Extras"}],
+        "moves": [{"kind": "dressing", "id": "r1", "to": "group_1"}, {"kind": "slab", "id": null, "to": "group_1"}]}})");
+    json["version"] = kExportOptionsVersion;
+    const ExportOptionsRead read = exportOptionsFromJson(json);
+    REQUIRE(read.status.ok());
+    REQUIRE(read.options.groups.moves.size() == 1);
+    CHECK(read.options.groups.moves[0].member.kind == "slab");
+    CHECK(read.options.groups.moves[0].to == "group_1");
 }

@@ -39,11 +39,12 @@ def remap_slots(indexes, targets):
 
 
 # Returns the names of the layers at the end of the list that nothing reads and that may go, last first. Only layers
-# at the end go, so every layer that stays keeps its number in the file.
-def trailing_unused(names, used):
+# at the end go, so every layer that stays keeps its number in the file. kept names layers that stay whatever reads
+# them: the colour layers an asset came with.
+def trailing_unused(names, used, kept=()):
     found = []
     for name in reversed(list(names)):
-        if name in used or name in KEPT_LAYERS or name.startswith(KEPT_LAYER_PREFIXES):
+        if name in used or name in kept or name in KEPT_LAYERS or name.startswith(KEPT_LAYER_PREFIXES):
             break
         found.append(name)
     return found

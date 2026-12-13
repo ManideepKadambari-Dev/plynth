@@ -8,6 +8,7 @@ from . import split_meshes
 from .groups import INSTANCE_HULL, INSTANCE_KIND, group_of
 from .prepare import world_matrix
 from .. import scene
+from ..meshes import transform_mesh
 from ..building import collision as build_collision
 from ..registry import EXPORT_STEPS
 
@@ -135,9 +136,7 @@ def make_asset_mesh(collection, meshes, name, mirrored, target):
     for source in meshes:
         data = source.data.copy()
         matrix = flip @ asset_matrix(collection, source)
-        data.transform(matrix)
-        if matrix.determinant() < 0:
-            data.flip_normals()
+        transform_mesh(data, matrix)
         part = bpy.data.objects.new(source.name, data)
         target.objects.link(part)
         parts.append(part)
@@ -172,6 +171,34 @@ def make_hull(obj, target):
     return hull
 
 
+# Returns the collision meshes the build gave one placement from its asset's own model file, in number order.
+def own_hulls(empty):
+    found = [o for o in bpy.data.objects if o.get("plynth_kind") == COLLISION_KIND
+             and o.get("plynth_collision_for") == empty.name and o.get(build_collision.OWN_HULL) and o.type == "MESH"]
+    return sorted(found, key=lambda o: o.name)
+
+
+# Gives an instance mesh the collision its asset's own model file brought: a copy of each hull of one placement,
+# in the mesh's own frame and mirrored with it, tagged as instance hulls so no group takes them. Returns False
+# when the placement has none.
+def make_own_hulls(obj, sources, mirrored, target):
+    flip = Matrix.Diagonal(MIRROR) if mirrored else Matrix.Identity(4)
+    for number, source in enumerate(sources):
+        name = "%s_%s_%02d" % (obj.name, build_collision.COLLISION_WORD, number)
+        mesh = source.data.copy()
+        mesh.name = name
+        transform_mesh(mesh, flip)
+        hull = bpy.data.objects.new(name, mesh)
+        hull["plynth_kind"] = COLLISION_KIND
+        hull["plynth_collision_for"] = obj.name
+        hull[INSTANCE_HULL] = 1
+        hull[build_collision.OWN_HULL] = 1
+        hull.display_type = "WIRE"
+        hull.hide_render = True
+        target.objects.link(hull)
+    return bool(sources)
+
+
 # Takes the placing empties and the collision meshes made for them out of the scene, and the hull meshes nobody
 # uses any more.
 def remove_placements(empties):
@@ -189,7 +216,8 @@ def remove_placements(empties):
 
 # Takes every asset placed two or more times out of the scene, with shaping.instances on: its meshes are joined
 # once at the asset's own origin into a mesh of kind "instance" in the Instances collection, a placement that
-# turns the asset inside out uses the mirrored mesh, and an item or set dressing mesh gets one convex hull. The
+# turns the asset inside out uses the mirrored mesh, and an item or set dressing mesh gets the collision its
+# asset's own model file brought, or else one convex hull. The
 # placing empties and their world collision go. An asset used once, or by an object no group takes, stays as it
 # is. A stair is never taken. Fills ctx.state["instance_records"] (object, asset, kind, mirrored, placements) and ["item_output"].
 def run(ctx):
@@ -244,7 +272,7 @@ def make_instances(ctx, key, found, target, taken):
             obj["plynth_asset"] = asset
             obj["plynth_instance_kind"] = kind
             obj["plynth_mirrored"] = 1 if mirrored else 0
-            if rules.wants_hull(kind):
+            if rules.wants_hull(kind) and not make_own_hulls(obj, own_hulls(empty), mirrored, target):
                 make_hull(obj, target)
             records[mirrored] = {"object": obj, "asset": asset, "kind": kind, "mirrored": mirrored,
                                  "placements": []}

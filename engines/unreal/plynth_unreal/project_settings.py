@@ -6,7 +6,9 @@ from . import ue
 
 RENDERER_SECTION = "[/Script/Engine.RendererSettings]"
 WINDOWS_SECTION = "[/Script/WindowsTargetPlatform.WindowsTargetSettings]"
+SYSTEM_SECTION = "[SystemSettings]"
 SM6 = "PCD3D_SM6"
+HZB_OCCLUSION = "r.HZBOcclusion"
 
 
 # Returns the text of the project's Config/DefaultEngine.ini, or None when it cannot be read.
@@ -72,3 +74,31 @@ def static_lighting_allowed():
 def draws_nanite():
     text = engine_ini()
     return None if text is None else shader_model_6_in(text)
+
+
+# Reads r.HZBOcclusion from an ini text, from the renderer settings or [SystemSettings], which wins. None when the
+# text does not say.
+def hzb_occlusion_in(text):
+    found = None
+    for section in (RENDERER_SECTION, SYSTEM_SECTION):
+        for line in section_lines(text, section):
+            key, _, value = line.partition("=")
+            if key.strip() == HZB_OCCLUSION:
+                try:
+                    found = int(value.strip())
+                except ValueError:
+                    continue
+    return found
+
+
+# Returns how the project tests which pieces are hidden: r.HZBOcclusion as its DefaultEngine.ini sets it, else as the
+# editor runs it, else 0, the engine's default on Windows of one hardware occlusion query for each piece without
+# Nanite. 1 or 2 test every piece in one pass.
+def hzb_occlusion():
+    found = hzb_occlusion_in(engine_ini())
+    if found is not None:
+        return found
+    try:
+        return int(unreal.SystemLibrary.get_console_variable_int_value(HZB_OCCLUSION))
+    except Exception:
+        return 0

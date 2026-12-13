@@ -80,6 +80,16 @@ struct MaterialSurface {
     bool operator==(const MaterialSurface&) const = default;
 };
 
+// What a model file says about a material of an asset beyond its maps (glTF says it; other formats leave it empty).
+struct SourceSurface {
+    bool twoSided = false;             // "two_sided", written only when true: it shows both of its sides
+    std::string alphaMode;             // "mask" (cut at alphaCutoff) or "blend" (faded); empty when the file does
+                                       // not say, and the opacity map is then a cut-out as before
+    std::optional<double> alphaCutoff; // "alpha_cutoff", with "mask": the level the opacity map is cut at, 0 to 1
+
+    bool operator==(const SourceSurface&) const = default;
+};
+
 struct MaterialMaps {
     MaterialMap baseColor;
     MaterialMap normal;

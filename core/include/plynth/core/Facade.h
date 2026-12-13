@@ -25,7 +25,9 @@ class MaterialCatalog;
 // Cladding: the part maker "cladding" (order 10, kind "cladding", group "structure"),
 // core/src/parts/makers/CladdingParts.cpp. Each zone gives one part, object <floor>_<zone>_Cladding, plynth_id the
 // zone, no bevel, no collision (the wall's covers it): claddingFaces below, every face in the slot
-// partSlot("Cladding", "Wall_Outside", material). The wall face under it keeps its own material. Problems:
+// partSlot("Cladding", "Wall_Outside", material). The wall face under it keeps its own material. A zone that starts
+// below kRoofThickness over a roof section of the floor below (roofSectionAreas) starts at kRoofThickness, on top of
+// that roof, so it is not buried in the roof with its bottom in the roof's underside. Problems:
 // cladding_outside_wall (warning: the zone reaches past the wall's ends or top, or lies wholly off it; it is cut
 // to fit or left out).
 //
@@ -156,6 +158,15 @@ std::optional<std::pair<Id, Id>> cornerWindowWalls(const Floor& floor, const Id&
 // the lower id when it has one, else the other's, and only when one of the two is a corner window. Empty when the jamb
 // is no corner glass.
 std::optional<OpeningCorner> openingCorner(const Floor& floor, const Opening& opening, HingeEnd end);
+
+// The stretch of its wall an opening clears, in metres along the wall's centre line: its own width, and at a jamb
+// with corner glass on to the wall's end and OpeningCorner::reach past it. Bands, skirting and cornices stop at both
+// ends of it. from is at most to.
+struct OpeningClear {
+    double from = 0.0;
+    double to = 0.0;
+};
+OpeningClear openingClearSpan(const Floor& floor, const Opening& opening);
 
 // The opening whose corner post (cornerPost and cornerPostAsset) a pair uses at one jamb of an opening, by the rule
 // above. Null when the jamb is no corner glass or the pair has no post.

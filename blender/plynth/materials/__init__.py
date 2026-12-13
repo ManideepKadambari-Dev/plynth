@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 
 from ..jobs import WorkerError
+from . import map_math, names
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 # The extra channels of issue 167, in the order core lists them. Colour maps are written as RGB (sRGB for base color,
@@ -20,7 +21,11 @@ SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
 RGB_CHANNELS = SRGB_CHANNELS + ("subsurface_radius",)
 NORMAL_CHANNELS = ("normal", "coat_normal")
 REQUIRED_CHANNELS = ("base_color", "normal", "roughness", "metallic")
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr")
+# The picture endings a texture set may hold. core/src/catalog/MaterialImporterRegistry.cpp keeps the same list for
+# core and the app, and a test checks that the lists are equal.
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr", ".webp", ".dds")
+# Pictures that Blender cannot read, with the name shown for each. An import that needs one stops and says so.
+UNREADABLE_SUFFIXES = {".ktx2": "KTX2", ".basis": "Basis Universal"}
 KEEP_SUFFIXES = (".png", ".jpg", ".jpeg")
 # Files that hold linear values: their colour maps are turned into sRGB when they are written.
 LINEAR_SUFFIXES = (".exr", ".hdr")
@@ -34,7 +39,7 @@ IGNORE_ALPHA = "ignore alpha"
 # How much each of red, green and blue counts when Blender turns a colour into one value.
 LUMINANCE = (0.2126, 0.7152, 0.0722)
 
-# What a source says about one channel. kind is file, directx, gloss, packed, alpha, value, color or node;
+# What a source says about one channel. kind is file, directx, gloss, packed, packed_gloss, alpha, value, color or node;
 # file is an image path, value a number or an sRGB triple, node something only the source understands.
 ChannelPlan = namedtuple("ChannelPlan", "channel kind file value node")
 # A source: the job source kinds it reads and load(ctx, source) -> Loaded.
@@ -125,6 +130,68 @@ def read_pixels(path):
     return read_image(path)[0]
 
 
+# Loads an image file and returns its pixels scaled so its longest side is at most side, as floats, shape (height,
+# width, 4), top row first, with no colour space applied. For a look at a picture, never for a map.
+def read_small(path, side=512):
+    try:
+        image = bpy.data.images.load(path, check_existing=False)
+    except Exception as error:
+        raise ValueError("%s could not be read: %s" % (os.path.basename(path), error))
+    try:
+        image.colorspace_settings.name = "Non-Color"
+        image.alpha_mode = "CHANNEL_PACKED"
+        width, height = image.size
+        if width == 0 or height == 0:
+            raise ValueError("%s has no pixels." % os.path.basename(path))
+        if max(width, height) > side:
+            factor = side / float(max(width, height))
+            width, height = max(1, int(round(width * factor))), max(1, int(round(height * factor)))
+            image.scale(width, height)
+        buffer = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(buffer)
+    finally:
+        bpy.data.images.remove(image)
+    return np.flipud(buffer.reshape(height, width, 4))
+
+
+# Returns the convention a height map shows for the normal map of the same surface: "opengl", "directx", or None
+# when there is no height map, a picture cannot be read or the two do not agree clearly enough to tell.
+def convention_from_height(normal, height):
+    if not height:
+        return None
+    try:
+        pixels = read_small(normal)
+        relief = read_small(height)
+    except ValueError:
+        return None
+    if pixels.shape != relief.shape:
+        return None
+    return map_math.normal_convention(pixels[:, :, :3], relief[:, :, 0])
+
+
+# Reads the convention of a normal map whose name does not say it from the height map of the same set, and says
+# what was done as a normal_convention warning: its green is flipped when the height shows it is DirectX, and it is
+# read as OpenGL with a word on how to change that when nothing can tell. Returns "opengl" or "directx".
+def detect_normal_convention(ctx, normal, height):
+    name = os.path.basename(normal)
+    found = convention_from_height(normal, height)
+    if found == "directx":
+        ctx.warn("normal_convention", "%s does not name its convention; its height map shows it is DirectX, so its "
+                 "green was flipped. Import with the normal option opengl if that is wrong." % name)
+    elif found is None:
+        ctx.warn("normal_convention", "%s does not name its convention and was read as OpenGL. If bumps look pushed "
+                 "in, import with the normal option directx." % name)
+    return found or "opengl"
+
+
+# Returns the sentence that tells a user how to go on with a picture Blender cannot read: its format by name, given
+# or taken from the ending of the file name.
+def unreadable_note(name, format_name=None):
+    ending = os.path.splitext(name)[1].lower()
+    return "%s is a %s picture, which Blender cannot read. Convert it to PNG or EXR and import again." % (
+        name, format_name or UNREADABLE_SUFFIXES.get(ending, ending.lstrip(".").upper() or "unknown"))
+
+
 # Returns (width, height, bits) of an image file. Raises ValueError when it cannot be read.
 def read_info(path):
     try:
@@ -155,6 +222,35 @@ def image_rank(path):
         width = height = bits = 0
     lossless = os.path.splitext(path)[1].lower() in LOSSLESS_SUFFIXES
     return width * height, bits, lossless, os.path.getsize(path) if os.path.isfile(path) else 0
+
+
+# Says whether one colour of a packed map holds anything: red, green and blue always do, the alpha (index 3) only
+# when the file has one that is not full everywhere. A file that cannot be read holds nothing.
+def packed_channel_held(path, index):
+    if index < 3:
+        return True
+    try:
+        return bool(np.any(read_pixels(path)[:, :, 3] < 0.999))
+    except ValueError:
+        return False
+
+
+# Says whether the colours of a picture differ clearly, as the three maps of a packed picture do: a grey picture is one
+# map. A file that cannot be read is not packed.
+def picture_is_packed(path):
+    try:
+        return map_math.planes_differ(read_small(path, 256))
+    except ValueError:
+        return False
+
+
+# Splits the separated packed names of a set (rock_ao_rough_metal) by looking at each picture, and warns
+# ambiguous_map with how each was read. groups is as names.group returns it; the same dictionary is returned.
+def resolve_separated(ctx, groups):
+    groups, found = names.split_separated(groups, picture_is_packed)
+    for path, layout, packed in found:
+        ctx.warn("ambiguous_map", names.separated_message(path, layout, packed, names.classify(path)[0]))
+    return groups
 
 
 # Says whether an image file holds linear values (EXR, HDR).

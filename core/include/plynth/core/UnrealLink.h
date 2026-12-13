@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -35,7 +36,9 @@ using Json = nlohmann::ordered_json;
 //   Meshes/Shell/              per floor the walls, floors and ceilings as meshes of their own (0.5.5, ExportShaping
 //                              surfacesApart), what the kit does not cover, and one glass mesh for the whole building
 //                              (glassTogether)
-//   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part
+//   Meshes/Parts/              SM_<Building>_<PartKind>_<hash6>, one per distinct Plynth-made part that stays apart,
+//                              and SM_<Building>_Merged_<floor>[_<n>], the small parts of each floor joined (0.6.0,
+//                              ExportShaping mergeParts)
 //   Meshes/Openings/           door leaves and window sashes, one per distinct shape
 //   Meshes/Far/                far proxy and far glass meshes, on unless the project turned them off
 //   Materials/  Textures/      what the Plynth module makes from the materials file, only with Pack with materials
@@ -110,7 +113,14 @@ inline constexpr int kUnrealMaxMeshSlots = 64;
 inline constexpr std::string_view kUnrealScriptsVariable = "PLYNTH_UNREAL_SCRIPTS";
 std::filesystem::path unrealScriptsFolder();
 
-// The building's folder name in Content/Plynth: exportFileStem(projectName).
+// The folders of Content/Plynth that hold what every building shares, which no building may take as its own folder
+// (any case), and what a building of such a name gets after it.
+inline constexpr std::array<std::string_view, 5> kUnrealReservedBuildingNames = {"Library", "Kit", "Shared", "Classes",
+                                                                                 "DataLayers"};
+inline constexpr std::string_view kUnrealReservedNameSuffix = "_Building";
+
+// The building's folder name in Content/Plynth: exportFileStem(projectName), with kUnrealReservedNameSuffix after a
+// name of kUnrealReservedBuildingNames.
 std::string unrealBuildingName(std::string_view projectName);
 
 // What the job asks the script to check after the import, for the headless test. Empty in a normal delivery.
@@ -163,10 +173,14 @@ struct UnrealJobChecks {
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
 //              fields and tiny ones keep their collision),
+//    "merge_parts": false (0.6.0, only when the link turns it off: every small part and placed kit piece keeps a
+//              component of its own),
 //    "openings": "always", "openings_radius": 12 (each only when not the default: doors and windows are still meshes
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
 //              BPP_<Building> in the building's folder),
+//    "light_scale": 0.005 (0.6.0, only when the link sets one: every light gets that share of its real lumens instead
+//              of the share the editor side takes from the level's sun or moon),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
 //                       "max_side": 0.15, "distance": 10}, ...]} (only what the export made; cull_classes only with the
 //                       project's cull budget on),
@@ -174,7 +188,8 @@ struct UnrealJobChecks {
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "remove": {"folder": true} (only with action "remove", issue 242: whether the content folder goes too),
 //    "clean": {"dry_run": true} (only with action "clean_shared", issue 220: true lists the unused shared material
-//             instances and textures, false deletes them),
+//             instances and textures, false deletes them; "only": ["/Game/Plynth/Shared/..."] is added only with
+//             dry_run false and limits the deletion to those assets, the ones still unused),
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
 // A remove job has no "meshes" and its other building sections are ignored; its source folder need not exist. A
 // clean_shared job is the same: it touches no building, only /Game/Plynth/Shared. Each

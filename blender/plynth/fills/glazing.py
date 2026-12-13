@@ -56,10 +56,11 @@ def add_block(bm, place, u0, u1, v0, v1, w0, w1, slot, start=None, end=None):
     faces = [bm.faces.new([verts[key] for key in face]) for face in FACES]
     bmesh.ops.recalc_face_normals(bm, faces=faces)
     layer = meshes.uv_layer(bm)
+    along = meshes.frame_along(place)
     for face in faces:
         face.material_index = slot
         face.normal_update()
-        meshes.project_face(face, layer)
+        meshes.project_face(face, layer, along)
     return faces
 
 

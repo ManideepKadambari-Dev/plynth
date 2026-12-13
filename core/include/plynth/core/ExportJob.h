@@ -83,7 +83,7 @@ using Json = nlohmann::ordered_json;
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"],
 //                "lighten": false, "share_repeats": false (each only when off),
-//                "atlas": true, "trim_sheet": true, "bake_wear": true, "split_interior": true, "exterior_only": true, "glass_together": true, "surfaces_apart": true (each only when on),
+//                "atlas": true, "trim_sheet": true, "bake_wear": true, "split_interior": true, "exterior_only": true, "glass_together": true, "surfaces_apart": true, "merge_parts": true (each only when on),
 //                "fake_interiors": {"source": "rooms" or "folder", "folder": null or path, "cell": 1024} (only when on)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
@@ -92,7 +92,9 @@ using Json = nlohmann::ordered_json;
 //                    "bevel": {"width": 0.01, "segments": 2},
 //                    "pieces": [{"id": "Wall_50x300x20_3f9a07", "mesh": "SM_Kit_Wall_50x300x20_3f9a07",
 //                                "kind": "wall", "wall_solids": [wallSolid with kit rings], "openings": [opening],
-//                                "fills": ["o3"], "collision": [{"outline", "bottom", "top"}]}]}}
+//                                "fills": ["o3"], "collision": [{"outline", "bottom", "top"}]}],
+//                    "placements": [{"piece": "Wall_50x300x20_3f9a07", "floor": "f1", "wall": "w2",
+//                                    "location": [x, y, z], "rotation_z": radians}]}}
 //   (kit is optional in the schema: missing means null. Each piece is in its own frame, Kit.h; wall_solids and
 //    openings have the build job's form (BuildJob.h), and ring edges may have "kit_cut": true. fills lists the
 //    openings whose door or window this piece gets.)
@@ -156,7 +158,7 @@ using Json = nlohmann::ordered_json;
 //                   nothing was written
 // The steps below were added for the game budget and the engine links (ExportBudget.h):
 //   instances       (order 15) only with shaping.instances: every collection instance of an asset (items, door and
-//                   window assets, set dressing, railing assets) that two or more placements use is taken out of
+//                   window assets, railing assets) that two or more placements use is taken out of
 //                   the scene before prepare and joined once, at the asset's own origin, into one mesh of
 //                   plynth_kind "instance"; a placement that turns the asset inside out uses a second, mirrored
 //                   mesh, so every placement matrix has a positive determinant. An asset used once stays where it
@@ -166,7 +168,7 @@ using Json = nlohmann::ordered_json;
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
 //                   stays whole. Counts the faces it removed
-//   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item and dressing meshes only,
+//   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item meshes only,
 //                   a face goes when it is part of a closed object with its normals out and every triangle of
 //                   it lies completely against an opaque building face that faces it (within 1 mm), found by
 //                   cutting the triangle out of the touching building triangles exactly. The underside of a
@@ -191,7 +193,7 @@ using Json = nlohmann::ordered_json;
 //                   building mesh inside (1) or outside (0) in the integer face attribute plynth_inside. Wall faces
 //                   by the room they look into (a wall that looks into a room on both sides is an inside wall and is
 //                   inside whole; on any other wall the faces that look into a room are inside, and its cut faces,
-//                   tops and ends that look into no room are outside), items and set dressing are
+//                   tops and ends that look into no room are outside), items are
 //                   inside, floors, ceilings, slabs, roofs and stairs by what a ray from a face can reach (outside when any ray from
 //                   any of its sample points gets out of the building), doors and windows by the wall they stand in,
 //                   every other part is outside. With split_interior each mesh with faces of both kinds is cut in two:
@@ -520,6 +522,7 @@ struct ExportKitOutput {
     long long triangles = 0;
     std::vector<ExportMeshOutput> meshes; // each piece mesh, for the performance report; empty when the result has none
     std::vector<std::string> covers; // the kinds of object the group files no longer hold ("walls", "floor", "ceiling")
+    std::vector<std::string> merged; // the pieces whose placements the worker joined into the shell (mergeParts), by id
 
     bool operator==(const ExportKitOutput&) const = default;
 };

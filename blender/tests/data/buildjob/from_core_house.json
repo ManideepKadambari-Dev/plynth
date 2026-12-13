@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 16,
+      "version": 17,
       "scale": {
         "pixels_per_metre": 100.0
       },
@@ -249,8 +249,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             },
             {
               "id": "r2",
@@ -263,8 +262,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             },
             {
               "id": "r3",
@@ -277,8 +275,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             },
             {
               "id": "r4",
@@ -292,8 +289,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             }
           ],
           "openings": [
@@ -828,8 +824,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             },
             {
               "id": "r6",
@@ -842,8 +837,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             },
             {
               "id": "r7",
@@ -856,8 +850,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             },
             {
               "id": "r8",
@@ -871,8 +864,7 @@
               ],
               "floor_material": null,
               "wall_material": null,
-              "ceiling_material": null,
-              "dressing": true
+              "ceiling_material": null
             }
           ],
           "openings": [

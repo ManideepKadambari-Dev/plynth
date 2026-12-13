@@ -27,6 +27,20 @@
           "name": { "type": "string" },
           "in_library": { "description": "False when the item is no longer in the library.", "type": "boolean" },
           "author": { "type": ["string", "null"] },
+          "source_notes": {
+            "description": "Assets only, when the model's own files said where it is from: their words as kept in info.json (asset-info.schema.json, source_notes), so the credit a license asks for can be copied from here.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": { "type": "string", "maxLength": 2000 },
+              "author": { "type": "string", "maxLength": 2000 },
+              "license_text": { "type": "string", "maxLength": 2000 },
+              "license_url": { "type": "string", "maxLength": 2000 },
+              "source_url": { "type": "string", "maxLength": 2000 },
+              "copyright": { "type": "string", "maxLength": 2000 },
+              "file": { "type": "string", "maxLength": 2000 }
+            }
+          },
           "source": {
             "type": "object",
             "required": ["kind", "reference", "imported_at"],

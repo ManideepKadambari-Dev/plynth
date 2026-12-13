@@ -834,7 +834,13 @@ std::vector<FlatFace> flatFaces(const std::vector<RoofBuild>& roofs, int index)
     std::vector<FlatFace> out;
     for (const RoofBuild& roof : roofs) {
         if (roof.index != index) continue;
-        for (const RoofFace& face : roof.faces) {
+        // A roof with a covering such as thatch has no covering faces, so they are read from its undersides.
+        std::vector<RoofFace> seen = roof.faces;
+        const bool bare = std::any_of(seen.begin(), seen.end(), [](const RoofFace& f) { return f.part == RoofPart::Covering; });
+        if (!bare) {
+            for (const RoofFace& face : coveringFacesOf(roof)) seen.push_back(face);
+        }
+        for (const RoofFace& face : seen) {
             if (face.part != RoofPart::Covering && face.part != RoofPart::Underside) continue;
             const std::optional<HeightPlane> plane = heightPlaneOf(face.outline);
             if (!plane) continue;

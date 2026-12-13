@@ -544,3 +544,56 @@ TEST_CASE("the floors below ground are built at negative levels with collision t
     }
     CHECK(below);
 }
+
+namespace {
+
+// The plan area of a part's prisms that are its slab (they top out well below ground) or its walls, holes taken off.
+double prismArea(const BuildPart& part, bool slab)
+{
+    double area = 0.0;
+    for (const PartPrism& prism : part.prisms) {
+        if ((prism.top < -0.5) != slab) continue;
+        double size = std::fabs(signedArea(prism.outline));
+        for (const auto& hole : prism.holes) size -= std::fabs(signedArea(hole));
+        area += size;
+    }
+    return area;
+}
+
+}
+
+TEST_CASE("a light well against the house leaves its slab and walls out of the house's footprint", "[core][roof246][belowground]")
+{
+    Project project = basementProject();
+    LightWell well;
+    well.id = "lw1";
+    // The house's outer wall face is at plan y = -0.1. The well's outline reaches into the house up to y = 0.5.
+    well.outline = {{1.0, -2.25}, {3.0, -2.25}, {3.0, 0.5}, {1.0, 0.5}};
+    well.wallThickness = 0.1;
+    project.plan.floors[0].lightWells.push_back(well);
+
+    const BuildPlan plan = makeBuildPlan(project, {});
+    const BuildPart* part = partOf(plan, 0, "lw1");
+    REQUIRE(part != nullptr);
+    // The pit is 2 m wide; 2.15 m of its length lies outside the house.
+    CHECK(prismArea(*part, true) == Approx(2.0 * 2.15).margin(1e-6));
+    // The retaining wall is the ring round the outline, 0.1 m thick, less what the house fills.
+    CHECK(prismArea(*part, false) == Approx(2.2 * 2.25 - 2.0 * 2.15).margin(1e-6));
+    // Plan y runs the other way in the world: the house stands from world y 0.1 down to -6.1.
+    for (const PartPrism& prism : part->prisms) {
+        for (const Vec2& p : prism.outline) CHECK(p.y >= 0.1 - 1e-6);
+    }
+}
+
+TEST_CASE("a light well beside the house keeps its whole slab and wall ring", "[core][roof246][belowground]")
+{
+    Project project = basementProject();
+    LightWell well = wellNorth();
+    well.id = "lw1";
+    project.plan.floors[0].lightWells.push_back(well);
+    const BuildPlan plan = makeBuildPlan(project, {});
+    const BuildPart* part = partOf(plan, 0, "lw1");
+    REQUIRE(part != nullptr);
+    CHECK(prismArea(*part, true) == Approx(2.0 * 2.0).margin(1e-6));
+    CHECK(prismArea(*part, false) == Approx(2.2 * 2.2 - 2.0 * 2.0).margin(1e-6));
+}

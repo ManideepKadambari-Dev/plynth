@@ -37,7 +37,7 @@ class HiddenFaceTests(ExportTest):
         scenes.add_box("Wall_A", (0, 0, 0), (2, 0.2, 3), "walls")
         output = self.run_scene()
         steps = [s["step"] for s in output["steps"]]
-        self.assertEqual(steps.index("hidden_faces"), steps.index("prepare") + 1)
+        self.assertLess(steps.index("prepare"), steps.index("hidden_faces"))
         self.assertLess(steps.index("hidden_faces"), steps.index("part_slots"))
         self.assertEqual(output["hidden_faces_removed"], 0)
 

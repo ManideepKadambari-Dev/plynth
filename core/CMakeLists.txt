@@ -14,6 +14,7 @@ add_library(plynth_core STATIC
     src/catalog/Staging.cpp
     src/catalog/AssetImport.cpp
     src/catalog/AssetInfo.cpp
+    src/catalog/SourceNotes.cpp
     src/catalog/ItemOverrides.cpp
     src/catalog/StairAssetInfo.cpp
     src/catalog/CatalogNames.cpp
@@ -40,6 +41,7 @@ add_library(plynth_core STATIC
     src/Document.cpp
     src/EditSession.cpp
     src/FileIo.cpp
+    src/ProjectLock.cpp
     src/Geometry.cpp
     src/Snapping.cpp
     src/Items.cpp
@@ -67,6 +69,7 @@ add_library(plynth_core STATIC
     src/Storeys.cpp
     src/SplitLevels.cpp
     src/DoubleHeight.cpp
+    src/WallCap.cpp
     src/Roofs.cpp
     src/roofs/Valleys.cpp
     src/roofs/Skeleton.cpp
@@ -177,8 +180,8 @@ add_library(plynth_core STATIC
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp
     src/LightBudgetPlan.cpp
+    src/LightOutput.cpp
     src/OpeningAssets.cpp
-    src/dressing/Dressing.cpp
     src/trim/Trim.cpp
     src/Variation.cpp
     src/BuildFinish.cpp
@@ -541,7 +544,7 @@ if(PLYNTH_ENGINE_LINK_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_engine_links>)
 endif()
 
-# Trim profiles and set dressing rules register themselves the same way, so each set is an object library too.
+# Trim profiles register themselves the same way, so they are an object library too.
 file(GLOB PLYNTH_PROFILE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/trim/profiles/*.cpp)
 if(PLYNTH_PROFILE_SOURCES)
     add_library(plynth_trim_profiles OBJECT ${PLYNTH_PROFILE_SOURCES})
@@ -549,15 +552,6 @@ if(PLYNTH_PROFILE_SOURCES)
     target_compile_features(plynth_trim_profiles PUBLIC cxx_std_20)
     target_link_libraries(plynth_trim_profiles PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_trim_profiles>)
-endif()
-
-file(GLOB PLYNTH_DRESSING_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/dressing/rules/*.cpp)
-if(PLYNTH_DRESSING_SOURCES)
-    add_library(plynth_dressing_rules OBJECT ${PLYNTH_DRESSING_SOURCES})
-    target_include_directories(plynth_dressing_rules PRIVATE include src)
-    target_compile_features(plynth_dressing_rules PUBLIC cxx_std_20)
-    target_link_libraries(plynth_dressing_rules PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
-    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_dressing_rules>)
 endif()
 
 # Furnish presets (Furnish.h) register themselves the same way: one file each in src/furnish/presets/.

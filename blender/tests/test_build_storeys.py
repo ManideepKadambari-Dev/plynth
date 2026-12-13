@@ -6,6 +6,7 @@ import unittest
 import bmesh
 import bpy
 
+import helpers
 from build_helpers import BuildTest, load_params
 
 SLAB_FIXTURES = ("two_floors_stair", "overhang")
@@ -418,15 +419,29 @@ class FailureTests(StoreyTest):
 
 
 class SourceTests(unittest.TestCase):
-    # The Blender code never names the second renderer.
+    # The Blender code never names the second renderer, except the far version's bake function. The tests are left out
+    # because they stand in for Blender's own class names.
     def test_no_second_renderer(self):
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        root = helpers.BLENDER_FOLDER
+        tests = os.path.join(root, "tests")
         word = "cyc" + "les"
         for folder, _, files in os.walk(root):
+            if os.path.commonpath([folder, tests]) == tests:
+                continue
             for name in files:
                 if name.endswith(".py"):
-                    with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                        self.assertNotIn(word, handle.read().lower(), os.path.join(folder, name))
+                    path = os.path.join(folder, name)
+                    self.assertNotIn(word, helpers.source_for_word_check(path), path)
+
+    # The far version's bake switches to the second renderer and always puts the scene's own engine back afterwards,
+    # so no render or thumbnail ever runs with it.
+    def test_far_bake_restores_engine(self):
+        bake = helpers.allowed_bake_function()
+        self.assertIsNotNone(bake)
+        switch = bake.index('render.engine = "' + "CYC" + 'LES"')
+        restore = bake.index("finally:")
+        self.assertLess(switch, restore)
+        self.assertIn("render.engine = engine", bake[restore:])
 
 
 if __name__ == "__main__":

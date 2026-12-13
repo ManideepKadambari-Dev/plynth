@@ -1,7 +1,10 @@
 import unreal
 
+from . import blueprint_plan as bp
 from . import game_classes as gc
+from . import lights_near
 from . import openings_near as near
+from .parameters import LEAF_GLASS_INDEX
 
 EASE_SECONDS = "0.6"
 MOVE = "/Script/Engine.KismetSystemLibrary.MoveComponentTo"
@@ -19,22 +22,46 @@ HAS_TAG = "/Script/Engine.ActorComponent.ComponentHasTag"
 SET_INTENSITY = "/Script/Engine.LightComponent.SetIntensity"
 SET_VISIBILITY = "/Script/Engine.SceneComponent.SetVisibility"
 SET_COLLISION = "/Script/Engine.PrimitiveComponent.SetCollisionEnabled"
+SET_CUSTOM_DATA = "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat"
+COMPONENT_ROTATION = "/Script/Engine.SceneComponent.K2_GetComponentRotation"
+COMPONENT_LOCATION = "/Script/Engine.SceneComponent.K2_GetComponentLocation"
+NOT_EQUAL_ROTATORS = "/Script/Engine.KismetMathLibrary.NotEqual_RotatorRotator"
+NOT_EQUAL_VECTORS = "/Script/Engine.KismetMathLibrary.NotEqual_VectorVector"
+# How far in degrees a real leaf may stand turned from its still leaf, and in centimetres moved from it (a sliding
+# leaf), and still count as shut.
+SHUT_DEGREES = "0.5"
+SHUT_CM = "1.0"
 FOR_EACH = "/Engine/EditorBlueprintResources/StandardMacros.StandardMacros:ForEachLoop"
 LIGHT_BASE = "/Script/Engine.LightComponentBase"
 LIGHT_COMPONENT = "/Script/Engine.LightComponent"
 COMPONENTS_BY_TAG = "/Script/Engine.Actor.GetComponentsByTag"
 IS_VALID = "/Script/Engine.KismetSystemLibrary.IsValid"
 SET_TIMER = "/Script/Engine.KismetSystemLibrary.K2_SetTimer"
-PLAYER_PAWN = "/Script/Engine.GameplayStatics.GetPlayerPawn"
+GAME_STATE = "/Script/Engine.GameplayStatics.GetGameState"
+GAME_STATE_CLASS = "/Script/Engine.GameStateBase"
+# Every player's state, on the server and on each client; each one's pawn is measured from.
+PLAYER_ARRAY = "PlayerArray"
+STATE_PAWN = "/Script/Engine.PlayerState.GetPawn"
 DISTANCE_TO = "/Script/Engine.Actor.GetDistanceTo"
 SET_CHILD_CLASS = "/Script/Engine.ChildActorComponent.SetChildActorClass"
 SET_WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_SetWorldTransform"
 WORLD_TRANSFORM = "/Script/Engine.SceneComponent.K2_GetComponentToWorld"
 ARRAY_GET = "Utilities|Array|Get(acopy)"
 CHILD_ACTOR_COMPONENT = "/Script/Engine.ChildActorComponent"
-# The child actor a child actor component made. Unreal 5.8 has no Blueprint call for it, only this readable property.
+# The child actor a child actor component made. Unreal 5.8 and 5.9 have no Blueprint call for it, only this readable
+# property.
 CHILD_ACTOR = "ChildActor"
 MESH_COMPONENT = "/Script/Engine.StaticMeshComponent"
+# The calls of the near lights component, checked against the Unreal 5.9 headers. SetHiddenInGame, unlike
+# SetVisibility, leaves the light switch's own on and off alone, and like it takes the light out of the scene: a light
+# hidden in the game makes no render state (ULightComponent::CreateRenderState_Concurrent adds it only when
+# ShouldRender, which IsVisible and so bHiddenInGame decide in a game world). An editor world ignores it.
+SET_HIDDEN = "/Script/Engine.SceneComponent.SetHiddenInGame"
+CAMERA_MANAGER = "/Script/Engine.GameplayStatics.GetPlayerCameraManager"
+CAMERA_LOCATION = "/Script/Engine.PlayerCameraManager.GetCameraLocation"
+ACTOR_LOCATION = "/Script/Engine.Actor.K2_GetActorLocation"
+VECTOR_DISTANCE = "/Script/Engine.KismetMathLibrary.Vector_Distance"
+CONSOLE_FLOAT = "/Script/Engine.KismetSystemLibrary.GetConsoleVariableFloatValue"
 
 
 # Returns the engine's Blueprint editing library.
@@ -295,10 +322,12 @@ def add_level_function(blueprint, name, fixed):
 
 # Makes the near openings component every building with still doors and windows holds. At the start of play it finds
 # the building's holder (a child actor component) and looks every Interval seconds, by its Check event, how far the
-# player's pawn or the Watcher actor is. Within NearDistance (or with KeepNear on) the holder makes the building's real
-# doors and windows: each takes the place of its still leaf, which hides without collision. Beyond FarDistance each
-# still leaf takes its door's place again, open as it was left, and the real ones go. OpeningActor gives game code the real door
-# or window of a component name while they are there.
+# Watcher actor is, or else the nearest pawn of any player. Within NearDistance (or with KeepNear on) the holder makes the building's real
+# doors and windows: each takes the place of its still leaf, which hides without collision, and the building's glass
+# components (tagged Plynth.LeafGlass) hide the still leaves' panes, as the real leaves carry their own glass. Beyond
+# FarDistance, when every real leaf is shut (not turned and not slid), each still leaf takes its door's place again, the panes show and the real
+# ones go; while any stands open they stay, so the glass is never shown shut beside an open leaf. OpeningActor gives
+# game code the real door or window of a component name while they are there.
 def build_near(blueprint):
     add_variables(blueprint, gc.NEAR_VARIABLES)
     library().compile_blueprint(blueprint)
@@ -410,32 +439,66 @@ def add_find_holder(blueprint, events):
     literal(timer, "bLooping", "true")
 
 
-# Adds the Check event: Seen is the Watcher when set, else the player's pawn; Limit is FarDistance while the real doors
-# are there and NearDistance while they are not. Returns the flow pins that go on when the building is near and when it
-# is far; with no one to measure from, nothing changes.
+# Adds the Check event: Limit is FarDistance while the real doors are there and NearDistance while they are not. With
+# KeepNear on the building is near. Else with the Watcher set the building is near when the Watcher is within Limit;
+# without it, when the pawn of any player in the game's list of players is, so every player of a game with several
+# finds the doors real around them. Returns the flow pins that go on when the building is near and when it is far; with
+# no one to measure from, nothing changes.
 def add_check(events):
     event = events.add_custom_event_node("Check")
-    watched = branch(events, valid(events, read(events, "Watcher"), "the watcher"), [event.find_then_pin()],
-                     "the watcher")
-    pawn = call(events, PLAYER_PAWN)
-    by_watcher = store(events, "Seen", read(events, "Watcher"), [watched.find_then_pin()], "the seen watcher")
-    by_pawn = store(events, "Seen", pawn.find_output_pin("ReturnValue"), [watched.find_else_pin()], "the seen pawn")
     present = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
-                     [by_watcher.find_then_pin(), by_pawn.find_then_pin()], "the real doors")
+                     [event.find_then_pin()], "the real doors")
     far_limit = store(events, "Limit", read(events, "FarDistance"), [present.find_then_pin()], "the far limit")
     near_limit = store(events, "Limit", read(events, "NearDistance"), [present.find_else_pin()], "the near limit")
     kept = branch(events, read(events, "KeepNear"), [far_limit.find_then_pin(), near_limit.find_then_pin()],
                   "keep near")
-    someone = branch(events, valid(events, read(events, "Seen"), "the seen actor"), [kept.find_else_pin()],
-                     "someone to measure from")
+    watched = branch(events, valid(events, read(events, "Watcher"), "the watcher"), [kept.find_else_pin()],
+                     "the watcher")
+    by_watcher = branch(events, within(events, read(events, "Watcher"), "the watcher"), [watched.find_then_pin()],
+                        "the watcher within the limit")
+    nobody = flag(events, "Someone", "false", [watched.find_else_pin()], "no one seen yet")
+    far_away = flag(events, "Close", "false", [nobody.find_then_pin()], "no one close yet")
+    state = call(events, GAME_STATE).find_output_pin("ReturnValue")
+    has_state = branch(events, valid(events, state, "the game state"), [far_away.find_then_pin()], "the game state")
+    players = events.add_get_member_variable_node(PLAYER_ARRAY, GAME_STATE_CLASS)
+    if players is None:
+        raise RuntimeError("the %s of the game state could not be read" % PLAYER_ARRAY)
+    link(state, players.find_self_pin(), "the players' game state")
+    loop = events.add_macro_node(FOR_EACH)
+    link(has_state.find_then_pin(), loop.find_input_pin("Exec"), "the player loop")
+    link(players.find_output_pin(PLAYER_ARRAY), loop.find_input_pin("Array"), "the players of the loop")
+    pawn = call(events, STATE_PAWN)
+    link(loop.find_output_pin("Array Element"), pawn.find_self_pin(), "the player's state")
+    seen = store(events, "Seen", pawn.find_output_pin("ReturnValue"), [loop.find_output_pin("LoopBody")], "the pawn")
+    alive = branch(events, valid(events, read(events, "Seen"), "the pawn"), [seen.find_then_pin()], "a pawn")
+    someone = flag(events, "Someone", "true", [alive.find_then_pin()], "someone seen")
+    inside = branch(events, within(events, read(events, "Seen"), "the pawn"), [someone.find_then_pin()],
+                    "the pawn within the limit")
+    flag(events, "Close", "true", [inside.find_then_pin()], "someone close")
+    measured = branch(events, read(events, "Someone"), [loop.find_output_pin("Completed")], "someone to measure from")
+    close = branch(events, read(events, "Close"), [measured.find_then_pin()], "anyone within the limit")
+    return ([kept.find_then_pin(), by_watcher.find_then_pin(), close.find_then_pin()],
+            [by_watcher.find_else_pin(), close.find_else_pin()])
+
+
+# Returns the output pin that says whether an actor pin's actor is nearer the building than Limit.
+def within(events, actor, what):
     distance = call(events, DISTANCE_TO)
     link(owner(events), distance.find_self_pin(), "the building")
-    link(read(events, "Seen"), distance.find_input_pin("OtherActor"), "the seen actor")
-    within = operator(events, GREATER)
-    link(read(events, "Limit"), within.find_input_pin("A"), "the limit")
-    link(distance.find_output_pin("ReturnValue"), within.find_input_pin("B"), "the distance")
-    close = branch(events, within.find_output_pin("ReturnValue"), [someone.find_then_pin()], "within the limit")
-    return [kept.find_then_pin(), close.find_then_pin()], [close.find_else_pin()]
+    link(actor, distance.find_input_pin("OtherActor"), what)
+    nearer = operator(events, GREATER)
+    link(read(events, "Limit"), nearer.find_input_pin("A"), "the limit")
+    link(distance.find_output_pin("ReturnValue"), nearer.find_input_pin("B"), "the distance to " + what)
+    return nearer.find_output_pin("ReturnValue")
+
+
+# Adds a node that sets a true or false member variable after each flow pin given. Returns the node.
+def flag(events, name, value, sources, what):
+    node = events.add_set_member_variable_node(name)
+    literal(node, name, value)
+    for source in sources:
+        link(source, node.find_execute_pin(), what)
+    return node
 
 
 # Returns the pins of one door or window in a loop over Holders: its still leaf in the building and the leaf of its
@@ -492,18 +555,67 @@ def add_go_near(events, sources):
     loop = holders_loop(events, [make.find_then_pin()])
     still, leaf = loop_pins(events, loop)
     swap_leaf(events, loop.find_output_pin("LoopBody"), still, leaf, still, False)
+    set_leaf_glass(events, loop.find_output_pin("Completed"), "1.0")
 
 
-# Adds what takes the real doors away when the building is far and they are there: each still leaf goes where its door's
-# leaf is, open or shut, and shows with its collision, then the holder's class is cleared, which removes the doors.
+# Adds, after a flow pin, a loop that sets PlynthLeafGlass in the custom primitive data of each of the owner's glass
+# components tagged Plynth.LeafGlass to the value: 1 hides the still leaves' panes, 0 shows them. The LeafGlass variable
+# keeps the value first, so it can be read back. Returns the flow pin after the loop.
+def set_leaf_glass(events, flow, value):
+    mirror = events.add_set_member_variable_node("LeafGlass")
+    literal(mirror, "LeafGlass", value)
+    link(flow, mirror.find_execute_pin(), "the leaf glass value")
+    flow = mirror.find_then_pin()
+    found = call(events, COMPONENTS_BY_TAG)
+    link(owner(events), found.find_self_pin(), "the glass components' actor")
+    literal(found, "ComponentClass", MESH_COMPONENT)
+    literal(found, "Tag", near.LEAF_GLASS_TAG)
+    loop = events.add_macro_node(FOR_EACH)
+    link(flow, loop.find_input_pin("Exec"), "the glass loop")
+    link(found.find_output_pin("ReturnValue"), loop.find_input_pin("Array"), "the glass components")
+    data = call(events, SET_CUSTOM_DATA)
+    link(loop.find_output_pin("LoopBody"), data.find_execute_pin(), "the glass panes")
+    link(loop.find_output_pin("Array Element"), data.find_self_pin(), "the glass component")
+    literal(data, "DataIndex", str(LEAF_GLASS_INDEX))
+    literal(data, "Value", value)
+    return loop.find_output_pin("Completed")
+
+
+# Adds what takes the real doors away when the building is far and they are there and all shut: each still leaf goes
+# where its door's leaf is and shows with its collision, the still leaves' panes show again in the building's glass, then
+# the holder's class is cleared, which removes the doors. A leaf is open when it stands turned or moved from its still
+# leaf, which kept the shut place (a sliding leaf moves without turning); while one is open the doors stay.
 def add_go_far(events, sources):
     there = branch(events, valid(events, child_actor(events, read(events, "Holder"), "the holder"), "the real doors"),
                    sources, "the doors are there to take away")
-    loop = holders_loop(events, [there.find_then_pin()])
+    none_open = events.add_set_member_variable_node("AnyOpen")
+    literal(none_open, "AnyOpen", "false")
+    link(there.find_then_pin(), none_open.find_execute_pin(), "no leaf open yet")
+    looking = holders_loop(events, [none_open.find_then_pin()])
+    still, leaf = loop_pins(events, looking)
+    turned = call(events, NOT_EQUAL_ROTATORS)
+    for pin, component, what in (("A", leaf, "the real leaf"), ("B", still, "the still leaf")):
+        rotation = call(events, COMPONENT_ROTATION)
+        link(component, rotation.find_self_pin(), what + "'s turn")
+        link(rotation.find_output_pin("ReturnValue"), turned.find_input_pin(pin), what + "'s turn to compare")
+    literal(turned, "ErrorTolerance", SHUT_DEGREES)
+    moved = call(events, NOT_EQUAL_VECTORS)
+    for pin, component, what in (("A", leaf, "the real leaf"), ("B", still, "the still leaf")):
+        place = call(events, COMPONENT_LOCATION)
+        link(component, place.find_self_pin(), what + "'s place")
+        link(place.find_output_pin("ReturnValue"), moved.find_input_pin(pin), what + "'s place to compare")
+    literal(moved, "ErrorTolerance", SHUT_CM)
+    is_open = branch(events, turned.find_output_pin("ReturnValue"), [looking.find_output_pin("LoopBody")],
+                     "a turned leaf")
+    is_moved = branch(events, moved.find_output_pin("ReturnValue"), [is_open.find_else_pin()], "a moved leaf")
+    flag(events, "AnyOpen", "true", [is_open.find_then_pin(), is_moved.find_then_pin()], "an open leaf is noted")
+    all_shut = branch(events, read(events, "AnyOpen"), [looking.find_output_pin("Completed")], "every leaf shut")
+    loop = holders_loop(events, [all_shut.find_else_pin()])
     still, leaf = loop_pins(events, loop)
     swap_leaf(events, loop.find_output_pin("LoopBody"), leaf, still, still, True)
+    shown = set_leaf_glass(events, loop.find_output_pin("Completed"), "0.0")
     drop = call(events, SET_CHILD_CLASS)
-    link(loop.find_output_pin("Completed"), drop.find_execute_pin(), "take the doors away")
+    link(shown, drop.find_execute_pin(), "take the doors away")
     link(read(events, "Holder"), drop.find_self_pin(), "the holder to empty")
 
 
@@ -522,6 +634,139 @@ def add_opening_actor(blueprint):
     link(child_actor(function, found, "the named door"), result.find_input_pin("Actor"), "OpeningActor value")
     empty = function.add_return_node()
     link(there.find_else_pin(), empty.find_execute_pin(), "OpeningActor none")
+
+
+# Makes the near lights component every building whose lights fade out by a max draw distance holds. At the start of
+# play it notes the building's Plynth lights (its light components tagged PlynthMade) and looks every Interval seconds,
+# by its Check event, how far the camera is: the Watcher actor when set, else the first player's camera. Beyond
+# FarDistance, or the far side of it the engine's max draw distance scale gives, it hides the lights in the game, which
+# takes them out of the scene; within NearDistance it shows them again. With KeepNear on they always show. With no
+# camera and no Watcher nothing changes. It only ever touches the hidden in game flag, so the light switch's on, off and
+# dimming stay as they are. It also runs the room switch (room_graph): the windows of each room glow while a light of
+# the room is on, and SetRoomLights and SetBuildingLights let a game switch rooms itself.
+def build_near_lights(blueprint):
+    from . import room_graph
+    add_variables(blueprint, gc.NEAR_LIGHTS_VARIABLES)
+    library().compile_blueprint(blueprint)
+    room_graph.add_find_parts(blueprint)
+    library().compile_blueprint(blueprint)
+    room_graph.add_update_rooms(blueprint)
+    library().compile_blueprint(blueprint)
+    room_graph.add_set_room_lights(blueprint)
+    room_graph.add_set_building_lights(blueprint)
+    library().compile_blueprint(blueprint)
+    events = editor_of(library().find_event_graph(blueprint))
+    add_find_lights(blueprint, events, room_graph.add_room_start)
+    near_pins, far_pins = add_light_check(events, lambda flow: room_graph.add_room_look(blueprint, events, flow))
+    add_show_lights(events, near_pins, True)
+    add_show_lights(events, far_pins, False)
+
+
+# Adds the start of play: Lights holds the owner's light components tagged PlynthMade, Lit is on as they all show, and
+# the Check event runs every Interval seconds from then on, the first time somewhere within half an Interval either side
+# of it, so the buildings of a big level do not all look in the same frame.
+def add_find_lights(blueprint, events, rooms_start=None):
+    start = library().add_event_override(blueprint, "ReceiveBeginPlay", unreal.IntPoint(0, 0))
+    if start is None:
+        raise RuntimeError("the start of play event could not be added")
+    found = call(events, COMPONENTS_BY_TAG)
+    link(owner(events), found.find_self_pin(), "the lights' actor")
+    literal(found, "ComponentClass", LIGHT_COMPONENT)
+    literal(found, "Tag", bp.MADE_TAG)
+    flow = then(events, start.find_then_pin(), found, "find the lights")
+    keep = store(events, "Lights", found.find_output_pin("ReturnValue"), [flow], "the lights")
+    lit = events.add_set_member_variable_node("Lit")
+    literal(lit, "Lit", "true")
+    link(keep.find_then_pin(), lit.find_execute_pin(), "the lights show")
+    flow = lit.find_then_pin()
+    if rooms_start is not None:
+        flow = rooms_start(blueprint, events, flow)
+    timer = call(events, SET_TIMER)
+    link(flow, timer.find_execute_pin(), "the lights' timer")
+    literal(timer, "FunctionName", "Check")
+    link(read(events, "Interval"), timer.find_input_pin("Time"), "the lights' timer time")
+    literal(timer, "bLooping", "true")
+    spread = operator(events, MULTIPLY)
+    link(read(events, "Interval"), spread.find_input_pin("A"), "the spread of the first look")
+    literal(spread, "B", "0.5")
+    link(spread.find_output_pin("ReturnValue"), timer.find_input_pin("InitialStartDelayVariance"),
+         "the spread of the first look")
+
+
+# Returns the output pin of an actor's location.
+def location(graph, actor, what):
+    node = call(graph, ACTOR_LOCATION)
+    link(actor, node.find_self_pin(), what)
+    return node.find_output_pin("ReturnValue")
+
+
+# Returns the output pin of the distance between two location pins.
+def distance_between(graph, one, other, what):
+    node = call(graph, VECTOR_DISTANCE)
+    link(one, node.find_input_pin("V1"), what + " from")
+    link(other, node.find_input_pin("V2"), what + " to")
+    return node.find_output_pin("ReturnValue")
+
+
+# Adds the Check event of the near lights: Distance is how far the building's origin stands from the Watcher when set,
+# else from the first player's camera; Limit is FarDistance while the lights show and NearDistance while they are
+# hidden, times the engine's max draw distance scale when that is above 1. Returns the flow pins that go on when the
+# lights should show (within the limit, or KeepNear on) and when they should hide; with no one to measure from, nothing
+# changes.
+def add_light_check(events, look=None):
+    event = events.add_custom_event_node("Check")
+    flows = look(event.find_then_pin()) if look is not None else [event.find_then_pin()]
+    kept = branch(events, read(events, "KeepNear"), flows, "keep the lights")
+    watched = branch(events, valid(events, read(events, "Watcher"), "the lights' watcher"), [kept.find_else_pin()],
+                     "the lights' watcher")
+    by_watcher = store(events, "Distance", distance_between(
+        events, location(events, owner(events), "the building"),
+        location(events, read(events, "Watcher"), "the watcher"), "the watcher's distance"),
+        [watched.find_then_pin()], "the watcher's distance")
+    camera = call(events, CAMERA_MANAGER).find_output_pin("ReturnValue")
+    seen = branch(events, valid(events, camera, "the camera"), [watched.find_else_pin()], "the camera")
+    eye = call(events, CAMERA_LOCATION)
+    link(camera, eye.find_self_pin(), "the camera's place")
+    by_camera = store(events, "Distance", distance_between(
+        events, location(events, owner(events), "the building"), eye.find_output_pin("ReturnValue"),
+        "the camera's distance"), [seen.find_then_pin()], "the camera's distance")
+    lit = branch(events, read(events, "Lit"), [by_watcher.find_then_pin(), by_camera.find_then_pin()], "the lights show")
+    far_limit = store(events, "Limit", read(events, "FarDistance"), [lit.find_then_pin()], "the lights' far limit")
+    near_limit = store(events, "Limit", read(events, "NearDistance"), [lit.find_else_pin()], "the lights' near limit")
+    scale = call(events, CONSOLE_FLOAT)
+    literal(scale, "VariableName", lights_near.DRAW_SCALE)
+    for source in (far_limit.find_then_pin(), near_limit.find_then_pin()):
+        link(source, scale.find_execute_pin(), "the draw distance scale")
+    above = operator(events, GREATER)
+    link(scale.find_output_pin("ReturnValue"), above.find_input_pin("A"), "the draw distance scale above 1")
+    literal(above, "B", "1.0")
+    scaled = branch(events, above.find_output_pin("ReturnValue"), [scale.find_then_pin()], "a longer draw distance")
+    times = operator(events, MULTIPLY)
+    link(read(events, "Limit"), times.find_input_pin("A"), "the limit to scale")
+    link(scale.find_output_pin("ReturnValue"), times.find_input_pin("B"), "the scale of the limit")
+    longer = store(events, "Limit", times.find_output_pin("ReturnValue"), [scaled.find_then_pin()], "the longer limit")
+    within = operator(events, GREATER)
+    link(read(events, "Limit"), within.find_input_pin("A"), "the lights' limit")
+    link(read(events, "Distance"), within.find_input_pin("B"), "the lights' distance")
+    close = branch(events, within.find_output_pin("ReturnValue"), [scaled.find_else_pin(), longer.find_then_pin()],
+                   "the lights within the limit")
+    return [kept.find_then_pin(), close.find_then_pin()], [close.find_else_pin()]
+
+
+# Adds what shows the lights (shown) or hides them after the flow pins given, when they are not that way already: each
+# light's hidden in game flag is set, then Lit notes the change.
+def add_show_lights(events, sources, shown):
+    lit = branch(events, read(events, "Lit"), sources, "the lights shown or hidden")
+    loop = events.add_macro_node(FOR_EACH)
+    link(lit.find_else_pin() if shown else lit.find_then_pin(), loop.find_input_pin("Exec"), "the light loop")
+    link(read(events, "Lights"), loop.find_input_pin("Array"), "the lights of the loop")
+    hide = call(events, SET_HIDDEN)
+    link(loop.find_output_pin("LoopBody"), hide.find_execute_pin(), "hide or show a light")
+    link(loop.find_output_pin("Array Element"), hide.find_self_pin(), "the light to hide or show")
+    literal(hide, "NewHidden", "false" if shown else "true")
+    mark = events.add_set_member_variable_node("Lit")
+    literal(mark, "Lit", "true" if shown else "false")
+    link(loop.find_output_pin("Completed"), mark.find_execute_pin(), "the lights noted")
 
 
 # Returns the problems the engine's compiler reports for the graphs of a Blueprint, empty when there are none.

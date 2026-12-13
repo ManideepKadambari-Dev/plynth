@@ -149,7 +149,7 @@
         "lights": { "description": "Optional, written only when set. The most lights an export may hold before the budget check warns. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
         "shadow_lights": { "description": "Optional, written only when set. The most lights that cast shadows, not above lights when both are set. Missing: no limit.", "type": "integer", "minimum": 0, "maximum": 100000 },
         "part_textures": {
-          "description": "Optional, written only when set (issue 249). A largest texture size for the textures only one kind of part uses, hero materials that never get it, and mipmaps and streaming on import. Missing: every texture keeps its size.",
+          "description": "Optional, written only when set (issue 249). A largest texture size for the textures only one kind of part uses, hero materials that never get it, and mipmaps and streaming on import. Missing: every texture keeps its size. The kind dressing is read and ignored: set dressing, removed in 0.6.0, wrote it, and a project saved by 0.5.5 still validates.",
           "type": "object",
           "additionalProperties": false,
           "properties": {

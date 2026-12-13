@@ -8,7 +8,7 @@ MAGIC = ((b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"II*\x00",
 # Blender's name of each picture format and the file ending it gets.
 FORMAT_SUFFIX = {"PNG": ".png", "JPEG": ".jpg", "TARGA": ".tga", "TARGA_RAW": ".tga", "TIFF": ".tif",
                  "OPEN_EXR": ".exr", "OPEN_EXR_MULTILAYER": ".exr", "WEBP": ".webp", "BMP": ".bmp", "HDR": ".hdr"}
-KNOWN_SUFFIXES = {".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".exr", ".webp", ".bmp", ".hdr"}
+KNOWN_SUFFIXES = {".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".exr", ".webp", ".bmp", ".hdr", ".dds"}
 HASH_LENGTH = 16
 
 

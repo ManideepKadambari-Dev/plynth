@@ -24,29 +24,48 @@ def real_mesh(obj):
 
 
 # Joins the meshes of the objects into one bmesh in the item's own space. Returns it with the list of materials
-# its faces use: the ones the generator took from gen.material, and the default for any other.
+# its faces use (the ones the generator took from gen.material, and the default for any other) and the corner normals
+# of its faces when any source mesh had custom ones, else None. A mirrored object has its faces turned back out, and
+# the edges the source marked sharp stay sharp.
 def join(gen, objects, default):
     bm = bmesh.new()
     layer = meshes.uv_layer(bm)
     wanted = []
+    normals = []
+    custom = False
     for obj in objects:
         mesh = real_mesh(obj)
+        mirrored = obj.matrix_world.determinant() < 0
+        has_custom = bool(getattr(mesh, "has_custom_normals", False))
+        custom = custom or has_custom
         source = mesh.uv_layers.get("UVMap") or (mesh.uv_layers[0] if mesh.uv_layers else None)
         verts = [bm.verts.new(v.co) for v in mesh.vertices]
+        corner = [tuple(n.vector) for n in mesh.corner_normals] if len(mesh.loops) else []
         for polygon in mesh.polygons:
+            order = list(polygon.vertices)
+            loops = list(polygon.loop_indices)
+            if mirrored:
+                order.reverse()
+                loops.reverse()
             try:
-                face = bm.faces.new([verts[i] for i in polygon.vertices])
+                face = bm.faces.new([verts[i] for i in order])
             except ValueError:
                 continue
             mat = mesh.materials[polygon.material_index] if polygon.material_index < len(mesh.materials) else None
             wanted.append(mat if mat in gen.materials.values() else default)
             face.smooth = polygon.use_smooth
             face.normal_update()
+            normals.extend(corner[i] for i in loops)
             if gen.keep_uvs and source is not None:
-                for loop, index in zip(face.loops, polygon.loop_indices):
+                for loop, index in zip(face.loops, loops):
                     loop[layer].uv = source.data[index].uv
             else:
                 meshes.project_face(face, layer)
+        for edge in mesh.edges:
+            if edge.use_edge_sharp:
+                found = bm.edges.get((verts[edge.vertices[0]], verts[edge.vertices[1]]))
+                if found is not None:
+                    found.smooth = False
         bpy.data.meshes.remove(mesh)
     kept = []
     for mat in wanted:
@@ -56,7 +75,7 @@ def join(gen, objects, default):
     for face, mat in zip(bm.faces, wanted):
         face.material_index = kept.index(mat)
     bm.normal_update()
-    return bm, kept
+    return bm, kept, (normals if custom else None)
 
 
 # Returns the sides by which the mesh reaches past its size, as text, or an empty string.
@@ -86,7 +105,7 @@ def finish(ctx, gen, objects, item, floor_collection, tolerance):
         gen.material(first_material["id"])
     default = (gen.materials[first_material["id"]] if first_material is not None
                else surfaces.material(GENERATED))
-    bm, kept = join(gen, mesh_objects, default)
+    bm, kept, normals = join(gen, mesh_objects, default)
     if not bm.faces:
         bm.free()
         return None, ""
@@ -95,6 +114,11 @@ def finish(ctx, gen, objects, item, floor_collection, tolerance):
     obj = meshes.make_object(name, bm, floor_collection, item["id"], "generator")
     for mat in kept:
         obj.data.materials.append(mat)
+    if normals is not None and len(normals) == len(obj.data.loops):
+        try:
+            obj.data.normals_split_custom_set(normals)
+        except (RuntimeError, TypeError, ValueError):
+            pass
     obj["plynth_generator"] = gen.generator
     obj.location = tuple(item["location"])
     obj.rotation_euler = (item.get("rotation_x", 0.0), item.get("rotation_y", 0.0), item["rotation_z"])

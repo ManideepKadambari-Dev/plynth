@@ -6,6 +6,7 @@
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Facade.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/ProjectLock.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/OpeningAssets.h>
@@ -184,6 +185,11 @@ std::string defaultFloorId(const Plan& plan) {
 Answer editProject(const std::string& command, const RunContext& context, const std::string& projectOption,
                    const std::function<Answer(Document&)>& body) {
     const std::filesystem::path folder = resolveProjectFolder(context, projectOption);
+    // Held from the load to the save, so a second command cannot load the old plan in between and undo this edit.
+    const ProjectWriteLock writeLock(folder);
+    if (!writeLock.status().ok()) {
+        return failure(command, writeLock.status());
+    }
     Document document;
     Answer failed;
     if (!openProject(command, folder, document, failed)) {

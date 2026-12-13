@@ -10,6 +10,7 @@ each command is one JSON line on standard output.
     python -I perf_project.py check <project> <key> [--resend]
     python -I perf_project.py record <project> <key> <blueprint>...
     python -I perf_project.py clear-level <project>
+    python -I perf_project.py uncap <project>
 """
 
 import hashlib
@@ -24,6 +25,22 @@ VERSION = 1
 # The folders the level script writes its level, its copies and its PCG graph to. Each run starts without them.
 LEVEL_FOLDERS = ("Content/PlynthPerf", "Content/__ExternalActors__/PlynthPerf", "Content/__ExternalObjects__/PlynthPerf")
 SKIPPED_FOLDERS = ("__pycache__",)
+# The settings that lift every limit on the editor's frame rate, written into the project's ini files between two
+# marker lines, so a run measures the frames the work takes. A t.MaxFPS above 0 keeps the editor from capping itself at
+# the top of SmoothedFrameRateRange, which the open top bound lifts too.
+UNCAP_START = "; Plynth perf: no frame rate limit"
+UNCAP_END = "; Plynth perf: end of no frame rate limit"
+UNCAP_RANGE = ('SmoothedFrameRateRange=(LowerBound=(Type="ERangeBoundTypes::Inclusive",Value=22),'
+               'UpperBound=(Type="ERangeBoundTypes::Open"))')
+UNCAP_SETTINGS = {
+    "Config/DefaultEngine.ini": (
+        "[/Script/Engine.Engine]", "bSmoothFrameRate=False", "bUseFixedFrameRate=False", UNCAP_RANGE, "",
+        "[/Script/UnrealEd.EditorEngine]", "bSmoothFrameRate=False", "bUseFixedFrameRate=False", UNCAP_RANGE, "",
+        "[ConsoleVariables]", "t.MaxFPS=1000", "r.VSync=0", "r.VSyncEditor=0", "r.DontLimitOnBattery=1"),
+    "Config/DefaultEditorSettings.ini": (
+        "[/Script/UnrealEd.EditorPerformanceSettings]", "bThrottleCPUWhenNotForeground=False",
+        "bMonitorEditorPerformance=False", "bEnableVSync=False"),
+}
 SKIPPED_ENDINGS = (".pyc",)
 
 
@@ -144,6 +161,35 @@ def clear_level(project):
     return removed
 
 
+# Writes the settings without a frame rate limit into the project's ini files, in place of the ones an earlier run
+# wrote. Gives the files it wrote.
+def uncap(project):
+    written = []
+    for name, lines in UNCAP_SETTINGS.items():
+        path = os.path.join(project, *name.split("/"))
+        text = ""
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8-sig") as handle:
+                text = handle.read()
+        kept = []
+        inside = False
+        for line in text.splitlines():
+            if line.strip() == UNCAP_START:
+                inside = True
+            elif line.strip() == UNCAP_END:
+                inside = False
+            elif not inside:
+                kept.append(line)
+        while kept and not kept[-1].strip():
+            kept.pop()
+        block = [UNCAP_START] + list(lines) + [UNCAP_END]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\r\n") as handle:
+            handle.write("\n".join(kept + ([""] if kept else []) + block) + "\n")
+        written.append(name)
+    return written
+
+
 # Runs one command from the command line and prints its answer as one JSON line. Gives the exit code.
 def main(argv):
     try:
@@ -159,6 +205,8 @@ def main(argv):
             answer = {"stamp": record(rest[0], rest[1], rest[2:])}
         elif command == "clear-level":
             answer = {"removed": clear_level(rest[0])}
+        elif command == "uncap":
+            answer = {"written": uncap(rest[0])}
         else:
             raise ValueError("unknown command %s" % command)
     except (IndexError, OSError, ValueError, KeyError) as error:

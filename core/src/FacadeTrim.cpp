@@ -1,8 +1,10 @@
 #include "plynth/core/FacadeTrim.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/Geometry.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include "plynth/core/Storeys.h"
 
@@ -41,7 +43,8 @@ std::vector<Span> openingGaps(const Floor& floor, const Wall& wall, double low, 
         if (o.wall != wall.id) continue;
         if (!(o.sill < high - 1e-9 && o.sill + o.height > low + 1e-9)) continue;
         const double margin = o.surround ? o.surround->width : 0.0;
-        gaps.push_back({o.offset - o.width / 2.0 - margin, o.offset + o.width / 2.0 + margin});
+        const OpeningClear clear = openingClearSpan(floor, o);
+        gaps.push_back({clear.from - margin, clear.to + margin});
     }
     return gaps;
 }
@@ -171,12 +174,14 @@ bool inRoom(const FloorBuild& build, Vec2 p)
 }
 
 // The world point of an opening's box (u along the wall, v up) on one face, following the wall's curve.
-Vec3 faceAt(const WallCurve& curve, const Opening& opening, double thickness, double side, double elevation, Vec2 uv)
+Vec3 faceAt(const Floor& floor, const Wall& wall, const WallCurve& curve, const Opening& opening, double side,
+            double foot, double elevation, Vec2 uv)
 {
     const double offset = opening.offset + uv.x;
     const Vec2 centre = pointAlong(curve, offset);
     const Vec2 right = rightOf(tangentAlong(curve, offset));
-    const Vec2 plan{centre.x + right.x * side * thickness / 2.0, centre.y + right.y * side * thickness / 2.0};
+    const double out = faceOffsetAt(floor, wall, side, elevation + opening.sill + uv.y - foot);
+    const Vec2 plan{centre.x + right.x * out, centre.y + right.y * out};
     const Vec2 world = planToWorld(plan);
     return {world.x, world.y, elevation + opening.sill + uv.y};
 }
@@ -348,7 +353,10 @@ BandBuild bandBuild(const Floor& floor, const FloorBuild& build, const FacadeBan
             for (const Run& run : runsOf(pieces, n)) {
                 if (lengthOf(run.points) < kMinBandPiece) continue;
                 std::vector<Vec3> path;
-                for (const Vec2& p : run.points) path.push_back({p.x, p.y, z});
+                for (const Vec2& p : run.points) {
+                    const Vec2 lean = slopeAt(build.wallSolids, p);
+                    path.push_back({p.x + lean.x * low, p.y + lean.y * low, z});
+                }
                 Sweep sweep = sweepPath(path, run.closed, section, {0.0, 0.0, 1.0});
                 if (!sweep.sections.empty()) out.sweeps.push_back(std::move(sweep));
             }
@@ -421,7 +429,7 @@ std::optional<SurroundBuild> surroundBuild(const Floor& floor, const FloorBuild&
     std::vector<Vec3> path;
     std::vector<Vec3> ups;
     for (const Vec2& uv : uvPath) {
-        path.push_back(faceAt(curve, opening, wall->thickness, side, build.elevation + liftOf(build, opening), uv));
+        path.push_back(faceAt(floor, *wall, curve, opening, side, build.elevation, build.elevation + liftOf(build, opening), uv));
         ups.push_back(faceNormal(curve, opening.offset + uv.x, side));
     }
     Sweep sweep = sweepPathWithUps(path, ups, closed, swapped);
@@ -480,6 +488,11 @@ FrameBuild frameBuild(const Plan& plan, const std::vector<FloorBuild>& floors, c
     if (!wall || !curve.valid) {
         out.code = "frame_wall_missing";
         out.message = "The wall " + f.wall + " of frame " + f.id + " is not on floor " + f.fromFloor + ", so the frame is left out.";
+        return out;
+    }
+    if (wallIsSloped(*wall)) {
+        out.code = "frame_on_sloped_wall";
+        out.message = "Frame " + f.id + " stands on wall " + f.wall + ", which leans or has a batter, so it is left out.";
         return out;
     }
     const double s0 = std::max(0.0, f.start);

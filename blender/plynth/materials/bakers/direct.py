@@ -134,6 +134,15 @@ def from_packed(ctx, plan, textures):
     return map_entry(plan.channel, "file", os.path.basename(plan.file))
 
 
+# Writes roughness as one minus the smoothness held in one channel of a packed image (the alpha of Unity's
+# MetallicSmoothness and MaskMap), 16 bit for a deeper source.
+def from_packed_gloss(ctx, plan, textures):
+    pixels, bits = read_image(plan.file)
+    write_grey(target(textures, plan.channel, ".png"), 1.0 - np.clip(pixels[:, :, packed_index(plan)], 0.0, 1.0),
+               bits > 8)
+    return map_entry(plan.channel, "file", os.path.basename(plan.file))
+
+
 # Writes opacity from the alpha channel of the base color image. None when nothing is see-through.
 def from_alpha(ctx, plan, textures):
     pixels, bits = read_image(plan.file)
@@ -184,6 +193,7 @@ HANDLERS = {
     "directx": from_directx,
     "gloss": from_gloss,
     "packed": from_packed,
+    "packed_gloss": from_packed_gloss,
     "alpha": from_alpha,
     "specular": from_specular,
     "value": from_value,

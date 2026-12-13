@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
-from plynth_unreal import assembly, components, jobfile, mesh_settings  # noqa: E402
+from plynth_unreal import assembly, components, jobfile, mesh_settings, project_settings  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal.steps import opening_holders  # noqa: E402
@@ -97,38 +97,33 @@ class Case(unittest.TestCase):
 
 
 class PlanTests(Case):
-    # Glass skips the occlusion test and hides nothing; the walls keep everything.
+    # Glass and walls keep every setting: the 0.5.5 occlusion marks did not stop Unreal's queries (issue 278).
     def test_glass_and_wall(self):
         glass, wall = self.shell()
         assembly.add_draw_settings(self.context(), [glass, wall])
-        self.assertIs(glass["values"]["skip_occlusion"], True)
-        self.assertIs(glass["values"]["occluder"], False)
-        self.assertNotIn("distance_field", glass["values"])
-        self.assertNotIn("collision", glass["values"])
-        for key in pieces.KEYS:
-            self.assertNotIn(key, wall["values"])
+        for item in (glass, wall):
+            for key in pieces.KEYS + ["skip_occlusion", "occluder"]:
+                self.assertNotIn(key, item["values"])
 
-    # A 0.1 m prop skips the test, Lumen's distance fields and collision.
+    # A 0.1 m prop stays out of Lumen's distance fields and has no collision, and keeps its occlusion test.
     def test_tiny_prop(self):
         bead = self.prop("bead", 10.0)
         assembly.add_draw_settings(self.context(), [bead])
         values = bead["values"]
-        self.assertIs(values["skip_occlusion"], True)
+        self.assertNotIn("skip_occlusion", values)
         self.assertNotIn("occluder", values)
         self.assertIs(values["distance_field"], False)
         self.assertIs(values["collision"], False)
 
-    # A 0.4 m prop stays out of the distance fields but keeps collision; with Nanite it keeps its occlusion too.
+    # A 0.4 m prop stays out of the distance fields but keeps collision, with Nanite or without.
     def test_small_prop(self):
         vase = self.prop("vase", 40.0)
-        assembly.add_draw_settings(self.context(), [vase])
-        self.assertIs(vase["values"]["skip_occlusion"], True)
-        self.assertIs(vase["values"]["distance_field"], False)
-        self.assertNotIn("collision", vase["values"])
         drawn = self.prop("vase", 40.0, nanite=True)
-        assembly.add_draw_settings(self.context(), [drawn])
-        self.assertNotIn("skip_occlusion", drawn["values"])
-        self.assertIs(drawn["values"]["distance_field"], False)
+        for item in (vase, drawn):
+            assembly.add_draw_settings(self.context(), [item])
+            self.assertIs(item["values"]["distance_field"], False)
+            self.assertNotIn("collision", item["values"])
+            self.assertNotIn("skip_occlusion", item["values"])
 
     # A 2 m prop keeps everything, and a door handle keeps its occlusion and collision.
     def test_big_prop_and_door_piece(self):
@@ -139,11 +134,10 @@ class PlanTests(Case):
             self.assertNotIn(key, sofa["values"])
             self.assertNotIn(key, knob["values"])
 
-    # With the link's switch off, small props keep the distance fields and collision but still skip the test.
+    # With the link's switch off, small props keep the distance fields and collision.
     def test_switch_off(self):
         bead = self.prop("bead", 10.0)
         assembly.add_draw_settings(self.context(cheap_small_props=False), [bead])
-        self.assertIs(bead["values"]["skip_occlusion"], True)
         self.assertNotIn("distance_field", bead["values"])
         self.assertNotIn("collision", bead["values"])
 
@@ -155,6 +149,29 @@ class PlanTests(Case):
                 jobfile.validate(fake_engine.job(folder, cheap_small_props="off"))
         self.assertIn("cheap_small_props", caught.exception.message)
 
+    # The merge parts key (0.6.0) is optional and only true or false.
+    def test_merge_parts_key(self):
+        with fake_engine.temp_folder() as folder:
+            jobfile.validate(fake_engine.job(folder, merge_parts=False))
+            with self.assertRaises(LinkError) as caught:
+                jobfile.validate(fake_engine.job(folder, merge_parts="off"))
+        self.assertIn("merge_parts", caught.exception.message)
+
+    # The merged small parts of a floor (0.6.0) are no prop, so they keep their shadow, distance fields and collision
+    # and draw static like the rest of the building, whatever the size of the pieces inside.
+    def test_merged_parts_keep_everything(self):
+        path = "/Game/Plynth/House/Meshes/Parts/SM_House_Merged_f1"
+        self.mesh(path, (1200.0, 900.0, 280.0), slots=("Wall",), nanite=True)
+        merged = bp.spec("Part_0a1b2c_0", "mesh", "props", mesh=path, materials=["Paint"], slots=["Wall"],
+                         tags=[bp.PART_TAG, "Part.Kind:merged", "Plynth.Outside"])
+        ctx = self.context()
+        self.assertFalse(assembly.is_prop(ctx, merged))
+        assembly.add_draw_settings(ctx, [merged])
+        values = merged["values"]
+        self.assertEqual(values["mobility"], "static")
+        for key in pieces.KEYS + ["cast_shadow", "emissive_light_source"]:
+            self.assertNotIn(key, values)
+
     # The size counts the component's scale: a 0.1 m bead shown at five times is a 0.5 m prop.
     def test_scale_counts(self):
         bead = self.prop("bead", 10.0)
@@ -165,8 +182,7 @@ class PlanTests(Case):
 
 
 class StillLeafTests(Case):
-    # A window sash with glass shown as a still leaf near the player skips the occlusion test and hides nothing; a door
-    # leaf without glass keeps both.
+    # A window sash with glass and a door leaf shown as still leaves near the player keep every setting.
     def test_still_leaves(self):
         ctx = self.context()
         ctx.groups = set(bp.SEND_GROUPS)
@@ -180,10 +196,9 @@ class StillLeafTests(Case):
         with mock.patch.object(opening_holders, "make_holder", lambda *args: None):
             out = opening_holders.convert(ctx, specs, "BP_House")
         named = dict((item["name"], item["values"]) for item in out)
-        self.assertIs(named["Static_Window_o1"]["skip_occlusion"], True)
-        self.assertIs(named["Static_Window_o1"]["occluder"], False)
-        for key in pieces.KEYS:
-            self.assertNotIn(key, named["Static_Door_o2"])
+        for name in ("Static_Window_o1", "Static_Door_o2"):
+            for key in pieces.KEYS + ["skip_occlusion", "occluder"]:
+                self.assertNotIn(key, named[name])
 
 
 class WriteTests(unittest.TestCase):
@@ -201,17 +216,24 @@ class WriteTests(unittest.TestCase):
     # The template takes every switch the plan sets, and goes back to the engine's defaults when the plan drops them.
     def test_switches_and_back(self):
         template = Template()
-        values = {"skip_occlusion": True, "occluder": False, "distance_field": False, "collision": False}
-        components.write_draw(template, values)
-        self.assertIs(template.props["treat_as_background_for_occlusion"], True)
-        self.assertIs(template.props["use_as_occluder"], False)
+        components.write_draw(template, {"distance_field": False, "collision": False})
         self.assertIs(template.props["affect_distance_field_lighting"], False)
         self.assertEqual(template.collision, "CollisionEnabled.NO_COLLISION")
         components.write_draw(template, {})
-        self.assertIs(template.props["treat_as_background_for_occlusion"], False)
-        self.assertIs(template.props["use_as_occluder"], True)
         self.assertIs(template.props["affect_distance_field_lighting"], True)
         self.assertEqual(template.collision, "CollisionEnabled.QUERY_AND_PHYSICS")
+        self.assertEqual(self.warnings, [])
+
+    # A glass or small piece template a 0.5.5 send marked goes back to the engine's occlusion defaults, without a
+    # warning, and an engine without those switches is left alone.
+    def test_old_occlusion_marks_go_back(self):
+        template = Template(treat_as_background_for_occlusion=True, use_as_occluder=False)
+        components.write_draw(template, {"mobility": "static"})
+        self.assertIs(template.props["treat_as_background_for_occlusion"], False)
+        self.assertIs(template.props["use_as_occluder"], True)
+        old = OldTemplate()
+        components.write_draw(old, {})
+        self.assertNotIn("treat_as_background_for_occlusion", old.props)
         self.assertEqual(self.warnings, [])
 
     # A component the plan sets nothing on is left as it is.
@@ -224,18 +246,19 @@ class WriteTests(unittest.TestCase):
 
     # An engine without a switch gets a warning that names it, and nothing breaks.
     def test_missing_switch_warns(self):
-        components.write_draw(OldTemplate(), {"skip_occlusion": True, "collision": False})
+        components.write_draw(OldTemplate(), {"distance_field": False, "collision": False})
         text = " ".join(self.warnings)
-        self.assertIn("treat_as_background_for_occlusion", text)
+        self.assertIn("affect_distance_field_lighting", text)
         self.assertIn("set_collision_enabled", text)
 
 
-class CheckTests(Case):
+class CheckCase(Case):
     # Plans the shell and three props, and gives the Blueprint templates that hold what write_draw wrote.
     def planned(self, template_class=Template):
         ctx = self.context()
         glass, wall = self.shell()
-        specs = [glass, wall, self.prop("bead", 10.0), self.prop("vase", 40.0), self.prop("sofa", 200.0)]
+        specs = [glass, wall, self.prop("bead", 10.0, nanite=True), self.prop("vase", 40.0, nanite=True),
+                 self.prop("sofa", 200.0, nanite=True)]
         assembly.add_draw_settings(ctx, specs)
         ctx.components = specs
         ctx.groups = set(bp.SEND_GROUPS)
@@ -252,12 +275,14 @@ class CheckTests(Case):
                 mock.patch.object(components.ue, "enum_value", enum_text):
             return pieces.run(ctx)
 
-    # The check counts glass, small pieces, props out of the distance fields and props without collision.
+
+class CheckTests(CheckCase):
+    # The check counts the props out of the distance fields and the props without collision.
     def test_the_check_counts(self):
         ctx, found = self.planned()
         status, message = self.run_check(ctx, found)
         self.assertEqual(status, "pass")
-        self.assertIn("3 components skip the occlusion test (1 glass, 2 small pieces)", message)
+        self.assertNotIn("occlusion", message)
         self.assertIn("2 props stay out of Lumen's distance fields", message)
         self.assertIn("1 tiny props have no collision", message)
 
@@ -274,7 +299,7 @@ class CheckTests(Case):
         ctx, found = self.planned(OldTemplate)
         status, message = self.run_check(ctx, found)
         self.assertEqual(status, "warning")
-        self.assertIn("treat_as_background_for_occlusion", message)
+        self.assertIn("affect_distance_field_lighting", message)
         self.assertIn("set_collision_enabled", message)
 
     # A send with nothing to skip passes with a plain sentence.
@@ -284,7 +309,101 @@ class CheckTests(Case):
         ctx.groups = set(bp.SEND_GROUPS)
         status, message = self.run_check(ctx, {})
         self.assertEqual(status, "pass")
-        self.assertIn("No glass", message)
+        self.assertIn("No small prop", message)
+
+
+class GlassGuardTests(CheckCase):
+    # Adds a component of a mesh with a frame and a glass slot, with Nanite on or off, under a folder of the send.
+    def mixed(self, ctx, folder="/Game/Plynth/House/Meshes", nanite=False):
+        path = folder + "/SM_House_Window"
+        self.mesh(path, (100.0, 10.0, 100.0), slots=("Wall", "Glass"), nanite=nanite)
+        item = bp.spec("Part_abc123_0", "mesh", "props", mesh=path, tags=[], materials=["Paint", "Glass"],
+                       slots=["Wall", "Glass"])
+        ctx.components = list(ctx.components) + [item]
+        return item
+
+    # A piece that kept its glass draws without Nanite while it shows an opaque frame: the check fails and names it.
+    def test_glass_left_in_a_piece_fails(self):
+        ctx, found = self.planned()
+        self.mixed(ctx)
+        status, message = self.run_check(ctx, found)
+        self.assertEqual(status, "fail")
+        self.assertIn("Part_abc123_0", message)
+        self.assertIn("draw without Nanite although they show opaque surfaces", message)
+
+    # The building's glass mesh draws without Nanite and shows no opaque slot, so it passes, and a Nanite piece passes.
+    def test_glass_mesh_and_nanite_piece_pass(self):
+        ctx, found = self.planned()
+        self.mixed(ctx, nanite=True)
+        found["Part_abc123_0"] = Template("Part_abc123_0")
+        self.assertEqual(pieces.glass_in_pieces(ctx), [])
+
+    # A still leaf that shows a whole sash with its glass is no exception: it should show the sash's still copy.
+    def test_still_leaf_with_glass_fails(self):
+        ctx, found = self.planned()
+        self.mixed(ctx, folder=ctx.openings_folder)
+        self.assertEqual(pieces.glass_in_pieces(ctx), ["Part_abc123_0"])
+
+    # With Nanite off for the whole send nothing is asked.
+    def test_nanite_off_asks_nothing(self):
+        ctx, found = self.planned()
+        self.mixed(ctx)
+        ctx.quality = dict(mesh_settings.quality(ctx), nanite=False)
+        self.assertEqual(pieces.glass_in_pieces(ctx), [])
+
+
+class OcclusionNoteTests(Case):
+    # Plans the shell, a Nanite prop and the given number of window sashes without Nanite with the project's
+    # r.HZBOcclusion given, and gives the send's notes.
+    def notes(self, hzb, sashes=0):
+        ctx = self.context()
+        glass, wall = self.shell()
+        specs = [glass, wall, self.prop("sofa", 200.0, nanite=True)]
+        for number in range(sashes):
+            path = "%s/SM_House_Sash_%d" % (ctx.openings_folder, number)
+            self.mesh(path, (100.0, 10.0, 100.0), slots=("Wall", "Glass"))
+            specs.append(bp.spec("Sash_%d" % number, "mesh", "openings", mesh=path, tags=[], materials=[], slots=[]))
+        assembly.add_draw_settings(ctx, specs)
+        with mock.patch.object(project_settings, "hzb_occlusion", lambda: hzb):
+            assembly.note_occlusion(ctx, specs)
+        return [note for note in ctx.result.notes if "occlusion" in note]
+
+    # With hardware queries and many components without Nanite the send says how many and names the setting.
+    def test_hardware_queries_are_noted(self):
+        found = self.notes(0, sashes=assembly.OCCLUSION_NOTE_MIN)
+        self.assertEqual(len(found), 1)
+        count = assembly.OCCLUSION_NOTE_MIN + 1
+        self.assertIn("%d of the building's %d mesh components draw without Nanite" % (count, count + 2), found[0])
+        self.assertIn("r.HZBOcclusion=1 under [SystemSettings] in Config/DefaultEngine.ini", found[0])
+
+    # A building whose only components without Nanite are its glass and a few swinging sashes gets no note.
+    def test_few_queries_need_no_note(self):
+        self.assertEqual(self.notes(0), [])
+        self.assertEqual(self.notes(0, sashes=assembly.OCCLUSION_NOTE_MIN - 1), [])
+
+    # A project that already tests in one pass gets no note.
+    def test_hzb_occlusion_needs_no_note(self):
+        self.assertEqual(self.notes(1, sashes=assembly.OCCLUSION_NOTE_MIN), [])
+        self.assertEqual(self.notes(2, sashes=assembly.OCCLUSION_NOTE_MIN), [])
+
+    # The project's ini says the setting in the renderer settings or in [SystemSettings], which wins; without it the
+    # editor's own value counts, else the engine's default 0.
+    def test_reading_the_setting(self):
+        renderer = "[/Script/Engine.RendererSettings]\nr.HZBOcclusion=1\n"
+        system = "[SystemSettings]\nr.HZBOcclusion=0\n"
+        self.assertEqual(project_settings.hzb_occlusion_in(renderer), 1)
+        self.assertEqual(project_settings.hzb_occlusion_in(renderer + system), 0)
+        self.assertIsNone(project_settings.hzb_occlusion_in("[SystemSettings]\nr.Other=1\n"))
+        self.assertIsNone(project_settings.hzb_occlusion_in(None))
+        with mock.patch.object(project_settings, "engine_ini", lambda: renderer):
+            self.assertEqual(project_settings.hzb_occlusion(), 1)
+        library = type("SystemLibrary", (), {"get_console_variable_int_value": staticmethod(lambda name: 2)})
+        with mock.patch.object(project_settings, "engine_ini", lambda: None), \
+                mock.patch.object(project_settings.unreal, "SystemLibrary", library, create=True):
+            self.assertEqual(project_settings.hzb_occlusion(), 2)
+        with mock.patch.object(project_settings, "engine_ini", lambda: None), \
+                mock.patch.object(project_settings.unreal, "SystemLibrary", object(), create=True):
+            self.assertEqual(project_settings.hzb_occlusion(), 0)
 
 
 if __name__ == "__main__":

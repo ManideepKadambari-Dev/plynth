@@ -367,6 +367,14 @@ TEST_CASE("A pong gives the editor's node id, project and engine version", "[cor
     CHECK(read.node.projectRoot == std::filesystem::path("D:/Games/MyGame/"));
     CHECK(read.node.projectName == "MyGame");
 
+    Json newer = data;
+    newer["engine_version"] = "5.9.0-5678+++UE5+Release-5.9";
+    newer["engine_root"] = "C:/Program Files/Epic Games/UE_5.9/Engine/";
+    const UnrealNodeRead next = unrealNodeFromPong("node-6", newer);
+    REQUIRE(next.status.ok());
+    CHECK(next.node.engineVersion == "5.9.0-5678+++UE5+Release-5.9");
+    CHECK(next.node.engineRoot == std::filesystem::path("C:/Program Files/Epic Games/UE_5.9/Engine/"));
+
     Json noProject = data;
     noProject.erase("project_root");
     noProject.erase("project_name");

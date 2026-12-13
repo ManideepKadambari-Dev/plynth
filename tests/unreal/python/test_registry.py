@@ -15,8 +15,8 @@ class RegistryTests(unittest.TestCase):
         discover(steps)
         discover(checks)
         names = [entry.name for entry in STEPS.ordered()]
-        planned = ["ownership", "materials_file", "folders", "swap_probe", "meshes", "parts", "lods", "lightmaps", "far_proxy", "kit",
-                   "openings", "library_textures", "textures", "library_meshes", "master", "instances", "library_instances",
+        planned = ["ownership", "materials_file", "folders", "swap_probe", "meshes", "parts", "lods", "far_proxy", "kit",
+                   "openings", "library_textures", "textures", "library_meshes", "lightmaps", "master", "instances", "library_instances",
                    "old_parents", "lod_reduction", "slots", "assembly", "piece_blueprints", "classes", "looks", "shader_budget",
                    "data_files", "starter_level", "upgrade", "blueprint", "copy_looks", "exterior_blueprint", "interior_blueprint", "world", "interior_copies",
                    "data_layers", "packed_level", "cleanup", "save"]

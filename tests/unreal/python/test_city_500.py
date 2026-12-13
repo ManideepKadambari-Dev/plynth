@@ -131,12 +131,17 @@ class DryRunTests(unittest.TestCase):
             self.assertGreater(editor.reentered, 0)
             self.assertIs(result["saved_level"], True)
             cost = result["per_blueprint_cost"][fake_city_500.BLUEPRINTS[0]]
-            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (4, 4, 3, 1))
-            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (1, 40, 1))
+            self.assertEqual((cost["meshes"], cost["nanite"], cost["static"], cost["no_shadow"]), (7, 5, 6, 1))
+            self.assertEqual((cost["instanced"], cost["instances"], cost["still_openings"]), (1, 40, 2))
+            # The merged small parts of a floor count as a part and as merged; the instanced wall as a kit piece.
+            self.assertEqual((cost["parts"], cost["merged"], cost["kit"]), (1, 1, 1))
+            self.assertEqual((cost["child_parts"], cost["child_merged"], cost["child_kit"]), (0, 0, 0))
+            # The still copy of the sash of glass alone is hidden for good.
+            self.assertEqual((cost["hidden"], cost["child_hidden"]), (1, 0))
             # The holder of the real doors near the player is not a door of its own.
             self.assertEqual((cost["child_actors"], cost["child_meshes"], cost["child_nanite"]), (1, 1, 0))
             self.assertEqual((cost["lights"], cost["shadowed_lights"], cost["faded_lights"]), (2, 1, 1))
-            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (5, 4))
+            self.assertEqual((cost["mesh_assets"], cost["nanite_mesh_assets"]), (8, 5))
             # The template's cloud, the flat ground and the PCG volume that scattered the copies are the three actors
             # beside them.
             self.assertEqual(result["level_counts"], {"actors": 503, "real_openings": 500})
@@ -149,8 +154,15 @@ class DryRunTests(unittest.TestCase):
             # The engine's frame rate smoothing, which capped the editor at 62 frames a second, is off.
             self.assertEqual(editor.properties["bSmoothFrameRate"], False)
             self.assertEqual(result["editor_settings"]["smooth_frame_rate"], False)
-            for command in ("t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0"):
+            for command in ("t.MaxFPS 1000", "r.VSync 0", "r.VSyncEditor 0"):
                 self.assertIn(command, result["editor_settings"]["console"])
+            self.assertEqual(result["editor_settings"]["use_fixed_frame_rate"], False)
+            self.assertEqual(editor.properties["enable_v_sync"], False)
+            # The stand-in draws at 60 frames a second with a busy GPU, which is the work and not a cap.
+            for phase in ("fixed", "fly"):
+                cap = result["measures"]["empty"][phase]["frame_cap"]
+                self.assertTrue(cap["measured"])
+                self.assertIsNone(cap["cap_ms"])
             self.assertEqual(result["notes"], [])
             # The three probe copies that measured the buildings are gone and so is the template's landscape, the
             # piece World Partition had not loaded too, the landscape that owns the pieces last; the 500 copies stay.
@@ -192,21 +204,23 @@ class DryRunTests(unittest.TestCase):
             self.assertNotIn(city_500.COPY_TAG, ground.props["tags"])
             widest = 2.0 * math.hypot(1200.0, 500.0) + 800.0
             self.assertAlmostEqual(result["spacing_m"], round(widest / 100.0, 2))
-            # Empty, every copy loaded, every copy loaded with the copies' lights hidden and with the template's cloud
-            # hidden; the last two need no memory report. The GPU stats go to the profile, and one ProfileGPU tree of the
-            # full city's fixed camera to the log.
-            self.assertEqual(editor.commands.count("csvprofile start"), 8)
-            self.assertEqual(editor.commands.count("csvprofile stop"), 8)
+            # Empty, every copy loaded, every copy loaded with the copies' lights hidden, with only the lights the near
+            # lights would keep, with the template's cloud hidden and with the pieces tested in one pass; the last four
+            # need no memory report. The GPU stats go to the profile, and one ProfileGPU tree of the full city's fixed
+            # camera to the log.
+            self.assertEqual(editor.commands.count("csvprofile start"), 12)
+            self.assertEqual(editor.commands.count("csvprofile stop"), 12)
             self.assertEqual(editor.commands.count("memreport -full"), 2)
             self.assertIn("r.GPUCsvStatsEnabled 1", editor.commands)
             self.assertEqual(editor.commands.count(city_500.PROFILE_GPU), 1)
-            for label in ("empty", "city", city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL):
+            quiet = (city_500.LIGHTS_OFF_LABEL, city_500.NEAR_LIGHTS_LABEL, city_500.CLOUDS_OFF_LABEL, city_500.HZB_LABEL)
+            for label in ("empty", "city") + quiet:
                 measure = result["measures"][label]
                 for phase in ("fixed", "fly"):
                     self.assertGreaterEqual(measure[phase]["frames"], 590)
                     self.assertEqual(measure[phase]["csv"]["frames"], 600)
                     self.assertEqual(set(measure[phase]["csv"]["gpu_passes"]), {"Basepass", "Lights"})
-                if label not in (city_500.LIGHTS_OFF_LABEL, city_500.CLOUDS_OFF_LABEL):
+                if label not in quiet:
                     self.assertIn("process_physical_mb", measure["memory"])
                 else:
                     self.assertNotIn("memory", measure)
@@ -218,25 +232,52 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(editor.camera_at_command[at], editor.camera_at_command[at - 1])
             self.assertGreaterEqual(editor.command_times[at + 1] - editor.command_times[at],
                                     city_500.PROFILE_GPU_HOLD_SECONDS)
-            # Every light of the copies is hidden for the third measure and shown again before the picture and the save.
+            # Every light of the copies is hidden for the third measure and shown again before the picture and the save,
+            # as after the fourth.
             self.assertEqual((result["lights_hidden"], result["lights_shown"]), (1000, 1000))
             self.assertEqual(editor.shown_lights(), 1000)
             # The template's cloud is hidden for the fourth measure and shown again after it.
             self.assertEqual((result["clouds_hidden"], result["clouds_shown"]), (1, 1))
             cloud = [actor for actor in editor.actors if isinstance(actor, fake_city_500.VolumetricCloud)][0]
             self.assertIs(cloud.cloud.props["visible"], True)
-            # The census counts every copy's mesh components, door and window leaves included: the leaf is the one
-            # without Nanite and is kept out of occlusion tests; the cup has no distance field lighting and no
-            # collision. Brick is shared between the buildings, glass is the building's own, steel a plain material.
+            # The fifth measure tests the pieces without Nanite in one pass, and the editor's own value comes back
+            # after it, before the picture.
+            hzb = editor.commands.index("r.HZBOcclusion 1")
+            back = editor.commands.index("r.HZBOcclusion 0")
+            self.assertEqual(editor.commands[hzb:back].count("csvprofile start"), 2)
+            self.assertEqual((result["hzb_before"], result["hzb_set"]), (0, True))
+            self.assertEqual(editor.variables["r.HZBOcclusion"], 0)
+            self.assertEqual(result["project"]["hzb_occlusion"], 0)
+            # The census counts every copy's mesh components, door and window leaves included. The hidden sash is never
+            # drawn, so it is counted apart from those drawn without Nanite: the window's leaf and the far glass twin,
+            # each with its reason. The cup has no distance field lighting and no collision. Brick is shared between
+            # the buildings, glass is the building's own, steel a plain material.
             census = result["census"]
-            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 2500, 500))
-            self.assertEqual((census["no_occlusion_test"], census["no_distance_field"], census["no_collision"]),
-                             (500, 500, 500))
+            self.assertEqual((census["copies"], census["components"], census["not_nanite"]), (500, 4000, 1000))
+            self.assertEqual((census["hidden"], census["hidden_not_nanite"]), (500, 500))
+            self.assertEqual(census["not_nanite_by_reason"], {"far glass twin": 500, "other": 500})
+            self.assertNotIn("no_occlusion_test", census)
+            self.assertEqual((census["no_distance_field"], census["no_collision"]), (500, 500))
             self.assertEqual((census["materials"], census["material_instances"], census["shared_material_instances"]),
                              (3, 2, 1))
             lit = result["measures"]["city"]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
             dark = result["measures"][city_500.LIGHTS_OFF_LABEL]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
             self.assertEqual((lit, dark), (10.0, 0.0))
+            # The near lights measure keeps only the lights of the copies near the fixed camera, as their components
+            # would in the game, counts them as the engine holds them and as the rule gives them, and along the fly
+            # path, and shows every light again after it.
+            near = result["near_lights"]
+            self.assertEqual((near["copies"], near["lights"], near["draw_scale"]), (500, 1000, 1.0))
+            self.assertEqual(near["registered_fixed"], near["rule_fixed"])
+            self.assertGreater(near["registered_fixed"], 0)
+            self.assertLess(near["registered_fixed"], 100)
+            self.assertLessEqual(near["fly"]["fewest"], near["fly"]["mean"])
+            self.assertLessEqual(near["fly"]["mean"], near["fly"]["most"])
+            self.assertLess(near["fly"]["most"], 1000)
+            some = result["measures"][city_500.NEAR_LIGHTS_LABEL]["fixed"]["csv"]["gpu_passes"]["Lights"]["avg"]
+            self.assertGreater(some, dark)
+            self.assertLess(some, lit)
+            self.assertEqual(city_500.CAMERA_FOLLOWERS, [])
             empty, city = result["measures"]["empty"], result["measures"]["city"]
             self.assertGreater(city["fixed"]["csv"]["draw_calls"]["avg"], empty["fixed"]["csv"]["draw_calls"]["avg"])
             self.assertGreater(city["memory"]["process_physical_mb"], empty["memory"]["process_physical_mb"])
@@ -279,6 +320,40 @@ class DryRunTests(unittest.TestCase):
                 self.assertEqual(result["level_counts"]["actors"], 32)
                 self.assert_copies_on_the_grid(result, copies, editor)
 
+    def test_unreal_5_9_generates_with_the_pcg_editor_subsystem(self):
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                editor.pcg_api = "subsystem"
+                city_500.run(fake_city_500.write_settings(out, count=30, warmup_seconds=1.0, measure_seconds=1.0))
+                while editor.callbacks and editor.ticks < 100000:
+                    editor.clock["now"] += editor.frame_seconds
+                    editor.ticks += 1
+                    editor.callbacks[1](editor.frame_seconds)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["placement"], {"asked": "pcg", "used": "pcg", "note": None})
+            self.assertEqual(editor.pcg_editor.runs, 1)
+            copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
+            self.assert_copies_on_the_grid(result, copies, editor)
+
+    def test_a_pcg_generation_that_fails_falls_back_to_python_with_the_editors_error(self):
+        with tempfile.TemporaryDirectory() as out:
+            with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
+                editor.pcg_api = "subsystem"
+                editor.pcg_error = "Error: Execution source is already generating."
+                city_500.run(fake_city_500.write_settings(out, count=30, warmup_seconds=1.0, measure_seconds=1.0))
+                while editor.callbacks and editor.ticks < 100000:
+                    editor.clock["now"] += editor.frame_seconds
+                    editor.ticks += 1
+                    editor.callbacks[1](editor.frame_seconds)
+            result = fake_city_500.read_result(out)
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["placement"]["used"], "python")
+            self.assertIn("PCG did not generate: Error: Execution source is already generating.",
+                          result["placement"]["note"])
+            copies = [actor for actor in editor.actors if isinstance(actor, fake_city_500.Actor)]
+            self.assertEqual(len(copies), 30)
+
     def test_python_placement_can_be_asked_for(self):
         with tempfile.TemporaryDirectory() as out:
             editor = fake_city_500.drive(out, count=30, warmup_seconds=1.0, measure_seconds=1.0, placement="python")
@@ -305,10 +380,12 @@ class DryRunTests(unittest.TestCase):
                 for phase in ("fixed", "fly"):
                     self.assertGreater(measure[phase]["frames"], 0)
                     self.assertTrue(measure[phase]["csv"])
-                # One copy stands for the player, so its doors and windows are real and every other copy's are still.
+                # One copy stands for the player, so its doors and windows are real and every other copy's are still,
+                # and only its two lights are in the scene.
                 self.assertEqual(result["counts"][label], {"copies": 30, "hlod_actors": 16, "actors": 16,
-                                                           "near_copies": 1, "real_openings": 32})
-                self.assertEqual(result["watch"][label]["copies"], 30)
+                                                           "near_copies": 1, "real_openings": 32, "lights": 60,
+                                                           "registered_lights": 2})
+                self.assertEqual((result["watch"][label]["copies"], result["watch"][label]["light_copies"]), (30, 30))
             # The street camera stands at eye height in a street, never inside a building column.
             street = [camera for camera in editor.cameras if round(camera[2]) == round(city_500.STREET_HEIGHT_CM)]
             self.assertTrue(street)
@@ -359,7 +436,7 @@ class DryRunTests(unittest.TestCase):
                 self.assertIn(what, notes)
             self.assertEqual(len(result["notes"]), len(set(result["notes"])))
 
-    def test_the_cloud_measure_can_be_left_out_and_the_census_notes_missing_settings(self):
+    def test_the_cloud_and_hzb_measures_can_be_left_out_and_the_census_notes_missing_settings(self):
         with tempfile.TemporaryDirectory() as out:
             with tempfile.TemporaryDirectory() as folder, fake_city_500.stand_in(folder) as editor:
                 bare = fake_city_500.Part(static_mesh=fake_city_500.mesh("/Game/P/SM_Bare", False))
@@ -372,7 +449,7 @@ class DryRunTests(unittest.TestCase):
                 fake_city_500.Actor.__init__ = with_bare
                 try:
                     city_500.run(fake_city_500.write_settings(out, count=4, warmup_seconds=1.0, measure_seconds=1.0,
-                                                              clouds_off=False))
+                                                              clouds_off=False, hzb=False))
                     while editor.callbacks and editor.ticks < 100000:
                         editor.clock["now"] += editor.frame_seconds
                         editor.ticks += 1
@@ -383,9 +460,11 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue(result["ok"], result["error"])
             self.assertNotIn(city_500.CLOUDS_OFF_LABEL, result["measures"])
             self.assertNotIn("clouds_hidden", result)
-            self.assertEqual(result["census"]["not_nanite"], 8)
+            self.assertNotIn(city_500.HZB_LABEL, result["measures"])
+            self.assertNotIn("r.HZBOcclusion 1", editor.commands)
+            self.assertEqual(result["census"]["not_nanite"], 12)
             notes = " | ".join(result["notes"])
-            for what in ("occlusion", "distance field lighting", "collision", "materials"):
+            for what in ("distance field lighting", "collision", "materials"):
                 self.assertIn("the census found no %s setting" % what, notes)
 
     def test_a_missing_blueprint_ends_the_run_with_an_error(self):
@@ -415,7 +494,7 @@ class DryRunTests(unittest.TestCase):
 
 class FrameCapTests(unittest.TestCase):
     def test_the_run_lifts_every_cap_on_the_editor_frame_rate(self):
-        for command in ("t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0"):
+        for command in ("t.MaxFPS 1000", "r.VSync 0", "r.VSyncEditor 0"):
             self.assertIn(command, city_500.CONSOLE_SETUP)
         self.assertIn(("smooth_frame_rate", "bSmoothFrameRate", False), city_500.ENGINE_SETTINGS)
 
@@ -424,6 +503,51 @@ class FrameCapTests(unittest.TestCase):
         with open(runner, "r", encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn(",[/Script/Engine.Engine]:bSmoothFrameRate=False", text)
+        for entry in ("[/Script/Engine.Engine]:bUseFixedFrameRate=False", "[/Script/UnrealEd.EditorEngine]:bSmoothFrameRate=False",
+                      "[ConsoleVariables]:t.MaxFPS=1000", "[ConsoleVariables]:r.VSync=0", "[ConsoleVariables]:r.VSyncEditor=0",
+                      "[/Script/UnrealEd.EditorPerformanceSettings]:bEnableVSync=False"):
+            self.assertIn(entry, text)
+
+    def test_the_run_uncaps_the_project_and_checks_the_empty_level(self):
+        runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "run-perf.ps1")
+        with open(runner, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(text.count("Invoke-PerfProject @('uncap', $project)"), 2)
+        self.assertIn("Add-Step 'empty: the frame time sits at no frame rate cap'", text)
+        self.assertIn("'frame_cap'", text)
+
+    def test_the_frames_are_timed_with_a_fine_clock(self):
+        # time.monotonic steps in 15.6 ms in the editor's Python 3.11, which held the count at 64 frames a second.
+        self.assertIs(city_500.clock, city_500.time.perf_counter)
+        self.assertIn(1.0, city_500.CAPS_MS)
+
+    def test_a_frame_held_at_a_cap_while_the_work_idles_is_found(self):
+        cap = city_500.frame_cap
+        self.assertAlmostEqual(cap(16.6, 4.0, 9.0), 16.667)
+        self.assertAlmostEqual(cap(8.4, 3.0, 4.0), 8.333)
+        self.assertAlmostEqual(cap(33.0, 5.0, 10.0), 33.333)
+        # The 0.5.5 run: 64 frames a second counted, GPU 4.07 ms, game thread 9.67 ms.
+        self.assertAlmostEqual(cap(15.62, 4.07, 9.67), 15.625)
+        # Busy frames near a cap are the work, and frames off every cap are free.
+        self.assertIsNone(cap(16.6, 14.0, 9.0))
+        self.assertIsNone(cap(16.6, 4.0, 13.0))
+        self.assertIsNone(cap(12.0, 4.0, 9.0))
+        self.assertIsNone(cap(17.5, 4.0, 9.0))
+        self.assertIsNone(cap(16.6, None, 9.0))
+        self.assertIsNone(cap(None, 4.0, 9.0))
+
+    def test_a_phase_is_checked_by_the_script_frames_and_the_engine_frames(self):
+        def entry(script, engine, gpu=4.0, game=6.0):
+            csv = {"frame_ms": {"avg": engine}, "gpu_ms": {"avg": gpu}, "game_thread_ms": {"avg": game}}
+            return {"frame_ms": {"avg": script}, "csv": csv}
+        free = city_500.phase_cap(entry(6.3, 6.3))
+        self.assertEqual((free["measured"], free["cap_ms"]), (True, None))
+        clock = city_500.phase_cap(entry(15.62, 6.3))
+        self.assertEqual((clock["cap_ms"], clock["source"]), (15.625, "script"))
+        engine = city_500.phase_cap(entry(12.0, 8.33))
+        self.assertEqual((engine["cap_ms"], engine["source"]), (8.333, "engine"))
+        self.assertEqual(city_500.phase_cap(entry(1.0, 1.0, 0.2, 0.3), city_500.CAPS_MS)["cap_ms"], 1.0)
+        self.assertFalse(city_500.phase_cap({"frame_ms": {"avg": 16.6}, "csv": None})["measured"])
 
 
 if __name__ == "__main__":

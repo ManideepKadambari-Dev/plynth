@@ -9,6 +9,8 @@ ORDER = 50
 WELD_DISTANCE = 1e-6
 FLAT_LIMIT = 1e-9
 ON_LINE = 1e-4
+# The face attribute that marks an edge face lying flat on the outside wall below: 1 for a flush face.
+FLUSH_LAYER = "plynth_roof_flush"
 
 
 # Makes one mesh object for every roof section of every floor, in the floor's collection. A section that cannot
@@ -135,24 +137,45 @@ def make_roof(ctx, floor, roof, collection):
     bm = bmesh.new()
     layer = meshes.uv_layer(bm)
     face_layer = bm.faces.layers.int.new("plynth_roof_face")
+    flush_layer = bm.faces.layers.int.new(FLUSH_LAYER)
     lines = outer_lines(floor)
     names = []
     made = []
+    skipped = []
     for source_index, source in enumerate(roof["faces"]):
-        outline = source["outline"]
-        holes = source["holes"]
-        normal = ring_normal(outline)
-        points = [p for ring in [outline] + list(holes) for p in ring]
-        verts = [bm.verts.new(p) for p in points]
-        flush = flush_wall_slot(lines, source, normal)
-        name = slot_name(ctx, flush or source["slot"])
+        before = len(bm.verts)
+        try:
+            outline = source["outline"]
+            holes = source["holes"]
+            normal = ring_normal(outline)
+            triangles = tessellate(outline, holes, normal)
+            points = [p for ring in [outline] + list(holes) for p in ring]
+            verts = [bm.verts.new(p) for p in points]
+            flush = flush_wall_slot(lines, source, normal)
+            name = slot_name(ctx, flush or source["slot"])
+            slot = names.index(name) if name in names else len(names)
+            added = []
+            for a, b, c in triangles:
+                face = bm.faces.new([verts[a], verts[b], verts[c]])
+                face.material_index = slot
+                face[face_layer] = source_index
+                face[flush_layer] = 1 if flush is not None else 0
+                added.append((face, source, normal, flush is not None))
+        except Exception as error:
+            meshes.drop_new_verts(bm, before)
+            skipped.append("face %d (%s): %s" % (source_index, source.get("part", "?"), error))
+            continue
         if name not in names:
             names.append(name)
-        for a, b, c in tessellate(outline, holes, normal):
-            face = bm.faces.new([verts[a], verts[b], verts[c]])
-            face.material_index = names.index(name)
-            face[face_layer] = source_index
-            made.append((face, source, normal, flush is not None))
+        made += added
+    if not made:
+        bm.free()
+        raise ValueError("no face of the section can be built: %s" % (skipped[0] if skipped else "it has no faces"))
+    if skipped:
+        report(ctx, "roof_face_skipped", "warning",
+               "Roof section %d of %s was built without %d faces that could not be built (%s)." % (
+                   roof["index"], floor["id"], len(skipped), "; ".join(skipped[:3])),
+               floor["id"], roof["section"] or floor["id"])
     bm.normal_update()
     for face, source, normal, flush in made:
         if source["part"] == "covering":

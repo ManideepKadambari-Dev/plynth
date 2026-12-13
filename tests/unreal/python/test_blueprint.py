@@ -51,6 +51,9 @@ class Template:
     def get_name(self):
         return self.class_name
 
+    def set_collision_enabled(self, value):
+        self.props["collision"] = value
+
     def clear_instances(self):
         self.instances = []
 
@@ -254,7 +257,8 @@ class PlanTests(unittest.TestCase):
             bp.spec("X", "light", "props", light="laser")
 
     # The diff keeps equal components, writes changed ones, adds new ones, removes gone ones of the groups sent,
-    # keeps gone ones of other groups, never touches the user's own, and remakes one whose class changed.
+    # never touches the user's own, and remakes one whose class changed. A component of a group the send leaves out
+    # is neither added nor changed, and one there is kept.
     def test_diff(self):
         keep = mesh_spec("Keep")
         change = mesh_spec("Change")
@@ -272,13 +276,17 @@ class PlanTests(unittest.TestCase):
             "UsersOwn": bp.read_tags(["Mine"]),
             "Root": bp.read_tags([bp.MADE_TAG]),
         }
-        plan = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell"})
+        plan = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell", "props"})
         self.assertEqual([item["name"] for item in plan["add"]], ["Lamp", "New"])
         self.assertEqual([item["name"] for item in plan["change"]], ["Change"])
-        self.assertEqual(sorted(plan["remove"]), ["GoneShell", "Lamp"])
-        self.assertIn("GoneProp", plan["keep"])
+        self.assertEqual(sorted(plan["remove"]), ["GoneProp", "GoneShell", "Lamp"])
         self.assertNotIn("UsersOwn", plan["keep"] + plan["remove"])
         self.assertTrue(bp.changes_anything(plan))
+        shell_only = bp.diff(existing, [keep, change, light, mesh_spec("New")], {"shell"})
+        self.assertEqual([item["name"] for item in shell_only["add"]], ["New"])
+        self.assertEqual(sorted(shell_only["remove"]), ["GoneShell"])
+        self.assertIn("GoneProp", shell_only["keep"])
+        self.assertIn("Lamp", shell_only["keep"])
 
     # A planned name the user already uses is blocked, and a name planned twice is refused.
     def test_diff_blocks_and_refuses(self):
@@ -334,7 +342,7 @@ class AssemblyTests(unittest.TestCase):
         named = dict((item["name"], item) for item in specs)
         self.assertEqual(named["Shell_f1"]["values"]["mesh"], CONTENT + "/Meshes/Shell/SM_Square_Shell_f1")
         kit = named["Kit_Wall_0"]["values"]
-        self.assertEqual(kit["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6")
+        self.assertEqual(kit["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2")
         self.assertEqual(kit["instances"][0]["location"], [100.0, -200.0, 0.0])
         self.assertAlmostEqual(kit["instances"][0]["rotation"][1], -90.0)
         self.assertEqual(kit["materials"], ["brick"])
@@ -451,7 +459,8 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(specs[1]["values"]["max_draw_cm"], 3000.0)
         self.assertEqual(specs[2]["values"]["max_draw_cm"], 20000.0)
         far = specs[3]
-        self.assertEqual((far["name"], far["kind"], far["group"]), ("FarVersion", "mesh", "shell"))
+        self.assertEqual((far["name"], far["kind"], far["group"]), ("FarVersion", "instanced", "shell"))
+        self.assertEqual(far["values"]["instances"], [bp.transform()])
         self.assertEqual(far["values"]["min_draw_cm"], 20000.0)
         self.assertNotIn("max_draw_cm", far["values"])
 
@@ -628,15 +637,20 @@ class StepTests(unittest.TestCase):
         ctx = self.context(job=job)
         ctx.instance_doc = {"meshes": [{"mesh": "SM_Square_Shell_f1", "cull_distance": 40.0}]}
         ctx.far_proxy = {"mesh": far_mesh, "distance_cm": 25000.0}
-        self.send(ctx)
+        with mock.patch.object(unreal, "CollisionEnabled", fake_unreal.EnumStandIn("CollisionEnabled"), create=True):
+            self.send(ctx)
         handles = dict((h.name, h.template) for h in self.blueprint().handles)
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 4000)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 4000.0)
         far = handles["FarVersion"]
         self.assertEqual(far.props["static_mesh"], "far mesh")
-        self.assertEqual(far.props["min_draw_distance"], 25000.0)
-        self.assertEqual(far.props["ld_max_draw_distance"], 0.0)
+        self.assertEqual(far.props["instance_min_draw_distance"], 25000)
+        self.assertEqual(far.props["instance_end_cull_distance"], components.NO_END_CM)
+        self.assertEqual(len(far.instances), 1)
+        self.assertNotIn("min_draw_distance", far.props)
         self.assertFalse(far.props["cast_shadow"])
+        self.assertEqual(far.props["collision"], "CollisionEnabled.NO_COLLISION")
+        self.assertNotIn("collision_enabled", far.props)
         again = self.context(job=job)
         self.send(again)
         handles = dict((h.name, h.template) for h in self.blueprint().handles)
@@ -644,7 +658,9 @@ class StepTests(unittest.TestCase):
         self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 0)
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 0.0)
 
-    # A light component gets lumens, its cone and colour, moves, and is counted by its check.
+    # A light component gets lumens, scaled to the level's sun (the stand-in level has none, so a 10 lux template
+    # day: half a percent), its cone and colour (Plynth's warm white sent as a warm lamp), moves, and is counted by
+    # its check.
     def test_lights(self):
         ctx = self.context()
         spot = {"label": "Square_Spot_cf1_00", "id": "cf1", "location": [10.0, 20.0, 290.0], "rotation": (-90.0, 0.0, 0.0),
@@ -654,10 +670,11 @@ class StepTests(unittest.TestCase):
             self.send(ctx)
         lamp = [h for h in self.blueprint().handles if h.name == "Spot_cf1_00"][0].template
         self.assertEqual(lamp.class_name, "SpotLightComponent")
-        self.assertEqual(lamp.props["intensity"], 80.0)
+        self.assertAlmostEqual(lamp.props["intensity"], 0.4)
+        self.assertEqual(ctx.light_scale, 0.005)
         self.assertEqual(lamp.props["outer_cone_angle"], 30.0)
         self.assertEqual(lamp.props["intensity_units"], "LightUnits.LUMENS")
-        self.assertEqual(lamp.color, (1.0, 0.9, 0.8, 1.0))
+        self.assertEqual(lamp.color, (1.0, 0.47, 0.16, 1.0))
         self.assertEqual(lights_check.count_check(ctx, "spot", 1, "spot lights")[0], "pass")
         self.assertEqual(lights_check.count_check(ctx, "spot", 2, "spot lights")[0], "warning")
 
@@ -739,6 +756,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual([h.name for h in made.handles], ["DefaultSceneRoot", "Root", "Shell_Exterior", "Part_aaaaaa_0",
                                                           "Footprint"])
         self.assertEqual(made.handles[2].template.props["static_mesh"], "mesh SM_Square_Exterior")
+        self.assertIn("Plynth.Exterior", made.default_tags)
+        self.assertNotIn("Plynth:Square", made.default_tags)
         self.assertEqual(len(self.editor.actors), 1)
         self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square_Exterior"), "created")
         self.assertEqual(exterior_check.run(ctx)[0], "pass")
@@ -859,7 +878,7 @@ class KitTests(unittest.TestCase):
         self.assertEqual([item["name"] for item in specs],
                          ["Kit_Wall_300x300x20_a1b2c3d4e5f6_0", "Kit_Wall_300x300x20_a1b2c3d4e5f6_1"])
         first = specs[0]["values"]
-        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6")
+        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2")
         self.assertEqual((first["materials"], first["slots"]), (["brick", "plaster"], ["S0", "S1"]))
         self.assertEqual(len(first["instances"]), 2)
         self.assertEqual(first["instances"][0]["location"], [100.0, 200.0, 0.0])

@@ -76,6 +76,7 @@ class Context:
         self.instance_meshes = {}  # instance mesh name to its kind, from the placements file
         self.ownership_checked = False
         self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
+        self.still_meshes = {}     # the package path of each leaf's still copy without its glass, by the leaf's path
         self.kit_layout = None     # the kit layout file, read the first time it is asked for
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
@@ -190,6 +191,7 @@ class Context:
         if with_kit:
             paths += self.kit_piece_paths()
         paths += [piece["path"] for piece in self.pieces]
+        paths += [piece["still_path"] for piece in self.pieces if piece.get("still_path")]
         if with_parts:
             paths += self.part_mesh_paths()
         return paths

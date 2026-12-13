@@ -183,9 +183,9 @@ TEST_CASE("the automatic groups of a project", "[core][exportgroups]") {
                                                         {"dormer", ""}, {"site", ""}, {"gate", ""}, {"light_well", ""}});
 
     CHECK(groups[2].name == "Furniture Living");
-    CHECK(groups[2].members == std::vector<ExportMember>{{"item", "i1"}, {"dressing", "r1"}});
+    CHECK(groups[2].members == std::vector<ExportMember>{{"item", "i1"}});
     CHECK(groups[3].name == "Furniture Bedroom");
-    CHECK(groups[3].members == std::vector<ExportMember>{{"item", "i2"}, {"dressing", "r2"}});
+    CHECK(groups[3].members == std::vector<ExportMember>{{"item", "i2"}});
     CHECK(groups[4].name == "Furniture");
     CHECK(groups[4].members == std::vector<ExportMember>{{"item", "i3"}});
 
@@ -354,8 +354,7 @@ TEST_CASE("edits move members between groups", "[core][exportgroups]") {
     ExportGroupsApplied applied = applyExportGroupEdits(base, edits, "Flat");
     CHECK(holds(*group(applied.groups, "structure"), "item", "i1"));
     CHECK_FALSE(holds(*group(applied.groups, "furniture_r1"), "item", "i1"));
-    // The room's set dressing stays with the room.
-    CHECK(group(applied.groups, "furniture_r1")->members == std::vector<ExportMember>{{"dressing", "r1"}});
+    CHECK(group(applied.groups, "furniture_r1")->members.empty());
 
     edits = {};
     edits.added = {{"group_1", "Hero"}};
@@ -409,7 +408,7 @@ TEST_CASE("a group emptied by moves stays in the list", "[core][exportgroups]") 
     edits.moves = {{{"item", "i1"}, "structure"}};
     const ExportGroupsApplied applied = applyExportGroupEdits(automatic(project), edits, "Flat");
     REQUIRE(group(applied.groups, "furniture_r1"));
-    CHECK(group(applied.groups, "furniture_r1")->members == std::vector<ExportMember>{{"dressing", "r1"}});
+    CHECK(group(applied.groups, "furniture_r1")->members.empty());
 }
 
 TEST_CASE("renaming refuses bad names and names in use", "[core][exportgroups]") {
@@ -504,8 +503,7 @@ TEST_CASE("members have plain labels", "[core][exportgroups]") {
     CHECK(exportMemberLabel(plan, {"trim", "f1"}) == "Trim, Floor 1");
     CHECK(exportMemberLabel(plan, {"railing", "s1"}) == "Railing of stair s1");
     CHECK(exportMemberLabel(plan, {"guard", "s1"}) == "Guard of stair s1");
-    CHECK(exportMemberLabel(plan, {"dressing", "r1"}) == "Set dressing of Living r1");
-    CHECK(exportMemberLabel(plan, {"dressing", "r9"}) == "dressing r9");
+    CHECK(exportMemberLabel(plan, {"dressing", "r1"}) == "dressing r1");
     CHECK(exportMemberLabel(plan, {"trim", ""}) == "Every trim");
 }
 
@@ -519,7 +517,7 @@ TEST_CASE("a generator item goes to its room's furniture group, labelled by its 
     const std::vector<ExportGroup> groups = automaticExportGroups(project);
     REQUIRE(group(groups, "furniture_r1"));
     CHECK(group(groups, "furniture_r1")->members ==
-          std::vector<ExportMember>{{"item", "i1"}, {"generator", "i4"}, {"dressing", "r1"}});
+          std::vector<ExportMember>{{"item", "i1"}, {"generator", "i4"}});
     for (const ExportGroup& g : groups) CHECK_FALSE(holds(g, "item", "i4"));
     CHECK(exportMemberLabel(project.plan, {"generator", "i4"}) == "column i4");
     CHECK(exportMemberLabel(project.plan, {"item", "i1"}) == "sofa i1");
@@ -687,7 +685,7 @@ TEST_CASE("an item is one member, never an asset and a generator", "[core][expor
     for (const ExportGroup& g : groups) {
         for (const ExportMember& m : g.members) CHECK(m.kind != "generator");
     }
-    CHECK(group(groups, "furniture_r1")->members.size() == 2);
+    CHECK(group(groups, "furniture_r1")->members == std::vector<ExportMember>{{"item", "i1"}});
 }
 
 TEST_CASE("the kit file name is never given to a group", "[core][exportgroups]") {

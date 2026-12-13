@@ -73,8 +73,16 @@ struct FakeLinkScript {
             // A shared clean lists (dry run) or deletes what nothing uses, and never touches an actor or a building.
             const bool dryRun = job["clean"]["dry_run"].get<bool>();
             result["assets"].push_back(Json{{"path", "/Game/Plynth/Shared/Materials/MI_used_0a1b2c3d"}, {"kind", "material_instance"}, {"action", "unchanged"}});
+            // A list the user confirmed limits the delete to the assets on it.
+            bool confirmed = true;
+            if (job["clean"].contains("only")) {
+                confirmed = false;
+                for (const Json& path : job["clean"]["only"]) {
+                    if (path == "/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c") confirmed = true;
+                }
+            }
             result["assets"].push_back(Json{{"path", "/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"}, {"kind", "texture"},
-                                            {"action", dryRun ? "would_remove" : "removed"}});
+                                            {"action", dryRun ? "would_remove" : (confirmed ? "removed" : "unchanged")}});
         } else if (job["action"] == "remove") {
             // A remove takes every actor out, and with the folder every asset, unless another level uses them.
             for (const std::string& label : actors) {
@@ -639,7 +647,7 @@ TEST_CASE("the link report reads back, and unlink forgets the target", "[core][l
 
 TEST_CASE("a send by hand does not go to another project unless that editor is chosen", "[core][link]")
 {
-    LinkFixture f("link-other-project", 6927);
+    LinkFixture f("link-other-project", 6931);
     f.openEditor("Cottage");
     requireOk(runEngineLink(f.request).status);
     REQUIRE(f.storedOptions().target);
@@ -671,6 +679,7 @@ TEST_CASE("a send exports with the Unreal shaping and lists the meshes and insta
     CHECK(shaping.translucentApart);
     CHECK(shaping.glassTogether);
     CHECK(shaping.surfacesApart);
+    CHECK(shaping.mergeParts);
     CHECK(shaping.maxMeshSlots == kUnrealMaxMeshSlots);
     CHECK(shaping.packOrm);
 
@@ -684,6 +693,7 @@ TEST_CASE("a send exports with the Unreal shaping and lists the meshes and insta
     CHECK(sent["shaping"]["translucent_apart"] == true);
     CHECK(sent["shaping"]["glass_together"] == true);
     CHECK(sent["shaping"]["surfaces_apart"] == true);
+    CHECK(sent["shaping"]["merge_parts"] == true);
     CHECK(sent["shaping"]["max_mesh_slots"] == 64);
     CHECK(sent["shaping"]["pack_orm"] == true);
     CHECK(sent["shaping"]["instances_file"] == "Square_Instances.fbx");
@@ -1127,6 +1137,41 @@ TEST_CASE("a shared clean lists first, deletes on request, and leaves the buildi
     request.action = EngineAction::CleanShared;
     request.sync = true;
     CHECK(runEngineLink(request).status.code == ErrorCode::InvalidValue);
+}
+
+TEST_CASE("a shared clean deletes only what the user confirmed and refuses a list from another project", "[core][link][clean]")
+{
+    LinkFixture f("link-clean-only", 6947);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+
+    EngineLinkReport report;
+    EngineLinkRequest request = f.request;
+    request.cleanDelete = true;
+    request.cleanOnly = {"/Game/Plynth/Shared/Textures/T_other_C_00000000"};
+    requireOk(cleanSharedInEngine(request, report));
+    CHECK(report.assets[1].action == "unchanged");
+    Json job = Json::parse(readTextFile(f.jobFile()));
+    CHECK(job["clean"] == Json{{"dry_run", false}, {"only", Json::array({"/Game/Plynth/Shared/Textures/T_other_C_00000000"})}});
+    INFO(f.script.schemaProblem);
+    CHECK(f.script.schemaProblem.empty());
+
+    request.cleanOnly = {"/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"};
+    requireOk(cleanSharedInEngine(request, report));
+    CHECK(report.assets[1].action == "removed");
+
+    EngineTarget other;
+    other.projectName = "Castle";
+    other.projectRoot = f.projectFolder / "elsewhere";
+    request.cleanTarget = other;
+    const Status refused = cleanSharedInEngine(request, report);
+    CHECK(refused.code == ErrorCode::InvalidValue);
+    CHECK(refused.message.find("List them again") != std::string::npos);
+
+    request.cleanTarget.reset();
+    request.cleanDelete = false;
+    CHECK(cleanSharedInEngine(request, report).code == ErrorCode::InvalidValue);
 }
 
 TEST_CASE("a remove needs no build, names what still uses the building, and is never a sync", "[core][link][remove]")

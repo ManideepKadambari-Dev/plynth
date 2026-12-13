@@ -1,6 +1,7 @@
 param(
     [string]$SourceProject = '',
-    [string]$Editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe',
+    [string]$Editor = '',
+    [string]$Engine = '',
     [string]$Tools = '',
     [string]$Endpoint = '239.0.0.1:6866',
     [int]$Affinity = 0,
@@ -31,8 +32,10 @@ param(
 # sequence's end shot, which also ends the game; the shot names are events in the profile, so the measured shots read
 # apart from the warm up. The game process's memory is sampled while it runs. engines/unreal/tests/perf/
 # packaged_report.py writes perf-packaged.md and perf-packaged.json in the run folder. The whole run stops after
-# TimeoutMinutes. With -DryRun the level script runs against the stand-in editor of the Python tests and two made up
-# profiles stand for the game, and nothing else is started. Works in Windows PowerShell 5.1.
+# TimeoutMinutes. The editor is -Editor, else the Unreal Engine 5 that -Engine names (a version such as 5.9 or an
+# install folder), else the newest one installed; it must be the engine the kept project was last sent with. With -DryRun
+# the level script runs against the stand-in editor of the Python tests and two made up profiles stand for the game,
+# and nothing else is started. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -42,6 +45,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:steps = New-Object System.Collections.ArrayList
 $script:deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 . (Join-Path $PSScriptRoot 'perf-editor.ps1')
+. (Join-Path $PSScriptRoot 'find-engine.ps1')
 $projectName = 'PlynthLinkTest'
 $level = '/Game/PlynthPerf/L_City500'
 # The profile starts at launch and is stopped by the sequence's end shot; this many frames is only its upper bound.
@@ -240,14 +244,21 @@ try {
 
     if (-not $SourceProject) { throw 'Give the kept perf project of the perf-far run with -SourceProject.' }
     if (-not (Test-Path (Join-Path $SourceProject "$projectName.uproject"))) { throw "$SourceProject holds no $projectName.uproject." }
+    $Editor = Resolve-UnrealEditor $Editor $Engine
     if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
     $SourceProject = (Resolve-Path $SourceProject).Path
+    $keptEngine = [string](Get-Value (Read-Json (Join-Path $SourceProject "$projectName.uproject")) 'EngineAssociation')
+    $runEngine = Get-EngineAssociation $Editor
+    if ($keptEngine -and $runEngine -and $keptEngine -ne $runEngine) {
+        throw "The kept project was last opened with Unreal $keptEngine, not $runEngine. Run perf-far on it with this engine first."
+    }
     $stamp = Read-Json (Join-Path $SourceProject 'plynth-perf-project.json')
     $blueprints = @(Get-List (Get-Value (Get-Value $stamp 'sends') 'blueprints'))
     if ($blueprints.Count -eq 0) { throw "The kept project $SourceProject records no sent buildings. Run perf-far on it first." }
     $script:engineVersion = Get-EditorVersion
 
     $script:project = Copy-KeptProject
+    Set-EngineAssociation (Join-Path $script:project "$projectName.uproject") $Editor
     $removed = @(Get-List (Get-Value (Invoke-PerfProject @('clear-level', $script:project)) 'removed'))
     Set-GameDefaultMap $script:project "$level.$(($level -split '/')[-1])"
     Add-Step 'the kept project is copied for the game' $true "$($blueprints.Count) buildings, the last run's level folders removed: $($removed.Count)"

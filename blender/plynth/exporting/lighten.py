@@ -5,6 +5,7 @@ import numpy as np
 from . import Step
 from . import lighten_rules as rules
 from . import texture_budget
+from ..materials import colour_layers
 from ..registry import EXPORT_STEPS
 
 ORDER = 27
@@ -181,7 +182,7 @@ def remove_unused_layers(obj):
     for name in uv_gone:
         uv_layers.remove(uv_layers[name])
     colours = mesh.color_attributes
-    colour_gone = rules.trailing_unused([layer.name for layer in colours], used)
+    colour_gone = rules.trailing_unused([layer.name for layer in colours], used, colour_layers.marked_names(mesh))
     for name in colour_gone:
         colours.remove(colours[name])
     return len(uv_gone), len(colour_gone)

@@ -69,6 +69,10 @@ double lowestLevel(const Floor& floor);
 // The level of the room that holds a plan position, 0 when there is none or the floor uses no split levels.
 double levelAt(const Floor& floor, Vec2 position);
 
+// The floor and ceiling, above the floor's level, of the room that holds a plan position: 0 and the storey height
+// when there is none or the floor uses no split levels. The plan should be one limitedLevels has held.
+RoomLevel roomLevelAt(const Floor& floor, Vec2 position);
+
 // The levels a wall opening joins: the floor level of the room on each side of its wall at the opening, 0 for a
 // side that shows into no room. base is the higher of the two.
 struct OpeningLevel {

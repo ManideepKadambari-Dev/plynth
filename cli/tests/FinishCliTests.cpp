@@ -32,38 +32,38 @@ nlohmann::json savedOpening(const Sample& sample, const std::string& id) {
 
 }
 
-TEST_CASE("room set turns set dressing off and on and keeps the type", "[cli][finish]") {
-    Sample sample("room-dressing");
+TEST_CASE("room set changes the type and a room has no dressing switch", "[cli][finish]") {
+    Sample sample("room-type");
     sample.drawRoomSquare();
     const auto listed = sample.run({"room", "list"});
-    CHECK(listed.answer.at("result").at("rooms").at(0).at("dressing") == true);
+    CHECK_FALSE(listed.answer.at("result").at("rooms").at(0).contains("dressing"));
 
-    const auto off = sample.run({"room", "set", "r1", "--dressing", "off"});
-    REQUIRE(off.exitCode == kExitOk);
-    CHECK(off.answer.at("command") == "room set");
-    CHECK(off.answer.at("result").at("dressing") == false);
-    CHECK(off.answer.at("result").at("type") == "living");
+    const auto set = sample.run({"room", "set", "r1", "--type", "kitchen"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(set.answer.at("command") == "room set");
+    CHECK(set.answer.at("result").at("type") == "kitchen");
+    CHECK_FALSE(set.answer.at("result").contains("dressing"));
     const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
-    CHECK(plan.at("floors").at(0).at("rooms").at(0).at("dressing") == false);
-
-    const auto both = sample.run({"room", "set", "r1", "--dressing", "on", "--type", "kitchen"});
-    REQUIRE(both.exitCode == kExitOk);
-    CHECK(both.answer.at("result").at("dressing") == true);
-    CHECK(both.answer.at("result").at("type") == "kitchen");
+    CHECK_FALSE(plan.at("floors").at(0).at("rooms").at(0).contains("dressing"));
 }
 
-TEST_CASE("room set refuses a bad switch, no option, an unknown room and a bad type with nothing changed",
+TEST_CASE("room set refuses the removed dressing switch, no option, an unknown room and a bad type with nothing changed",
           "[cli][finish]") {
-    Sample sample("room-dressing-refuse");
+    Sample sample("room-set-refuse");
     sample.drawRoomSquare();
     const std::string before = readFile(sample.folder / "plan.json");
 
     const auto none = sample.run({"room", "set", "r1"});
     CHECK(none.exitCode == kExitBadArguments);
     CHECK(errorCode(none) == "bad_arguments");
-    CHECK(errorCode(sample.run({"room", "set", "r1", "--dressing", "maybe"})) == "bad_arguments");
-    CHECK(errorCode(sample.run({"room", "set", "r9", "--dressing", "off"})) == "not_found");
-    const auto type = sample.run({"room", "set", "r1", "--dressing", "off", "--type", "dungeon"});
+    const auto dressing = sample.run({"room", "set", "r1", "--dressing", "on"});
+    CHECK(dressing.exitCode == kExitBadArguments);
+    CHECK(errorCode(dressing) == "bad_arguments");
+    CHECK(dressing.answer.at("error").at("message").get<std::string>().find("Set dressing was removed in 0.6.0") !=
+          std::string::npos);
+    CHECK(errorCode(sample.run({"room", "set", "r1", "--dressing", "off", "--type", "kitchen"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"room", "set", "r9", "--type", "kitchen"})) == "not_found");
+    const auto type = sample.run({"room", "set", "r1", "--type", "dungeon"});
     CHECK(type.exitCode == kExitFailed);
     CHECK(errorCode(type) == "invalid_value");
 
@@ -174,7 +174,7 @@ TEST_CASE("room set and opening set --frame follow the lock rules", "[cli][finis
     REQUIRE(plynth::writeAppState(sample.folder, state).ok());
     const std::string before = readFile(sample.folder / "plan.json");
 
-    CHECK(errorCode(sample.run({"room", "set", "r1", "--dressing", "off"})) == "locked");
+    CHECK(errorCode(sample.run({"room", "set", "r1", "--type", "kitchen"})) == "locked");
     CHECK(errorCode(sample.run({"opening", "set", "o1", "--frame", "generated"})) == "locked");
     CHECK(readFile(sample.folder / "plan.json") == before);
 }

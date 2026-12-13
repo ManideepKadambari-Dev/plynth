@@ -9,10 +9,13 @@ COMPONENT_MAKER = "plynth-blueprint-1"
 MADE_TAG = "PlynthMade"
 HASH_PREFIX = "PlynthHash:"
 CLASS_PREFIX = "PlynthClass:"
+# The class key of the near openings component since 0.6.0 (class_key).
+NEAR_OPENINGS_KEY = "near_openings"
 GROUP_PREFIX = "PlynthGroup:"
 
 # The component kinds and the send groups of the assembly file (plan 1.5).
-KINDS = ("mesh", "instanced", "child", "light", "spline", "marker", "switch", "holder", "openings")
+KINDS = ("mesh", "instanced", "child", "light", "spline", "marker", "switch", "holder", "openings",
+         "near_lights")
 LIGHTS = ("point", "spot", "rect")
 # shell_inside and shell_outside (issue 123) are the shell split by the rooms' side; exterior (issue 256) is the mesh of
 # the outside only version. All three are sent with the shell.
@@ -133,11 +136,14 @@ def spec(name, kind, group, **values):
     return {"name": component_name(name), "kind": kind, "group": group, "values": values}
 
 
-# Returns what decides the engine class of a component: the kind, and for a light its type. Two specs with a
-# different class key cannot share a template.
+# Returns what decides the engine class of a component: the kind, for a light its type, and for the near openings
+# component the 0.6.0 class that also hides the still leaves' panes, so a building sent before gets the new component.
+# Two specs with a different class key cannot share a template.
 def class_key(item):
     if item["kind"] == "light":
         return "light_" + item["values"]["light"]
+    if item["kind"] == "openings":
+        return NEAR_OPENINGS_KEY
     return item["kind"]
 
 
@@ -184,11 +190,12 @@ def check_unique(planned):
 
 
 # Works out what to do to the Blueprint's components. existing maps each component name to what read_tags gave.
-# Only the groups this send carries are planned, so a Plynth component of a group it does not send is kept.
-# Returns lists: add (specs), change (specs), remove (names), keep (names) and blocked (specs whose name a
-# component of the user already has; they are not made).
+# Only the groups this send carries are planned: a planned component of another group is left out, and a Plynth
+# component of a group it does not send is kept as it is. Returns lists: add (specs), change (specs), remove (names),
+# keep (names) and blocked (specs whose name a component of the user already has; they are not made).
 def diff(existing, planned, groups):
     check_unique(planned)
+    planned = [item for item in planned if send_group(item["group"]) in groups]
     plan = {"add": [], "change": [], "remove": [], "keep": [], "blocked": []}
     wanted = set()
     lower = dict((name.lower(), name) for name in existing)

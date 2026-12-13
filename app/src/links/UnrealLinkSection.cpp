@@ -569,16 +569,22 @@ void UnrealLinkSection::addSwitches()
                          [this](bool on) {
                              saveLink([on](plynth::EngineLinkOptions& link) { link.exteriorVersion = on; });
                          }));
+    more->addWide(addBox(more, tr("Merge small parts per floor"), options_.mergeParts,
+                         tr("Join the trims, frames, rails, posts and placed kit pieces of each floor into a few meshes, "
+                            "so many buildings cost less and look the same. Turn it off for games that look up trims or "
+                            "kit pieces one by one. On by default"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.mergeParts = on; }); }));
     more->setAdvanced(true);
     if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear || options_.send != plynth::EngineSendSet{} ||
-        options_.splitInterior || options_.exteriorVersion)
+        options_.splitInterior || options_.exteriorVersion || !options_.mergeParts)
         more->setFolded(false);
     column_->addWidget(more);
     addGameSettings(addBox);
 }
 
 // Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
-// layer, the building type tag, the draw cost switches (Nanite, distance versions, the light fade distance) and how
+// layer, the building type tag, the draw cost switches (Nanite, distance versions, the light fade distance), how bright
+// the lights are (auto from the level's sun, or a fixed scale) and how
 // doors and windows reach the game (real actors only near the player, and that distance). A text is saved when its
 // field is left, and refused with a line saying why when it is not a path or a type Unreal can take.
 void UnrealLinkSection::addGameSettings(
@@ -669,6 +675,28 @@ void UnrealLinkSection::addGameSettings(
     });
     switches_.append(lightDistance);
     game->addRow(tr("Lights fade at"), lightDistance);
+    auto* lightScale = new QDoubleSpinBox(game);
+    lightScale->setDecimals(4);
+    lightScale->setRange(0.0, plynth::kMaxLightScale);
+    lightScale->setSingleStep(0.001);
+    lightScale->setValue(options_.lightScale.value_or(0.0));
+    lightScale->setPrefix(tr("x "));
+    lightScale->setSpecialValueText(tr("Auto, from the level's sun"));
+    lightScale->setFont(t.font(TextRole::Mono));
+    lightScale->setStyle(t.controlStyle());
+    lightScale->setToolTip(tr("How bright the building's lights are in Unreal Engine. Auto: they follow the level's "
+                              "sun, with real brightness beside a real sun of 2000 lux or more, less beside a dimmer "
+                              "sun, and set to the moon at night. A number multiplies the real lumens of every light "
+                              "instead, by day and night, for example 0.005 beside a sun of 10 lux. 0 is Auto"));
+    connect(lightScale, &QDoubleSpinBox::editingFinished, this, [this, lightScale] {
+        const double value = lightScale->value();
+        const std::optional<double> chosen = value > 0.0 ? std::optional<double>(value) : std::nullopt;
+        if (chosen == options_.lightScale)
+            return;
+        saveLink([chosen](plynth::EngineLinkOptions& link) { link.lightScale = chosen; });
+    });
+    switches_.append(lightScale);
+    game->addRow(tr("Light brightness"), lightScale);
     game->addWide(addBox(game, tr("Doors and windows open only near the player"), options_.openingsNear,
                          tr("On: doors and windows are still meshes of the building and become real door and window "
                             "actors that open and close only near the player, so a city of buildings holds few actors. "
@@ -704,7 +732,7 @@ void UnrealLinkSection::addGameSettings(
         options_.nanite != plain.nanite || options_.lods != plain.lods ||
         options_.cheapSmallProps != plain.cheapSmallProps || options_.lightDistance != plain.lightDistance ||
         options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius ||
-        options_.packedLevel != plain.packedLevel)
+        options_.packedLevel != plain.packedLevel || options_.lightScale != plain.lightScale)
         game->setFolded(false);
     column_->addWidget(game);
 }
@@ -1230,6 +1258,10 @@ void UnrealLinkSection::addRow(QWidget* host, const QString& name, const QString
 void UnrealLinkSection::updateEnabled()
 {
     const bool running = runner_->running();
+    if (running != shownBusy_) {
+        shownBusy_ = running;
+        emit busyChanged();
+    }
     const bool usable = !locked_ && !state_.projectFolder.empty() && optionsProblem_.isEmpty();
     for (const QPointer<QWidget>& widget : switches_)
         if (widget)
@@ -1420,6 +1452,8 @@ void UnrealLinkSection::cleanShared()
     request.action = plynth::EngineAction::CleanShared;
     request.cleanDelete = false;
     request.editor = chosen->id;
+    // The delete goes to this same editor, and only deletes what its list showed.
+    cleanEditor_ = chosen->id;
     lastWasSync_ = false;
     lastWasRemove_ = false;
     error_.clear();
@@ -1436,9 +1470,12 @@ void UnrealLinkSection::cleanShared()
 void UnrealLinkSection::askToDeleteShared(const plynth::EngineLinkReport& listed)
 {
     QStringList unused;
+    std::vector<std::string> confirmed;
     for (const plynth::EngineAssetResult& asset : listed.assets)
-        if (asset.action == "would_remove")
+        if (asset.action == "would_remove") {
             unused.append(fromCore(asset.path));
+            confirmed.push_back(asset.path);
+        }
     if (unused.isEmpty()) {
         emit message(tr("No unused shared materials or textures in %1.")
                          .arg(listed.target ? projectOf(*listed.target) : tr("Unreal Engine")),
@@ -1465,11 +1502,11 @@ void UnrealLinkSection::askToDeleteShared(const plynth::EngineLinkReport& listed
     request.link = kLinkId;
     request.action = plynth::EngineAction::CleanShared;
     request.cleanDelete = true;
-    if (listed.target) {
-        const std::optional<plynth::EngineEditor> chosen = chosenEditor();
-        if (chosen)
-            request.editor = chosen->id;
-    }
+    // Only what the user saw and confirmed, in the editor that made the list. Core refuses when that editor is gone or
+    // has another project open, and the editor keeps any listed asset that something uses by now.
+    request.cleanOnly = std::move(confirmed);
+    request.cleanTarget = listed.target;
+    request.editor = cleanEditor_;
     error_.clear();
     progress_ = tr("Starting");
     cleanStage_ = 2;
@@ -1589,6 +1626,18 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     lookForEditors();
     if (cleanStage == 1 && report.status.ok())
         QTimer::singleShot(0, this, [this, report]() { askToDeleteShared(report); });
+}
+
+// True while a send, a clean or the sync after a build runs.
+bool UnrealLinkSection::busy() const
+{
+    return runner_->running();
+}
+
+// Asks the running send or sync to stop.
+void UnrealLinkSection::cancelRun()
+{
+    runner_->cancel();
 }
 
 // Starts the update of the linked project after a good build. Nothing runs when the building was never sent.

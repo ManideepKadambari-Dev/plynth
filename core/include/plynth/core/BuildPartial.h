@@ -25,14 +25,16 @@ using Json = nlohmann::ordered_json;
 // everything, and so does a partial build the worker refuses or that fails: runBuild then runs the build of
 // everything at once.
 //
-// A job that uses catalog assets, generators, a site, furniture, set dressing or light strips always builds
+// A job that uses catalog assets, generators, a site, furniture or light strips always builds
 // everything: those share data between floors that the worker does not track.
 
 inline constexpr std::string_view kBuildPrintsFileName = "build-prints.json";
 inline constexpr std::string_view kBuildPrintsFormat = "plynth-build-prints";
-// Raised whenever the worker's way of building a floor changes, so old prints never match.
+// Raised whenever the layout of the prints changes, so old prints never match. The worker's own code is part of the
+// shared print (workerCodeHash), so a change to a worker script needs no raise.
 // 2: 0.5.0 shell triangulation (issue 188).
-inline constexpr int kBuildPrintsVersion = 2;
+// 3: 0.6.0 the worker code hash joins the shared print.
+inline constexpr int kBuildPrintsVersion = 3;
 inline constexpr std::string_view kPartialStateFileName = "partial-state.json";
 // The worker's code for a refused partial build.
 inline constexpr std::string_view kPartialRefusedCode = "partial_refused";
@@ -48,7 +50,13 @@ struct BuildPrints {
 
 // The prints of a build job (the envelope makeBuildJob returns). The job's own id, its result file and the
 // plan copy are left out of the shared part, since the floors carry everything the plan gives the worker.
-BuildPrints buildPrintsOf(const Json& job, std::string_view blenderVersion);
+// workerCode (workerCodeHash) is part of the shared print, so a changed worker script builds everything again.
+BuildPrints buildPrintsOf(const Json& job, std::string_view blenderVersion, std::string_view workerCode = {});
+
+// 16 hex digits over the names and bytes of every Python file of the worker's script folder (blenderScriptsFolder),
+// leaving out its tests and experiments. Empty when the folder is empty or cannot be read. Like the export's
+// reuse_rules.code_hash: output kept from other worker code is never taken for this code's.
+std::string workerCodeHash(const std::filesystem::path& scriptsFolder);
 
 // What the next build does.
 struct PartialDecision {
@@ -89,9 +97,11 @@ inline constexpr std::string_view kBuildFilesFileName = "build-files.json";
 inline constexpr std::string_view kBuildFilesFormat = "plynth-build-files";
 inline constexpr std::string_view kExportPrintsFileName = "export-prints.json";
 inline constexpr std::string_view kExportPrintsFormat = "plynth-export-prints";
-// Raised whenever the worker writes different files for the same job, so older builds and exports are made again.
+// Raised whenever the layout of the kept records changes, so older builds and exports are made again. A change to a
+// worker script needs no raise: the worker code hash is part of the build's shared print and of the export's job print.
 // 2: 0.5.0 export cuts, weight and glass (issues 182, 185) and shell triangulation (issue 188).
-inline constexpr int kKeptVersion = 2;
+// 3: 0.6.0 the worker code hash joins the prints.
+inline constexpr int kKeptVersion = 3;
 
 // A file's name below a folder (forward slashes) with its size and write time.
 struct FileStamp {

@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Build,
-    [string]$Editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe',
+    [string]$Editor = '',
+    [string]$Engine = '',
     [string]$Config = 'Debug',
     [string]$Plynth = '',
     [string]$Tools = '',
@@ -17,6 +18,7 @@ param(
     [switch]$PackedLevel,
     [switch]$FarProxy,
     [switch]$NightInteriors,
+    [switch]$LeafGlass,
     [switch]$SaveLook,
     [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
@@ -25,9 +27,10 @@ param(
 # sample project sent with the self check, a second send after a plan change that also swaps the engine's own
 # material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
 # Pack with materials off, and last the starter level with its own picture. With -ProjectSettings template the project copy
-# gets the renderer settings of Unreal 5.8's own templates (no baked lighting, shader model 6, virtual shadow maps), so
-# Nanite draws; test keeps the test project's, which has shader model 5 only. Every answer, report and screenshot lands in
-# one run folder. Works in Windows PowerShell 5.1.
+# gets the renderer settings of Unreal's own templates (no baked lighting, shader model 6, virtual shadow maps), so
+# Nanite draws; test keeps the test project's, which has shader model 5 only. The editor is -Editor, else the Unreal
+# Engine 5 that -Engine names (a version such as 5.9 or an install folder), else the newest one installed. Every answer,
+# report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -37,6 +40,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:steps = New-Object System.Collections.ArrayList
 $script:answerCount = 0
 . (Join-Path $PSScriptRoot 'template-rendering.ps1')
+. (Join-Path $PSScriptRoot 'find-engine.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Records one step of the run with its result and a short note, and prints it.
@@ -410,10 +414,15 @@ function Start-Editor {
     return $proc
 }
 
+# At night the strips and lit windows burn out to white, but lights that wash the walls make far more: the 0.6.0 run
+# with real lumens had 15 percent of the night street picture white, the fake interiors night picture 1 percent.
+$script:NightWhiteLimit = 4.0
+
 # Measures a night picture. The sky (top fifth) must be dark, which a daylight picture never is, and the picture
-# as a whole must be neither black nor washed out. The strips are checked on their own by Measure-StripReading,
+# as a whole must be neither black nor washed out, with few pixels burnt out to white. The close picture, whose top
+# is the soffit and not the sky, is read without the sky test. The strips are checked on their own by Measure-StripReading,
 # because in this wide view they are only a few pixels.
-function Measure-NightPicture([string]$path) {
+function Measure-NightPicture([string]$path, [bool]$withSky = $true) {
     if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
     Add-Type -AssemblyName System.Drawing
     $bitmap = New-Object System.Drawing.Bitmap $path
@@ -423,6 +432,7 @@ function Measure-NightPicture([string]$path) {
         $count = 0
         $skySum = 0.0
         $skyCount = 0
+        $white = 0
         for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
             for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
                 $pixel = $bitmap.GetPixel($x, $y)
@@ -430,12 +440,102 @@ function Measure-NightPicture([string]$path) {
                 $sum += $value
                 $count++
                 if ($y -lt $skyEnd) { $skySum += $value; $skyCount++ }
+                if ($value -ge 250) { $white++ }
             }
         }
         $mean = $sum / [Math]::Max(1, $count)
         $sky = $skySum / [Math]::Max(1, $skyCount)
-        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120
-        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}' -f $sky, $mean) }
+        $whitePercent = 100.0 * $white / [Math]::Max(1, $count)
+        $skyDark = (-not $withSky) -or $sky -le 30
+        $passed = $skyDark -and $mean -ge 6 -and $mean -le 120 -and $whitePercent -le $script:NightWhiteLimit
+        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}, white {2:N2}% (at most {3})' -f $sky, $mean, $whitePercent, $script:NightWhiteLimit) }
+    } finally { $bitmap.Dispose() }
+}
+
+# The lit windows of the fake interiors night picture must glow warm and stay under white. Lit pixels are those at
+# 120 or more on a dark night that the building's night light made at least NightWindowGain brighter than the unlit
+# picture of the same view (night_picture's <name>-unlit.png: its lights off, NightAmount 0), so moonlit trims and
+# walls, the same in both, do not count; at most NightWindowWhiteLimit percent of them may be near white (every
+# channel at 235 or more) and their red must be at least NightWindowWarmth above their blue. In an earlier run before
+# the warm glow 17 percent were near white and red was 25 above blue. The night pictures from NightWindowDistances
+# metres show the building as it draws there: room lights (50 m), the far glass twin (120 m) and the far version (300 m).
+$script:NightWindowWhiteLimit = 8.0
+$script:NightWindowWarmth = 40.0
+$script:NightWindowGain = 24.0
+$script:NightWindowDistances = @(50, 120, 300)
+
+function Measure-NightWindows([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    $unlitPath = $path.Substring(0, $path.Length - 4) + '-unlit.png'
+    if (-not (Test-Path $unlitPath)) { return @{ Passed = $false; Note = "no unlit picture at $unlitPath" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    $unlit = New-Object System.Drawing.Bitmap $unlitPath
+    try {
+        $lit = 0; $white = 0; $red = 0.0; $blue = 0.0; $glow = 0.0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $bright = 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                if ($bright -lt 120) { continue }
+                $before = $unlit.GetPixel($x, $y)
+                $gain = $bright - (0.2126 * $before.R + 0.7152 * $before.G + 0.0722 * $before.B)
+                if ($gain -lt $script:NightWindowGain) { continue }
+                $lit++
+                $glow += $gain
+                $red += $pixel.R; $blue += $pixel.B
+                if ([Math]::Min($pixel.R, [Math]::Min($pixel.G, $pixel.B)) -ge 235) { $white++ }
+            }
+        }
+        if ($lit -eq 0) { return @{ Passed = $false; Note = 'no lit window in the picture' } }
+        $whitePercent = 100.0 * $white / $lit
+        $warmth = ($red - $blue) / $lit
+        $passed = $whitePercent -le $script:NightWindowWhiteLimit -and $warmth -ge $script:NightWindowWarmth
+        return @{ Passed = $passed; Lit = $lit; Glow = $glow; Note = ('{0} lit samples, {1:N1}% near white (at most {2}), red {3:N1} above blue (at least {4})' -f $lit, $whitePercent, $script:NightWindowWhiteLimit, $warmth, $script:NightWindowWarmth) }
+    } finally { $bitmap.Dispose(); $unlit.Dispose() }
+}
+
+# The room switch (0.6.0): with the lights of one room turned off by SetRoomLights, that room's windows go dark and the
+# other rooms stay lit, near by, where the room lights fade and on the far glass twin: the lit samples of each view must
+# fall to at most RoomOffShare of what they were and stay at least RoomOffKept of it. The far version is not switched
+# room by room; it dims as a whole by the share of the rooms with lights that are off, so its glow (the brightness the
+# night adds, summed) must fall to at most RoomOffDim of what it was and stay at least RoomOffKept of it.
+$script:RoomOffShare = 0.9
+$script:RoomOffKept = 0.2
+$script:RoomOffDim = 0.97
+
+function Measure-RoomOff([string]$before, [string]$after, [bool]$dims = $false) {
+    $lit = Measure-NightWindows $before
+    $off = Measure-NightWindows $after
+    if (-not $lit.ContainsKey('Lit') -or -not $off.ContainsKey('Lit')) { return @{ Passed = $false; Note = "lit: $($lit.Note); room off: $($off.Note)" } }
+    if ($dims) {
+        $passed = $off.Glow -le $lit.Glow * $script:RoomOffDim -and $off.Glow -ge $lit.Glow * $script:RoomOffKept
+        return @{ Passed = $passed; Note = ('glow {0:N0} with every room on, {1:N0} with one room off (from {2:N0} to {3:N0}); {4} and {5} lit samples' -f $lit.Glow, $off.Glow, ($lit.Glow * $script:RoomOffKept), ($lit.Glow * $script:RoomOffDim), $lit.Lit, $off.Lit) }
+    }
+    $passed = $off.Lit -le $lit.Lit * $script:RoomOffShare -and $off.Lit -ge $lit.Lit * $script:RoomOffKept
+    return @{ Passed = $passed; Note = ('{0} lit samples with every room on, {1} with one room off (from {2:N0} to {3:N0})' -f $lit.Lit, $off.Lit, ($lit.Lit * $script:RoomOffKept), ($lit.Lit * $script:RoomOffShare)) }
+}
+
+# A lived-in night street shows warm lamp light: rooms behind the windows and the washes of downlights and soffits.
+# At least WarmLightLimit percent of the close night picture must be lit and warm (red 120 or more and at least 40
+# above blue). The 0.6.0 run with lamps at half a percent at night scored 0.05 percent.
+$script:WarmLightLimit = 3.0
+
+function Measure-WarmLight([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $count = 0; $warm = 0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $count++
+                if ($pixel.R -ge 120 -and ($pixel.R - $pixel.B) -ge 40) { $warm++ }
+            }
+        }
+        $percent = 100.0 * $warm / [Math]::Max(1, $count)
+        return @{ Passed = ($percent -ge $script:WarmLightLimit); Note = ('{0:N2}% of the picture lit and warm (at least {1})' -f $percent, $script:WarmLightLimit) }
     } finally { $bitmap.Dispose() }
 }
 
@@ -552,6 +652,83 @@ function Measure-Look([string]$picture, [string]$reference) {
     return @{ Passed = $passed; Note = ('colour distance {0:N1} on average (at most {1}), {2:N1} at the worst tenth (at most {3})' -f $mean, $script:LookMeanLimit, $worst, $script:LookWorstLimit) }
 }
 
+# The glare check fails when the building's own lights wash out its front by day: the brightest tenth of the look box
+# of the street picture with the lights on may be at most GlareTopLimit brighter than the same box with them off, and
+# at most GlareClipLimit percent more of its pixels may burn out to white. In the 0.6.0 run with real lumens beside a
+# 12 lux sun the modern villa scored 19.4 brighter and 7.0 percent more white; a run without glare differs by about 1.
+$script:GlareTopLimit = 8.0
+$script:GlareClipLimit = 1.0
+
+# Returns the brightness of the brightest tenth of a box of a picture and the percent of it burnt out to white.
+function Get-Highlights([string]$path, $box) {
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $values = New-Object System.Collections.Generic.List[double]
+        $left = [int]($box[0] * $bitmap.Width); $top = [int]($box[1] * $bitmap.Height)
+        $right = [int]($box[2] * $bitmap.Width); $bottom = [int]($box[3] * $bitmap.Height)
+        for ($y = $top; $y -lt $bottom; $y += 2) {
+            for ($x = $left; $x -lt $right; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $values.Add(0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B)
+            }
+        }
+        $values.Sort()
+        $n = [Math]::Max(1, $values.Count)
+        $start = [int][Math]::Floor($n * 0.9)
+        $sum = 0.0; $white = 0
+        for ($i = $start; $i -lt $values.Count; $i++) { $sum += $values[$i] }
+        foreach ($value in $values) { if ($value -ge 250) { $white++ } }
+        return @{ Top = $sum / [Math]::Max(1, $values.Count - $start); White = 100.0 * $white / $n }
+    } finally { $bitmap.Dispose() }
+}
+
+# Compares a street picture with the building's lights on against the same view with them off (see the limits above).
+function Measure-Glare([string]$lit, [string]$off, [string]$sample) {
+    if (-not (Test-Path $lit)) { return @{ Passed = $false; Note = "no picture at $lit" } }
+    if (-not (Test-Path $off)) { return @{ Passed = $false; Note = "no picture at $off" } }
+    $box = if ($script:lookBoxes.ContainsKey($sample)) { $script:lookBoxes[$sample] } else { $script:lookDefaultBox }
+    $on = Get-Highlights $lit $box
+    $without = Get-Highlights $off $box
+    $top = $on.Top - $without.Top
+    $white = $on.White - $without.White
+    $passed = $top -le $script:GlareTopLimit -and $white -le $script:GlareClipLimit
+    return @{ Passed = $passed; Note = ('brightest tenth {0:N1} with the lights on, {1:N1} off ({2:N1} more, at most {3}); white {4:N2}% on, {5:N2}% off ({6:N2} more, at most {7})' -f $on.Top, $without.Top, $top, $script:GlareTopLimit, $on.White, $without.White, $white, $script:GlareClipLimit) }
+}
+
+# Plays a sent sample in the editor with its real doors kept near (0.6.0): the still leaves hide and the building's
+# glass hides their panes, a door opens and turns, the building stays near while it is open, and once it is shut and the
+# building far the real doors go, the still leaves show and the panes show again, so the glass is never doubled or
+# missing. Each check is read from the report the editor writes and recorded as a step. Without a building to play (its
+# send failed or gave no tag) one failed step says so.
+function Invoke-LeafGlass([string]$label, [string]$project, $sent) {
+    $tag = $script:buildingTags[$project]
+    $problem = if ($sent) { Get-AnswerProblem $sent } else { 'no send' }
+    if ($problem -or -not $tag) {
+        Add-Step "${label}: the play session ran every step" $false "no building to play: $(if ($problem) { $problem } else { 'the send gave no tag' })"
+        return
+    }
+    $report = Join-Path $script:run "$label.json"
+    $calls = @("plynth_test_level.leaf_glass_start(r'$tag', r'$report')", 'plynth_test_level.leaf_glass_near()',
+        'plynth_test_level.leaf_glass_near()', 'plynth_test_level.leaf_glass_far_while_open()',
+        'plynth_test_level.leaf_glass_still_open()', 'plynth_test_level.leaf_glass_end()')
+    $ran = $true
+    foreach ($call in $calls) {
+        $ran = (Invoke-EditorPython "import plynth_test_level; $call") -and $ran
+        # The play session takes a while to start; each later step waits for a few of the Openings checks.
+        Start-Sleep -Seconds $(if ($call -like '*leaf_glass_start*') { 20 } else { 3 })
+    }
+    Add-Step "${label}: the play session ran every step" $ran $report
+    if (Test-Path $report) {
+        $found = [System.IO.File]::ReadAllText($report) | ConvertFrom-Json
+        foreach ($entry in @(Get-List $found.steps)) {
+            if ($entry.step -in @('near', 'open', 'far setup', 'far while open', 'far and shut')) {
+                Add-Step "${label}: $($entry.step)" ([bool]$entry.passed) $entry.note
+            }
+        }
+    }
+}
+
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
 function Write-Summary {
     $lines = @('', 'Headless Unreal run', "Run folder: $script:run", '')
@@ -588,6 +765,7 @@ for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_le
         actor.set_actor_location(unreal.Vector(0.0, 0.0, height), False, False)
 '@
 
+$Editor = Resolve-UnrealEditor $Editor $Engine
 if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
 if (-not (Test-Path (Join-Path $sourceProject 'PlynthLinkTest.uproject'))) { throw "The test project is missing in $sourceProject." }
 $script:plynthExe = if ($Plynth) { (Resolve-Path $Plynth).Path } else { Find-Plynth }
@@ -609,6 +787,7 @@ foreach ($name in 'config', 'scripts', 'extensions', 'datafiles', 'xdg') { New-F
 
 Copy-Item -Recurse $sourceProject $script:run
 $script:project = (Resolve-Path (Join-Path $script:run 'PlynthLinkTest')).Path
+Set-EngineAssociation (Join-Path $script:project 'PlynthLinkTest.uproject') $Editor
 if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
 
 # The editor runs a copy of the shipped scripts, so compiled Python files never land in the source tree.
@@ -695,7 +874,14 @@ try {
 
     foreach ($sample in $Samples) {
         if (-not $firstSends.ContainsKey($sample)) { continue }
-        $picture = Join-Path $script:shots "$sample-street.png"
+        # The look is read from pictures taken again with the building's own lights off, so strong strips by day do not
+        # wash out the colours the reference holds. The send's own pictures, lights on, stay beside them.
+        $keep = if ($script:buildingTags.ContainsKey($first[$sample])) { $script:buildingTags[$first[$sample]] } else { '' }
+        Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep) | Out-Null
+        $job = Join-Path $first[$sample] 'build/links/unreal/unreal_job.json'
+        $dayShot = Join-Path $script:shots "$sample-day.png"
+        Invoke-EditorPython "import plynth_test_level; plynth_test_level.day_picture(r'$job', r'$dayShot', r'$scripts')" | Out-Null
+        $picture = Join-Path $script:shots "$sample-day-street.png"
         $reference = Join-Path $lookFolder "$sample-street.json"
         if ($SaveLook) {
             $saved = Save-LookReference $picture $reference
@@ -704,7 +890,14 @@ try {
             $look = Measure-Look $picture $reference
             Add-Step "${sample}: the street picture looks like the reference" $look.Passed $look.Note
         }
+        if (-not $SaveLook) {
+            $glare = Measure-Glare (Join-Path $script:shots "$sample-street.png") $picture $sample
+            Add-Step "${sample}: the lights do not glare on the street picture" $glare.Passed $glare.Note
+        }
     }
+    # With -LeafGlass the first sample is played with its real doors (Invoke-LeafGlass); with -NightInteriors too it is
+    # played again after its send with fake interiors, below.
+    if ($LeafGlass -and $firstSends.ContainsKey($Samples[0])) { Invoke-LeafGlass "$($Samples[0])-leaf-glass" $first[$Samples[0]] $firstSends[$Samples[0]] }
     # With -NightInteriors the first sample is sent again with fake interiors, then pictured by day and at night with
     # MPC_Plynth's NightAmount at 0 and 1 (issue 270). The send's shader permutation count is noted.
     if ($NightInteriors -and $firstSends.ContainsKey($Samples[0])) {
@@ -724,11 +917,44 @@ try {
             Add-Step "${label}: day picture at NightAmount 0" ($day -and (Test-Path $dayShot)) $dayShot
             $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+            # Lights are scaled to the level's sun or moon at the send, so a level turned to night is sent again, as a
+            # user does; the day send's lamps are scaled to the golden hour sun and leave the rooms dark at night.
+            $atNight = if ($dark) { Invoke-Send "$label-at-night" $first[$sample] } else { $null }
+            $dark = $dark -and $atNight -and -not (Get-AnswerProblem $atNight)
             $lit = $dark -and (Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$nightShot', 1.0, r'$scripts')")
             Add-Step "${label}: night picture at NightAmount 1" ($lit -and (Test-Path $nightShot)) $nightShot
+            if ($lit) {
+                $windows = Measure-NightWindows $nightShot
+                Add-Step "${label}: the lit windows glow warm and under white" $windows.Passed $windows.Note
+                # The same building framed from where the room lights would fade by the default 40 m light distance
+                # (50 m), from where the far glass twin shows (120 m) and from where the far version shows (300 m):
+                # the windows must glow warm at every distance, so nothing goes dark or pops on the way out.
+                foreach ($metres in $script:NightWindowDistances) {
+                    $farShot = Join-Path $script:shots "$label-night-${metres}m.png"
+                    $made = Invoke-EditorPython "import plynth_test_level; plynth_test_level.night_picture(r'$tag', r'$farShot', 1.0, r'$scripts', $metres)"
+                    $farWindows = if ($made) { Measure-NightWindows $farShot } else { @{ Passed = $false; Note = "no picture at $farShot" } }
+                    Add-Step "${label}: the lit windows glow warm and under white at $metres m" $farWindows.Passed $farWindows.Note
+                }
+                # One room's lights off: its windows go dark at every distance while the other rooms stay lit.
+                $stem = $nightShot.Substring(0, $nightShot.Length - 4)
+                $distances = ($script:NightWindowDistances | ForEach-Object { "$_" }) -join ', '
+                $room = Invoke-EditorPython "import plynth_test_level; plynth_test_level.room_off_pictures(r'$tag', r'$stem', r'$scripts', [$distances])"
+                Add-Step "${label}: one room's lights turned off with SetRoomLights" ([bool]$room) "$stem-roomoff.json"
+                foreach ($view in @('') + @($script:NightWindowDistances | ForEach-Object { "-${_}m" })) {
+                    $metres = if ($view) { [int]$view.Substring(1, $view.Length - 2) } else { 0 }
+                    $where = if ($view) { "at $metres m" } else { 'up close' }
+                    # The far version shows beyond its swap distance, 200 m by default (the 300 m view).
+                    $far = $metres -gt 200
+                    $off = if ($room) { Measure-RoomOff "$stem$view.png" "$stem$view-roomoff.png" $far } else { @{ Passed = $false; Note = 'no room was turned off' } }
+                    $what = if ($far) { 'the far version dims' } else { "that room's windows go dark $where and the others stay lit" }
+                    Add-Step "${label}: $what$(if ($far) { " $where" })" $off.Passed $off.Note
+                }
+            }
             $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
                 (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
             Add-Step "${label}: the test level is back at golden hour" $back ''
+            # The interior windows are masked so they hide the still leaves' panes too; the same play checks them.
+            if ($LeafGlass) { Invoke-LeafGlass "$label-leaf-glass" $first[$sample] $sent }
         }
     }
     # With -LookOnly the run ends after the first sends and their pictures.
@@ -738,7 +964,8 @@ try {
         $label = "$ChangeSample-changed"
         $copy = $first[$ChangeSample]
         $plan = [System.IO.File]::ReadAllText((Join-Path $copy 'plan.json')) | ConvertFrom-Json
-        $floor = @($plan.floors)[0]
+        # The top floor's wall: a wall raised under a floor above is held to its storey by the build (wall_above_storey).
+        $floor = @($plan.floors)[-1]
         $wall = @($floor.walls)[0]
         $ceiling = Get-Value $floor 'ceiling_height'
         if (-not $ceiling) { $ceiling = 2.8 }
@@ -797,6 +1024,10 @@ try {
             $picture = Join-Path (Join-Path $script:run 'shots') "$label-street.png"
             $measured = Measure-NightPicture $picture
             Add-Step "${label}: the night picture is dark with a lit building" $measured.Passed $measured.Note
+            $warm = Measure-WarmLight (Join-Path (Join-Path $script:run 'shots') "$label.png")
+            Add-Step "${label}: the close night picture shows warm lamp light" $warm.Passed $warm.Note
+            $closeWhite = Measure-NightPicture (Join-Path (Join-Path $script:run 'shots') "$label.png") $false
+            Add-Step "${label}: the close night picture has little white" $closeWhite.Passed $closeWhite.Note
             $stripReading = Measure-StripReading (Join-Path (Join-Path $script:run 'shots') "$label-strip.json")
             Add-Step "${label}: a camera aimed at a light strip reads its glow" $stripReading.Passed $stripReading.Note
         }

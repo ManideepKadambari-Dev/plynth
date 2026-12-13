@@ -56,6 +56,7 @@ std::vector<LicensedItem> licensedItems(const UsedItems& used, const AssetCatalo
         item.license = licenseFor(assetLicenses, record->license);
         const AssetInfoRead info = readAssetInfo(record->folder / pathFromUtf8(kAssetInfoFileName), record->id);
         if (info.status.ok()) item.author = info.info.author;
+        if (info.status.ok()) item.sourceNotes = info.info.sourceNotes;
         items.push_back(std::move(item));
     }
     const std::vector<LicenseEntry> materialLicenses = materials ? materials->licenses() : std::vector<LicenseEntry>{};

@@ -125,10 +125,32 @@ VARIATION = Feature(None, [
     Param("PlynthDirt", "scalar", 0.0),
     Param("PlynthRandom", "scalar", 0.0),
     Param("CopyLane", "scalar", -1.0),
-] + [Param(name, "vector", (0.0, 0.0, 0.0, 0.0)) for name in COPY_VALUE_NAMES])
+] + [Param(name, "vector", (0.0, 0.0, 0.0, 0.0)) for name in COPY_VALUE_NAMES] + [
+    Param("PlynthLeafGlass", "scalar", 0.0),
+    Param("PlynthRoomKnown", "scalar", 0.0),
+    Param("PlynthRoomBits", "vector", (0.0, 0.0, 0.0, 0.0)),
+])
 CUSTOM_DATA_INDEX = {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5}
 CUSTOM_DATA_INDEX.update((name, CUSTOM_DATA_FLOATS + lane * COPY_LANE_FLOATS)
                          for lane, name in enumerate(COPY_VALUE_NAMES))
+# 0.6.0: 1 in the building glass component's custom primitive data while its real doors and windows stand in for the
+# still leaves, which hides the leaves' panes in the glass mesh (those marked with 1 in UV channel LEAF_GLASS_UV).
+LEAF_GLASS_INDEX = CUSTOM_DATA_FLOATS + COPY_LANES * COPY_LANE_FLOATS
+CUSTOM_DATA_INDEX["PlynthLeafGlass"] = LEAF_GLASS_INDEX
+LEAF_GLASS_UV = 1
+# The room switch: 1 in PlynthRoomKnown when the building's glass components carry which rooms are lit, as bits of the
+# four whole numbers of PlynthRoomBits (room index n from 1 is bit (n - 1) % 24 of number (n - 1) // 24). Each pane of
+# the building's glass carries its room index in U of UV channel ROOM_UV (0 for none). With PlynthRoomKnown at 0, or a
+# pane without a room, the window is lit by MPC_Plynth's LitShare as before.
+ROOM_KNOWN_INDEX = LEAF_GLASS_INDEX + 1
+ROOM_BITS_INDEX = ROOM_KNOWN_INDEX + 1
+# The number of rooms with lights at the send, after the room words: the far version dims by the share of them lit.
+ROOM_LAMPS_INDEX = ROOM_BITS_INDEX + 4
+CUSTOM_DATA_INDEX["PlynthRoomKnown"] = ROOM_KNOWN_INDEX
+CUSTOM_DATA_INDEX["PlynthRoomBits"] = ROOM_BITS_INDEX
+ROOM_UV = 2
+ROOM_WORDS = 4
+ROOM_BITS_PER_WORD = 24
 
 # The features, each behind one static switch that is off by default. Texture parameters name the default texture
 # role they start with and the channel they are read as.
@@ -224,13 +246,18 @@ FEATURES = {
     ]),
     # Issue 270: interior windows and far glass light up at night. Each window cell is lit or dark by the copy's seed,
     # its place and the collection's LitShare; with the collection's NightAmount at 0 nothing changes. A lit room glows
-    # NightLitGlow times its picture and a dark one NightDarkGlow times; lit far glass glows NightWindowColor times
-    # NightWindowStrength.
+    # 0.7 to 1.3 times NightLitGlow times its picture in NightWindowColor and a dark one NightDarkGlow times; lit far
+    # glass glows NightWindowColor times NightWindowStrength. The colour is a warm lamp of about 2800 K (Unreal's own
+    # light temperature colour). A game's night exposure is about 2 times its day exposure (the test level's, 1 stop),
+    # where a room picture at its own brightness is already near white, so a lit room glows at most about 0.4 of it to
+    # stay under white and keep its colour (bright colours wash out to white in the tone curve), and a dark room 0.03
+    # so it reads dark. Far glass matches a lit room. The 0.6.0 run measured the lit rooms warm and under white at 0.1
+    # with an exposure 5.7 times the day's, the same brightness as 0.3 at 2 times.
     "night_windows": Feature("UseNightWindows", [
-        Param("NightLitGlow", "scalar", 1.5),
-        Param("NightDarkGlow", "scalar", 0.05),
-        Param("NightWindowColor", "vector", (1.0, 0.72, 0.45, 1.0)),
-        Param("NightWindowStrength", "scalar", 2.0),
+        Param("NightLitGlow", "scalar", 0.3),
+        Param("NightDarkGlow", "scalar", 0.03),
+        Param("NightWindowColor", "vector", (1.0, 0.47, 0.16, 1.0)),
+        Param("NightWindowStrength", "scalar", 0.3),
     ]),
 }
 

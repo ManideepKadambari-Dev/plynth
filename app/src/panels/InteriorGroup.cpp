@@ -10,6 +10,8 @@
 #include <plynth/core/Document.h>
 #include <plynth/core/FalseCeilings.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/LightOutput.h>
+#include <plynth/core/Rooms.h>
 #include <plynth/core/commands/CeilingFixtureCommands.h>
 #include <plynth/core/commands/FalseCeilingCommands.h>
 
@@ -263,7 +265,11 @@ void InteriorGroup::buildFixtureRows(QGridLayout* grid)
     edgeOffset_ = addSpin(grid, tr("Edge offset"), 0.0, 10.0, tr("How far in from the walls the fixtures keep"));
     rotation_ = addSpin(grid, tr("Rotation"), -360.0, 360.0, tr("The turn of each fixture, clockwise on the plan"), QObject::tr(" deg"));
     ownPower_ = addCheck(grid, tr("Own power"), tr("Give each downlight its own power instead of the kind's"));
-    power_ = addSpin(grid, tr("Power"), 0.0, 500.0, tr("The watts of each downlight"), QObject::tr(" W"));
+    power_ = addSpin(grid, tr("Power"), 0.0, plynth::kMaxFixtureWatts,
+                     tr("The watts of each downlight. A fixture gives light for up to %1 W, and less when the room's share "
+                        "of light is smaller. The Fixtures row says how much light each one gives")
+                         .arg(plynth::kMaxFixtureWatts, 0, 'f', 0),
+                     QObject::tr(" W"));
     setMaterial_ = addMaterial(grid, tr("Material"),
                                tr("The material of the fixtures. Click to choose one from the library. Without one, a "
                                   "neutral look shows"));
@@ -514,6 +520,12 @@ void InteriorGroup::refreshSet()
         const QSignalBlocker blocker(ownPower_);
         ownPower_->setChecked(set->power.has_value());
     }
+    {
+        // A power above the most a fixture gives light for is shown as it is, but a new value cannot go above it.
+        const double shown = set->power.value_or(kind ? kind->defaultPower() : 0.0);
+        const QSignalBlocker blocker(power_);
+        power_->setMaximum(std::max(plynth::kMaxFixtureWatts, shown));
+    }
     setSpin(power_, set->power.value_or(kind ? kind->defaultPower() : 0.0));
     showRow(spacing_, set->layout == "grid" || set->layout == "edge");
     showRow(count_, set->layout == "count");
@@ -527,7 +539,15 @@ void InteriorGroup::refreshSet()
         setMaterial_->setContent(QPixmap(), tr("Neutral"), tr("built in"), QString());
 
     const int count = static_cast<int>(plynth::fixturePositions(*floor, *set).size());
-    placed_->setText(QString::number(count));
+    QString placedText = QString::number(count);
+    if (lights && count > 0)
+        if (const plynth::Room* room = plynth::findRoom(*floor, set->room)) {
+            // Each fixture gives its watts as light, within its share of the room, as the build lights it.
+            const double each = plynth::fixtureLumens(set->power.value_or(kind->defaultPower()),
+                                                      plynth::roomShape(*floor, *room).area, static_cast<std::size_t>(count));
+            placedText = tr("%1, %2 lm each").arg(count).arg(each, 0, 'f', 0);
+        }
+    placed_->setText(placedText);
     QString problem;
     if (plynth::findRoom(*floor, set->room) == nullptr)
         problem = tr("The room %1 is not on this floor, so no fixtures are built.").arg(fromCore(set->room));

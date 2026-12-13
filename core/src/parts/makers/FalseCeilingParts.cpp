@@ -1,6 +1,7 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/FalseCeilings.h"
 #include "plynth/core/Items.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/PartAssets.h"
 #include "plynth/core/SplitLevels.h"
 
@@ -120,7 +121,7 @@ void addCoveLights(const Paths& middle, const Id& room, double z, PartOutput& ou
             light.end = {b.x, b.y, z};
             light.facing = {in.x / std::sqrt(2.0), in.y / std::sqrt(2.0), 1.0 / std::sqrt(2.0)};
             light.width = ceilings::kCoveLightWidth;
-            light.power = ceilings::kCovePowerPerMetre * length;
+            light.power = blenderWatts(stripLumensPerMetre(LightStripKind::Cove, ceilings::kCovePowerPerMetre) * length);
             out.lights.push_back(light);
         }
     }
@@ -236,8 +237,18 @@ public:
         const double level = (*input.levels)[input.floorIndex];
         for (const Room& room : floor.rooms) {
             if (!room.falseCeiling) continue;
-            const Paths area = ceilings::roomAreaPaths(floor, room);
-            if (area.empty()) {
+            Paths area = ceilings::roomAreaPaths(floor, room);
+            const bool closed = !area.empty();
+            if (closed && input.floors && input.floorIndex < input.floors->size()) {
+                // Stair wells and floor voids above the room are open to the sky: the board stops at their edge.
+                for (const RoomBuild& built : (*input.floors)[input.floorIndex].rooms) {
+                    if (built.id != room.id) continue;
+                    area = clipped(Clipper2Lib::ClipType::Intersection, area, partgeometry::pathsOf(built.ceilingPolygons));
+                    break;
+                }
+                if (area.empty()) continue;
+            }
+            if (!closed) {
                 out.problems.push_back(ceilingProblem(input, "false_ceiling_room_open",
                                                       "The false ceiling of room " + room.id +
                                                           " is left out, since the room's walls do not close.",

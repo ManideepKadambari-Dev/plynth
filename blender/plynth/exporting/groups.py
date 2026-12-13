@@ -1,3 +1,5 @@
+from . import glass_rules, part_merge_rules
+
 KIT_KIND = "kit"
 INSTANCE_KIND = "instance"
 INSTANCE_HULL = "plynth_instance_hull"
@@ -15,10 +17,12 @@ def _takes_everything(group):
     return not group.get("members") and not group.get("kinds") and not group.get("ids")
 
 
-# Says whether the kit replaces an object: its kind is in covers, it is not made from a catalog asset and, when
-# covers_ids limits the kind, its plan id is one of them.
+# Says whether the kit replaces an object: its kind is in covers, it is not made from a catalog asset, the glass a
+# kit piece gave the building or a copy of a placed kit piece and, when covers_ids limits the kind, its plan id is one
+# of them.
 def is_covered(obj, kind, covers, covers_ids):
-    if kind not in covers or obj.get("plynth_asset"):
+    if kind not in covers or obj.get("plynth_asset") or obj.get(glass_rules.MARK) is not None \
+            or obj.get(part_merge_rules.KIT_COPY_MARK):
         return False
     limit = (covers_ids or {}).get(kind)
     return limit is None or obj.get("plynth_id") in limit
@@ -29,6 +33,7 @@ def is_covered(obj, kind, covers, covers_ids):
 # When some group has rest, a group with no members and no filters (a new group, or one emptied by moves) is
 # passed over, so it takes nothing; without a rest group it takes everything, as the single export's group does.
 def _group_of(groups, kind, plan_id):
+    kind = glass_rules.group_kind(kind)
     has_rest = any(group.get("rest") for group in groups)
     for group in groups:
         if any(m["kind"] == kind and m["id"] == plan_id and plan_id is not None for m in group.get("members") or []):

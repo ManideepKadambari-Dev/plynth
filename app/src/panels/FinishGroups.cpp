@@ -344,7 +344,7 @@ void VariationGroup::refresh()
         const QSignalBlocker blocker(materials_);
         materials_->setChecked(variation.materials);
     }
-    note_->setText(variation.seed == 0 ? tr("Seed 0 builds the plan exactly as marked. Set dressing still adds props.")
+    note_->setText(variation.seed == 0 ? tr("Seed 0 builds the plan exactly as marked.")
                                        : tr("The build varies the plan with this seed. Set it to 0 for the plan as marked."));
     if (previewed_ && *previewed_ != document_.project()) {
         const Theme& t = Theme::instance();
@@ -407,34 +407,16 @@ void VariationGroup::showPreview(const plynth::VariationPreview& result, const p
     }
     for (const plynth::PickedFrame& frame : resolved.frames)
         lines << tr("%1 frame: %2").arg(fromCore(frame.opening), fromCore(frame.asset));
-    int props = 0;
-    for (const plynth::Floor& floor : resolved.project.plan.floors) {
-        const plynth::FloorDressing* dressing = nullptr;
-        for (const plynth::FloorDressing& entry : resolved.dressing)
-            if (entry.floor == floor.id)
-                dressing = &entry;
-        if (dressing == nullptr)
-            continue;
-        for (const plynth::Room& room : floor.rooms) {
-            int count = 0;
-            for (const plynth::DressingPlacement& prop : dressing->props)
-                count += prop.room == room.id ? 1 : 0;
-            props += count;
-            if (count > 0)
-                lines << tr("%1: %n props", nullptr, count).arg(fromCore(room.id));
-        }
-    }
 
     QStringList shown;
     const std::uint32_t seed = resolved.project.settings.variation.seed;
     if (lines.isEmpty())
-        shown << tr("Seed %1 changes nothing and adds no props.").arg(seed);
+        shown << tr("Seed %1 changes nothing.").arg(seed);
     else
-        shown << tr("Seed %1: %2 changes, %3 catalog doors and windows, %4 props.")
+        shown << tr("Seed %1: %2 changes, %3 catalog doors and windows.")
                      .arg(seed)
                      .arg(resolved.changes.size())
-                     .arg(resolved.frames.size())
-                     .arg(props);
+                     .arg(resolved.frames.size());
     for (qsizetype i = 0; i < lines.size() && i < kPreviewLines; ++i)
         shown << lines[i];
     if (lines.size() > kPreviewLines)

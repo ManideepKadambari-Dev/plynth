@@ -150,15 +150,13 @@ def bake_modifiers(objects):
 
 
 # Moves each mesh object's transform into its vertices so every matrix is the identity. Meshes shared
-# between objects are copied first.
+# between objects are copied first. A mirrored object keeps its faces and its custom normals pointing outward.
 def apply_object_transforms(objects):
+    from .meshes import transform_mesh
     for obj in mesh_objects(objects):
         if obj.data.users > 1:
             obj.data = obj.data.copy()
-        matrix = obj.matrix_world.copy()
-        obj.data.transform(matrix)
-        if matrix.determinant() < 0:
-            obj.data.flip_normals()
+        transform_mesh(obj.data, obj.matrix_world.copy())
         obj.matrix_world = Matrix.Identity(4)
         obj.data.update()
 

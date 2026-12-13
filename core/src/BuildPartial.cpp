@@ -76,9 +76,9 @@ std::string unsuitableReason(const Json& params)
     }
     if (!params.contains("floors") || !params["floors"].is_array()) return "The job has no floors.";
     for (const Json& floor : params["floors"]) {
-        for (const char* key : {"items", "generator_items", "dressing", "strip_lights"}) {
+        for (const char* key : {"items", "generator_items", "strip_lights"}) {
             if (floor.contains(key) && floor[key].is_array() && !floor[key].empty()) {
-                return "A floor holds furniture, generator items, set dressing or light strips.";
+                return "A floor holds furniture, generator items or light strips.";
             }
         }
         if (floor.contains("openings") && floor["openings"].is_array()) {
@@ -92,8 +92,48 @@ std::string unsuitableReason(const Json& params)
 
 }
 
+// The hash of the worker's Python files.
+std::string workerCodeHash(const fs::path& scriptsFolder)
+{
+    if (scriptsFolder.empty()) return {};
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (fs::recursive_directory_iterator it(scriptsFolder, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = pathToUtf8(it->path().filename());
+        if (it->is_directory(ec)) {
+            if (name == "tests" || name == "experiments" || name == "__pycache__") it.disable_recursion_pending();
+            continue;
+        }
+        if (it->path().extension() == ".py") files.push_back(it->path());
+    }
+    if (ec || files.empty()) return {};
+    std::sort(files.begin(), files.end());
+    std::uint64_t hash = 14695981039346656037ULL;
+    const auto add = [&hash](std::string_view data) {
+        for (const char c : data) {
+            hash ^= static_cast<unsigned char>(c);
+            hash *= 1099511628211ULL;
+        }
+    };
+    for (const fs::path& file : files) {
+        add(pathToUtf8(fs::path(fs::relative(file, scriptsFolder, ec).generic_wstring())));
+        add("|");
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            add("unreadable");
+            continue;
+        }
+        char buffer[1 << 16];
+        while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) add(std::string_view(buffer, static_cast<std::size_t>(in.gcount())));
+        add("\n");
+    }
+    char text[17];
+    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
+    return text;
+}
+
 // The prints of a job.
-BuildPrints buildPrintsOf(const Json& job, std::string_view blenderVersion)
+BuildPrints buildPrintsOf(const Json& job, std::string_view blenderVersion, std::string_view workerCode)
 {
     BuildPrints prints;
     prints.blenderVersion = std::string(blenderVersion);
@@ -104,7 +144,7 @@ BuildPrints buildPrintsOf(const Json& job, std::string_view blenderVersion)
     shared.erase("plan");
     shared.erase("partial");
     shared.erase("cache");
-    std::string text = std::to_string(kBuildPrintsVersion) + "\n" + std::string(blenderVersion) + "\n";
+    std::string text = std::to_string(kBuildPrintsVersion) + "\n" + std::string(blenderVersion) + "\n" + std::string(workerCode) + "\n";
     text += shared.dump(-1, ' ', false, Json::error_handler_t::replace);
     text += '\n';
     if (params.contains("materials")) addStamps(text, params["materials"], "");

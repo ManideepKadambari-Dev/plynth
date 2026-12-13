@@ -43,7 +43,6 @@ inline constexpr std::string_view kKindKit = "kit";               // kit pieces 
 inline constexpr std::string_view kKindTrim = "trim";             // id: the floor (Trim.h)
 inline constexpr std::string_view kKindRailing = "railing";       // id: the stair, or a drawn railing (Railings.h)
 inline constexpr std::string_view kKindGuard = "guard";           // id: the stair
-inline constexpr std::string_view kKindDressing = "dressing";     // id: the room (Dressing.h)
 
 // The built-in rules and the groups they make, in this order (one file each in core/src/exporters/, named
 // GroupRule<Name>.cpp, so the existing exporters glob picks them up):
@@ -59,8 +58,7 @@ inline constexpr std::string_view kKindDressing = "dressing";     // id: the roo
 //                        characters other than a to z, 0 to 9 and "_" as "_"), name "Furniture <Label>" where
 //                        Label is roomSlotLabel (MaterialSlots.h), with " <room id>" added when two rooms share
 //                        the label; one member for each of its items, as below. Items with no room go to
-//                        group "furniture", name "Furniture" (DESIGN.md: "furniture, one FBX per room"); a room
-//                        group also takes the room's set dressing (kind "dressing", the room id) when it is on
+//                        group "furniture", name "Furniture" (DESIGN.md: "furniture, one FBX per room")
 // Exact members only for objects the plan says the build makes: walls for a floor with walls, thresholds for
 // a floor with a door or plain opening at sill 0, floor and ceiling for each room, door or window for each
 // opening of that type, and one member for each item. An item is an asset or a generator, never both:
@@ -107,7 +105,7 @@ void nameExportGroupFiles(std::vector<ExportGroup>& groups, std::string_view pro
 // A plain label for a member, for the review list, from the plan that was built: "Walls, Floor 1",
 // "Thresholds, Floor 1", "Floor of Kitchen r3", "Ceiling of Kitchen r3", "Door o3", "Window o5",
 // "<asset> i4" for an item member (the item's asset id), "<generator> i4" for a generator member (the
-// generator's name), "Trim, Floor 1", "Railing of stair s1", "Guard of stair s1", "Set dressing of Kitchen r3",
+// generator's name), "Trim, Floor 1", "Railing of stair s1", "Guard of stair s1",
 // "Every <kind>" for an empty id, and "<kind> <id>" for anything else.
 std::string exportMemberLabel(const Plan& plan, const ExportMember& member);
 
@@ -272,6 +270,8 @@ inline constexpr double kMaxLightDistance = 10000.0;
 // unless the link sets another, and the farthest one.
 inline constexpr double kDefaultOpeningsRadius = 30.0;
 inline constexpr double kMaxOpeningsRadius = 10000.0;
+// The largest light scale a link may set: a multiplier on the real lumens of a building's lights.
+inline constexpr double kMaxLightScale = 100.0;
 
 // The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
 // bad field in the status.
@@ -342,6 +342,10 @@ struct EngineLinkOptions {
     // Issue 274 (0.5.5), on by default. cheapSmallProps: props up to 0.5 m stay out of Lumen's distance fields and
     // props up to 0.15 m have no collision ("cheap_small_props", written only when off; stays in file version 6).
     bool cheapSmallProps = true;
+    // 0.6.0, on by default. mergeParts: the small parts that never move are joined into one mesh for each floor and the
+    // placed kit pieces into the shell's meshes (ExportShaping mergeParts). Off keeps a component for each part and kit
+    // piece, for games that look them up one by one ("merge_parts", written only when off; stays in file version 6).
+    bool mergeParts = true;
     // Doors and windows in Unreal Engine (0.5.4). openingsNear: they are still meshes of the building and become real
     // door and window actors only near the player ("openings": "always" written only when off, which makes every one an
     // actor everywhere). openingsRadius: that distance in metres ("openings_radius", written only when not
@@ -353,6 +357,10 @@ struct EngineLinkOptions {
     // buildings nobody enters. It holds no lights, no real doors or windows and no interior Blueprint. BP_<Building> is
     // sent as always. File key "packed_level", written only when on; stays in file version 6.
     bool packedLevel = false;
+    // 0.6.0, auto by default. lightScale: a fixed multiplier on the real lumens of every light the link sends, above 0
+    // and up to kMaxLightScale, in place of the rule that scales lights to the level's sun or moon; empty is that rule.
+    // File key "light_scale", written only when set; stays in file version 6.
+    std::optional<double> lightScale;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -380,7 +388,7 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
 // and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
 // missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4), "packed_level" and
-// "cheap_small_props" (0.5.5).
+// "cheap_small_props" (0.5.5), "light_scale" and "merge_parts" (0.6.0).
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".

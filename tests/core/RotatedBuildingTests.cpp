@@ -396,10 +396,23 @@ Measured measure(const Project& project)
     const Plan& plan = project.plan;
     Measured m;
     Findings& f = m.found;
+    Clipper2Lib::PathsD sectionPaths;
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         for (const PlanArea& a : roofSectionAreas(plan, i)) {
             checkPolygon(f, a.outline, a.holes, "roof section");
-            if (i == 0) m.sections += planAreaSize(a);
+            if (i == 0) {
+                m.sections += planAreaSize(a);
+                std::vector<std::vector<Vec2>> rings{a.outline};
+                rings.insert(rings.end(), a.holes.begin(), a.holes.end());
+                for (const std::vector<Vec2>& ring : rings) {
+                    Clipper2Lib::PathD path;
+                    for (const Vec2& q : ring) {
+                        const Vec2 w = planToWorld(q);
+                        path.emplace_back(w.x, w.y);
+                    }
+                    sectionPaths.push_back(std::move(path));
+                }
+            }
         }
         for (const std::vector<PlanArea>& list : {floorFootprint(plan.floors[i]), exposedArea(plan, i), overhangArea(plan, i)}) {
             for (const PlanArea& a : list) checkPolygon(f, a.outline, a.holes, "plan area");
@@ -439,7 +452,25 @@ Measured measure(const Project& project)
         }
         for (const WorldPolygon& w : fb.slab.tops) {
             checkPolygon(f, w.outline, w.holes, "slab top");
-            if (i == 0) m.tops += worldAreaOf(w);
+            if (i == 0) {
+                // A roof one can see into (glazing) gives the slab a top under it too; that part lies in the roof
+                // sections, which are counted already, so only the tops outside them are counted here.
+                m.tops += worldAreaOf(w);
+                Clipper2Lib::PathsD top{[&] {
+                    Clipper2Lib::PathD path;
+                    for (const Vec2& q : w.outline) path.emplace_back(q.x, q.y);
+                    return path;
+                }()};
+                for (const std::vector<Vec2>& hole : w.holes) {
+                    Clipper2Lib::PathD path;
+                    for (const Vec2& q : hole) path.emplace_back(q.x, q.y);
+                    top.push_back(std::move(path));
+                }
+                const Clipper2Lib::PathsD inside = Clipper2Lib::Intersect(top, sectionPaths, Clipper2Lib::FillRule::EvenOdd, 8);
+                double shared = 0.0;
+                for (const Clipper2Lib::PathD& path : inside) shared += Clipper2Lib::Area(path);
+                m.tops -= std::fabs(shared);
+            }
         }
         for (const RoomBuild& room : fb.rooms) {
             for (const WorldPolygon& w : room.polygons) checkPolygon(f, w.outline, w.holes, "room floor");

@@ -84,13 +84,14 @@ class SurfaceBakeTests(SurfaceTest):
         mesh = next(obj for obj in bpy.data.objects if obj.type == "MESH").data
         return [layer.name for layer in mesh.uv_layers]
 
-    # A brick on generated coordinates is baked over the cube's surface, in a UV map of its own. The bake keeps the pattern only down to BAKE_SIZE texels, so the look check warns
-    # about the softer mortar lines, and there is no material_approximated warning.
+    # A brick on generated coordinates is baked over the cube's surface, in a UV map of its own, which is the
+    # cube's first, so the material names no UV map. The bake keeps the pattern only down to BAKE_SIZE texels, so
+    # the look check warns about the softer mortar lines, and there is no material_approximated warning.
     def test_brick_cube(self):
         result = self.clean("brick_cube", surface_bake=True)
         self.assertEqual(self.codes(result), ["look_changed"])
         entry = self.entry(result, "Brick")
-        self.assertEqual(entry["uv_map"], "PlynthBake")
+        self.assertNotIn("uv_map", entry)
         self.assertEqual(self.uv_names("brick_cube"), ["PlynthBake"])
         for channel in ("base_color", "roughness"):
             self.assertEqual(entry["maps"][channel]["from"], "baked")
@@ -111,12 +112,13 @@ class SurfaceBakeTests(SurfaceTest):
         self.assertEqual(self.codes(result), ["look_changed", "material_approximated"])
 
     # The curved bench with the brick on object coordinates: the islands lie inside the unit square, the maps are
-    # filled out past them and the material reads PlynthBake.
+    # filled out past them, and the layout of the bake is moved into the first UV map, which every engine reads, so
+    # the material names no UV map.
     def test_brick_bench(self):
         result = self.clean("brick_bench", surface_bake=True)
         self.assertEqual(self.codes(result), ["look_changed"])
         entry = self.entry(result, "BenchBrick")
-        self.assertEqual(entry["uv_map"], "PlynthBake")
+        self.assertNotIn("uv_map", entry)
         pixels = self.pixels("brick_bench", entry["maps"]["base_color"])
         dark = (pixels[:, :, :3].max(axis=2) < 0.02).mean()
         self.assertLess(float(dark), 0.02, "the map is not filled out past its islands")
@@ -126,9 +128,12 @@ class SurfaceBakeTests(SurfaceTest):
         mesh.uv_layers["PlynthBake"].data.foreach_get("uv", uv)
         self.assertGreaterEqual(float(uv.min()), -1e-3)
         self.assertLessEqual(float(uv.max()), 1.0 + 1e-3)
+        first = np.zeros(len(mesh.loops) * 2, dtype=np.float32)
+        mesh.uv_layers[0].data.foreach_get("uv", first)
+        self.assertTrue(np.array_equal(first, uv), "the first UV map does not hold the layout of the bake")
         material = bpy.data.materials["BenchBrick"]
         names = {n.uv_map for n in material.node_tree.nodes if n.bl_idname == "ShaderNodeUVMap"}
-        self.assertEqual(names, {"PlynthBake"})
+        self.assertEqual(names, set())
 
     # A colour that mixes by a Fresnel depends on the view, so it keeps the warning and is not unwrapped.
     def test_fresnel_keeps_warning(self):

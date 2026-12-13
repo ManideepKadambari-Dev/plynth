@@ -145,7 +145,12 @@ TEST_CASE("the material importers are registered and sorted", "[core][materialim
         REQUIRE(std::find(suffixes.begin(), suffixes.end(), s) != suffixes.end());
     }
     REQUIRE(std::is_sorted(suffixes.begin(), suffixes.end()));
-    REQUIRE(textureImageSuffixes().size() == 8);
+    const auto pictures = textureImageSuffixes();
+    REQUIRE(pictures.size() == 11);
+    for (const char* s : {".png", ".exr", ".hdr", ".webp", ".dds"}) {
+        REQUIRE(std::find(pictures.begin(), pictures.end(), s) != pictures.end());
+    }
+    REQUIRE(std::find(pictures.begin(), pictures.end(), ".ktx2") == pictures.end());
 }
 
 TEST_CASE("importer scores pick folders with images, zips, images and .blend files", "[core][materialimport]") {
@@ -563,6 +568,40 @@ TEST_CASE("an inbox entry is imported and moved to done, or to failed with the e
     REQUIRE(note.find("wall") != std::string::npos);
 }
 
+TEST_CASE("a material called material and one in another script get fitting ids", "[core][materialimport]") {
+    ImportFixture f("mi-ids");
+    const std::string name = "\xe6\xa4\x85\xe5\xad\x90";
+    const fs::path plain = f.folder("Material");
+    const MaterialImportOutcome first = importMaterial(*f.lib.catalog, f.context, f.request(plain));
+    plynth::test::requireOk(first.status);
+    REQUIRE(first.materialId == "material");
+
+    const fs::path other = f.folder(name);
+    const MaterialImportOutcome second = importMaterial(*f.lib.catalog, f.context, f.request(other));
+    plynth::test::requireOk(second.status);
+    REQUIRE(second.materialId == catalogIdFromName(name, "material"));
+    REQUIRE(second.materialId.rfind("material_", 0) == 0);
+    REQUIRE(f.lib.catalog->material(second.materialId)->name == name);
+}
+
+TEST_CASE("a material inbox entry that cannot be moved is reported and not imported twice", "[core][materialimport]") {
+    ImportFixture f("mi-inbox-stuck");
+    const LibraryPaths& p = f.lib.paths;
+    std::error_code ec;
+    fs::remove_all(p.materialInboxDone, ec);
+    plynth::test::writeBytes(p.materialInboxDone, "not a folder");
+    plynth::test::writeBytes(p.materialInbox / "grey_tile" / "col.png", "i");
+
+    const MaterialImportOutcome first = importMaterialInboxEntry(*f.lib.catalog, f.context, p.materialInbox / "grey_tile");
+    plynth::test::requireOk(first.status);
+    REQUIRE(first.movedTo.empty());
+    REQUIRE(std::any_of(first.warnings.begin(), first.warnings.end(), [](const BlenderWarning& w) { return w.code == "inbox_not_moved"; }));
+    REQUIRE(fs::exists(p.materialInbox / "grey_tile"));
+    REQUIRE(materialInboxEntries(p).empty());
+    REQUIRE(f.lib.catalog->material("grey_tile"));
+    REQUIRE_FALSE(f.lib.catalog->material("grey_tile_2"));
+}
+
 TEST_CASE("an inbox entry that fails in Blender goes to failed with the message", "[core][materialimport]") {
     ImportFixture f("mi-inbox-fail", "fail");
     const LibraryPaths& p = f.lib.paths;
@@ -620,6 +659,35 @@ TEST_CASE("refresh rewrites the maps of a changed material and keeps the rest", 
     REQUIRE_FALSE(source["maps"].contains("opacity"));
     REQUIRE(jobs[0]["params"]["tile_size"]["height"] == 0.5);
     REQUIRE(f.stagingEntries() == 0);
+}
+
+TEST_CASE("refresh carries the extra channels, the surface numbers and not_exact", "[core][materialimport]") {
+    ImportFixture f("mi-refresh-extra");
+    f.lib.add("lamp", "Lamp", {"wall"}, {});
+    const fs::path folder = f.lib.folder("lamp");
+    plynth::test::writeBytes(folder / "textures" / "emission.png", "glow");
+    MaterialInfoRead before = readMaterialInfo(folder / "info.json", "lamp");
+    plynth::test::requireOk(before.status);
+    before.info.maps.emission = {"textures/emission.png", MapOrigin::File, "emission.png"};
+    before.info.maps.surface.emissionStrength = 4.0;
+    before.info.files = measureMaterialFiles(folder, before.info.maps);
+    plynth::test::requireOk(writeMaterialInfo(folder / "info.json", before.info));
+    f.lib.catalog->rescan();
+
+    const MaterialImportOutcome outcome = refreshMaterial(*f.lib.catalog, f.context, "lamp", {});
+    plynth::test::requireOk(outcome.status);
+
+    const auto jobs = f.jobs();
+    REQUIRE(jobs.size() == 1);
+    REQUIRE(jobs[0]["params"]["source"]["maps"].contains("emission"));
+
+    const MaterialInfoRead after = readMaterialInfo(folder / "info.json", "lamp");
+    plynth::test::requireOk(after.status);
+    REQUIRE(after.info.maps.emission.file == "textures/emission.png");
+    REQUIRE(after.info.maps.emission.origin == MapOrigin::File);
+    REQUIRE(isPng(folder / "textures" / "emission.png"));
+    REQUIRE(after.info.maps.surface.emissionStrength == 4.0);
+    REQUIRE(after.info.notExact == std::vector<std::string>{"fake_note"});
 }
 
 TEST_CASE("a material whose tile size was edited is Ready again after a refresh", "[core][materialimport]") {

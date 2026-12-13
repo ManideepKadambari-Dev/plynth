@@ -72,7 +72,7 @@ TEST_CASE("pickImporter chooses the local file importer by ending", "[core][impo
 TEST_CASE("importableSuffixes is sorted", "[core][importer]") {
     const std::vector<std::string> suffixes = importableSuffixes();
     REQUIRE(std::is_sorted(suffixes.begin(), suffixes.end()));
-    for (const char* wanted : {".blend", ".fbx", ".glb", ".gltf", ".obj", ".zip"}) {
+    for (const char* wanted : {".blend", ".fbx", ".glb", ".gltf", ".obj", ".usd", ".usda", ".usdc", ".usdz", ".zip"}) {
         REQUIRE(std::find(suffixes.begin(), suffixes.end(), wanted) != suffixes.end());
     }
 }

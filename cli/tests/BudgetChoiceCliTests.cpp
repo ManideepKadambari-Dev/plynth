@@ -69,13 +69,13 @@ TEST_CASE("budget parts sets sizes by kind, hero materials and streaming", "[cli
     sample.drawRoomSquare();
     const std::string plan = readFile(sample.folder / "plan.json");
 
-    const auto set = sample.run({"budget", "parts", "--size", "item=1024", "--size", "dressing=512", "--hero", "brick_red",
+    const auto set = sample.run({"budget", "parts", "--size", "item=1024", "--size", "stair=512", "--hero", "brick_red",
                                  "--streaming", "on"});
     REQUIRE(set.exitCode == kExitOk);
     CHECK(set.answer.at("command") == "budget parts");
     const auto& parts = set.answer.at("result").at("part_textures");
     CHECK(parts.at("sizes").at("item") == 1024);
-    CHECK(parts.at("sizes").at("dressing") == 512);
+    CHECK(parts.at("sizes").at("stair") == 512);
     CHECK(parts.at("hero_materials").at(0) == "brick_red");
     CHECK(parts.at("streaming") == true);
     CHECK(set.answer.at("result").at("is_default") == false);
@@ -87,10 +87,10 @@ TEST_CASE("budget parts sets sizes by kind, hero materials and streaming", "[cli
     REQUIRE(shown.exitCode == kExitOk);
     CHECK(shown.answer.at("result").at("part_textures") == parts);
 
-    const auto changed = sample.run({"budget", "parts", "--clear", "dressing", "--unhero", "brick_red", "--size", "door=256"});
+    const auto changed = sample.run({"budget", "parts", "--clear", "stair", "--unhero", "brick_red", "--size", "door=256"});
     REQUIRE(changed.exitCode == kExitOk);
     const auto& after = changed.answer.at("result").at("part_textures");
-    CHECK_FALSE(after.at("sizes").contains("dressing"));
+    CHECK_FALSE(after.at("sizes").contains("stair"));
     CHECK(after.at("sizes").at("door") == 256);
     CHECK(after.at("hero_materials").empty());
     CHECK(after.at("streaming") == true);

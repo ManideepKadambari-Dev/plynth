@@ -589,6 +589,52 @@ TEST_CASE("reload reports Items when an item changed on disk", "[core][document]
     REQUIRE(rec.events[0].changes == (Change::Items | Change::History));
 }
 
+TEST_CASE("reload reports every part of the content when a member without its own flag changed", "[core][document][reload]") {
+    plynth::test::TempDir tmp("doc-reload-unmapped");
+    const fs::path folder = tmp.path() / "p";
+    Document a;
+    plynth::test::requireOk(a.saveAs(folder));
+
+    // A column has no flag of its own, so the whole content counts as changed.
+    Project edited = a.project();
+    Column column;
+    column.id = "c1";
+    edited.plan.floors[0].columns.push_back(column);
+    plynth::test::requireOk(saveProject(edited, folder, folder));
+    Recorder rec;
+    rec.attach(a);
+    plynth::test::requireOk(a.reload());
+    REQUIRE(rec.events.size() == 1);
+    REQUIRE(rec.events[0].changes == (Change::Content | Change::History));
+    REQUIRE(rec.events[0].floorId == "f1");
+
+    // A plan level member without a flag counts the same.
+    edited.plan.interiorStyle = "modern";
+    plynth::test::requireOk(saveProject(edited, folder, folder));
+    rec.events.clear();
+    plynth::test::requireOk(a.reload());
+    REQUIRE(rec.events.size() == 1);
+    REQUIRE(rec.events[0].changes == (Change::Content | Change::History));
+}
+
+TEST_CASE("reload maps the light members of a floor to their flag", "[core][document][reload]") {
+    plynth::test::TempDir tmp("doc-reload-mapped");
+    const fs::path folder = tmp.path() / "p";
+    Document a;
+    plynth::test::requireOk(a.saveAs(folder));
+
+    Project edited = a.project();
+    LightMarker light;
+    light.id = "l1";
+    edited.plan.floors[0].lights.push_back(light);
+    plynth::test::requireOk(saveProject(edited, folder, folder));
+    Recorder rec;
+    rec.attach(a);
+    plynth::test::requireOk(a.reload());
+    REQUIRE(rec.events.size() == 1);
+    REQUIRE(rec.events[0].changes == (Change::Lights | Change::History));
+}
+
 TEST_CASE("reload with equal files sends nothing and keeps the history", "[core][document][reload]") {
     plynth::test::TempDir tmp("doc-reload-equal");
     Document doc;

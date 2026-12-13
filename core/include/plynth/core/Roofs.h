@@ -114,6 +114,13 @@ std::optional<RoofArea> roofAreaAt(const Plan& plan, std::string_view floorId, V
 std::vector<Id> unusedRoofSections(const Plan& plan);
 
 // What a roof type needs to know, in world coordinates.
+// A storey under the floor a roof section stands on: its footprint and the world Z its walls reach. A type that
+// reaches down past its walls (the A-frame) checks it does not run into them.
+struct RoofStorey {
+    std::vector<WorldPolygon> footprint;
+    double top = 0.0;
+};
+
 struct RoofInput {
     WorldPolygon section;             // the section's area
     std::vector<WorldPolygon> eaves;  // the eaves outline as the header says
@@ -121,6 +128,7 @@ struct RoofInput {
     RoofSettings settings;
     Vec2 direction;                   // unit world direction resolved from settings.direction, never empty
     std::vector<WorldPolygon> above;  // the footprint of the floor above; empty on the top floor
+    std::vector<RoofStorey> below;    // the storeys under this floor, lowest first; empty on the ground floor
 };
 
 class RoofType {
@@ -196,5 +204,17 @@ struct FloorRoofs {
 };
 
 FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels);
+
+// The storeys under floor i at levels (RoofInput::below), lowest first.
+std::vector<RoofStorey> roofStoreysBelow(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels);
+
+// The covering face an underside face lies under: raised kRoofThickness, every ring turned back. A roof whose
+// covering (RoofCoverings.h) replaced the plain one has no covering faces, so what needs them reads them from the
+// undersides with this.
+RoofFace coveringOver(const RoofFace& underside);
+
+// The faces of a section's covering: its own covering faces, or, when a covering replaced them, the ones over its
+// undersides.
+std::vector<RoofFace> coveringFacesOf(const RoofBuild& roof);
 
 }

@@ -4,7 +4,7 @@ import os
 import bpy
 
 from . import Step, pascal, sanitize, will_write
-from . import part_kinds, performance
+from . import part_glass, part_kinds, performance
 from . import shape_rules as rules
 from .groups import group_of
 from .split_meshes import floor_of
@@ -103,7 +103,9 @@ def asset_size(obj):
 # placements are kept in ctx.state["part_records"] for the parts file, every one a slot of the asset's shared
 # mesh. A placement that turns the asset inside out keeps its matrix, so the engine places the same shared mesh
 # with a negative scale and the library needs no mirrored mesh. The placing objects and their world collision go;
-# the engine's library supplies the mesh and its hulls. What has no asset stays a Plynth-made part.
+# the engine's library supplies the mesh and its hulls. What has no asset stays a Plynth-made part. When the job puts
+# the glass of the parts into the building's glass mesh, the glass of every placement stays in the scene as an object
+# of glass (part_glass.library_glass).
 def run(ctx):
     ctx.state["part_records"] = []
     ctx.state["part_performance"] = []
@@ -141,6 +143,7 @@ def run(ctx):
             records[key]["cull_distance"] = distance or 0.0
         records[key]["placements"].append({"id": placement_id(obj, entry["kind"]), "group": entry["group"],
                                            "matrix": rules.flatten(matrix_rows(obj))})
+    ctx.state["library_glass"] = len(part_glass.library_glass(ctx, placed))
     remove_placements([entry["object"] for entry in placed])
     for record in records.values():
         record["placements"].sort(key=lambda p: (p["id"] or "", p["matrix"]))

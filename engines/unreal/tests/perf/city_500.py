@@ -7,10 +7,13 @@ mixed buildings and random turns, waits for shaders and textures, measures again
 level and writes what it found to city.json. Each measure records the frame times of a fixed camera and of a fly path
 over the grid, a CSV profile of each with the GPU time of every render pass, and one memory report. With every copy
 loaded it also writes one ProfileGPU tree of the fixed camera to the editor log, and measures the city once more with
-the copies' own lights hidden, so the cost of Plynth's lights shows on its own, and once more with the template's
-volumetric cloud hidden, so the buildings' own cost reads apart from the sky. Once the copies are placed it counts
-their mesh components (without Nanite, kept out of occlusion tests, without distance field lighting, without
-collision) and the unique materials they draw with.
+the copies' own lights hidden, so the cost of Plynth's lights shows on its own, once more with the lights each copy's
+near lights component would keep in the scene (an editor world does not run it, so the run stands in for it with the
+same rule and counts the lights in the scene at the fixed camera and along the fly path), and once more with the template's
+volumetric cloud hidden, so the buildings' own cost reads apart from the sky, and once more with r.HZBOcclusion 1, so
+the pieces without Nanite are tested in one pass instead of one hardware occlusion query each (issue 278). Once the
+copies are placed it counts their mesh components (hidden for good, drawn without Nanite and why, without distance
+field lighting, without collision) and the unique materials they draw with.
 
 package() runs in the editor session of the packaged game run (tests/unreal/run-packaged-perf.ps1): it builds the same
 level with the same copies, keeps every copy loaded, adds a level sequence that flies the cameras of run() once to warm
@@ -20,7 +23,8 @@ stream() runs in a second editor session, after the runner built the level's HLO
 simulates it so World Partition streams the copies around the camera with its normal loading range and shows the
 HLODs beyond it, and measures a camera at street level and the same cameras above the roofs as run(). Before each
 measure it makes the copy nearest the camera the one every building's doors and windows watch, as a player standing
-there would be, and counts the actors and the real doors and windows. Its result goes to stream.json.
+there would be, and counts the actors, the real doors and windows and the lights in the scene, which the near lights
+components decide there. Its result goes to stream.json.
 
 The copies are scattered by a PCG graph the run makes (one Create Points and one Spawn Actor node for each building,
 on the same grid spots and turns), then labelled and tagged like before. When PCG is missing, fails or does not spawn
@@ -36,13 +40,14 @@ import json
 import math
 import os
 import random
+import re
 import time
 import traceback
 
 import unreal
 
-from perf_numbers import (CSV_COLUMNS, GPU_PREFIX, csv_segments, frame_summary, numbers_in,  # noqa: F401
-                          parse_csv, parse_memreport, stats)
+from perf_numbers import (CSV_COLUMNS, FRAME_CAPS_MS, GPU_PREFIX, csv_segments, frame_cap,  # noqa: F401
+                          frame_summary, numbers_in, parse_csv, parse_memreport, phase_cap, stats)
 
 FORMAT = "plynth-perf-city"
 VERSION = 1
@@ -77,40 +82,71 @@ SIMULATE_WAIT_SECONDS = 120.0
 STREAM_FORMAT = "plynth-perf-stream"
 # The near openings of Plynth's buildings: the component class, the tag of the child actor component that makes the real
 # doors and windows, and the tag of the mesh components that show them still.
-OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthOpenings"
+OPENINGS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearOpenings"
 HOLDER_TAG = "Plynth.OpeningsHolder"
 STATIC_LEAF_TAG = "Plynth.StaticLeaf"
+# The near lights of Plynth's buildings (0.6.0): the component class that hides a copy's lights in the game while the
+# camera is too far for them to show, the measure that stands in for it in the editor and the engine setting that
+# scales every light's max draw distance.
+NEAR_LIGHTS_CLASS = "/Game/Plynth/Classes/BPC_PlynthNearLights"
+NEAR_LIGHTS_LABEL = "city_near_lights"
+DRAW_SCALE = "r.LightMaxDrawDistanceScale"
+# How many places along the fly path the count of the lights that would be in the scene is taken at.
+FLY_SAMPLES = 21
+# What tells why a mesh component draws without Nanite: the tags of a far glass twin and of the far version, the shared
+# kit and library folders, and the name of the building's glass mesh (SM_<Building>_Glass, with _Inside for the rooms'
+# side of a split building).
+FAR_GLASS_TAG = "Plynth.FarGlass"
+FAR_TAG = "Plynth.Far"
+KIT_FOLDER = "/Game/Plynth/Kit/"
+LIBRARY_FOLDER = "/Game/Plynth/Library/"
+GLASS_NAME = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
+# What tells the kinds of mesh component of a copy apart in the count of what it draws (0.6.0): the tag of a Plynth-made
+# part, the tag of one that joins the small parts of a floor, and the name start of a shared kit piece's mesh.
+PART_TAG = "Plynth.Part"
+MERGED_TAG = "Part.Kind:merged"
+KIT_MESH = "/SM_Kit_"
 # Editor settings that stop drawing a window in the background or suggest lower quality when frames are slow;
 # both would spoil the numbers of an editor without a window. The settings class is not in the Python module
-# in 5.8, so its default object is found by its path, and its properties may only answer to their engine names.
+# in 5.8 (its header is unchanged in 5.9), so its default object is found by its path, and its properties may only answer to
+# their engine names.
 # The runner also sets the first one on the command line.
 EDITOR_SETTINGS = (("throttle_cpu_when_not_foreground", "bThrottleCPUWhenNotForeground", False),
-                   ("monitor_editor_performance", "bMonitorEditorPerformance", False))
+                   ("monitor_editor_performance", "bMonitorEditorPerformance", False),
+                   ("enable_v_sync", "bEnableVSync", False))
 SETTINGS_CLASS = "/Script/UnrealEd.EditorPerformanceSettings"
 SETTINGS_OBJECT = "/Script/UnrealEd.Default__EditorPerformanceSettings"
-# The engine's own frame rate smoothing caps the editor at the upper end of its range, 62 frames a second by default,
-# whatever t.MaxFPS and the vsync commands say, which is why an empty level kept measuring about 60 fps. It is turned
-# off on the running editor, found by its path or by its default object, and on the command line of the runner
-# (Start-Editor in tests/unreal/perf-editor.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which is the one
-# that holds from the first frame.
-ENGINE_SETTINGS = (("smooth_frame_rate", "bSmoothFrameRate", False),)
+# Frame rate smoothing and a fixed frame rate both hold the editor at a set rate. Even with smoothing off the editor
+# caps itself at the top of SmoothedFrameRateRange (120 frames a second in 5.9) unless t.MaxFPS is above 0
+# (UEditorEngine::GetMaxTickRate). Both are turned off on the running editor, found by its path or by its default
+# object, in the project ini (perf_project.py uncap) and on the command line of the runner (Start-Editor in
+# tests/unreal/perf-editor.ps1, the Engine ini entry [/Script/Engine.Engine]:bSmoothFrameRate=False), which hold from
+# the first frame.
+ENGINE_SETTINGS = (("smooth_frame_rate", "bSmoothFrameRate", False), ("use_fixed_frame_rate", "bUseFixedFrameRate", False))
 ENGINE_OBJECTS = ("/Engine/Transient.UnrealEdEngine_0", "/Script/Engine.Default__Engine")
 # Half size of a building, in centimetres, used when the engine cannot give its bounds.
 FALLBACK_EXTENT_CM = 2000.0
 # The GPU stats go into the CSV profile as one GPU/<pass> column for each render pass, and ProfileGPU writes its tree to
 # the log only, without opening a window.
-CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS 300", "r.VSync 0", "r.VSyncEditor 0", "r.GPUCsvStatsEnabled 1",
+# t.MaxFPS stays above 0 and far above any frame rate the run reaches, see ENGINE_SETTINGS.
+MAX_FPS = 1000
+CONSOLE_SETUP = ("csv.CompressionMode 0", "t.MaxFPS %d" % MAX_FPS, "r.VSync 0", "r.VSyncEditor 0", "r.GPUCsvStatsEnabled 1",
                  "r.ProfileGPU.ShowUI 0")
+# The frame times that mean a limit held the frame: the usual caps and the one t.MaxFPS sets.
+CAPS_MS = FRAME_CAPS_MS + (1000.0 / MAX_FPS,)
 PROFILE_GPU = "ProfileGPU"
 LIGHTS_OFF_LABEL = "city_lights_off"
 # The measure with the open world template's volumetric cloud hidden, so the cost of the buildings reads apart from the
 # template's sky.
 CLOUDS_OFF_LABEL = "city_no_clouds"
 CLOUD_CLASSES = ("VolumetricCloud",)
-# Where the material instances that several buildings share are kept, and the mesh component settings that keep a
-# piece out of occlusion tests and out of distance field lighting, by the names the engine may give them.
+# The measure with every piece without Nanite tested in one pass against the depth of the last frame (r.HZBOcclusion 1)
+# instead of one hardware occlusion query each, which draws the same picture. The setting goes back after it.
+HZB_LABEL = "city_hzb"
+HZB_VARIABLE = "r.HZBOcclusion"
+# Where the material instances that several buildings share are kept, and the mesh component setting that keeps a
+# piece out of distance field lighting, by the names the engine may give it.
 SHARED_PREFIX = "/Game/Plynth/Shared/"
-OCCLUSION_SETTINGS = ("treat_as_background_for_occlusion", "bTreatAsBackgroundForOcclusion")
 DISTANCE_FIELD_SETTINGS = ("affect_distance_field_lighting", "bAffectDistanceFieldLighting")
 # The packaged game run: the level sequence that flies the camera, its shots (each shot's name is written to the CSV
 # profile as an event when the shot starts), the camera it moves and the actor that plays it when the game starts.
@@ -132,7 +168,9 @@ END_SHOT_SECONDS = 2.0
 # How long the camera stays still after ProfileGPU, so the frame it profiles is one of the fixed camera.
 PROFILE_GPU_HOLD_SECONDS = 1.0
 
-clock = time.monotonic
+# time.monotonic steps in 15.6 ms on Windows in the editor's Python 3.11 (Unreal 5.8), so the frames counted with it
+# could never pass 64 a second while the engine drew 160; perf_counter has the resolution of the engine's own clock.
+clock = time.perf_counter
 STATE = {"handle": None}
 NOTES = []
 
@@ -156,7 +194,8 @@ def read_settings(path):
         settings = json.load(handle)
     defaults = {"count": 500, "seed": 243, "street_m": 8.0, "warmup_seconds": 30.0, "measure_seconds": 10.0,
                 "level": "/Game/PlynthPerf/L_City500", "sends_level": "/Game/PlynthPerf/L_Sends", "picture": True,
-                "save_level": True, "lights_off": True, "clouds_off": True, "settle_seconds": 5.0, "placement": "pcg",
+                "save_level": True, "lights_off": True, "near_lights": True, "clouds_off": True, "hzb": True, "settle_seconds": 5.0,
+                "placement": "pcg",
                 "sequence": "/Game/PlynthPerf/LS_PlynthPerf_Packaged"}
     for key, value in defaults.items():
         settings.setdefault(key, value)
@@ -314,7 +353,11 @@ def console(command):
              lambda: unreal.SystemLibrary.execute_console_command(editor_world(), command))
 
 
-# Moves the level editor's camera.
+# What follows the camera each time it moves: the stand-in of the near lights while it measures.
+CAMERA_FOLLOWERS = []
+
+
+# Moves the level editor's camera, and tells what follows the camera where it is now.
 def set_camera(location, rotation):
     def move():
         editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -322,6 +365,8 @@ def set_camera(location, rotation):
         pitch, yaw = rotation
         editor.set_level_viewport_camera_info(unreal.Vector(*location), unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw), key)
     optional("moving the viewport camera", move)
+    for follower in list(CAMERA_FOLLOWERS):
+        follower.camera_at(location)
 
 
 # Returns the default object of the editor performance settings, found by its path, or None.
@@ -477,14 +522,52 @@ def mesh_nanite(component):
     return mesh, bool(settings.get_editor_property("enabled"))
 
 
+# Says whether a mesh component is hidden for good, as Plynth hides the still copy of a leaf of glass alone, which only
+# keeps its collision: its visible flag is off and it casts no hidden shadow and lights nothing while hidden. The
+# engine then makes no scene proxy for it (UPrimitiveComponent::ShouldComponentAddToScene), so it is never drawn and
+# never costs an occlusion query, in the editor or in the game.
+def is_hidden(component):
+    def read(name, default):
+        try:
+            return component.get_editor_property(name)
+        except Exception:
+            return default
+    return read("visible", True) is False and not read("cast_hidden_shadow", False) and \
+        not read("affect_indirect_lighting_while_hidden", False)
+
+
+# Says why a mesh component draws without Nanite, by its tags and its mesh: the far glass twin of the building's glass,
+# a still door or window, a kit piece, a library asset, the building's glass, the far version, or other.
+def without_nanite_reason(component, mesh):
+    tags = tags_of(component)
+    path = mesh.get_path_name() if mesh is not None else ""
+    name = path.rsplit("/", 1)[-1].split(".")[0]
+    if FAR_GLASS_TAG in tags:
+        return "far glass twin"
+    if STATIC_LEAF_TAG in tags or "/Openings/" in path:
+        return "still door or window"
+    if path.startswith(KIT_FOLDER):
+        return "kit piece"
+    if path.startswith(LIBRARY_FOLDER):
+        return "library asset"
+    if GLASS_NAME.search(name):
+        return "building glass"
+    if FAR_TAG in tags or "/Meshes/Far/" in path:
+        return "far version"
+    return "other"
+
+
 # Adds the mesh components of an actor to a cost: how many there are, use Nanite, are static, cast no shadow, are
-# instanced and hold how many instances, and the mesh assets they show with how many of those use Nanite.
+# instanced and hold how many instances, are hidden for good, show Plynth-made parts (and of those, the merged small
+# parts of a floor) or shared kit pieces, and the mesh assets they show with how many of those use Nanite.
 def add_meshes(cost, actor, prefix, assets):
     for component in actor.get_components_by_class(unreal.StaticMeshComponent):
         cost[prefix + "meshes"] += 1
         mesh, nanite = mesh_nanite(component)
         if nanite:
             cost[prefix + "nanite"] += 1
+        if is_hidden(component):
+            cost[prefix + "hidden"] += 1
         if mesh is not None:
             assets[mesh.get_path_name()] = nanite
         if "STATIC" in str(component.get_editor_property("mobility")).upper():
@@ -495,8 +578,15 @@ def add_meshes(cost, actor, prefix, assets):
         if count is not None:
             cost[prefix + "instanced"] += 1
             cost[prefix + "instances"] += int(count())
-        if STATIC_LEAF_TAG in tags_of(component):
+        tags = tags_of(component)
+        if STATIC_LEAF_TAG in tags:
             cost[prefix + "still_openings"] += int(count()) if count is not None else 1
+        if PART_TAG in tags:
+            cost[prefix + "parts"] += 1
+        if MERGED_TAG in tags:
+            cost[prefix + "merged"] += 1
+        if mesh is not None and KIT_MESH in mesh.get_path_name():
+            cost[prefix + "kit"] += 1
 
 
 # Returns the component tags of a component as text, empty when it has none.
@@ -529,14 +619,17 @@ def real_openings(actor):
 
 
 # Counts what one copy of a building draws: its mesh components, how many use Nanite, are static or cast no shadow,
-# its instances, the doors and windows that are still meshes away from the player, the meshes of its door
+# its instances, the doors and windows that are still meshes away from the player, the components of parts, merged
+# parts and kit pieces, the meshes of its door
 # and window child actors, the mesh assets that use Nanite, and its lights with how many cast shadows and fade out at a
 # distance.
 def building_cost(actor):
     cost = dict((name, 0) for name in ("meshes", "nanite", "static", "no_shadow", "instanced", "instances",
-                                       "still_openings", "child_actors", "child_meshes", "child_nanite",
-                                       "child_static", "child_no_shadow", "child_instanced", "child_instances",
-                                       "child_still_openings", "lights", "shadowed_lights", "faded_lights"))
+                                       "still_openings", "hidden", "parts", "merged", "kit", "child_actors",
+                                       "child_meshes", "child_nanite", "child_static", "child_no_shadow",
+                                       "child_instanced", "child_instances", "child_still_openings", "child_hidden",
+                                       "child_parts", "child_merged", "child_kit", "lights", "shadowed_lights",
+                                       "faded_lights"))
     assets = {}
     add_meshes(cost, actor, "", assets)
     for holder in door_holders(actor):
@@ -654,6 +747,44 @@ def spot_number(spots, actor):
     return min(range(len(spots)), key=lambda number: math.hypot(spots[number][1] - where.x, spots[number][2] - where.y))
 
 
+# Asks a PCG component to generate even when it has before, and gives the editor's record of the generation to wait on,
+# or None when the component was asked itself. Unreal Engine 5.4 to 5.8 give scripts the component's generate; 5.9
+# hides generate and generate_local from scripts (ScriptNoExport in PCGComponent.h), so there the PCG editor subsystem
+# runs it (execute_graph_instance, PCGEditorSubsystem.h), which schedules the component's own generation and returns at
+# once. Raises when the engine gives neither.
+def start_generation(component):
+    for name in ("generate", "generate_local"):
+        call = getattr(component, name, None)
+        if call is not None:
+            call(True)
+            return None
+    kind = getattr(unreal, "PCGEditorSubsystem", None)
+    system = unreal.get_editor_subsystem(kind) if kind is not None else None
+    run = getattr(system, "execute_graph_instance", None)
+    if run is None:
+        raise RuntimeError("this Unreal Engine gives scripts no way to generate a PCG component")
+    waiting = run(component)
+    if waiting is None:
+        raise RuntimeError("the PCG editor subsystem did not start the generation")
+    return waiting
+
+
+# Reads one value of the editor's record of a generation, by its script name, or None when it has none.
+def record_value(record, name):
+    try:
+        return record.get_editor_property(name)
+    except Exception:
+        return getattr(record, name, None)
+
+
+# Gives (finished, error) of the editor's record of a generation: whether it finished, and the error it ended with,
+# empty when none. A component asked itself has no record, so it counts as running without an error.
+def generation_state(record):
+    if record is None:
+        return False, ""
+    return bool(record_value(record, "is_complete")), str(record_value(record, "error") or "")
+
+
 class PcgScatter:
     # Scatters the copies with a PCG graph on a PCG volume that only generates when asked, and waits for them.
     def __init__(self, classes, spots, now):
@@ -662,6 +793,7 @@ class PcgScatter:
         self.started = now
         self.volume = None
         self.component = None
+        self.waiting = None
 
     # Makes the graph, places the volume and asks it to generate. Raises when any of it is missing or fails.
     def start(self):
@@ -677,11 +809,14 @@ class PcgScatter:
         self.component.set_editor_property("is_component_partitioned", False)
         self.component.set_editor_property("generation_trigger", unreal.PCGComponentGenerationTrigger.GENERATE_ON_DEMAND)
         self.component.set_graph(graph)
-        self.component.generate(True)
+        self.waiting = start_generation(self.component)
 
     # Gives the copies once PCG has spawned one for every spot, None while it is still at work. Raises when it takes
-    # longer than PCG_WAIT_SECONDS or spawns more than asked.
+    # longer than PCG_WAIT_SECONDS, spawns more than asked or the editor says the generation failed.
     def check(self, now):
+        complete, error = generation_state(self.waiting)
+        if complete and error:
+            raise RuntimeError("PCG did not generate: %s" % error)
         copies = class_copies(self.classes)
         if len(copies) > len(self.spots):
             raise RuntimeError("PCG spawned %d copies for %d spots" % (len(copies), len(self.spots)))
@@ -709,13 +844,14 @@ def wait_for_rendering():
     return round(clock() - started, 1)
 
 
-# Returns how the project draws, as the link reads it: whether it allows baked lighting and whether its shaders
-# include shader model 6, without which Unreal draws the fallback of every Nanite mesh.
+# Returns how the project draws, as the link reads it: whether it allows baked lighting, whether its shaders include
+# shader model 6, without which Unreal draws the fallback of every Nanite mesh, and its r.HZBOcclusion.
 def project_drawing():
     def read():
         from plynth_unreal import project_settings
         return {"static_lighting": project_settings.static_lighting_allowed(),
-                "shader_model_6": project_settings.draws_nanite()}
+                "shader_model_6": project_settings.draws_nanite(),
+                "hzb_occlusion": project_settings.hzb_occlusion()}
     return optional("reading the project's drawing settings", read)
 
 
@@ -728,8 +864,9 @@ def save_city(level):
     return bool(mapped) and bool(copies)
 
 
-# Counts the building copies and the HLOD actors the simulated world has loaded, every actor in it, and the copies
-# whose doors and windows are real now with how many real doors and windows there are, or None when it cannot tell.
+# Counts the building copies and the HLOD actors the simulated world has loaded, every actor in it, the copies whose
+# doors and windows are real now with how many real doors and windows there are, and the copies' lights with how many
+# of them are in the scene now (the near lights components run in the simulated world), or None when it cannot tell.
 def loaded_counts():
     def count():
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -739,11 +876,14 @@ def loaded_counts():
         hlods = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.WorldPartitionHLOD)
         found = {"copies": len(copies), "hlod_actors": len(hlods),
                  "actors": len(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor)),
-                 "near_copies": 0, "real_openings": 0}
+                 "near_copies": 0, "real_openings": 0, "lights": 0, "registered_lights": 0}
         for actor in copies:
             real, near = real_openings(actor)
             found["real_openings"] += real
             found["near_copies"] += 1 if near else 0
+            for light in actor.get_components_by_class(unreal.LightComponent):
+                found["lights"] += 1
+                found["registered_lights"] += 1 if registered(light) else 0
         return found
     return optional("counting the loaded copies", count)
 
@@ -780,6 +920,128 @@ def show_copy_lights(visible):
             light.set_visibility(visible, False)
             changed += 1
     return changed
+
+
+# Says whether a light is in the scene: shown, not hidden in the game, and with some brightness, as the engine decides
+# when it adds a light to the scene (ULightComponent::CreateRenderState_Concurrent).
+def registered(light):
+    try:
+        return bool(light.is_visible()) and float(light.get_editor_property("intensity")) > 0.0
+    except Exception:
+        return bool(light.get_editor_property("visible"))
+
+
+# Returns the near lights component of a building copy, or None when it has none.
+def near_lights_of(actor, near_class):
+    if near_class is None:
+        return None
+    found = list(actor.get_components_by_class(near_class))
+    return found[0] if found else None
+
+
+# Gives the engine's max draw distance scale of lights, 1 when it cannot be read.
+def draw_scale():
+    return optional("reading %s" % DRAW_SCALE,
+                    lambda: float(unreal.SystemLibrary.get_console_variable_float_value(DRAW_SCALE)), 1.0) or 1.0
+
+
+# Says whether a copy's lights show with the camera at a distance in centimetres, as its near lights component decides:
+# within NearDistance while hidden, within FarDistance while shown, both scaled up by a draw distance scale above 1.
+def lights_show(near, far, distance, lit, scale):
+    limit = far if lit else near
+    if scale > 1.0:
+        limit *= scale
+    return limit > distance
+
+
+class NearLightsStandIn:
+    # Does in the editor what each copy's near lights component does in the game, which an editor world never runs:
+    # every half second of the measure it hides the lights of each copy whose origin is beyond its distances from the
+    # camera and shows them again within them, with the same rule. The editor ignores the hidden in game flag, so it
+    # hides them with their visible flag, as the lights off measure does; the picture is the same, since a light that
+    # far has faded out. Holds every copy with the component: (location, NearDistance, FarDistance, lights, lit).
+    def __init__(self):
+        near_class = optional("loading the near lights class",
+                              lambda: unreal.EditorAssetLibrary.load_blueprint_class(NEAR_LIGHTS_CLASS))
+        self.scale = draw_scale()
+        self.copies = []
+        self.lights = 0
+        self.last = None
+        tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for actor in tools.get_all_level_actors():
+            if COPY_TAG not in [str(tag) for tag in actor.get_editor_property("tags")]:
+                continue
+            lights = list(actor.get_components_by_class(unreal.LightComponent))
+            self.lights += len(lights)
+            component = near_lights_of(actor, near_class)
+            if component is None or not lights:
+                continue
+            spot = actor.get_actor_location()
+            self.copies.append({"at": (spot.x, spot.y, spot.z), "lights": lights, "lit": True,
+                                "near": float(component.get_editor_property("NearDistance")),
+                                "far": float(component.get_editor_property("FarDistance"))})
+
+    # Gives how many lights of the copies would show at each of the camera's locations in turn, every light shown at
+    # the start as at the start of play, without changing anything.
+    def counts_along(self, locations):
+        lit = [True] * len(self.copies)
+        counts = []
+        for location in locations:
+            for index, entry in enumerate(self.copies):
+                lit[index] = lights_show(entry["near"], entry["far"], math.dist(entry["at"], location), lit[index],
+                                         self.scale)
+            counts.append(sum(len(entry["lights"]) for index, entry in enumerate(self.copies) if lit[index]))
+        return counts
+
+    # Applies the rule with the camera at a location: hides or shows the lights of each copy whose state changes.
+    def apply(self, location):
+        for entry in self.copies:
+            lit = lights_show(entry["near"], entry["far"], math.dist(entry["at"], location), entry["lit"], self.scale)
+            if lit != entry["lit"]:
+                for light in entry["lights"]:
+                    light.set_visibility(lit, False)
+                entry["lit"] = lit
+        self.last = clock()
+
+    # Follows the camera: looks again when half a second has gone since the last look, as the component's timer does.
+    def camera_at(self, location):
+        if self.last is None or clock() - self.last >= 0.5:
+            self.apply(tuple(location))
+
+    # Gives how many lights of the placed copies are in the scene now, as the engine holds them.
+    def registered_now(self):
+        return sum(1 for entry in self.copies for light in entry["lights"] if registered(light))
+
+    # Shows every light it hid.
+    def undo(self):
+        for entry in self.copies:
+            if not entry["lit"]:
+                for light in entry["lights"]:
+                    light.set_visibility(True, False)
+                entry["lit"] = True
+
+
+# Starts the near lights stand-in at the fixed camera and gives what it found: the copies with the component, their
+# lights, how many lights are in the scene at the fixed camera as the engine holds them after the first look and as the
+# rule counts them, the fewest, the mean and the most along the fly path, and the draw distance scale.
+def start_near_lights(half):
+    stand_in = NearLightsStandIn()
+    location, _ = fixed_camera(half)
+    rule = stand_in.counts_along([location])[0]
+    fly = stand_in.counts_along([fly_camera(half, index / float(FLY_SAMPLES - 1))[0] for index in range(FLY_SAMPLES)])
+    stand_in.apply(location)
+    found = {"copies": len(stand_in.copies), "lights": stand_in.lights, "registered_fixed": stand_in.registered_now(),
+             "rule_fixed": rule, "draw_scale": stand_in.scale,
+             "fly": {"fewest": min(fly), "mean": round(sum(fly) / float(len(fly)), 1), "most": max(fly)}}
+    CAMERA_FOLLOWERS.append(stand_in)
+    return stand_in, found
+
+
+# Stops the near lights stand-in and shows every light again.
+def stop_near_lights(stand_in):
+    if stand_in in CAMERA_FOLLOWERS:
+        CAMERA_FOLLOWERS.remove(stand_in)
+    stand_in.undo()
 
 
 # Shows or hides the open world template's volumetric cloud. Gives how many cloud components it changed.
@@ -833,13 +1095,16 @@ def copy_and_children(actor):
     return found
 
 
-# Counts over every placed copy: the mesh components, those without Nanite (each one costs an occlusion test) and
-# how many of them are kept out of occlusion tests, the components without distance field lighting and without
-# collision, and the unique materials they draw with, with how many are material instances and shared ones.
+# Counts over every placed copy: the mesh components, those hidden for good (no scene proxy, so never drawn and never
+# tested), those drawn without Nanite (each one costs a hardware occlusion query while r.HZBOcclusion is 0) with how
+# many for each reason (without_nanite_reason) and how many of the hidden ones lack Nanite, the components without
+# distance field lighting and without collision, and the unique materials they draw with, with how many are material
+# instances and shared ones.
 def census():
     tools = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    found = dict((name, 0) for name in ("copies", "components", "not_nanite", "no_occlusion_test", "no_distance_field",
-                                        "no_collision"))
+    found = dict((name, 0) for name in ("copies", "components", "hidden", "not_nanite", "hidden_not_nanite",
+                                        "no_distance_field", "no_collision"))
+    reasons = {}
     unknown = set()
     materials = {}
     for actor in tools.get_all_level_actors():
@@ -850,15 +1115,17 @@ def census():
             for component in owner.get_components_by_class(unreal.StaticMeshComponent):
                 found["components"] += 1
                 try:
-                    nanite = mesh_nanite(component)[1]
+                    mesh, nanite = mesh_nanite(component)
                 except Exception:
-                    nanite = None
-                occlusion = first_setting(component, OCCLUSION_SETTINGS)
-                if occlusion is None:
-                    unknown.add("occlusion")
-                if nanite is not True:
+                    mesh, nanite = None, None
+                hidden = is_hidden(component)
+                found["hidden"] += 1 if hidden else 0
+                if nanite is not True and hidden:
+                    found["hidden_not_nanite"] += 1
+                elif nanite is not True:
                     found["not_nanite"] += 1
-                    found["no_occlusion_test"] += 1 if occlusion is True else 0
+                    reason = without_nanite_reason(component, mesh)
+                    reasons[reason] = reasons.get(reason, 0) + 1
                 distance = first_setting(component, DISTANCE_FIELD_SETTINGS)
                 if distance is None:
                     unknown.add("distance field lighting")
@@ -872,6 +1139,7 @@ def census():
                         materials[material.get_path_name()] = type(material).__name__
                 except Exception:
                     unknown.add("materials")
+    found["not_nanite_by_reason"] = dict(sorted(reasons.items()))
     found["materials"] = len(materials)
     found["material_instances"] = sum(1 for kind in materials.values() if "MaterialInstance" in kind)
     found["shared_material_instances"] = sum(1 for path in materials if path.startswith(SHARED_PREFIX))
@@ -882,8 +1150,9 @@ def census():
     return found
 
 
-# Makes the copy nearest a point the actor every loaded copy's doors and windows measure their distance from, as the
-# player would be there, since a simulated world has no player. Gives the copy's label and how many copies watch it.
+# Makes the copy nearest a point the actor every loaded copy's doors and windows and its near lights measure their
+# distance from, as the player would be there, since a simulated world has no player or camera of its own. Gives the
+# copy's label and how many copies watch it for their doors and for their lights.
 def watch_from(point):
     def watch():
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -898,13 +1167,15 @@ def watch_from(point):
             spot = actor.get_actor_location()
             return math.hypot(spot.x - point[0], spot.y - point[1])
         nearest = min(copies, key=away)
-        switch = unreal.EditorAssetLibrary.load_blueprint_class(OPENINGS_CLASS)
-        watching = 0
-        for actor in copies if switch is not None else []:
-            for component in actor.get_components_by_class(switch):
-                component.set_editor_property("Watcher", nearest)
-                watching += 1
-        return {"watcher": nearest.get_actor_label(), "copies": watching}
+        watching = {}
+        for key, path in (("copies", OPENINGS_CLASS), ("light_copies", NEAR_LIGHTS_CLASS)):
+            switch = unreal.EditorAssetLibrary.load_blueprint_class(path)
+            watching[key] = 0
+            for actor in copies if switch is not None else []:
+                for component in actor.get_components_by_class(switch):
+                    component.set_editor_property("Watcher", nearest)
+                    watching[key] += 1
+        return dict(watcher=nearest.get_actor_label(), **watching)
     return optional("setting the actor the doors and windows watch", watch)
 
 
@@ -965,8 +1236,13 @@ class Run:
         self.stages = [("measure", "empty"), ("place", None), ("ready", None), ("warmup", None), ("measure", "city")]
         if self.settings["lights_off"]:
             self.stages += [("lights", "off"), ("settle", None), ("measure", LIGHTS_OFF_LABEL), ("lights", "on")]
+        if self.settings["near_lights"]:
+            self.stages += [("near_lights", "on"), ("settle", None), ("measure", NEAR_LIGHTS_LABEL),
+                            ("near_lights", "off")]
         if self.settings["clouds_off"]:
             self.stages += [("clouds", "off"), ("settle", None), ("measure", CLOUDS_OFF_LABEL), ("clouds", "on")]
+        if self.settings["hzb"]:
+            self.stages += [("occlusion", "hzb"), ("settle", None), ("measure", HZB_LABEL), ("occlusion", "back")]
         self.stages += [("picture", None), ("save", None)]
         self.placed = 0
         self.progress("started")
@@ -994,11 +1270,14 @@ class Run:
         self.do(kind, label, now)
 
     # Does one stage of the all loaded session. The city with every copy loaded gets the ProfileGPU tree; the measures with
-    # the lights or the cloud hidden skip the memory report, which neither changes.
+    # the lights or the cloud hidden or the other occlusion test skip the memory report, which none of them changes.
     def do(self, kind, label, now):
         if kind == "measure":
             self.measure = Measure(label, roof_views(self.half), self.settings["measure_seconds"],
-                                   memory=label not in (LIGHTS_OFF_LABEL, CLOUDS_OFF_LABEL), profile_gpu=label == "city")
+                                   memory=label not in (LIGHTS_OFF_LABEL, NEAR_LIGHTS_LABEL, CLOUDS_OFF_LABEL, HZB_LABEL),
+                                   profile_gpu=label == "city")
+        elif kind == "occlusion":
+            self.switch_occlusion(label == "hzb")
         elif kind == "clouds":
             key = "clouds_hidden" if label == "off" else "clouds_shown"
             self.result[key] = optional("showing or hiding the template's volumetric cloud",
@@ -1007,6 +1286,8 @@ class Run:
             key = "lights_hidden" if label == "off" else "lights_shown"
             self.result[key] = optional("showing or hiding the lights of the copies",
                                         lambda: show_copy_lights(label == "on"))
+        elif kind == "near_lights":
+            self.near_lights(label == "on")
         elif kind == "settle":
             self.until = clock() + float(self.settings["settle_seconds"])
         elif kind == "place":
@@ -1034,6 +1315,27 @@ class Run:
             self.result["picture"] = take_picture(os.path.join(self.out, "city.png"), location, (0.0, 0.0, 0.0))
         elif kind == "save" and self.settings["save_level"]:
             self.result["saved_level"] = save_city(self.settings["level"])
+
+    # Starts the stand-in of the copies' near lights components at the fixed camera, noting how many lights are in the
+    # scene, or stops it and shows every light again.
+    def near_lights(self, on):
+        if on:
+            started = optional("starting the near lights", lambda: start_near_lights(self.half))
+            self.near_stand_in, self.result["near_lights"] = started if started else (None, None)
+        elif getattr(self, "near_stand_in", None) is not None:
+            optional("stopping the near lights", lambda: stop_near_lights(self.near_stand_in))
+            self.near_stand_in = None
+
+    # Tests the pieces without Nanite in one pass (r.HZBOcclusion 1), noting the value the editor had, or puts that
+    # value back.
+    def switch_occlusion(self, hzb):
+        if hzb:
+            self.result["hzb_before"] = optional(
+                "reading r.HZBOcclusion", lambda: int(unreal.SystemLibrary.get_console_variable_int_value(HZB_VARIABLE)))
+            console("%s 1" % HZB_VARIABLE)
+            self.result["hzb_set"] = True
+        else:
+            console("%s %d" % (HZB_VARIABLE, self.result.get("hzb_before") or 0))
 
     # Looks whether PCG has spawned every copy; then labels and tags them by their grid spot. Any problem takes away
     # what PCG made and leaves the copies to Python.
@@ -1386,6 +1688,7 @@ class Measure:
             entry = self.found[self.phase]
             entry["csv_file"] = path
             entry["csv"] = parse_csv(read_text(path)) if path else None
+            entry["frame_cap"] = phase_cap(entry, CAPS_MS)
             if self.profile_gpu and self.phase == "fixed":
                 console(PROFILE_GPU)
                 entry["profile_gpu"] = "editor log"

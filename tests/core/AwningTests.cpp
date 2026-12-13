@@ -451,3 +451,39 @@ TEST_CASE("a plan with no awning builds no awning part", "[core][awning][parts]"
     const BuildPlan plan = makeBuildPlan(p, {});
     for (const BuildPart& part : plan.floorParts.at(0)) CHECK(part.kind != "awning");
 }
+
+TEST_CASE("an awning on a curved wall has its runs meet on the bisector with no gap or overlap", "[core][awning][parts][roof246]")
+{
+    for (const char* style : {"dome", "box", "sloped"}) {
+        for (const WallSide side : {WallSide::Left, WallSide::Right}) {
+            INFO(style);
+            Awning a = awningOnW1();
+            a.style = style;
+            a.side = side;
+            Id id;
+            Project p = test::squareProjectWithWalls();
+            p.plan.floors[0].walls[0].bulge = 0.8;
+            AddAwningCommand add("f1", a);
+            test::requireOk(add.apply(p));
+            id = add.newAwningId();
+            const BuildPlan plan = makeBuildPlan(p, {});
+            const BuildPart* part = partFor(plan, id);
+            REQUIRE(part);
+            double volume = 0.0;
+            CHECK(closed(*part, volume));
+            // Every joint between two runs is one set of corners, so the end cap of a run is the start cap of the next.
+            std::map<std::vector<Key>, int> caps;
+            for (const PartFace& face : part->faces) {
+                std::vector<Key> keys;
+                for (const Vec3& v : face.outline) keys.push_back(keyOf(v));
+                std::sort(keys.begin(), keys.end());
+                ++caps[keys];
+            }
+            std::size_t shared = 0;
+            for (const auto& [keys, count] : caps) {
+                if (count >= 2) ++shared;
+            }
+            CHECK(shared >= 2);
+        }
+    }
+}

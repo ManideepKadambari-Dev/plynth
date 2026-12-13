@@ -452,7 +452,10 @@ Status makeInput(const LibraryExportRequest& request, const LibraryWanted& wante
             if (!material.uvMap.empty()) entry["uv_map"] = material.uvMap;
             materials.push_back(std::move(entry));
             const std::string plain = withoutBlenderNumber(material.name);
-            if (overrides.count(plain) == 0) out.built.push_back(builtFrom(material.name, wanted.id, {}, material.maps, folder));
+            if (overrides.count(plain) == 0) {
+                out.built.push_back(builtFrom(material.name, wanted.id, {}, material.maps, folder));
+                out.built.back().source = material.source;
+            }
         }
         Json variant = Json::object();
         Json hidden = Json::array();

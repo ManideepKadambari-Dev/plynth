@@ -2,8 +2,10 @@ import time
 
 import unreal
 
-from .. import assembly, components, ue
+from .. import assembly, components, light_scale, ue
 from .. import blueprint_plan as bp
+from .. import game_classes as gc
+from .. import lights_near, room_lights
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
@@ -21,7 +23,7 @@ def blueprint_path(ctx):
 
 
 # Works out what the building's Blueprint holds this send, before anything is made: the components and the moving
-# pieces. Refuses a route this version does not make.
+# pieces, with the lights scaled to the level's sun. Refuses a route this version does not make.
 @step("assembly", 84, "bad_job")
 def gather(ctx):
     route = assembly.route_of(ctx.job)
@@ -29,6 +31,8 @@ def gather(ctx):
         raise LinkError("bad_job", "The job asks for the %s route, but this version makes each building as one "
                         "Blueprint only. Choose the Blueprint route in Plynth." % route)
     specs, ctx.piece_specs = assembly.plan(ctx)
+    light_scale.apply(ctx, specs)
+    specs = room_lights.apply_to(ctx, specs)
     ctx.components = bp.full_specs(specs)
     ctx.exterior_components = bp.exterior_specs(specs)
     ctx.groups = assembly.groups_of(ctx.job)
@@ -126,6 +130,7 @@ def run(ctx):
     ctx.components = opening_holders.convert(ctx, ctx.components, bp.blueprint_name(ctx.building))
     ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
                                                       bp.interior_blueprint_name(ctx.building))
+    ctx.components = add_near_lights(ctx, ctx.components)
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
     if action != "created":
@@ -150,6 +155,21 @@ def run(ctx):
         place(ctx, blueprint)
 
 
+# Returns the building's components with the near lights component when every Plynth light fades out by a max draw
+# distance and its class is there, so the lights leave the scene in the game while the camera is too far for them to
+# show. The lights never move into the inside Blueprint, so the building's own Blueprint is the one that holds it.
+def add_near_lights(ctx, specs):
+    out = lights_near.convert(specs, ue.load(gc.class_path("near_lights")) is not None)
+    found = lights_near.component_of(out)
+    if found is not None and getattr(ctx, "room_data", None):
+        found["values"]["data"].update(ctx.room_data)
+    if found is not None and "props" in (getattr(ctx, "groups", None) or ()):
+        ctx.result.note("%s: its %d lights leave the scene in the game while the camera is more than %g m away." % (
+            bp.blueprint_name(ctx.building), len(lights_near.lights_of(out)),
+            round(found["values"]["data"]["FarDistance"] / lights_near.CM, 1)))
+    return out
+
+
 # Brings the Blueprint's components in line with the plan (the building's components unless others are given). The
 # root is static when the project draws without baked lighting, unless static says otherwise. Returns the diff it
 # carried out.
@@ -166,7 +186,7 @@ def update(ctx, blueprint, planned=None, static=None):
     for item in plan["change"]:
         components.write(ctx, found_template(found, item["name"]), item)
     for item in plan["add"]:
-        parent = actor_root if item["kind"] in ("switch", "openings") else root
+        parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
         _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
         components.write(ctx, template, item)
     return plan
@@ -181,12 +201,15 @@ def found_template(found, name):
 
 
 # Gives the Blueprint's default object the building's actor tags (and any extra ones), so every placed copy carries
-# them. path is the Blueprint's package path, the building's own when none is given.
-def set_class_tags(ctx, blueprint, path=None, extra=()):
+# them. path is the Blueprint's package path, the building's own when none is given. Without level_tag the building's
+# level tag is left out, as the copies of other versions of the building must not look like an older send's actors.
+def set_class_tags(ctx, blueprint, path=None, extra=(), level_tag=True):
     try:
         actor_class = unreal.EditorAssetLibrary.load_blueprint_class(path or blueprint_path(ctx))
         default = unreal.get_default_object(actor_class)
         wanted = actor_tags(ctx) + list(extra)
+        if not level_tag:
+            wanted = [tag for tag in wanted if tag != ctx.job["level"]["tag"]]
         if [str(tag) for tag in default.get_editor_property("tags")] != wanted:
             default.set_editor_property("tags", [unreal.Name(tag) for tag in wanted])
     except Exception as error:

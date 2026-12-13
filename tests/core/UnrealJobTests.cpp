@@ -135,6 +135,22 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
+TEST_CASE("a building named like a shared folder of Content/Plynth gets its own folder", "[core][link][unreal]")
+{
+    CHECK(unrealBuildingName("Kit") == "Kit_Building");
+    CHECK(unrealBuildingName("library") == "library_Building");
+    CHECK(unrealBuildingName("SHARED") == "SHARED_Building");
+    CHECK(unrealBuildingName("Classes") == "Classes_Building");
+    CHECK(unrealBuildingName("Data Layers") == "Data_Layers");
+    CHECK(unrealBuildingName("DataLayers") == "DataLayers_Building");
+    CHECK(unrealBuildingName("Kitchen") == "Kitchen");
+    JobFixture f;
+    f.delivery.project.settings.name = "Kit";
+    const nlohmann::json job = f.job();
+    CHECK(job["building"] == "Kit_Building");
+    CHECK(job["content_path"] == "/Game/Plynth/Kit_Building");
+}
+
 TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal][reuse]")
 {
     JobFixture f;
@@ -169,6 +185,14 @@ TEST_CASE("the Unreal job carries the small props switch only when off", "[core]
     CHECK(f.job()["cheap_small_props"] == false);
 }
 
+TEST_CASE("the Unreal job carries the merge parts switch only when off", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("merge_parts"));
+    f.delivery.options.mergeParts = false;
+    CHECK(f.job()["merge_parts"] == false);
+}
+
 TEST_CASE("the Unreal job carries the openings settings only when changed", "[core][link][unreal][openings]")
 {
     JobFixture f;
@@ -197,6 +221,25 @@ TEST_CASE("the Unreal job carries the cull classes of the project's budget only 
     CHECK(classes[0] == nlohmann::json{{"name", "tiny"}, {"max_side", 0.15}, {"distance", 0.0}});
     CHECK(classes[1] == nlohmann::json{{"name", "small"}, {"max_side", 0.5}, {"distance", 25.0}});
     CHECK(classes[2]["name"] == "medium");
+}
+
+TEST_CASE("the Unreal job never gives the farOut version a swap distance of 0", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    f.writeOut("My_Flat_Far.fbx", "FAKEFAR");
+    ExportFarOutput farOut;
+    farOut.file = "My_Flat_Far.fbx";
+    farOut.texture = "T_My_Flat_Far_BaseColor.png";
+    farOut.triangles = 500;
+    farOut.distance = 350.0;
+    f.exported.budget.farOutput = farOut;
+    CHECK(f.job()["export_choices"]["far_proxy"]["distance"] == 350.0);
+    f.exported.budget.farOutput->distance = 0.0;
+    f.exported.budget.budget.farProxy.distance = 250.0;
+    CHECK(f.job()["export_choices"]["far_proxy"]["distance"] == 250.0);
+    nlohmann::json zero = f.job();
+    zero["export_choices"]["far_proxy"]["distance"] = 0.0;
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", zero).empty());
 }
 
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
@@ -669,6 +712,14 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     CHECK(cleanJob["clean"] == nlohmann::json{{"dry_run", false}});
     INFO(schemaProblem("unreal-job.schema.json", cleanJob));
     CHECK(schemaProblem("unreal-job.schema.json", cleanJob).empty());
+    f.delivery.cleanOnly = {"/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"};
+    const nlohmann::json onlyJob = f.job();
+    CHECK(onlyJob["clean"] == nlohmann::json{{"dry_run", false}, {"only", nlohmann::json::array({"/Game/Plynth/Shared/Textures/T_free_C_5f6a7b8c"})}});
+    INFO(schemaProblem("unreal-job.schema.json", onlyJob));
+    CHECK(schemaProblem("unreal-job.schema.json", onlyJob).empty());
+    f.delivery.cleanDelete = false;
+    CHECK(f.job()["clean"] == nlohmann::json{{"dry_run", true}});
+    f.delivery.cleanDelete = true;
     f.delivery.action = EngineAction::Send;
     CHECK_FALSE(f.job().contains("remove"));
     CHECK_FALSE(f.job().contains("clean"));
@@ -869,6 +920,16 @@ TEST_CASE("the Unreal job carries packed_level only when the link asks for it", 
     f.delivery.options.packedLevel = true;
     const nlohmann::json job = f.job();
     CHECK(job["packed_level"] == true);
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+}
+
+TEST_CASE("the Unreal job carries light_scale only when the link sets one", "[core][link][unreal][lights]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("light_scale"));
+    f.delivery.options.lightScale = 0.005;
+    const nlohmann::json job = f.job();
+    CHECK(job["light_scale"] == 0.005);
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
 }
 

@@ -23,8 +23,5 @@
   "light_level": 1.0,
   "weathering": 0.0,
   "ruin": 0.0,
-  "window_fill": null,
-  "dressing_tags": [
-    "plain"
-  ]
+  "window_fill": null
 }

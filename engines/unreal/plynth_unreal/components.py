@@ -13,6 +13,9 @@ CLASS_NAMES = {"mesh": "StaticMeshComponent", "instanced": "InstancedStaticMeshC
                "holder": "ChildActorComponent"}
 
 LIB = None
+# The end cull distance of an instanced component that only has a nearest distance, in centimetres: Unreal applies an
+# instance's nearest distance only when it also has an end, so the end lies farther than any level reaches.
+NO_END_CM = 2000000000
 
 
 # Returns the engine's subobject data library, which reads a component handle.
@@ -28,13 +31,14 @@ def subsystem():
     return unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
 
 
-# Returns the engine class of a class key. The light switch and the near openings component are Plynth's own
-# component classes.
+# Returns the engine class of a class key. The light switch, the near openings and the near lights components are
+# Plynth's own component classes.
 def engine_class(key):
-    if key in ("switch", "openings"):
+    if key in ("switch", "openings", bp.NEAR_OPENINGS_KEY, "near_lights"):
+        key = "openings" if key == bp.NEAR_OPENINGS_KEY else key
         found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path(key))
         if found is None:
-            what = "light switch" if key == "switch" else "near openings"
+            what = {"switch": "light switch", "openings": "near openings", "near_lights": "near lights"}[key]
             raise LinkError("level_failed", "The %s class %s is missing." % (what, gc.class_path(key)))
         return found
     return getattr(unreal, CLASS_NAMES[key])
@@ -163,6 +167,8 @@ def write(ctx, template, item):
         write_spline(template, values)
     elif kind == "openings":
         write_openings(template, values.get("data") or {})
+    elif kind == "near_lights":
+        write_near_lights(template, values.get("data") or {})
 
 
 # Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
@@ -184,6 +190,7 @@ def write_mesh(ctx, template, item):
 def write_draw(template, values):
     set_mobility(template, values.get("mobility") or "movable")
     ue.try_set(template, "cast_shadow", bool(values.get("cast_shadow", True)))
+    write_hidden(template, values)
     rigid = ue.enum_value("ShadowCacheInvalidationBehavior", SHADOW_CACHE)
     if rigid is not None:
         ue.try_set(template, "shadow_cache_invalidation_behavior", rigid)
@@ -192,22 +199,35 @@ def write_draw(template, values):
     write_pieces(template, values)
 
 
-# The engine's switches of a mesh component that the plan's piece values set (issues 272 and 274), as (value key,
-# property, value when the plan sets it, the engine's default).
-PIECE_SWITCHES = (("skip_occlusion", "treat_as_background_for_occlusion", True, False),
-                  ("occluder", "use_as_occluder", False, True),
-                  ("distance_field", "affect_distance_field_lighting", False, True))
+# Hides a mesh component for good when the plan says hidden, so it keeps only its collision: never drawn in the game
+# and not shown in the editor, whatever turns its visibility on later. A template hidden before is shown again.
+def write_hidden(template, values):
+    hidden = bool(values.get("hidden"))
+    if hidden or ue.try_get(template, "hidden_in_game", False):
+        ue.try_set(template, "hidden_in_game", hidden)
+        ue.try_set(template, "visible", not hidden)
 
 
-# Sets what a glass piece, a small piece or a small prop skips: the occlusion test, acting as an occluder, Lumen's
-# distance fields and collision. A switch the plan no longer sets goes back to the engine's default, and a switch this
-# engine lacks is left with a warning.
+# The engine's switches of a mesh component that the plan's piece values set (issue 274), as (value key, property,
+# value when the plan sets it, the engine's default).
+PIECE_SWITCHES = (("distance_field", "affect_distance_field_lighting", False, True),)
+# Switches 0.5.5 set on glass and small pieces that do not stop the engine's occlusion queries (issue 278), as
+# (property, the value 0.5.5 set, the engine's default). A template that still holds the old value goes back.
+RETIRED_SWITCHES = (("treat_as_background_for_occlusion", True, False), ("use_as_occluder", False, True))
+
+
+# Sets what a small prop skips: Lumen's distance fields and collision. A switch the plan no longer sets goes back to
+# the engine's default, as does a switch of 0.5.5 that did nothing, and a switch this engine lacks is left with a
+# warning.
 def write_pieces(template, values):
     for key, name, wanted, default in PIECE_SWITCHES:
         if key in values:
             set_switch(template, name, wanted)
         elif ue.try_get(template, name, default) != default:
             set_switch(template, name, default)
+    for name, old, default in RETIRED_SWITCHES:
+        if ue.try_get(template, name, default) == old:
+            ue.try_set(template, name, default)
     if values.get("far"):
         return
     none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
@@ -251,20 +271,21 @@ def set_collision(template, enabled):
 
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
-# distance beyond which each instance stops drawing; no value takes an earlier distance away. The far version of the
-# building draws only beyond its swap distance, with no shadow and no collision.
+# distances each instance draws between; no value takes an earlier distance away. The far version of the building, one
+# instance, draws only beyond its swap distance, with no shadow and no collision.
 def write_distances(template, values, instanced):
     farthest = values.get("max_draw_cm")
     if instanced:
-        ue.try_set(template, "instance_end_cull_distance", int(round(farthest)) if farthest else 0)
+        nearest = int(round(float(values.get("min_draw_cm") or 0.0)))
+        end = int(round(farthest)) if farthest else (NO_END_CM if nearest else 0)
+        ue.try_set(template, "instance_min_draw_distance", nearest)
+        ue.try_set(template, "instance_end_cull_distance", end)
     else:
         ue.try_set(template, "ld_max_draw_distance", float(farthest or 0.0))
         ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))
     if values.get("far"):
         ue.try_set(template, "cast_shadow", False)
-        none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
-        if none is not None:
-            ue.try_set(template, "collision_enabled", none)
+        set_collision(template, False)
 
 
 # Returns the slot names of a mesh in its own order.
@@ -338,8 +359,7 @@ def set_custom_data(component, data):
 
 # Sets the custom primitive data of a component of a placed copy, kept in the level as that copy's own values. The
 # engine's setter of the default data marks the change on the copy; a whole struct set on a copy is put back from
-# the Blueprint when the copy is rebuilt. Only the first numbers change: the copy values after them (issue 268) stay
-# as the Blueprint gave them. Returns True when every value reads back.
+# the Blueprint when the copy is rebuilt. Only the numbers given change. Returns True when every value reads back.
 def set_copy_custom_data(component, data):
     numbers = [float(value) for value in data]
     try:
@@ -463,6 +483,19 @@ def write_openings(template, data):
             template.set_editor_property(name, value)
         except Exception as error:
             raise LinkError("level_failed", "The near openings component could not take %s: %s" % (name, error))
+
+
+# Sets the values of the near lights component: the distances at which the building's lights show and hide, how
+# often it looks, and the rooms of the room switch (room_lights.data), each a list of names, whole numbers, numbers or
+# switches.
+def write_near_lights(template, data):
+    lists = {"RoomIds": unreal.Name, "RoomTags": unreal.Name, "RoomWords": int, "RoomBits": float, "RoomForced": bool}
+    for name, value in sorted(data.items()):
+        value = [lists[name](part) for part in value] if name in lists else float(value)
+        try:
+            template.set_editor_property(name, value)
+        except Exception as error:
+            raise LinkError("level_failed", "The near lights component could not take %s: %s" % (name, error))
 
 
 # Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the

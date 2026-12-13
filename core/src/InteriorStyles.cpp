@@ -352,10 +352,6 @@ Status checkInteriorStyle(const InteriorStyle& style)
     if (style.windowFill && !style.windowFill->empty() && !lowerName(*style.windowFill)) {
         return invalid("The window fill must be a well formed lower case name.");
     }
-    for (const std::string& tag : style.dressingTags) {
-        const std::size_t n = characters(tag);
-        if (n == 0 || n > 64) return invalid("A dressing tag must be 1 to 64 characters.");
-    }
     return {};
 }
 
@@ -425,7 +421,6 @@ std::string interiorStyleToJson(const InteriorStyle& style)
     if (style.windowFill) {
         json["window_fill"] = style.windowFill->empty() ? nlohmann::ordered_json(nullptr) : nlohmann::ordered_json(*style.windowFill);
     }
-    if (!style.dressingTags.empty()) json["dressing_tags"] = style.dressingTags;
     return json.dump(2) + "\n";
 }
 
@@ -538,13 +533,7 @@ InteriorStyleParse parseInteriorStyle(std::string_view text)
             return refused("\"window_fill\" must be a fill name or null.", "/window_fill");
         }
     }
-    if (auto it = json.find("dressing_tags"); it != json.end()) {
-        if (!it->is_array()) return refused("The field \"dressing_tags\" must be a list.", "/dressing_tags");
-        for (std::size_t i = 0; i < it->size(); ++i) {
-            if (!(*it)[i].is_string()) return refused("A dressing tag must be text.", "/dressing_tags/" + std::to_string(i));
-            style.dressingTags.push_back((*it)[i].get<std::string>());
-        }
-    }
+    // "dressing_tags" served set dressing, removed in 0.6.0; an older file keeps opening and the field is ignored.
     if (const Status s = checkInteriorStyle(style); !s.ok()) return refused(s.message);
     return out;
 }

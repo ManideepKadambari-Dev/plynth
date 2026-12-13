@@ -235,8 +235,12 @@ void MaterialImportQueue::onDone(int id, const plynth::MaterialImportOutcome& ou
     if (outcome.status.ok() || cancelled) {
         items_.erase(found);
         emit itemsChanged();
+        QString note;
+        for (const plynth::BlenderWarning& warning : outcome.warnings)
+            if (warning.code == "inbox_not_moved")
+                note = fromCore(warning.message);
         if (!cancelled)
-            emit finished(true, fromCore(outcome.materialId), QString(), outcome.skipped, outcome.thumbnailFailed, origin);
+            emit finished(true, fromCore(outcome.materialId), note, outcome.skipped, outcome.thumbnailFailed, origin);
         startNext();
         return;
     }

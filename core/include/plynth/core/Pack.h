@@ -106,9 +106,8 @@ struct PackContents {
 };
 
 // What a project uses from a library, as marked and as resolveBuild resolves it with the library's choices (the
-// varied furniture of its seed, the catalog doors and windows picked for openings, the set dressing props): the
-// asset of every item and every door and window frame, the generator of every generator item, every set dressing
-// prop, every material materialsUsed names for either plan (with the generator items' materials, the trim and the
+// varied furniture of its seed and the catalog doors and windows picked for openings): the asset of every item and
+// every door and window frame, the generator of every generator item, every material materialsUsed names for either plan (with the generator items' materials, the trim and the
 // railing), every opening shape and trim profile that is not built in, and every room type that is not built in,
 // named as the library's assets catalog names it. Each once.
 PackContents packContents(const Project& project, const LibraryPaths& library);

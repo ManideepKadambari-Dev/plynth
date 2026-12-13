@@ -64,7 +64,9 @@ class MaterialInstanceConstant(MaterialInterface):
     def __init__(self, path):
         super().__init__(path, parent=None, scalar_parameter_values=[], vector_parameter_values=[],
                          texture_parameter_values=[],
-                         base_property_overrides=Obj(override_two_sided=False, two_sided=False))
+                         base_property_overrides=Obj(override_two_sided=False, two_sided=False,
+                                                     override_opacity_mask_clip_value=False,
+                                                     opacity_mask_clip_value=0.3333))
         self.switches = {}
 
 

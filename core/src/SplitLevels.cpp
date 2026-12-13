@@ -142,6 +142,14 @@ double levelAt(const Floor& floor, Vec2 position)
     return room ? roomLevel(floor, *room).floor : 0.0;
 }
 
+// The floor and ceiling of the room that holds a position.
+RoomLevel roomLevelAt(const Floor& floor, Vec2 position)
+{
+    if (!usesSplitLevels(floor)) return {0.0, floor.ceilingHeight};
+    const Room* room = roomHolding(floor, position);
+    return room ? roomLevel(floor, *room) : RoomLevel{0.0, floor.ceilingHeight};
+}
+
 // The levels on both sides of an opening.
 OpeningLevel openingLevel(const Floor& floor, const Opening& opening)
 {

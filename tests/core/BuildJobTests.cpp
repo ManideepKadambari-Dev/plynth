@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "BuildFixtures.h"
 #include "CatalogSupport.h"
 #include "FakeBlender.h"
@@ -1039,6 +1040,8 @@ TEST_CASE("the job lists the maps of every asset material", "[core][build][asset
         BuildAssetMaterial glass = fabric;
         glass.name = "Glass.001";
         glass.opacity = "D:/Library/assets/items/sofa/textures/maps/glass_001/opacity.png";
+        glass.uvMap = "PlynthBake";
+        glass.source = SourceSurface{true, "mask", 0.3};
         state.materials = {fabric, glass};
         return state;
     };
@@ -1056,6 +1059,14 @@ TEST_CASE("the job lists the maps of every asset material", "[core][build][asset
     REQUIRE(materials[0]["maps"]["occlusion"].is_null());
     REQUIRE(materials[1]["name"] == "Glass.001");
     REQUIRE(materials[1]["maps"]["opacity"] == "D:/Library/assets/items/sofa/textures/maps/glass_001/opacity.png");
+    // An asset cleaned before its maps were moved into the first UV map names the UV map, and the build is told.
+    REQUIRE_FALSE(materials[0].contains("uv_map"));
+    REQUIRE(materials[1]["uv_map"] == "PlynthBake");
+    // What the asset's model file said about sides and alpha is passed on, and left out when it said nothing.
+    for (const char* key : {"two_sided", "alpha_mode", "alpha_cutoff"}) REQUIRE_FALSE(materials[0].contains(key));
+    REQUIRE(materials[1]["two_sided"] == true);
+    REQUIRE(materials[1]["alpha_mode"] == "mask");
+    REQUIRE(materials[1]["alpha_cutoff"] == 0.3);
 
     const BuildPlan noMaps = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
     const Json bare = makeBuildJob(project, noMaps, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
@@ -1178,6 +1189,7 @@ TEST_CASE("the hulls of a gable roof lie on the covering planes", "[core][build]
     REQUIRE(roof->pieces.empty());
     REQUIRE(roof->hulls.size() >= 2);
     for (const std::vector<Vec3>& hull : roof->hulls) {
+        if (isUprightHull(hull)) continue;
         const std::size_t half = hull.size() / 2;
         bool onSome = false;
         for (const RoofFace& face : f2.roofs[0].faces) {

@@ -45,8 +45,6 @@ QString kindName(const std::string& kind)
 {
     if (kind == "item")
         return QObject::tr("Furniture and items");
-    if (kind == "dressing")
-        return QObject::tr("Set dressing");
     if (kind == "door")
         return QObject::tr("Doors");
     if (kind == "window")

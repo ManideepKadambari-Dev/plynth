@@ -62,7 +62,7 @@ using Json = nlohmann::ordered_json;
 //                "collision": [{"target": {"kind": "walls", "id": "f1"},
 //                               "pieces": [{"outline": [[x, y], ...], "bottom": 0.0, "top": 3.0}]}, ...],
 //                "generator_items": [generator item, ...],
-//                "trim": [trim, ...], "dressing": [prop, ...], "lights": [light, ...],
+//                "trim": [trim, ...], "lights": [light, ...],
 //                "parts": [part, ...], "strip_lights": [strip light, ...], "spot_lights": [spot light, ...]}],
 //    "site_parts": [part, ...], "lighting": lighting}
 //   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
@@ -73,11 +73,10 @@ using Json = nlohmann::ordered_json;
 //   spot light: {"id", "position": [x, y, z], "facing": [x, y, z], "power", "angle", "colour": [r, g, b]} (a spot
 //   lamp named Light_<id>_<NN>, shining along facing with a cone of angle degrees), left out when there is none.
 //   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
-//   each left out when empty. trim, dressing and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
+//   each left out when empty. trim and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
 //   fitted (schema/blender-job-finish.schema.json):
 //   trim: {"kind", "plan_id", "object": "<floor>_Skirting", "plynth_kind": "trim", "slot", "material",
 //          "sweeps": [{"closed", "sections": [[[x, y, z], ...], ...]}]}
-//   prop: {"id": "<room>_d01", "room", "rule", "host", "asset", "location": [x, y, z], "rotation_z", "size"}
 //   light: {"id", "kind", "location": [x, y, z], "power", "color": [r, g, b]}
 //   opening asset: {"id", "location": [x, y, z], "rotation_z", "scale": [x, y, z]}
 //   ring: {"points": [[x, y], ...],
@@ -268,10 +267,13 @@ struct BuildSettings {
 // worker: slab_failed, stair_failed and roof_failed (errors: the mesh could not be made and is left out, so the
 // export's build_complete check fails; floor is always set; object is a plan id, never an object name: the
 // floor for a slab, the stair for a stair, and for a roof its section entry, or the floor when the section
-// follows the plan's default),
+// follows the plan's default), roof_face_skipped (warning: one face of a roof section could not be made and is left
+// out, the rest of the section is built; same object as roof_failed),
 // preview_failed (warning: a preview part could not be written; the 3D view then loads building.fbx).
 // Build parts (BuildParts.h): found by core part_invalid (error, see makeBuildPlan); found by the worker
-// part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id). The
+// part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id) and
+// part_piece_skipped (warning: a prism, face or sweep of a part could not be made and is left out, the rest of the
+// part is built; same object). The
 // makers' own codes are in their headers, for example canopy_outline_invalid, canopy_type_fallback,
 // canopy_unsupported and floor_overhang (Canopies.h).
 // Stair assets: each asset stair's asset joins "assets" like an item's (BuildAssetState with its materialNames and
@@ -311,6 +313,13 @@ struct BuildAssetMaterial {
     // the channel names as optional keys, and the entry gains "surface" (only the keys whose map is there).
     std::map<MapChannel, std::filesystem::path> extraMaps;
     MaterialSurface surface; // used only with extraMaps
+    // The UV map the maps are laid out in, for an asset cleaned before its maps were moved into the first UV map
+    // (AssetInfo.h uvMap); empty: the first UV map. Written to the job as "uv_map" only when set. The build moves it
+    // into the first UV map on the faces of this material.
+    std::string uvMap;
+    // What the asset's model file said about the material's sides and alpha (AssetInfo.h source). Written to the
+    // job as "two_sided", "alpha_mode" and "alpha_cutoff", each only when set.
+    SourceSurface source;
 
     bool operator==(const BuildAssetMaterial&) const = default;
 };
@@ -498,7 +507,7 @@ struct BuildPlan {
     // the library counts as empty, so no item is dropped silently. Without an assets source there is no library:
     // no_library and no items of either kind.
     GeneratorBuildPlan generators;
-    // Trim, catalog doors and windows, set dressing and lights, one entry per entry of floors (BuildFinish.h).
+    // Trim, catalog doors and windows and lights, one entry per entry of floors (BuildFinish.h).
     std::vector<FloorFinish> finish;
     // What the part makers gave (BuildParts.h), with every slot field holding its final slot name: the parts of
     // each entry of floors (same order), the site's parts, the roof cuts (already made in floors[].roofs and in
@@ -553,8 +562,8 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets,
 // The same with the library's generators, and the add-on cache when it matches the build's Blender. Every floor
 // also gets its trim (Trim.h, skipped inside the stair footprints and holes), its lights, and the catalog door or
 // window an opening's frame names. With choices, rectangular doors and windows with autoFrame and no frame get a
-// fitting catalog asset (OpeningAssets.h) and every room with dressing on gets its props (Dressing.h), both by
-// the project's variation seed; the assets they use go into assets like the items'.
+// fitting catalog asset (OpeningAssets.h) by the project's variation seed; the assets they use go into assets like
+// the items'.
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials,
                         const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
                         const BuildChoices* choices = nullptr);

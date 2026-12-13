@@ -8,6 +8,7 @@
 #include <plynth/core/BayWindows.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
+#include <plynth/core/LightOutput.h>
 #include <plynth/core/Columns.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/DoubleHeight.h>
@@ -75,10 +76,11 @@ OverlayLightStrip makeOverlayLightStrip(const plynth::Plan& plan, const plynth::
                         entry.pieces.append(QPolygonF({QPointF(nose->from.x * ppm, nose->from.y * ppm),
                                                        QPointF(nose->to.x * ppm, nose->to.y * ppm)}));
         }
-        entry.tip = QObject::tr("%1 %2 on stair %3, %4 W per metre")
+        entry.tip = QObject::tr("%1 %2 on stair %3, %4 W per metre, %5 lm per metre")
                         .arg(lightStripKindText(strip.kind), entry.id,
                              strip.stair ? fromCore(*strip.stair) : QObject::tr("none"))
-                        .arg(strip.power, 0, 'f', 1);
+                        .arg(strip.power, 0, 'f', 1)
+                        .arg(plynth::stripLumensPerMetre(strip.kind, strip.power), 0, 'f', 0);
     } else {
         QPolygonF line;
         for (const plynth::PlanXY& point : strip.points)
@@ -86,10 +88,11 @@ OverlayLightStrip makeOverlayLightStrip(const plynth::Plan& plan, const plynth::
         entry.points = line;
         if (line.size() >= 2)
             entry.pieces.append(line);
-        entry.tip = QObject::tr("%1 %2, %3 m above the floor, %4 W per metre")
+        entry.tip = QObject::tr("%1 %2, %3 m above the floor, %4 W per metre, %5 lm per metre")
                         .arg(lightStripKindText(strip.kind), entry.id)
                         .arg(strip.z, 0, 'f', 2)
-                        .arg(strip.power, 0, 'f', 1);
+                        .arg(strip.power, 0, 'f', 1)
+                        .arg(plynth::stripLumensPerMetre(strip.kind, strip.power), 0, 'f', 0);
     }
     entry.problem = !problem.isEmpty();
     if (entry.problem)

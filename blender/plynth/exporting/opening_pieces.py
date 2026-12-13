@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import Step, mesh_hash, sanitize, unique_name, will_write
+from . import Step, glass_rules, mesh_hash, rooms, sanitize, unique_name, will_write
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -23,7 +23,10 @@ PIECE = "plynth_piece"
 PIECE_NAMES = {"door": ("leaf", "Leaf"), "window": ("sash", "Sash")}
 FILE_PROFILES = ("unreal",)
 SIDECAR_FORMAT = "plynth-openings"
-SIDECAR_VERSION = 1
+# Version 2 (0.6.0): a piece may carry "still" and "glass_only", as its glass is in the building's glass mesh. Version 3
+# (0.6.0) adds "rooms", the building's room ids in the order of the room index its windows carry (room_rules). The reader
+# in the Unreal engine folder takes versions 1 to 3.
+SIDECAR_VERSION = 3
 HULL_MIN_THICKNESS = 0.02
 HULL_PREFIX = "UCX_"
 
@@ -144,13 +147,16 @@ def set_pivots(ctx):
         make_hulls(ctx)
 
 
-# Gives each piece one box shaped collision mesh named UCX_<piece>_00, as a physics engine needs a solid shape.
+# Gives each piece one box shaped collision mesh named UCX_<piece>_00, as a physics engine needs a solid shape. A piece
+# without points gets none.
 def make_hulls(ctx):
     hulls = [o for o in ctx.state.get("opening_pieces", []) if o.get("plynth_kind") == "collision"]
     for obj in hulls:
         bpy.data.objects.remove(obj, do_unlink=True)
     objects = [o for o in ctx.state.get("opening_pieces", []) if o.get("plynth_kind") != "collision"]
     for piece in objects:
+        if not len(piece.data.vertices):
+            continue
         points = np.zeros(len(piece.data.vertices) * 3, dtype=np.float64)
         piece.data.vertices.foreach_get("co", points)
         points = points.reshape(-1, 3)
@@ -211,12 +217,23 @@ def drop_hulls(ctx):
         bpy.data.objects.remove(obj, do_unlink=True)
 
 
+# Returns what the openings file says of the still copy of a leaf (part_glass.leaf_glass): its mesh, hash, slot names,
+# triangles and collision, the same words a piece has.
+def describe_still(still, covered=()):
+    return {"mesh": still.name, "hash": mesh_hash.object_hash(still),
+            "slots": [m.name if m is not None else "" for m in still.data.materials],
+            "triangles": scene.triangle_count([still]), "collision": "box" if still.name in covered else "none"}
+
+
 # Writes the pieces and their collision into <name>_Openings.fbx and the openings file beside it, when the
-# profile keeps them apart and the group files were written. Fills ctx.state["openings_output"], None otherwise.
+# profile keeps them apart and the group files were written. A leaf whose glass went into the building's glass mesh
+# has its still copy in the file too, named in its entry under "still"; a leaf of glass alone has none and says
+# "glass_only": true instead. Fills ctx.state["openings_output"], None otherwise.
 def write(ctx):
     ctx.state["openings_output"] = None
     objects = ctx.state.get("opening_pieces", [])
-    pieces = [o for o in objects if o.get("plynth_kind") != "collision"]
+    stills = dict((o[glass_rules.STILL_MARK], o) for o in objects if o.get(glass_rules.STILL_MARK) is not None)
+    pieces = [o for o in objects if o.get("plynth_kind") != "collision" and o.get(glass_rules.STILL_MARK) is None]
     if not own_file(ctx) or not ctx.state.get("written") or not will_write(ctx) or not pieces:
         drop_hulls(ctx)
         return
@@ -228,8 +245,15 @@ def write(ctx):
         exporters.write_file("fbx", objects, os.path.join(folder, file_name), "RELATIVE")
         covered = {o.get("plynth_collision_for") for o in objects if o.get("plynth_kind") == "collision"}
         entries = [describe(piece, covered) for piece in pieces]
+        for entry in entries:
+            if entry["mesh"] in stills:
+                entry["still"] = describe_still(stills[entry["mesh"]], covered)
+        for entry, piece in zip(entries, pieces):
+            if piece.get(glass_rules.GLASS_ONLY_MARK):
+                entry["glass_only"] = True
+        _, order = rooms.table(ctx)
         text = json.dumps({"format": SIDECAR_FORMAT, "version": SIDECAR_VERSION, "unit": "m", "file": file_name,
-                           "pieces": entries}, indent=2) + "\n"
+                           "pieces": entries, "rooms": order}, indent=2) + "\n"
         with open(os.path.join(folder, data_name), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except Exception as error:

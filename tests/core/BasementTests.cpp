@@ -513,7 +513,10 @@ TEST_CASE("a ramp's railing follows its slope", "[basement][stairs]")
         return z / static_cast<double>(section.size());
     };
     const double height = TrimSettings{}.railingHeight;
-    CHECK(meanZ(sections.back()) - meanZ(sections.front()) == Approx(2.8).margin(1e-6));
+    // It climbs with the ramp until it would run along the guard round the ramp's opening at ground level, where it
+    // stops and the guard carries on.
+    CHECK(meanZ(sections.back()) > meanZ(sections.front()) + 1.0);
+    CHECK(meanZ(sections.back()) <= height + 1e-6);
     CHECK(meanZ(sections.front()) == Approx(-2.8 + height).margin(0.2));
 }
 

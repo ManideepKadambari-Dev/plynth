@@ -17,7 +17,7 @@ COLORS = {"white_paint": (235, 235, 230), "grey_tile": (120, 125, 130), "oak_pla
           "clear_glass": (200, 220, 230), "concrete": (150, 150, 148), "roof_tiles": (170, 80, 60)}
 ASSETS = ("sofa", "table")
 PLAIN_CHECKS = 13
-UNREAL_CHECKS = 16
+UNREAL_CHECKS = 17
 SURFACE_KINDS = ("floor", "ceiling", "thresholds", "slab", "stair", "roof")
 _project = {}
 
@@ -108,7 +108,8 @@ class Fixture(BuildTest):
             elif break_part == "stair":
                 floors[0]["stairs"][0]["steps"][3]["outline"] = [[0.0, 0.0], [1.0, 1.0]]
             else:
-                floors[0]["roofs"][0]["faces"][0]["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
+                for face in floors[0]["roofs"][0]["faces"]:
+                    face["outline"] = [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
         os.makedirs(project + "/build", exist_ok=True)
         result = self.run_task("build", build_job["params"], job_id="build-1")
         assert result["ok"], result["error"]
@@ -389,8 +390,8 @@ class HouseExportTests(helpers.TempFolderTest):
                 self.assertEqual({f["object"] for f in check["findings"]}, names)
                 self.assertTrue(all(f["plan_id"] for f in check["findings"]))
 
-    # A bad outline of a slab, a stair or a roof section is a build error with a plan id, and the export of that
-    # build fails build_complete and names it.
+    # A bad outline of a slab, a stair or every face of a roof section is a build error with a plan id, and the export
+    # of that build fails build_complete and names it.
     def test_broken_part_blocks_export(self):
         cases = (("slab", "slab_failed", "f1"), ("stair", "stair_failed", "s1"), ("roof", "roof_failed", "f1"))
         for kind, code, plan_id in cases:

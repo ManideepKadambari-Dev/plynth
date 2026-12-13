@@ -92,6 +92,43 @@ inline std::optional<Problem> surfaceFromJson(const Json& json, const std::strin
     return std::nullopt;
 }
 
+// Reads what a model file said about a material from its entry: "two_sided", the alpha mode under modeKey
+// ("alpha_mode" in info.json and jobs, "alpha_source" in the build's materials file) and "alpha_cutoff". Each key
+// is optional.
+inline std::optional<Problem> sourceSurfaceFromJson(const Json& entry, const std::string& where, SourceSurface& out,
+                                                    const char* modeKey = "alpha_mode")
+{
+    SourceSurface found;
+    if (entry.contains("two_sided")) {
+        if (!entry["two_sided"].is_boolean()) return Problem{where + "/two_sided", "Must be true or false."};
+        found.twoSided = entry["two_sided"].get<bool>();
+    }
+    if (entry.contains(modeKey)) {
+        const Json& mode = entry[modeKey];
+        if (!mode.is_string() || (mode.get<std::string>() != "mask" && mode.get<std::string>() != "blend")) {
+            return Problem{where + "/" + modeKey, "Must be mask or blend."};
+        }
+        found.alphaMode = mode.get<std::string>();
+    }
+    if (entry.contains("alpha_cutoff")) {
+        const Json& cutoff = entry["alpha_cutoff"];
+        if (!cutoff.is_number() || !(cutoff.get<double>() >= 0.0) || !(cutoff.get<double>() <= 1.0)) {
+            return Problem{where + "/alpha_cutoff", "Must be a number from 0 to 1."};
+        }
+        if (found.alphaMode == "mask") found.alphaCutoff = cutoff.get<double>();
+    }
+    out = found;
+    return std::nullopt;
+}
+
+// Writes what a model file said about a material into its entry, each key only when there is something to say.
+inline void addSourceSurface(Json& entry, const SourceSurface& source, const char* modeKey = "alpha_mode")
+{
+    if (source.twoSided) entry["two_sided"] = true;
+    if (!source.alphaMode.empty()) entry[modeKey] = source.alphaMode;
+    if (source.alphaMode == "mask" && source.alphaCutoff) entry["alpha_cutoff"] = *source.alphaCutoff;
+}
+
 // Reads a "not_exact" list of names.
 inline std::optional<Problem> notExactFromJson(const Json& json, const std::string& where, std::vector<std::string>& out)
 {

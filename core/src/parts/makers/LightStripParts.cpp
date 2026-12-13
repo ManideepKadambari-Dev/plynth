@@ -1,6 +1,7 @@
 #include "plynth/core/LightStrips.h"
 
 #include "plynth/core/Geometry.h"
+#include "plynth/core/LightOutput.h"
 #include "plynth/core/Stairs.h"
 
 #include <algorithm>
@@ -71,7 +72,7 @@ void addLinePieces(const LightStrip& strip, double level, BuildPart& part, PartO
         StripLight light;
         light.id = strip.id;
         light.width = kStripWidth;
-        light.power = strip.power * length;
+        light.power = blenderWatts(stripLumensPerMetre(strip.kind, strip.power) * length);
         PartPrism housing;
         housing.slot = std::string(kStripSlot);
         switch (strip.kind) {
@@ -157,7 +158,7 @@ void addStepPieces(const PartInput& input, const LightStrip& strip, double level
         StripLight light;
         light.id = strip.id;
         light.width = kStripWidth;
-        light.power = strip.power * lit;
+        light.power = blenderWatts(stripLumensPerMetre(strip.kind, strip.power) * lit);
         light.start = at(plus(p, times(outward, kStripDepth + kStripGap)), z);
         light.end = at(plus(q, times(outward, kStripDepth + kStripGap)), z);
         light.facing = {outward.x / std::sqrt(2.0), outward.y / std::sqrt(2.0), -1.0 / std::sqrt(2.0)};

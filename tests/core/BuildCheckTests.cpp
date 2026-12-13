@@ -238,33 +238,20 @@ TEST_CASE("a variation preview without a working library has no choices and no l
     REQUIRE(variationPreviewToJson(broken)["library"].is_null());
 }
 
-TEST_CASE("the variation preview answer lists settings, changes, frames, rooms and props", "[core][buildcheck][variation]")
+TEST_CASE("the variation preview answer lists settings, changes and frames", "[core][buildcheck][variation]")
 {
     VariationPreview preview;
     preview.library = libraryPaths(fs::path("C:/Lib"));
     Project& project = preview.resolved.project;
     project = plynth::test::buildProject();
     project.settings.variation = {9, true, false};
-    project.plan.floors[0].rooms[0].dressing = true;
     preview.resolved.changes = {{VariationTarget::Item, "i1", "sofa", "sofa_b"}, {VariationTarget::Outside, "", "brick", "plaster"}};
     preview.resolved.frames = {{"o1", "door_a"}};
-    DressingPlacement prop;
-    prop.room = "r1";
-    prop.host = "i1";
-    prop.rule = "books_on_shelves";
-    prop.asset = "books";
-    prop.position = {1.0, 2.0};
-    prop.z = 0.4;
-    prop.rotation = 90.0;
-    DressingPlacement elsewhere = prop;
-    elsewhere.room = "r9";
-    preview.resolved.dressing = {{"f1", {prop, elsewhere}}};
 
     const Json json = variationPreviewToJson(preview);
     std::vector<std::string> keys;
     for (auto it = json.begin(); it != json.end(); ++it) keys.push_back(it.key());
-    REQUIRE(keys == std::vector<std::string>{"seed", "furniture", "materials", "library", "changes", "frames", "rooms",
-                                             "prop_count"});
+    REQUIRE(keys == std::vector<std::string>{"seed", "furniture", "materials", "library", "changes", "frames"});
     REQUIRE(json["seed"] == 9);
     REQUIRE(json["furniture"] == true);
     REQUIRE(json["materials"] == false);
@@ -276,20 +263,4 @@ TEST_CASE("the variation preview answer lists settings, changes, frames, rooms a
     REQUIRE(json["changes"][0]["to"] == "sofa_b");
     REQUIRE(json["changes"][1]["object"].is_null());
     REQUIRE(json["frames"] == Json::array({Json{{"opening", "o1"}, {"asset", "door_a"}}}));
-    REQUIRE(json["rooms"].size() == project.plan.floors[0].rooms.size());
-    REQUIRE(json["rooms"][0]["floor"] == "f1");
-    REQUIRE(json["rooms"][0]["room"] == "r1");
-    REQUIRE(json["rooms"][0]["dressing"] == true);
-    REQUIRE(json["rooms"][0]["props"].size() == 1);
-    const Json& shown = json["rooms"][0]["props"][0];
-    REQUIRE(shown["asset"] == "books");
-    REQUIRE(shown["rule"] == "books_on_shelves");
-    REQUIRE(shown["host"] == "i1");
-    REQUIRE(shown["x"] == 1.0);
-    REQUIRE(shown["y"] == 2.0);
-    REQUIRE(shown["z"] == 0.4);
-    REQUIRE(shown["rotation"] == 90.0);
-    REQUIRE(json["rooms"][1]["props"].empty());
-    // A prop of a room that is not in the plan is not listed or counted.
-    REQUIRE(json["prop_count"] == 1);
 }

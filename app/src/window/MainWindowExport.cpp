@@ -98,7 +98,13 @@ QString MainWindow::exportNotice(bool* offerBuild) const
         if (!options.status.ok())
             return fromCore(options.status.message);
     }
-    const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings());
+    // The answer of the setup check kept for the window, so a refresh of this page does not look for Blender again.
+    if (!setupReport_)
+        buildBlocked(nullptr);
+    plynth::ExportNeeds needs;
+    if (setupReport_)
+        needs.setup = &*setupReport_;
+    const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings(), needs);
     if (blockers.empty())
         return QString();
     if (offerBuild != nullptr)
@@ -109,8 +115,11 @@ QString MainWindow::exportNotice(bool* offerBuild) const
 // Starts an export of the last build, or only its checks when write is false.
 void MainWindow::startExport(bool write, bool force)
 {
-    if (workRunning())
+    if (workRunning()) {
+        if (exportPanel_->linkBusy())
+            statusBar_->showMessage(tr("The Unreal Engine update is running. Export when it ends."), false);
         return;
+    }
     const QString notice = exportNotice(nullptr);
     if (!notice.isEmpty()) {
         statusBar_->showMessage(notice);
@@ -292,6 +301,8 @@ void MainWindow::cancelWork()
 {
     builder_->cancel();
     exporter_->cancel();
+    exportAfterLink_ = false;
+    exportPanel_->cancelLink();
     if (outsideJob_->active() && !outsideJob_->cancel())
         statusBar_->showMessage(tr("The work from the command line could not be asked to stop."));
 }

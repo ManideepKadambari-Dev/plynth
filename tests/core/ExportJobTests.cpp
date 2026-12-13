@@ -98,6 +98,13 @@ TEST_CASE("a plain job has kit null and an unreal job carries the kit", "[core][
     REQUIRE(unrealJob["params"]["kit"]["file"] == "Flat_Kit.fbx");
     REQUIRE(unrealJob["params"]["kit"]["pieces"].size() == kit.pieces.size());
     REQUIRE(unrealJob["params"]["kit"]["covers"] == Json::array({"walls"}));
+    // Each placement names the build slots its piece shows, for the worker to join it into the shell (mergeParts).
+    REQUIRE(unrealJob["params"]["kit"]["placements"].size() == kit.placements.size());
+    for (std::size_t i = 0; i < kit.placements.size(); ++i) {
+        const Json& placed = unrealJob["params"]["kit"]["placements"][i];
+        if (kit.placements[i].slotNames.empty()) CHECK_FALSE(placed.contains("slots"));
+        else CHECK(placed["slots"] == Json(kit.placements[i].slotNames));
+    }
 
     // An unreal job without a kit has kit null too.
     const Json noKit = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
@@ -354,6 +361,12 @@ TEST_CASE("readExportResult reads a result with empty groups and a kit", "[core]
     result["output"]["kit"]["covers"] = Json::array({"walls", "floor"});
     REQUIRE(readExportResult(result, "export-00000001").kit->covers == std::vector<std::string>{"walls", "floor"});
     result["output"]["kit"].erase("covers");
+    REQUIRE(readExportResult(result, "export-00000001").kit->merged.empty());
+    result["output"]["kit"]["merged_pieces"] = Json::array({"Floor_50x2x50_0076dbf621af"});
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    REQUIRE(readExportResult(result, "export-00000001").kit->merged == std::vector<std::string>{"Floor_50x2x50_0076dbf621af"});
+    result["output"]["kit"].erase("merged_pieces");
 
     result["output"]["kit"] = nullptr;
     REQUIRE_FALSE(readExportResult(result, "export-00000001").kit.has_value());
@@ -504,6 +517,7 @@ TEST_CASE("a plain job shapes hidden faces only and carries the texture budget",
     REQUIRE(shaping["translucent_apart"] == false);
     REQUIRE_FALSE(shaping.contains("glass_together"));
     REQUIRE_FALSE(shaping.contains("surfaces_apart"));
+    REQUIRE_FALSE(shaping.contains("merge_parts"));
     REQUIRE(shaping["max_mesh_slots"] == 0);
     REQUIRE(shaping["pack_orm"] == false);
     REQUIRE(shaping["instances_file"].is_null());
@@ -534,6 +548,7 @@ TEST_CASE("a shaped job names the instances file and the translucent slots", "[c
     settings.shaping.translucentApart = true;
     settings.shaping.glassTogether = true;
     settings.shaping.surfacesApart = true;
+    settings.shaping.mergeParts = true;
     settings.shaping.maxMeshSlots = 64;
     settings.shaping.packOrm = true;
     const std::vector<std::string> glass{"Living_Glass", "Glass_o3"};
@@ -547,6 +562,7 @@ TEST_CASE("a shaped job names the instances file and the translucent slots", "[c
     REQUIRE(shaping["split_by_floor"] == true);
     REQUIRE(shaping["glass_together"] == true);
     REQUIRE(shaping["surfaces_apart"] == true);
+    REQUIRE(shaping["merge_parts"] == true);
     REQUIRE(shaping["max_mesh_slots"] == 64);
     REQUIRE(shaping["pack_orm"] == true);
     REQUIRE(shaping["translucent_slots"] == Json::array({"Living_Glass", "Glass_o3"}));

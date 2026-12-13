@@ -479,7 +479,6 @@ private:
     QComboBox* roomType_ = nullptr;
     QLabel* roomArea_ = nullptr;
     QLabel* roomWalls_ = nullptr;
-    QCheckBox* roomDressing_ = nullptr;
     QDoubleSpinBox* roomLevel_ = nullptr;
     QCheckBox* roomOwnCeiling_ = nullptr;
     QDoubleSpinBox* roomCeiling_ = nullptr;
@@ -520,6 +519,8 @@ private:
     QLabel* stripHeightLabel_ = nullptr;
     QDoubleSpinBox* stripHeight_ = nullptr;
     QDoubleSpinBox* stripPower_ = nullptr;
+    QLabel* stripLightLabel_ = nullptr;
+    QLabel* stripLight_ = nullptr;
     QLabel* stripTotalLabel_ = nullptr;
     QLabel* stripTotal_ = nullptr;
     QLabel* stripLineLabel_ = nullptr;

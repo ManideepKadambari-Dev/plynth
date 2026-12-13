@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/MaterialImport.h"
 
 #include "ImporterChoice.h"
+#include "InboxMarker.h"
 #include "MissingImages.h"
 #include "Staging.h"
 
@@ -256,11 +257,19 @@ void sendProgress(const std::function<void(const ImportProgress&)>& onProgress, 
     onProgress(p);
 }
 
+// The six base channels followed by every extra channel.
+std::vector<MapChannel> everyMapChannel()
+{
+    std::vector<MapChannel> channels(allMapChannels().begin(), allMapChannels().end());
+    channels.insert(channels.end(), extraMapChannels().begin(), extraMapChannels().end());
+    return channels;
+}
+
 // Says whether every map file the result names was written into the folder.
 std::string missingMapFile(const fs::path& folder, const MaterialMaps& maps)
 {
     std::error_code ec;
-    for (const MapChannel channel : allMapChannels()) {
+    for (const MapChannel channel : everyMapChannel()) {
         const MaterialMap& map = materialMap(maps, channel);
         if (!map.file.empty() && !fs::is_regular_file(folder / pathFromUtf8(map.file), ec)) return map.file;
     }
@@ -335,7 +344,8 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
     }
 
     const LibraryPaths& library = catalog.paths();
-    const std::string jobId = newJobId(request.id.empty() ? std::string("material") : request.id);
+    // The leading "_" keeps the work folder from counting as a live import of a material called "material".
+    const std::string jobId = newJobId(request.id.empty() ? std::string("_material") : request.id);
     WorkFolder work(library.materialStaging / pathFromUtf8(jobId));
     const fs::path itemFolder = work.path() / "item";
     std::error_code ec;
@@ -432,7 +442,7 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
     std::string id = request.id;
     if (id.empty()) {
         std::string base = said.id.value_or("");
-        if (base.empty() || !checkCatalogId(base).ok()) base = catalogIdFromName(info.name);
+        if (base.empty() || !checkCatalogId(base).ok()) base = catalogIdFromName(info.name, "material");
         if (request.skipExisting && catalog.idTaken(base)) {
             outcome.skipped = true;
             outcome.materialId = base;
@@ -523,6 +533,7 @@ std::vector<fs::path> materialInboxEntries(const LibraryPaths& library)
         const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         if (name.empty() || name.front() == '.' || name.front() == '~') continue;
+        if (inboxmarker::alreadyImported(entry.path())) continue;
         if (entry.is_directory(ec)) {
             if (name == kLibraryInboxDoneFolder || name == kLibraryInboxFailedFolder) continue;
             out.push_back(entry.path());
@@ -556,7 +567,13 @@ MaterialImportOutcome importMaterialInboxEntry(MaterialCatalog& catalog, const I
 
     std::error_code ec;
     if (outcome.status.ok()) {
-        if (fs::exists(entry, ec)) outcome.movedTo = moveEntry(entry, library.materialInboxDone);
+        if (fs::exists(entry, ec)) {
+            outcome.movedTo = moveEntry(entry, library.materialInboxDone);
+            if (outcome.movedTo.empty()) {
+                inboxmarker::markImported(entry, outcome.materialId);
+                outcome.warnings.push_back(inboxmarker::notMovedWarning(entry, outcome.materialId));
+            }
+        }
         return outcome;
     }
     if (leavesEntryInInbox(outcome.status.code) || !fs::exists(entry, ec)) return outcome;
@@ -624,7 +641,7 @@ MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportCont
     cleanup.path = folder;
     std::set<MapChannel> named;
     if (hasInfo) {
-        for (const MapChannel channel : allMapChannels()) {
+        for (const MapChannel channel : everyMapChannel()) {
             const MaterialMap& map = materialMap(info.maps, channel);
             if (map.file.empty() || !fs::is_regular_file(folder / pathFromUtf8(map.file), ec)) continue;
             cleanup.maps.emplace_back(channel, folder / pathFromUtf8(map.file));
@@ -675,7 +692,7 @@ MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportCont
     sendProgress(onProgress, ImportStage::Saving);
     const MaterialMaps oldMaps = info.maps;
     std::set<std::string> written;
-    for (const MapChannel channel : allMapChannels()) {
+    for (const MapChannel channel : everyMapChannel()) {
         const MaterialMap& map = materialMap(out.maps, channel);
         if (map.file.empty()) continue;
         const fs::path target = folder / pathFromUtf8(map.file);
@@ -687,7 +704,7 @@ MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportCont
         }
         written.insert(map.file);
     }
-    for (const MapChannel channel : allMapChannels()) {
+    for (const MapChannel channel : everyMapChannel()) {
         const std::string& old = materialMap(oldMaps, channel).file;
         if (!old.empty() && !written.count(old)) fs::remove(folder / pathFromUtf8(old), ec);
     }
@@ -701,6 +718,8 @@ MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportCont
             map.detail = old.detail;
         }
     }
+    if (out.maps.surface == MaterialSurface{}) info.maps.surface = oldMaps.surface;
+    info.notExact = out.notExact;
     if (!hasInfo) info.tileSize = out.tileSize;
     info.textureSize = out.textureSize;
     const bool rendered = out.thumbnailRendered && fs::is_regular_file(outFolder / pathFromUtf8(kMaterialThumbFileName), ec);

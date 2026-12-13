@@ -150,7 +150,8 @@ def chair_mtl():
     return "\n".join(lines)
 
 
-# Front is -Y and the back is +Y in every model below. Sizes in metres:
+# Front is -Y and the back is +Y in every model below. Boxes of a model only touch, never overlap: two faces in one
+# place flicker in a game engine and hidden faces waste lighting. Sizes in metres:
 # sofa 2.00 x 0.90 x 0.85, bed 1.60 x 2.10 x 1.00, table 1.20 x 0.80 x 0.75, tv 1.23 x 0.06 x 0.71, and the
 # finishing models below.
 SOFA_BOXES = [
@@ -158,15 +159,15 @@ SOFA_BOXES = [
     ("Foot_FR", (1.89, 1.95), (0.05, 0.11), (0.00, 0.08), "Legs"),
     ("Foot_BL", (0.05, 0.11), (0.79, 0.85), (0.00, 0.08), "Legs"),
     ("Foot_BR", (1.89, 1.95), (0.79, 0.85), (0.00, 0.08), "Legs"),
-    ("Seat", (0.00, 2.00), (0.00, 0.70), (0.08, 0.42), "Fabric"),
+    ("Seat", (0.15, 1.85), (0.00, 0.70), (0.08, 0.42), "Fabric"),
     ("Back", (0.00, 2.00), (0.70, 0.90), (0.08, 0.85), "Fabric"),
     ("Arm_L", (0.00, 0.15), (0.00, 0.70), (0.08, 0.62), "Fabric"),
     ("Arm_R", (1.85, 2.00), (0.00, 0.70), (0.08, 0.62), "Fabric"),
 ]
 
 BED_BOXES = [
-    ("Frame", (0.00, 1.60), (0.00, 2.10), (0.00, 0.30), "Wood"),
-    ("Mattress", (0.05, 1.55), (0.05, 2.05), (0.30, 0.55), "Linen"),
+    ("Frame", (0.00, 1.60), (0.00, 2.02), (0.00, 0.30), "Wood"),
+    ("Mattress", (0.05, 1.55), (0.05, 2.02), (0.30, 0.55), "Linen"),
     ("Headboard", (0.00, 1.60), (2.02, 2.10), (0.00, 1.00), "Wood"),
 ]
 
@@ -201,11 +202,11 @@ WINDOW_BOXES = [
     ("Glass", (0.06, 1.14), (0.035, 0.045), (0.06, 1.14), "Glass"),
 ]
 
-# Shelf 0.80 x 0.30 x 1.80: two sides, a back and four boards below the top, so set dressing finds supports.
+# Shelf 0.80 x 0.30 x 1.80: two sides, a back and four boards below the top.
 SHELF_BOXES = [
-    ("Side_L", (0.00, 0.02), (0.00, 0.30), (0.00, 1.80), "Wood"),
-    ("Side_R", (0.78, 0.80), (0.00, 0.30), (0.00, 1.80), "Wood"),
-    ("Back", (0.02, 0.78), (0.29, 0.30), (0.00, 1.80), "Wood"),
+    ("Side_L", (0.00, 0.02), (0.00, 0.30), (0.00, 1.78), "Wood"),
+    ("Side_R", (0.78, 0.80), (0.00, 0.30), (0.00, 1.78), "Wood"),
+    ("Back", (0.02, 0.78), (0.29, 0.30), (0.00, 1.78), "Wood"),
     ("Board_1", (0.02, 0.78), (0.00, 0.29), (0.00, 0.02), "Wood"),
     ("Board_2", (0.02, 0.78), (0.00, 0.29), (0.45, 0.47), "Wood"),
     ("Board_3", (0.02, 0.78), (0.00, 0.29), (0.90, 0.92), "Wood"),

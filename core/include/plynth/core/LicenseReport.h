@@ -3,10 +3,12 @@
 #include "plynth/core/EditSession.h"
 #include "plynth/core/Status.h"
 #include "plynth/core/catalog/AssetCatalog.h"
+#include "plynth/core/catalog/SourceNotes.h"
 
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +34,9 @@ struct LicensedItem {
     std::string sourceReference;
     SessionTime importedAt{};
     std::string author; // empty when unknown
+    // Assets only: what the model's own files said about its source (catalog/SourceNotes.h), printed word for
+    // word so the credit a license asks for is in the report. Empty when they said nothing.
+    std::optional<AssetSourceNotes> sourceNotes;
     LicenseEntry license;
     bool inLibrary = true;
 

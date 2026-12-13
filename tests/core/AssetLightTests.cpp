@@ -7,6 +7,7 @@
 #include <plynth/core/ExportAssembly.h>
 #include <plynth/core/GameplayData.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/LightOutput.h>
 #include <plynth/core/ProjectJson.h>
 #include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/commands/ItemCommands.h>
@@ -142,7 +143,8 @@ TEST_CASE("an item of a lamp asset gets its light at the bulb and the bulb mater
     CHECK(spot.position.y == Approx(-2.0));
     CHECK(spot.position.z == Approx(0.4));
     CHECK(spot.facing.z == Approx(-1.0));
-    CHECK(spot.power == 12.0);
+    CHECK(spot.power == Approx(blenderWatts(12.0 * kLumensPerWatt)));
+    CHECK(spot.power == Approx(90.0));
     CHECK(spot.angle == 50.0);
     REQUIRE(plan.assets.size() == 1);
     REQUIRE(plan.assets[0].light.has_value());
@@ -361,4 +363,7 @@ TEST_CASE("the assembly gives a lamp asset its own kind of light", "[core][assem
     REQUIRE(found != nullptr);
     CHECK(found->light == AssemblyLightKind::Spot);
     CHECK(found->coneAngles[1] == Approx(25.0));
+    // 12 LED watts are 1200 lm in the engine, the same as the light strips and fixtures count their watts.
+    CHECK(found->intensityLm == Approx(assetLightLumens(12.0)));
+    CHECK(found->intensityLm == Approx(1200.0));
 }

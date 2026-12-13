@@ -21,7 +21,7 @@ STILL_KINDS = ("mesh", "instanced")
 # Unreal Engine 5.8 offers no Python call that packs a level (FPackedLevelActorUtils is not exposed), but its
 # PackedLevelActor class is, and a Blueprint of that class whose World Asset is the level and whose mesh components carry
 # the tag "PackedComponent" is what the engine's own packing writes. Plynth writes it itself, and the editor's Update
-# Blueprint button then repacks it from the level the same way.
+# Blueprint button then repacks it from the level the same way, on 5.8 and 5.9.
 PACKED_COMPONENT_TAG = "PackedComponent"
 
 
@@ -109,7 +109,7 @@ def pieces(ctx):
     found = []
     for item in ctx.components:
         values = item["values"]
-        if item["kind"] not in STILL_KINDS or not values.get("mesh"):
+        if item["kind"] not in STILL_KINDS or not values.get("mesh") or values.get("hidden"):
             continue
         if item["kind"] == "mesh":
             found.append({"name": item["name"], "item": item, "transform": values["transform"]})
@@ -142,7 +142,7 @@ def find_class():
 def packed_specs(ctx):
     found = []
     for item in ctx.components:
-        if item["kind"] not in STILL_KINDS or not item["values"].get("mesh"):
+        if item["kind"] not in STILL_KINDS or not item["values"].get("mesh") or item["values"].get("hidden"):
             continue
         made = copy.deepcopy(item)
         made["values"]["tags"] = list(made["values"].get("tags", [])) + [PACKED_COMPONENT_TAG]
@@ -158,16 +158,19 @@ class Engine:
         return find_class()
 
     # Fills the level asset at the path with one static mesh actor for each piece, then saves it. The level is added to the
-    # open world as a sub level for the time it takes, so the level the user has open is never changed or saved.
+    # open world as a sub level for the time it takes, so the level the user has open is never changed or saved. A level
+    # made by an earlier send is opened and emptied, since the engine cannot make a new level where one is.
     def make_level(self, ctx, path, items):
         streaming = None
         spawned = []
         try:
             ue.make_folder(path.rsplit("/", 1)[0])
             utils = unreal.EditorLevelUtils
-            streaming = utils.create_new_streaming_level(unreal.LevelStreamingAlwaysLoaded, path, False)
+            streaming = self.open_level(utils, path)
             if streaming is None:
                 raise PackedUnavailable("Unreal Engine could not make the level %s, so the packed level was not made." % path)
+            for actor in self.level_meshes(streaming.get_loaded_level()):
+                ue.actors().destroy_actor(actor)
             for entry in items:
                 actor = self.spawn(ctx, entry)
                 if actor is not None:
@@ -182,6 +185,20 @@ class Engine:
         finally:
             if streaming is not None:
                 ue.try_call(unreal.EditorLevelUtils, "remove_level_from_world", streaming.get_loaded_level())
+
+    # Adds the level at the path to the open world as a sub level: the one there when an earlier send made it, else a new
+    # one. Returns the streaming level, or None when the engine made or opened none.
+    def open_level(self, utils, path):
+        if ue.exists(path):
+            return utils.add_level_to_world(ue.editor_world(), path, unreal.LevelStreamingAlwaysLoaded)
+        return utils.create_new_streaming_level(unreal.LevelStreamingAlwaysLoaded, path, False)
+
+    # Returns the static mesh actors of a loaded level, the pieces an earlier send put there.
+    def level_meshes(self, level):
+        if level is None:
+            return []
+        return [actor for actor in ue.actors().get_all_level_actors()
+                if isinstance(actor, unreal.StaticMeshActor) and ue.try_call(actor, "get_level") == level]
 
     # Spawns one static mesh actor of a piece with the mesh, materials, draw distances and shadow the building has.
     def spawn(self, ctx, entry):

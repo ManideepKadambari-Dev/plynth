@@ -1,7 +1,6 @@
 #pragma once
 
 #include "BuildGeometry.h"
-#include "Dressing.h"
 #include "FinishSettings.h"
 #include "OpeningAssets.h"
 #include "Plan.h"
@@ -13,17 +12,14 @@
 
 namespace plynth {
 
-// The finishing parts of a build (DESIGN.md sections 7.13 steps 6, 9 and 10, 7.13a and 7.14): trim, catalog doors
-// and windows, set dressing and lights. Kept beside FloorBuild (BuildGeometry.h), one FloorFinish per floor.
+// The finishing parts of a build (DESIGN.md sections 7.13 steps 6, 9 and 10, and 7.13a): trim, catalog doors
+// and windows and lights. Kept beside FloorBuild (BuildGeometry.h), one FloorFinish per floor.
 
-// Point light power in watts by kind, and their warm white colour.
-inline constexpr double kCeilingLightPower = 60.0;
-inline constexpr double kWallLightPower = 30.0;
-inline constexpr double kStandingLightPower = 30.0;
+// The warm white colour of the point lights.
 inline constexpr Vec3 kLightColour{1.0, 0.9, 0.8};
 
-// The power of a light of a kind.
-double lightPower(LightKind kind);
+// The Blender power in watts of a light of a kind in a room of so many square metres (LightOutput.h).
+double lightPower(LightKind kind, double roomArea);
 
 // One light as the build makes it: Light_<floor>_<id> at location (world, the floor's level plus z).
 struct LightBuild {
@@ -56,7 +52,6 @@ struct FloorFinish {
     std::string trimMaterial;
     std::string trimSlot;
     std::vector<OpeningAssetPlacement> openingAssets;
-    std::vector<DressingPlacement> dressing;
     std::vector<LightBuild> lights;
     // The railings of stairs on this floor and the guards round holes of stairs arriving here, with their
     // material and slot.

@@ -18,6 +18,7 @@ using Catch::Matchers::WithinAbs;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr double kCasingStepForTests = 0.0051;
 
 // The square fixture with room r1 as a project.
 Project squareRoom()
@@ -229,6 +230,44 @@ TEST_CASE("Casings frame both faces of a door without a bottom", "[trim]")
     }
 }
 
+TEST_CASE("A casing narrows where a wall meets the face beside the door", "[trim]")
+{
+    // The jamb is 5 cm from the inner face of w4, narrower than the 7 cm casing; outside the corner is free.
+    Project p = squareRoom();
+    addOpening(p, "o1", "w1", OpeningType::Door, 0.6, 0.9, 2.1, 0.0);
+    const std::vector<TrimBuild> all = trimOf(p);
+    checkSections(all);
+    const TrimBuild* casing = kindOf(all, TrimKind::Casing);
+    REQUIRE(casing != nullptr);
+    REQUIRE(casing->sweeps.size() == 2);
+    bool inner = false, outer = false;
+    for (const Sweep& s : casing->sweeps) {
+        double lowest = 1e9;
+        for (const auto& section : s.sections) {
+            for (const Vec3& q : section) lowest = std::min(lowest, q.x);
+        }
+        if (pathOf(s).front().y < 0.0) {
+            inner = true;
+            CHECK(lowest >= 0.1 - 1e-6);
+            CHECK(lowest <= 0.1 + kCasingStepForTests);
+        } else {
+            outer = true;
+            CHECK_THAT(lowest, WithinAbs(0.15 - 0.07, 1e-6));
+        }
+    }
+    CHECK(inner);
+    CHECK(outer);
+
+    // A door that fills the free face leaves no room for a casing on that face.
+    Project tight = squareRoom();
+    addOpening(tight, "o1", "w1", OpeningType::Door, 0.56, 0.9, 2.1, 0.0);
+    const std::vector<TrimBuild> tightAll = trimOf(tight);
+    const TrimBuild* tightCasing = kindOf(tightAll, TrimKind::Casing);
+    REQUIRE(tightCasing != nullptr);
+    REQUIRE(tightCasing->sweeps.size() == 1);
+    CHECK(pathOf(tightCasing->sweeps.front()).front().y > 0.0);
+}
+
 TEST_CASE("Sills reach past both jambs of wide straight windows", "[trim]")
 {
     Project p = squareRoom();
@@ -253,6 +292,38 @@ TEST_CASE("Sills reach past both jambs of wide straight windows", "[trim]")
     Project narrow = squareRoom();
     addOpening(narrow, "o2", "w2", OpeningType::Window, 2.0, 0.25, 0.6, 1.0);
     CHECK(kindOf(trimOf(narrow), TrimKind::Sill) == nullptr);
+}
+
+TEST_CASE("Sills and casings on a clad face sit on the cladding", "[trim]")
+{
+    // Cladding 4 cm deep on the right face of w1: that face's sill and casing move out by 4 cm, the other face's stay.
+    Project p = squareRoom();
+    addOpening(p, "o1", "w1", OpeningType::Window, 1.2, 1.2, 1.2, 0.9);
+    addOpening(p, "o2", "w1", OpeningType::Door, 3.0, 0.9, 2.1, 0.0);
+    CladdingZone zone;
+    zone.id = "cz1";
+    zone.side = WallSide::Right;
+    zone.start = 0.0;
+    zone.end = 4.0;
+    zone.bottom = 0.0;
+    zone.top = 2.7;
+    zone.depth = 0.04;
+    zone.material = "stone_cladding";
+    p.plan.floors[0].walls[0].cladding = {zone};
+    const std::vector<TrimBuild> all = trimOf(p);
+    for (TrimKind kind : {TrimKind::Sill, TrimKind::Casing}) {
+        const TrimBuild* trim = kindOf(all, kind);
+        REQUIRE(trim != nullptr);
+        REQUIRE(trim->sweeps.size() == 2);
+        int onCladding = 0, onWall = 0;
+        for (const Sweep& s : trim->sweeps) {
+            const double y = std::fabs(pathOf(s).front().y);
+            if (std::fabs(y - 0.14) < 1e-9) ++onCladding;
+            if (std::fabs(y - 0.1) < 1e-9) ++onWall;
+        }
+        CHECK(onCladding == 1);
+        CHECK(onWall == 1);
+    }
 }
 
 TEST_CASE("A half wall has skirting but no cornice", "[trim]")

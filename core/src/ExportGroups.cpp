@@ -5,6 +5,7 @@
 #include "IdSource.h"
 #include "NewerFile.h"
 
+#include "plynth/core/BudgetChoices.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/MaterialSlots.h"
 #include "plynth/core/ProjectFiles.h"
@@ -247,11 +248,6 @@ std::string exportMemberLabel(const Plan& plan, const ExportMember& member)
     }
     if (member.kind == kKindRailing || member.kind == kKindGuard) {
         return std::string(member.kind == kKindRailing ? "Railing of stair " : "Guard of stair ") + member.id;
-    }
-    if (member.kind == kKindDressing) {
-        const Room* room = findRoomAnywhere(plan, member.id);
-        if (!room) return pair;
-        return "Set dressing of " + roomLabelWithId(*room);
     }
     if (member.kind == kKindFloor || member.kind == kKindCeiling) {
         const Room* room = findRoomAnywhere(plan, member.id);
@@ -616,7 +612,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                                   "split_interior", "exterior_version", "building_type",
                                   "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
                                   "nanite", "lods", "light_distance", "openings", "openings_radius",
-                                  "cheap_small_props", "packed_level"},
+                                  "cheap_small_props", "packed_level", "light_scale", "merge_parts"},
                     where);
         !s.ok()) {
         return s;
@@ -683,6 +679,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "nanite", where, link.nanite); !s.ok()) return s;
     if (Status s = readFlag(json, "lods", where, link.lods); !s.ok()) return s;
     if (Status s = readFlag(json, "cheap_small_props", where, link.cheapSmallProps); !s.ok()) return s;
+    if (Status s = readFlag(json, "merge_parts", where, link.mergeParts); !s.ok()) return s;
     if (const auto lightDistance = json.find("light_distance"); lightDistance != json.end()) {
         if (!lightDistance->is_number() || lightDistance->get<double>() < 0.0 || lightDistance->get<double>() > kMaxLightDistance) {
             return fail(ErrorCode::BadFile, "\"light_distance\" must be a distance in metres from 0 to 10000.", where + "/light_distance");
@@ -705,6 +702,15 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (const auto packed = json.find("packed_level"); packed != json.end()) {
         if (!packed->is_boolean()) return fail(ErrorCode::BadFile, "\"packed_level\" must be true or false.", where + "/packed_level");
         link.packedLevel = packed->get<bool>();
+    }
+    if (const auto scale = json.find("light_scale"); scale != json.end()) {
+        if (scale->is_string() && *scale == "auto") {
+            link.lightScale.reset();
+        } else if (scale->is_number() && scale->get<double>() > 0.0 && scale->get<double>() <= kMaxLightScale) {
+            link.lightScale = scale->get<double>();
+        } else {
+            return fail(ErrorCode::BadFile, "\"light_scale\" must be auto or a number above 0 and up to 100.", where + "/light_scale");
+        }
     }
     if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
         if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
@@ -766,10 +772,12 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.nanite) json["nanite"] = false;
     if (!link.lods) json["lods"] = false;
     if (!link.cheapSmallProps) json["cheap_small_props"] = false;
+    if (!link.mergeParts) json["merge_parts"] = false;
     if (link.lightDistance != kDefaultLightDistance) json["light_distance"] = link.lightDistance;
     if (!link.openingsNear) json["openings"] = "always";
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
     if (link.packedLevel) json["packed_level"] = true;
+    if (link.lightScale) json["light_scale"] = *link.lightScale;
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;
@@ -1023,6 +1031,8 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
             if (!readText(item, "kind", entry.member.kind) || !isWellFormedRuleId(entry.member.kind)) {
                 return fail(ErrorCode::BadFile, "\"kind\" must be a kind name.", at + "/kind");
             }
+            // Set dressing was removed in 0.6.0, so a saved move of its members has nothing to move and is dropped.
+            if (entry.member.kind == kRemovedDressingKind) return {};
             const auto id = item.find("id");
             if (id == item.end()) return fail(ErrorCode::BadFile, "\"id\" is missing.", at + "/id");
             if (!id->is_null()) {

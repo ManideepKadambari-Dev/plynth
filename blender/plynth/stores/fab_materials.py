@@ -5,8 +5,8 @@ import bpy
 from . import fab_names
 from .. import shading
 from ..importers import hints
-from ..materials import (image_rank, is_linear_file, map_math, names, read_image, srgb_to_linear, to_bytes,
-                         to_words, write_grey, write_png)
+from ..materials import (detect_normal_convention, image_rank, is_linear_file, map_math, names, packed_channel_held,
+                         picture_is_packed, read_image, srgb_to_linear, to_bytes, to_words, write_grey, write_png)
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 ALL_CHANNELS = CHANNELS + shading.EXTRA_CHANNELS
@@ -55,14 +55,24 @@ def maps_are_valid(maps, files):
 
 # Sorts the texture files into sets by the material name they carry. Returns {key: set} where a set is
 # {"channels": {kind: [files]}, "gloss": [files], "packed": [files], "ignored": [files]}. Files that
-# no word of the table fits are left out, and so reach the unused_image warning.
-def make_sets(files):
+# no word of the table fits are left out, and so reach the unused_image warning. With ctx, a name that is three or
+# four channel words apart (rock_ao_rough_metal) is looked at: a picture with different colours is a packed map of
+# its set, a grey one the single map its last word names, and an ambiguous_map warning says which.
+def make_sets(files, ctx=None):
     sets = {}
     for path in files:
         kind, _, _, _ = fab_names.classify(path)
         if kind is None:
             continue
-        entry = sets.setdefault(fab_names.set_key(path), {"channels": {}, "gloss": [], "packed": [], "ignored": []})
+        key = fab_names.set_key(path)
+        if ctx is not None and kind not in ("gloss", "packed", "ignored") and names.separated_layout(path):
+            packed = picture_is_packed(path)
+            layout = names.separated_layout(path)
+            ctx.warn("ambiguous_map", names.separated_message(path, layout, packed, kind))
+            key = fab_names.packed_set_key(path)
+            if packed:
+                kind = "packed"
+        entry = sets.setdefault(key, {"channels": {}, "gloss": [], "packed": [], "ignored": []})
         if kind in ("gloss", "packed", "ignored"):
             entry[kind].append(path)
         else:
@@ -224,11 +234,13 @@ def write_flipped_normal(path, folder, stem):
     return target
 
 
-# Writes one channel of a packed map as a grey image and returns its path, 16 bit for a deeper source.
-def write_packed_channel(path, folder, stem, channel, index):
+# Writes one channel of a packed map as a grey image and returns its path, 16 bit for a deeper source. With
+# inverted the map is one minus the channel, as a roughness from a smoothness is.
+def write_packed_channel(path, folder, stem, channel, index, inverted=False):
     pixels, bits = read_image(path)
     target = os.path.join(folder, "%s_%s.png" % (stem, channel))
-    write_grey(target, pixels[:, :, index], bits > 8)
+    plane = pixels[:, :, index]
+    write_grey(target, 1.0 - plane.clip(0.0, 1.0) if inverted else plane, bits > 8)
     return target
 
 
@@ -249,7 +261,12 @@ def maps_from_set(ctx, entry, folder, stem, used, hint="", lod=0):
     if entry["packed"]:
         packed = best_file(ctx, "packed", entry["packed"], used, lod)
         for channel, index in names.packed_layout(packed):
-            if channel in PACKED_CHANNELS and channel not in chosen:
+            if not packed_channel_held(packed, index):
+                ctx.warn("unused_image", "%s has no alpha, so its %s was not read." % (
+                    os.path.basename(packed), "smoothness" if channel == "gloss" else channel))
+            elif channel == "gloss" and "roughness" not in chosen:
+                chosen["roughness"] = write_packed_channel(packed, folder, stem, "roughness", index, True)
+            elif channel in PACKED_CHANNELS and channel not in chosen:
                 chosen[channel] = write_packed_channel(packed, folder, stem, channel, index)
     if "specular" in chosen:
         ior = DEFAULT_GLASS_IOR if "transmission" in chosen else DEFAULT_IOR
@@ -331,13 +348,35 @@ def add_missing_maps(ctx, material, maps, surface):
     return added
 
 
+# Returns the file of a channel that best_file would take, without any warning or use mark, or None.
+def quiet_best(found, lod=0):
+    if not found:
+        return None
+    return max(found, key=lambda path: (fab_names.classify(path)[2], lod_rank(path, lod), names.udim_rank(path),
+                                        size_rank(path)))
+
+
+# Returns the convention of a normal map: the normal option when it is not auto, then the file's own name, then what
+# the height map of the set shows (detect_normal_convention warns how it was read). height may be None.
+def normal_convention(ctx, option, path, height):
+    if option != "auto":
+        return option
+    return fab_names.classify(path)[1] or detect_normal_convention(ctx, path, height)
+
+
 # Turns the normal maps of a material's maps (normal and coat_normal) into OpenGL when the normal option, or
-# with auto the map's own name, says it is DirectX. Picked maps go through this too.
-def convert_normal(maps, normal_option, folder, stem):
+# with auto the map's own name or the set's height map, says it is DirectX. Picked maps go through this too. A coat
+# normal map has no height map of its own, so a name that says nothing means OpenGL there.
+def convert_normal(ctx, maps, normal_option, folder, stem):
     for channel in ("normal", "coat_normal"):
         if channel not in maps:
             continue
-        convention = normal_option if normal_option != "auto" else (fab_names.classify(maps[channel])[1] or "opengl")
+        if channel == "normal":
+            convention = normal_convention(ctx, normal_option, maps[channel], maps.get("height"))
+        else:
+            convention = normal_option
+            if convention == "auto":
+                convention = fab_names.classify(maps[channel])[1] or "opengl"
         if convention == "directx":
             flipped = write_flipped_normal(maps[channel], folder, stem + ("" if channel == "normal" else "_coat"))
             maps[channel] = flipped
@@ -365,7 +404,7 @@ def picked_maps(ctx, source, material, root):
 def apply(ctx, source, root):
     files = [os.path.join(root, *entry.split("/")) for entry in source["textures"] if not fab_names.is_preview(entry)]
     files = [path for path in files if os.path.isfile(path)]
-    sets = make_sets(files)
+    sets = make_sets(files, ctx)
     folder = os.path.join(ctx.work_folder, "fab_maps")
     used = set()
     report = []
@@ -379,7 +418,7 @@ def apply(ctx, source, root):
         if keeps_own_images(material) and not picks:
             os.makedirs(folder, exist_ok=True)
             maps = maps_from_set(ctx, entry, folder, stem, used, material.name, lod) if entry else {}
-            convert_normal(maps, source["normal"], folder, stem)
+            convert_normal(ctx, maps, source["normal"], folder, stem)
             added = add_missing_maps(ctx, material, maps, surface_for(maps, height_scale))
             report.append({"material": material.name, "source": "model", "channels": sorted(added)})
             continue
@@ -391,7 +430,7 @@ def apply(ctx, source, root):
             ctx.warn("missing_texture", "The material %s has no base color texture." % material.name)
             report.append({"material": material.name, "source": "none", "channels": []})
             continue
-        convert_normal(maps, source["normal"], folder, stem)
+        convert_normal(ctx, maps, source["normal"], folder, stem)
         try:
             shading.apply_maps(material, maps, surface=surface_for(maps, height_scale) or None)
         except shading.MapError as error:

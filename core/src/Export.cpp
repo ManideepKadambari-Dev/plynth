@@ -125,8 +125,7 @@ Json pathOrNull(const fs::path& path)
 // The error code with this stable name. None when unknown.
 ErrorCode errorCodeFromName(std::string_view name)
 {
-    for (int i = 0; i <= static_cast<int>(ErrorCode::QualityFailed); ++i) {
-        const ErrorCode code = static_cast<ErrorCode>(i);
+    for (const ErrorCode code : allErrorCodes()) {
         if (errorCodeName(code) == name) return code;
     }
     return ErrorCode::None;
@@ -165,6 +164,70 @@ bool moveInto(const fs::path& from, const fs::path& to)
     fs::remove_all(from, ec);
     return true;
 }
+
+// The files of the last export while a new export replaces them. take moves a file or folder aside instead of
+// deleting it, place moves a new one in, and restore puts the old ones back and removes the new ones, so an export that
+// fails halfway leaves the last good export as it was. discard deletes what was put aside once the new export stands.
+class ReplacedFiles {
+public:
+    explicit ReplacedFiles(fs::path aside) : aside_(std::move(aside)) {}
+    ~ReplacedFiles() { restore(); }
+    ReplacedFiles(const ReplacedFiles&) = delete;
+    ReplacedFiles& operator=(const ReplacedFiles&) = delete;
+
+    // Moves a file or folder out of the way. True when it is gone from its place, or was not there.
+    bool take(const fs::path& path)
+    {
+        std::error_code ec;
+        if (!fs::exists(fs::symlink_status(path, ec))) return true;
+        fs::create_directories(aside_, ec);
+        const fs::path kept = aside_ / pathFromUtf8(std::to_string(taken_.size()) + "_" + pathToUtf8(path.filename()));
+        fs::rename(path, kept, ec);
+        if (ec) return false;
+        taken_.emplace_back(path, kept);
+        return true;
+    }
+
+    // Moves a new file or folder into place, after taking what is there. False when either step failed.
+    bool place(const fs::path& from, const fs::path& to)
+    {
+        if (!take(to)) return false;
+        placed_.push_back(to);
+        return moveInto(from, to);
+    }
+
+    // Notes a folder or file the export made in place itself, so a restore removes it.
+    void note(const fs::path& path) { placed_.push_back(path); }
+
+    // Removes what the export placed and puts the old files back.
+    void restore()
+    {
+        if (taken_.empty() && placed_.empty()) return;
+        std::error_code ec;
+        for (const fs::path& path : placed_) fs::remove_all(path, ec);
+        for (auto it = taken_.rbegin(); it != taken_.rend(); ++it) {
+            fs::remove_all(it->first, ec);
+            fs::rename(it->second, it->first, ec);
+        }
+        taken_.clear();
+        placed_.clear();
+        fs::remove_all(aside_, ec);
+    }
+
+    // The new export stands: the old files are deleted for good.
+    void discard()
+    {
+        std::error_code ec;
+        taken_.clear();
+        placed_.clear();
+        fs::remove_all(aside_, ec);
+    }
+
+private:
+    fs::path aside_;
+    std::vector<std::pair<fs::path, fs::path>> taken_;
+    std::vector<fs::path> placed_;
+};
 
 // Reads the export report in a folder.
 ExportReportRead readExportReportFrom(const fs::path& folder);
@@ -402,14 +465,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const fs::path work = build / pathFromUtf8(kExportWorkFolder);
     report.reportFile = exportDir / pathFromUtf8(kExportReportFileName);
 
-    // Made before the lock, so it ends after the lock is gone and no cancel marker outlives the job.
-    const lockfile::CancelWatch cancelWatch(build, stop);
-    stop = cancelWatch.token();
     ExportLock lock;
     if (!lock.take(build / pathFromUtf8(kBuildLockFileName))) {
         report.status = fail(ErrorCode::InUse, "A build or another export of this project is running.");
         return report;
     }
+    // Made only once this job holds the lock: a second attempt that is turned away never touches the cancel marker of
+    // the job that runs. It ends before the lock is released, so no marker outlives the job.
+    const lockfile::CancelWatch cancelWatch(build, stop);
+    stop = cancelWatch.token();
 
     report.jobId = newJobId("export");
     report.startedAt = sessionNow();
@@ -420,8 +484,16 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.planFingerprint = planFingerprint(request.project);
     report.blenderVersion = request.blender.version ? formatBlenderVersion(*request.blender.version) : std::string();
 
+    // The last good export moves aside while the new files go in, and comes back when the export does not finish.
+    ReplacedFiles replaced(exportDir / pathFromUtf8(std::string(kExportStagingFolder) + "-old"));
+
     // Leaves the report written and the staging folder gone, whatever went wrong.
     const auto finish = [&](bool writeIt) {
+        if (report.exported) {
+            replaced.discard();
+        } else {
+            replaced.restore();
+        }
         removeTree(staging);
         report.elapsedMs = since(started);
         if (!writeIt) return;
@@ -440,6 +512,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.placements = previous.report.kit.placements;
                 report.kit.triangles = previous.report.kit.triangles;
                 report.kit.replacesWalls = previous.report.kit.replacesWalls;
+                report.kit.mergedPieces = previous.report.kit.mergedPieces;
                 report.partSlots = previous.report.partSlots;
                 report.lightmapMeshes = previous.report.lightmapMeshes;
                 report.lodMeshes = previous.report.lodMeshes;
@@ -528,6 +601,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             });
             if (bad != plan.problems.end()) {
                 report.kit.skipped = "The kit was left out because opening " + bad->object + " cannot be built. " + bad->message;
+            } else if (std::any_of(plan.floors.begin(), plan.floors.end(), [](const FloorBuild& floor) {
+                           return std::any_of(floor.openings.begin(), floor.openings.end(),
+                                              [](const OpeningBuild& opening) { return opening.curve.has_value(); });
+                       })) {
+                // A kit piece keeps its openings flat, so a door or window in a curved wall would lose the curve.
+                report.kit.skipped = "The kit was left out because a door or window stands in a curved wall, and the kit's pieces keep their openings flat.";
+            } else if (boundsSource.plan.ruin) {
+                // The kit's wall pieces are whole; they know nothing of the breaks and gaps a ruin cuts in the walls.
+                report.kit.skipped = "The kit was left out because the plan is a ruin, and the kit's walls have no breaks.";
             } else {
                 kit = modularKit(boundsSource, plan, KitKinds{true, true});
                 kitInJob = !kit.pieces.empty();
@@ -586,6 +668,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     printExtra["library"] = static_cast<bool>(request.library);
     printExtra["licenses"] = review.options.licenses.enabled;
     printExtra["force"] = request.settings.force;
+    printExtra["worker_code"] = workerCodeHash(request.run.scriptsFolder.empty() ? blenderScriptsFolder() : request.run.scriptsFolder);
     printExtra["folder"] = pathToUtf8(exportDir);
     printExtra["built_plan"] = fileContentPrint(build / pathFromUtf8(kBuiltPlanFileName));
     printExtra["used_items"] = fileContentPrint(build / pathFromUtf8(kUsedItemsFileName));
@@ -790,35 +873,38 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
 
     removeExportPrints(exportDir);
-    // The last good export goes only now: the files its report lists, then the old textures. Only names inside
-    // the export folder are touched.
+    // The last good export is moved aside only now, and deleted only when the new export is whole. If a file is in use
+    // or a move fails, everything is put back. Only names inside the export folder are touched.
+    bool moved = true;
     const ExportReportRead previous = readExportReportFrom(exportDir);
     if (previous.status.ok()) {
         for (const fs::path& old : previous.report.files) {
-            if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
+            if (!old.filename().empty()) moved = replaced.take(exportDir / old.filename()) && moved;
         }
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
                                     previous.report.instancesFile, previous.report.instancesData, previous.report.partsData,
                                     previous.report.assemblyFile, previous.report.exteriorFile, previous.report.exteriorData}) {
-            if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
+            if (!old.filename().empty()) moved = replaced.take(exportDir / old.filename()) && moved;
         }
-        if (previous.report.budget.farOutput) fs::remove(exportDir / pathFromUtf8(previous.report.budget.farOutput->file).filename(), ec);
+        if (previous.report.budget.farOutput) moved = replaced.take(exportDir / pathFromUtf8(previous.report.budget.farOutput->file).filename()) && moved;
     }
     // The moving pieces of an earlier export go too, even when this one has none, so the engine never reads old ones.
+    std::vector<fs::path> oldOpenings;
     std::error_code exportWalk;
     for (fs::directory_iterator it(exportDir, exportWalk), end; !exportWalk && it != end; it.increment(exportWalk)) {
         const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         const auto ends = [&](const std::string& tail) { return name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0; };
-        if (entry.is_regular_file(ec) && (ends(std::string(kOpeningsFileSuffix)) || ends(std::string(kOpeningsDataSuffix)))) fs::remove(entry.path(), ec);
+        if (entry.is_regular_file(ec) && (ends(std::string(kOpeningsFileSuffix)) || ends(std::string(kOpeningsDataSuffix)))) oldOpenings.push_back(entry.path());
     }
+    for (const fs::path& old : oldOpenings) moved = replaced.take(old) && moved;
     const fs::path textures = exportDir / pathFromUtf8(kExportTexturesFolder);
-    removeTree(textures);
-    bool moved = true;
+    moved = replaced.take(textures) && moved;
+    // Nothing new goes in while an old file is still in the way.
     for (const ExportFileOutput& file : out.files) {
+        if (!moved) break;
         const fs::path target = exportDir / pathFromUtf8(file.file);
-        fs::remove(target, ec);
-        moved = moveInto(staging / pathFromUtf8(file.file), target) && moved;
+        moved = replaced.place(staging / pathFromUtf8(file.file), target) && moved;
         report.files.push_back(target);
         report.fileOutputs.push_back(file);
         for (const ExportGroup& g : groups) {
@@ -827,9 +913,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     if (kitWritten) {
         for (const std::string& name : {out.kit->file, layoutName}) {
-            const fs::path target = exportDir / pathFromUtf8(name);
-            fs::remove(target, ec);
-            moved = moveInto(staging / pathFromUtf8(name), target) && moved;
+            if (!moved) break;
+            moved = replaced.place(staging / pathFromUtf8(name), exportDir / pathFromUtf8(name)) && moved;
         }
     }
     std::vector<std::string> engineFiles;
@@ -838,27 +923,25 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (out.exterior) engineFiles.insert(engineFiles.end(), {out.exterior->file, out.exterior->data});
     if (out.parts) engineFiles.push_back(out.parts->file);
     if (out.farOutput) engineFiles.push_back(out.farOutput->file);
-    if (!engineFiles.empty()) {
-        for (const std::string& name : engineFiles) {
-            const fs::path target = exportDir / pathFromUtf8(name);
-            fs::remove(target, ec);
-            moved = moveInto(staging / pathFromUtf8(name), target) && moved;
-        }
+    for (const std::string& name : engineFiles) {
+        if (!moved) break;
+        moved = replaced.place(staging / pathFromUtf8(name), exportDir / pathFromUtf8(name)) && moved;
     }
     const fs::path materialsTarget = exportDir / pathFromUtf8(materialsName);
-    fs::remove(materialsTarget, ec);
-    moved = moveInto(staging / pathFromUtf8(materialsName), materialsTarget) && moved;
+    if (moved) moved = replaced.place(staging / pathFromUtf8(materialsName), materialsTarget);
     const fs::path stagedTextures = staging / pathFromUtf8(kExportTexturesFolder);
-    if (fs::is_directory(stagedTextures, ec)) {
-        moved = moveInto(stagedTextures, textures) && moved;
-    } else if (!report.embedded) {
+    if (moved && fs::is_directory(stagedTextures, ec)) {
+        moved = replaced.place(stagedTextures, textures);
+    } else if (moved && !report.embedded) {
         fs::create_directories(textures, ec);
+        replaced.note(textures);
     }
     if (!moved) {
+        replaced.restore();
         report.files.clear();
         report.fileOutputs.clear();
         report.kit.written = false;
-        report.status = fail(ErrorCode::CannotWrite, "The exported files could not be moved into " + pathToUtf8(exportDir) + ".");
+        report.status = fail(ErrorCode::CannotWrite, "The exported files could not be moved into " + pathToUtf8(exportDir) + ". The last export is kept.");
         finish(true);
         return report;
     }
@@ -881,6 +964,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.kit.triangles = kitWritten ? out.kit->triangles : 0;
     // The worker left the covered kinds out of the group files, so the assembly places the kit in their place.
     report.kit.replacesWalls = kitWritten && std::find(out.kit->covers.begin(), out.kit->covers.end(), "walls") != out.kit->covers.end();
+    report.kit.mergedPieces = report.kit.replacesWalls ? out.kit->merged : std::vector<std::string>();
 
     // The gameplay data is written by core from the plan the build used.
     report.gameplay.enabled = unreal && request.gameplay;

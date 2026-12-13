@@ -1,3 +1,4 @@
+#include "UprightHull.h"
 #include "RoomFixtures.h"
 
 #include <plynth/core/Collision.h>
@@ -931,6 +932,7 @@ void audit(Report& r, const Plan& plan, bool strictFloat = true)
             for (const CollisionShape& shape : built.collision) {
                 if (shape.kind != CollisionTargetKind::Roof || shape.index != roof.index) continue;
                 for (const auto& hull : shape.hulls) {
+                    if (isUprightHull(hull)) continue;
                     r.expect(hull.size() >= 4, "a roof hull has under four points");
                     const std::vector<Vec2> round = convexAround(hull);
                     if (round.size() < 3) {

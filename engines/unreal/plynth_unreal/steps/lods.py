@@ -1,18 +1,22 @@
 import os
 
 from .. import mesh_settings, ue
+from ..context import file_hash, value_hash
 from ..lod_rules import lod_file, lod_screen_sizes
 from ..registry import step
 
 # The tag of the lod_reduction step on a mesh whose distance versions the engine made; this step leaves those alone.
 REDUCED_TAG = "PlynthLods"
+# The fingerprint of the version files a mesh's levels were imported from.
+FILES_TAG = "PlynthLodFiles"
 
 
 # Brings in the distance versions of each mesh and sets when each one shows. The export writes each version as a
 # file of its own beside the meshes (see-through meshes, and every mesh when the quality target turns Nanite
 # off), and this step imports them as the levels of the mesh, at most the target's count. A mesh with Nanite on
 # gets none, as Nanite does its own, and a mesh without version files is left as it is, or gets versions made by the
-# engine in the lod_reduction step.
+# engine in the lod_reduction step. The levels are imported again when the mesh itself was made or imported again this
+# send, or the version files changed, so they never keep the shape of an earlier mesh.
 @step("lods", 32, "import_failed")
 def run(ctx):
     tools = ue.mesh_tools()
@@ -24,7 +28,12 @@ def run(ctx):
         files = wanted_files(ctx, asset_entry["asset"])
         if not files and (tools.get_lod_count(mesh) < 2 or ue.get_tag(mesh, REDUCED_TAG)):
             continue
-        changed = bring_in(tools, mesh, files)
+        stamp = files_stamp(files)
+        renew = bool(files) and (ctx.result.asset_action(path) in ("created", "updated")
+                                 or ue.get_tag(mesh, FILES_TAG) != stamp)
+        changed = bring_in(tools, mesh, files, renew)
+        if changed and files:
+            ue.set_tag(mesh, FILES_TAG, stamp)
         changed = set_sizes(tools, mesh) or changed
         if changed:
             ctx.touched(mesh, path)
@@ -51,10 +60,15 @@ def nanite_on(mesh):
     return bool(settings is not None and ue.try_get(settings, "enabled", False))
 
 
-# Makes the mesh's levels match the files: nothing to do when the count is right, else the old levels are
-# removed and every file imported again. Returns True when something changed.
-def bring_in(tools, mesh, files):
-    if tools.get_lod_count(mesh) == len(files) + 1:
+# Returns the fingerprint of a mesh's version files, in their order.
+def files_stamp(files):
+    return value_hash("lod-files", [file_hash(filename) for filename in files])
+
+
+# Makes the mesh's levels match the files: nothing to do when the count is right and renew is off, else the old levels
+# are removed and every file imported again. Returns True when something changed.
+def bring_in(tools, mesh, files, renew=False):
+    if tools.get_lod_count(mesh) == len(files) + 1 and not renew:
         return False
     if tools.get_lod_count(mesh) > 1:
         tools.remove_lods(mesh)
@@ -73,7 +87,8 @@ def set_sizes(tools, mesh):
     wanted = [round(size, 4) for size in lod_screen_sizes(count)]
     reader = getattr(tools, "get_lod_screen_sizes", None)
     current = [round(float(size), 4) for size in reader(mesh)] if reader else []
-    if current == wanted and not ue.try_get(mesh, "auto_compute_lod_screen_size", True):
+    # Unreal Engine 5.9 has no auto_compute_lod_screen_size property; without it only the sizes say whether to change.
+    if current == wanted and not ue.try_get(mesh, "auto_compute_lod_screen_size", False):
         return False
     ue.try_set(mesh, "auto_compute_lod_screen_size", False)
     if not tools.set_lod_screen_sizes(mesh, wanted):

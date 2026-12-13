@@ -170,6 +170,21 @@ TEST_CASE("an unchanged build is kept and runs no Blender", "[core][reuse][build
     REQUIRE(prints->jobId == first.jobId);
 }
 
+TEST_CASE("a changed worker script stops a build being kept", "[core][reuse][build][worker]") {
+    BuildReuseFixture f("reuse-build-worker");
+    requireOk(runBuild(f.request).status);
+    REQUIRE(f.jobs() == 1);
+    const BuildReport same = runBuild(f.request);
+    requireOk(same.status);
+    REQUIRE(same.kept);
+
+    std::ofstream(f.request.run.scriptsFolder / "plynth_worker.py", std::ios::trunc) << "# the worker, changed\n";
+    const BuildReport changed = runBuild(f.request);
+    requireOk(changed.status);
+    REQUIRE_FALSE(changed.kept);
+    REQUIRE(f.jobs() == 2);
+}
+
 TEST_CASE("a build with reuse off runs Blender again and is not kept", "[core][reuse][build]") {
     BuildReuseFixture f("reuse-build-off");
     requireOk(runBuild(f.request).status);
@@ -297,6 +312,21 @@ TEST_CASE("an unchanged export is kept and runs no Blender", "[core][reuse][expo
     const Json written = Json::parse(readTextFile(f.exportDir() / "export_report.json"));
     REQUIRE(written["kept"] == true);
     REQUIRE(written["job_id"] == second.jobId);
+}
+
+TEST_CASE("a changed worker script stops an export being kept", "[core][reuse][export][worker]") {
+    ExportReuseFixture f("reuse-export-worker");
+    requireOk(runExport(f.request).status);
+    REQUIRE(f.jobs() == 1);
+    const ExportReport same = runExport(f.request);
+    requireOk(same.status);
+    REQUIRE(same.kept);
+
+    std::ofstream(f.request.run.scriptsFolder / "plynth_worker.py", std::ios::trunc) << "# the worker, changed\n";
+    const ExportReport changed = runExport(f.request);
+    requireOk(changed.status);
+    REQUIRE_FALSE(changed.kept);
+    REQUIRE(f.jobs() == 2);
 }
 
 TEST_CASE("an export with reuse off, a changed project or a changed file runs Blender again", "[core][reuse][export]") {
@@ -498,8 +528,8 @@ TEST_CASE("the files record and the export prints are written and read back", "[
 }
 
 TEST_CASE("records left by 0.4.4 are not read, so its builds and exports are made again", "[core][reuse]") {
-    REQUIRE(kKeptVersion == 2);
-    REQUIRE(kBuildPrintsVersion == 2);
+    REQUIRE(kKeptVersion == 3);
+    REQUIRE(kBuildPrintsVersion == 3);
     TempDir tmp("reuse-old-records");
     std::ofstream(tmp.path() / "build-files.json")
         << R"({"format":"plynth-build-files","version":1,"job_id":"b","inputs":"x","files":[{"name":"building.blend","size":1,"time":2}]})";

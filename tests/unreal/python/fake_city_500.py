@@ -69,17 +69,20 @@ GLASS = MaterialInstanceConstant("/Game/Plynth/House/Materials/MI_Glass")
 STEEL = Material("/Game/Plynth/Library/M_Steel")
 
 
-# Returns the settings of a mesh component the census reads: kept out of occlusion tests or not, in distance field
-# lighting or not, its collision and its materials.
-def piece(background=False, distance=True, collision="CollisionEnabled.QUERY_AND_PHYSICS", materials=(BRICK,)):
-    return {"treat_as_background_for_occlusion": background, "affect_distance_field_lighting": distance,
-            "collision": collision, "materials": list(materials)}
+# Returns the settings of a mesh component the census reads: in distance field lighting or not, its collision and its
+# materials.
+def piece(distance=True, collision="CollisionEnabled.QUERY_AND_PHYSICS", materials=(BRICK,)):
+    return {"affect_distance_field_lighting": distance, "collision": collision, "materials": list(materials)}
 
 
 class Light(Part):
-    # A light component that can be hidden.
+    # A light component that can be hidden, by its visible flag or in the game. It is in the scene when it is both
+    # visible and not hidden in the game.
     def set_visibility(self, visible, propagate):
         self.props["visible"] = visible
+
+    def is_visible(self):
+        return self.props["visible"] and not self.props.get("hidden_in_game", False)
 
 
 class Instanced(Part):
@@ -112,7 +115,23 @@ class Switch(Part):
         self.owner.parts["ChildActorComponent"][1].props["child_actor"] = Doors() if value is self.owner else None
 
 
-OPENINGS = type("BPC_PlynthOpenings", (), {})
+OPENINGS = type("BPC_PlynthNearOpenings", (), {})
+
+
+class NearLights(Part):
+    # The near lights component of a copy: watching the copy itself shows its lights in the game, watching another
+    # hides them, as when the copy is far from the watcher.
+    def __init__(self, owner):
+        super().__init__(NearDistance=9000.0, FarDistance=9500.0)
+        self.owner = owner
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+        for light in self.owner.parts["LightComponent"]:
+            light.props["hidden_in_game"] = value is not self.owner
+
+
+NEAR_LIGHTS = type("BPC_PlynthNearLights", (), {})
 
 
 class Leaf:
@@ -120,14 +139,16 @@ class Leaf:
     def get_components_by_class(self, cls):
         if cls.__name__ == "StaticMeshComponent":
             return [Part(static_mesh=mesh("/Game/P/SM_Sash", False), mobility="ComponentMobility.MOVABLE", cast_shadow=True,
-                         **piece(background=True, materials=(GLASS,)))]
+                         **piece(materials=(GLASS,)))]
         return []
 
 
 class Actor:
     # A placed copy of a building with a label, a folder, tags, a size and the parts it draws: a shell, an instanced kit
-    # piece, a small prop with no shadow, a still door leaf, a window child actor, the holder of the real doors and
-    # windows near the player with the component that fills it, and two lights, one of them casting shadows.
+    # piece, a small prop with no shadow, a still door leaf, the still copy of a sash of glass alone hidden for good,
+    # the far glass twin of the building's glass, the merged small parts of a floor, a window child actor, the holder of
+    # the real doors and windows near the player with the component that fills it, and two lights, one of them casting
+    # shadows, with the near lights component that hides them in the game.
     def __init__(self, cls, location, rotation):
         self.cls = cls
         self.location = location
@@ -144,12 +165,21 @@ class Actor:
                 Part(static_mesh=mesh("/Game/P/SM_Cup", True), mobility="ComponentMobility.STATIC", cast_shadow=False,
                      **piece(distance=False, collision="CollisionEnabled.NO_COLLISION", materials=(STEEL,))),
                 Part(static_mesh=mesh("/Game/P/SM_Leaf", True), mobility="ComponentMobility.MOVABLE",
-                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG], **piece())],
+                     cast_shadow=True, component_tags=[city_500.STATIC_LEAF_TAG], **piece()),
+                Part(static_mesh=mesh("/Game/P/Openings/SM_Glass_Sash", False), mobility="ComponentMobility.STATIC",
+                     cast_shadow=True, visible=False, hidden_in_game=True, component_tags=[city_500.STATIC_LEAF_TAG],
+                     **piece(materials=(GLASS,))),
+                Part(static_mesh=mesh("/Game/P/SM_House_Glass", False), mobility="ComponentMobility.STATIC",
+                     cast_shadow=True, component_tags=[city_500.FAR_GLASS_TAG], **piece(materials=(GLASS,))),
+                Part(static_mesh=mesh("/Game/P/Meshes/Parts/SM_House_Merged_f1", True),
+                     mobility="ComponentMobility.STATIC", cast_shadow=True,
+                     component_tags=[city_500.PART_TAG, city_500.MERGED_TAG, "Plynth.Outside"], **piece())],
             "ChildActorComponent": [Part(child_actor=Leaf()),
                                     Part(child_actor=None, component_tags=[city_500.HOLDER_TAG])],
-            "BPC_PlynthOpenings": [Switch(self)],
-            "LightComponent": [Light(cast_shadows=True, max_draw_distance=4000.0, visible=True),
-                               Light(cast_shadows=False, max_draw_distance=0.0, visible=True)]}
+            "BPC_PlynthNearOpenings": [Switch(self)],
+            "BPC_PlynthNearLights": [NearLights(self)],
+            "LightComponent": [Light(cast_shadows=True, max_draw_distance=4000.0, visible=True, intensity=800.0),
+                               Light(cast_shadows=False, max_draw_distance=0.0, visible=True, intensity=400.0)]}
 
     def get_components_by_class(self, cls):
         return list(self.parts.get(cls.__name__, []))
@@ -398,9 +428,10 @@ class PcgGraph:
         return target
 
 
-class PcgComponent:
-    # The PCG component of a volume. Asked to generate, it hands its graph's spawns to the editor, which makes them a
-    # batch at a time, as PCG does over several frames. short spawns only half of them.
+class PcgComponentNoGenerate:
+    # The PCG component of a volume as Unreal Engine 5.9 gives it to scripts: without generate or generate_local, so the
+    # PCG editor subsystem generates it. Generating hands the graph's spawns to the editor, which makes them a batch at
+    # a time, as PCG does over several frames. short spawns only half of them.
     def __init__(self, editor):
         self.editor = editor
         self.props = {}
@@ -413,7 +444,7 @@ class PcgComponent:
     def set_graph(self, graph):
         self.graph = graph
 
-    def generate(self, force):
+    def spawn(self):
         spawns = []
         for source, _, target, _ in self.graph.edges:
             points = self.graph.nodes[source].values["points_to_create"]
@@ -429,13 +460,34 @@ class PcgComponent:
         self.cleaned += 1
 
 
+class PcgComponent(PcgComponentNoGenerate):
+    # The PCG component of a volume as Unreal Engine 5.4 to 5.8 give it to scripts, with generate.
+    def generate(self, force):
+        self.spawn()
+
+
+class PcgEditor:
+    # The PCG editor subsystem of Unreal Engine 5.9: it generates a component and gives a record of the generation,
+    # finished at once, with the error the editor's pcg_error holds.
+    def __init__(self, editor):
+        self.editor = editor
+        self.runs = 0
+
+    def execute_graph_instance(self, source):
+        self.runs += 1
+        if not self.editor.pcg_error:
+            source.spawn()
+        return Part(is_complete=True, error=self.editor.pcg_error)
+
+
 class PcgVolume:
     # A PCG volume with its component.
     def __init__(self, editor, location):
         self.location = location
         self.label = ""
         self.folder = ""
-        self.props = {"tags": [], "pcg_component": PcgComponent(editor)}
+        kind = PcgComponentNoGenerate if editor.pcg_api == "subsystem" else PcgComponent
+        self.props = {"tags": [], "pcg_component": kind(editor)}
 
     def get_class(self):
         return PcgVolume
@@ -474,6 +526,7 @@ class Editor:
         self.destroyed_kinds = []
         self.cameras = []
         self.commands = []
+        self.variables = {"r.HZBOcclusion": 0}
         self.levels = []
         self.saved = []
         self.loaded = []
@@ -486,6 +539,9 @@ class Editor:
         self.properties = {}
         self.csv = None
         self.pcg = "works"
+        self.pcg_api = "component"
+        self.pcg_error = ""
+        self.pcg_editor = PcgEditor(self)
         self.pcg_spawns = []
         self.graphs = []
         self.sequences = []
@@ -496,6 +552,7 @@ class Editor:
         self.classes = {path: BlueprintClass(path.rsplit("_", 1)[-1], (600.0 + 300.0 * number, 500.0, 400.0))
                         for number, path in enumerate(BLUEPRINTS)}
         self.classes[city_500.OPENINGS_CLASS] = OPENINGS
+        self.classes[city_500.NEAR_LIGHTS_CLASS] = NEAR_LIGHTS
 
     # Places an actor.
     def spawn_actor_from_class(self, cls, location, rotation):
@@ -616,6 +673,9 @@ class Editor:
     # the profile costs a little for each light shown.
     def execute_console_command(self, world, command):
         self.commands.append(command)
+        name, _, value = command.partition(" ")
+        if name in self.variables:
+            self.variables[name] = int(value)
         self.camera_at_command.append(self.cameras[-1] if self.cameras else None)
         self.command_times.append(self.clock["now"])
         if command == "csvprofile start":
@@ -652,6 +712,8 @@ def stand_in(folder):
     for name in ("LevelEditorSubsystem", "EditorActorSubsystem", "UnrealEditorSubsystem"):
         names[name] = type(name, (), {})
         subsystems[names[name]] = editor
+    names["PCGEditorSubsystem"] = type("PCGEditorSubsystem", (), {})
+    subsystems[names["PCGEditorSubsystem"]] = editor.pcg_editor
     # As in 5.8, the editor performance settings are only found by their path, not by a class of the module.
     defaults = type("Defaults", (), {"set_editor_property": lambda self, name, value: editor.properties.__setitem__(name, value),
                                      "get_editor_property": lambda self, name: editor.properties[name]})()
@@ -702,7 +764,10 @@ def stand_in(folder):
         "log_warning": lambda message: None,
         "Paths": type("Paths", (), {"profiling_dir": staticmethod(lambda: editor.folder),
                                     "convert_relative_path_to_full": staticmethod(lambda path: path)}),
-        "SystemLibrary": type("SystemLibrary", (), {"execute_console_command": staticmethod(editor.execute_console_command)}),
+        "SystemLibrary": type("SystemLibrary", (), {
+            "execute_console_command": staticmethod(editor.execute_console_command),
+            "get_console_variable_int_value": staticmethod(lambda name: editor.variables[name]),
+            "get_console_variable_float_value": staticmethod(lambda name: float(editor.variables.get(name, 1.0)))}),
         "EditorAssetLibrary": type("EditorAssetLibrary", (), {"load_blueprint_class": staticmethod(editor.classes.get),
                                                               "load_asset": staticmethod(lambda path: path)}),
         "AutomationLibrary": type("AutomationLibrary", (), {"finish_loading_before_screenshot": staticmethod(lambda: None)}),

@@ -7,12 +7,14 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import Step, far_rules
+from . import Step, far_rules, glass_rules, rooms, will_write
+from . import exterior_only, zone_rules
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..registry import EXPORT_STEPS
 
 ORDER = far_rules.step_order(28)
+WRITE_ORDER = 60.8
 WELD_DISTANCE = 0.001
 BAKE_MARGIN = 4
 CAGE_EXTRUSION = 0.1
@@ -21,26 +23,47 @@ GLOW_ATTRIBUTE = "FarGlow"
 
 # Makes the far version of the building when the job asks for it (issue 124): copies of the shell, the doors and the
 # windows are joined, simplified to the job's triangle limit, unwrapped into one picture and the base colour of the
-# real materials is baked into it. The far mesh is written beside the group files and its picture into the textures
-# folder, both with the names of the job. The building's own objects are never changed. Anything that goes wrong
-# only leaves the far version out: ctx.state["far_report"] stays None and ctx.state["far_warning"] says why.
+# real materials is baked into it. The bake happens here, where the building still has its shell as it was; the files
+# are written later by write, once the checks have decided whether the building is written at all. The building's own
+# objects are never changed. Anything that goes wrong only leaves the far version out: ctx.state["far_report"] stays
+# None and ctx.state["far_warning"] says why.
 def run(ctx):
     ctx.state["far_report"] = None
     ctx.state["far_warning"] = None
+    ctx.state["far_build"] = None
     far = ctx.params.get("far_proxy")
-    if not far or not ctx.params["write"]:
+    if not far or not will_write(ctx):
         return
     try:
-        ctx.state["far_report"] = make(ctx, far)
+        ctx.state["far_build"] = make(ctx, far)
     except Exception as error:
         traceback.print_exc()
         ctx.state["far_warning"] = "The far version could not be made: %s." % error
 
 
-# Returns the objects that make the far mesh. The inside pieces of a split are left out.
+# Writes the far mesh and its pictures when the building is written (no failed check, or forced), then takes what the
+# bake left out of the file in every case. Fills ctx.state["far_report"].
+def write(ctx):
+    held = ctx.state.get("far_build")
+    if held is None:
+        return
+    ctx.state["far_build"] = None
+    try:
+        if will_write(ctx) and ctx.state.get("written"):
+            ctx.state["far_report"] = write_files(ctx, ctx.params["far_proxy"], held)
+    except Exception as error:
+        traceback.print_exc()
+        ctx.state["far_warning"] = "The far version could not be made: %s." % error
+    finally:
+        release(held)
+
+
+# Returns the objects that make the far mesh. The inside pieces of a split are left out, and so is the glass the parts
+# step kept of the library assets, whose frames are not in the far mesh either.
 def source_objects(ctx):
     return [o for o in ctx.state["meshes"] if far_rules.is_source_kind(o.get("plynth_kind")) and o.type == "MESH"
-            and len(o.data.polygons) > 0 and not far_rules.is_inside_object(o.get("plynth_zone"))]
+            and len(o.data.polygons) > 0 and not far_rules.is_inside_object(o.get("plynth_zone"))
+            and o.get(glass_rules.MARK) is None]
 
 
 # Removes the faces the inside step tagged as inside from a mesh. The tags are there whether or not the send splits
@@ -63,27 +86,29 @@ def drop_inside(mesh):
 
 
 # Paints the window glow into a mesh in world space (issue 221): a colour on every corner, the lit value of the window
-# in red and 1 in green on the faces of a glass material, 0 on every other face. The faces of one window touch, so each
-# group of glass faces that touch gets one value, from its middle and the way it faces.
-def paint_glow(mesh, middle):
+# in red and 1 in green on the faces of a glass material, 0 on every other face. The faces of one pane touch, and the
+# panes of one window lie close together, so each window gets one value (far_rules.window_values), as the building's
+# glass mesh carries it (part_glass.mark_window_values), and the room it lights in blue (rooms.room_finder), so the
+# engine can switch the far windows room by room.
+def paint_glow(mesh, middle, room_of=None):
     glass = [far_rules.is_glass_material(m.name if m else "", bool(m and m.get("plynth_glass")))
              for m in mesh.materials]
     editor = bmesh.new()
     editor.from_mesh(mesh)
     faces = [f for f in editor.faces if f.material_index < len(glass) and glass[f.material_index]]
-    values = {}
-    for group in far_rules.face_groups([[v.index for v in f.verts] for f in faces]):
+    groups = far_rules.face_groups([[v.index for v in f.verts] for f in faces])
+    panes = []
+    for group in groups:
         members = [faces[i] for i in group]
-        points = [v.co for f in members for v in f.verts]
-        centre = sum(points, Vector()) / len(points)
         biggest = max(members, key=lambda f: f.calc_area())
-        normal = far_rules.outward(tuple(biggest.normal), tuple(centre), middle)
-        value = far_rules.window_value(tuple(centre), normal)
-        for face in members:
-            values[face.index] = value
+        panes.append(([tuple(v.co) for f in members for v in f.verts], tuple(biggest.normal)))
+    values = {}
+    for group, mark in zip(groups, far_rules.window_marks(panes, middle, room_of)):
+        for i in group:
+            values[faces[i].index] = mark
     layer = editor.loops.layers.float_color.get(GLOW_ATTRIBUTE) or editor.loops.layers.float_color.new(GLOW_ATTRIBUTE)
     for face in editor.faces:
-        colour = far_rules.glow_colour(values.get(face.index)) + (1.0,)
+        colour = far_rules.glow_colour(*values.get(face.index, (None, 0))) + (1.0,)
         for loop in face.loops:
             loop[layer] = colour
     editor.to_mesh(mesh)
@@ -91,9 +116,10 @@ def paint_glow(mesh, middle):
     mesh.update()
 
 
-# Makes one joined copy of the source objects in world space. Returns the new object. With a middle of the building it
-# also carries the window glow colours, and nothing else about it changes.
-def joined_copy(sources, middle=None):
+# Makes one joined copy of the source objects in world space, every opening of a wall closed with a flat back plane (as
+# the outside only version does), so the place of a library door or window, whose own mesh is not in the building here,
+# is not a hole. Returns the new object. With a middle of the building it also carries the window glow colours.
+def joined_copy(sources, middle=None, room_of=None):
     copies = []
     for source in sources:
         mesh = source.data.copy()
@@ -102,10 +128,11 @@ def joined_copy(sources, middle=None):
             bpy.data.meshes.remove(mesh)
             continue
         mesh.transform(source.matrix_world)
-        if middle is not None:
-            paint_glow(mesh, middle)
         copy = bpy.data.objects.new("far_source_%d" % len(copies), mesh)
         bpy.context.scene.collection.objects.link(copy)
+        exterior_only.close_openings(copy)
+        if middle is not None:
+            paint_glow(mesh, middle, room_of)
         copies.append(copy)
     if not copies:
         raise ValueError("the building has no outside faces to make it from")
@@ -260,10 +287,11 @@ def glow_source_material(high):
     return material
 
 
-# Bakes the window glow of the sources into a second picture of the far mesh and saves it beside the far picture.
-# The picture holds raw numbers, not a colour, so it is not colour managed. Returns the picture's file name.
+# Bakes the window glow of the sources into a second picture of the far mesh. The picture holds raw numbers, not a
+# colour, so it is not colour managed. Returns (the picture's file name, the picture, its material); the caller saves
+# the picture and removes both.
 def bake_glow(ctx, far, sources, proxy, size, reach, middle):
-    glow = joined_copy(sources, middle)
+    glow = joined_copy(sources, middle, rooms.room_finder(ctx))
     material = image = glow_material = None
     try:
         glow_material = glow_source_material(glow)
@@ -274,20 +302,19 @@ def bake_glow(ctx, far, sources, proxy, size, reach, middle):
         proxy.data.materials.clear()
         proxy.data.materials.append(material)
         bake(glow, proxy, size, reach)
-        folder = os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"])
-        image.filepath_raw = os.path.join(folder, name)
-        image.file_format = "PNG"
-        image.save()
-        return name
+        return name, image, material
+    except Exception:
+        for datablock, store in ((material, bpy.data.materials), (image, bpy.data.images)):
+            if datablock is not None:
+                store.remove(datablock)
+        raise
     finally:
         data = glow.data
         bpy.data.objects.remove(glow, do_unlink=True)
         if data.users == 0:
             bpy.data.meshes.remove(data)
-        for datablock, store in ((material, bpy.data.materials), (glow_material, bpy.data.materials),
-                                 (image, bpy.data.images)):
-            if datablock is not None:
-                store.remove(datablock)
+        if glow_material is not None:
+            bpy.data.materials.remove(glow_material)
 
 
 # Bakes the base colour of the high object into the far object's picture.
@@ -295,6 +322,7 @@ def bake(high, low, size, reach):
     scene_now = bpy.context.scene
     engine = scene_now.render.engine
     samples = scene_now.cycles.samples if hasattr(scene_now, "cycles") else None
+    device = scene_now.cycles.device if hasattr(scene_now, "cycles") else None
     try:
         scene_now.render.engine = "CYCLES"
         scene_now.cycles.device = "CPU"
@@ -311,6 +339,8 @@ def bake(high, low, size, reach):
         scene_now.render.engine = engine
         if samples is not None:
             scene_now.cycles.samples = samples
+        if device is not None:
+            scene_now.cycles.device = device
 
 
 # Paints the part of the picture no face uses with the average colour of the rest, so the smaller copies of the picture
@@ -333,7 +363,8 @@ def glow_middle(bounds):
     return tuple((a + b) / 2.0 for a, b in zip(bounds[0], bounds[1]))
 
 
-# Makes the far version and writes it. Returns the entry of the result's far_proxy.
+# Bakes the far version and keeps it for write: the far mesh (out of the scene's collections, so no step sees it), its
+# picture and material, the glow picture when the building has glass, and the numbers of the result.
 def make(ctx, far):
     sources = source_objects(ctx)
     if not sources:
@@ -341,17 +372,17 @@ def make(ctx, far):
     size = int(far["texture_size"])
     wanted = int(far["triangles"])
     prefix = ctx.state["profile"].mesh_prefix
+    held = {"proxy": None, "image": None, "material": None, "glow": None, "back": None, "size": size}
     made = []
     mesh = None
-    image = None
-    material = None
-    proxy = None
     flat = []
     try:
+        held["back"] = None if bpy.data.materials.get(zone_rules.BACK_SLOT) else zone_rules.BACK_SLOT
+        exterior_only.prepare_back_material()
         high = joined_copy(sources)
         made.append(high)
         flat = flat_colour_materials(high)
-        source_triangles = scene.triangle_count([high])
+        held["source_triangles"] = scene.triangle_count([high])
         bounds = scene.world_bounds([high])
         largest = max(b - a for a, b in zip(bounds[0], bounds[1]))
         low_mesh = high.data.copy()
@@ -364,27 +395,26 @@ def make(ctx, far):
         mesh.name = far_rules.mesh_name(far["file"], prefix)
         proxy = bpy.data.objects.new(mesh.name, mesh)
         bpy.context.scene.collection.objects.link(proxy)
-        made.append(proxy)
+        held["proxy"] = proxy
         unwrap(proxy, size)
         image = bpy.data.images.new(os.path.splitext(far["texture"])[0], size, size, alpha=False)
+        held["image"] = image
         image.colorspace_settings.name = "sRGB"
         material = far_material(far_rules.material_name(far["file"]), image)
+        held["material"] = material
         mesh.materials.append(material)
         bake(high, proxy, size, far_rules.ray_distance(largest))
         fill_empty(image)
-        folder = os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"])
-        os.makedirs(folder, exist_ok=True)
-        picture = os.path.join(folder, far["texture"])
-        image.filepath_raw = picture
-        image.file_format = "PNG"
-        image.save()
         if has_glass(sources):
-            bake_glow(ctx, far, sources, proxy, size, far_rules.ray_distance(largest), glow_middle(bounds))
+            held["glow"] = bake_glow(ctx, far, sources, proxy, size, far_rules.ray_distance(largest),
+                                     glow_middle(bounds))
             proxy.data.materials.clear()
             proxy.data.materials.append(material)
-        triangles = scene.triangle_count([proxy])
-        target = os.path.join(ctx.params["output_folder"], far["file"])
-        exporters.write_file("fbx", [proxy], target, "RELATIVE")
+        held["triangles"] = scene.triangle_count([proxy])
+        bpy.context.scene.collection.objects.unlink(proxy)
+    except Exception:
+        release(held)
+        raise
     finally:
         for obj in made:
             data = obj.data
@@ -393,11 +423,52 @@ def make(ctx, far):
                 bpy.data.meshes.remove(data)
         for copy in flat:
             bpy.data.materials.remove(copy)
-        for datablock, store in ((material, bpy.data.materials), (image, bpy.data.images)):
-            if datablock is not None:
-                store.remove(datablock)
-    return {"file": far["file"], "texture": far["texture"], "texture_size": size, "triangles": triangles,
-            "source_triangles": source_triangles, "distance": float(far["distance"])}
+    return held
+
+
+# Saves the far picture, the glow picture and the far mesh into the output folder. Returns the entry of the result's
+# far_proxy.
+def write_files(ctx, far, held):
+    folder = os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"])
+    os.makedirs(folder, exist_ok=True)
+    pictures = [(held["image"], far["texture"])]
+    if held["glow"]:
+        pictures.append((held["glow"][1], held["glow"][0]))
+    for picture, name in pictures:
+        picture.filepath_raw = os.path.join(folder, name)
+        picture.file_format = "PNG"
+        picture.save()
+    proxy = held["proxy"]
+    bpy.context.scene.collection.objects.link(proxy)
+    try:
+        target = os.path.join(ctx.params["output_folder"], far["file"])
+        exporters.write_file("fbx", [proxy], target, "RELATIVE")
+    finally:
+        bpy.context.scene.collection.objects.unlink(proxy)
+    return {"file": far["file"], "texture": far["texture"], "texture_size": held["size"],
+            "triangles": held["triangles"], "source_triangles": held["source_triangles"],
+            "distance": float(far["distance"])}
+
+
+# Removes what the bake made from the file: the far mesh, its pictures and materials, and the dark back material when
+# the bake was the one that made it.
+def release(held):
+    proxy = held.get("proxy")
+    if proxy is not None:
+        data = proxy.data
+        bpy.data.objects.remove(proxy, do_unlink=True)
+        if data is not None and data.users == 0:
+            bpy.data.meshes.remove(data)
+    for datablock, store in ((held.get("material"), bpy.data.materials), (held.get("image"), bpy.data.images)):
+        if datablock is not None:
+            store.remove(datablock)
+    if held.get("glow"):
+        _, image, material = held["glow"]
+        bpy.data.materials.remove(material)
+        bpy.data.images.remove(image)
+    if held.get("back") and bpy.data.materials.get(held["back"]) is not None:
+        bpy.data.materials.remove(bpy.data.materials[held["back"]])
 
 
 EXPORT_STEPS.register("far_proxy", Step(ORDER, "Making the far version", run))
+EXPORT_STEPS.register("far_proxy_write", Step(WRITE_ORDER, "Writing the far version", write))

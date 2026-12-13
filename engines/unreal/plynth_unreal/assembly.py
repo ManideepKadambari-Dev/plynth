@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import jobfile, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, jobfile, kit_shared, looks, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -41,13 +41,10 @@ SMALL_EMISSIVE_SIDE_M = 0.5
 # Props inside the rooms up to this largest side, in metres, cast no shadow: the light they block is too small to see
 # beside the room's own shadows, and each one costs a shadow draw for every light that reaches it.
 SMALL_SHADOW_SIDE_M = 0.5
-# Glass and pieces without Nanite up to SMALL_SHADOW_SIDE_M skip the engine's per component occlusion test (issue 272):
-# the test costs more than drawing them. Props up to this largest side, in metres, stay out of Lumen's distance fields,
-# and props up to the tiny cull class's side have no collision (issue 274).
+# Props up to this largest side, in metres, stay out of Lumen's distance fields, and props up to the tiny cull class's
+# side have no collision (issue 274).
 DISTANCE_FIELD_SIDE_M = 0.5
 NO_COLLISION_SIDE_M = 0.15
-# The kinds of part and library asset whose small pieces keep their occlusion test: doors, windows, stairs and railings.
-KEPT_KINDS = ("door", "window", "stair", "railing")
 # How far a light shines before it fades out, in metres, when the job gives no light distance (core ExportGroups.h,
 # kDefaultLightDistance). Lights outside the rooms reach twice as far. The last quarter of the distance fades.
 DEFAULT_LIGHT_DISTANCE_M = 40.0
@@ -158,7 +155,8 @@ def mesh_path(job, meshes, mesh_id, places=None, tags=()):
     folder = mesh["folder"].strip("/")
     if mesh["role"] == "kit" and folder.startswith("Kit/"):
         folder = folder[len("Kit/"):]
-    return "/".join(part for part in (base, folder, mesh["asset"]) if part)
+    asset = kit_shared.asset_name(mesh["asset"]) if mesh["role"] == "kit" else mesh["asset"]
+    return "/".join(part for part in (base, folder, asset) if part)
 
 
 # Returns the 4x4 matrix, row by row, of an assembly transform: location in metres, a turn about Z in degrees or
@@ -392,8 +390,11 @@ def add_draw_distances(ctx, specs):
         extra = {"hlod": True} if hlod else {}
         if getattr(ctx, "static_mobility", False):
             extra["mobility"] = "static"
-        specs.append(bp.spec(FAR_NAME, "mesh", "shell", tags=["Plynth.Far"], materials=[], slots=[], mesh=far["mesh"],
-                             min_draw_cm=round(far_cm, 2), far=True, **extra))
+        # One instance, since Nanite keeps to an instance's draw distances but draws a plain mesh component at every
+        # distance, which showed the far version through the doors and windows of the building up close.
+        specs.append(bp.spec(FAR_NAME, "instanced", "shell", tags=["Plynth.Far"], materials=[], slots=[],
+                             mesh=far["mesh"], instances=[bp.transform()], min_draw_cm=round(far_cm, 2), far=True,
+                             **extra))
 
 
 # Returns the cull classes of the send: the project budget's from the job, else Plynth's defaults.
@@ -510,18 +511,21 @@ def joined(members):
 
 # Returns True when the project draws without baked lighting, so building parts that never move can be static.
 # Projects that allow baked lighting keep everything movable, so nothing ever needs a lighting build; Unreal 5.8 caches
-# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold).
+# the shadows of movable parts that stand still too (r.Shadow.Virtual.Cache.FramesStaticThreshold), and 5.9
+# does the same.
 def static_lighting_off():
     return not project_settings.static_lighting_allowed()
 
 
 # Gives the planned components how they draw (issue 243, the 500 building test): mesh components that never move are
 # static when the project has no baked lighting; small props inside the rooms cast no shadow; small glowing pieces
-# light their room in Lumen; glass, small pieces and small props skip what costs more than it shows (issues 272 and
-# 274); every Plynth light fades out at the job's light distance, twice that for lights outside
-# the rooms, 0 for no limit. Door and window leaves keep their own classes, which move.
+# light their room in Lumen; small props skip what costs more than it shows (issue 274); every Plynth light fades out at the job's light distance, twice that for lights outside
+# the rooms, 0 for no limit. A room light stays fully on at least until the windows glow on their own (the far glass
+# twin or the far version), so the windows never go dark between the two at night. Door and window leaves keep their
+# own classes, which move.
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
+    glow_from = window_glow_from_cm(ctx)
     for item in specs:
         values = item["values"]
         if item["kind"] in ("mesh", "instanced"):
@@ -540,27 +544,43 @@ def add_draw_settings(ctx, specs):
         elif item["kind"] == "light" and distance:
             outside = "Room:Outside" in (values.get("tags") or [])
             reach = float(distance) * (OUTSIDE_LIGHT_FACTOR if outside else 1.0) * CM
+            fade = reach * LIGHT_FADE_SHARE
+            if not outside and glow_from is not None:
+                reach = max(reach, glow_from + light_offset_cm(values) + fade)
             values["max_draw_cm"] = round(reach, 2)
-            values["fade_cm"] = round(reach * LIGHT_FADE_SHARE, 2)
+            values["fade_cm"] = round(fade, 2)
 
 
-# Marks what a mesh component may skip to cost less (issues 272 and 274), with no change to the picture: glass and small
-# pieces without Nanite skip the occlusion test and glass never hides what is behind it; small props stay out of
-# Lumen's distance fields and tiny ones have no collision, unless the job turns that off. Walls, floors, ceilings, roofs, stairs, railings, doors and
-# windows keep everything but the glass rule.
+# Returns where, in centimetres from the building, its windows start to glow on their own at night: the far glass
+# twin's distance, or the far version's when it comes first or there is no twin, or None when neither is sent. Up to
+# there the windows show the real rooms, so the room lights must still be fully on.
+def window_glow_from_cm(ctx):
+    found = []
+    far_glass = looks.read((getattr(ctx, "job", None) or {}))["far_glass"]
+    if far_glass:
+        found.append(float(far_glass) * CM)
+    far = getattr(ctx, "far_proxy", None)
+    if far and float(far.get("distance_cm") or 0.0) > 0.0:
+        found.append(float(far["distance_cm"]))
+    return min(found) if found else None
+
+
+# Returns how far a light stands from the building's origin, in centimetres.
+def light_offset_cm(values):
+    location = (values.get("transform") or {}).get("location") or (0.0, 0.0, 0.0)
+    return math.sqrt(sum(float(part) * float(part) for part in location))
+
+
+# Marks what a mesh component may skip to cost less (issue 274), with no change to the picture: small props stay out of
+# Lumen's distance fields and tiny ones have no collision, unless the job turns that off. Walls, floors, ceilings,
+# roofs, stairs, railings, doors and windows keep everything.
 def add_piece_settings(ctx, item):
     values = item["values"]
     if values.get("far") or not values.get("mesh"):
         return
-    side = None
-    glass = add_glass_settings(ctx, item)
-    if not glass and item["group"] == "props" and kind_of(ctx, item) not in KEPT_KINDS and not is_nanite(ctx, values["mesh"]):
-        side = largest_side(item)
-        if side is not None and side <= SMALL_SHADOW_SIDE_M:
-            values["skip_occlusion"] = True
     if not is_prop(ctx, item) or not cheap_small_props(ctx):
         return
-    side = largest_side(item) if side is None else side
+    side = largest_side(item)
     if side is not None and side <= DISTANCE_FIELD_SIDE_M:
         values["distance_field"] = False
     if side is not None and side <= NO_COLLISION_SIDE_M:
@@ -572,32 +592,12 @@ def cheap_small_props(ctx):
     return (getattr(ctx, "job", None) or {}).get("cheap_small_props", True) is not False
 
 
-# Marks a mesh component that shows glass to skip the occlusion test and never hide what is behind it. Returns True
-# when it shows glass.
-def add_glass_settings(ctx, item):
-    if not item["values"].get("mesh") or not is_glass(ctx, item):
-        return False
-    item["values"]["skip_occlusion"] = True
-    item["values"]["occluder"] = False
-    return True
-
-
-# True when a mesh component shows glass: a translucent material by its keys or by its mesh's slots.
-def is_glass(ctx, item):
-    if any(entry.get("blend") == "translucent" for entry in material_entries(ctx, item)):
-        return True
-    mesh = ue.load(item["values"]["mesh"])
-    return mesh is not None and "translucent" in mesh_settings.mesh_blends(ctx, mesh)
-
-
-# Returns the kind of the part or library asset a component shows, or None for a piece of the building itself.
-def kind_of(ctx, item):
-    for tag in item["values"].get("tags") or []:
-        if tag.startswith("Part.Kind:"):
-            return tag[len("Part.Kind:"):]
-        if tag.startswith("Library.Asset:"):
-            return library_kinds(ctx).get(tag[len("Library.Asset:"):], "item")
-    return None
+# The most mesh components without Nanite a building has before the send notes the project's occlusion setting. Since
+# 0.6.0 the glass of every part that never moves and the panes of the still door leaves and window sashes are in the
+# building's glass mesh, so what draws without Nanite is that glass (one mesh, two with the inside apart) and its far
+# glass twins: at most 4. Their hardware queries cost less than the switch is worth, so only a building with more, such
+# as one exported before 0.6.0, gets the note.
+OCCLUSION_NOTE_MIN = 8
 
 
 # True when the mesh draws with Nanite: as an earlier step of this send chose, else as the mesh is set.
@@ -636,21 +636,35 @@ def is_emissive(ctx, item):
     return False
 
 
-# Returns the materials file keys the components of the assembly put on each mesh, by the mesh's asset name, for the
-# steps that set up a mesh before the Blueprint is planned. Empty when the job has no assembly file.
+# Returns the materials file keys the components of the assembly put on each mesh, by the mesh's asset name and then by
+# the slot of the mesh each key goes on (None for a key past the slots the assembly lists), for the steps that set up a
+# mesh before the Blueprint is planned. Empty when the job has no assembly file.
 def keys_by_asset(ctx):
     path = assembly_path(ctx)
     if path is None:
         return {}
     doc = read(path)
-    assets = dict((mesh["id"], mesh["asset"]) for mesh in doc["meshes"])
+    meshes = dict((mesh["id"], mesh) for mesh in doc["meshes"])
     found = {}
     for component in doc["components"]:
-        mesh = component.get("mesh")
-        asset = assets.get(mesh) or assets.get(strip_kit(mesh)) if isinstance(mesh, str) else None
-        if asset:
-            found.setdefault(asset, set()).update(str(key) for key in component.get("materials") or [] if key)
+        name = component.get("mesh")
+        mesh = (meshes.get(name) or meshes.get(strip_kit(name))) if isinstance(name, str) else None
+        if not mesh or not mesh.get("asset"):
+            continue
+        slots = [str(slot) for slot in mesh.get("slots") or []]
+        by_slot = found.setdefault(mesh["asset"], {})
+        for index, key in enumerate(component.get("materials") or []):
+            if key:
+                by_slot.setdefault(slots[index] if index < len(slots) else None, set()).add(str(key))
     return found
+
+
+# Returns the keys keys_by_asset gives one mesh that go on a slot the mesh has. A component puts its materials on the
+# mesh's slots by name, so a key for a slot the mesh lacks, such as the glass slot of a kit piece whose glass is in the
+# building's glass mesh, shows nowhere.
+def keys_on_slots(by_slot, slots):
+    have = set(str(slot) for slot in slots or ())
+    return set(key for slot, keys in (by_slot or {}).items() if slot is None or slot in have for key in keys)
 
 
 # Returns the assembly file the job names, or None for a job of the older form without one.
@@ -675,7 +689,46 @@ def note_drawing(ctx):
     if mesh_settings.quality(ctx)["nanite"] and project_settings.draws_nanite() is False:
         ctx.result.note("The project's Windows shaders are shader model 5 only, so Unreal draws the fallback mesh of "
                         "every Nanite mesh, at full detail but without Nanite's speed. Add SM6 under Project Settings, "
-                        "Platforms, Windows, D3D12 Targeted Shader Formats, as Unreal 5.8's own templates do.")
+                        "Platforms, Windows, D3D12 Targeted Shader Formats, as Unreal Engine's own templates do.")
+
+
+# Notes in the result, when the project tests hidden pieces with one hardware occlusion query each (r.HZBOcclusion 0,
+# Unreal's default on Windows) and the building has more than OCCLUSION_NOTE_MIN mesh components that draw without
+# Nanite, how many there are, as each costs a query every frame it is in view, and the project setting that tests them
+# all in one pass (issue 278). Nanite pieces never take a query. Plynth never changes the project's settings files, so
+# it only says so.
+def note_occlusion(ctx, specs):
+    if getattr(ctx, "result", None) is None or project_settings.hzb_occlusion() != 0:
+        return
+    meshes = [item for item in specs if item["kind"] in ("mesh", "instanced") and item["values"].get("mesh")
+              and not item["values"].get("hidden")]
+    without = [item for item in meshes if not is_nanite(ctx, item["values"]["mesh"])]
+    if len(without) <= OCCLUSION_NOTE_MIN:
+        return
+    ctx.result.note("%d of the building's %d mesh components draw without Nanite, such as glass, and the project tests "
+                    "each one with its own hardware occlusion query every frame it is in view (r.HZBOcclusion 0). "
+                    "r.HZBOcclusion=1 under [SystemSettings] in Config/DefaultEngine.ini tests them all in one pass "
+                    "instead, with the same picture." % (len(without), len(meshes)))
+
+
+# Drops from each mesh component the materials of the slots its mesh lacks, keeping the rest with their slot names. A
+# component puts its materials on its mesh's slots by name, so no look changes; but the glass the placements of a kit
+# piece still name, while its glass is in the building's glass mesh, no longer counts as glass the piece shows, which
+# would give it a far glass twin and keep it out of the HLOD. A mesh that is missing or has no slots is left alone.
+def drop_missing_slots(specs):
+    for item in specs:
+        values = item["values"]
+        names = values.get("slots") or []
+        if item["kind"] not in ("mesh", "instanced") or not names or not values.get("mesh"):
+            continue
+        mesh = ue.load(values["mesh"])
+        have = set(components.mesh_slot_names(mesh)) if mesh is not None else set()
+        if not have or all(name in have for name in names):
+            continue
+        keys = list(values.get("materials") or [])
+        kept = [index for index, name in enumerate(names) if name in have]
+        values["slots"] = [names[index] for index in kept]
+        values["materials"] = [keys[index] for index in kept if index < len(keys)]
 
 
 # Returns what the Blueprint should hold for this send, and the moving pieces each needing a Blueprint: (specs,
@@ -690,8 +743,10 @@ def plan(ctx):
         ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]
         ctx.budgets = doc.get("budgets")
         specs, pieces = from_assembly(ctx.job, doc, ctx.building, import_places(ctx))
+        drop_missing_slots(specs)
         specs = join_repeats(specs)
         add_draw_settings(ctx, specs)
+        note_occlusion(ctx, specs)
         ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
         ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]
         add_draw_distances(ctx, specs)

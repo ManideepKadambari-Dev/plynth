@@ -85,7 +85,7 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
 
     const QString styleTip = target_ == Target::Room
                                  ? tr("A look for the inside of this room: floor, wall and ceiling materials, a false "
-                                      "ceiling and ceiling fixtures. Dressing then prefers assets tagged with the style")
+                                      "ceiling and ceiling fixtures. Furnishing then prefers assets tagged with the style")
                                  : tr("A look for the inside of every room, with the trim, weathering, ruin amount and "
                                       "window fill of the whole building");
     const int styleRow = addName(grid, tr("Style"), styleTip);

@@ -275,6 +275,38 @@ TEST_CASE("a second export replaces the files and removes an old fbx the report 
     REQUIRE(plynth::test::readTextFile(f.exportDir() / "Other.fbx") == "FAKEFBX");
 }
 
+TEST_CASE("an export that cannot replace a file in use keeps the whole last export", "[core][export][run][atomic]") {
+    ExportFixture f("run-locked-file");
+    plynth::test::requireOk(runExport(f.request).status);
+    std::ofstream(f.exportDir() / "Textures" / "T_Old.png") << "OLD";
+    const std::string before = plynth::test::readTextFile(f.exportDir() / "Square.fbx");
+
+    // Another program holds the old file open, so it cannot be moved out of the way.
+    const HANDLE holder = CreateFileW((f.exportDir() / "Square.fbx").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(holder != INVALID_HANDLE_VALUE);
+    f.request.project.settings.name = "Other";
+    const ExportReport failed = runExport(f.request);
+    CHECK(failed.status.code == ErrorCode::CannotWrite);
+    CHECK_FALSE(failed.exported);
+    CloseHandle(holder);
+
+    CHECK(plynth::test::readTextFile(f.exportDir() / "Square.fbx") == before);
+    CHECK(fs::exists(f.exportDir() / "Textures" / "T_Old.png"));
+    CHECK(fs::exists(f.exportDir() / "Square_materials.json"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Other.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Other_materials.json"));
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging-old"));
+
+    // With the file free again the next export goes through and the old files are gone.
+    plynth::test::requireOk(runExport(f.request).status);
+    CHECK(fs::exists(f.exportDir() / "Other.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Textures" / "T_Old.png"));
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging-old"));
+}
+
 TEST_CASE("a failed check blocks the export and leaves the last one alone", "[core][export][run]") {
     ExportFixture f("run-blocked");
     plynth::test::requireOk(runExport(f.request).status);
@@ -484,6 +516,17 @@ TEST_CASE("runExport refuses before doing anything", "[core][export][run]") {
     REQUIRE_FALSE(fs::exists(f.exportDir()));
 }
 
+TEST_CASE("a second export that is turned away leaves the running job's cancel marker", "[core][export][run][cancel]") {
+    ExportFixture f("run-cancel-kept");
+    writeLock(f.lockFile(), currentProcess(), epochNow());
+    const fs::path marker = f.lockFile().parent_path() / "cancel.request";
+    std::ofstream(marker) << "cancel\n";
+    const ExportReport report = runExport(f.request);
+    REQUIRE(report.status.code == ErrorCode::InUse);
+    REQUIRE(fs::exists(marker));
+    REQUIRE(fs::exists(f.lockFile()));
+}
+
 TEST_CASE("a fresh build lock is in use and left alone", "[core][export][run]") {
     ExportFixture f("run-locked");
     writeLock(f.lockFile(), currentProcess(), epochNow());
@@ -571,6 +614,23 @@ TEST_CASE("readExportReport gives back the report that was written", "[core][exp
     REQUIRE(readBlocked.report.status.code == ErrorCode::QualityFailed);
     REQUIRE(readBlocked.report.status.message == blocked.status.message);
     REQUIRE(exportReportToJson(readBlocked.report) == exportReportToJson(blocked));
+}
+
+TEST_CASE("readExportReport knows every error code, the newest ones too", "[core][export][run]") {
+    ExportFixture f("run-read-codes");
+    fs::create_directories(f.exportDir());
+    for (const ErrorCode code : allErrorCodes()) {
+        if (code == ErrorCode::None) continue;
+        ExportReport report;
+        report.jobId = "export-00000001";
+        report.startedAt = sessionNow();
+        report.status = fail(code, "It failed.");
+        std::ofstream(f.reportFile(), std::ios::binary | std::ios::trunc) << exportReportToJson(report).dump(2);
+        const ExportReportRead read = readExportReport(f.projectFolder);
+        INFO(errorCodeName(code));
+        plynth::test::requireOk(read.status);
+        CHECK(read.report.status.code == code);
+    }
 }
 
 TEST_CASE("readExportReport refuses a file that is not a report", "[core][export][run]") {
@@ -705,8 +765,8 @@ TEST_CASE("saved group edits rename the file and the next export removes the old
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square_Walls.fbx", "Square_Floors.fbx", "Square_Lounge_props.fbx", "Textures",
                                                        "export_report.json", "Square_materials.json"});
     REQUIRE(second.fileOutputs[2].name == "Lounge props");
-    // The structure members as before and the two members of the merged bedroom group.
-    REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 3 + structureMakerMembers(f.request.project).size() + 2);
+    // The structure members as before and the one item of the merged bedroom group.
+    REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 3 + structureMakerMembers(f.request.project).size() + 1);
     REQUIRE(reportProblem(f.reportFile()).empty());
     REQUIRE(second.groupNotes.empty());
 }
@@ -857,6 +917,14 @@ TEST_CASE("the kit is written with its layout when the options switch it on", "[
     REQUIRE(report.kit.layoutFile == f.exportDir() / "Square_Kit_layout.json");
     REQUIRE(report.kit.pieces == static_cast<int>(layout["pieces"].size()));
     REQUIRE(report.kit.placements == static_cast<int>(layout["placements"].size()));
+    // The job carries every placement, so the worker can put the glass of the placed pieces into the building's glass.
+    REQUIRE(kitJob["placements"].size() == layout["placements"].size());
+    for (const Json& placed : kitJob["placements"]) {
+        CHECK(placed["location"].size() == 3);
+        CHECK(placed["rotation_z"].is_number());
+        const std::string piece = placed["piece"].get<std::string>();
+        CHECK(std::any_of(kitJob["pieces"].begin(), kitJob["pieces"].end(), [&](const Json& p) { return p["id"] == piece; }));
+    }
     REQUIRE(report.kit.triangles == 100 * report.kit.pieces);
     REQUIRE(reportProblem(f.reportFile()).empty());
     const ExportReportRead read = readExportReport(f.projectFolder);
@@ -1062,6 +1130,48 @@ TEST_CASE("an opening the plan cannot build leaves the kit out with a reason", "
     REQUIRE(f.exportEntries().count("Square_Kit.fbx") == 0);
     REQUIRE(f.exportEntries().count("Square_Kit_layout.json") == 0);
     REQUIRE(reportProblem(f.reportFile()).empty());
+}
+
+TEST_CASE("a ruin leaves the kit out with a reason, since the kit's walls have no breaks", "[core][export][run][kit][roof246]") {
+    TestLibrary lib("export-kit-ruin");
+    ExportFixture f("run-kit-ruin");
+    f.request.library = lib.paths;
+    Ruin ruin;
+    ruin.seed = 3;
+    f.request.project.plan.ruin = ruin;
+    askKit(f, true);
+
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.kit.asked);
+    REQUIRE_FALSE(report.kit.written);
+    REQUIRE(report.kit.skipped.find("ruin") != std::string::npos);
+    REQUIRE(lastJob(f)["params"]["kit"].is_null());
+    REQUIRE(f.exportEntries().count("Square_Kit.fbx") == 0);
+}
+
+TEST_CASE("an opening in a curved wall leaves the kit out with a reason, since the kit would drop the curve", "[core][export][run][kit][roof246]") {
+    TestLibrary lib("export-kit-curved-opening");
+    ExportFixture f("run-kit-curved-opening");
+    f.request.library = lib.paths;
+    f.request.project.plan.floors[0].walls[0].bulge = 0.5;
+    Opening window;
+    window.id = "o1";
+    window.wall = "w1";
+    window.offset = 2.0;
+    window.type = OpeningType::Window;
+    window.width = 1.0;
+    window.height = 1.0;
+    window.sill = 0.9;
+    f.request.project.plan.floors[0].openings.push_back(window);
+    askKit(f, true);
+
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.kit.asked);
+    REQUIRE_FALSE(report.kit.written);
+    REQUIRE(report.kit.skipped.find("curved wall") != std::string::npos);
+    REQUIRE(lastJob(f)["params"]["kit"].is_null());
 }
 
 TEST_CASE("a plain export never makes the kit or the gameplay data, even when asked", "[core][export][run][kit][profile]") {

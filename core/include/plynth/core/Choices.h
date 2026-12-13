@@ -8,8 +8,8 @@
 
 namespace plynth {
 
-// What the library offers a build to choose from: catalog doors and windows, varied furniture, set dressing
-// props and varied materials. Made from the catalogs (buildChoicesFrom, from milestone 15 part B). Only usable
+// What the library offers a build to choose from: catalog doors and windows, varied furniture and varied
+// materials. Made from the catalogs (buildChoicesFrom, from milestone 15 part B). Only usable
 // entries are listed: assets that are ready and measured, materials that are ready. Each list is sorted by id.
 
 // One asset a build may choose.

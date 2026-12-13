@@ -177,6 +177,17 @@ TEST_CASE("a fresh lock held by a live process is in_use", "[core][build][run]")
     REQUIRE_FALSE(fs::exists(f.reportFile()));
 }
 
+TEST_CASE("a second build that is turned away leaves the running build's cancel marker", "[core][build][run][cancel]") {
+    BuildFixture f("run-cancel-kept");
+    writeLock(f.lockFile(), currentProcess(), epochNow());
+    const fs::path marker = f.lockFile().parent_path() / "cancel.request";
+    std::ofstream(marker) << "cancel\n";
+    const BuildReport report = runBuild(f.request);
+    REQUIRE(report.status.code == ErrorCode::InUse);
+    REQUIRE(fs::exists(marker));
+    REQUIRE(fs::exists(f.lockFile()));
+}
+
 TEST_CASE("a lock with an old time or a dead process is taken over", "[core][build][run]") {
     BuildFixture f("run-stale");
     writeLock(f.lockFile(), currentProcess(), epochNow() - 7200);
@@ -303,6 +314,23 @@ TEST_CASE("readBuildReport gives back an equal report", "[core][build][run]") {
     REQUIRE(badRead.report.status.code == ErrorCode::BlenderFailed);
     REQUIRE(badRead.report.errorCode == "save_failed");
     REQUIRE(buildReportToJson(badRead.report) == buildReportToJson(bad));
+}
+
+TEST_CASE("readBuildReport knows every error code, the newest ones too", "[core][build][run]") {
+    BuildFixture f("run-read-codes");
+    fs::create_directories(f.projectFolder / "build");
+    for (const ErrorCode code : allErrorCodes()) {
+        if (code == ErrorCode::None) continue;
+        BuildReport report;
+        report.jobId = "build-00000001";
+        report.startedAt = sessionNow();
+        report.status = fail(code, "It failed.");
+        std::ofstream(f.reportFile(), std::ios::binary | std::ios::trunc) << buildReportToJson(report).dump(2);
+        const BuildReportRead read = readBuildReport(f.projectFolder);
+        INFO(errorCodeName(code));
+        plynth::test::requireOk(read.status);
+        CHECK(read.report.status.code == code);
+    }
 }
 
 TEST_CASE("readBuildReport says not_found and bad_file", "[core][build][run]") {
@@ -588,6 +616,20 @@ TEST_CASE("readBuiltMaterials reads a library material with an opacity map", "[c
     REQUIRE(read.materials[0].surface.empty());
     REQUIRE(read.materials[0].opacity == fs::path("D:/Lib/e.png"));
     REQUIRE(read.materials[0].alphaMode == AlphaMode::Blend);
+    REQUIRE(read.materials[0].source == SourceSurface{});
+
+    // An asset's material carries what its model file said about its sides and alpha.
+    json["materials"][0]["two_sided"] = true;
+    json["materials"][0]["alpha_source"] = "mask";
+    json["materials"][0]["alpha_cutoff"] = 0.3;
+    std::ofstream(tmp.path() / "build" / "materials.json") << json.dump(2);
+    REQUIRE(plynth::test::schemaProblem("build-materials.schema.json", json).empty());
+    const BuiltMaterialsRead sided = readBuiltMaterials(tmp.path());
+    plynth::test::requireOk(sided.status);
+    REQUIRE(sided.materials[0].source == SourceSurface{true, "mask", 0.3});
+    json["materials"][0]["alpha_source"] = "clip";
+    std::ofstream(tmp.path() / "build" / "materials.json") << json.dump(2);
+    REQUIRE(readBuiltMaterials(tmp.path()).status.code == ErrorCode::BadFile);
 }
 
 TEST_CASE("readBuiltMaterials says not_found and bad_file", "[core][build][materials]") {

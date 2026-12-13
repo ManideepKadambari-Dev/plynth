@@ -536,3 +536,32 @@ TEST_CASE("a light stands on the floor of its room", "[core][levels][build]")
     CHECK(lights[0].location.z == Approx(1.3));
     CHECK(lights[1].location.z == Approx(1.0));
 }
+
+TEST_CASE("a column stands on its room's floor and reaches the room's ceiling", "[core][levels][columns]")
+{
+    Project p = twoRoomProject(0.0, 0.3);
+    p.plan.floors[0].rooms[1].ceilingHeight = 2.4;
+    Column inB;
+    inB.id = "c1";
+    inB.shape = "round";
+    inB.x = 6.0;
+    inB.y = 2.0;
+    Column inA = inB;
+    inA.id = "c2";
+    inA.x = 2.0;
+    p.plan.floors[0].columns = {inB, inA};
+    const BuildPlan plan = makeBuildPlan(p, {});
+    int found = 0;
+    for (const BuildPart& part : plan.floorParts.at(0)) {
+        if (part.kind != "column" || part.prisms.empty()) continue;
+        ++found;
+        if (part.id == "c1") {
+            CHECK(part.prisms[0].bottom == Approx(0.3));
+            CHECK(part.prisms[0].top == Approx(2.7));
+        } else {
+            CHECK(part.prisms[0].bottom == Approx(0.0));
+            CHECK(part.prisms[0].top == Approx(3.0));
+        }
+    }
+    CHECK(found == 2);
+}

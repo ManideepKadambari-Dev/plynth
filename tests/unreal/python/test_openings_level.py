@@ -44,7 +44,7 @@ def make_job(source, starter=None, data_files=("Square_openings.json",)):
 
 # Returns the openings file of a door and a window.
 def make_sidecar():
-    return {"format": "plynth-openings", "version": 1, "unit": "m", "file": "Square_Openings.fbx", "pieces": [
+    return {"format": "plynth-openings", "version": 2, "unit": "m", "file": "Square_Openings.fbx", "pieces": [
         {"mesh": "SM_f1_o1_Leaf", "opening": "o1", "kind": "door", "part": "leaf", "hinge": [1.0, 2.0, 0.0],
          "axis": [0.0, 0.0, 1.0], "open_angle": -90.0, "size": [0.9, 0.04, 2.1], "triangles": 40},
         {"mesh": "SM_f1_o2_Sash", "opening": "o2", "kind": "window", "part": "sash", "hinge": [3.0, 0.5, 0.9],
@@ -98,6 +98,44 @@ class OpeningsFileTests(Fixture):
         data = openings.read_sidecar(self.source + "/Square_openings.json")
         self.assertEqual([p["mesh"] for p in data["pieces"]], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
 
+    # Versions 1 and 2 are read. A version 1 file has no still copies, so those words are left out of its pieces and the
+    # leaf keeps its glass; an unknown version is refused.
+    def test_versions(self):
+        self.sidecar["pieces"][0]["still"] = {"mesh": "SM_f1_o1_Leaf_Still"}
+        self.sidecar["pieces"][1]["glass_only"] = True
+        self.sidecar["rooms"] = ["r1", "r2"]
+        for version, kept in ((3, True), (2, True), (1, False)):
+            self.sidecar["version"] = version
+            self.write_sidecar()
+            data = openings.read_sidecar(self.source + "/Square_openings.json")
+            self.assertEqual("still" in data["pieces"][0], kept)
+            self.assertEqual("glass_only" in data["pieces"][1], kept)
+            self.assertEqual(openings.mesh_names(data["pieces"]),
+                             ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"] + (["SM_f1_o1_Leaf_Still"] if kept else []))
+            # Version 3 lists the rooms the windows' room index counts in; older files list none.
+            self.assertEqual(data["rooms"], ["r1", "r2"] if version == 3 else [])
+        for version in (0, 4, "2"):
+            self.sidecar["version"] = version
+            self.write_sidecar()
+            with self.assertRaises(LinkError) as caught:
+                openings.read_sidecar(self.source + "/Square_openings.json")
+            self.assertEqual(caught.exception.code, "bad_job")
+        self.sidecar["version"] = 3
+        for rooms in ("r1", [1], [""]):
+            self.sidecar["rooms"] = rooms
+            self.write_sidecar()
+            with self.assertRaises(LinkError):
+                openings.read_sidecar(self.source + "/Square_openings.json")
+
+    # A version 1 file imports without a still copy: its leaves stay whole.
+    def test_version_one_imports_whole_leaves(self):
+        self.sidecar["version"] = 1
+        self.sidecar["pieces"][1]["glass_only"] = True
+        self.write_sidecar()
+        ctx = self.deliver()
+        self.assertEqual(self.imports[0][2], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
+        self.assertEqual(ctx.still_meshes, {})
+
     # A file with the wrong format, a bad hinge or a bad mesh name is refused with bad_job.
     def test_refuses_bad_files(self):
         broken = []
@@ -110,6 +148,12 @@ class OpeningsFileTests(Fixture):
         mesh = copy.deepcopy(self.sidecar)
         mesh["pieces"][1]["mesh"] = "../x"
         broken.append(mesh)
+        only = copy.deepcopy(self.sidecar)
+        only["pieces"][1]["glass_only"] = "yes"
+        broken.append(only)
+        both = copy.deepcopy(self.sidecar)
+        both["pieces"][1].update(glass_only=True, still={"mesh": "SM_f1_o2_Sash_Still"})
+        broken.append(both)
         for data in broken:
             self.sidecar = data
             self.write_sidecar()
@@ -144,6 +188,15 @@ class ImportTests(Fixture):
         self.assertEqual(len(self.imports), 1)
         self.assertEqual(again.result.asset_action(again.pieces[0]["path"]), "unchanged")
         self.assertIn(again.pieces[0]["path"], again.all_mesh_paths())
+
+    # A sash of glass alone has no still copy to import, and its leaf maps to no still mesh.
+    def test_glass_only_sash(self):
+        self.sidecar["pieces"][1]["glass_only"] = True
+        self.write_sidecar()
+        ctx = self.deliver()
+        self.assertEqual(self.imports[0][2], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
+        self.assertEqual(ctx.still_meshes, {CONTENT + "/Openings/SM_f1_o2_Sash": None})
+        self.assertEqual([p["still_path"] for p in ctx.pieces], [None, None])
 
     # A changed FBX is imported again and reported as updated.
     def test_changed_file(self):

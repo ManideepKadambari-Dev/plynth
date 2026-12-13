@@ -26,7 +26,7 @@ public:
         const Floor& floor = *input.floor;
         if (!plan.foundation.enabled || plan.floors.empty() || groundLevelFloor(plan).id != floor.id) return out;
         const double level = input.levels && input.floorIndex < input.levels->size() ? (*input.levels)[input.floorIndex] : 0.0;
-        const std::vector<RingPiece> pieces = parts::piecesOf(parts::foundationBandPaths(plan.foundation, floor, level));
+        const std::vector<RingPiece> pieces = parts::piecesOf(parts::foundationBandPaths(plan.foundation, floor, level, &input.project->settings.trim));
         if (pieces.empty()) return out;
 
         BuildPart part;

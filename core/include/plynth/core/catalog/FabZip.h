@@ -109,7 +109,7 @@ struct FabMapPick {
 //                       default ["fbx", "gltf", "obj", "blend"]
 //   "quality":          default "medium"
 //   "max_texture_size": the largest texture resolution to take when a zip has several, 256 to 16384, or null
-//                       for the largest there is; default 4096
+//                       for the largest there is; default null
 //   "normal":           "auto", "opengl" or "directx" (NormalConvention); default "auto"
 //   "license":          the license id of zips the user imports as Fab by hand (a guessed zip gets unknown),
 //                       at most 64 of a-z, 0-9 and "_" starting with a letter (as the schema); default
@@ -120,7 +120,7 @@ struct FabMapPick {
 struct FabOptions {
     std::vector<std::string> formats{"fbx", "gltf", "obj", "blend"};
     FabQuality quality = FabQuality::Medium;
-    std::optional<int> maxTextureSize = 4096;
+    std::optional<int> maxTextureSize;
     NormalConvention normal = NormalConvention::Auto;
     std::string license = "royalty_free";
     std::string model;

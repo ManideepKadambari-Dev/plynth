@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import struct
 import zipfile
 
 import numpy as np
@@ -30,6 +31,28 @@ def tileable_image(size=64):
     angle = np.arange(size) / size * 2 * np.pi
     plane = 0.5 + 0.4 * np.sin(angle)[None, :] * np.cos(angle)[:, None]
     return np.repeat((plane * 255).astype(np.uint8)[:, :, None], 3, axis=2)
+
+
+# Returns a bumpy height picture and the normal map of it, OpenGL or DirectX, as bytes.
+def relief_images(directx=False, size=64):
+    rows, columns = np.mgrid[0:size, 0:size] / float(size)
+    height = 0.5 + 0.3 * np.sin(rows * 12.0) * np.cos(columns * 9.0)
+    down, across = np.gradient(height)
+    x, y, z = -across * 8.0, down * 8.0 * (-1.0 if directx else 1.0), np.ones_like(height)
+    length = np.sqrt(x * x + y * y + z * z)
+    normal = np.stack([x / length, y / length, z / length], axis=2) * 0.5 + 0.5
+    grey = np.repeat((height * 255.0).astype(np.uint8)[:, :, None], 3, axis=2)
+    return grey, (normal * 255.0).round().astype(np.uint8)
+
+
+# Writes an uncompressed DDS file of 8 bit red, green, blue and alpha, from an array of (height, width, 4) bytes.
+def write_dds(path, rgba):
+    height, width = rgba.shape[:2]
+    masks = (0xFF, 0xFF00, 0xFF0000, 0xFF000000)
+    header = struct.pack("<4sIIIIIII", b"DDS ", 124, 0x1007, height, width, width * 4, 0, 0) + b"\0" * 44
+    header += struct.pack("<II4sI4I", 32, 0x41, b"", 32, *masks) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
+    with open(path, "wb") as handle:
+        handle.write(header + np.ascontiguousarray(rgba, dtype=np.uint8).tobytes())
 
 
 # Returns an image of one colour.

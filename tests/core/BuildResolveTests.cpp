@@ -87,11 +87,6 @@ TEST_CASE("seed 0 resolves only the picked frames and the props", "[resolve]")
     expected.plan.floors[0].openings[0].frame = "door_a";
     expected.plan.floors[0].openings[0].autoFrame = false;
     CHECK(r.project == expected);
-
-    REQUIRE(r.dressing.size() == 1);
-    CHECK(r.dressing[0].floor == "f1");
-    REQUIRE_FALSE(r.dressing[0].props.empty());
-    for (const DressingPlacement& prop : r.dressing[0].props) CHECK(prop.host == "i1");
 }
 
 TEST_CASE("resolving a resolved project without choices changes nothing", "[resolve]")
@@ -105,20 +100,17 @@ TEST_CASE("resolving a resolved project without choices changes nothing", "[reso
     CHECK(again.project == once.project);
     CHECK(again.changes.empty());
     CHECK(again.frames.empty());
-    CHECK(again.dressing[0].props.empty());
 }
 
-TEST_CASE("dressing off gives no props and a generator item keeps its place", "[resolve]")
+TEST_CASE("a generator item keeps its place when resolved", "[resolve]")
 {
     Project p = resolveProject();
-    p.plan.floors[0].rooms[0].dressing = false;
     p.settings.variation.seed = 3;
     const ResolvedBuild r = resolveBuild(p, library());
-    CHECK(r.dressing[0].props.empty());
     CHECK(*findItem(r.project.plan.floors[0], "i2") == *findItem(p.plan.floors[0], "i2"));
 }
 
-TEST_CASE("props sit on the varied host and a seed repeats byte for byte", "[resolve]")
+TEST_CASE("a seed varies the host and repeats byte for byte", "[resolve]")
 {
     Project p = resolveProject();
     bool sawSwap = false;
@@ -128,12 +120,6 @@ TEST_CASE("props sit on the varied host and a seed repeats byte for byte", "[res
         const Item* shelf = findItem(r.project.plan.floors[0], "i1");
         REQUIRE(shelf != nullptr);
         if (shelf->asset == "shelf_b") sawSwap = true;
-        for (const DressingPlacement& prop : r.dressing[0].props) {
-            CHECK(prop.host == "i1");
-            // The props stand on the shelf as it is in the resolved plan: inside its footprint.
-            CHECK(std::fabs(prop.position.x - shelf->x) <= shelf->size.width / 2.0 + 1e-9);
-            CHECK(std::fabs(prop.position.y - shelf->y) <= shelf->size.depth / 2.0 + 1e-9);
-        }
         const ResolvedBuild twice = resolveBuild(p, library());
         CHECK(planToJson(twice.project.plan).dump() == planToJson(r.project.plan).dump());
         CHECK(twice == r);

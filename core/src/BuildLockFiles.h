@@ -59,8 +59,9 @@ inline bool lockIsLive(const std::filesystem::path& file)
 }
 
 // Watches build/cancel.request while a build or an export holds the lock, so "plynth build cancel" or
-// "plynth export cancel" from another process stops it. A marker left from before is removed at the start, and
-// the marker is removed again at the end. token() stops when the marker appears or the outer token stops.
+// "plynth export cancel" from another process stops it. Make it only after taking the lock: a marker left from
+// before is removed at the start, and the marker is removed again at the end, which must never reach the marker
+// meant for another job that holds the lock. token() stops when the marker appears or the outer token stops.
 class CancelWatch {
 public:
     CancelWatch(const std::filesystem::path& buildFolder, std::stop_token outer)

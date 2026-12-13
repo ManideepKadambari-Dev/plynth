@@ -204,10 +204,15 @@ std::string unrealBlueprintName(std::string_view building)
     return std::string(kUnrealBlueprintPrefix) + std::string(building);
 }
 
-// Gives the building's folder name in Content/Plynth.
+// Gives the building's folder name in Content/Plynth. A name of a folder Plynth keeps there for what every building
+// shares gets _Building after it, so the building never mixes its assets with those or removes them with its own.
 std::string unrealBuildingName(std::string_view projectName)
 {
-    return exportFileStem(projectName);
+    const std::string stem = exportFileStem(projectName);
+    for (const std::string_view reserved : kUnrealReservedBuildingNames) {
+        if (lowered(stem) == lowered(reserved)) return stem + std::string(kUnrealReservedNameSuffix);
+    }
+    return stem;
 }
 
 namespace {
@@ -394,12 +399,14 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (exported.budget.farOutput) {
         const ExportFarOutput& farOut = *exported.budget.farOutput;
         const std::string file = fileInside(source / pathFromUtf8(farOut.file), source);
+        // An export that gave no swap distance takes the project's: at 0 the far version would draw over the building.
+        const double distance = farOut.distance > 0.0 ? farOut.distance : exported.budget.budget.farProxy.distance;
         std::error_code farFound;
-        if (!file.empty() && fs::is_regular_file(source / pathFromUtf8(file), farFound)) {
+        if (!file.empty() && distance > 0.0 && fs::is_regular_file(source / pathFromUtf8(file), farFound)) {
             choices["far_proxy"] = Json{{"file", file},
                                         {"texture", farOut.texture},
                                         {"triangles", farOut.triangles},
-                                        {"distance", farOut.distance}};
+                                        {"distance", distance}};
         }
     }
     // Issue 258: the size classes of the project's cull budget, so the editor side gives props without a cull distance
@@ -416,11 +423,14 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (!delivery.options.nanite) job["nanite"] = false;
     if (!delivery.options.lods) job["lods"] = false;
     if (!delivery.options.cheapSmallProps) job["cheap_small_props"] = false;
+    if (!delivery.options.mergeParts) job["merge_parts"] = false;
     if (delivery.options.lightDistance != kDefaultLightDistance) job["light_distance"] = delivery.options.lightDistance;
     // How doors and windows reach the game, each written only when it is not the default: near the player, 30 m.
     if (!delivery.options.openingsNear) job["openings"] = "always";
     if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
     if (delivery.options.packedLevel) job["packed_level"] = true;
+    // A fixed light scale replaces the editor side's sun rule; without it the lights follow the level's sun or moon.
+    if (delivery.options.lightScale) job["light_scale"] = *delivery.options.lightScale;
     job["changed"] = changesToJson(delivery.changes);
     // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
     if (delivery.action == EngineAction::Remove) {
@@ -431,6 +441,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (delivery.action == EngineAction::CleanShared) {
         job.erase("meshes");
         job["clean"] = Json{{"dry_run", !delivery.cleanDelete}};
+        if (delivery.cleanDelete && !delivery.cleanOnly.empty()) job["clean"]["only"] = delivery.cleanOnly;
     }
 
     if (checks.enabled) {

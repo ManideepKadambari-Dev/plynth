@@ -1,5 +1,6 @@
 import os
 import sys
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -207,6 +208,77 @@ class LooksCheckTests(unittest.TestCase):
         self.assertEqual(looks_check.template_problems(ctx, {"Lib_door_0": template}), [])
         template.props["ld_max_draw_distance"] = 0.0
         self.assertEqual(len(looks_check.template_problems(ctx, {"Lib_door_0": template})), 1)
+
+
+class FarReportTests(unittest.TestCase):
+    # The far report reads an instanced library door by its instance cull distance, and a plain leaf by its own.
+    def test_drawn_until(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal", "tests", "PlynthLinkTest",
+                                        "Content", "Python"))
+        import plynth_test_level
+        door = Leaf("Lib_door_0")
+        door.props["instance_end_cull_distance"] = 6000
+        self.assertEqual(plynth_test_level.drawn_until(door), 6000.0)
+        door.props["ld_max_draw_distance"] = 4000.0
+        self.assertEqual(plynth_test_level.drawn_until(door), 4000.0)
+        leaf = Leaf("Leaf")
+        self.assertEqual(plynth_test_level.drawn_until(leaf), 0.0)
+        leaf.props["ld_max_draw_distance"] = 6000.0
+        self.assertEqual(plynth_test_level.drawn_until(leaf), 6000.0)
+
+
+class DayPictureTests(unittest.TestCase):
+    # The day picture hides the building's own lights while the pictures are taken and shows them again after, and
+    # leaves the lights of other buildings alone.
+    def test_lights_off_while_taking(self):
+        import json
+        import tempfile
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal", "tests", "PlynthLinkTest",
+                                        "Content", "Python"))
+        import plynth_test_level
+        from plynth_unreal import screenshot
+
+        class Light:
+            def __init__(self, visible):
+                self.visible = visible
+
+            def is_visible(self):
+                return self.visible
+
+            def set_visibility(self, visible, children):
+                self.visible = visible
+
+        class Actor:
+            def __init__(self, tags, lights):
+                self.tags = tags
+                self.lights = lights
+
+            def get_components_by_class(self, cls):
+                return self.lights
+
+        ours, hidden, other = Light(True), Light(False), Light(True)
+        actors = [Actor(["Plynth:House"], [ours, hidden]), Actor(["Plynth:Other"], [other])]
+        tools = types.SimpleNamespace(get_all_level_actors=lambda: actors)
+        seen = []
+        saved = (unreal.get_editor_subsystem if hasattr(unreal, "get_editor_subsystem") else None, screenshot.take)
+        unreal.get_editor_subsystem = lambda cls: tools
+        screenshot.take = lambda ctx, path: seen.append((ctx.job["level"]["tag"], path, ours.visible, other.visible)) or path
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                job = os.path.join(folder, "unreal_job.json")
+                with open(job, "w", encoding="utf-8") as handle:
+                    json.dump({"level": {"tag": "Plynth:House"}}, handle)
+                self.assertEqual(plynth_test_level.day_picture(job, "day.png"), "day.png")
+        finally:
+            if saved[0] is None:
+                del unreal.get_editor_subsystem
+            else:
+                unreal.get_editor_subsystem = saved[0]
+            screenshot.take = saved[1]
+        self.assertEqual(seen, [("Plynth:House", "day.png", False, True)])
+        self.assertTrue(ours.visible)
+        self.assertFalse(hidden.visible)
+        self.assertTrue(other.visible)
 
 
 if __name__ == "__main__":

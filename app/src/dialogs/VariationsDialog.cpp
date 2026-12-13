@@ -41,8 +41,8 @@ QString nativePath(const std::filesystem::path& path)
 VariationsDialog::VariationsDialog(const plynth::Project& project, const std::filesystem::path& projectFolder,
                                    QWidget* parent)
     : DialogFrame(tr("Make variations"),
-                  tr("Saves a copy of this project for each seed. Each copy builds its own variation of furniture, "
-                     "materials and props, and its files never clash with the others."),
+                  tr("Saves a copy of this project for each seed. Each copy builds its own variation of furniture "
+                     "and materials, and its files never clash with the others."),
                   parent),
       project_(project), projectFolder_(projectFolder)
 {

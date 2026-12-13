@@ -332,10 +332,8 @@ bool isImageName(const fs::path& file)
 {
     std::string ext = pathToUtf8(file.extension());
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* known : {".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".webp", ".hdr"}) {
-        if (ext == known) return true;
-    }
-    return false;
+    const auto known = textureImageSuffixes();
+    return std::find(known.begin(), known.end(), ext) != known.end();
 }
 
 // Says whether a folder holds picture files, in it or below it.

@@ -64,6 +64,14 @@ double leanShiftAt(const Wall& wall, double height);
 // opening: the asset's depth across the wall reaches past the face of a battered wall at the top of the opening).
 std::vector<BuildProblem> slopedWallProblems(const Floor& floor);
 
+// How far a wall's face lies from its foot centre line at a height above its foot, toward the wall's right side
+// (positive) for side 1, the right face, or side -1, the left face: the lean shift plus or minus half the thickness
+// there. Trim and facade parts that follow a face use it. For an upright wall it is side * thickness / 2.
+double faceOffsetAt(const Floor& floor, const Wall& wall, double side, double height);
+
+// Whether a wall leans or has a batter.
+inline bool wallIsSloped(const Wall& wall) { return wall.lean != 0.0 || wall.batter != 0.0; }
+
 // The thickness of a wall at a height above its foot: its own thickness less twice the batter reached by then.
 double thicknessAt(const Floor& floor, const Wall& wall, double height);
 
