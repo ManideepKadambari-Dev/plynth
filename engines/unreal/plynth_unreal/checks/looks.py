@@ -28,14 +28,16 @@ def template_problems(ctx, found):
         if not same(components.custom_data_of(template), wanted):
             problems.append("%s has the custom data %s, not %s" % (item["name"], components.custom_data_of(template),
                                                                   wanted))
-        if "min_distance" in values or "max_distance" in values:
+        looked = "min_distance" in values or "max_distance" in values
+        if looked:
             near, far = float(values.get("min_distance") or 0.0), float(values.get("max_distance") or 0.0)
         else:
             near, far = float(values.get("min_draw_cm") or 0.0), float(values.get("max_draw_cm") or 0.0)
-            if item["kind"] == "instanced":
-                near = 0.0
+            if item["kind"] == "instanced" and near and not far:
+                far = float(components.NO_END_CM)
         if item["kind"] == "instanced":
-            shown = (ue.try_get(template, "instance_start_cull_distance", 0), ue.try_get(template, "instance_end_cull_distance", 0))
+            start = "instance_start_cull_distance" if looked else "instance_min_draw_distance"
+            shown = (ue.try_get(template, start, 0), ue.try_get(template, "instance_end_cull_distance", 0))
         else:
             shown = (ue.try_get(template, "min_draw_distance", 0.0), ue.try_get(template, "ld_max_draw_distance", 0.0))
         if not same([float(shown[0] or 0), float(shown[1] or 0)], [round(near), round(far)] if item["kind"] == "instanced"

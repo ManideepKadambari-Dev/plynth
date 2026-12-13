@@ -371,6 +371,25 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(many.props["instance_end_cull_distance"], 0)
         self.assertEqual(components.custom_data_of(many), [])
 
+    # The far version, one instance, draws from its swap distance on: Nanite keeps an instance's nearest distance only
+    # with an end, so the end lies past any level. The looks check reads the same range back with no problem.
+    def test_far_version_instance_distances(self):
+        from plynth_unreal.checks import looks as looks_check
+        far = bp.spec(assembly.FAR_NAME, "instanced", "shell", mesh="/Game/Far", instances=[bp.transform()],
+                      min_draw_cm=20000.0, far=True)
+        template = Template("InstancedStaticMeshComponent")
+        components.write_looks(template, far["values"], True)
+        self.assertEqual(template.props["instance_min_draw_distance"], 20000)
+        self.assertEqual(template.props["instance_end_cull_distance"], components.NO_END_CM)
+
+        class Context:
+            components = [far]
+            groups = ["shell"]
+
+        self.assertEqual(looks_check.template_problems(Context(), {far["name"]: template}), [])
+        template.props["instance_end_cull_distance"] = 0
+        self.assertEqual(len(looks_check.template_problems(Context(), {far["name"]: template})), 1)
+
 
 class CopyComponent:
     # A Plynth component of a placed copy, holding its own custom data as the engine keeps it on the copy.
