@@ -58,8 +58,10 @@ def take(ctx, path):
         capture(path, eye, target, STREET_FIELD_OF_VIEW)
         wait_for_rendering()
         made = capture(path, eye, target, STREET_FIELD_OF_VIEW)
-        street_picture(path, bounds)
-        read_strip(ours, os.path.splitext(path)[0])
+        stem, extension = os.path.splitext(path)
+        far_eye, far_target = street_view(bounds)
+        capture(stem + "-street" + extension, far_eye, far_target, STREET_FIELD_OF_VIEW)
+        read_strip(ours, stem)
         return made
     center, radius = view_of(ours)
     direction = view_direction()
@@ -73,20 +75,10 @@ def take(ctx, path):
     recapture_sky()
     made = capture(path, location, center, FIELD_OF_VIEW)
     if made and bounds is not None:
-        street_picture(path, bounds)
+        stem, extension = os.path.splitext(path)
+        eye, target = street_view(bounds)
+        capture(stem + "-street" + extension, eye, target, STREET_FIELD_OF_VIEW)
     return made
-
-
-# Saves the street picture beside the picture at path, named with -street. It is drawn once and thrown away, then
-# again once the engine has streamed in the finer detail the closer view asks for, so a large Nanite mesh, such as
-# walls joined from many kit pieces, does not show its coarse first pages. Returns the path, or None.
-def street_picture(path, bounds):
-    stem, extension = os.path.splitext(path)
-    eye, target = street_view(bounds)
-    street = stem + "-street" + extension
-    capture(street, eye, target, STREET_FIELD_OF_VIEW)
-    wait_for_rendering()
-    return capture(street, eye, target, STREET_FIELD_OF_VIEW)
 
 
 # Aims a camera at the first light strip of the building and writes what it reads to <stem>-strip.json, with
