@@ -13,6 +13,9 @@ CLASS_NAMES = {"mesh": "StaticMeshComponent", "instanced": "InstancedStaticMeshC
                "holder": "ChildActorComponent"}
 
 LIB = None
+# The end cull distance of an instanced component that only has a nearest distance, in centimetres: Unreal applies an
+# instance's nearest distance only when it also has an end, so the end lies farther than any level reaches.
+NO_END_CM = 2000000000
 
 
 # Returns the engine's subobject data library, which reads a component handle.
@@ -268,12 +271,15 @@ def set_collision(template, enabled):
 
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
-# distance beyond which each instance stops drawing; no value takes an earlier distance away. The far version of the
-# building draws only beyond its swap distance, with no shadow and no collision.
+# distances each instance draws between; no value takes an earlier distance away. The far version of the building, one
+# instance, draws only beyond its swap distance, with no shadow and no collision.
 def write_distances(template, values, instanced):
     farthest = values.get("max_draw_cm")
     if instanced:
-        ue.try_set(template, "instance_end_cull_distance", int(round(farthest)) if farthest else 0)
+        nearest = int(round(float(values.get("min_draw_cm") or 0.0)))
+        end = int(round(farthest)) if farthest else (NO_END_CM if nearest else 0)
+        ue.try_set(template, "instance_min_draw_distance", nearest)
+        ue.try_set(template, "instance_end_cull_distance", end)
     else:
         ue.try_set(template, "ld_max_draw_distance", float(farthest or 0.0))
         ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))

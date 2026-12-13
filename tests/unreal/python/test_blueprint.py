@@ -459,7 +459,8 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(specs[1]["values"]["max_draw_cm"], 3000.0)
         self.assertEqual(specs[2]["values"]["max_draw_cm"], 20000.0)
         far = specs[3]
-        self.assertEqual((far["name"], far["kind"], far["group"]), ("FarVersion", "mesh", "shell"))
+        self.assertEqual((far["name"], far["kind"], far["group"]), ("FarVersion", "instanced", "shell"))
+        self.assertEqual(far["values"]["instances"], [bp.transform()])
         self.assertEqual(far["values"]["min_draw_cm"], 20000.0)
         self.assertNotIn("max_draw_cm", far["values"])
 
@@ -643,8 +644,10 @@ class StepTests(unittest.TestCase):
         self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 4000.0)
         far = handles["FarVersion"]
         self.assertEqual(far.props["static_mesh"], "far mesh")
-        self.assertEqual(far.props["min_draw_distance"], 25000.0)
-        self.assertEqual(far.props["ld_max_draw_distance"], 0.0)
+        self.assertEqual(far.props["instance_min_draw_distance"], 25000)
+        self.assertEqual(far.props["instance_end_cull_distance"], components.NO_END_CM)
+        self.assertEqual(len(far.instances), 1)
+        self.assertNotIn("min_draw_distance", far.props)
         self.assertFalse(far.props["cast_shadow"])
         self.assertEqual(far.props["collision"], "CollisionEnabled.NO_COLLISION")
         self.assertNotIn("collision_enabled", far.props)

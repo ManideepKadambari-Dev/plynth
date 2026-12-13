@@ -149,6 +149,17 @@ def day_picture(job_path, picture_path, scripts=None):
             light.set_visibility(visible, False)
 
 
+# Returns the distance in centimetres from which a mesh component draws: an instanced one's instance distance, else its
+# own.
+def nearest_draw(component):
+    for name in ("instance_min_draw_distance", "min_draw_distance"):
+        try:
+            return float(component.get_editor_property(name) or 0.0)
+        except Exception:
+            continue
+    return 0.0
+
+
 # Returns the distance in centimetres beyond which a mesh component stops drawing, 0 when it always draws. An
 # instanced component, such as a library door, stops each instance at its instance cull distance instead.
 def drawn_until(component):
@@ -206,7 +217,7 @@ def far_report(tag, json_path, picture_path, scripts=None, build=True):
                                              "max_draw_cm": drawn_until(component)})
     if far is not None:
         report["far"] = {"component": far.get_name(), "mesh": far.get_editor_property("static_mesh").get_path_name(),
-                         "min_draw_cm": far.get_editor_property("min_draw_distance")}
+                         "min_draw_cm": nearest_draw(far)}
         for name in components.HLOD_PROPERTIES:
             try:
                 value = far.get_editor_property(name)

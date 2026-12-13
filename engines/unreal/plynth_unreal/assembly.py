@@ -390,8 +390,11 @@ def add_draw_distances(ctx, specs):
         extra = {"hlod": True} if hlod else {}
         if getattr(ctx, "static_mobility", False):
             extra["mobility"] = "static"
-        specs.append(bp.spec(FAR_NAME, "mesh", "shell", tags=["Plynth.Far"], materials=[], slots=[], mesh=far["mesh"],
-                             min_draw_cm=round(far_cm, 2), far=True, **extra))
+        # One instance, since Nanite keeps to an instance's draw distances but draws a plain mesh component at every
+        # distance, which showed the far version through the doors and windows of the building up close.
+        specs.append(bp.spec(FAR_NAME, "instanced", "shell", tags=["Plynth.Far"], materials=[], slots=[],
+                             mesh=far["mesh"], instances=[bp.transform()], min_draw_cm=round(far_cm, 2), far=True,
+                             **extra))
 
 
 # Returns the cull classes of the send: the project budget's from the job, else Plynth's defaults.
