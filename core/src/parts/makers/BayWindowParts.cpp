@@ -18,6 +18,7 @@ namespace {
 
 // How far a bay window's roof may stand into the roof above it before it is flattened, in metres.
 constexpr double kBayRoofClear = 1e-3;
+constexpr double kEdgeTolerance = 1e-4; // metres within which a point counts as on the edge of a roof
 
 // How deep the frame rails are across the glass line, and how thick a pane is.
 constexpr double kRailDepth = 0.07;
@@ -76,12 +77,16 @@ std::optional<double> undersideAt(const std::vector<RoofBuild>& roofs, double x,
         for (const RoofFace& face : roof.faces) {
             if (face.part != RoofPart::Underside || face.outline.size() < 3) continue;
             bool inside = false;
+            bool onEdge = false;
             for (std::size_t i = 0, j = face.outline.size() - 1; i < face.outline.size(); j = i++) {
                 const Vec3& a = face.outline[i];
                 const Vec3& b = face.outline[j];
                 if (((a.y > y) != (b.y > y)) && (x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x)) inside = !inside;
+                const SegmentProjection edge = projectOntoSegment({x, y}, {a.x, a.y}, {b.x, b.y});
+                onEdge = onEdge || edge.distance < kEdgeTolerance;
             }
-            if (!inside) continue;
+            // A point on the edge of a roof is at its edge, not under it: a bay's roof meets the wall face there.
+            if (!inside || onEdge) continue;
             const Vec3 n = turning(face.outline);
             if (std::fabs(n.z) < 1e-12) continue;
             const Vec3& o = face.outline.front();
@@ -548,8 +553,19 @@ private:
                 // The roofs over the bay's top storey, as they are built: the bay's roof must stay under them.
                 const std::size_t topFloor = storeys.back().floorIndex;
                 const std::vector<RoofBuild> above = floorRoofs(project.plan, topFloor, levels).roofs;
+                // Only the roof outside the wall face is built, so only that part can reach into the roofs above.
+                const auto outside = [&](const std::vector<RoofFace>& built) {
+                    std::vector<RoofFace> kept;
+                    for (const RoofFace& rf : built) {
+                        RoofFace cut;
+                        cut.part = rf.part;
+                        cut.outline = clipRing(rf.outline, face, normal);
+                        if (cut.outline.size() >= 3) kept.push_back(std::move(cut));
+                    }
+                    return kept;
+                };
                 std::vector<RoofFace> roofFaces = type->build(roof);
-                const double reach = reachIntoRoofs(roofFaces, above);
+                const double reach = reachIntoRoofs(outside(roofFaces), above);
                 if (reach > kBayRoofClear && type->id() != kFlatRoofId) {
                     const RoofType* flatType = findRoofType(kFlatRoofId);
                     if (flatType) {
@@ -562,7 +578,7 @@ private:
                                                        floor, bay));
                     }
                 }
-                if (reachIntoRoofs(roofFaces, above) > kBayRoofClear) {
+                if (reachIntoRoofs(outside(roofFaces), above) > kBayRoofClear) {
                     out.problems.push_back(problem("bay_window_roof_in_roof",
                                                    "The roof of bay window " + bay.id + " reaches into the roof above it, even flat. Lower the bay window or its header.",
                                                    floor, bay));

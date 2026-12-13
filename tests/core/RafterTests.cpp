@@ -316,7 +316,8 @@ TEST_CASE("a hip roof leaves out rafters that would cross its valley line", "[co
 TEST_CASE("rafters are left out where lifted eaves curve the underside away from a straight line", "[core][rafters][eaves][roof246]")
 {
     const std::vector<Seen> plain = rafters(*raftersOf(makeBuildPlan(house("hip"), {}), "roof"));
-    const BuildPlan plan = makeBuildPlan(house("hip", true, 0.8), {});
+    // The most lift, where the curve under a corner rafter stands more than kBend off a straight line.
+    const BuildPlan plan = makeBuildPlan(house("hip", true, 1.5), {});
     const BuildPart* part = raftersOf(plan, "roof");
     REQUIRE(part != nullptr);
     const std::vector<Seen> lifted = rafters(*part);
