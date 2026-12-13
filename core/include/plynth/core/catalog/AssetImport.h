@@ -124,9 +124,10 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
 // thumb.png then replace the item's, as refreshAsset does; name, categories, tags, license and source stay. Its
 // size is measured again. InvalidValue for a turn that is not 0, 90, 180 or 270, or all three 0. NotFound for an
 // unknown asset. Placed items keep their old size until the front end runs updateItemSizesCommand.
+// allowMissingImages is as for refreshAsset.
 ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                             int rotateX, int rotateY, int rotateZ,
                             const std::function<void(const ImportProgress&)>& onProgress = {},
-                            std::stop_token stop = {});
+                            std::stop_token stop = {}, bool allowMissingImages = false);
 
 }

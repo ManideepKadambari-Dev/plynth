@@ -198,9 +198,12 @@ Status checkAuthor(std::string_view author);
 Status checkCatalogName(std::string_view name);
 
 // An id made from a file name: lower case, every run of other characters becomes one "_", trimmed, cut to
-// the length limit, "a_" in front when it starts with a digit, "asset" when nothing is left.
+// the length limit, "a_" in front when it starts with a digit. Latin letters with accents become their plain
+// letter ("café" gives "cafe"). When nothing is left, the id is the kind word ("asset" or "material"), with
+// "_" and eight hex digits of a hash of the text when the text had letters of another script, so two such
+// names get two ids that do not depend on the order of import.
 // "Red Chair (2).obj" stem "Red Chair (2)" gives "red_chair_2".
-std::string catalogIdFromName(std::string_view text);
+std::string catalogIdFromName(std::string_view text, std::string_view kind = "asset");
 
 // The base id when taken returns false for it, otherwise base_2, base_3 and so on (cut so it stays within
 // the length limit).

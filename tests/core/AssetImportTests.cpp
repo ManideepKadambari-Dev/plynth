@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <stop_token>
@@ -431,6 +432,64 @@ TEST_CASE("inbox entries leave the inbox after import", "[core][import][inbox]")
     REQUIRE(fs::exists(p.assetInboxDone / "folder" / "lamp.fbx"));
     REQUIRE(inboxEntries(p).empty());
     REQUIRE(f.lib.catalog->assetCount() == 3);
+}
+
+TEST_CASE("names in other scripts keep their text and get separate ids", "[core][import]") {
+    ImportFixture f("import-non-ascii");
+    const std::string chairName = "\xe6\xa4\x85\xe5\xad\x90";
+    const std::string lampName = "\xe3\x83\xa9\xe3\x83\xb3\xe3\x83\x97";
+    plynth::test::writeBytes(f.lib.tmp.path() / "in" / pathFromUtf8(chairName + ".obj"), "x");
+    plynth::test::writeBytes(f.lib.tmp.path() / "in" / pathFromUtf8(lampName + ".obj"), "x");
+    plynth::test::writeBytes(f.lib.tmp.path() / "in" / pathFromUtf8("caf\xc3\xa9.obj"), "x");
+
+    ImportRequest lampRequest;
+    lampRequest.source.file = f.lib.tmp.path() / "in" / pathFromUtf8(lampName + ".obj");
+    const ImportOutcome lamp = importAsset(*f.lib.catalog, f.context, lampRequest);
+    plynth::test::requireOk(lamp.status);
+    ImportRequest chairRequest;
+    chairRequest.source.file = f.lib.tmp.path() / "in" / pathFromUtf8(chairName + ".obj");
+    const ImportOutcome chair = importAsset(*f.lib.catalog, f.context, chairRequest);
+    plynth::test::requireOk(chair.status);
+    ImportRequest cafeRequest;
+    cafeRequest.source.file = f.lib.tmp.path() / "in" / pathFromUtf8("caf\xc3\xa9.obj");
+    const ImportOutcome cafe = importAsset(*f.lib.catalog, f.context, cafeRequest);
+    plynth::test::requireOk(cafe.status);
+
+    REQUIRE(chair.assetId == catalogIdFromName(chairName));
+    REQUIRE(lamp.assetId == catalogIdFromName(lampName));
+    REQUIRE(chair.assetId != lamp.assetId);
+    REQUIRE(cafe.assetId == "cafe");
+    REQUIRE(f.lib.catalog->asset(chair.assetId)->name == chairName);
+    REQUIRE(f.lib.catalog->asset(lamp.assetId)->name == lampName);
+    REQUIRE(f.lib.catalog->asset("cafe")->name == "Caf\xc3\xa9");
+}
+
+TEST_CASE("an asset called like its importer is not taken by its own work folder", "[core][import]") {
+    ImportFixture f("import-importer-name");
+    plynth::test::writeBytes(f.lib.tmp.path() / "in" / "local_file.obj", "x");
+    ImportRequest request;
+    request.source.file = f.lib.tmp.path() / "in" / "local_file.obj";
+    const ImportOutcome outcome = importAsset(*f.lib.catalog, f.context, request);
+    plynth::test::requireOk(outcome.status);
+    REQUIRE(outcome.assetId == "local_file");
+}
+
+TEST_CASE("an inbox entry that cannot be moved is reported and not imported twice", "[core][import][inbox]") {
+    ImportFixture f("inbox-stuck");
+    const LibraryPaths& p = f.lib.paths;
+    std::error_code ec;
+    fs::remove_all(p.assetInboxDone, ec);
+    plynth::test::writeBytes(p.assetInboxDone, "not a folder");
+    plynth::test::writeBytes(p.assetInbox / "chair.obj", "x");
+
+    const ImportOutcome first = importInboxEntry(*f.lib.catalog, f.context, p.assetInbox / "chair.obj");
+    plynth::test::requireOk(first.status);
+    REQUIRE(first.movedTo.empty());
+    REQUIRE(std::any_of(first.warnings.begin(), first.warnings.end(), [](const BlenderWarning& w) { return w.code == "inbox_not_moved"; }));
+    REQUIRE(fs::exists(p.assetInbox / "chair.obj"));
+    REQUIRE(fs::exists(p.assetInbox / "chair.obj.imported"));
+    REQUIRE(inboxEntries(p).empty());
+    REQUIRE(f.lib.catalog->assetCount() == 1);
 }
 
 TEST_CASE("a kept zip from the inbox goes to done", "[core][import][inbox]") {
