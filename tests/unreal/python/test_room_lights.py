@@ -96,6 +96,9 @@ class MaterialTests(unittest.TestCase):
         self.assertIn("if (Known > 0.5 && room >= 0.5)", far)
         self.assertIn("fmod(floor(word / exp2((float)(r % 24))), 2.0) >= 1.0", far)
         self.assertEqual(parameters.ROOM_UV, 2)
+        # The four room words reach the night code as one vector of four, not the parameter's colour of three.
+        import inspect
+        self.assertIn('("Bits", custom_primitive(g, "PlynthRoomBits"), "RGBA")', inspect.getsource(master_graph))
         self.assertEqual(far_proxy.ROOM_DATA, ("B0", "B1", "B2", "B3", "Known"))
 
 

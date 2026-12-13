@@ -502,7 +502,7 @@ $script:RoomOffKept = 0.2
 function Measure-RoomOff([string]$before, [string]$after) {
     $lit = Measure-NightWindows $before
     $off = Measure-NightWindows $after
-    if (-not $lit.Lit -or $null -eq $off.Lit) { return @{ Passed = $false; Note = "lit: $($lit.Note); room off: $($off.Note)" } }
+    if (-not $lit.ContainsKey('Lit') -or -not $off.ContainsKey('Lit')) { return @{ Passed = $false; Note = "lit: $($lit.Note); room off: $($off.Note)" } }
     $passed = $off.Lit -le $lit.Lit * $script:RoomOffShare -and $off.Lit -ge $lit.Lit * $script:RoomOffKept
     return @{ Passed = $passed; Note = ('{0} lit samples with every room on, {1} with one room off (from {2:N0} to {3:N0})' -f $lit.Lit, $off.Lit, ($lit.Lit * $script:RoomOffKept), ($lit.Lit * $script:RoomOffShare)) }
 }

@@ -697,7 +697,7 @@ def night_emissive(g, lit_room, own, collection):
     room = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=ROOM_UV), "r")
     state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""), ("RoomOf", room, ""),
                                  ("Known", custom_primitive(g, "PlynthRoomKnown"), ""),
-                                 ("Bits", custom_primitive(g, "PlynthRoomBits"), ""),
+                                 ("Bits", custom_primitive(g, "PlynthRoomBits"), "RGBA"),
                                  ("Room", room_size, "RGB"), ("Seed", copy_seed(g), ""), ("Night", amount, ""),
                                  ("Share", share, ""),
                                  ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],
