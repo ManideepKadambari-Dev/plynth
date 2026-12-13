@@ -7,6 +7,7 @@
 #include "AssetSupports.h"
 #include "CatalogNames.h"
 #include "MaterialMaps.h"
+#include "SourceNotes.h"
 
 #include <filesystem>
 #include <functional>
@@ -159,6 +160,9 @@ struct AssetInfo {
     std::optional<std::vector<AssetPart>> parts;
     // info.json "light" (plan 0.5.3): the real light the asset carries. Empty: none.
     std::optional<AssetLight> light;
+    // info.json "source_notes" (SourceNotes.h): what the model's own files said about its title, author, license
+    // and address, word for word. Empty: they said nothing. Cleaning the asset again keeps them.
+    std::optional<AssetSourceNotes> sourceNotes;
 
     bool operator==(const AssetInfo&) const = default;
 };

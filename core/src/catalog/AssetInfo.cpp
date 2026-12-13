@@ -257,7 +257,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "categories", "tags", "license", "source", "size",
                         "triangles", "objects", "materials", "textures", "blend", "thumbnail", "cleanup"},
-              {"material_maps", "supports", "author", "parts", "light"});
+              {"material_maps", "supports", "author", "parts", "light", "source_notes"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kAssetInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth asset file."};
     }
@@ -355,6 +355,15 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         info.parts = std::move(parts);
     }
     if (json.contains("light")) info.light = lightFromJson(json.at("light"), "/light");
+    if (json.contains("source_notes")) {
+        AssetSourceNotes notes;
+        std::string badKey;
+        std::string message;
+        if (!sourceNotesFromJson(json.at("source_notes"), notes, badKey, message)) {
+            throw ReadProblem{"/source_notes" + (badKey.empty() ? std::string() : "/" + badKey), message};
+        }
+        info.sourceNotes = std::move(notes);
+    }
     if (json.contains("supports")) {
         const auto supports = assetSupportsFromJson(json.at("supports"));
         if (!supports) throw ReadProblem{"/supports", "The supports are not a valid list of flat places."};
@@ -534,6 +543,7 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
     json["material_maps"] = std::move(materialMaps);
     if (info.supports) json["supports"] = assetSupportsToJson(*info.supports);
     if (info.light) json["light"] = lightToJson(*info.light);
+    if (info.sourceNotes) json["source_notes"] = sourceNotesToJson(*info.sourceNotes);
     if (info.parts) {
         Json parts = Json::array();
         for (const AssetPart& p : *info.parts) parts.push_back(Json{{"name", p.name}, {"materials", p.materials}, {"triangles", p.triangles}});

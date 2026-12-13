@@ -206,6 +206,7 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     result["original_removed"] = outcome.originalRemoved;
     if (!outcome.missingImages.empty()) result["missing_images"] = outcome.missingImages;
     if (!outcome.comparePicture.empty()) result["compare_picture"] = pathToUtf8(outcome.comparePicture);
+    if (outcome.sourceNotes) result["source_notes"] = sourceNotesToJson(*outcome.sourceNotes);
     for (const BlenderWarning& warning : outcome.warnings) {
         if (warning.code == "maybe_lying") {
             result["orient_command"] = "plynth assets orient " + outcome.assetId + " --x 90";

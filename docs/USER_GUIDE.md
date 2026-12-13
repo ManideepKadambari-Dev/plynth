@@ -1653,6 +1653,8 @@ Models from different places differ in size, orientation and where their middle 
 - **Normal maps are OpenGL.** A DirectX normal map has its green channel flipped while it is copied, so every asset in the library uses the same kind. See "Normal maps" under "Import options and Turn upright".
 - **Every piece has a material.** A piece that had none gets a material called `Default`, the plain grey surface Blender itself would show. It looks as it did in the source.
 
+**License and author from the model's own files.** Many models carry their own credit. Plynth reads the `asset` block of a glTF or GLB (the title, author, license and address a site such as Sketchfab writes there), a `license.txt`, `LICENSE` or `README` in a zip or in a folder you import as a folder, and the custom data of a USD file. What it finds is kept word for word and shown under the warnings in the asset's details. The author is filled in when it was empty. The license is filled in only when the text names exactly a license of the catalog: CC0, CC BY 4.0 (Sketchfab's "CC Attribution") or a royalty free store license. Any other license, such as CC BY-NC or CC BY-SA, stays "Unknown" with its text kept, so you can read it and pick the license yourself. A license or author you set always wins. A single file is never matched with a license file that happens to lie beside it.
+
 Your original file is not changed. The cleaned model is saved as `asset.blend` in `Library\assets\items\<id>\`, with `asset.fbx` for the live preview, `thumb.png` and an `info.json` that holds the name, categories, tags and license.
 
 ### Missing images
@@ -1698,7 +1700,7 @@ If it fails, the tile says "Render failed". Select the asset and press **Retry r
 
 ### Details, and editing an asset
 
-Click a tile to see the asset's details under the grid: the live 3D model (drag to orbit it, wheel to zoom; see "The live asset preview"), or its thumbnail when there is no model to show, the name, the id and size in metres, the triangle count, where it came from, and the warnings. Every edit is saved at once.
+Click a tile to see the asset's details under the grid: the live 3D model (drag to orbit it, wheel to zoom; see "The live asset preview"), or its thumbnail when there is no model to show, the name, the id and size in metres, the triangle count, where it came from, the warnings, and under them what the model's own files said about its title, author and license, when they said anything. Every edit is saved at once.
 
 - **Name.** Type a new name and press Enter.
 - **License.** Pick one from the list: Unknown, CC0, CC BY 4.0, Royalty free, Personal use only or Own work. Plynth does not check it, so set it from the terms you got the model under.
@@ -2942,7 +2944,7 @@ Plynth comes with samples drawn for it: plan images, furniture models, materials
 
 The assets and materials catalogs have an **Author** field under License. Type who made the item and press Enter. It is empty when unknown. Items imported from BlenderKit get their author from the store.
 
-**Also write the license report** on the Export page makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. The switch is saved with the project and is off for a new one.
+**Also write the license report** on the Export page makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. An asset whose own files named a title, author or license has those words in the report as well, so the credit a license such as CC BY asks for can be copied from it. The switch is saved with the project and is off for a new one.
 
 - The report describes the last build, so build again after you change the plan. Without a build the export goes on and the tab says why no report was written.
 - Notes in amber point at items with an unknown license, a CC BY item with no author, an item that is no longer in the library, or a personal use license. They never block an export.

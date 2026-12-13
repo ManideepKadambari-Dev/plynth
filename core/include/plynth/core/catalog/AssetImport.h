@@ -33,7 +33,10 @@ namespace plynth {
 //    unique. Then the cleanup_asset job in Blender (runBlenderJob, always factory startup).
 // 4. Write item/info.json from the result, the request and the plan (a plan name that is not a valid name
 //    gives way to one made from the id, a plan license the catalog does not have to kUnknownLicenseId),
-//    rename item/ to items/<id>, index it.
+//    rename item/ to items/<id>, index it. What the model's own files said about its source (the result's
+//    source_info, SourceNotes.h) is kept word for word as info.json "source_notes" and fills only what nothing
+//    else gave: the license when the request and the plan leave it unknown and licenseIdFromSource finds a
+//    catalog id for the text, and the author when the plan has none (authorFromSource).
 // 5. Remove the original when the plan says it is a zip and nothing keeps it (moveToRecycleBin).
 // 6. Delete the work folder, also after a failure, unless the failure was Blender's, in the fetch or the
 //    cleanup: then the work folder is kept for the log and named in the message, and the next initLibrary
@@ -81,6 +84,8 @@ struct ImportOutcome {
     // Issue 167.
     std::vector<std::string> missingImages; // file names: why it stopped, or what was made neutral
     std::filesystem::path comparePicture;   // items/<id>/compare.png when the look check flagged a difference
+    // What the model's own files said about its source, as kept in info.json. Empty when they said nothing.
+    std::optional<AssetSourceNotes> sourceNotes;
 };
 
 // Imports one file, folder or address with the steps above. Blocks; the app runs it on a worker thread

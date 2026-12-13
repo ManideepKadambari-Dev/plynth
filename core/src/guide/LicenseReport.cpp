@@ -64,6 +64,30 @@ void addWarnings(const LicensedItem& item, std::vector<LicenseWarning>& out)
     }
 }
 
+// Writes one note of the source with its label. The lines after the first are set in under it.
+void writeNote(std::ostringstream& out, const char* label, const std::string& text)
+{
+    if (text.empty()) return;
+    out << "      " << label << ": ";
+    for (const char c : text) {
+        if (c == '\n') out << "\n        ";
+        else if (c != '\r') out << c;
+    }
+    out << "\n";
+}
+
+// Writes what the model's own files said about its source, word for word.
+void writeSourceNotes(std::ostringstream& out, const AssetSourceNotes& notes)
+{
+    out << "    From the source's own files" << (notes.file.empty() ? std::string() : " (" + notes.file + ")") << ":\n";
+    writeNote(out, "Title", notes.title);
+    writeNote(out, "Author", notes.author);
+    writeNote(out, "License", notes.licenseText);
+    writeNote(out, "License address", notes.licenseUrl);
+    writeNote(out, "Source address", notes.sourceUrl);
+    writeNote(out, "Copyright", notes.copyright);
+}
+
 // Ids sorted and kept once.
 std::vector<std::string> sortedOnce(std::vector<std::string> ids)
 {
@@ -125,6 +149,7 @@ Json licenseReportToJson(const LicenseReport& report)
         entry["name"] = item.name;
         entry["in_library"] = item.inLibrary;
         entry["author"] = item.author.empty() ? Json(nullptr) : Json(item.author);
+        if (item.sourceNotes && !item.sourceNotes->empty()) entry["source_notes"] = sourceNotesToJson(*item.sourceNotes);
         Json source = Json::object();
         source["kind"] = item.sourceKind;
         source["reference"] = item.sourceReference;
@@ -165,6 +190,7 @@ std::string licenseReportText(const LicenseReport& report)
             if (!item.license.url.empty()) out << " " << item.license.url;
             out << "\n";
             out << "    Author: " << (item.author.empty() ? std::string("not given") : item.author) << "\n";
+            if (item.sourceNotes && !item.sourceNotes->empty()) writeSourceNotes(out, *item.sourceNotes);
             if (item.inLibrary) {
                 out << "    Source: " << item.sourceKind;
                 if (!item.sourceReference.empty()) out << ", " << item.sourceReference;

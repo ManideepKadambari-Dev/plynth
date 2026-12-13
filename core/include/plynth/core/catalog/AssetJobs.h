@@ -74,6 +74,10 @@ struct ThumbnailSpec {
 //          "size": {"width": 0.45, "depth": 0.5, "height": 0.9}, "triangles": 1200, "objects": 2,
 //          "materials": ["Wood"], "textures": ["textures/wood.png"], "missing_textures": ["oak.png"],
 //          "thumbnail": {"file": "thumb.png", "engine": "eevee", "error": null}}
+//          "source_info": {"title": "Old Crate", "author": "Tessa Maker (https://...)", "license_text": "CC-BY-4.0
+//                          (http://creativecommons.org/licenses/by/4.0/)", "license_url": "http://...",
+//                          "source_url": "https://...", "copyright": "...", "file": "license.txt"}
+//          (only when the model's own files say where it is from, SourceNotes.h; every key optional)
 //          "bake_size": 1024,
 //          "parts": [{"name": "sofa_01", "materials": ["Fabric", "Wood"], "triangles": 800}, ...]
 //          (one per mesh object of asset.blend, by name, the names of AssetInfo.h, materials by slot order)
@@ -131,6 +135,10 @@ struct CleanupJob {
     // Issue 193. Folders the texture search looks in after the model's own folder, written as the param
     // "search_folders" only when not empty. Filled from ImportPlan::searchFolders.
     std::vector<std::filesystem::path> searchFolders;
+    // The folder the user picked when the source is a folder, written as the param "source_folder" only when not
+    // empty. The worker looks in it for a license file and a readme. A single file gets none, so a license that
+    // happens to lie beside it is never taken for its own.
+    std::filesystem::path sourceFolder;
 };
 
 // render_thumbnail: open an existing asset.blend without changing it, measure it when asked, render
@@ -184,6 +192,9 @@ struct AssetJobOutput {
     std::optional<std::vector<AssetSupport>> supports;
     std::vector<AssetPart> parts; // cleanup only: empty when the worker wrote none (an older worker)
     std::optional<AssetLookResult> look; // cleanup only: the look check's result, empty when it did not run
+    // cleanup only: what the model's own files said about its source, cut to kMaxSourceNoteLength; empty when
+    // they said nothing. BadFile when it is not an object of texts.
+    std::optional<AssetSourceNotes> sourceInfo;
     bool thumbnailRendered = false;
     std::string thumbnailEngine;
     std::string thumbnailError;

@@ -37,6 +37,8 @@ def check_params(params):
     folders = params.get("search_folders", [])
     if not isinstance(folders, list) or not all(isinstance(f, str) and f for f in folders):
         raise WorkerError("bad_job", "search_folders must be a list of folder paths.")
+    if not isinstance(params.get("source_folder", ""), str):
+        raise WorkerError("bad_job", "source_folder must be a folder path.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 
@@ -72,6 +74,8 @@ def run(ctx):
     }
     if "look" in ctx.state:
         ctx.output["look"] = ctx.state["look"]
+    if ctx.state.get("source_info"):
+        ctx.output["source_info"] = ctx.state["source_info"]
 
 
 TASKS.register("cleanup_asset", run)

@@ -6037,7 +6037,7 @@ plynth export gameplay off
 
 ### export licenses
 
-Shows or changes the license report switch, which is saved in `export-options.json`. With it on, `export` also writes `export\<Name>_licenses.json` and `export\<Name>_licenses.txt`, which list every asset and material the last build used with its source, author and license. `export licenses` also prints that report, looked up in the library (the `--library` value, or the settings).
+Shows or changes the license report switch, which is saved in `export-options.json`. With it on, `export` also writes `export\<Name>_licenses.json` and `export\<Name>_licenses.txt`, which list every asset and material the last build used with its source, author and license. An asset whose own files named a title, author or license (`source_notes` in `assets info`) has those words in the report too, as `source_notes` in the JSON and under "From the source's own files" in the text, so the credit a license asks for can be copied from it. `export licenses` also prints that report, looked up in the library (the `--library` value, or the settings).
 
 ```
 plynth export licenses
@@ -7185,7 +7185,7 @@ Options:
 - `--name <text>`: the name. Default: made from the file name.
 - `--category <id>`: a category. Repeat for several. An unknown one is `not_found`, and nothing is imported.
 - `--tag <tag>`: a tag. Repeat for several.
-- `--license <id>`: a license from `assets licenses`. It wins over any license an importer gives. Default: the importer's license, otherwise `unknown`. See "Which license a Fab zip gets" below.
+- `--license <id>`: a license from `assets licenses`. It wins over any license an importer gives and over what the model's own files say. Default: the importer's license, otherwise the license the model's own files name when it is exactly one of the catalog (see "License and author from the source" below), otherwise `unknown`. See "Which license a Fab zip gets" below.
 - `--scale <number>`: multiply the size of the model. Use it when the file has other units, for example `--scale 0.01` for a model drawn in centimetres.
 - `--rotate <0|90|180|270>`: turn the model about the vertical axis. Use it when the front of the model does not face the way Plynth expects (see the user guide).
 - `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
@@ -7202,7 +7202,29 @@ Options:
 {"ok":true,"command":"assets import","result":{"asset":{"id":"chair","name":"Chair","categories":["chair"],"tags":["oak"],"license":"unknown","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":0.45,"depth":0.5,"height":0.9},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair"},"importer":"local_file","thumbnail_failed":false,"original_removed":false}}
 ```
 
-The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`.
+The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`. `source_notes` is only there when the model's own files say where it is from (next section).
+
+**License and author from the source.** Many models carry their own credit, and the import reads it:
+
+- a glTF or GLB: the `asset` block of the file, its `copyright` and the `title`, `author`, `license` and `source` a model site such as Sketchfab writes into `asset.extras`
+- a zip, or a folder you import as a folder: `license.txt`, `LICENSE`, `LICENSE.md` or `COPYING` (Sketchfab's `license.txt` with its `title`, `source`, `author`, `license type` and `requirements` lines is read line by line, any other license file is kept as it is, up to 2000 characters), then the `Author:`, `License:` and `Source:` lines of a `README`. Files up to two folders down are found
+- a USD file: `copyright`, `license` and `author` in the custom data of its layer
+
+A single model file is never given a folder to search, so a license that happens to lie beside it is not taken for its own. Fab zips and BlenderKit items keep the license their importer gives.
+
+What was found is kept word for word in the asset's `info.json` and shown as `source_notes` in the answer and in `assets info`:
+
+```json
+"source_notes":{"title":"Old Crate","author":"Tessa Maker (https://models.example/tessa)","license_text":"CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)\nAuthor must be credited. Commercial use is allowed.","license_url":"http://creativecommons.org/licenses/by/4.0/","source_url":"https://models.example/3d-models/old-crate-0123abcd","file":"license.txt"}
+```
+
+Every key is optional: `title`, `author`, `license_text`, `license_url`, `source_url`, `copyright`, and `file`, the file that gave the license. The notes fill only what nothing else gave:
+
+- The author, when the importer has none. Line breaks are taken out and a text over 120 characters is cut; the note keeps it whole.
+- The license, when you gave no `--license` and the importer has none, and only when the text or its address is exactly a license of the catalog: `cc0` for CC0, CC0-1.0 and `creativecommons.org/publicdomain/zero`; `cc_by_4` for CC-BY-4.0, CC BY 4.0, "CC Attribution" and `creativecommons.org/licenses/by/4.0` (CC BY with no version number counts as 4.0); `royalty_free` for Sketchfab's "Standard" license and "Royalty free".
+- Every other license stays `unknown`: CC BY-SA, BY-NC, BY-ND, BY-NC-SA and BY-NC-ND, CC BY before 4.0, "Editorial" and any other text. The catalog has no license that is exactly one of these, so Plynth does not guess. The text is still in `source_notes`, and you can set a license with `assets set <id> --license <id>`.
+
+The license report of an export prints the notes of every asset the build used, so the credit a license such as CC BY asks for can be copied from it.
 
 Problems with the model are warnings in the top level `warnings` list. The import still works. This one is from `--scale 0.01`:
 
@@ -7429,7 +7451,7 @@ plynth assets list --category chair
 
 ### assets info
 
-Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup and the Blender version that cleaned it. `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
+Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup, the Blender version that cleaned it, and `source_notes`: what the model's own files said about its title, author, license and address, word for word, or `null` when they said nothing (see "License and author from the source" under `assets import`). `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
 
 ```
 plynth assets info chair_2
