@@ -1626,7 +1626,7 @@ You can bring in models three ways.
 
 1. **The Import button** (or **Catalog > Import asset...**, Ctrl+I). A file dialog opens. You can pick several files at once.
 2. **Drag and drop.** Drop files, zips or folders on the Assets window. This is also the way to import a folder.
-3. **The inbox folder.** Copy files into `Library\assets\inbox\`. Plynth notices within a few seconds and imports them, while it is running. If Plynth is closed, `plynth assets inbox` imports what is waiting.
+3. **The inbox folder.** Copy files into `Library\assets\inbox\`. Plynth notices within a few seconds and imports them, while it is running. If Plynth is closed, `plynth assets inbox` imports what is waiting. If an imported file cannot be moved out of the inbox, the status bar says so and Plynth leaves a `<name>.imported` note beside it so it is not imported a second time; delete both by hand.
 
 Plynth reads `.blend`, `.fbx`, `.obj`, `.gltf`, `.glb` and USD (`.usd`, `.usda`, `.usdc`, `.usdz`) files, zips that hold one model, and folders that hold one model. A USD file is read with its own units and up axis. A zip with more than one model is refused, and the message lists them. Zips downloaded from Fab and items from BlenderKit have their own way in: see [Importing from stores](#importing-from-stores).
 
@@ -1658,7 +1658,7 @@ Your original file is not changed. The cleaned model is saved as `asset.blend` i
 
 When a model uses a picture that cannot be found, Plynth does not guess. The import stops, nothing is added to the library, and the row in the import list names every missing picture. Find the files, put them beside the model and import again.
 
-If you want the model anyway, press **Import anyway** on the row (or in the box that says which images are missing). The missing picture's channel gets a plain neutral value, a mid grey base color for example, and the asset's details show a warning that names the picture and the material. A model is never left with pink surfaces. The same goes for refreshing a thumbnail. On the command line the flag is `--allow-missing-images`. Imports from the inbox folder always stop.
+If you want the model anyway, press **Import anyway** on the row (or in the box that says which images are missing). The missing picture's channel gets a plain neutral value, a mid grey base color for example, and the asset's details show a warning that names the picture and the material. A model is never left with pink surfaces. The same goes for refreshing a thumbnail. On the command line the flag is `--allow-missing-images`. A stopped import from the inbox folder has the button too: it imports the file again from `inbox\failed`, with neutral values for the missing pictures. Turning an asset upright and refreshing a thumbnail take the same choice.
 
 ### The look check and Compare
 
@@ -1797,7 +1797,7 @@ There are three ways in.
 
 1. **The Import materials window.** Press **Import** in the Materials window, or use **Catalog > Import materials...**. Add folders (**Add folder...**) and files (**Add files...**), or drop them on the window. Fill in what you want, then press **Import**.
 2. **Drag and drop** on the Materials window.
-3. **The inbox folder.** Copy folders, zips, images or `.blend` files into `Library\materials\inbox\`. Plynth notices within a few seconds and imports them while it runs. Imported entries move to `inbox\done`, failed ones to `inbox\failed` with a text file that says why. If Plynth is closed, `plynth materials inbox` imports what is waiting.
+3. **The inbox folder.** Copy folders, zips, images or `.blend` files into `Library\materials\inbox\`. Plynth notices within a few seconds and imports them while it runs. Imported entries move to `inbox\done`, failed ones to `inbox\failed` with a text file that says why. If Plynth is closed, `plynth materials inbox` imports what is waiting. If an imported entry cannot be moved out of the inbox, the status bar says so and Plynth leaves a `<name>.imported` note beside it so it is not imported a second time.
 
 Imports run one after another in a list under the grid, with progress and **Cancel**, as asset imports do. When an import finishes, Plynth shows the new material's thumbnail. If you ticked no group, it asks for one.
 
@@ -1945,7 +1945,7 @@ Fab items download as a zip from fab.com in your browser. Plynth never goes to F
 3. A window opens that shows, for each zip, what Plynth would take. Use **Previous** and **Next** with several zips. Tick **Leave this zip out** to skip one.
 4. Press **Import**. The zips are imported one after another, and each shows on the Fab card (see "Where imports from the Sources window show").
 
-**How a version is picked.** Plynth reads the model format first: FBX, then glTF, then OBJ, then Blend, as set in the card's **Preferred format**. Among the models of that format it takes the **Quality** you set (Medium by default), or the nearest one if there is none. It takes the lowest level of detail (LOD). Textures come from the folder next to the model. When they come in several sizes, it takes the largest up to **Largest texture** (4096 px by default), or the smallest if all are larger. Pictures that only show a preview are never used as textures.
+**How a version is picked.** Plynth reads the model format first: FBX, then glTF, then OBJ, then Blend, as set in the card's **Preferred format**. Among the models of that format it takes the **Quality** you set (Medium by default), or the nearest one if there is none. It takes the lowest level of detail (LOD). Textures come from the folder next to the model. When they come in several sizes, it takes the largest up to **Largest texture** (no limit by default, so the largest there is), or the smallest if all are larger. Pictures that only show a preview are never used as textures.
 
 **In the window.**
 
