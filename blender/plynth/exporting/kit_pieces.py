@@ -71,6 +71,8 @@ def run(ctx):
         ctx.state["meshes"].append(made)
         ctx.state["collision"] += hulls
     ctx.state["kit_problems"] = shim.state["problems"]
+    from . import kit_merge
+    kit_merge.register_slots(ctx)
 
 
 # Returns the Kit collection, linked under the scene (not under the building's collections), made on first use.

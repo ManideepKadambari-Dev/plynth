@@ -309,6 +309,32 @@ class KitMergeExportTests(ExportTest):
         low = min((floors.matrix_world @ v.co).z for v in floors.data.vertices)
         self.assertLess(low, 0.0)
 
+    # A kit that replaces the walls leaves the build without walls of its own, so a wall material can be in the file
+    # while it shows on no face of the building. The placed walls still join the shell with it, as the export now
+    # collects the materials the placed pieces show.
+    def test_pieces_join_with_a_material_on_no_face(self):
+        params = self.kit_params()
+        if "Living_Wall" not in {m["name"] for m in params["materials"]}:
+            self.skipTest("the shared project has no Living_Wall material")
+        bpy.ops.wm.open_mainfile(filepath=params["blend_file"])
+        spare = bpy.data.materials["Living_Wall"].copy()
+        spare.name = "Spare_Wall"
+        spare.use_fake_user = True
+        params["blend_file"] = self.path("spare.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=params["blend_file"], copy=True)
+        entry = copy.deepcopy(next(m for m in params["materials"] if m["name"] == "Living_Wall"))
+        entry["name"] = "Spare_Wall"
+        params["materials"].append(entry)
+        for spot in params["kit"]["placements"]:
+            spot["slots"] = ["Spare_Wall" if slot == "Living_Wall" else slot for slot in spot["slots"]]
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        self.assertIn(generic_wall_piece()["id"], result["output"]["kit"]["merged_pieces"])
+        shell = read_file(os.path.join(params["output_folder"], "Square.fbx"))
+        walls = shell.get("SM_Square_f1_Walls")
+        self.assertIsNotNone(walls, sorted(shell))
+        self.assertIn("Spare_Wall", {m.name.split(".")[0] for m in walls.data.materials})
+
     # Without merge_parts nothing is joined and the result names no piece.
     def test_off_joins_nothing(self):
         result = self.export(params=self.kit_params(merge=False))
