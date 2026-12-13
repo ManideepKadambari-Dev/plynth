@@ -173,6 +173,41 @@ class InstanceTests(ImportGeometryTest):
         self.assert_result_valid(result)
 
 
+class EngineHelperTests(ImportGeometryTest):
+    # A file made for a game engine holds lower levels of detail on top of the model and a collision block around
+    # it. Only the finest level is kept, and the warning names what was left out.
+    def test_lods_and_collision_left_out(self):
+        empty_session()
+        add_box("Crate_LOD0", (1.0, 1.0, 1.0))
+        add_box("Crate_LOD1", (1.0, 1.0, 1.0))
+        add_box("Crate_LOD2", (1.0, 1.0, 1.0))
+        add_box("UCX_Crate_01", (1.4, 1.4, 1.4))
+        add_box("Lid", (1.0, 1.0, 0.1), place=(0.0, 0.0, 1.0))
+        result = self.clean(self.save_source("crate.blend"))
+        output = result["output"]
+        self.assertEqual(output["objects"], 2)
+        self.assertEqual(output["triangles"], 2 * BOX_TRIANGLES)
+        self.assertAlmostEqual(output["size"]["width"], 1.0, places=4)
+        self.assertAlmostEqual(output["size"]["height"], 1.1, places=4)
+        messages = self.messages(result, "removed_objects")
+        self.assertEqual(len(messages), 1)
+        for name in ("Crate_LOD1", "Crate_LOD2", "UCX_Crate_01", "2 lower levels of detail", "1 collision shape"):
+            self.assertIn(name, messages[0])
+
+    # A model with one level of detail in its name, and a file of collision shapes alone, lose nothing.
+    def test_single_level_and_shapes_alone_kept(self):
+        empty_session()
+        add_box("Crate_LOD1", (1.0, 1.0, 1.0))
+        result = self.clean(self.save_source("one.blend"))
+        self.assertEqual(result["output"]["objects"], 1)
+        self.assertEqual(self.messages(result, "removed_objects"), [])
+        empty_session()
+        add_box("UCX_Crate_01", (1.0, 1.0, 1.0))
+        result = self.clean(self.save_source("shape.blend"))
+        self.assertEqual(result["output"]["objects"], 1)
+        self.assertEqual(self.messages(result, "removed_objects"), [])
+
+
 class LeftOutTests(ImportGeometryTest):
     # An excluded HighPoly collection, the objects of a second scene and an object in no scene stay out.
     def test_excluded_other_scene_and_orphan(self):
