@@ -2758,6 +2758,8 @@ Every export, plain or for a link, writes `export\<Name>_materials.json` beside 
 
 A cut-out material of a library model also has `opacity_clip`, the opacity level it is cut at: the model file's own level when it names one (a glTF file can), else 0.5. A model file can also say that a material shows both sides or that its see-through parts fade instead of being cut out; Plynth keeps that from import to the engine, so a double sided cloth or leaf shows both sides and a faded material is see-through.
 
+A normal map with 16 bits a channel stays 16 bit from the import to the export, which copies the file as it is. Unreal Engine keeps every normal map in its own two channel normal map format and makes it from the 16 bit values.
+
 ### The master material
 
 Unreal gets one master material, `M_Plynth_Master`, in `Content/Plynth/Library/Master/`. Every Plynth material is a **material instance** of it, for example `MI_OakPlanks`, in the building's `Materials` folder, or in `Library/Materials` for a material from the library. There are no separate parents for opaque, cut out and see-through materials any more. Whether a material is opaque, cut out or see-through, whether it shows both sides, and its shading (plain, subsurface, clear coat or cloth) are set on the instance itself.
