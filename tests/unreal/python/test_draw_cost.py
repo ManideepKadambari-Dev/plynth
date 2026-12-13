@@ -311,6 +311,32 @@ class DrawSettingsTests(Case):
         self.planned([never], light_distance=0)
         self.assertNotIn("max_draw_cm", never["values"])
 
+    # A room light stays fully on until the windows glow on their own: past the far glass twin's distance (60 m) plus
+    # how far it stands from the building, or the far version's when that comes first. Outside lights keep their reach.
+    def test_room_lights_reach_the_window_glow(self):
+        def lamp(tags, x=0.0):
+            found = bp.spec("L", "light", "props", light="point", lumens=800.0, color=[1.0, 1.0, 1.0], radius=600.0,
+                            shadows=True, tags=tags)
+            found["values"]["transform"]["location"] = [x, 0.0, 0.0]
+            return found
+        room, porch = lamp(["Room:r1"], 800.0), lamp(["Room:Outside"])
+        self.planned([room, porch], looks={"far_glass": {"distance": 60.0}})
+        self.assertEqual(room["values"]["fade_cm"], 1000.0)
+        self.assertEqual(room["values"]["max_draw_cm"], 6000.0 + 800.0 + 1000.0)
+        self.assertEqual(porch["values"]["max_draw_cm"], 8000.0)
+        far = lamp(["Room:r1"])
+        ctx = self.context(looks={"far_glass": {"distance": 60.0}})
+        ctx.static_mobility = True
+        ctx.far_proxy = {"distance_cm": 5000.0}
+        assembly.add_draw_settings(ctx, [far])
+        self.assertEqual(far["values"]["max_draw_cm"], 5000.0 + 1000.0)
+        plain = lamp(["Room:r1"])
+        self.planned([plain], looks={"far_glass": None})
+        self.assertEqual(plain["values"]["max_draw_cm"], 4000.0)
+        short = lamp(["Room:r1"])
+        self.planned([short], looks={"far_glass": {"distance": 20.0}})
+        self.assertEqual(short["values"]["max_draw_cm"], 4000.0)
+
     # A prop without a cull distance of its own gets its size class's, by default or by the job's classes.
     def test_props_get_the_cull_distance_of_their_size(self):
         cup = self.library("cup", (10.0, 10.0, 12.0))

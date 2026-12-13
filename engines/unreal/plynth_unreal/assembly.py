@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, jobfile, kit_shared, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, jobfile, kit_shared, looks, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -520,9 +520,12 @@ def static_lighting_off():
 # Gives the planned components how they draw (issue 243, the 500 building test): mesh components that never move are
 # static when the project has no baked lighting; small props inside the rooms cast no shadow; small glowing pieces
 # light their room in Lumen; small props skip what costs more than it shows (issue 274); every Plynth light fades out at the job's light distance, twice that for lights outside
-# the rooms, 0 for no limit. Door and window leaves keep their own classes, which move.
+# the rooms, 0 for no limit. A room light stays fully on at least until the windows glow on their own (the far glass
+# twin or the far version), so the windows never go dark between the two at night. Door and window leaves keep their
+# own classes, which move.
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
+    glow_from = window_glow_from_cm(ctx)
     for item in specs:
         values = item["values"]
         if item["kind"] in ("mesh", "instanced"):
@@ -541,8 +544,31 @@ def add_draw_settings(ctx, specs):
         elif item["kind"] == "light" and distance:
             outside = "Room:Outside" in (values.get("tags") or [])
             reach = float(distance) * (OUTSIDE_LIGHT_FACTOR if outside else 1.0) * CM
+            fade = reach * LIGHT_FADE_SHARE
+            if not outside and glow_from is not None:
+                reach = max(reach, glow_from + light_offset_cm(values) + fade)
             values["max_draw_cm"] = round(reach, 2)
-            values["fade_cm"] = round(reach * LIGHT_FADE_SHARE, 2)
+            values["fade_cm"] = round(fade, 2)
+
+
+# Returns where, in centimetres from the building, its windows start to glow on their own at night: the far glass
+# twin's distance, or the far version's when it comes first or there is no twin, or None when neither is sent. Up to
+# there the windows show the real rooms, so the room lights must still be fully on.
+def window_glow_from_cm(ctx):
+    found = []
+    far_glass = looks.read((getattr(ctx, "job", None) or {}))["far_glass"]
+    if far_glass:
+        found.append(float(far_glass) * CM)
+    far = getattr(ctx, "far_proxy", None)
+    if far and float(far.get("distance_cm") or 0.0) > 0.0:
+        found.append(float(far["distance_cm"]))
+    return min(found) if found else None
+
+
+# Returns how far a light stands from the building's origin, in centimetres.
+def light_offset_cm(values):
+    location = (values.get("transform") or {}).get("location") or (0.0, 0.0, 0.0)
+    return math.sqrt(sum(float(part) * float(part) for part in location))
 
 
 # Marks what a mesh component may skip to cost less (issue 274), with no change to the picture: small props stay out of
