@@ -50,6 +50,10 @@ SEQUENCE_WORDS = {"occlusion": "occlusion", "ao": "occlusion", "roughness": "rou
 SEQUENCE_FULL = {"roughness", "metallic", "metalness", "smoothness", "glossiness"}
 SEQUENCE_PAIRS = {("metallic", "roughness"), ("roughness", "metallic"), ("metallic", "gloss")}
 SEQUENCE_PATTERN = re.compile(r"occlusion|roughness|metallic|gloss|height")
+# The orders in which three channel words standing apart (rock_ao_rough_metal) may name one packed map, with height
+# as an optional fourth. Such a name is only read as packed when the picture shows it (split_separated).
+SEPARATED_ORDERS = {("occlusion", "roughness", "metallic"), ("metallic", "roughness", "occlusion"),
+                    ("roughness", "metallic", "occlusion"), ("occlusion", "roughness", "height")}
 # A channel word with the bits of its file after it (DISP16, NRM16).
 BITS_PATTERN = re.compile(r"([a-z]+)(?:8|16|32)")
 # Words at the end of a name that say nothing about the channel: conventions, sizes, versions, LODs and UDIMs.
@@ -116,6 +120,67 @@ def join_packed(words):
             continue
         return words[:-count] + ["".join(kinds)]
     return words
+
+
+# Returns the channels of a name whose last three or four words, standing apart, are channel words in a known packed
+# order (rock_ao_rough_metal gives occlusion, roughness, metallic), or None. Two words never count. A name like this
+# can also be one single channel (Rough_Metal_AO, three channels named in a row), so the caller looks at the picture.
+def separated_layout(filename):
+    parts = tokens(filename)
+    end = len(parts)
+    while end > 0 and is_trailing(parts[end - 1]):
+        end -= 1
+    kinds = []
+    position = end
+    while position > 0 and len(kinds) < 4:
+        kind = SEQUENCE_WORDS.get(parts[position - 1])
+        if kind is None:
+            break
+        kinds.append(kind)
+        position -= 1
+        if kind == "occlusion" and position > 0 and parts[position - 1] == "ambient":
+            position -= 1
+    kinds.reverse()
+    for count in (4, 3):
+        found = tuple(kinds[-count:])
+        if len(found) != count or len(set(found)) != count:
+            continue
+        if found in SEPARATED_ORDERS or (count == 4 and found[:3] in SEPARATED_ORDERS and found[3] == "height"):
+            return found
+    return None
+
+
+# Moves the files of groups (as group() returns it) whose names are separated packed names into the packed list when
+# is_packed(path) says the picture holds several maps, and leaves the others as the single channel their last word
+# names. Returns (groups, found): found lists (path, layout, packed) for every such file, for the warning.
+def split_separated(groups, is_packed):
+    found = []
+    for kind in list(groups["channels"]):
+        for path in list(groups["channels"][kind]):
+            layout = separated_layout(path)
+            if layout is None:
+                continue
+            packed = bool(is_packed(path))
+            found.append((path, layout, packed))
+            if packed:
+                groups["channels"][kind].remove(path)
+                groups["packed"].append(path)
+        if not groups["channels"][kind]:
+            del groups["channels"][kind]
+    groups["packed"].sort(key=lambda item: item.lower())
+    found.sort(key=lambda item: item[0].lower())
+    return groups, found
+
+
+# Says in words how a separated packed name was read, for an ambiguous_map warning.
+def separated_message(path, layout, packed, single):
+    name = os.path.basename(path)
+    held = ", ".join(layout)
+    if packed:
+        return ("%s could be one map or a packed picture; its colours differ, so it was read as %s in red, green "
+                "and blue." % (name, held))
+    return ("%s could be a packed picture (%s) or one map; its colours are the same grey, so it was read as the %s "
+            "map." % (name, held, single))
 
 
 # Splits a file name into lower case tokens at _ - space and dot, and where a lower case letter or digit
@@ -199,7 +264,7 @@ def packed_layout(filename):
     parts = tokens(filename)
     _, _, last = find_channel(parts)
     word = parts[last] if last is not None else None
-    order = sequence_layout(word) or PACKED_LAYOUTS.get(word, PACKED_LAYOUTS["orm"])
+    order = sequence_layout(word) or PACKED_LAYOUTS.get(word) or separated_layout(filename) or PACKED_LAYOUTS["orm"]
     return tuple((channel, index) for index, channel in enumerate(order) if channel is not None)
 
 
