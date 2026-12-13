@@ -272,6 +272,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateX = rotateX;
     cleanup.rotateY = rotateY;
     cleanup.rotateZ = rotateZ;
+    cleanup.normal = NormalConvention::OpenGl;
     cleanup.allowMissingImages = allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -470,6 +471,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.rotateY = request.rotateY;
     cleanup.bakeSize = request.bakeSize;
     cleanup.surfaceBake = request.surfaceBake;
+    cleanup.normal = plan.fetch && request.normal == NormalConvention::Auto ? NormalConvention::OpenGl : request.normal;
     cleanup.allowMissingImages = request.allowMissingImages;
     cleanup.searchFolders = plan.searchFolders;
     cleanup.triangleWarning = context.settings.triangleWarning;

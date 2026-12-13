@@ -4,6 +4,7 @@ from ..jobs import WorkerError, progress
 from ..registry import TASKS
 
 BAKE_SIZES = (0, 256, 512, 1024, 2048, 4096, 8192)
+NORMAL_CHOICES = ("auto", "opengl", "directx")
 
 
 # Checks the params of the job and fills in nothing: a missing or wrong field is a bad_job.
@@ -29,6 +30,8 @@ def check_params(params):
     if params.get("bake_size", 0) not in BAKE_SIZES:
         raise WorkerError("bad_job", "The bake size must be 0 (match the source), 256, 512, 1024, 2048, 4096 or "
                           "8192.")
+    if params.get("normal", "auto") not in NORMAL_CHOICES:
+        raise WorkerError("bad_job", "normal must be auto, opengl or directx.")
     if params.get("missing_images", "neutral") != "neutral":
         raise WorkerError("bad_job", "missing_images must be neutral when it is given.")
     folders = params.get("search_folders", [])

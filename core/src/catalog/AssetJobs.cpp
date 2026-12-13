@@ -232,6 +232,7 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
     params["triangle_warning"] = job.triangleWarning;
     params["bake_size"] = job.bakeSize;
     params["surface_bake"] = job.surfaceBake;
+    if (job.normal != NormalConvention::Auto) params["normal"] = std::string(normalConventionName(job.normal));
     if (job.allowMissingImages) params["missing_images"] = "neutral";
     if (!job.searchFolders.empty()) {
         Json folders = Json::array();

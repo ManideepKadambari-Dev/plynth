@@ -90,6 +90,7 @@
               "triangle_warning": { "type": "integer", "minimum": 1 },
               "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps). 0 follows the largest image of each material, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "surface_bake": { "description": "Bake materials that use object or generated coordinates over the model's own surface (UV map PlynthBake) instead of its UV square.", "type": "boolean" },
+              "normal": { "description": "The convention of the model's normal maps. directx flips the green of every normal map, opengl leaves them. Missing means auto: by each image's file name, then the material's height map.", "enum": ["opengl", "directx"] },
               "search_folders": { "description": "Issue 193. Absolute folders the texture search looks in after the model's own folder, written by core when the model sits one level below the folder the user picked. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "missing_images": { "description": "Issue 167. Only neutral is written: an image a material uses that cannot be found gets a neutral value for its channel (warning image_missing). Missing: such an image stops the job with images_missing.", "const": "neutral" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
