@@ -38,24 +38,40 @@ def room_order(ids):
 
 # Returns the room index (1 and up, 0 for none) of a window: the room whose floor lies under a point INSIDE_STEP
 # behind the window's middle, going against its outward normal, the highest such floor up to STOREY_REACH below it.
-# rooms is a list of {"id", "z", "outlines"}; order is room_order of the ids.
+# When that point finds no room (a pane turned open, or a normal that points along the wall), the window's middle
+# itself and then points INSIDE_STEP and twice that around it in eight directions are tried in turn, so the building's
+# glass and the far version, whose panes may stand differently, find the same room for one window. rooms is a list of
+# {"id", "z", "outlines"}; order is room_order of the ids.
 def room_index(rooms, order, centre, normal):
     length = (normal[0] ** 2 + normal[1] ** 2) ** 0.5
-    if length == 0.0:
-        return 0
-    point = (centre[0] - normal[0] / length * INSIDE_STEP, centre[1] - normal[1] / length * INSIDE_STEP)
+    points = []
+    if length > 0.0:
+        points.append((centre[0] - normal[0] / length * INSIDE_STEP, centre[1] - normal[1] / length * INSIDE_STEP))
+    points.append((centre[0], centre[1]))
+    for reach in (INSIDE_STEP, 2.0 * INSIDE_STEP):
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)):
+            scale = reach / (dx * dx + dy * dy) ** 0.5
+            points.append((centre[0] + dx * scale, centre[1] + dy * scale))
+    for point in points:
+        found = room_at(rooms, point, centre[2])
+        if found is not None and found in order:
+            return order.index(found) + 1
+    return 0
+
+
+# Returns the id of the room whose floor lies under a point (x, y) at a height, the highest floor up to STOREY_REACH
+# below it, or None.
+def room_at(rooms, point, height):
     best, best_z = None, None
     for room in rooms:
         z = float(room["z"])
-        if z > centre[2] + 0.01 or centre[2] - z > STOREY_REACH:
+        if z > height + 0.01 or height - z > STOREY_REACH:
             continue
         if not any(inside(point, outline) for outline in room["outlines"]):
             continue
         if best_z is None or z > best_z:
             best, best_z = room["id"], z
-    if best is None or best not in order:
-        return 0
-    return order.index(best) + 1
+    return best
 
 
 # Returns the custom data floats that switch rooms on: for each room index from 1 that is on, bit (index - 1) % 24 of
