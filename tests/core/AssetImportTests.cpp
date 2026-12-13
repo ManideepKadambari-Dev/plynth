@@ -506,6 +506,25 @@ TEST_CASE("refreshAsset measures again and renders the thumbnail", "[core][impor
     REQUIRE(f.stagingEntries() == 0);
 }
 
+TEST_CASE("refreshAsset keeps what the import said about the asset", "[core][import][refresh]") {
+    ImportFixture f("refresh-warnings");
+    AssetInfo info = plynth::test::makeAssetOnDisk(f.lib.paths, "lamp", "Lamp", {"lamp"});
+    info.warnings = {{"material_not_exact", "Shade is not exact as maps: anisotropy."},
+                     {"removed_objects", "Left out 1 collision shape (UCX_Lamp)."},
+                     {"fbx_failed", "asset.fbx could not be written."}};
+    plynth::test::requireOk(writeAssetInfo(f.lib.paths.assetItems / "lamp" / "info.json", info));
+    plynth::test::requireOk(f.lib.catalog->indexAsset(info));
+
+    const ImportOutcome outcome = refreshAsset(*f.lib.catalog, f.context, "lamp");
+    plynth::test::requireOk(outcome.status);
+    REQUIRE(outcome.warnings.empty());
+    const AssetInfoRead read = readAssetInfo(f.lib.paths.assetItems / "lamp" / "info.json");
+    plynth::test::requireOk(read.status);
+    REQUIRE(read.info.warnings.size() == 2);
+    REQUIRE(read.info.warnings[0].code == "material_not_exact");
+    REQUIRE(read.info.warnings[1].code == "removed_objects");
+}
+
 TEST_CASE("refreshAsset writes the missing asset.fbx", "[core][import][refresh]") {
     ImportFixture f("refresh-fbx");
     f.lib.add("lamp", "Lamp", {}, {}, true, false);

@@ -637,6 +637,21 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
     return outcome;
 }
 
+// Returns the warnings an asset keeps after its thumbnail was rendered again: what the import said about its
+// materials and geometry stays, since a render cannot judge that again, and fbx_failed, the one thing a refresh
+// does judge, is replaced by what the refresh said.
+static std::vector<BlenderWarning> warningsAfterRefresh(const std::vector<BlenderWarning>& kept,
+                                                        const std::vector<BlenderWarning>& fresh) {
+    std::vector<BlenderWarning> result;
+    for (const BlenderWarning& warning : kept) {
+        if (warning.code != "fbx_failed") result.push_back(warning);
+    }
+    for (const BlenderWarning& warning : fresh) {
+        if (std::find(result.begin(), result.end(), warning) == result.end()) result.push_back(warning);
+    }
+    return result;
+}
+
 // Measures an asset again and renders its thumbnail.
 ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
@@ -749,10 +764,10 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         info.thumbnail.error = out.thumbnailError.empty() ? "The thumbnail was not rendered." : out.thumbnailError;
     }
     info.blenderVersion = out.header.blenderVersion;
-    info.warnings = out.header.warnings;
+    info.warnings = warningsAfterRefresh(info.warnings, out.header.warnings);
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
-    outcome.warnings = info.warnings;
+    outcome.warnings = out.header.warnings;
     outcome.thumbnailFailed = !rendered;
     report(ImportStage::Done);
     return outcome;
