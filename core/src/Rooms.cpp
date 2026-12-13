@@ -504,9 +504,12 @@ RoomShape computeRoomShape(const Floor& floor, const Room& room)
     // The walls as built, mitred like the wall solids, so no hole is left beside a corner that is not square. An
     // open wall builds no solid and has no sill or head of its own, so the floor runs on to its centre line, where
     // the room on its other side begins.
-    for (const Wall& w : sub.walls) {
-        if (w.kind == WallKind::Open) continue;
-        for (const std::vector<Vec2>& outline : wallOutline(floor, w)) {
+    // The walls are taken from the floor itself, not from the copies in sub: the outline of a wall finds the walls
+    // that meet it by address.
+    for (const Id& id : room.walls) {
+        const Wall* own = findWall(floor, id);
+        if (!own || own->kind == WallKind::Open) continue;
+        for (const std::vector<Vec2>& outline : wallOutline(floor, *own)) {
             Clipper2Lib::PathD band;
             for (const Vec2& p : outline) band.emplace_back(p.x, p.y);
             bands.push_back(std::move(band));
