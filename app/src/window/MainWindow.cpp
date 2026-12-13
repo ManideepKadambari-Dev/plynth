@@ -2111,7 +2111,7 @@ void MainWindow::importPathsFrom(const QStringList& paths, const QString& origin
         request.rotateY = options.rotateY;
         request.bakeSize = options.bakeSize;
         request.surfaceBake = options.surfaceBake;
-        request.normal = plynth::normalConventionFromName(toCore(options.normal)).value_or(plynth::NormalConvention::Auto);
+        request.normal = plynth::normalConventionFromName(options.normal.toStdString()).value_or(plynth::NormalConvention::Auto);
         queue_->enqueueRequest(request, origin);
     }
 }
