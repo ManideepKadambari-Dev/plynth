@@ -23,10 +23,10 @@ using SettingsReset = plynth::cli::testing::GuardedSettingsReset;
 
 // What a model site writes about a model, as the worker reports it. The names are made up.
 const char* const kNotes =
-    R"({"title": "Old Crate", "author": "Tessa Maker (https://models.example/tessa)",)"
-    R"( "license_text": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",)"
-    R"( "license_url": "http://creativecommons.org/licenses/by/4.0/",)"
-    R"( "source_url": "https://models.example/3d-models/old-crate-0123abcd", "file": "crate.glb"})";
+    R"j({"title": "Old Crate", "author": "Tessa Maker (https://models.example/tessa)",)j"
+    R"j( "license_text": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",)j"
+    R"j( "license_url": "http://creativecommons.org/licenses/by/4.0/",)j"
+    R"j( "source_url": "https://models.example/3d-models/old-crate-0123abcd", "file": "crate.glb"})j";
 
 // Makes a library and a fake Blender, writes a model with or without notes beside it, and imports it.
 plynth::cli::testing::Outcome importCrate(const TempFolder& temp, bool withNotes, std::vector<std::string> extra = {}) {
