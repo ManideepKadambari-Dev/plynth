@@ -45,6 +45,12 @@ def sharp_corner_verts(obj, size):
     return sum(1 for v in obj.data.vertices for x, y in corners if abs(v.co.x - x) < 1e-3 and abs(v.co.y - y) < 1e-3)
 
 
+# Returns how many faces stand upright. The tidy step after a bevel splits the long top and bottom into triangles, so
+# the rounding is counted on the upright faces, which stay quads: 4 sides and SEGMENTS new ones at each corner.
+def upright_faces(obj):
+    return sum(1 for p in obj.data.polygons if abs(p.normal.z) < 1e-3)
+
+
 class CornerBevelTests(unittest.TestCase):
     def setUp(self):
         scene.clear_scene()
@@ -59,7 +65,7 @@ class CornerBevelTests(unittest.TestCase):
         bevel_step.match_wall_corners(ctx, WIDTH, SEGMENTS, False)
         self.assertEqual(ctx.state["problems"], [])
         self.assertEqual(sharp_corner_verts(slab, size), 0)
-        self.assertEqual(len(slab.data.polygons), 6 + 4 * SEGMENTS)
+        self.assertEqual(upright_faces(slab), 4 + 4 * SEGMENTS)
         self.assertNotIn(bevel_step.WEIGHT, slab.data.attributes)
         self.assertEqual(list(slab.modifiers), [])
 
@@ -70,9 +76,9 @@ class CornerBevelTests(unittest.TestCase):
         eave = make_box("f1_Roof_01", size, "roof", flush=0)
         bevel_step.match_wall_corners(make_ctx(), WIDTH, SEGMENTS, False)
         self.assertEqual(sharp_corner_verts(flush, size), 0)
-        self.assertEqual(len(flush.data.polygons), 6 + 4 * SEGMENTS)
+        self.assertEqual(upright_faces(flush), 4 + 4 * SEGMENTS)
         self.assertEqual(sharp_corner_verts(eave, size), 8)
-        self.assertEqual(len(eave.data.polygons), 6)
+        self.assertEqual(upright_faces(eave), 4)
 
     # With the project's own width the slab is left to look_bevel, which rounds all its edges, and only roofs are matched.
     def test_own_width_leaves_slabs_to_look_bevel(self):
@@ -88,11 +94,53 @@ class CornerBevelTests(unittest.TestCase):
         ctx = make_ctx()
         ctx.params = {"settings": {"bevel_width": WIDTH, "bevel_segments": SEGMENTS}}
         bevel_step.look_bevel(ctx)
-        self.assertEqual(len(slab.data.polygons), 6 + 4 * SEGMENTS)
+        self.assertEqual(upright_faces(slab), 4 + 4 * SEGMENTS)
         flat = make_box("f2_Slab", size, "slab")
         ctx.params = {"settings": {"bevel_width": 0.0}}
         bevel_step.look_bevel(ctx)
         self.assertEqual(len(flat.data.polygons), 6)
+
+
+class OpenMeshBevelTests(unittest.TestCase):
+    def setUp(self):
+        scene.clear_scene()
+
+    # A roof section is open (its flat top has no underside), where a volume says nothing: its flush corners still
+    # round, judged by the surface area instead.
+    def test_open_roof_corners_round(self):
+        size = (4.0, 3.0, 0.3)
+        roof = make_box("f1_Roof_00", size, "roof", flush=1)
+        bm = bmesh.new()
+        bm.from_mesh(roof.data)
+        bottom = [face for face in bm.faces if face.normal.z < -0.5]
+        bmesh.ops.delete(bm, geom=bottom, context="FACES_ONLY")
+        bm.to_mesh(roof.data)
+        bm.free()
+        self.assertFalse(bevel_step.meshes.is_manifold(roof))
+        ctx = make_ctx()
+        bevel_step.match_wall_corners(ctx, WIDTH, SEGMENTS, False)
+        self.assertEqual(ctx.state["problems"], [])
+        self.assertEqual(upright_faces(roof), 4 + 4 * SEGMENTS)
+
+
+    # A corner whose end is a junction of three faces on one edge (a parapet on its edge strip) cannot be rounded
+    # without tearing the faces there, so it stays sharp and nothing is reported; the clean corners still round.
+    def test_junction_corner_stays_sharp(self):
+        size = (4.0, 3.0, 0.3)
+        roof = make_box("f1_Roof_00", size, "roof", flush=1)
+        bm = bmesh.new()
+        bm.from_mesh(roof.data)
+        layer = bm.faces.layers.int.get(roofs.FLUSH_LAYER)
+        top = sorted((v for v in bm.verts if v.co.z > 0.1 and v.co.y < 0.1), key=lambda v: v.co.x)
+        extra = bm.verts.new((2.0, -1.0, size[2]))
+        face = bm.faces.new((top[0], top[1], extra))
+        face[layer] = 0
+        bm.to_mesh(roof.data)
+        bm.free()
+        ctx = make_ctx()
+        bevel_step.match_wall_corners(ctx, WIDTH, SEGMENTS, False)
+        self.assertEqual(ctx.state["problems"], [])
+        self.assertEqual(upright_faces(roof), 4 + 2 * SEGMENTS)
 
 
 class FailedBevelTests(unittest.TestCase):

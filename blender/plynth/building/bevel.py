@@ -24,6 +24,10 @@ SHAPE_FACTOR = 0.5
 MIN_SINE = 0.25
 VOLUME_MARGIN = 1.5
 MIN_VOLUME = 1e-9
+# The same check for a mesh that is not closed, where a volume depends on where the mesh lies and says nothing: the
+# bevel may move the surface area by the rounded edges' length times their width times AREA_FACTOR, plus MIN_AREA.
+AREA_FACTOR = 2.0
+MIN_AREA = 1e-9
 MAX_SHARE = 0.5
 TOP_SIDE = 3
 WEIGHT = "bevel_weight_edge"
@@ -269,6 +273,24 @@ def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, p
            floor_id, plan_id or floor_id)
 
 
+# Returns how far a bevel of this width may move the surface area of a mesh that is not closed, whose edges to round
+# carry a bevel weight: their length times their width times AREA_FACTOR, plus MIN_AREA.
+def area_allowance(mesh, width):
+    weights = mesh.attributes.get(WEIGHT)
+    if weights is None or weights.domain != "EDGE":
+        return MIN_AREA
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    layer = bm.edges.layers.float.get(WEIGHT)
+    total = 0.0
+    for edge in bm.edges:
+        weight = edge[layer] if layer is not None else 0.0
+        if weight > 0.0:
+            total += edge.calc_length() * width * weight
+    bm.free()
+    return total * AREA_FACTOR + MIN_AREA
+
+
 # Returns how far a bevel of this width may move the volume of a mesh whose edges to round carry a bevel weight: the
 # volume the bevel should cut from those edges (see SHAPE_FACTOR) times VOLUME_MARGIN, plus MIN_VOLUME. A bevel that
 # breaks the mesh or runs past the edges' neighbours moves it by far more.
@@ -300,7 +322,8 @@ def finish(obj):
 
 
 # Applies one bevel and keeps it when it is sound: closed when it was closed and the volume moved no more than the
-# bevel's width can explain (volume_allowance). Otherwise the mesh is put back as it was, a modifier left behind by a
+# bevel's width can explain (volume_allowance); a mesh that was open is judged by its surface area (area_allowance).
+# Otherwise the mesh is put back as it was, a modifier left behind by a
 # failed apply is removed, and False is returned (tidy is kept for callers and no longer changes this). With
 # keep_skipped the mark of the edges left sharp stays for a second pass; skipped_only makes that pass round exactly
 # those edges.
@@ -308,12 +331,13 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
     backup = walls.data.copy()
     before = meshes.volume(walls)
     was_closed = meshes.is_manifold(walls)
+    before_area = meshes.area(walls)
     try:
         if skipped_only:
             mark_skipped(walls)
         elif not weighted:
             mark_edges(walls, min_neighbour)
-        allowed = volume_allowance(walls.data, width)
+        allowed = volume_allowance(walls.data, width) if was_closed else area_allowance(walls.data, width)
         modifier = walls.modifiers.new("plynth_bevel", "BEVEL")
         modifier.width = width
         modifier.segments = segments
@@ -324,9 +348,11 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
             walls.data.attributes.remove(walls.data.attributes[WEIGHT])
         if not keep_skipped and SKIPPED in walls.data.attributes:
             walls.data.attributes.remove(walls.data.attributes[SKIPPED])
-        after = meshes.volume(walls)
-        limit = min(allowed, MAX_SHARE * abs(before))
-        ok = abs(after - before) <= limit and (meshes.is_manifold(walls) or not was_closed)
+        if was_closed:
+            limit = min(allowed, MAX_SHARE * abs(before))
+            ok = abs(meshes.volume(walls) - before) <= limit and meshes.is_manifold(walls)
+        else:
+            ok = abs(meshes.area(walls) - before_area) <= min(allowed, MAX_SHARE * before_area)
     except Exception:
         ok = False
     if not ok:
@@ -343,8 +369,9 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
 
 
 # Marks the upright corner edges of a slab or a roof for the bevel: an edge between two upright faces that meet at a
-# corner. On a roof only the faces that lie flat on the outside wall count, so an eave stands as it is. Returns how
-# many edges were marked.
+# corner. On a roof only the faces that lie flat on the outside wall count, so an eave stands as it is. An edge with an
+# end where three or more faces meet on one edge (a roof's parapet standing on its edge strip) is left sharp: the
+# bevel cannot round it and tears the faces there. Returns how many edges were marked.
 def mark_corner_edges(obj):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
@@ -362,6 +389,8 @@ def mark_corner_edges(obj):
         if any(abs(face.normal.z) > 1e-3 for face in faces) or edge.calc_face_angle(0.0) < ANGLE:
             continue
         if obj.get("plynth_kind") == "roof" and (flush is None or not all(face[flush] for face in faces)):
+            continue
+        if any(len(other.link_faces) > 2 for vert in edge.verts for other in vert.link_edges):
             continue
         edge[weights] = 1.0
         marked += 1
