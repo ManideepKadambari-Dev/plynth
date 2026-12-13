@@ -13,12 +13,12 @@ ROUGHNESS = 0.9
 # value of each window in red and the window glass in green. The material glows lit windows at night only.
 GLOW_SUFFIX = "_Glow.png"
 GLOW_TAG = "PlynthFarGlow"
-GLOW_VERSION = "far-glow-3"
+GLOW_VERSION = "far-glow-4"
 # The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
 # values by it so a street of copies is lit differently.
-# The glow picture's blue holds the window's room index over 255; when the far instance carries the room switch (its
-# per instance custom data: the four room words, then 1), a window is lit when its room's bit is on, as near by
-# (master.py NIGHT_CODE), and a window without a room keeps the lit share.
+# The glow picture's blue holds the window's room index over 255; when the far version carries the room switch (its
+# component's custom primitive data, as the building's glass: PlynthRoomKnown, then the four room words), a window is
+# lit when its room's bit is on, as near by (master.py NIGHT_CODE), and a window without a room keeps the lit share.
 GLOW_CODE = """
 float3 seed = frac(Place * 0.00731);
 float shift = frac(dot(seed.yz, float2(7.31, 3.77)));
@@ -32,8 +32,9 @@ if (Known > 0.5 && room >= 0.5) {
 }
 return float3(%s) * (Mask.g * lit * saturate(Night));
 """
-# The far instance's per instance custom data: the four room words, then 1 when they are set (room_lights).
-ROOM_DATA = ("B0", "B1", "B2", "B3", "Known")
+# The room switch's inputs of the far glow and their custom primitive data index: the flag, then the four room words.
+ROOM_DATA = (("Known", parameters.ROOM_KNOWN_INDEX),) + tuple(
+    ("B%d" % index, parameters.ROOM_BITS_INDEX + index) for index in range(parameters.ROOM_WORDS))
 # At night the window glass of the far picture, baked by day, turns to the dark colour of the glass twin, so a lit
 # window shows only its warm glow and an unlit one reads dark, as the twin nearer by shows them. By day it is the picture.
 DARK_GLASS_CODE = """
@@ -217,13 +218,15 @@ def glow_at_night(ctx, material, glow, base):
     made.set_editor_property("code", text)
     made.set_editor_property("description", "Plynth far glow")
     made.set_editor_property("output_type", ue.enum_value("CustomMaterialOutputType", "CMOT_FLOAT3"))
-    names = ("Mask", "Place", "Night", "Share") + ROOM_DATA
+    names = ("Mask", "Place", "Night", "Share") + tuple(name for name, _ in ROOM_DATA)
     made.set_editor_property("inputs", [master.custom_input(name) for name in names])
     sources = [(sample, "RGB", "Mask"), (place, "", "Place"), (amount, "", "Night"), (share, "", "Share")]
-    for index, name in enumerate(ROOM_DATA):
-        data = library.create_material_expression(material, unreal.MaterialExpressionPerInstanceCustomData,
-                                                  -700, 1200 + 100 * index)
-        if data is None or not ue.try_set(data, "data_index", index):
+    for row, (name, index) in enumerate(ROOM_DATA):
+        data = library.create_material_expression(material, unreal.MaterialExpressionScalarParameter,
+                                                  -700, 1200 + 100 * row)
+        if data is None or not (ue.try_set(data, "parameter_name", "PlynthRoom" + name) and
+                                ue.try_set(data, "use_custom_primitive_data", True) and
+                                ue.try_set(data, "primitive_data_index", index)):
             return False
         sources.append((data, "", name))
     for source, output, name in sources:
