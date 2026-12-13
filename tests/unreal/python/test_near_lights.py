@@ -15,7 +15,7 @@ unreal = fake_unreal.install()
 import fake_engine  # noqa: E402,F401
 import test_blueprint as base  # noqa: E402
 import test_near_openings as near_test  # noqa: E402
-from plynth_unreal import class_graphs, components, lights_near  # noqa: E402
+from plynth_unreal import class_graphs, components, lights_near, room_graph  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal.checks import near_lights as near_check  # noqa: E402
@@ -146,28 +146,56 @@ CALLS_IN_59 = {"/Script/Engine.ActorComponent.GetOwner", "/Script/Engine.Actor.G
                "/Script/Engine.SceneComponent.SetHiddenInGame", "/Script/Engine.GameplayStatics.GetPlayerCameraManager",
                "/Script/Engine.PlayerCameraManager.GetCameraLocation", "/Script/Engine.Actor.K2_GetActorLocation",
                "/Script/Engine.KismetMathLibrary.Vector_Distance",
-               "/Script/Engine.KismetSystemLibrary.GetConsoleVariableFloatValue"}
+               "/Script/Engine.KismetSystemLibrary.GetConsoleVariableFloatValue",
+               # 0.6.0, the room switch: the light tests, the glass components' custom data, the far version's
+               # instance data and the visibility SetRoomLights and SetBuildingLights give the lights.
+               "/Script/Engine.ActorComponent.ComponentHasTag",
+               "/Script/Engine.PrimitiveComponent.SetCustomPrimitiveDataFloat",
+               "/Script/Engine.InstancedStaticMeshComponent.SetCustomDataValue",
+               "/Script/Engine.SceneComponent.SetVisibility"}
+# The light properties the room switch reads, each BlueprintReadOnly in the Unreal 5.9 headers.
+READS_IN_59 = {("bVisible", "/Script/Engine.SceneComponent"), ("Intensity", "/Script/Engine.LightComponentBase")}
+
+
+# A Blueprint as the graph builder sees it: only its path.
+class Made:
+    def get_path_name(self):
+        return "/Game/Plynth/Classes/BPC_PlynthNearLights.BPC_PlynthNearLights"
 
 
 class GraphTests(unittest.TestCase):
-    # The near lights class calls only functions Unreal 5.9 has, and hides its lights with SetHiddenInGame, never
-    # SetVisibility or SetIntensity, which the light switch owns.
+    # The near lights class calls only functions Unreal 5.9 has and hides its lights with SetHiddenInGame, never
+    # SetIntensity, which the light switch owns; only the room switch's SetRoomLights and SetBuildingLights show and
+    # hide lights with SetVisibility, as a game asks them to. Its own functions are called on its own class.
     def test_calls_exist_in_59(self):
         record = {"calls": set(), "reads": set(), "macros": set(), "menus": set()}
+        graphs = {}
         library = mock.Mock()
         library.list_member_variable_names.return_value = []
         library.add_event_override.return_value = near_test.Node()
         editor = mock.Mock()
         editor.get_graph_editor.side_effect = lambda graph: near_test.Graph(record)
+
+        def function(blueprint, name):
+            graphs[name] = {"calls": set(), "reads": set(), "macros": set(), "menus": set()}
+            return near_test.Graph(graphs[name])
+        editor.create_and_edit_function_graph.side_effect = function
         with mock.patch.object(unreal, "BlueprintEditorLibrary", library, create=True), \
                 mock.patch.object(unreal, "BlueprintGraphEditor", editor, create=True):
-            class_graphs.build_near_lights(object())
-        self.assertEqual(record["calls"] - CALLS_IN_59, set())
+            class_graphs.build_near_lights(Made())
+        own = Made().get_path_name() + "_C:UpdateRooms"
+        self.assertEqual(sorted(graphs), ["SetBuildingLights", "SetRoomLights", "UpdateRooms"])
+        every = set(record["calls"]).union(*(found["calls"] for found in graphs.values()))
+        self.assertEqual(every - CALLS_IN_59 - {own}, set())
+        self.assertIn(own, record["calls"])
         self.assertIn(class_graphs.SET_HIDDEN, record["calls"])
-        self.assertNotIn(class_graphs.SET_VISIBILITY, record["calls"])
-        self.assertNotIn(class_graphs.SET_INTENSITY, record["calls"])
+        self.assertNotIn(class_graphs.SET_VISIBILITY, record["calls"] | graphs["UpdateRooms"]["calls"])
+        self.assertIn(class_graphs.SET_VISIBILITY, graphs["SetRoomLights"]["calls"])
+        self.assertNotIn(class_graphs.SET_INTENSITY, every)
+        self.assertEqual(graphs["UpdateRooms"]["reads"] & READS_IN_59, READS_IN_59)
         self.assertEqual(record["macros"], {class_graphs.FOR_EACH})
-        self.assertEqual(record["menus"], {class_graphs.GREATER, class_graphs.MULTIPLY})
+        self.assertEqual(record["menus"], {class_graphs.GREATER, class_graphs.MULTIPLY, room_graph.ADD,
+                                           class_graphs.BOOL_OR})
         added = [call.args[1] for call in library.add_member_variable.call_args_list]
         self.assertEqual(added, [name for name, _, _ in gc.NEAR_LIGHTS_VARIABLES])
 

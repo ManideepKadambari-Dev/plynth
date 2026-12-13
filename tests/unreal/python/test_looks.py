@@ -82,7 +82,8 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(parameters.CUSTOM_DATA_INDEX, {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5,
                                                         "PlynthCopyValues0": 6, "PlynthCopyValues1": 10,
                                                         "PlynthCopyValues2": 14, "PlynthCopyValues3": 18,
-                                                        "PlynthLeafGlass": 22})
+                                                        "PlynthLeafGlass": 22, "PlynthRoomKnown": 23,
+                                                        "PlynthRoomBits": 24})
         self.assertEqual(parameters.default_of("PlynthVariation"), (1.0, 1.0, 1.0, 0.0))
 
 
@@ -274,7 +275,7 @@ class GraphTests(unittest.TestCase):
                      if made.properties.get("use_custom_primitive_data"))
         self.assertEqual(sorted(found), ["PlynthCopyValues0", "PlynthCopyValues1", "PlynthCopyValues2",
                                          "PlynthCopyValues3", "PlynthDirt", "PlynthLeafGlass", "PlynthRandom",
-                                         "PlynthVariation"])
+                                         "PlynthRoomBits", "PlynthRoomKnown", "PlynthVariation"])
         for name, index in parameters.CUSTOM_DATA_INDEX.items():
             self.assertEqual(found[name].properties["primitive_data_index"], index)
         reads = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionPerInstanceCustomData"]
@@ -303,7 +304,7 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-12")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-13")
 
     # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
     def test_leaf_panes(self):

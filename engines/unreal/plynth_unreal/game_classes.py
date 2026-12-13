@@ -43,11 +43,23 @@ NEAR_CALLS = ("Check", "OpeningActor")
 # which the building's lights show and beyond which they hide, how often it looks, and a switch and an actor game code
 # may set. Lights, Lit, Distance and Limit are working values: the building's Plynth lights, whether they show now, how
 # far the camera was at the last look, and the distance it was held against.
+# The room switch (0.6.0, room_lights): each room's id and Room: tag in the order of the room index the windows carry,
+# its word and bit in the glass components' custom data, and whether SetRoomLights or SetBuildingLights holds it lit
+# without lights of its own (RoomForced). Glass and Far are the components the room switch writes to; Word0 to Word3
+# and Shown0 to Shown3 are the four room words worked out now and last written, Found and Look working values.
 NEAR_LIGHTS_VARIABLES = (("NearDistance", "real", True), ("FarDistance", "real", True), ("Interval", "real", True),
                          ("KeepNear", "bool", True), ("Watcher", "object:Actor", True),
                          ("Lights", "object:LightComponent[]", False), ("Lit", "bool", False),
-                         ("Distance", "real", False), ("Limit", "real", False))
-NEAR_LIGHTS_CALLS = ("Check",)
+                         ("Distance", "real", False), ("Limit", "real", False),
+                         ("RoomIds", "name[]", True), ("RoomTags", "name[]", True), ("RoomWords", "int[]", True),
+                         ("RoomBits", "real[]", True), ("RoomForced", "bool[]", True),
+                         ("Glass", "object:PrimitiveComponent[]", False),
+                         ("Far", "object:InstancedStaticMeshComponent[]", False),
+                         ("Word0", "real", False), ("Word1", "real", False), ("Word2", "real", False),
+                         ("Word3", "real", False), ("Shown0", "real", False), ("Shown1", "real", False),
+                         ("Shown2", "real", False), ("Shown3", "real", False), ("Found", "bool", False),
+                         ("Look", "int", False))
+NEAR_LIGHTS_CALLS = ("Check", "UpdateRooms", "SetRoomLights", "SetBuildingLights")
 # The variables a user's light class gets when it has them, with the light's values.
 LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "Room")
 

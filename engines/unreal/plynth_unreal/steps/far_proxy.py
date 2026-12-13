@@ -13,15 +13,27 @@ ROUGHNESS = 0.9
 # value of each window in red and the window glass in green. The material glows lit windows at night only.
 GLOW_SUFFIX = "_Glow.png"
 GLOW_TAG = "PlynthFarGlow"
-GLOW_VERSION = "far-glow-2"
+GLOW_VERSION = "far-glow-3"
 # The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
 # values by it so a street of copies is lit differently.
+# The glow picture's blue holds the window's room index over 255; when the far instance carries the room switch (its
+# per instance custom data: the four room words, then 1), a window is lit when its room's bit is on, as near by
+# (master.py NIGHT_CODE), and a window without a room keeps the lit share.
 GLOW_CODE = """
 float3 seed = frac(Place * 0.00731);
 float shift = frac(dot(seed.yz, float2(7.31, 3.77)));
 float lit = frac(Mask.r + shift) < Share ? 1.0 : 0.0;
+float room = floor(Mask.b * 255.0 + 0.5);
+if (Known > 0.5 && room >= 0.5) {
+    int r = (int)room - 1;
+    int w = r / 24;
+    float word = w == 0 ? B0 : (w == 1 ? B1 : (w == 2 ? B2 : B3));
+    lit = fmod(floor(word / exp2((float)(r %% 24))), 2.0) >= 1.0 ? 1.0 : 0.0;
+}
 return float3(%s) * (Mask.g * lit * saturate(Night));
 """
+# The far instance's per instance custom data: the four room words, then 1 when they are set (room_lights).
+ROOM_DATA = ("B0", "B1", "B2", "B3", "Known")
 # At night the window glass of the far picture, baked by day, turns to the dark colour of the glass twin, so a lit
 # window shows only its warm glow and an unlit one reads dark, as the twin nearer by shows them. By day it is the picture.
 DARK_GLASS_CODE = """
@@ -205,10 +217,16 @@ def glow_at_night(ctx, material, glow, base):
     made.set_editor_property("code", text)
     made.set_editor_property("description", "Plynth far glow")
     made.set_editor_property("output_type", ue.enum_value("CustomMaterialOutputType", "CMOT_FLOAT3"))
-    names = ("Mask", "Place", "Night", "Share")
+    names = ("Mask", "Place", "Night", "Share") + ROOM_DATA
     made.set_editor_property("inputs", [master.custom_input(name) for name in names])
-    for source, output, name in ((sample, "RGB", "Mask"), (place, "", "Place"), (amount, "", "Night"),
-                                 (share, "", "Share")):
+    sources = [(sample, "RGB", "Mask"), (place, "", "Place"), (amount, "", "Night"), (share, "", "Share")]
+    for index, name in enumerate(ROOM_DATA):
+        data = library.create_material_expression(material, unreal.MaterialExpressionPerInstanceCustomData,
+                                                  -700, 1200 + 100 * index)
+        if data is None or not ue.try_set(data, "data_index", index):
+            return False
+        sources.append((data, "", name))
+    for source, output, name in sources:
         if not library.connect_material_expressions(source, output, made, name):
             return False
     glow_property = ue.enum_value("MaterialProperty", "MP_EMISSIVE_COLOR")

@@ -5,7 +5,7 @@ import unreal
 from .. import assembly, components, light_scale, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
-from .. import lights_near
+from .. import lights_near, room_lights
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
@@ -32,6 +32,7 @@ def gather(ctx):
                         "Blueprint only. Choose the Blueprint route in Plynth." % route)
     specs, ctx.piece_specs = assembly.plan(ctx)
     light_scale.apply(ctx, specs)
+    specs = room_lights.apply_to(ctx, specs)
     ctx.components = bp.full_specs(specs)
     ctx.exterior_components = bp.exterior_specs(specs)
     ctx.groups = assembly.groups_of(ctx.job)
@@ -160,6 +161,8 @@ def run(ctx):
 def add_near_lights(ctx, specs):
     out = lights_near.convert(specs, ue.load(gc.class_path("near_lights")) is not None)
     found = lights_near.component_of(out)
+    if found is not None and getattr(ctx, "room_data", None):
+        found["values"]["data"].update(ctx.room_data)
     if found is not None and "props" in (getattr(ctx, "groups", None) or ()):
         ctx.result.note("%s: its %d lights leave the scene in the game while the camera is more than %g m away." % (
             bp.blueprint_name(ctx.building), len(lights_near.lights_of(out)),
