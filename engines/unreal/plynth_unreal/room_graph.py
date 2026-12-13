@@ -89,21 +89,40 @@ def loop_over(graph, name, sources, what):
     return loop
 
 
-# Adds the start of the room switch to the start of play, after the flow pin: Glass and Far hold the components the
-# room words go to, Shown0 to Shown3 are set to -1 so the first look writes them, then UpdateRooms runs once. Returns
-# the pin the flow goes on from.
-def add_room_start(blueprint, events, flow):
-    for name, component_class, tag in (("Glass", PRIMITIVE_COMPONENT, room_lights.GLASS_TAG),
+# Makes FindParts: Lights, Glass and Far hold the building's Plynth lights, the components the room words go to and
+# the far version, Shown0 to Shown3 are set to -1 so the next look writes the words, and Ready notes it. The room
+# switch's calls run it first when Ready is off, so they work in the editor too, where the game has not started.
+def add_find_parts(blueprint):
+    graph = unreal.BlueprintGraphEditor.create_and_edit_function_graph(blueprint, "FindParts")
+    flow = graph.find_graph_entry_pin()
+    for name, component_class, tag in (("Lights", cg.LIGHT_COMPONENT, cg.bp.MADE_TAG),
+                                       ("Glass", PRIMITIVE_COMPONENT, room_lights.GLASS_TAG),
                                        ("Far", INSTANCED_COMPONENT, FAR_TAG)):
-        found = cg.call(events, cg.COMPONENTS_BY_TAG)
-        cg.link(cg.owner(events), found.find_self_pin(), "the %s actor" % name)
+        found = cg.call(graph, cg.COMPONENTS_BY_TAG)
+        cg.link(cg.owner(graph), found.find_self_pin(), "the %s actor" % name)
         cg.literal(found, "ComponentClass", component_class)
         cg.literal(found, "Tag", tag)
-        flow = cg.then(events, flow, found, "find the %s components" % name)
-        flow = cg.store(events, name, found.find_output_pin("ReturnValue"), [flow], "the %s components" % name) \
+        flow = cg.then(graph, flow, found, "find the %s components" % name)
+        flow = cg.store(graph, name, found.find_output_pin("ReturnValue"), [flow], "the %s components" % name) \
             .find_then_pin()
     for index in range(ROOM_WORDS):
-        flow = cg.flag(events, "Shown%d" % index, "-1.0", [flow], "the room word not yet written").find_then_pin()
+        flow = cg.flag(graph, "Shown%d" % index, "-1.0", [flow], "the room word not yet written").find_then_pin()
+    cg.flag(graph, "Ready", "true", [flow], "the room switch ready")
+
+
+# Adds, after a flow pin, FindParts when Ready is off. Returns the flow pin that goes on either way.
+def ready(graph, blueprint, flow):
+    done = cg.branch(graph, cg.read(graph, "Ready"), [flow], "the room switch ready")
+    find = call_own(graph, blueprint, "FindParts")
+    cg.link(done.find_else_pin(), find.find_execute_pin(), "find the room switch's parts")
+    return [done.find_then_pin(), find.find_then_pin()]
+
+
+# Adds the start of the room switch to the start of play, after the flow pin: FindParts, then UpdateRooms once.
+# Returns the pin the flow goes on from.
+def add_room_start(blueprint, events, flow):
+    find = call_own(events, blueprint, "FindParts")
+    flow = cg.then(events, flow, find, "the room switch's parts")
     update = call_own(events, blueprint, "UpdateRooms")
     return cg.then(events, flow, update, "the first room look")
 
@@ -131,7 +150,7 @@ def add_update_rooms(blueprint):
     length = cg.operator(graph, ARRAY_LENGTH)
     cg.link(cg.read(graph, "RoomTags"), cg.pin_of(length, ("TargetArray", "Array")), "the number of rooms")
     rooms = cg.branch(graph, two(graph, cg.GREATER, cg.pin_of(length, ("ReturnValue",), True), "0", "any room"),
-                      [graph.find_graph_entry_pin()], "rooms to switch")
+                      ready(graph, blueprint, graph.find_graph_entry_pin()), "rooms to switch")
     flow = rooms.find_then_pin()
     for index in range(ROOM_WORDS):
         flow = cg.flag(graph, "Word%d" % index, "0.0", [flow], "a room word from nothing").find_then_pin()
@@ -225,7 +244,7 @@ def add_set_room_lights(blueprint):
     cg.link(entry.find_output_pin("Room"), cg.pin_of(find, ("ItemToFind", "Item")), "the room to find")
     index = cg.pin_of(find, ("ReturnValue", "Index"), True)
     known = cg.branch(graph, two(graph, cg.GREATER, index, "-1", "a room of the building"),
-                      [graph.find_graph_entry_pin()], "SetRoomLights")
+                      ready(graph, blueprint, graph.find_graph_entry_pin()), "SetRoomLights")
     flow = set_item(graph, known.find_then_pin(), cg.read(graph, "RoomForced"), index, entry.find_output_pin("On"),
                     "the room held lit")
     each_light = loop_over(graph, "Lights", [flow], "the room's lights")
@@ -249,7 +268,8 @@ def add_set_building_lights(blueprint):
     graph = unreal.BlueprintGraphEditor.create_and_edit_function_graph(blueprint, "SetBuildingLights")
     graph.add_graph_input_parameter("On", cg.pin_type("bool"))
     entry = graph.find_graph_entry_pin().get_owning_node()
-    each_light = loop_over(graph, "Lights", [graph.find_graph_entry_pin()], "the building's lights")
+    each_light = loop_over(graph, "Lights", ready(graph, blueprint, graph.find_graph_entry_pin()),
+                           "the building's lights")
     shown = cg.call(graph, cg.SET_VISIBILITY)
     cg.link(each_light.find_output_pin("LoopBody"), shown.find_execute_pin(), "a light on or off")
     cg.link(each_light.find_output_pin("Array Element"), shown.find_self_pin(), "the light")

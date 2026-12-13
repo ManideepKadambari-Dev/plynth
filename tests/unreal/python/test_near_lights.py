@@ -184,9 +184,12 @@ class GraphTests(unittest.TestCase):
                 mock.patch.object(unreal, "BlueprintGraphEditor", editor, create=True):
             class_graphs.build_near_lights(Made())
         own = Made().get_path_name() + "_C:UpdateRooms"
-        self.assertEqual(sorted(graphs), ["SetBuildingLights", "SetRoomLights", "UpdateRooms"])
+        find = Made().get_path_name() + "_C:FindParts"
+        self.assertEqual(sorted(graphs), ["FindParts", "SetBuildingLights", "SetRoomLights", "UpdateRooms"])
         every = set(record["calls"]).union(*(found["calls"] for found in graphs.values()))
-        self.assertEqual(every - CALLS_IN_59 - {own}, set())
+        self.assertEqual(every - CALLS_IN_59 - {own, find}, set())
+        for name in ("UpdateRooms", "SetRoomLights", "SetBuildingLights"):
+            self.assertIn(find, graphs[name]["calls"])
         self.assertIn(own, record["calls"])
         self.assertIn(class_graphs.SET_HIDDEN, record["calls"])
         self.assertNotIn(class_graphs.SET_VISIBILITY, record["calls"] | graphs["UpdateRooms"]["calls"])

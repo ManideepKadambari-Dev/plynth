@@ -284,7 +284,7 @@ def open_near(test):
     info = mock.Mock()
     info.get_editor_property.side_effect = lambda name: "Check"
     functions = []
-    for name in ("OpeningActor", "UpdateRooms", "SetRoomLights", "SetBuildingLights"):
+    for name in ("OpeningActor", "FindParts", "UpdateRooms", "SetRoomLights", "SetBuildingLights"):
         other = mock.Mock()
         other.get_editor_property.side_effect = lambda _, found=name: found
         functions.append(other)

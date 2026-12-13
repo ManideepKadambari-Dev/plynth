@@ -648,6 +648,8 @@ def build_near_lights(blueprint):
     from . import room_graph
     add_variables(blueprint, gc.NEAR_LIGHTS_VARIABLES)
     library().compile_blueprint(blueprint)
+    room_graph.add_find_parts(blueprint)
+    library().compile_blueprint(blueprint)
     room_graph.add_update_rooms(blueprint)
     library().compile_blueprint(blueprint)
     room_graph.add_set_room_lights(blueprint)

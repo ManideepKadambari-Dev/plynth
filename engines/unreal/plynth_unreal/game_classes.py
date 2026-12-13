@@ -46,7 +46,7 @@ NEAR_CALLS = ("Check", "OpeningActor")
 # The room switch (0.6.0, room_lights): each room's id and Room: tag in the order of the room index the windows carry,
 # its word and bit in the glass components' custom data, and whether SetRoomLights or SetBuildingLights holds it lit
 # without lights of its own (RoomForced). Glass and Far are the components the room switch writes to; Word0 to Word3
-# and Shown0 to Shown3 are the four room words worked out now and last written, Found and Look working values.
+# and Shown0 to Shown3 are the four room words worked out now and last written, Found, Look and Ready working values.
 NEAR_LIGHTS_VARIABLES = (("NearDistance", "real", True), ("FarDistance", "real", True), ("Interval", "real", True),
                          ("KeepNear", "bool", True), ("Watcher", "object:Actor", True),
                          ("Lights", "object:LightComponent[]", False), ("Lit", "bool", False),
@@ -58,8 +58,8 @@ NEAR_LIGHTS_VARIABLES = (("NearDistance", "real", True), ("FarDistance", "real",
                          ("Word0", "real", False), ("Word1", "real", False), ("Word2", "real", False),
                          ("Word3", "real", False), ("Shown0", "real", False), ("Shown1", "real", False),
                          ("Shown2", "real", False), ("Shown3", "real", False), ("Found", "bool", False),
-                         ("Look", "int", False))
-NEAR_LIGHTS_CALLS = ("Check", "UpdateRooms", "SetRoomLights", "SetBuildingLights")
+                         ("Look", "int", False), ("Ready", "bool", False))
+NEAR_LIGHTS_CALLS = ("Check", "FindParts", "UpdateRooms", "SetRoomLights", "SetBuildingLights")
 # The variables a user's light class gets when it has them, with the light's values.
 LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "Room")
 
