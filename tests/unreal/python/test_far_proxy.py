@@ -194,15 +194,15 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertIn("saturate(Night)", made.props["code"])
             self.assertIn("0.3000, 0.1410, 0.0480", made.props["code"])
             self.assertEqual([j[3] for j in MaterialLibrary.joins],
-                             ["Mask", "Place", "Night", "Share", "Known", "B0", "B1", "B2", "B3", "Base", "Mask",
-                              "Night"])
+                             ["Mask", "Place", "Night", "Share", "Known", "B0", "B1", "B2", "B3", "Lamps", "Base",
+                              "Mask", "Night"])
             # The room switch comes from the far version's custom primitive data, as the building glass's: the flag,
-            # then the four room words.
-            room = [j[0] for j in MaterialLibrary.joins if j[3] in ("Known", "B0", "B1", "B2", "B3")]
-            self.assertEqual([node.props["primitive_data_index"] for node in room], [23, 24, 25, 26, 27])
+            # the four room words, then the number of rooms with lights.
+            room = [j[0] for j in MaterialLibrary.joins if j[3] in ("Known", "B0", "B1", "B2", "B3", "Lamps")]
+            self.assertEqual([node.props["primitive_data_index"] for node in room], [23, 24, 25, 26, 27, 28])
             self.assertTrue(all(node.props["use_custom_primitive_data"] for node in room))
-            self.assertIn("floor(Mask.b * 255.0 + 0.5)", made.props["code"])
-            self.assertIn("(r % 24)", made.props["code"])
+            self.assertIn("Mask.b * 255.0 >= 0.5", made.props["code"])
+            self.assertIn("countbits((uint)B3)", made.props["code"])
             self.assertEqual([j[1] for j in MaterialLibrary.joins][:1], ["RGB"])
             # At night the window glass of the picture turns to the glass twin's dark glass; by day it is the picture.
             dark = MaterialLibrary.links[3][0]
@@ -217,7 +217,7 @@ class FarProxyStepTests(unittest.TestCase):
     # The glow code lights nothing at a night amount of 0, so the day look is the one of the picture alone.
     def test_day_adds_no_glow(self):
         code = far_proxy.GLOW_CODE
-        self.assertIn("Mask.g * lit * saturate(Night)", code)
+        self.assertIn("Mask.g * lit * dim * saturate(Night)", code)
         self.assertIn("Mask.r + shift) < Share", code)
 
     # Without the night collection the glow picture is imported but the material keeps its day look, with a note.

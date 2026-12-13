@@ -43,7 +43,9 @@ class RoomRuleTests(unittest.TestCase):
         self.assertEqual(rules.room_index(ROOMS, order, (2.0, 0.0, 4.5), (0.0, -1.0, 0.0)), 3)
         self.assertEqual(rules.room_index(ROOMS, order, (8.0, 1.5, 1.5), (1.0, 0.0, 0.0)), 1)
         self.assertEqual(rules.room_index(ROOMS, order, (2.0, 10.0, 1.5), (0.0, 1.0, 0.0)), 0)
-        self.assertEqual(rules.room_index(ROOMS, order, (2.0, 0.0, 1.5), (0.0, 0.0, 1.0)), 0)
+        # A pane turned open out of the wall still finds the room of its window, near its middle.
+        self.assertEqual(rules.room_index(ROOMS, order, (2.0, -0.6, 1.5), (1.0, 0.0, 0.0)), 2)
+        self.assertEqual(rules.room_index(ROOMS, order, (2.0, 0.0, 1.5), (0.0, 0.0, 1.0)), 2)
 
     # Rooms switch on by bits of four whole numbers, 24 rooms each.
     def test_room_bits(self):

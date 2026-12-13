@@ -58,13 +58,13 @@ def lit_rooms(specs, ids):
 
 
 # Returns a component's custom data with the room switch set: its own numbers (or the Blueprint's variation, or the
-# defaults) and zeros up to PlynthRoomKnown, then 1 and the room words.
-def with_room_data(current, variation, values):
+# defaults) and zeros up to PlynthRoomKnown, then 1, the room words and the number of rooms with lights (lamps).
+def with_room_data(current, variation, values, lamps=0):
     data = [float(v) for v in (current or variation or CUSTOM_DATA_DEFAULT)]
     data = data[:ROOM_KNOWN_INDEX] + [0.0] * (ROOM_KNOWN_INDEX - len(data))
     if len(data) < CUSTOM_DATA_FLOATS:
         data += list(CUSTOM_DATA_DEFAULT[len(data):])
-    return data + [1.0] + [float(v) for v in values]
+    return data + [1.0] + [float(v) for v in values] + [float(lamps)]
 
 
 # Returns the components with the room switch: the building's glass components and the far version tagged GLASS_TAG
@@ -80,7 +80,8 @@ def apply(specs, ids, variation=None):
         item = json.loads(json.dumps(item))
         far = item["kind"] == "instanced" and item["values"].get("far")
         if openings_near.is_leaf_glass(item) or far:
-            item["values"]["custom_data"] = with_room_data(item["values"].get("custom_data"), variation, values)
+            item["values"]["custom_data"] = with_room_data(item["values"].get("custom_data"), variation, values,
+                                                           len(on))
             tags = list(item["values"].get("tags") or [])
             if GLASS_TAG not in tags:
                 item["values"]["tags"] = tags + [GLASS_TAG]

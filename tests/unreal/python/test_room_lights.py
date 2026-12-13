@@ -61,8 +61,8 @@ class ApplyTests(unittest.TestCase):
         known = parameters.ROOM_KNOWN_INDEX
         self.assertEqual(glass["custom_data"][:parameters.CUSTOM_DATA_FLOATS], list(parameters.CUSTOM_DATA_DEFAULT))
         self.assertEqual(set(glass["custom_data"][parameters.CUSTOM_DATA_FLOATS:known]), {0.0})
-        self.assertEqual(glass["custom_data"][known:], [1.0, 5.0, 0.0, 0.0, 0.0])
-        self.assertEqual(by_name["FarVersion"]["custom_data"][known:], [1.0, 5.0, 0.0, 0.0, 0.0])
+        self.assertEqual(glass["custom_data"][known:], [1.0, 5.0, 0.0, 0.0, 0.0, 2.0])
+        self.assertEqual(by_name["FarVersion"]["custom_data"][known:], [1.0, 5.0, 0.0, 0.0, 0.0, 2.0])
         self.assertIn(room_lights.GLASS_TAG, by_name["FarVersion"]["tags"])
         self.assertNotIn("instance_data", by_name["FarVersion"])
         self.assertNotIn("custom_data", by_name["Shell_f1_Walls"])
@@ -78,7 +78,7 @@ class ApplyTests(unittest.TestCase):
         out, _ = room_lights.apply(building(), IDS, variation)
         glass = [item for item in out if item["name"] == "Shell_Glass"][0]["values"]
         self.assertEqual(glass["custom_data"][:6], variation)
-        self.assertEqual(len(glass["custom_data"]), parameters.ROOM_BITS_INDEX + parameters.ROOM_WORDS)
+        self.assertEqual(len(glass["custom_data"]), parameters.ROOM_LAMPS_INDEX + 1)
 
     # Without rooms nothing changes, and the windows keep the lit share.
     def test_no_rooms(self):
@@ -89,19 +89,22 @@ class ApplyTests(unittest.TestCase):
 
 
 class MaterialTests(unittest.TestCase):
-    # The glass twin and the far version read a window's room bit the same way, and only with the switch set.
+    # The glass twin reads a window's room bit, only with the switch set; the far version lights every window of a
+    # room and dims them all by the share of the rooms with lights that are lit.
     def test_room_bit_near_and_far(self):
         near = master_graph.NIGHT_CODE
         self.assertIn("if (Known > 0.5 && RoomOf >= 0.5)", near)
         self.assertIn("fmod(floor(word / exp2((float)(r % 24))), 2.0) >= 1.0", near)
         far = far_proxy.GLOW_CODE % "1.0, 1.0, 1.0"
-        self.assertIn("if (Known > 0.5 && room >= 0.5)", far)
-        self.assertIn("fmod(floor(word / exp2((float)(r % 24))), 2.0) >= 1.0", far)
+        self.assertIn("if (Known > 0.5 && Lamps > 0.5 && Mask.b * 255.0 >= 0.5)", far)
+        self.assertIn("dim = saturate((float)on / Lamps);", far)
+        self.assertEqual(parameters.ROOM_LAMPS_INDEX, 28)
         self.assertEqual(parameters.ROOM_UV, 2)
         # The four room words reach the night code as one vector of four, not the parameter's colour of three.
         import inspect
         self.assertIn('("Bits", custom_primitive(g, "PlynthRoomBits"), "RGBA")', inspect.getsource(master_graph))
-        self.assertEqual(far_proxy.ROOM_DATA, (("Known", 23), ("B0", 24), ("B1", 25), ("B2", 26), ("B3", 27)))
+        self.assertEqual(far_proxy.ROOM_DATA, (("Known", 23), ("B0", 24), ("B1", 25), ("B2", 26), ("B3", 27),
+                                               ("Lamps", 28)))
 
 
 if __name__ == "__main__":

@@ -13,28 +13,32 @@ ROUGHNESS = 0.9
 # value of each window in red and the window glass in green. The material glows lit windows at night only.
 GLOW_SUFFIX = "_Glow.png"
 GLOW_TAG = "PlynthFarGlow"
-GLOW_VERSION = "far-glow-4"
+GLOW_VERSION = "far-glow-5"
 # The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
 # values by it so a street of copies is lit differently.
-# The glow picture's blue holds the window's room index over 255; when the far version carries the room switch (its
-# component's custom primitive data, as the building's glass: PlynthRoomKnown, then the four room words), a window is
-# lit when its room's bit is on, as near by (master.py NIGHT_CODE), and a window without a room keeps the lit share.
+# When the far version carries the room switch (its component's custom primitive data, as the building's glass:
+# PlynthRoomKnown, the four room words, then PlynthRoomLamps, the rooms with lights at the send), its windows glow as
+# much as the share of those rooms that are lit now (every window of a room, the others by the lit share), so turning
+# rooms off dims the building far away as a whole. The far version's windows are not switched room by room: its bake
+# does not place every window in the room the building glass does, so a room's windows would stay lit far away. The
+# glow picture's blue holds each window's room index, which says which windows belong to a room.
 GLOW_CODE = """
 float3 seed = frac(Place * 0.00731);
 float shift = frac(dot(seed.yz, float2(7.31, 3.77)));
 float lit = frac(Mask.r + shift) < Share ? 1.0 : 0.0;
-float room = floor(Mask.b * 255.0 + 0.5);
-if (Known > 0.5 && room >= 0.5) {
-    int r = (int)room - 1;
-    int w = r / 24;
-    float word = w == 0 ? B0 : (w == 1 ? B1 : (w == 2 ? B2 : B3));
-    lit = fmod(floor(word / exp2((float)(r %% 24))), 2.0) >= 1.0 ? 1.0 : 0.0;
+float dim = 1.0;
+if (Known > 0.5 && Lamps > 0.5 && Mask.b * 255.0 >= 0.5) {
+    uint on = countbits((uint)B0) + countbits((uint)B1) + countbits((uint)B2) + countbits((uint)B3);
+    lit = 1.0;
+    dim = saturate((float)on / Lamps);
 }
-return float3(%s) * (Mask.g * lit * saturate(Night));
+return float3(%s) * (Mask.g * lit * dim * saturate(Night));
 """
-# The room switch's inputs of the far glow and their custom primitive data index: the flag, then the four room words.
+# The room switch's inputs of the far glow and their custom primitive data index: the flag, the four room words, then
+# the number of rooms with lights.
 ROOM_DATA = (("Known", parameters.ROOM_KNOWN_INDEX),) + tuple(
-    ("B%d" % index, parameters.ROOM_BITS_INDEX + index) for index in range(parameters.ROOM_WORDS))
+    ("B%d" % index, parameters.ROOM_BITS_INDEX + index) for index in range(parameters.ROOM_WORDS)) + (
+    ("Lamps", parameters.ROOM_LAMPS_INDEX),)
 # At night the window glass of the far picture, baked by day, turns to the dark colour of the glass twin, so a lit
 # window shows only its warm glow and an unlit one reads dark, as the twin nearer by shows them. By day it is the picture.
 DARK_GLASS_CODE = """

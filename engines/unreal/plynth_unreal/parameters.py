@@ -144,6 +144,8 @@ LEAF_GLASS_UV = 1
 # pane without a room, the window is lit by MPC_Plynth's LitShare as before.
 ROOM_KNOWN_INDEX = LEAF_GLASS_INDEX + 1
 ROOM_BITS_INDEX = ROOM_KNOWN_INDEX + 1
+# The number of rooms with lights at the send, after the room words: the far version dims by the share of them lit.
+ROOM_LAMPS_INDEX = ROOM_BITS_INDEX + 4
 CUSTOM_DATA_INDEX["PlynthRoomKnown"] = ROOM_KNOWN_INDEX
 CUSTOM_DATA_INDEX["PlynthRoomBits"] = ROOM_BITS_INDEX
 ROOM_UV = 2
