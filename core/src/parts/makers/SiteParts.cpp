@@ -41,6 +41,7 @@ constexpr double kTrackHeight = 0.03;      // metres; the rail a sliding leaf ru
 constexpr double kSlideOffset = 0.08;      // metres; a sliding leaf runs beside the line, not on it
 constexpr double kBuildingSlack = 0.05;    // metres a boundary may reach into the building before it counts
 constexpr double kSampleStep = 0.05;       // metres between the points of a boundary tested against the building
+constexpr double kBandReach = 1e-4;        // metres a stopping band runs past the end of its boundary
 constexpr double kFenceClearance = 0.05;   // metres a fence stops short of a wall face, clear of its end post
 
 // A boundary wall as a style: a solid wall thickness wide with a coping on top, no posts. It is not registered,
@@ -187,13 +188,24 @@ void widen(double& x0, double& y0, double& x1, double& y1, Vec2 p)
     y1 = std::max(y1, p.y);
 }
 
-// The plan band a boundary stands on: its stretches (its gates left open) widened by half on each side.
-Clipper2Lib::PathsD stretchBand(const BoundaryLayout& layout, double half)
+// The plan band a boundary stands on: its stretches (its gates left open) widened by half on each side. With a
+// reach, each stretch's ends run that far on, so a line that starts exactly at an end counts as inside the band.
+Clipper2Lib::PathsD stretchBand(const BoundaryLayout& layout, double half, double reach = 0.0)
 {
     Clipper2Lib::PathsD lines;
     for (const std::vector<Vec2>& stretch : layout.stretches) {
         Clipper2Lib::PathD path;
         for (const Vec2& p : stretch) path.emplace_back(p.x, p.y);
+        if (path.size() >= 2 && reach > 0.0) {
+            const auto push = [&](Clipper2Lib::PointD& end, const Clipper2Lib::PointD& next) {
+                const double len = std::hypot(end.x - next.x, end.y - next.y);
+                if (len < 1e-12) return;
+                end.x += (end.x - next.x) / len * reach;
+                end.y += (end.y - next.y) / len * reach;
+            };
+            push(path.front(), path[1]);
+            push(path.back(), path[path.size() - 2]);
+        }
         if (path.size() >= 2) lines.push_back(std::move(path));
     }
     if (lines.empty() || !(half > 0.0)) return {};
@@ -251,7 +263,7 @@ Clipper2Lib::PathsD stopsFor(const SiteBoundary& boundary, const std::vector<Sit
         double half = all[i].thickness / 2.0;
         if (boundary.kind != BoundaryKind::Wall) half += kFenceClearance;
         else if (std::fabs(all[i].height - boundary.height) < kCopingHeight) half += kCopingOverhang;
-        const Clipper2Lib::PathsD band = stretchBand(layouts[i], half);
+        const Clipper2Lib::PathsD band = stretchBand(layouts[i], half, kBandReach);
         out.insert(out.end(), band.begin(), band.end());
     }
     return out;

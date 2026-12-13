@@ -902,6 +902,7 @@ TEST_CASE("the foundation band stands a little out even with no step out", "[sit
     project.plan.foundation.enabled = true;
     project.plan.foundation.stepOut = 0.0;
     project.plan.foundation.material = "concrete";
+    project.settings.trim.casing.enabled = false;
     const PartOutput out = foundationParts(project);
     REQUIRE(out.parts.size() == 1);
     CHECK(prismArea(out.parts[0]) == Approx(4.21 * 4.21 - 4.2 * 4.2 - 0.9 * 0.005).margin(1e-4));
