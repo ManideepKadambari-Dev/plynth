@@ -335,6 +335,29 @@ class KitMergeExportTests(ExportTest):
         self.assertIsNotNone(walls, sorted(shell))
         self.assertIn("Spare_Wall", {m.name.split(".")[0] for m in walls.data.materials})
 
+    # A placed ceiling piece joins the ceilings mesh with only the faces that look down into the room or to the side,
+    # as the building's own ceilings do: its top lies inside the floor slab above.
+    def test_ceiling_pieces_face_down(self):
+        params = self.kit_params()
+        if "Living_Ceiling" not in {m["name"] for m in params["materials"]}:
+            self.skipTest("the shared project has no Living_Ceiling material")
+        ceiling = floor_piece("Ceiling_50x2x50_0a1b2c3d4e5f")
+        ceiling["kind"] = "ceiling"
+        ceiling["mesh"] = "SM_Kit_" + ceiling["id"]
+        params["kit"]["pieces"].append(ceiling)
+        params["kit"]["placements"].append({"piece": ceiling["id"], "floor": "f1", "location": [0.0, 1.0, 2.8],
+                                            "rotation_z": 0.0, "slots": ["Living_Ceiling"]})
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        self.assertIn(ceiling["id"], result["output"]["kit"]["merged_pieces"])
+        shell = read_file(os.path.join(params["output_folder"], "Square.fbx"))
+        ceilings = shell.get("SM_Square_f1_Ceilings")
+        self.assertIsNotNone(ceilings, sorted(shell))
+        normal = ceilings.matrix_world.to_3x3()
+        faces = [p for p in ceilings.data.polygons if (ceilings.matrix_world @ p.center).z > 2.79]
+        self.assertTrue(faces)
+        self.assertFalse([p for p in faces if (normal @ p.normal).normalized().z > 0.5])
+
     # Without merge_parts nothing is joined and the result names no piece.
     def test_off_joins_nothing(self):
         result = self.export(params=self.kit_params(merge=False))

@@ -1,3 +1,4 @@
+import bmesh
 import bpy
 from mathutils import Matrix
 
@@ -7,6 +8,8 @@ from ..building import materials as build_materials
 
 # The plynth kind a hull copy of a kit piece gets, so the groups place it with the copy it belongs to.
 COLLISION_KIND = "collision"
+# A face whose normal points up by more than this (the z of its unit normal) faces up.
+UP = 0.5
 
 
 # Says whether the job asks for the small parts and the placed kit pieces to be merged (an Unreal send).
@@ -79,6 +82,19 @@ def show_slots(ctx, copy, spot, materials):
     data.update()
 
 
+# Removes the faces of a placed ceiling piece that face up: they lie inside the floor slab above, and the building's
+# own ceilings face only down into their rooms, as the ceilings check asks.
+def drop_upward_faces(data):
+    bm = bmesh.new()
+    bm.from_mesh(data)
+    gone = [f for f in bm.faces if f.normal.z > UP]
+    if gone:
+        bmesh.ops.delete(bm, geom=gone, context="FACES")
+        bm.to_mesh(data)
+    bm.free()
+    data.update()
+
+
 # Copies a piece's collision meshes to one placement, each made for the copy named owner. Returns the copies.
 def placed_hulls(hulls, spot, owner, collection):
     matrix = spot_matrix(spot)
@@ -130,6 +146,8 @@ def make_copies(ctx):
             data = obj.data.copy()
             data.name = name
             data.transform(spot_matrix(spot))
+            if surface == "ceiling":
+                drop_upward_faces(data)
             copy = bpy.data.objects.new(name, data)
             collection.objects.link(copy)
             show_slots(ctx, copy, spot, materials)
