@@ -286,8 +286,10 @@ def night_amount(value):
     collection.set_editor_property("scalar_parameters", scalars)
 
 
-# Saves a picture of the building with the tag from its usual corner view at a NightAmount, then sets day again.
-def night_picture(tag, picture_path, amount, scripts=None):
+# Saves a picture of the building with the tag from its usual corner view at a NightAmount, then sets day again. With
+# a distance in metres the camera stands that far from the building and narrows its view to frame it the same, so the
+# picture shows what the building draws at that distance (room lights, far glass twin or far version).
+def night_picture(tag, picture_path, amount, scripts=None, distance_m=None):
     import math
     import sys
     if scripts and scripts not in sys.path:
@@ -302,14 +304,43 @@ def night_picture(tag, picture_path, amount, scripts=None):
     try:
         center, radius = screenshot.view_of(ours)
         direction = screenshot.view_direction()
-        distance = radius / math.sin(math.radians(screenshot.FIELD_OF_VIEW) / 2.0) * 1.05
+        view = screenshot.FIELD_OF_VIEW
+        distance = radius / math.sin(math.radians(view) / 2.0) * 1.05
+        if distance_m:
+            distance = float(distance_m) * 100.0
+            view = math.degrees(2.0 * math.asin(min(0.99, radius * 1.05 / distance)))
         eye = [center[i] + direction[i] * distance for i in range(3)]
-        screenshot.capture(picture_path, eye, center, screenshot.FIELD_OF_VIEW)
+        screenshot.capture(picture_path, eye, center, view)
         screenshot.wait_for_rendering()
-        if not screenshot.capture(picture_path, eye, center, screenshot.FIELD_OF_VIEW):
+        if not screenshot.capture(picture_path, eye, center, view):
             raise RuntimeError("no picture was made")
+        if amount > 0.0:
+            unlit_picture(ours, unlit_path(picture_path), eye, center, view, screenshot)
     finally:
         night_amount(0.0)
+
+
+# Returns the path of the unlit picture that goes with a night picture: house-night.png gives house-night-unlit.png.
+def unlit_path(picture_path):
+    return picture_path[:-len(".png")] + "-unlit.png"
+
+
+# Saves the same view with the building's own lights off and NightAmount at 0, so the light the building adds at night
+# (its lamps and its window glow) is what differs from the night picture; the moon on the walls and trims is the same.
+def unlit_picture(ours, path, eye, center, view, screenshot):
+    lights = [light for actor in ours for light in actor.get_components_by_class(unreal.LightComponent)]
+    shown = [light.is_visible() for light in lights]
+    for light in lights:
+        light.set_visibility(False, False)
+    night_amount(0.0)
+    try:
+        screenshot.capture(path, eye, center, view)
+        screenshot.wait_for_rendering()
+        if not screenshot.capture(path, eye, center, view):
+            raise RuntimeError("no unlit picture was made")
+    finally:
+        for light, visible in zip(lights, shown):
+            light.set_visibility(visible, False)
 
 
 # What the leaf glass test (0.5.6) found so far, kept between the editor commands of one run while the play session
@@ -560,3 +591,4 @@ def leaf_glass_end():
             note += "; the state could not be read: %s" % error
     leaf_note("far and shut", passed, note)
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_request_end_play()
+
