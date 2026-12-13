@@ -1628,7 +1628,7 @@ You can bring in models three ways.
 2. **Drag and drop.** Drop files, zips or folders on the Assets window. This is also the way to import a folder.
 3. **The inbox folder.** Copy files into `Library\assets\inbox\`. Plynth notices within a few seconds and imports them, while it is running. If Plynth is closed, `plynth assets inbox` imports what is waiting.
 
-Plynth reads `.blend`, `.fbx`, `.obj`, `.gltf` and `.glb` files, zips that hold one model, and folders that hold one model. A zip with more than one model is refused, and the message lists them. Zips downloaded from Fab and items from BlenderKit have their own way in: see [Importing from stores](#importing-from-stores).
+Plynth reads `.blend`, `.fbx`, `.obj`, `.gltf`, `.glb` and USD (`.usd`, `.usda`, `.usdc`, `.usdz`) files, zips that hold one model, and folders that hold one model. A USD file is read with its own units and up axis. A zip with more than one model is refused, and the message lists them. Zips downloaded from Fab and items from BlenderKit have their own way in: see [Importing from stores](#importing-from-stores).
 
 Each import joins a list under the grid. A row shows the name, what Blender is doing, a progress bar and a **Cancel** button. Imports run one after another. When one finishes, the new asset is selected, and the status bar says "Imported Chair. Pick its categories." Tick its categories so it shows up in the right rooms.
 

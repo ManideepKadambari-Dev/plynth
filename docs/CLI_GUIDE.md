@@ -7180,7 +7180,7 @@ plynth assets import D:\Demo\in\chair.obj --scale 0.01
 
 Options:
 
-- `<path>`: the file, zip or folder, or the address of a BlenderKit item (see "Store imports" below). Files ending `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj` and `.zip` are read. A folder must hold one model. `assets importers` lists the endings.
+- `<path>`: the file, zip or folder, or the address of a BlenderKit item (see "Store imports" below). Files ending `.blend`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.usd`, `.usda`, `.usdc`, `.usdz` and `.zip` are read. A USD file is read with its own units and up axis, so one in centimetres with Y up arrives in metres, standing up. A folder must hold one model. `assets importers` lists the endings.
 - `--id <id>`: the asset id. Default: made from the file name (`Red Chair (2).obj` becomes `red_chair_2`). A taken default gets `_2`, `_3` and so on. An id you give that is taken is `already_exists`.
 - `--name <text>`: the name. Default: made from the file name.
 - `--category <id>`: a category. Repeat for several. An unknown one is `not_found`, and nothing is imported.
@@ -7656,7 +7656,7 @@ plynth assets importers
 ```
 
 ```json
-{"ok":true,"command":"assets importers","result":{"importers":[{"id":"blenderkit","name":"BlenderKit","description":"A BlenderKit item address. Blender downloads the model through your own BlenderKit add-on.","suffixes":[]},{"id":"fab_zip","name":"Fab zip","description":"A zip file downloaded from fab.com. Picks the model version and the textures that go with it.","suffixes":[".zip"]},{"id":"local_file","name":"Own files","description":"Model files (.blend, .fbx, .obj, .gltf, .glb), zip files and folders that hold a model.","suffixes":[".blend",".fbx",".glb",".gltf",".obj",".zip"]}]}}
+{"ok":true,"command":"assets importers","result":{"importers":[{"id":"blenderkit","name":"BlenderKit","description":"A BlenderKit item address. Blender downloads the model through your own BlenderKit add-on.","suffixes":[]},{"id":"fab_zip","name":"Fab zip","description":"A zip file downloaded from fab.com. Picks the model version and the textures that go with it.","suffixes":[".zip"]},{"id":"local_file","name":"Own files","description":"Model files (.blend, .fbx, .obj, .gltf, .glb, .usd, .usda, .usdc, .usdz), zip files and folders that hold a model.","suffixes":[".blend",".fbx",".glb",".gltf",".obj",".usd",".usda",".usdc",".usdz",".zip"]}]}}
 ```
 
 ## The materials catalog

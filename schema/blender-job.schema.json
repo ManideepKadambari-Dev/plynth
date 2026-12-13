@@ -78,7 +78,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "file": { "type": "string", "minLength": 1 },
-                  "format": { "description": "An importer of the worker's importer registry (blender/plynth/importers/). fab: file is a Fab source file (schema/fab-source.schema.json).", "enum": ["blend", "fbx", "obj", "gltf", "zip", "fab"] }
+                  "format": { "description": "An importer of the worker's importer registry (blender/plynth/importers/). fab: file is a Fab source file (schema/fab-source.schema.json).", "enum": ["blend", "fbx", "obj", "gltf", "usd", "zip", "fab"] }
                 }
               },
               "asset_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },

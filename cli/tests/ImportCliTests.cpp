@@ -196,7 +196,7 @@ TEST_CASE("assets importers lists the local file importer", "[cli][import]") {
         }
     }
     REQUIRE(local != nullptr);
-    CHECK(local->at("suffixes") == nlohmann::json::array({".blend", ".fbx", ".glb", ".gltf", ".obj", ".zip"}));
+    CHECK(local->at("suffixes") == nlohmann::json::array({".blend", ".fbx", ".glb", ".gltf", ".obj", ".usd", ".usda", ".usdc", ".usdz", ".zip"}));
 }
 
 TEST_CASE("the sample chair imports with the real Blender", "[cli][import][.blender]") {

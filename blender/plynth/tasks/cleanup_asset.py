@@ -3,7 +3,6 @@ from .. import registry
 from ..jobs import WorkerError, progress
 from ..registry import TASKS
 
-SOURCE_FORMATS = ("blend", "fbx", "obj", "gltf", "zip")
 BAKE_SIZES = (0, 256, 512, 1024, 2048, 4096, 8192)
 
 

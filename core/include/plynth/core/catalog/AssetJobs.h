@@ -18,8 +18,9 @@ namespace plynth {
 using Json = nlohmann::ordered_json;
 
 // The two asset tasks of the Blender worker. File formats the worker reads, each one file in the worker's
-// importer registry, blender/plynth/importers/: "blend", "fbx", "obj", "gltf" (.gltf and .glb), "zip" (unpacked first, then
-// the model inside is read; with several models the order of preference is blend, fbx, glb, gltf, obj, and
+// importer registry, blender/plynth/importers/: "blend", "fbx", "obj", "gltf" (.gltf and .glb), "usd" (.usd, .usda,
+// .usdc and .usdz, read with the stage's own units and up axis), "zip" (unpacked first, then
+// the model inside is read; with several models the order of preference is blend, fbx, glb, gltf, usd, obj, and
 // two of the same best kind give several_models), and "fab" (kFormatFab in FabZip.h: the file is a Fab source
 // file, schema/fab-source.schema.json, naming the zip, the one model to read and the entries to unpack; the
 // materials are built from the textures by file name when the model is read, so the step material_maps below
@@ -28,6 +29,7 @@ inline constexpr std::string_view kFormatBlend = "blend";
 inline constexpr std::string_view kFormatFbx = "fbx";
 inline constexpr std::string_view kFormatObj = "obj";
 inline constexpr std::string_view kFormatGltf = "gltf";
+inline constexpr std::string_view kFormatUsd = "usd";
 inline constexpr std::string_view kFormatZip = "zip";
 
 // The thumbnail look: three quarter view from the front right (camera 45 degrees
