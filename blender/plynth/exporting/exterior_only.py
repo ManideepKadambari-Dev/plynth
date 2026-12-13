@@ -63,10 +63,11 @@ def flags_of(mesh):
     return values
 
 
-# Takes the lightmap map and the leaf marks off a copy's mesh. The copies are joined, so a map they carry would line up
-# with another mesh's maps by position; the joined meshes get their own again (finish_maps).
+# Takes the lightmap map, the leaf marks and the room map off a copy's mesh. The copies are joined, so a map they carry
+# would line up with another mesh's maps by position; the joined meshes get their own again (finish_maps), and the
+# outside only version carries no room map, which only the building's glass and the far version use.
 def drop_own_maps(mesh):
-    for name in (LIGHTMAP_UV_NAME, glass_rules.LEAF_UV):
+    for name in (LIGHTMAP_UV_NAME, glass_rules.LEAF_UV, glass_rules.ROOM_UV):
         layer = mesh.uv_layers.get(name)
         if layer is not None:
             mesh.uv_layers.remove(layer)

@@ -304,7 +304,7 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-13")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-14")
 
     # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
     def test_leaf_panes(self):

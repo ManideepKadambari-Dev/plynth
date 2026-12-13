@@ -16,8 +16,9 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # while the real doors are there (leaf_panes_kept). 12: a window's lit choice is shifted by the copy's seed the way the
 # far version's glow is, and the cell's side and value are worked out so a pane gets one value and the far version's
 # bake the same, so the glass twin and the far version light the same windows without speckle. 13: a window whose pane
-# carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare.
-GRAPH_VERSION = "master-graph-13"
+# carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare. 14: the night
+# code gets all four room words (13 gave it three and did not compile).
+GRAPH_VERSION = "master-graph-14"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -697,7 +698,7 @@ def night_emissive(g, lit_room, own, collection):
     room = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=ROOM_UV), "r")
     state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""), ("RoomOf", room, ""),
                                  ("Known", custom_primitive(g, "PlynthRoomKnown"), ""),
-                                 ("Bits", custom_primitive(g, "PlynthRoomBits"), ""),
+                                 ("Bits", custom_primitive(g, "PlynthRoomBits"), "RGBA"),
                                  ("Room", room_size, "RGB"), ("Seed", copy_seed(g), ""), ("Night", amount, ""),
                                  ("Share", share, ""),
                                  ("Glow", g.scalar("NightLitGlow"), ""), ("Dark", g.scalar("NightDarkGlow"), "")],

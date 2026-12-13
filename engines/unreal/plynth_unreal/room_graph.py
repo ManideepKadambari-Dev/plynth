@@ -9,14 +9,15 @@ from .parameters import ROOM_KNOWN_INDEX, ROOM_WORDS
 # is what SetVisibility and the light switch change, while the near lights component's own hiding sets Hidden in Game,
 # so a light it hid far from the camera still counts as on.
 SCENE_COMPONENT = "/Script/Engine.SceneComponent"
+# Turning a component's visibility over twice leaves it as it was and makes its render state again, which an instanced
+# component (the far version) needs to show new custom primitive data; a plain mesh shows it without.
+TOGGLE_VISIBILITY = "/Script/Engine.SceneComponent.ToggleVisibility"
 VISIBLE = "bVisible"
 INTENSITY = "Intensity"
 PRIMITIVE_COMPONENT = "/Script/Engine.PrimitiveComponent"
-INSTANCED_COMPONENT = "/Script/Engine.InstancedStaticMeshComponent"
-SET_INSTANCE_DATA = "/Script/Engine.InstancedStaticMeshComponent.SetCustomDataValue"
 # Nodes made by their menu names, the first of each list the engine knows (the names differ a little between versions).
-ARRAY_FIND = ("Utilities|Array|Find", "Utilities|Array|Find Item")
-ARRAY_SET = ("Utilities|Array|Set Array Elem", "Utilities|Array|Set")
+ARRAY_FIND = ("Utilities|Array|FindItem", "Utilities|Array|Find", "Utilities|Array|Find Item")
+ARRAY_SET = ("Utilities|Array|SetArrayElem", "Utilities|Array|Set Array Elem", "Utilities|Array|Set")
 ARRAY_LENGTH = ("Utilities|Array|Length",)
 ADD = ("Utilities|Operators|Add", "Utilities|Operators|Add(+)")
 NOT_EQUAL = ("Utilities|Operators|Not Equal(!=)", "Utilities|Operators|NotEqual(!=)")
@@ -24,7 +25,6 @@ BOOL_AND = ("Math|Boolean|ANDBoolean", "Math|Boolean|AND")
 # Far from the camera the room switch looks every LOOK_EVERY looks of the near lights component (8 seconds at its half
 # second), near it at every look, so a city of buildings far away costs next to nothing.
 LOOK_EVERY = 16
-FAR_TAG = "Plynth.Far"
 
 
 # Returns a node made by the first menu name of a list the engine knows, or fails naming the menu names it has that
@@ -106,15 +106,14 @@ def loop_over(graph, name, sources, what):
     return loop
 
 
-# Makes FindParts: Lights, Glass and Far hold the building's Plynth lights, the components the room words go to and
-# the far version, Shown0 to Shown3 are set to -1 so the next look writes the words, and Ready notes it. The room
+# Makes FindParts: Lights and Glass hold the building's Plynth lights and the components the room words go to (the
+# glass, its far twin and the far version), Shown0 to Shown3 are set to -1 so the next look writes the words, and Ready notes it. The room
 # switch's calls run it first when Ready is off, so they work in the editor too, where the game has not started.
 def add_find_parts(blueprint):
     graph = unreal.BlueprintGraphEditor.create_and_edit_function_graph(blueprint, "FindParts")
     flow = graph.find_graph_entry_pin()
     for name, component_class, tag in (("Lights", cg.LIGHT_COMPONENT, cg.bp.MADE_TAG),
-                                       ("Glass", PRIMITIVE_COMPONENT, room_lights.GLASS_TAG),
-                                       ("Far", INSTANCED_COMPONENT, FAR_TAG)):
+                                       ("Glass", PRIMITIVE_COMPONENT, room_lights.GLASS_TAG)):
         found = cg.call(graph, cg.COMPONENTS_BY_TAG)
         cg.link(cg.owner(graph), found.find_self_pin(), "the %s actor" % name)
         cg.literal(found, "ComponentClass", component_class)
@@ -160,8 +159,8 @@ def add_room_look(blueprint, events, flow):
 
 # Makes UpdateRooms: for each room, whether it is held lit (RoomForced) or a light tagged with its Room: tag is on; the
 # words of the lit rooms are summed into Word0 to Word3 and, when they differ from what was last written, set on the
-# glass components (PlynthRoomKnown 1 and PlynthRoomBits) and on the far version's instance (its custom data: the four
-# words, then 1). Nothing happens without rooms.
+# glass components and the far version (custom primitive data PlynthRoomKnown 1 and PlynthRoomBits). Nothing happens
+# without rooms.
 def add_update_rooms(blueprint):
     graph = unreal.BlueprintGraphEditor.create_and_edit_function_graph(blueprint, "UpdateRooms")
     length = menu_node(graph, ARRAY_LENGTH)
@@ -226,21 +225,12 @@ def add_write(graph, flow):
         else:
             cg.literal(node, "Value", value)
         step = node.find_then_pin()
-    each_far = loop_over(graph, "Far", [each_glass.find_output_pin("Completed")], "the far version")
-    step = each_far.find_output_pin("LoopBody")
-    for offset, value in enumerate(["Word%d" % index for index in range(ROOM_WORDS)] + ["1.0"]):
-        node = cg.call(graph, SET_INSTANCE_DATA)
-        cg.link(step, node.find_execute_pin(), "a room value of the far version")
-        cg.link(each_far.find_output_pin("Array Element"), node.find_self_pin(), "the far version")
-        cg.literal(node, "InstanceIndex", "0")
-        cg.literal(node, "CustomDataIndex", str(offset))
-        cg.literal(node, "bMarkRenderStateDirty", "true")
-        if value.startswith("Word"):
-            cg.link(cg.read(graph, value), node.find_input_pin("CustomDataValue"), "the far room word")
-        else:
-            cg.literal(node, "CustomDataValue", value)
+    for turn in range(2):
+        node = cg.call(graph, TOGGLE_VISIBILITY)
+        cg.link(step, node.find_execute_pin(), "the glass made again %d" % turn)
+        cg.link(each_glass.find_output_pin("Array Element"), node.find_self_pin(), "the glass to make again")
         step = node.find_then_pin()
-    flow = each_far.find_output_pin("Completed")
+    flow = each_glass.find_output_pin("Completed")
     for index in range(ROOM_WORDS):
         flow = cg.store(graph, "Shown%d" % index, cg.read(graph, "Word%d" % index), [flow],
                         "the word written").find_then_pin()
