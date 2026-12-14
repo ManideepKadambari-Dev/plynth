@@ -75,8 +75,8 @@ def run(ctx):
 
 
 # Returns the materials file key of each slot of a component's mesh, in slot order, or an empty list when the mesh
-# is missing, the send leaves the component's group as it is (its mesh may not be in the project yet), or a slot shows
-# no material of the file.
+# is missing or the send leaves the component's group as it is (its mesh may not be in the project yet). A slot gets
+# the key shown_key finds, else "".
 def mesh_keys(ctx, item):
     path = item["values"].get("mesh")
     if bp.send_group(item["group"]) not in (getattr(ctx, "groups", None) or bp.SEND_GROUPS):
@@ -84,15 +84,35 @@ def mesh_keys(ctx, item):
     mesh = ue.load(path) if path else None
     if mesh is None:
         return []
-    keys = []
-    for slot in ue.try_get(mesh, "static_materials", []) or []:
-        key = ""
-        for name in user_slots.slot_names(slot):
-            key = ctx.slot_key(name) or ""
-            if key:
-                break
-        keys.append(key)
-    return keys
+    library = library_slot_keys(ctx)
+    return [shown_key(ctx, slot, library) for slot in ue.try_get(mesh, "static_materials", []) or []]
+
+
+# Returns the key of a mesh slot: the one the materials file, or a library asset's own, gives its exact name, or the one
+# a shorter form of its name gives when the slot shows that key's instance. A shorter name alone is not enough
+# (issue 283): the many slots of a library asset, such as a car, all shortened to one key of another slot, and its far
+# glass twin put that one material on every slot. "" when no key fits.
+def shown_key(ctx, slot, library):
+    names = user_slots.slot_names(slot)
+    for name in names:
+        exact = ctx.slot_keys.get(name.lower()) or library.get(name.lower())
+        if exact:
+            return exact
+    shown = user_slots.material_path(ue.try_get(slot, "material_interface"))
+    for name in names:
+        key = ctx.slot_key(name)
+        if key and shown and shown == user_slots.material_path(ctx.instances.get(key)):
+            return key
+    return ""
+
+
+# Returns the slot names, lower case, of every library asset of the send with the key each shows.
+def library_slot_keys(ctx):
+    found = {}
+    for entry in getattr(ctx, "library_docs", None) or []:
+        for slot in (entry.get("doc") or {}).get("slots") or []:
+            found.setdefault(str(slot["slot"]).lower(), slot["material"])
+    return found
 
 
 # Makes the instance of one material version and keeps it under its version key, so components can name it.

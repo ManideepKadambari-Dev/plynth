@@ -101,7 +101,8 @@ def run(ctx):
     ctx.far_proxy = {"mesh": folder + "/" + mesh_name, "material": ctx.materials_folder + "/" + material_name,
                      "texture": ctx.textures_folder + "/" + texture_name, "distance_cm": distance_cm,
                      "triangles": entry["triangles"]}
-    ctx.result.note("The far version %s has %d triangles. Show it beyond %d m and hide the building there."
+    ctx.result.note("The far version %s has %d triangles. The building's Blueprint shows it from %d m on, where the "
+                    "building's own parts stop drawing, with no shadow, distance field, Lumen light or ray tracing."
                     % (mesh_name, entry["triangles"], int(round(float(entry["distance"])))))
 
 
