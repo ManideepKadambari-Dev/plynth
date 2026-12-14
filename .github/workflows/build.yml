@@ -2,6 +2,18 @@ name: build
 
 on:
   push:
+    # Pages and pictures that no build or test reads. Tag pushes always build.
+    paths-ignore:
+      - README.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - CLA.md
+      - docs/ALPHA_TESTING.md
+      - .github/readme/**
+      - .github/ISSUE_TEMPLATE/**
+      - .github/pull_request_template.md
+      - .github/FUNDING.yml
   workflow_dispatch:
     inputs:
       config:
