@@ -26,7 +26,7 @@ Note roughly how long each one takes and where you got stuck.
 
 ## 3. Tell us how it went
 
-Answer these in your report:
+Fill in the [alpha feedback form](https://github.com/ManideepKadambari-Dev/plynth/issues/new?template=alpha_feedback.yml). It asks:
 
 - Did it install and start? Did anything crash?
 - How many minutes from install to your first 3D building?

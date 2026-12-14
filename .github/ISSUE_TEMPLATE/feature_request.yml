@@ -1,0 +1,31 @@
+name: Feature request
+description: Ask for something Plynth does not do yet
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What you want to do
+      description: Describe the task, not only the feature. For example "export each floor as its own FBX for streaming".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it now
+      description: The steps or the other tool you use today, if any.
+  - type: input
+    id: version
+    attributes:
+      label: Plynth version
+      description: From Help > About Plynth, or `plynth version`.
+  - type: dropdown
+    id: importance
+    attributes:
+      label: How much it matters to you
+      options:
+        - I cannot use Plynth without it
+        - It would save real time
+        - Nice to have
+    validations:
+      required: true

@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in Plynth does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. The more exact the steps, the faster it gets fixed.
+  - type: input
+    id: version
+    attributes:
+      label: Plynth version
+      description: From Help > About Plynth, or `plynth version`.
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Installer
+        - Portable zip
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows and Blender version
+      placeholder: Windows 11, Blender 5.2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What you did, one step per line.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The error message, a screenshot, or the `plynth` JSON answer. For a build or export problem, attach `build\build.json`, `export\export_report.json` or the `blender.log` the error names.
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How much it gets in your way
+      options:
+        - It blocks my work
+        - There is a way around it
+        - Small
+    validations:
+      required: true
