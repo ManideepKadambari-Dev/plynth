@@ -143,6 +143,15 @@ TEST_CASE("readFetchResult checks the output", "[core][fetch]") {
     format.erase("format");
     REQUIRE(readFetchResult(result(format), "blenderkit_fetch", "j1").header.status.code == ErrorCode::BadFile);
     REQUIRE(readFetchResult(result(output()), "blenderkit_fetch", "other").header.status.code == ErrorCode::BadFile);
+
+    REQUIRE(good.category.empty());
+    Json category = output();
+    category["category"] = "ceiling-light";
+    REQUIRE(readFetchResult(result(category), "blenderkit_fetch", "j1").category == "ceiling-light");
+    category["category"] = nullptr;
+    plynth::test::requireOk(readFetchResult(result(category), "blenderkit_fetch", "j1").header.status);
+    category["category"] = 3;
+    REQUIRE(readFetchResult(result(category), "blenderkit_fetch", "j1").header.status.code == ErrorCode::BadFile);
 }
 
 TEST_CASE("applyFetch fills an asset plan only where it is empty", "[core][fetch]") {
@@ -158,6 +167,12 @@ TEST_CASE("applyFetch fills an asset plan only where it is empty", "[core][fetch
     REQUIRE(plan.defaultName == "Chair");
     REQUIRE(plan.license == "cc0");
     REQUIRE(plan.reference == "the address");
+    REQUIRE(plan.storeCategory.empty());
+    run.output.category = "ceiling-light";
+    ImportPlan categorized;
+    plynth::test::requireOk(applyFetch(run, fetchOf(), categorized));
+    REQUIRE(categorized.storeCategory == "ceiling-light");
+    run.output.category.clear();
 
     ImportPlan named;
     named.defaultName = "Mine";

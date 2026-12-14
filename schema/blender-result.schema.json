@@ -127,7 +127,8 @@
         "author": { "type": ["string", "null"] },
         "license": { "description": "A license id of the catalogs, or null when the store's license is not known.", "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 }, { "type": "null" }] },
         "reference": { "description": "The item's page address or the store's id for it.", "type": ["string", "null"] },
-        "material": { "description": "The material inside file for a material fetch; null for a model.", "type": ["string", "null"], "minLength": 1 }
+        "material": { "description": "The material inside file for a material fetch; null for a model.", "type": ["string", "null"], "minLength": 1 },
+        "category": { "description": "Issue 293. The store's own category of the item, such as ceiling-light, used as a hint for the mount check. Optional.", "type": ["string", "null"] }
       }
     },
     "probeOutput": {
@@ -203,6 +204,7 @@
             "flagged": { "type": "boolean" }
           }
         },
+        "mount": { "$ref": "#/definitions/mountOutput" },
         "collision_hulls": { "description": "How many collision shapes of the model file were kept as closed convex meshes in asset.blend, in the collection <asset id>_collision. Written only when there are some.", "type": "integer", "minimum": 1 },
         "source_info": {
           "description": "What the model's own files say about where it is from, word for word (catalog/SourceNotes.h): a glTF's asset block, a license file or readme of the zip or folder, a USD layer's custom data. file is the file that gave the license. Missing when they say nothing.",
@@ -253,6 +255,21 @@
         "clearance": { "type": "number", "minimum": 0.1 }
       }
     },
+    "mountOutput": {
+      "description": "Issue 293. What the mount check found when the job asked for it (params mount). face is where the mount is in the model as saved, after any applied turn; turns would put it where kind needs it; applied are the turns the job made itself. preview_file names the picture of the proposed turn, or is null.",
+      "type": "object",
+      "required": ["kind", "face", "confidence", "turns", "applied", "reason", "preview_file"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["unknown", "ceiling", "wall", "stand"] },
+        "face": { "enum": ["top", "bottom", "back", "front", "left", "right", null] },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "turns": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "enum": [0, 90, 180, 270] } },
+        "applied": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "enum": [0, 90, 180, 270] } },
+        "reason": { "type": "string" },
+        "preview_file": { "type": ["string", "null"] }
+      }
+    },
     "thumbnailOutput": {
       "type": "object",
       "required": ["size", "triangles", "objects", "materials", "textures", "fbx_file", "thumbnail"],
@@ -264,6 +281,7 @@
         "materials": { "type": ["array", "null"], "items": { "type": "string" } },
         "textures": { "type": ["array", "null"], "items": { "type": "string" } },
         "fbx_file": { "description": "The file name written for the job's fbx_file, or null when none was asked for or the export failed.", "type": ["string", "null"] },
+        "mount": { "$ref": "#/definitions/mountOutput" },
         "thumbnail": { "$ref": "#/definitions/thumbnail" }
       }
     },

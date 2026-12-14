@@ -14,6 +14,7 @@ add_library(plynth_core STATIC
     src/catalog/Staging.cpp
     src/catalog/AssetImport.cpp
     src/catalog/AssetInfo.cpp
+    src/catalog/AssetMount.cpp
     src/catalog/SourceNotes.cpp
     src/catalog/ItemOverrides.cpp
     src/catalog/StairAssetInfo.cpp

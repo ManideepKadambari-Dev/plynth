@@ -83,6 +83,20 @@
         "bulb_slots": { "description": "Material names of the asset that glow with the light: the bulb, tube or diffuser.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "default": [] }
       }
     },
+    "mount": {
+      "description": "Issue 293. Where the import's mount check found the face the asset is fixed by: the canopy of a ceiling lamp, the back plate of a wall lamp, the base of a standing one. Faces are in the asset's own frame as stored: top +z, bottom -z, back +y, front -y, left -x, right +x. Missing when the asset was not checked.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["unknown", "ceiling", "wall", "stand"] },
+        "face": { "enum": ["top", "bottom", "back", "front", "left", "right", null] },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "turns": { "description": "Quarter turns about X, then Y, then Z that would put the face where its kind needs it. All 0 when it is right.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "enum": [0, 90, 180, 270] } },
+        "applied": { "description": "The quarter turns the import applied by itself.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "enum": [0, 90, 180, 270] } },
+        "reason": { "type": "string" }
+      }
+    },
     "supports": {
       "description": "The flat places set dressing may put props on (asset-supports.schema.json), measured at cleanup. Missing until the asset was measured for them; such an asset is cleaned once more when it is refreshed.",
       "type": "array",

@@ -95,6 +95,7 @@ struct FetchOutput {
     std::string license;   // a license id, or empty
     std::string reference; // the item's page address or the store's id for it, or empty
     std::string material;  // material fetches only
+    std::string category;  // the store's category of the item, such as "ceiling-light", or empty
 };
 
 // Reads and checks a fetch result. BadFile when a field is missing, kind is unknown, or file is absolute or

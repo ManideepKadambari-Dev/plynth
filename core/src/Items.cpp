@@ -565,6 +565,7 @@ std::string_view itemProblemName(ItemProblemKind kind)
     case ItemProblemKind::GeneratorUnavailable: return "generator_unavailable";
     case ItemProblemKind::GeneratorChanged: return "generator_changed";
     case ItemProblemKind::OffCeiling: return "off_ceiling";
+    case ItemProblemKind::WrongMount: return "wrong_mount";
     }
     return "no_room";
 }
@@ -593,7 +594,7 @@ double ceilingOver(const Floor& floor, const Item& item)
 
 // The problems of one item, using the context of its floor.
 std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& context, const Item& item, const AssetLookup& lookup,
-                                     const GeneratorItemLookup& generators)
+                                     const GeneratorItemLookup& generators, const AssetMountLookup& mounts)
 {
     std::vector<ItemProblem> found;
     const auto add = [&](ItemProblemKind kind, Id other, std::string message) {
@@ -709,6 +710,15 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
             add(ItemProblemKind::SizeChanged, {}, label + " has another size than asset " + item.asset + " has in the library.");
         }
     }
+    if (mounts && !item.generator && itemMountKind(item) != ItemMountKind::None) {
+        const bool ceiling = itemMountKind(item) == ItemMountKind::Ceiling;
+        const MountFace wanted = ceiling ? MountFace::Top : MountFace::Back;
+        if (const std::optional<AssetMount> mount = mounts(item.asset); mount && mount->face && *mount->face != wanted) {
+            add(ItemProblemKind::WrongMount, {},
+                label + (ceiling ? " hangs from the ceiling" : " hangs on a wall") + ", but asset " + item.asset + " is fixed by its " +
+                    std::string(mountFaceName(*mount->face)) + ". Turn it with plynth assets mount " + item.asset + " --apply.");
+        }
+    }
     return found;
 }
 
@@ -723,7 +733,13 @@ std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const A
 std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const AssetLookup& lookup,
                                    const GeneratorItemLookup& generators)
 {
-    return problemsFor(floor, makeContext(floor), item, lookup, generators);
+    return checkItem(floor, item, lookup, generators, AssetMountLookup{});
+}
+
+std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const AssetLookup& lookup,
+                                   const GeneratorItemLookup& generators, const AssetMountLookup& mounts)
+{
+    return problemsFor(floor, makeContext(floor), item, lookup, generators, mounts);
 }
 
 // The problems of every item on the floor.
@@ -734,11 +750,17 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
 
 std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup, const GeneratorItemLookup& generators)
 {
+    return itemProblems(floor, lookup, generators, AssetMountLookup{});
+}
+
+std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup, const GeneratorItemLookup& generators,
+                                      const AssetMountLookup& mounts)
+{
     std::vector<ItemProblem> all;
     if (floor.items.empty()) return all;
     const FloorContext context = makeContext(floor);
     for (const Item& item : floor.items) {
-        for (ItemProblem& p : problemsFor(floor, context, item, lookup, generators)) all.push_back(std::move(p));
+        for (ItemProblem& p : problemsFor(floor, context, item, lookup, generators, mounts)) all.push_back(std::move(p));
     }
     return all;
 }

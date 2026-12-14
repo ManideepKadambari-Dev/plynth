@@ -4,6 +4,7 @@
 #include "Plan.h"
 #include "Project.h"
 #include "Status.h"
+#include "catalog/AssetMount.h"
 
 #include <array>
 #include <functional>
@@ -184,6 +185,8 @@ enum class ItemProblemKind {
                           // size worked out from them differs from the stored one
     OffCeiling,           // "off_ceiling": a ceiling item's top is further than kItemOffCeilingTolerance from the
                           // underside of its room's ceiling
+    WrongMount,           // "wrong_mount" (issue 293): a ceiling or wall item whose asset's mount check found its
+                          // mounting face somewhere other than its top (ceiling) or its back (wall)
 };
 
 // The stable lower case name of a problem kind, used by the CLI as a warning code.
@@ -212,22 +215,31 @@ struct GeneratorItemState {
 // Made with generatorItemLookupFor (Generators.h).
 using GeneratorItemLookup = std::function<std::optional<GeneratorItemState>(const GeneratorUse& use)>;
 
+// Says what the library knows about where an asset is fixed (AssetInfo::mount): empty when the asset is missing or
+// was not checked. Made from the catalog with assetMountLookupFor (catalog/ItemAssets.h).
+using AssetMountLookup = std::function<std::optional<AssetMount>(std::string_view asset)>;
+
 // The problems of one item as it would be on the floor: an item with the id of one already there stands in
 // for it, so a command or a drag preview can check the result before it runs. Overlaps are checked against the
 // floor's other items. MissingAsset and SizeChanged are checked only when lookup is given, and only for asset
 // items. MissingGenerator, GeneratorUnavailable and GeneratorChanged are checked only when generators is given,
-// and only for generator items. Each overlapping item, wall or opening gives its own entry. Order: as
-// ItemProblemKind, then by the other id.
-// The first form passes no generator lookup.
+// and only for generator items. WrongMount is checked only when mounts is given, for asset items that hang on a wall
+// or from the ceiling. Each overlapping item, wall or opening gives its own entry. Order: as ItemProblemKind, then by
+// the other id.
+// The first form passes no generator lookup, the first two no mount lookup.
 std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const AssetLookup& lookup = {});
 std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const AssetLookup& lookup,
                                    const GeneratorItemLookup& generators);
+std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const AssetLookup& lookup,
+                                   const GeneratorItemLookup& generators, const AssetMountLookup& mounts);
 
 // The problems of every item on the floor, in the floor's item order (checkItem for each). The app draws those
 // items in Signal amber and the CLI lists them.
 std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup = {});
 std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup,
                                       const GeneratorItemLookup& generators);
+std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup,
+                                      const GeneratorItemLookup& generators, const AssetMountLookup& mounts);
 
 // The height of a room's ceiling underside above the floor's level: the room's ceiling (the floor's ceiling height
 // unless the room has its own, SplitLevels.h) less the drop of the room's false ceiling (FalseCeilings.h) when it has
