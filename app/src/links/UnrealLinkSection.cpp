@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -624,8 +625,8 @@ void UnrealLinkSection::addGameSettings(
           tr("Your own window Blueprint, placed in place of Plynth's at each window. Empty: Plynth's window"),
           false, &plynth::EngineLinkOptions::windowClass);
     field(tr("Light class"), options_.lightClass, tr("Plynth's lights"),
-          tr("Your own light Blueprint, placed in place of each light with its Intensity, LightColor, AttenuationRadius "
-             "and Room. Empty: Plynth's lights and the building's light switch, which turns rooms on, off and dims them"),
+          tr("Your own light Blueprint, placed in place of each light with its Intensity, LightColor, AttenuationRadius, "
+             "CastShadows and Room. Empty: Plynth's lights and the building's light switch, which turns rooms on, off and dims them"),
           false, &plynth::EngineLinkOptions::lightClass);
     field(tr("Building type"), options_.buildingType, tr("None"),
           tr("The kind of building, for example House. It reaches Unreal as the actor tag Type.House, next to the "
@@ -697,6 +698,29 @@ void UnrealLinkSection::addGameSettings(
     });
     switches_.append(lightScale);
     game->addRow(tr("Light brightness"), lightScale);
+    auto* shadowsPerRoom = new QSpinBox(game);
+    shadowsPerRoom->setRange(0, plynth::kMaxShadowsPerRoom);
+    shadowsPerRoom->setValue(options_.shadowsPerRoom);
+    shadowsPerRoom->setSpecialValueText(tr("None"));
+    shadowsPerRoom->setFont(t.font(TextRole::Mono));
+    shadowsPerRoom->setStyle(t.controlStyle());
+    shadowsPerRoom->setEnabled(!options_.allShadows);
+    shadowsPerRoom->setToolTip(tr("How many lights in one room cast shadows in Unreal Engine: the room's main light "
+                                  "first, then its strongest. The rest light the room without shadows, so Virtual Shadow "
+                                  "Maps stay sharp. Outside the rooms only main lights cast shadows. A project light "
+                                  "budget that is on decides instead"));
+    connect(shadowsPerRoom, &QSpinBox::editingFinished, this, [this, shadowsPerRoom] {
+        const int value = shadowsPerRoom->value();
+        if (value == options_.shadowsPerRoom)
+            return;
+        saveLink([value](plynth::EngineLinkOptions& link) { link.shadowsPerRoom = value; });
+    });
+    switches_.append(shadowsPerRoom);
+    game->addRow(tr("Shadows per room"), shadowsPerRoom);
+    game->addWide(addBox(game, tr("Every light casts shadows"), options_.allShadows,
+                         tr("On: every real light casts shadows with no limit, as before 0.6.1. Many shadowed lights on "
+                            "one place make Unreal draw blocky shadows. Off: the shadows per room above"),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.allShadows = on; }); }));
     game->addWide(addBox(game, tr("Doors and windows open only near the player"), options_.openingsNear,
                          tr("On: doors and windows are still meshes of the building and become real door and window "
                             "actors that open and close only near the player, so a city of buildings holds few actors. "
@@ -732,7 +756,8 @@ void UnrealLinkSection::addGameSettings(
         options_.nanite != plain.nanite || options_.lods != plain.lods ||
         options_.cheapSmallProps != plain.cheapSmallProps || options_.lightDistance != plain.lightDistance ||
         options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius ||
-        options_.packedLevel != plain.packedLevel || options_.lightScale != plain.lightScale)
+        options_.packedLevel != plain.packedLevel || options_.lightScale != plain.lightScale ||
+        options_.shadowsPerRoom != plain.shadowsPerRoom || options_.allShadows != plain.allShadows)
         game->setFolded(false);
     column_->addWidget(game);
 }
