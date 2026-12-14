@@ -161,8 +161,14 @@ struct AssetInfo {
     // info.json "parts". Empty (no value) in files written before 0.3.0; rescan then lists the asset in
     // needsRefresh so it is cleaned once more and gets them.
     std::optional<std::vector<AssetPart>> parts;
-    // info.json "light" (plan 0.5.3): the real light the asset carries. Empty: none.
-    std::optional<AssetLight> light;
+    // info.json "lights" (issue 291; "light" before, one light, still read): the real lights the asset carries, in order.
+    // Empty: none.
+    std::vector<AssetLight> lights;
+    // info.json "glows" (issue 291): the glow colour and strength of materials that differ from those of their lights.
+    std::vector<AssetGlow> glows;
+    // info.json "pieces" (issue 294): the separate pieces of each material, measured at import and refresh, where the
+    // lights are put when bulb slots are set. Empty (no value) when the asset was not measured for them yet.
+    std::optional<std::vector<AssetMaterialPieces>> pieces;
     // info.json "collision_hulls": how many convex collision shapes the model file brought (UCX_ meshes and the
     // like), kept in asset.blend in the collection "<id>_collision". The build and the exports use them as the
     // asset's collision in place of the one hull Plynth makes. 0, and not written: it brought none.

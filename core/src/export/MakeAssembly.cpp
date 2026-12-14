@@ -762,6 +762,17 @@ void addGlow(ExportAssembly& out, const Id& id, const std::string& material, dou
     out.glow.push_back({id, material, nits});
 }
 
+// True when the build gives a lamp asset's lights for the light marker of an id: its asset carries lights.
+bool lampGivesLights(const BuildPlan& geometry, const Id& id)
+{
+    for (const std::vector<SpotLight>& floor : geometry.spotLights) {
+        for (const SpotLight& spot : floor) {
+            if (spot.id == id) return true;
+        }
+    }
+    return false;
+}
+
 // The lights of the plan and the build: markers as point lights, strips as rect lights, downlights as spot lights.
 // Each carries the tags of its room, so a game can switch the lights of one room. Brightness comes from the build
 // (LightOutput.h); the range ends at the far corner of the light's room, or for a light outside every room at the
@@ -774,6 +785,8 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
 {
     const auto plannedOf = [&](const Id& id) -> const PlannedLight* { return lights && lights->enabled ? lights->find(id) : nullptr; };
     for (const GameplayLight& marker : planLights(plan)) {
+        // A marker whose lamp asset carries lights gives those, below, in place of its own (issue 291).
+        if (lampGivesLights(geometry, marker.id)) continue;
         const PlannedLight* planned = plannedOf(marker.id);
         if (planned && !planned->real) continue;
         AssemblyComponent c;
@@ -848,7 +861,9 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
             std::optional<Vec3> facing;
             if (c.light == AssemblyLightKind::Point) {
                 c.transform.location = spot.position;
-                if (!room) facing = wallLampFacing(data, spot.position);
+                // A tube lies along the light's forward axis (issue 294).
+                if (spot.length > 0.0) c.transform = aimedTransform(spot.position, spot.facing);
+                else if (!room) facing = wallLampFacing(data, spot.position);
             } else {
                 c.transform = aimedTransform(spot.position, spot.facing);
                 facing = spot.facing;
@@ -864,6 +879,10 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
             } else if (facing) {
                 makeWallLamp(c, spot.position, *facing);
             }
+            // The bulb's size (issue 294): soft shadows as wide as the bulb, and a tube along the light's forward axis.
+            c.sourceRadius = spot.radius;
+            c.softSourceRadius = spot.radius;
+            c.sourceLength = spot.length;
             c.radius = pieceRange(data, room, spot.position, facing, c.intensityLm);
             c.castShadows = true;
             applyPlanned(c, planned);
@@ -1044,6 +1063,9 @@ void roundAssembly(ExportAssembly& assembly)
         c.radius = r(c.radius);
         for (double& v : c.rectSize) v = r(v);
         for (double& v : c.coneAngles) v = r(v);
+        c.sourceRadius = r(c.sourceRadius);
+        c.softSourceRadius = r(c.softSourceRadius);
+        c.sourceLength = r(c.sourceLength);
         for (Vec3& p : c.points) vec(p);
     }
     for (AssemblyGlow& glow : assembly.glow) glow.nits = r(glow.nits);

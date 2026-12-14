@@ -212,6 +212,20 @@ class InstancePlanTests(unittest.TestCase):
         self.assertEqual(wanted["vectors"]["EmissiveColor"], [1.0, 0.8, 0.5, 1.0])
         self.assertEqual(wanted["scalars"]["EmissiveStrength"], 5.0 * instance_plan.EMISSIVE_STRENGTH_SCALE)
 
+    # Issue 290: the glow of a lamp's bulb is in nits and follows the send's light scale; other glows do not.
+    def test_a_lamp_glow_follows_the_light_scale(self):
+        entry = material("Lamp_Bulb", settings={"emissive": {"colour": [1.0, 0.8, 0.6], "strength": 38000.0,
+                                                             "follows_lights": True}})
+        wanted = instance_plan.plan(entry, {}, glow_scale=0.005)
+        self.assertTrue(wanted["switches"]["UseEmissive"])
+        self.assertAlmostEqual(wanted["scalars"]["EmissiveStrength"], 190.0)
+        self.assertEqual(instance_plan.plan(entry, {}, glow_scale=1.0)["scalars"]["EmissiveStrength"],
+                         instance_plan.MAX_LAMP_GLOW)
+        strip = material("Light_Strip", klass="light", settings={"emissive": {"colour": [1.0, 0.8, 0.5], "strength": 5.0}})
+        self.assertEqual(instance_plan.plan(strip, {}, glow_scale=0.005)["scalars"]["EmissiveStrength"],
+                         5.0 * instance_plan.EMISSIVE_STRENGTH_SCALE)
+        materials_file.validate(document([entry], [("Lamp_Bulb", "Lamp_Bulb")]))
+
     def test_two_sided_is_carried(self):
         self.assertTrue(self.plan(material("A", two_sided=True))["two_sided"])
 

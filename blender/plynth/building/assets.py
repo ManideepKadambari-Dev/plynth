@@ -54,6 +54,7 @@ def run(ctx):
 def prepare_materials(ctx, asset, collection):
     wanted = {entry["name"]: entry["maps"] for entry in asset.get("materials", [])}
     by_name = {entry["name"]: entry for entry in asset.get("materials", [])}
+    glows = {glow["slot"]: glow for glow in asset.get("glows", [])}
     found = []
     for obj in collection.all_objects:
         if obj.type != "MESH":
@@ -87,8 +88,8 @@ def prepare_materials(ctx, asset, collection):
                   "asset": asset["id"], "maps": maps, "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
         add_source_surface(listed, mat, by_name[name])
         materials.add_extra_values(listed, maps, values)
-        glow = asset.get("glow")
-        if glow and name in glow["slots"]:
+        glow = glows.get(name)
+        if glow:
             make_glow(mat, glow)
             listed["emission"] = materials.emission_of((glow["colour"], glow["strength"]))
         materials.mark_glass(listed, mat)
@@ -115,8 +116,9 @@ def first_uv_maps(objects, named):
     meshes.unify_object_uv_maps(objects, named)
 
 
-# Makes a material glow with a lamp's colour at its strength: the emission of its principled shader, so the bulb, tube or
-# diffuser of the asset looks lit in the 3D view and renders, and the export carries the glow to the engine.
+# Makes a material glow with its colour at its strength (a lamp asset's glow of the job, issue 291): the emission of its
+# principled shader, so the bulb, tube or diffuser of the asset looks lit in the 3D view and renders, and the export
+# carries the glow to the engine.
 def make_glow(mat, glow):
     shader = next((node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
     if shader is None:

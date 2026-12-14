@@ -327,7 +327,9 @@ TEST_CASE("assets light sets, shows and removes the light an asset carries", "[c
     CHECK(light.at("angle") == 45.0);
     CHECK(light.at("offset").at(2) == 0.4);
     CHECK(light.at("bulb_slots").at(0) == "Bulb");
-    CHECK(readFile(folder / "info.json").find("\"light\"") != std::string::npos);
+    CHECK(set.answer.at("result").at("lights").size() == 1);
+    CHECK(set.answer.at("result").at("glows").at(0).at("slot") == "Bulb");
+    CHECK(readFile(folder / "info.json").find("\"lights\"") != std::string::npos);
 
     const auto shown = runChecked({"assets", "info", "lamp"});
     REQUIRE(shown.exitCode == kExitOk);
@@ -342,5 +344,84 @@ TEST_CASE("assets light sets, shows and removes the light an asset carries", "[c
     const auto cleared = runChecked({"assets", "light", "lamp", "--none"});
     REQUIRE(cleared.exitCode == kExitOk);
     CHECK(cleared.answer.at("result").at("light").is_null());
-    CHECK(readFile(folder / "info.json").find("\"light\"") == std::string::npos);
+    CHECK(readFile(folder / "info.json").find("\"lights\"") == std::string::npos);
+}
+
+TEST_CASE("assets light puts a light at each measured bulb, changes one light and sets a glow", "[cli][assets][light]") {
+    SettingsReset reset;
+    TempFolder temp("assets-light-bulbs");
+    makeLibrary(temp);
+    {
+        const auto library = temp.path() / "Library";
+        plynth::Status status;
+        auto catalog = plynth::AssetCatalog::open(plynth::libraryPaths(library), status);
+        REQUIRE(status.ok());
+        const auto folder = catalog->paths().assetItems / "pendant";
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "asset.blend", std::ios::binary) << "x";
+        plynth::AssetInfo info;
+        info.id = "pendant";
+        info.name = "Pendant";
+        info.categories = {"chair"};
+        info.source.kind = "local_file";
+        info.source.reference = "pendant.obj";
+        info.source.importedAt = plynth::sessionNow();
+        info.size = {0.9, 0.2, 0.8};
+        info.triangles = 12;
+        info.blendBytes = 1;
+        info.blenderVersion = "5.2.0";
+        info.materials = {"Bulb", "Metal"};
+        info.pieces = std::vector<plynth::AssetMaterialPieces>{
+            {"Bulb", {plynth::AssetPiece{{-0.3, 0.0, 0.5}, {0.08, 0.08, 0.1}, 0.02},
+                      plynth::AssetPiece{{0.0, 0.0, 0.5}, {0.08, 0.08, 0.1}, 0.02},
+                      plynth::AssetPiece{{0.3, 0.0, 0.5}, {0.08, 0.08, 0.1}, 0.02}}}};
+        REQUIRE(plynth::writeAssetInfo(folder / "info.json", info).ok());
+        REQUIRE(catalog->indexAsset(info).ok());
+    }
+
+    const auto placed = runChecked({"assets", "light", "pendant", "--power", "30", "--bulb-slot", "Bulb"});
+    REQUIRE(placed.exitCode == kExitOk);
+    const auto& lights = placed.answer.at("result").at("lights");
+    REQUIRE(lights.size() == 3);
+    CHECK(lights.at(0).at("type") == "point");
+    CHECK(lights.at(0).at("power") == 10.0);
+    CHECK(lights.at(0).at("offset").at(0) == -0.3);
+    CHECK(lights.at(0).at("radius").get<double>() > 0.0);
+    CHECK(placed.answer.at("result").at("measured") == true);
+
+    // Without --light, --power is what the lamp gives in all.
+    const auto total = runChecked({"assets", "light", "pendant", "--power", "60"});
+    REQUIRE(total.exitCode == kExitOk);
+    CHECK(total.answer.at("result").at("lights").at(2).at("power") == 20.0);
+
+    const auto one = runChecked({"assets", "light", "pendant", "--light", "2", "--colour", "1,0,0"});
+    REQUIRE(one.exitCode == kExitOk);
+    CHECK(one.answer.at("result").at("lights").at(1).at("colour").at(1) == 0.0);
+    CHECK(one.answer.at("result").at("lights").at(0).at("colour").at(1) == 0.9);
+
+    CHECK(errorCode(runChecked({"assets", "light", "pendant", "--offset", "0,0,1"})) == "bad_arguments");
+    CHECK(errorCode(runChecked({"assets", "light", "pendant", "--light", "9", "--power", "1"})) == "not_found");
+    CHECK(errorCode(runChecked({"assets", "light", "pendant", "--light", "1"})) == "bad_arguments");
+    CHECK(errorCode(runChecked({"assets", "light", "pendant", "--glow-strength", "100"})) == "bad_arguments");
+
+    const auto glow = runChecked({"assets", "light", "pendant", "--glow-slot", "Bulb", "--glow-colour", "0,0,1",
+                                  "--glow-strength", "900"});
+    REQUIRE(glow.exitCode == kExitOk);
+    const auto& glows = glow.answer.at("result").at("glows");
+    REQUIRE(glows.size() == 1);
+    CHECK(glows.at(0).at("strength") == 900.0);
+    CHECK(glows.at(0).at("colour").at(2) == 1.0);
+    CHECK(glows.at(0).at("own") == true);
+
+    const auto autoGlow = runChecked({"assets", "light", "pendant", "--glow-auto"});
+    REQUIRE(autoGlow.exitCode == kExitOk);
+    CHECK(autoGlow.answer.at("result").at("glows").at(0).at("own") == false);
+
+    const auto added = runChecked({"assets", "light", "pendant", "--add-light", "--type", "spot", "--offset", "0,0,0.2"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK(added.answer.at("result").at("lights").size() == 4);
+    const auto removed = runChecked({"assets", "light", "pendant", "--remove-light", "4"});
+    REQUIRE(removed.exitCode == kExitOk);
+    CHECK(removed.answer.at("result").at("lights").size() == 3);
+    CHECK(errorCode(runChecked({"assets", "light", "pendant", "--remove-light", "4"})) == "not_found");
 }

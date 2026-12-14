@@ -67,20 +67,53 @@
       }
     },
     "light": {
-      "description": "A real light the asset carries, such as the bulb of a lamp or a pendant. Placed items of the asset get it at their own place, following the item and its tilt. Positions and directions are in the asset's own frame: x right, y back (the front faces -y), z up, metres from the pivot (bottom centre). Written only when set.",
-      "type": "object",
-      "required": ["type"],
-      "additionalProperties": false,
-      "properties": {
-        "type": { "enum": ["point", "spot", "rect"] },
-        "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 }, "default": [1.0, 0.9, 0.8] },
-        "power": { "description": "Watts.", "type": "number", "minimum": 0, "maximum": 100000, "default": 10 },
-        "angle": { "description": "Spot only: the full cone in degrees.", "type": "number", "exclusiveMinimum": 0, "maximum": 180, "default": 60 },
-        "width": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
-        "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
-        "offset": { "description": "Where the bulb is.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, 0.5] },
-        "facing": { "description": "The way a spot or rect shines.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, -1] },
-        "bulb_slots": { "description": "Material names of the asset that glow with the light: the bulb, tube or diffuser.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "default": [] }
+      "description": "Files written before issue 291: the one light of the asset, read as \"lights\" with that light. Never written now; a file has \"light\" or \"lights\", not both.",
+      "$ref": "#/definitions/assetLight"
+    },
+    "lights": {
+      "description": "The real lights the asset carries, such as the bulbs of a lamp, or white headlights and red tail lights. Placed items of the asset get them at their own place, following the item and its tilt. Positions and directions are in the asset's own frame: x right, y back (the front faces -y), z up, metres from the pivot (bottom centre). Written only when there are some.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/assetLight" }
+    },
+    "glows": {
+      "description": "The glow of materials of the asset that differ from that of their lights. Written only when there are some.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "description": "A material name of the asset.", "type": "string", "minLength": 1 },
+          "colour": { "description": "Left out: the colour of its lights.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+          "strength": { "description": "Candela per square metre (nits). Left out: the lumens of its lights over pi times its area.", "type": "number", "minimum": 0, "maximum": 10000000 }
+        }
+      }
+    },
+    "pieces": {
+      "description": "The separate pieces of each material, measured at import and refresh: touching islands of its faces are one piece, and a material of more than 16 has one for all. A light is put at the pieces of its bulb slots. Missing until the asset was measured for them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["material", "pieces"],
+        "additionalProperties": false,
+        "properties": {
+          "material": { "type": "string", "minLength": 1 },
+          "pieces": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "required": ["centre", "size", "area"],
+              "additionalProperties": false,
+              "properties": {
+                "centre": { "description": "The middle of its box in the asset's frame, metres.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+                "size": { "description": "Its box along x, y and z in metres.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0 } },
+                "area": { "description": "The area of its faces in square metres.", "type": "number", "minimum": 0 }
+              }
+            }
+          }
+        }
       }
     },
     "supports": {
@@ -185,6 +218,25 @@
     }
   },
   "definitions": {
+    "assetLight": {
+      "description": "One real light of an asset.",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["point", "spot", "rect"] },
+        "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 }, "default": [1.0, 0.9, 0.8] },
+        "power": { "description": "Watts.", "type": "number", "minimum": 0, "maximum": 100000, "default": 10 },
+        "angle": { "description": "Spot only: the full cone in degrees.", "type": "number", "exclusiveMinimum": 0, "maximum": 180, "default": 60 },
+        "width": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
+        "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
+        "offset": { "description": "Where the bulb is.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, 0.5] },
+        "facing": { "description": "The way a spot or rect shines, and the way a tube runs.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, -1] },
+        "radius": { "description": "Point and spot: the bulb's radius in metres, for soft shadows. Left out: 0, a light from a point.", "type": "number", "minimum": 0, "maximum": 10 },
+        "length": { "description": "Point: the length of a tube along facing, in metres. Left out: 0.", "type": "number", "minimum": 0, "maximum": 100 },
+        "bulb_slots": { "description": "Material names of the asset that glow with this light: the bulb, tube or diffuser.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "default": [] }
+      }
+    },
     "map": {
       "description": "from: file (detail is the source image's name), value (detail is the number), baked (rendered with Eevee), none (no map, file null).",
       "type": "object",

@@ -72,6 +72,8 @@ def run(ctx):
         "supports": ctx.state.get("supports", []),
         "parts": ctx.state.get("parts", []),
     }
+    if "pieces" in ctx.state:
+        ctx.output["pieces"] = ctx.state["pieces"]
     if "look" in ctx.state:
         ctx.output["look"] = ctx.state["look"]
     if ctx.state.get("collision_hulls"):

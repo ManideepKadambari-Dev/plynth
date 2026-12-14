@@ -3878,7 +3878,7 @@ An unknown kind and a height below 0 or above the ceiling are `invalid_value`. A
 
 Moves a light, changes its kind or height, or swaps it for a lamp asset. What you leave out stays. Give at least one of `--x`, `--y`, `--z`, `--kind` and `--asset`. Changing the kind keeps the height. All changes are one step.
 
-`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its bulb (see `assets light`) at the marker's place, and the marker's light stays as it is, with its power, colour and place. Only the mesh changes. `--asset none` goes back to the plain light. An asset that is not in the library is refused with `not_found` (`--library <folder>` names another library; the default is the one in the settings). If the asset later goes missing or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
+`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its first bulb (see `assets light`) at the marker's place. A lamp that carries lights gives its own lights, of its own type, power and colour, in place of the marker's point light; a lamp that carries none keeps the marker's light as it is. `--asset none` goes back to the plain light. An asset that is not in the library is refused with `not_found` (`--library <folder>` names another library; the default is the one in the settings). If the asset later goes missing or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
 
 ```
 plynth light set l1 --x 4 --kind wall --z 2.0
@@ -7525,26 +7525,42 @@ The answer is the asset entry. An unknown category or license is `not_found` and
 
 ### assets light
 
-Shows, sets or removes the real light a lamp asset carries. With no option it shows the light (`null` when there is none). Options change the light that is there, or start from the defaults. The light is stored in the asset's `info.json` and `assets info` shows it.
+Shows, sets or removes the real lights a lamp asset carries and the glow of its materials. With no option it shows them: `light` is the first light (`null` when there is none), `lights` lists every light, `glows` lists each material that glows with its colour and strength, and `measured` says whether the asset's pieces were measured (see below). Options change the lights that are there, or start from one light with the defaults. The lights are stored in the asset's `info.json` and `assets info` shows them.
 
 | Option | Meaning |
 |---|---|
 | `--type point\|spot\|rect` | The kind of light. Default point. |
 | `--colour <r,g,b>` | Red, green and blue from 0 to 1. Default 1,0.9,0.8. |
-| `--power <watts>` | LED watts, 0 to 100000, about 100 lumens each like light strips and ceiling fixtures (10 W is 1000 lm). Default 10. |
+| `--power <watts>` | LED watts, 0 to 100000, about 100 lumens each like light strips and ceiling fixtures (10 W is 1000 lm). Default 10. Without `--light` it is what the asset gives in all, shared by its lights as they share it now. |
 | `--angle <degrees>` | Spot: the full cone, above 0 up to 180. Default 60. |
 | `--size <w,h>` | Rect: width and height in metres. Default 0.2,0.2. |
-| `--offset <x,y,z>` | Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own frame: x right, y back, z up. Default 0,0,0.5. |
-| `--facing <x,y,z>` | The way a spot or rect shines, in the same frame. Default 0,0,-1 (down). |
+| `--offset <x,y,z>` | Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own frame: x right, y back, z up. Default 0,0,0.5. With several lights, give `--light` too. |
+| `--facing <x,y,z>` | The way a spot or rect shines, and the way a tube runs, in the same frame. Default 0,0,-1 (down). |
+| `--radius <metres>` | Point and spot: the bulb's radius, 0 to 10, for soft shadows and highlights of the right size. Default 0, a light from a point. |
+| `--length <metres>` | Point: the length of a tube along `--facing`, 0 to 100. Default 0. |
 | `--bulb-slot <material>` | A material of the asset that glows with the light: the bulb, tube or diffuser. Repeatable. It must be one of the asset's materials (`assets info`). |
-| `--clear-bulb-slots` | Nothing of the asset glows. |
-| `--none` | Remove the light. Not with the other options. |
+| `--clear-bulb-slots` | Nothing of the asset glows with the light. |
+| `--at-bulbs` | Put a light inside each measured piece of the bulb slots, shaped by it (see below). New bulb slots do this too unless `--offset` is given. |
+| `--light <n>` | Change only light n, counted from 1. Without it the options change every light. |
+| `--add-light` | Add a light with the defaults and the other options. |
+| `--remove-light <n>` | Remove light n. |
+| `--glow-slot <material>` | A material whose glow the next options set. Repeatable. |
+| `--glow-colour <r,g,b>` | The glow colour of the `--glow-slot` materials. Default: the colour of their light. |
+| `--glow-strength <nits>` | The glow of the `--glow-slot` materials in nits (candela per square metre), 0 to 10000000. 0 turns the glow off. Default: their light's lumens over pi times their area. |
+| `--glow-auto` | Let the `--glow-slot` materials, or every material when none is named, glow as their lights do again. |
+| `--none` | Remove every light and glow. Not with the other options. |
 
 ```
 plynth assets light desk_lamp --type spot --power 12 --angle 50 --offset 0,0,0.4 --bulb-slot Bulb
+plynth assets light triple_pendant --power 30 --bulb-slot Bulb
+plynth assets light car --light 3 --colour 1,0,0 --glow-slot TailLens --glow-colour 1,0,0
 ```
 
-Every item of that asset then gets the light at its bulb, turned and tilted with the item, in the build, the 3D view, renders, FBX and glTF exports and the Unreal link (as a point, spot or rect light that moves with the building). The `bulb-slot` materials glow with the light's colour, in the 3D view, renders and exports, and in Unreal through the master material's `UseEmissive` switch. An unknown asset is `not_found`, a bad value `invalid_value`.
+**Lights at the bulbs.** At import, and when `assets thumbnail` measures an asset again, Blender measures the separate pieces of each material: touching islands count as one piece, so a bulb's glass and its filament are one. Naming bulb slots without `--offset` then puts one light inside each piece of those slots, the power shared evenly: a three bulb pendant gets three lights. Each light takes its shape from its piece: a rounded bulb gives a point light with the bulb's radius, a long thin part a point light with the tube's length along it, and a flat panel a rect light of its size shining out of its flat side. `--type` keeps the type you give and only the size and place follow the piece. An asset imported before 0.6.1 has no measured pieces: the light stays at its offset with the warning `not_measured`; run `assets thumbnail <id>` and then `assets light <id> --at-bulbs`.
+
+**Glow.** Each bulb slot glows with the colour of its light, as bright as the light's lumens over pi times the slot's measured area (a bulb of 3 cm radius when it was not measured), the brightness of a surface that gives out that light. `--glow-slot` with `--glow-colour` or `--glow-strength` sets a glow of its own, independent of the light, for example red tail lights beside white headlights, or a screen that glows without a light.
+
+Every item of that asset then gets its lights at their bulbs, turned and tilted with the item, in the build, the 3D view, renders, FBX and glTF exports and the Unreal link (as point, spot or rect lights that move with the building, with the bulb's radius and a tube's length as the light's source radius, soft source radius and source length). The glowing materials glow in the 3D view, renders and exports, and in Unreal on the library mesh itself, through the master material's `UseEmissive` switch, scaled with the light scale of the level as the lights are. A light marker swapped for a lamp asset (`light set --asset`) gives the asset's own lights in place of its own point light. An unknown asset is `not_found`, as is a `--light` or `--remove-light` number the asset does not have; a bad value is `invalid_value`.
 
 ### assets remove
 

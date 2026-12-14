@@ -28,6 +28,20 @@
         "materials": { "description": "Slot material name to the library material's maps (the build job's library material maps form).", "type": "object", "additionalProperties": { "type": "object" } }
       }
     },
+    "glows": {
+      "description": "Asset only, issue 290: the materials of a lamp asset that glow, with their colour and Blender emission strength, so the mesh file carries the glow too. Written only when some glow.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot", "colour", "strength"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "type": "string", "minLength": 1 },
+          "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+          "strength": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
     "mesh_name": { "description": "Asset only: the mesh name, SM_<AssetPascal>[_<variant>].", "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
     "texture_prefix": { "description": "Asset only: the start of every texture name.", "type": "string" },
     "maps": { "description": "Material only: the library material's maps, absolute paths (the build job's library material maps form).", "type": "object" },

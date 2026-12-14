@@ -163,6 +163,48 @@ std::vector<AssetMaterial> readMaterialMaps(const Json& list)
     return out;
 }
 
+// Three numbers at a key.
+std::array<double, 3> triple(const Json& object, const char* key, const std::string& where)
+{
+    const Json& list = field(object, key, where);
+    if (!list.is_array() || list.size() != 3) throw Problem{where + "/" + key, "Must be a list of three numbers."};
+    std::array<double, 3> out{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (!list[i].is_number()) throw Problem{where + "/" + key, "Must be a list of three numbers."};
+        out[i] = list[i].get<double>();
+    }
+    return out;
+}
+
+// Reads the measured pieces of each material of an output.
+std::vector<AssetMaterialPieces> readPieces(const Json& list)
+{
+    if (!list.is_array()) throw Problem{"/output/pieces", "Must be a list."};
+    std::vector<AssetMaterialPieces> out;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const std::string where = "/output/pieces/" + std::to_string(i);
+        const Json& name = field(list[i], "material", where);
+        if (!name.is_string()) throw Problem{where + "/material", "Must be text."};
+        AssetMaterialPieces material;
+        material.material = name.get<std::string>();
+        const Json& pieces = field(list[i], "pieces", where);
+        if (!pieces.is_array()) throw Problem{where + "/pieces", "Must be a list."};
+        for (std::size_t k = 0; k < pieces.size(); ++k) {
+            const std::string at = where + "/pieces/" + std::to_string(k);
+            AssetPiece piece;
+            piece.centre = triple(pieces[k], "centre", at);
+            piece.size = triple(pieces[k], "size", at);
+            const Json& area = field(pieces[k], "area", at);
+            if (!area.is_number()) throw Problem{at + "/area", "Must be a number."};
+            piece.area = area.get<double>();
+            material.pieces.push_back(piece);
+        }
+        out.push_back(std::move(material));
+    }
+    if (const Status s = checkAssetPieces(out); !s.ok()) throw Problem{"/output/pieces", s.message};
+    return out;
+}
+
 // Reads the parts of a cleanup output.
 std::vector<AssetPart> readParts(const Json& list)
 {
@@ -217,6 +259,7 @@ void readMeasures(const Json& output, AssetJobOutput& out)
     out.objects = static_cast<int>(count(output, "objects", "/output"));
     out.materials = textList(field(output, "materials", "/output"), "/output/materials");
     out.textures = textList(field(output, "textures", "/output"), "/output/textures");
+    if (output.contains("pieces")) out.pieces = readPieces(output["pieces"]);
 }
 
 }

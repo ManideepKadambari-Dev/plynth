@@ -86,6 +86,17 @@ def fixed_scale(ctx):
     return float(value)
 
 
+# Returns the factor this send scales the lights by, worked out once for the send: the glow of a lamp asset's bulb is
+# scaled by it too (issue 290), before the lights are planned, so a bulb is as much brighter than the room as its light.
+def glow_scale(ctx):
+    found = getattr(ctx, "glow_scale", None)
+    if found is None:
+        fixed = fixed_scale(ctx)
+        found = fixed if fixed is not None else scale_for(level_sun_lux())
+        ctx.glow_scale = found
+    return found
+
+
 # Scales the brightness of every planned light, Plynth's own and the user's light class, to the link's fixed scale or
 # else to the level's sun or moon, sends Plynth's warm white as a warm lamp, and notes the factor in the result.
 # Returns the factor.

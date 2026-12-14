@@ -141,6 +141,9 @@
                 "cast_shadows": { "type": "boolean" },
                 "rect_size": { "description": "Rect lights: width and height of the emitting rectangle in metres. Written only for rect lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0 } },
                 "cone_angles": { "description": "Spot lights: inner and outer cone half angles in degrees, inner not above outer. Written only for spot lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 90 } },
+                "source_radius": { "description": "Point and spot lights: the radius of the bulb in metres. Written only when above 0.", "type": "number", "minimum": 0 },
+                "soft_source_radius": { "description": "Point and spot lights: the radius that softens the shadows, in metres. Written only when above 0.", "type": "number", "minimum": 0 },
+                "source_length": { "description": "Point and spot lights: the length of a tube along the light's forward axis, in metres. Written only when above 0.", "type": "number", "minimum": 0 },
                 "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
               }
             }

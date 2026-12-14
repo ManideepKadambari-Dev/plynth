@@ -369,8 +369,19 @@ Json assetLightEntry(const AssetLight& light) {
     entry["height"] = light.height;
     entry["offset"] = Json::array({light.offset[0], light.offset[1], light.offset[2]});
     entry["facing"] = Json::array({light.facing[0], light.facing[1], light.facing[2]});
+    entry["radius"] = light.radius;
+    entry["length"] = light.length;
     entry["bulb_slots"] = light.bulbSlots;
     return entry;
+}
+
+// The JSON form of the lights of an asset, in order.
+Json assetLightsEntry(const std::vector<AssetLight>& lights) {
+    Json list = Json::array();
+    for (const AssetLight& light : lights) {
+        list.push_back(assetLightEntry(light));
+    }
+    return list;
 }
 
 Json assetEntry(const AssetRecord& record) {
@@ -414,7 +425,10 @@ Json assetEntry(const AssetRecord& record) {
     }
     entry["thumbnail"] = std::move(thumbnail);
     entry["folder"] = pathToUtf8(record.folder);
-    if (info.status.ok() && info.info.light) entry["light"] = assetLightEntry(*info.info.light);
+    if (info.status.ok() && !info.info.lights.empty()) {
+        entry["light"] = assetLightEntry(info.info.lights.front());
+        entry["lights"] = assetLightsEntry(info.info.lights);
+    }
     return entry;
 }
 

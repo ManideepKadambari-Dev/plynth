@@ -179,8 +179,8 @@ private:
     {
         if (!set.asset || !input.asset) return;
         const std::optional<PartAssetState> state = input.asset(set.asset->id);
-        if (!state || !state->light) return;
-        const AssetLight& light = *state->light;
+        if (!state || state->lights.empty()) return;
+        const AssetLight& light = state->lights.front();
         const std::size_t count = std::min(out.assets.size() - firstAsset, out.spots.size() - firstSpot);
         for (std::size_t i = 0; i < count; ++i) {
             const PartAssetPlacement& placed = out.assets[firstAsset + i];

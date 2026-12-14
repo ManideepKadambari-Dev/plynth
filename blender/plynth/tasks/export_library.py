@@ -47,6 +47,8 @@ def check_params(params):
         if not isinstance(variant, dict) or not isinstance(variant.get("hidden_parts"), list) \
                 or not isinstance(variant.get("materials"), dict):
             raise WorkerError("bad_job", "The job has no variant.")
+        if not isinstance(params.get("glows", []), list):
+            raise WorkerError("bad_job", "The job's glows are not a list.")
     elif not isinstance(params.get("maps"), dict):
         raise WorkerError("bad_job", "The job has no maps.")
 
@@ -100,6 +102,8 @@ def asset_object(params, collection_target):
     plan = {}
     translucent = set()
     by_name = {entry["name"]: entry for entry in params["materials"]}
+    # Issue 290: the bulb of a lamp glows in the mesh file too, as it does in the build.
+    glows = {plain_name(glow["slot"]): glow for glow in params.get("glows", [])}
     used = sorted({m for obj in loaded.all_objects if obj.type == "MESH" for m in obj.data.materials if m is not None},
                   key=lambda m: m.name)
     # Each material is known by its asset's own name, number and all, so X and X.001 keep their own slots and maps
@@ -123,6 +127,9 @@ def asset_object(params, collection_target):
             shading.apply_maps(mat, shading_maps, None, entry.get("surface"))
         except shading.MapError as error:
             raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (name, asset_id, error))
+        glow = glows.get(name) or glows.get(plain_name(name))
+        if glow:
+            build_assets.make_glow(mat, glow)
         made[name] = mat
         plan[mat.name] = {"material": mat, "entry": {"asset": asset_id, "material": None}, "base": None}
         if is_translucent(mat, ()):
