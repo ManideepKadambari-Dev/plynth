@@ -476,6 +476,15 @@ void AssetsPanel::buildDetails()
     lightOn_->setToolTip(tr("Switch on to give every item of this asset a light"));
     lightSection_->addWide(lightOn_);
     connect(lightOn_, &QCheckBox::toggled, this, [this]() { saveLight(); });
+    lightPick_ = new QComboBox(body);
+    lightPick_->setStyle(t.controlStyle());
+    lightPick_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    lightPick_->setToolTip(tr("The asset carries several lights; pick the one to show and change"));
+    lightSection_->addRow(tr("Light"), lightPick_);
+    connect(lightPick_, &QComboBox::activated, this, [this](int index) {
+        shownLight_ = index;
+        showDetails();
+    });
     lightType_ = new QComboBox(body);
     lightType_->setStyle(t.controlStyle());
     lightType_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -503,6 +512,8 @@ void AssetsPanel::buildDetails()
     lightSection_->addRow(tr("Rect width"), lightWidth_);
     lightHeight_ = spin(0.01, 100.0, 0.05, tr("Rect: height in metres"));
     lightSection_->addRow(tr("Rect height"), lightHeight_);
+    lightRadius_ = spin(0.0, 10.0, 0.01, tr("Point and spot: the bulb's radius in metres, for soft shadows; 0 is a point"));
+    lightSection_->addRow(tr("Bulb radius"), lightRadius_);
     const char* axes[3] = {"Bulb x", "Bulb y", "Bulb z"};
     for (int i = 0; i < 3; ++i) {
         lightOffset_[i] = spin(-100.0, 100.0, 0.01,
@@ -516,6 +527,11 @@ void AssetsPanel::buildDetails()
     lightBulbs_->setToolTip(tr("Tick the materials of the asset that glow with the light: the bulb, tube or diffuser"));
     lightSection_->addWide(lightBulbs_);
     connect(lightBulbs_, &QListWidget::itemChanged, this, [this]() { saveLight(); });
+    lightAtBulbs_ = new QPushButton(tr("Light at bulbs"), body);
+    lightAtBulbs_->setToolTip(tr("Put a light inside each piece of the ticked materials, shaped like it: a bulb, a tube or "
+                                 "a panel"));
+    lightSection_->addWide(lightAtBulbs_);
+    connect(lightAtBulbs_, &QPushButton::clicked, this, [this]() { placeAtBulbs(); });
     box->addWidget(lightSection_);
     box->addSpacing(t.gapTight());
 
@@ -1006,7 +1022,8 @@ void AssetsPanel::setImportEnabled(bool enabled, const QString& tip)
         showDetails();
 }
 
-// Writes the Light section into the asset: the light as the boxes show it, or none when "Carries a light" is off.
+// Writes the Light section into the asset: the shown light as the boxes show it, the others as they are, or none when
+// "Carries a light" is off.
 void AssetsPanel::saveLight()
 {
     if (refreshing_ || !current_)
@@ -1015,7 +1032,11 @@ void AssetsPanel::saveLight()
     if (!lightOn_->isChecked()) {
         edit.clearLight = true;
     } else {
-        plynth::AssetLight light;
+        std::vector<plynth::AssetLight> lights = shownLights_;
+        if (lights.empty())
+            lights.emplace_back();
+        const std::size_t index = static_cast<std::size_t>(std::clamp(shownLight_, 0, static_cast<int>(lights.size()) - 1));
+        plynth::AssetLight light = lights[index];
         light.type = toCore(lightType_->currentData().toString());
         light.colour = shownColour_;
         light.facing = shownFacing_;
@@ -1023,14 +1044,47 @@ void AssetsPanel::saveLight()
         light.angle = lightAngle_->value();
         light.width = lightWidth_->value();
         light.height = lightHeight_->value();
+        light.radius = lightRadius_->value();
         for (int i = 0; i < 3; ++i)
             light.offset[static_cast<std::size_t>(i)] = lightOffset_[i]->value();
+        light.bulbSlots.clear();
         for (int i = 0; i < lightBulbs_->count(); ++i)
             if (lightBulbs_->item(i)->checkState() == Qt::Checked)
                 light.bulbSlots.push_back(toCore(lightBulbs_->item(i)->text()));
         std::sort(light.bulbSlots.begin(), light.bulbSlots.end());
-        edit.light = light;
+        lights[index] = light;
+        edit.lights = lights;
     }
+    applyEdit(edit);
+}
+
+// Puts a light at each measured piece of the shown light's ticked materials, shaped by the piece (issue 294), the same as
+// plynth assets light --at-bulbs. An asset not measured for its pieces says how to measure it.
+void AssetsPanel::placeAtBulbs()
+{
+    if (!current_ || shownLights_.empty())
+        return;
+    if (!shownPieces_) {
+        emit message(tr("This asset's pieces are not measured yet. Use Retry render to measure it, then try again."));
+        return;
+    }
+    const std::size_t index = static_cast<std::size_t>(std::clamp(shownLight_, 0, static_cast<int>(shownLights_.size()) - 1));
+    const plynth::AssetLight& light = shownLights_[index];
+    if (plynth::bulbPieces(*shownPieces_, light.bulbSlots).empty()) {
+        emit message(tr("Tick the materials of the bulb first; they have no measured piece yet."));
+        return;
+    }
+    std::vector<plynth::AssetLight> lights;
+    for (std::size_t i = 0; i < shownLights_.size(); ++i) {
+        if (i != index) {
+            lights.push_back(shownLights_[i]);
+            continue;
+        }
+        for (const plynth::AssetLight& placed : plynth::lightsAtBulbs(light, *shownPieces_, true))
+            lights.push_back(placed);
+    }
+    plynth::AssetEdit edit;
+    edit.lights = lights;
     applyEdit(edit);
 }
 
@@ -1039,8 +1093,23 @@ void AssetsPanel::showLight(const plynth::AssetInfo* info)
 {
     const bool was = refreshing_;
     refreshing_ = true;
-    const plynth::AssetLight light = info != nullptr && info->light ? *info->light : plynth::AssetLight{};
-    lightOn_->setChecked(info != nullptr && info->light.has_value());
+    if (info == nullptr || info->id != shownAsset_)
+        shownLight_ = 0;
+    shownAsset_ = info != nullptr ? info->id : std::string();
+    shownLights_ = info != nullptr ? info->lights : std::vector<plynth::AssetLight>();
+    shownPieces_.reset();
+    if (info != nullptr)
+        shownPieces_ = info->pieces;
+    shownLight_ = std::clamp(shownLight_, 0, std::max(0, static_cast<int>(shownLights_.size()) - 1));
+    const plynth::AssetLight light = shownLights_.empty() ? plynth::AssetLight{}
+                                                          : shownLights_[static_cast<std::size_t>(shownLight_)];
+    lightOn_->setChecked(!shownLights_.empty());
+    lightPick_->clear();
+    for (std::size_t i = 0; i < shownLights_.size(); ++i)
+        lightPick_->addItem(tr("Light %1 of %2").arg(static_cast<int>(i) + 1).arg(static_cast<int>(shownLights_.size())));
+    lightPick_->setCurrentIndex(shownLights_.empty() ? -1 : shownLight_);
+    lightPick_->setEnabled(shownLights_.size() > 1);
+    lightRadius_->setValue(light.radius);
     lightType_->setCurrentIndex(std::max(0, lightType_->findData(fromCore(light.type))));
     shownColour_ = light.colour;
     shownFacing_ = light.facing;
@@ -1064,8 +1133,8 @@ void AssetsPanel::showLight(const plynth::AssetInfo* info)
     }
     const bool shown = lightOn_->isChecked();
     for (QWidget* widget : std::initializer_list<QWidget*>{lightType_, lightColour_, lightPower_, lightAngle_, lightWidth_,
-                                                           lightHeight_, lightOffset_[0], lightOffset_[1], lightOffset_[2],
-                                                           lightBulbs_})
+                                                           lightHeight_, lightRadius_, lightOffset_[0], lightOffset_[1],
+                                                           lightOffset_[2], lightBulbs_, lightAtBulbs_})
         widget->setEnabled(shown);
     refreshing_ = was;
 }

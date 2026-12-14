@@ -5,6 +5,7 @@ import bpy
 from .. import exporters
 from .. import scene
 from .. import thumbnail
+from ..cleanup import measure as measure_step
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
 from ..registry import TASKS
@@ -54,6 +55,7 @@ def run(ctx):
     if ctx.params["measure"]:
         output.update(scene.describe(objects))
         output["textures"] = texture_paths(blend_file)
+        output["pieces"] = measure_step.pieces_of(objects)
 
     fbx_file = ctx.params.get("fbx_file")
     output["fbx_file"] = None

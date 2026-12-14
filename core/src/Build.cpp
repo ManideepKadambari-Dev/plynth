@@ -348,7 +348,8 @@ BuildAssetSource buildAssetSourceFor(const AssetCatalog& catalog)
             if (read.status.ok()) {
                 state.materialNames = read.info.materials;
                 state.parts = read.info.parts;
-                state.light = read.info.light;
+                state.lights = read.info.lights;
+                state.glows = assetGlowLooks(read.info.lights, read.info.glows, read.info.pieces);
             }
         }
         if (record->size.width > 0.0 && record->size.height > 0.0) {

@@ -88,6 +88,7 @@ private:
     void fillMaterials(const plynth::AssetRecord& record, const std::vector<std::string>& names);
     void saveLight();
     void showLight(const plynth::AssetInfo* info);
+    void placeAtBulbs();
     void applyEdit(const plynth::AssetEdit& edit);
     void removeSelected();
     QPixmap tilePixmap(const plynth::AssetRecord& record);
@@ -138,9 +139,16 @@ private:
     QLabel* problems_ = nullptr;
     QLabel* sourceNotes_ = nullptr;
     InspectorSection* categoriesSection_ = nullptr;
-    // The Light section: the real light the asset carries (info.json "light", AssetLight).
+    // The Light section: the real lights the asset carries (info.json "lights", AssetLight), one shown at a time.
     InspectorSection* lightSection_ = nullptr;
     QCheckBox* lightOn_ = nullptr;
+    QComboBox* lightPick_ = nullptr;
+    QDoubleSpinBox* lightRadius_ = nullptr;
+    QPushButton* lightAtBulbs_ = nullptr;
+    std::vector<plynth::AssetLight> shownLights_;
+    std::optional<std::vector<plynth::AssetMaterialPieces>> shownPieces_;
+    std::string shownAsset_;
+    int shownLight_ = 0;
     QComboBox* lightType_ = nullptr;
     QPushButton* lightColour_ = nullptr;
     QDoubleSpinBox* lightPower_ = nullptr;

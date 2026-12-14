@@ -223,7 +223,8 @@ double numberAt(const Json& object, const char* key, const std::string& where)
 AssetLight lightFromJson(const Json& json, const std::string& where)
 {
     const Json& entry = objectAt(json, where, {"type"},
-                                 {"colour", "power", "angle", "width", "height", "offset", "facing", "bulb_slots"});
+                                 {"colour", "power", "angle", "width", "height", "offset", "facing", "radius", "length",
+                                  "bulb_slots"});
     AssetLight light;
     light.type = textAt(entry, "type", where);
     if (entry.contains("colour")) light.colour = tripleAt(entry, "colour", where);
@@ -233,9 +234,56 @@ AssetLight lightFromJson(const Json& json, const std::string& where)
     if (entry.contains("height")) light.height = numberAt(entry, "height", where);
     if (entry.contains("offset")) light.offset = tripleAt(entry, "offset", where);
     if (entry.contains("facing")) light.facing = tripleAt(entry, "facing", where);
+    if (entry.contains("radius")) light.radius = numberAt(entry, "radius", where);
+    if (entry.contains("length")) light.length = numberAt(entry, "length", where);
     if (entry.contains("bulb_slots")) light.bulbSlots = textListAt(entry, "bulb_slots", where);
     require(checkAssetLight(light), where);
     return light;
+}
+
+// Reads the glows of an asset and checks them.
+std::vector<AssetGlow> glowsFromJson(const Json& json, const std::string& where)
+{
+    if (!json.is_array()) throw ReadProblem{where, "Must be a list."};
+    std::vector<AssetGlow> glows;
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const std::string at = where + "/" + std::to_string(i);
+        const Json& entry = objectAt(json[i], at, {"slot"}, {"colour", "strength"});
+        AssetGlow glow;
+        glow.slot = textAt(entry, "slot", at);
+        if (entry.contains("colour")) glow.colour = tripleAt(entry, "colour", at);
+        if (entry.contains("strength")) glow.strength = numberAt(entry, "strength", at);
+        glows.push_back(std::move(glow));
+    }
+    require(checkAssetGlows(glows), where);
+    return glows;
+}
+
+// Reads the measured pieces of an asset and checks them.
+std::vector<AssetMaterialPieces> piecesFromJson(const Json& json, const std::string& where)
+{
+    if (!json.is_array()) throw ReadProblem{where, "Must be a list."};
+    std::vector<AssetMaterialPieces> out;
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const std::string at = where + "/" + std::to_string(i);
+        const Json& entry = objectAt(json[i], at, {"material", "pieces"});
+        AssetMaterialPieces material;
+        material.material = textAt(entry, "material", at);
+        const Json& list = entry.at("pieces");
+        if (!list.is_array()) throw ReadProblem{at + "/pieces", "Must be a list."};
+        for (std::size_t k = 0; k < list.size(); ++k) {
+            const std::string pieceAt = at + "/pieces/" + std::to_string(k);
+            const Json& p = objectAt(list[k], pieceAt, {"centre", "size", "area"});
+            AssetPiece piece;
+            piece.centre = tripleAt(p, "centre", pieceAt);
+            piece.size = tripleAt(p, "size", pieceAt);
+            piece.area = numberAt(p, "area", pieceAt);
+            material.pieces.push_back(piece);
+        }
+        out.push_back(std::move(material));
+    }
+    require(checkAssetPieces(out), where);
+    return out;
 }
 
 // Turns the light of an asset into its info.json form.
@@ -250,8 +298,24 @@ Json lightToJson(const AssetLight& light)
     json["height"] = light.height;
     json["offset"] = Json::array({light.offset[0], light.offset[1], light.offset[2]});
     json["facing"] = Json::array({light.facing[0], light.facing[1], light.facing[2]});
+    if (light.radius > 0.0) json["radius"] = light.radius;
+    if (light.length > 0.0) json["length"] = light.length;
     json["bulb_slots"] = light.bulbSlots;
     return json;
+}
+
+// Turns the glows of an asset into their info.json form.
+Json glowsToJson(const std::vector<AssetGlow>& glows)
+{
+    Json list = Json::array();
+    for (const AssetGlow& glow : glows) {
+        Json entry = Json::object();
+        entry["slot"] = glow.slot;
+        if (glow.colour) entry["colour"] = Json::array({(*glow.colour)[0], (*glow.colour)[1], (*glow.colour)[2]});
+        if (glow.strength) entry["strength"] = *glow.strength;
+        list.push_back(std::move(entry));
+    }
+    return list;
 }
 
 // Reads the checked fields of info.json into an AssetInfo.
@@ -259,7 +323,8 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "categories", "tags", "license", "source", "size",
                         "triangles", "objects", "materials", "textures", "blend", "thumbnail", "cleanup"},
-              {"material_maps", "supports", "author", "parts", "light", "collision_hulls", "source_notes"});
+              {"material_maps", "supports", "author", "parts", "light", "lights", "glows", "pieces", "collision_hulls",
+               "source_notes"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kAssetInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth asset file."};
     }
@@ -359,7 +424,16 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         require(checkAssetParts(parts), "/parts");
         info.parts = std::move(parts);
     }
-    if (json.contains("light")) info.light = lightFromJson(json.at("light"), "/light");
+    // "light" is the one light of files written before issue 291.
+    if (json.contains("light") && json.contains("lights")) throw ReadProblem{"/light", "Give \"light\" or \"lights\", not both."};
+    if (json.contains("light")) info.lights = {lightFromJson(json.at("light"), "/light")};
+    if (json.contains("lights")) {
+        const Json& list = json.at("lights");
+        if (!list.is_array()) throw ReadProblem{"/lights", "Must be a list."};
+        for (std::size_t i = 0; i < list.size(); ++i) info.lights.push_back(lightFromJson(list[i], "/lights/" + std::to_string(i)));
+    }
+    if (json.contains("glows")) info.glows = glowsFromJson(json.at("glows"), "/glows");
+    if (json.contains("pieces")) info.pieces = piecesFromJson(json.at("pieces"), "/pieces");
     if (json.contains("collision_hulls")) info.collisionHulls = static_cast<int>(countAt(json, "collision_hulls", ""));
     if (json.contains("source_notes")) {
         AssetSourceNotes notes;
@@ -482,43 +556,6 @@ Status checkAssetParts(const std::vector<AssetPart>& parts)
     return {};
 }
 
-// Checks the light of an asset.
-Status checkAssetLight(const AssetLight& light)
-{
-    if (std::find(kAssetLightTypes.begin(), kAssetLightTypes.end(), light.type) == kAssetLightTypes.end()) {
-        return fail(ErrorCode::InvalidValue, "The light type \"" + light.type + "\" is not point, spot or rect.");
-    }
-    for (const double c : light.colour) {
-        if (!std::isfinite(c) || c < 0.0 || c > 1.0) {
-            return fail(ErrorCode::InvalidValue, "The light colour must be red, green and blue from 0 to 1.");
-        }
-    }
-    if (!std::isfinite(light.power) || light.power < 0.0 || light.power > 100000.0) {
-        return fail(ErrorCode::InvalidValue, "The light power must be from 0 to 100000 watts.");
-    }
-    if (!std::isfinite(light.angle) || !(light.angle > 0.0) || light.angle > 180.0) {
-        return fail(ErrorCode::InvalidValue, "The spot angle must be above 0 and at most 180 degrees.");
-    }
-    if (!std::isfinite(light.width) || !(light.width > 0.0) || !std::isfinite(light.height) || !(light.height > 0.0)) {
-        return fail(ErrorCode::InvalidValue, "The size of a rect light must be above 0.");
-    }
-    for (const double v : light.offset) {
-        if (!std::isfinite(v)) return fail(ErrorCode::InvalidValue, "The light offset must be finite numbers.");
-    }
-    double length = 0.0;
-    for (const double v : light.facing) {
-        if (!std::isfinite(v)) return fail(ErrorCode::InvalidValue, "The light direction must be finite numbers.");
-        length += v * v;
-    }
-    if (!(length > 1e-12)) return fail(ErrorCode::InvalidValue, "The light direction cannot be zero.");
-    std::set<std::string> seen;
-    for (const std::string& slot : light.bulbSlots) {
-        if (slot.empty()) return fail(ErrorCode::InvalidValue, "A bulb slot name cannot be empty.");
-        if (!seen.insert(slot).second) return fail(ErrorCode::InvalidValue, "The bulb slot \"" + slot + "\" is listed twice.");
-    }
-    return {};
-}
-
 // Writes info.json through a temporary file and a rename.
 Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
 {
@@ -549,7 +586,25 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
     }
     json["material_maps"] = std::move(materialMaps);
     if (info.supports) json["supports"] = assetSupportsToJson(*info.supports);
-    if (info.light) json["light"] = lightToJson(*info.light);
+    if (!info.lights.empty()) {
+        Json lights = Json::array();
+        for (const AssetLight& light : info.lights) lights.push_back(lightToJson(light));
+        json["lights"] = std::move(lights);
+    }
+    if (!info.glows.empty()) json["glows"] = glowsToJson(info.glows);
+    if (info.pieces) {
+        Json pieces = Json::array();
+        for (const AssetMaterialPieces& m : *info.pieces) {
+            Json list = Json::array();
+            for (const AssetPiece& p : m.pieces) {
+                list.push_back(Json{{"centre", Json::array({p.centre[0], p.centre[1], p.centre[2]})},
+                                    {"size", Json::array({p.size[0], p.size[1], p.size[2]})},
+                                    {"area", p.area}});
+            }
+            pieces.push_back(Json{{"material", m.material}, {"pieces", std::move(list)}});
+        }
+        json["pieces"] = std::move(pieces);
+    }
     if (info.collisionHulls > 0) json["collision_hulls"] = info.collisionHulls;
     if (info.sourceNotes) json["source_notes"] = sourceNotesToJson(*info.sourceNotes);
     if (info.parts) {

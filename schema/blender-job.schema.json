@@ -179,15 +179,19 @@
                     "id": { "$ref": "#/definitions/catalogId" },
                     "blend_file": { "type": "string", "minLength": 1 },
                     "collection": { "description": "The collection in blend_file that holds the asset, named after its id.", "$ref": "#/definitions/catalogId" },
-                    "glow": {
-                      "description": "Written for a lamp asset (asset info.json light) that names bulb slots: the materials of the asset with these names glow with the light's colour at this strength, so the lamp looks lit.",
-                      "type": "object",
-                      "required": ["slots", "colour", "strength"],
-                      "additionalProperties": false,
-                      "properties": {
-                        "slots": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-                        "colour": { "$ref": "#/definitions/xyz" },
-                        "strength": { "type": "number", "minimum": 0 }
+                    "glows": {
+                      "description": "Written for a lamp asset whose materials glow (asset info.json lights with bulb slots, and glows): each material of the asset with that name glows with this colour at this Blender emission strength, so the lamp looks lit.",
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "required": ["slot", "colour", "strength"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "slot": { "type": "string", "minLength": 1 },
+                          "colour": { "$ref": "#/definitions/xyz" },
+                          "strength": { "type": "number", "minimum": 0 }
+                        }
                       }
                     },
                     "materials": {

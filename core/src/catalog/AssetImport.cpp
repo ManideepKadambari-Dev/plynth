@@ -326,6 +326,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
+    if (out.pieces) info.pieces = out.pieces;
     info.collisionHulls = out.collisionHulls;
     info.blendBytes = static_cast<long long>(fs::file_size(blend, ec));
     info.blendModified = fileTime(blend);
@@ -540,6 +541,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
+    if (out.pieces) info.pieces = out.pieces;
     info.collisionHulls = out.collisionHulls;
     const fs::path blend = itemFolder / pathFromUtf8(kAssetBlendFileName);
     if (!fs::is_regular_file(blend, ec)) {
@@ -768,6 +770,7 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         info.objects = out.objects;
         info.materials = out.materials;
         info.textures = out.textures;
+        if (out.pieces) info.pieces = out.pieces;
     }
     info.blendBytes = static_cast<long long>(fs::file_size(blend, ec));
     info.blendModified = fileTime(blend);

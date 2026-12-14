@@ -635,6 +635,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             }
             const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
             std::vector<GameplayLight> lights = planLights(built.plan);
+            // A marker whose lamp asset carries lights is given by those spot lights in place of its own (issue 291).
+            std::set<Id> lampIds;
+            for (const std::vector<SpotLight>& floor : geometry.spotLights) {
+                for (const SpotLight& spot : floor) lampIds.insert(spot.id);
+            }
+            std::erase_if(lights, [&](const GameplayLight& light) { return lampIds.count(light.id) > 0; });
             for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
             for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
             gameplayCache = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);

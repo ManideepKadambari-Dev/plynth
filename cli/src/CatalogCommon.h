@@ -134,11 +134,14 @@ Json rescanAndRefresh(const std::string& command, const RunContext& context, Ope
 // absolute paths. Fills failed with invalid_value when it is not.
 bool checkIdArgument(const std::string& command, const std::string& id, Answer& failed);
 
-// The asset entry shared by the asset commands. It has a "light" key when the asset carries a light.
+// The asset entry shared by the asset commands. It has "lights" and "light" (the first) when the asset carries lights.
 Json assetEntry(const AssetRecord& record);
 
-// The JSON form of the light of an asset, as "assets light" and the asset entry show it.
+// The JSON form of a light of an asset, as "assets light" and the asset entry show it.
 Json assetLightEntry(const AssetLight& light);
+
+// The JSON form of the lights of an asset, in order.
+Json assetLightsEntry(const std::vector<AssetLight>& lights);
 
 // The material entry shared by the materials commands.
 Json materialEntry(const MaterialRecord& record);

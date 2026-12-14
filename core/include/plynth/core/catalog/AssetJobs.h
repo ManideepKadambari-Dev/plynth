@@ -191,6 +191,9 @@ struct AssetJobOutput {
     // are not a valid list
     std::optional<std::vector<AssetSupport>> supports;
     std::vector<AssetPart> parts; // cleanup only: empty when the worker wrote none (an older worker)
+    // Issue 294: output "pieces", the separate pieces of each material, with the measures; empty when the worker wrote
+    // none. BadFile when they are not valid (checkAssetPieces).
+    std::optional<std::vector<AssetMaterialPieces>> pieces;
     int collisionHulls = 0;       // cleanup only: output "collision_hulls", the model's own collision shapes kept
     std::optional<AssetLookResult> look; // cleanup only: the look check's result, empty when it did not run
     // cleanup only: what the model's own files said about its source, cut to kMaxSourceNoteLength; empty when

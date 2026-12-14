@@ -173,6 +173,10 @@ struct SpotLight {
     std::string type = "spot";
     double width = 0.0;
     double height = 0.0;
+    // Issue 294: the bulb's radius and a tube's length along facing, in metres, from the lamp asset's light; 0 for a
+    // light from a point. The engines that know a light's size get them.
+    double radius = 0.0;
+    double length = 0.0;
 
     bool operator==(const SpotLight&) const = default;
 };
@@ -183,7 +187,7 @@ struct PartAssetState {
     bool broken = false;
     std::string problem;
     std::optional<ItemSize> size;
-    std::optional<AssetLight> light; // the light the asset carries, which a fixture set's lights move to
+    std::vector<AssetLight> lights; // the lights the asset carries; a fixture set's lights move to the first
 };
 
 // Says what the library has for an asset id. Empty when it is not in the library.
