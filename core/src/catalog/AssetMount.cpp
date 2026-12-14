@@ -51,7 +51,7 @@ Matrix turnMatrix(const QuarterTurns& turns)
 }
 
 // A direction turned by a matrix.
-Direction apply(const Matrix& m, const Direction& d)
+Direction turnBy(const Matrix& m, const Direction& d)
 {
     Direction out{};
     for (int r = 0; r < 3; ++r) out[r] = m[r][0] * d[0] + m[r][1] * d[1] + m[r][2] * d[2];
@@ -216,7 +216,7 @@ std::array<double, 3> turnVector(const std::array<double, 3>& v, const QuarterTu
 // The face after the turns.
 MountFace turnedFace(MountFace face, const QuarterTurns& turns)
 {
-    return faceAlong(apply(turnMatrix(turns), faceDirection(face)));
+    return faceAlong(turnBy(turnMatrix(turns), faceDirection(face)));
 }
 
 // The fewest quarter turns that bring a face where its kind needs it.
@@ -234,8 +234,8 @@ QuarterTurns mountTurns(MountFace face, MountKind kind)
             for (int z : {0, 90, 180, 270}) {
                 const QuarterTurns turns{x, y, z};
                 const Matrix m = turnMatrix(turns);
-                if (apply(m, from) != to) continue;
-                const int moved = apply(m, kept) == kept ? 0 : 1;
+                if (turnBy(m, from) != to) continue;
+                const int moved = turnBy(m, kept) == kept ? 0 : 1;
                 const int count = int(x != 0) + int(y != 0) + int(z != 0);
                 const std::tuple<int, int, int> cost{moved, count, x + y + z};
                 if (cost < bestCost) {
