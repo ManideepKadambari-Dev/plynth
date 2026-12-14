@@ -1,0 +1,63 @@
+{
+  "format": "plynth-interior",
+  "version": 2,
+  "id": "industrial",
+  "name": "Industrial",
+  "description": "Raw brick walls, concrete floors and ceilings, no skirting and no mouldings. Surface mounted ceiling lights with warm filament light, white walls in bedrooms and tiled bathrooms.",
+  "materials": {
+    "floor": "concrete",
+    "wall": "red_brick",
+    "ceiling": "concrete"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": false
+    },
+    "cornice": {
+      "enabled": false
+    },
+    "casing": {
+      "enabled": false
+    }
+  },
+  "weathering": 0.0,
+  "ruin": 0.0,
+  "window_fill": null,
+  "light": {
+    "kelvin": 2700.0,
+    "swaps": {
+      "downlight": "ceiling_light"
+    }
+  },
+  "rooms": {
+    "bathroom": {
+      "materials": {
+        "floor": "grey_tile",
+        "wall": "grey_tile"
+      },
+      "details": {
+        "skirting": false,
+        "cornice": false
+      },
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "bedroom": {
+      "materials": {
+        "floor": "oak_planks",
+        "wall": "white_paint"
+      }
+    },
+    "kitchen": {
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "office": {
+      "light": {
+        "kelvin": 4000.0
+      }
+    }
+  }
+}

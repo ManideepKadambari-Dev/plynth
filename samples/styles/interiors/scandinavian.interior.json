@@ -1,0 +1,63 @@
+{
+  "format": "plynth-interior",
+  "version": 2,
+  "id": "scandinavian",
+  "name": "Warm Scandinavian",
+  "description": "Light oak floors, white walls and ceilings, a simple square skirting and no cornice. Warm white light from simple fittings, tiled bathrooms.",
+  "materials": {
+    "floor": "oak_planks",
+    "wall": "white_paint",
+    "ceiling": "white_paint"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.12,
+      "depth": 0.018
+    },
+    "cornice": {
+      "enabled": false
+    },
+    "casing": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.069,
+      "depth": 0.02
+    }
+  },
+  "weathering": 0.0,
+  "ruin": 0.0,
+  "window_fill": null,
+  "light": {
+    "kelvin": 2700.0,
+    "swaps": {
+      "downlight": "ceiling_light"
+    }
+  },
+  "rooms": {
+    "bathroom": {
+      "materials": {
+        "floor": "grey_tile",
+        "wall": "grey_tile"
+      },
+      "details": {
+        "skirting": false,
+        "cornice": false
+      },
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "kitchen": {
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "office": {
+      "light": {
+        "kelvin": 4000.0
+      }
+    }
+  }
+}

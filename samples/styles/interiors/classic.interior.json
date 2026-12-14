@@ -1,0 +1,70 @@
+{
+  "format": "plynth-interior",
+  "version": 2,
+  "id": "classic",
+  "name": "Classic",
+  "description": "Oak floors, painted walls and white ceilings with a tall moulded skirting, a cove cornice and moulded casings. Warm light from ceiling lights and wall lights, tiled bathrooms without mouldings.",
+  "materials": {
+    "floor": "oak_planks",
+    "wall": "light_render",
+    "ceiling": "white_paint"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "classic",
+      "height": 0.145,
+      "depth": 0.02
+    },
+    "cornice": {
+      "enabled": true,
+      "profile": "cove",
+      "height": 0.09,
+      "depth": 0.08
+    },
+    "casing": {
+      "enabled": true,
+      "profile": "bevel",
+      "height": 0.069,
+      "depth": 0.02
+    }
+  },
+  "weathering": 0.0,
+  "ruin": 0.0,
+  "window_fill": null,
+  "light": {
+    "kelvin": 2700.0,
+    "swaps": {
+      "downlight": "ceiling_light",
+      "mirror_light": "wall_sconce"
+    }
+  },
+  "rooms": {
+    "bathroom": {
+      "materials": {
+        "floor": "grey_tile",
+        "wall": "grey_tile"
+      },
+      "details": {
+        "skirting": false,
+        "cornice": false
+      },
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "kitchen": {
+      "materials": {
+        "floor": "grey_tile"
+      },
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "office": {
+      "light": {
+        "kelvin": 4000.0
+      }
+    }
+  }
+}

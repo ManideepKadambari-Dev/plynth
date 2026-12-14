@@ -126,9 +126,22 @@ struct FurnishPlan {
     std::vector<FurnishSkip> skipped;
 };
 
-// Works out the items a preset puts in a room. assets are the library's choices (Choices.h; sorted by id first).
+// The order assets are tried in beyond the usual one (issue 300, InteriorStyles.h furnishPreferenceFor). first: these
+// ids before every other asset, in this order. fallback: these ids after the assets tagged with the room's interior
+// style and before the rest, in this order. Ids the library does not have are passed over. Both empty: the usual order.
+struct FurnishPreference {
+    std::vector<std::string> first;
+    std::vector<std::string> fallback;
+
+    bool operator==(const FurnishPreference&) const = default;
+};
+
+// Works out the items a preset puts in a room. assets are the library's choices (Choices.h), tried in id order with
+// those tagged with the room's interior style first, or in the order preference gives. Another seed starts the choice
+// at another asset among the first group (the preferred and tagged ones) when there is one, else among all.
 // The room's existing items stay where they are and are kept clear of, like walls. Never changes the floor.
 FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPreset& preset,
-                           const std::vector<AssetChoice>& assets, std::uint32_t seed = 0);
+                           const std::vector<AssetChoice>& assets, std::uint32_t seed = 0,
+                           const FurnishPreference& preference = {});
 
 }
