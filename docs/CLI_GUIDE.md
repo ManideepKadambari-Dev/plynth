@@ -5619,7 +5619,7 @@ A kind that is not one of the six, a size that is not a power of two from 128 to
 
 #### budget lights
 
-The light budget of the project. Off, every light keeps today's shadows and range. On, a light casts shadows only when `--shadows on` or its own choice says so, its range is fitted to its room (the distance to the far corner of the room, at least 1 m, so a light does not shine through the whole building), and a room keeps at most `--room-shadow-limit` lights that cast shadows. Light markers keep their shadows first, then the strongest lights, then by id; the others are sent without shadows and listed in the report and in `budget show`. A light outside every room keeps the engine's range. The result reaches the export (Blender light shadow and a `plynth_range` property), the gameplay file (`shadow` and `range` on each light) and the Unreal link.
+The light budget of the project. Off, every light keeps today's shadows and range. On, a light casts shadows only when `--shadows on` or its own choice says so, its range is fitted to its room (the distance to the far corner of the room, at least 1 m, so a light does not shine through the whole building), and a room keeps at most `--room-shadow-limit` lights that cast shadows. Light markers keep their shadows first, then the strongest lights, then by id; the others are sent without shadows and listed in the report and in `budget show`. A light outside every room keeps the engine's range. The result reaches the export (Blender light shadow and a `plynth_range` property), the gameplay file (`shadow` and `range` on each light) and the Unreal link. In an Unreal Engine send with the budget on, main lights keep their shadows first, then light markers, then the strongest, and accent lights stay glow only (see `budget light`); with the budget off the link's shadows per room decide (`link unreal set --shadows-per-room`).
 
 ```
 plynth budget lights
@@ -5639,18 +5639,28 @@ plynth budget lights --reset
 
 #### budget light
 
-One light's own choice, over the project's. The id is a light marker, a light strip or an item such as a lamp or a ceiling fixture set; any other id is `not_found`. `--range` is 0.5 to 500 metres. `default` goes back to the project's choice. A choice made while the light budget is off is saved and answers with the warning `budget_off`.
+One light's own choice, over the project's. The id is a light marker, a light strip, an item such as a lamp, or a ceiling fixture set; any other id is `not_found`. `--range` is 0.5 to 500 metres. `default` goes back to the project's choice. A shadow or range choice made while the light budget is off is saved and answers with the warning `budget_off`.
+
+Every light also has a role: `main` lights the room, `task` lights a place in it, `accent` only shows. Without a choice of its own a light strip (cove, soffit, edge, step) is an accent, a ceiling marker and the downlights of a ceiling fixture set are main, and wall and standing markers and lamp items are task. In an Unreal Engine send an accent light is glow only: no light is made for it, and its strip glows at the brightness its lumens give over its area (scaled like the lights, see "How bright lights are"), so Lumen's bounce light still lights the cove. `--real-light on` gives an accent a real light, without a shadow unless `--shadow on`; `--real-light off` makes any light glow only. The role and the real light choice count whether the light budget is on or not, and only in Unreal Engine sends; other exports keep every light.
 
 ```
 plynth budget light l1
 plynth budget light l1 --shadow on --range 6.5
 plynth budget light l1 --shadow default --range default
+plynth budget light ls2 --real-light on
+plynth budget light l4 --role accent
+```
+
+```json
+{"ok":true,"command":"budget light","result":{"light":{"id":"ls2","shadow":null,"range":null,"role":null,"real_light":true},"previous":{"id":"ls2","shadow":null,"range":null,"role":null,"real_light":null},"budget_on":false}}
 ```
 
 | Option | Meaning |
 |---|---|
 | `--shadow on\|off\|default` | Whether this light casts shadows. |
 | `--range <metres>\|default` | This light's reach. |
+| `--role main\|task\|accent\|default` | What the light is for. `default`: the role its kind gives. Saved as `role`. |
+| `--real-light on\|off\|default` | Whether an Unreal Engine send makes a real light for it. `default`: on for main and task, off (glow only) for accent. Saved as `real_light`. |
 
 #### budget cull
 
@@ -6071,7 +6081,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`; `shadows_per_room` (default 1, 0 to 16) and `light_shadows` (`room` or `all`) are those of `--shadows-per-room` and `--light-shadows`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6240,7 +6250,7 @@ plynth link unreal set --building-type "Corner shop"
 `send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `split_interior` and `exterior_version` are in the settings too. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 | `--door-class <path>\|none` | Your own door Blueprint, for example `/Game/Gameplay/BP_MyDoor`. It is placed in place of Plynth's door class at each door's hinge, and gets the same values when it has variables of those names: `LeafMesh`, `OpenAngle`, `Opening`, `RoomFront`, `RoomBack`. `none` (the default): Plynth's own `BP_PlynthDoor`. |
 | `--window-class <path>\|none` | The same for windows. `none`: Plynth's own `BP_PlynthWindow`. |
-| `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens, scaled to the level's sun like Plynth's lights), `LightColor`, `AttenuationRadius` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
+| `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens, scaled to the level's sun like Plynth's lights), `LightColor`, `AttenuationRadius`, `CastShadows` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
 | `--spatially-loaded on\|off` | World Partition: on (the default), placed copies stream in and out with the grid. Off: always loaded. It only matters in a World Partition level. |
 | `--hlod-layer <path>\|none` | World Partition: the HLOD layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes the layer when it is missing. `none` (the default): no layer. |
 | `--building-type <text>\|none` | The kind of building, for example `House` or `"Corner shop"`: up to 40 letters, digits, spaces, `_` or `-`. It reaches Unreal as the actor tag `Type.Corner_shop`, next to the size, floor and style tags, so PCG rules and game code can pick buildings by it. `none` (the default): no type tag. |
@@ -6308,6 +6318,28 @@ Every Plynth light carries real lumens. By default a send scales them to the sun
 ```
 plynth link unreal set --light-scale 0.005
 plynth link unreal set --light-scale auto
+```
+
+#### Shadows and reach of lights
+
+Virtual Shadow Maps draw at most 16 lights that cast shadows on one pixel; past that Unreal draws blocky shadow patches. So a send lets only a few lights cast shadows: in each room the main light (the strongest when there are several, the strongest task light when the room has none), at most `--shadows-per-room` of them; outside the rooms only main lights. Lights below 100 lumens never cast one, and accent lights are glow only (`budget light`). A light's own `--shadow` choice always wins, and a project light budget that is on (`budget lights --enabled on`) decides instead of the link.
+
+Every light's reach stops at the far corner of its room. A light outside every room reaches at most 4 m and no further than 0.3 m past the nearest wall face in front of it (any wall face for a light that shines every way), so a garden or gate lamp lights a patch of the wall instead of the whole wall. A wall lamp outside every room (a wall marker or a lamp's point light within 0.4 m of a wall) becomes a spot light that shines away from its wall, tilted 30 degrees down. A user light class (`--light-class`) gets the same shadow choice as its `CastShadows` variable.
+
+The send's check `light_budget` warns when more than 16 lights that cast shadows reach one place, from the assembly's `shadow_overlap`.
+
+| Option | Meaning |
+|---|---|
+| `--shadows-per-room <n>` | 0 to 16. Default 1. Saved as `links.unreal.shadows_per_room`, written only when not 1. Anything else is `bad_arguments`. |
+| `--light-shadows room\|all` | `all`: every real light casts shadows with no limit, as before 0.6.1. Default `room`. Saved as `links.unreal.light_shadows`, written only when `all`. |
+
+```
+plynth link unreal set --shadows-per-room 2
+plynth link unreal set --light-shadows all
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"shadows_per_room":2,"light_shadows":"room","target":null}}}
 ```
 
 ```json
