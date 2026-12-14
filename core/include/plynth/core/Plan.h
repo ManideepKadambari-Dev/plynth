@@ -2,6 +2,7 @@
 
 #include "DetailSizes.h"
 #include "FinishSettings.h"
+#include "LightRole.h"
 #include "Status.h"
 
 #include <cstddef>
@@ -560,6 +561,15 @@ struct Stair {
     bool operator==(const Stair&) const = default;
 };
 
+// A light's level in one light scene (LightPlan.h): scene names an entry of kLightScenes, level runs from 0 (off)
+// to 1 (full).
+struct SceneLevel {
+    std::string scene;
+    double level = 1.0;
+
+    bool operator==(const SceneLevel&) const = default;
+};
+
 // A light marker (plan format 7): where the build puts a point light. x and y are plan metres, z is the height
 // above the floor, from 0 to the floor's ceiling height. room is the room it stands in, kept up to date by the
 // light and room commands like an item's room. No fixture is built: a lamp is a catalog asset.
@@ -575,6 +585,16 @@ struct LightMarker {
     // marker's light (issue 291); one without keeps the marker's light (power, colour, place). Empty: the marker is only
     // a light, as before. A missing or unusable asset leaves just the light.
     std::optional<std::string> asset;
+    // Plan format 18 (issues 297 and 299), each written only when set. LightPlan.h has the rules.
+    std::optional<std::string> fixture;   // "fixture": a fixture type (LightFixtures.h) Plynth builds round the light
+    std::optional<LightRole> role;        // "role": main, task or accent
+    double rotation = 0.0;                // "rotation": degrees on the plan, the way a wall fixture faces, like an item's
+    std::optional<double> lumens;         // "lumens": its output; empty takes markerLumens (LightOutput.h)
+    std::optional<double> kelvin;         // "kelvin": its colour temperature; empty is the warm white of older plans
+    std::optional<std::string> ies;       // "ies": the IES profile that shapes its beam (IesProfiles.h)
+    bool iesBrightness = false;           // "ies_brightness": the profile's own brightness instead of lumens
+    std::vector<SceneLevel> scenes;       // "scenes": its level in each light scene, sorted by scene, each once
+    bool planned = false;                 // "planned": made by the light plan, which clears and replaces it
 
     bool operator==(const LightMarker&) const = default;
 };
@@ -1281,6 +1301,9 @@ struct Plan {
     std::optional<std::string> interiorStyle; // "interior_style": the style last applied to the whole building
     // Plan format 18, written only when not the default.
     PlanDetails details;                      // "details"
+    // Plan format 18, written only when set. The light scene the build and the exports use (LightPlan.h): every
+    // light takes its level in that scene. Empty: every light at full, as before.
+    std::optional<std::string> lightScene; // "light_scene"
 
     bool operator==(const Plan&) const = default;
 };

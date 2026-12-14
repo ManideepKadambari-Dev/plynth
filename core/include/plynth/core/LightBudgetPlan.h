@@ -51,8 +51,9 @@ struct LightRules {
 // A light below this many lumens casts no shadow unless its own choice says so: it gives too little light to show one.
 inline constexpr double kMinShadowLumens = 100.0;
 
-// The role a light has when it has no choice of its own: accent for a light strip, main for a ceiling marker and the
-// downlights of a fixture set, task for wall and standing markers and the lights of lamp items.
+// The role a light has when it has no choice of its own: the role its plan marker names, else accent for a light strip,
+// main for a ceiling marker and the downlights of a fixture set, task for wall and standing markers and the lights of
+// lamp items.
 LightRole defaultLightRole(const GameplayLight& light);
 
 // Works out the plan. A light without a choice of its own casts shadows when the budget's default says so; when a

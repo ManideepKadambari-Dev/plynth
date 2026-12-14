@@ -1,5 +1,6 @@
 #include "plynth/core/catalog/AssetLight.h"
 
+#include "plynth/core/IesProfiles.h"
 #include "plynth/core/LightOutput.h"
 
 #include <algorithm>
@@ -123,6 +124,9 @@ Status checkAssetLight(const AssetLight& light)
     for (const std::string& slot : light.bulbSlots) {
         if (slot.empty()) return fail(ErrorCode::InvalidValue, "A bulb slot name cannot be empty.");
         if (!seen.insert(slot).second) return fail(ErrorCode::InvalidValue, "The bulb slot \"" + slot + "\" is listed twice.");
+    }
+    if (light.ies && !isIesName(*light.ies)) {
+        return fail(ErrorCode::InvalidValue, "The IES profile \"" + *light.ies + "\" is not a lower case name.");
     }
     return {};
 }

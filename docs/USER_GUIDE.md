@@ -2641,6 +2641,28 @@ Plynth 0.5.0 stopped blocking exports for things that do not make the files wron
 
 If a check itself breaks, for example because of a fault in Plynth or in a file it reads, it does not count as a fail of your building. The row gets the status **error**. It names the check, says that the fault is in the check and not in the building, and points to `blender.log` in the export work folder. An error is shown but it never blocks an export or a send. It never counts as a pass either, and its answer is never kept for the next export, so the next export runs the check again.
 
+## Light plan
+
+Plynth can plan the lights of a whole building for you, the way a lighting designer would, in three layers:
+
+- **Main** light gives each room its general level: downlights spaced at half the ceiling height, or one ceiling light in a small room or a bedroom.
+- **Task** light falls where something is done: pendants over a dining table or kitchen island, a light bar over kitchen units, lights either side of a bathroom mirror, reading lights beside a bed, a floor lamp by a sofa.
+- **Accent** light picks out shelves, wardrobes and walls, low step lights line a hall, and outside the ground floor there are lights beside each outer door, uplights along the walls and bollards along paths.
+
+Each room type has its own rule: a kitchen gets 300 lux at 3000 K, a living room 150 lux at 2700 K, a bedroom 100 lux at 2700 K, an office 300 lux at 4000 K, and so on. The plan reads the room's shape, its doors and windows (nothing goes in front of them) and its furniture (a table gets pendants, a bed gets reading lights), so furnish the rooms first.
+
+In **Properties**, with nothing selected, the **Light plan** group has **Plan lights for the building** and **Clear every planned light**. Select a room to plan or clear only that room. Planning is one undo step, and planning again replaces only the lights the plan placed: lights you placed yourself stay.
+
+Every planned light is an ordinary light: drag it, change its height, swap it for a lamp asset or delete it. Its page in Properties has a **Fixture and beam** group with its fixture, role, facing, output in lumens, colour temperature, IES profile and its level in each scene. Plynth builds its own fitting for each fixture (a downlight, a pendant on its cable, a sconce, a bollard and so on). A lamp in your library in the **Lamp** category, tagged with a fixture's name such as `pendant` or `floor_lamp`, is used instead; one also tagged with the room's interior style is preferred.
+
+### Light scenes
+
+Each planned light has a level in three scenes. By **day** only the main lights of rooms without a window are on. In the **evening** every layer is on with the main lights dimmed to 60 percent. At **night** only the accent lights stay on, low, and the outside lights glow softly. The evening warms every light to at most 2700 K and the night to 2200 K. Choose the scene with **Scene** in the Light plan group; the build, the 3D view, renders and exports all use it. **Every light at full** ignores the scenes.
+
+### IES light profiles
+
+An IES profile is the shape of a real lamp's beam. In Unreal Engine a light with a profile throws the shaped pool of light a real downlight or wall washer does, instead of a plain cone. Plynth makes five profiles of its own (a narrow and a wide downlight, a wall washer, an up and down sconce and a pendant), and the light plan gives each fixture the one that fits. To use a lamp maker's profile, press **Import IES file...** in a light's Fixture and beam group, or run `plynth ies import <file>`: the file is checked and copied into your library's `ies` folder. A lamp asset can carry a profile too (`plynth assets light <asset> --ies <profile>`). The light's brightness stays its lumens unless you tick **Brightness from the profile**. Blender renders show the light without the profile; Unreal Engine shows it.
+
 ## Light strips
 
 A light strip is a line of light: an LED strip in a ceiling cove, under a cabinet or a shelf, along a wall or a slab edge, or under the nose of every step of a stair.

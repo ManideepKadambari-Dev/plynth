@@ -127,7 +127,9 @@
         "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
         "turns": { "description": "Quarter turns about X, then Y, then Z that would put the face where its kind needs it. All 0 when it is right.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "enum": [0, 90, 180, 270] } },
         "applied": { "description": "The quarter turns the import applied by itself.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "enum": [0, 90, 180, 270] } },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "ies": { "description": "Optional. The IES profile that shapes the light: one of Plynth's own (downlight_narrow, downlight_wide, wall_washer, sconce_up_down, pendant) or one imported into the library's ies folder. Written only when set.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "ies_brightness": { "description": "Optional. True takes the light's brightness from the IES profile instead of power. Written only when true.", "type": "boolean", "default": false }
       }
     },
     "supports": {

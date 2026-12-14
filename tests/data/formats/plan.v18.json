@@ -893,7 +893,20 @@
           "room": "r3aszkjhe",
           "x": 7.62,
           "y": 5.62,
-          "z": 2.9
+          "z": 2.9,
+          "fixture": "downlight",
+          "role": "main",
+          "rotation": 90.0,
+          "lumens": 800.0,
+          "kelvin": 2700.0,
+          "ies": "downlight_wide",
+          "ies_brightness": true,
+          "scenes": {
+            "day": 0.0,
+            "evening": 0.6,
+            "night": 0.0
+          },
+          "planned": true
         },
         {
           "id": "l5we5703x",
@@ -1910,5 +1923,6 @@
         "cornice": null
       }
     ]
-  }
+  },
+  "light_scene": "evening"
 }

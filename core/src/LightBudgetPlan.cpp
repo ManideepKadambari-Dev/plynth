@@ -42,6 +42,7 @@ double pieceWatts(const GameplayLight& light)
 
 LightRole defaultLightRole(const GameplayLight& light)
 {
+    if (light.role) return *light.role;
     if (light.strip) return LightRole::Accent;
     if (light.id.rfind(kFixtureSetIdPrefix, 0) == 0) return LightRole::Main;
     if (light.spot) return LightRole::Task;

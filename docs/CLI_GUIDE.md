@@ -3839,7 +3839,7 @@ plynth fixture kinds
 
 ### Light markers
 
-A light marker is where the build puts a point light. It builds no lamp: a lamp you want to see is a catalog asset placed with `place`. Lights go into the exported FBX with the building. The Unreal Engine link also lists them in the gameplay data (see `export gameplay`). A light keeps the room it stands in up to date, like an item.
+A light marker is where the build puts a point light. A plain marker builds no lamp: a lamp you want to see is a catalog asset placed with `place`, or a fixture the light plan gives it (see Light plan below). Lights go into the exported FBX with the building. The Unreal Engine link also lists them in the gameplay data (see `export gameplay`). A light keeps the room it stands in up to date, like an item.
 
 A light entry looks like this:
 
@@ -3904,6 +3904,149 @@ Lists the lights of a floor, with `--floor <id>` (default: the first floor).
 
 ```json
 {"ok":true,"command":"light list","result":{"floor":"f1","lights":[{"id":"l1","floor":"f1","kind":"ceiling","room":"r1","x":3.0,"y":5.0,"z":2.9}]}}
+```
+
+### Light plan
+
+`light plan` lights a room, a floor or the whole building the way a lighting designer plans it, in three layers: main light for the whole room, task light where something is done (a table, a counter, a mirror, a bed) and accent light on walls, shelves and paths, plus the low lights that stay on at night. It places ordinary light markers, each with a fixture, a role, an output in lumens, a colour temperature, an IES profile and a level in each light scene, marked `planned`. Every one of them can be moved, changed or removed like any light, and `light clear` takes the planned ones away again. Lights you placed yourself are never touched.
+
+The rules follow residential lighting practice. Downlights are spaced at half the ceiling height (0.9 to 1.8 m apart), half a spacing from the walls, and share the room's light level by the lumen method (lux times floor area, divided by 0.5). Pendants hang with their shades 0.80 m over a table or kitchen island (a little higher under a ceiling above 2.44 m), 0.75 m apart, one for a table under 1.5 m long, two under 2.4 m and three above. Wall sconces sit at 1.65 m, mirror lights either side of a sink at 1.60 m, bedside reading lights at 1.35 m, step lights at 0.30 m, all clear of doors and windows. Outside the ground floor the plan adds entrance lights at 1.65 m beside each outer door, uplights every 3 m along the outer walls and bollards every 4.5 m along site paths.
+
+| Room type | Light level | Colour | What it gets |
+|---|---|---|---|
+| `living` | 150 lux | 2700 K | downlights (one ceiling light in a room up to 6 m²), a floor lamp by each sofa and armchair, spots on shelves and decor |
+| `kitchen` | 300 lux | 3000 K | downlights, pendants over a table or an island, a light bar over each unit against a wall |
+| `dining` | 200 lux | 2700 K | pendants over the table, softer downlights, spots on a sideboard or decor |
+| `bedroom` | 100 lux | 2700 K | one ceiling light, a reading light each side of the bed head, a spot on the wardrobe |
+| `bathroom` | 200 lux | 3000 K | downlights, a light either side of the mirror or sink, a downlight over the shower or bath |
+| `hall` | 100 lux | 2700 K | downlights and low step lights along the walls |
+| `office` | 300 lux | 4000 K | downlights, a downlight over each desk, spots on shelves |
+| `storage` | 100 lux | 4000 K | one ceiling light |
+| `utility`, `laundry`, `garage` | 300 lux | 4000 K | downlights |
+| any other | 150 lux | 3000 K | downlights |
+
+Furniture is found by the catalog categories of its assets, so the library is read when there is one. A lamp of the library in the `lamp` category, tagged with a fixture's id (for example `pendant`), stands in for Plynth's own fixture, preferring one that also has the room's interior style as a tag. Without one Plynth builds its own fixture round the light.
+
+Light scenes: each planned light has a level from 0 to 1 in the scenes `day`, `evening` and `night`. By day only the main light of a room without a window is on; in the evening the main light is at 0.6 and every task and accent light is on; at night only accent lights stay on, at 0.2. Outside lights are off by day, on in the evening and low at night. `light scene` chooses the scene the build and the exports use; the evening caps every colour temperature at 2700 K and the night at 2200 K.
+
+### light plan
+
+Plans the lights of the building, as one step. Planning a room again replaces its planned lights.
+
+| Option | Meaning |
+|---|---|
+| `--room <id>` | Only this room. |
+| `--floor <id>` | Only this floor, and its outside when it is the ground floor. |
+| `--no-outside` | Leave the outside of the ground floor unplanned. |
+| `--library <folder>` | The library whose furniture categories and lamps are used. Default: the one in the settings; without one the plan still works with Plynth's own fixtures. |
+
+```
+plynth light plan --room r1
+```
+
+```json
+{"ok":true,"command":"light plan","result":{"rooms":[{"floor":"f1","room":"r1","rule":"living","lights":[{"id":"l3k8x2m1q","floor":"f1","kind":"ceiling","room":"r1","x":1.85,"y":3.85,"z":3.0,"rotation":0.0,"fixture":"downlight","role":"main","lumens":481.3,"kelvin":2700.0,"ies":"downlight_wide","ies_brightness":false,"scenes":{"day":0.0,"evening":0.6,"night":0.0},"asset":null,"planned":true}]}],"placed":9,"replaced":0,"library":false}}
+```
+
+`placed` counts the new lights and `replaced` the planned lights they replaced. Giving both `--room` and `--floor` is `bad_arguments`; an unknown room or floor is `not_found`.
+
+### light clear
+
+Removes the planned lights of a room (`--room <id>`), a floor (`--floor <id>`) or the whole building, as one step. Lights placed by hand stay. When there are none to clear the answer is `not_found`.
+
+```
+plynth light clear --room r1
+```
+
+```json
+{"ok":true,"command":"light clear","result":{"removed":9}}
+```
+
+### light scene
+
+Chooses the light scene the build and the exports use: `day`, `evening`, `night`, or `none` for every light at full. The plan keeps it as `light_scene`.
+
+```
+plynth light scene evening
+```
+
+```json
+{"ok":true,"command":"light scene","result":{"scene":"evening"}}
+```
+
+### light look
+
+Changes how one light shines. What you leave out stays; give at least one option. The answer is the light entry with every light plan value.
+
+| Option | Meaning |
+|---|---|
+| `--fixture <type>\|none` | A fixture type (`light fixtures`). Plynth builds its body round the light unless a lamp asset stands in. The light's kind follows the fixture. |
+| `--role main\|task\|accent\|none` | The light's layer. |
+| `--rotation <degrees>` | Clockwise on the plan, the way a wall fixture faces, as an item's front. |
+| `--lumens <lumens>\|default` | The output, 0 to 100000. `default` takes the usual output of its kind and room. |
+| `--kelvin <kelvin>\|default` | Colour temperature from 1000 to 12000. `default` is Plynth's warm white. |
+| `--ies <profile>\|none` | The IES profile that shapes the beam (`ies list`). |
+| `--ies-brightness on\|off` | `on` takes the brightness from the profile instead of the lumens. |
+| `--scene <scene=level>` | The level from 0 to 1 in a scene. Repeatable. |
+
+```
+plynth light look l1 --kelvin 2200 --scene night=0.2
+```
+
+A bad value is `invalid_value`, an unknown light or profile `not_found`.
+
+### light fixtures
+
+Lists the fixture types: id, name, mount (`ceiling`, `hanging`, `wall`, `standing`), role, marker kind, beam (`down`, `up`, `forward`, `all`), light type, beam angle, lumens and IES profile. Built in: `downlight`, `accent_spot`, `wall_washer`, `ceiling_light`, `pendant`, `wall_sconce`, `bedside_light`, `mirror_light`, `cabinet_strip`, `floor_lamp`, `step_light`, `entrance_light`, `bollard`, `facade_uplight`. Needs no project.
+
+```
+plynth light fixtures
+```
+
+### light rules
+
+Lists the room lighting rules (id, name, the room types each lights, light level and colour temperature) and the light scenes. Needs no project.
+
+```
+plynth light rules
+```
+
+### IES light profiles
+
+An IES profile is the shape of a real lamp's beam, as a photometric file in the IESNA LM-63 format. A light (`light look --ies`) or a lamp asset's light (`assets light --ies`) can name one. Exports for the Unreal Engine link write each profile the lights use to `IES/<name>.ies` beside the assembly, and the link imports it into `/Game/Plynth/IES` and gives it to the light as its IES texture. The light's brightness stays its lumens unless it asks for the profile's own.
+
+Plynth makes its own profiles from simple beam shapes, so nothing from a lamp maker or a store is bundled: `downlight_narrow` (a 30 degree beam down), `downlight_wide` (60 degrees down), `wall_washer` (60 degrees tilted 30 degrees toward the wall), `sconce_up_down` (40 degree beams up and down) and `pendant` (a wide beam down with some light up through the shade). Your own `.ies` files go into the library's `ies` folder with `ies import`.
+
+### ies list
+
+Lists Plynth's own profiles and the library's, each with its name, whether it is built in, its file, its peak candela per 1000 lumens and its beam angle.
+
+```
+plynth ies list
+```
+
+```json
+{"ok":true,"command":"ies list","result":{"profiles":[{"name":"downlight_narrow","built_in":true,"file":null,"peak_candela":1213.4,"beam_angle":30.0}]}}
+```
+
+### ies import
+
+Copies a `.ies` file into the library after reading it. The profile is named after the file, in lower case with other characters as `_`, unless `--name <name>` gives one. `--replace` replaces a profile of the same name. A file that does not read is `invalid_value`, a name taken by Plynth's own profiles `invalid_value`, a name the library has without `--replace` `already_exists`, a missing file `not_found`.
+
+```
+plynth ies import "C:/Lamps/Cove Wash.ies"
+```
+
+```json
+{"ok":true,"command":"ies import","result":{"name":"cove_wash","built_in":false,"file":"C:/Users/me/Plynth Library/ies/cove_wash.ies","peak_candela":905.2,"beam_angle":60.0}}
+```
+
+### ies remove
+
+Removes an imported profile from the library. Plynth's own stay (`invalid_value`).
+
+```
+plynth ies remove cove_wash
 ```
 
 ### Light strips
@@ -7640,6 +7783,8 @@ Shows, sets or removes the real lights a lamp asset carries and the glow of its 
 | `--glow-colour <r,g,b>` | The glow colour of the `--glow-slot` materials. Default: the colour of their light. |
 | `--glow-strength <nits>` | The glow of the `--glow-slot` materials in nits (candela per square metre), 0 to 10000000. 0 turns the glow off. Default: their light's lumens over pi times their area. |
 | `--glow-auto` | Let the `--glow-slot` materials, or every material when none is named, glow as their lights do again. |
+| `--ies <profile>\|none` | The IES profile that shapes the light in Unreal (`ies list`). |
+| `--ies-brightness on\|off` | `on` takes the brightness from the IES profile instead of `--power`. |
 | `--none` | Remove every light and glow. Not with the other options. |
 
 ```

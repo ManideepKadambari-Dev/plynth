@@ -70,6 +70,8 @@ class BelowGroundGroup;
 class RuinGroup;
 class RoofShapeGroup;
 class LightingGroup;
+class LightPlanGroup;
+class LightLookGroup;
 class LookGroup;
 class SiteGroup;
 class SurfaceUvGroup;
@@ -560,6 +562,9 @@ private:
     PartAssetGroup* frameAssets_ = nullptr;
     PartAssetGroup* lightWellAssets_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
+    LightPlanGroup* roomLightPlan_ = nullptr;
+    LightLookGroup* lightLook_ = nullptr;
+    LightPlanGroup* buildingLightPlan_ = nullptr;
     InteriorStyleGroup* roomInteriorStyle_ = nullptr;
     InteriorStyleGroup* buildingInteriorStyle_ = nullptr;
     QLabel* dormerId_ = nullptr;

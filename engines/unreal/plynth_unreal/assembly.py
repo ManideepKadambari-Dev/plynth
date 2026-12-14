@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, jobfile, kit_shared, looks, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, ies_profiles, jobfile, kit_shared, looks, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -303,6 +303,12 @@ def light_spec(component, group, where, tags):
             size = component.get(key)
             if isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0.0:
                 values[key] = round(float(size) * CM, 2)
+    # Issue 299: a light with an IES profile names it and its texture; one without has neither key, so older sends
+    # keep their specs.
+    if component.get("ies"):
+        values["ies"] = str(component["ies"])
+        values["ies_path"] = ies_profiles.asset_path(values["ies"])
+        values["ies_brightness"] = bool(component.get("ies_brightness", False))
     return bp.spec(component["name"], "light", group, **values)
 
 

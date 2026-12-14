@@ -144,7 +144,9 @@
                 "source_radius": { "description": "Point and spot lights: the radius of the bulb in metres. Written only when above 0.", "type": "number", "minimum": 0 },
                 "soft_source_radius": { "description": "Point and spot lights: the radius that softens the shadows, in metres. Written only when above 0.", "type": "number", "minimum": 0 },
                 "source_length": { "description": "Point and spot lights: the length of a tube along the light's forward axis, in metres. Written only when above 0.", "type": "number", "minimum": 0 },
-                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
+                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+                "ies": { "description": "Optional. The IES profile that shapes the light; its file is IES/<ies>.ies beside the assembly. Written only when set.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+                "ies_brightness": { "description": "Optional. True: the light's brightness comes from the IES profile, not intensity_lm. Written only when true.", "type": "boolean" }
               }
             }
           },

@@ -3,6 +3,7 @@
 #include "NewerFile.h"
 
 #include "plynth/core/ArchDetails.h"
+#include "plynth/core/LightFixtures.h"
 #include "plynth/core/MaterialDefaults.h"
 
 #include <nlohmann/json.hpp>
@@ -607,7 +608,8 @@ Stair readStair(const Json& j, const std::string& where)
 // Reads one light marker.
 LightMarker readLight(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "kind", "room", "x", "y", "z", "asset"});
+    expectObject(j, where, {"id", "kind", "room", "x", "y", "z", "asset", "fixture", "role", "rotation", "lumens", "kelvin", "ies",
+                            "ies_brightness", "scenes", "planned"});
     LightMarker l;
     l.id = getString(j, "id", where);
     if (j.contains("kind")) {
@@ -620,6 +622,23 @@ LightMarker readLight(const Json& j, const std::string& where)
     l.y = getNumber(j, "y", where);
     l.z = getNumber(j, "z", where);
     l.asset = getOptionalString(j, "asset", where);
+    l.fixture = getOptionalString(j, "fixture", where);
+    if (const std::optional<std::string> role = getOptionalString(j, "role", where)) {
+        l.role = lightRoleFromName(*role);
+        if (!l.role) refuse("The light role must be \"main\", \"task\" or \"accent\".", child(where, "role"));
+    }
+    l.rotation = getNumberOr(j, "rotation", where, 0.0);
+    l.lumens = getOptionalNumber(j, "lumens", where);
+    l.kelvin = getOptionalNumber(j, "kelvin", where);
+    l.ies = getOptionalString(j, "ies", where);
+    l.iesBrightness = getBoolOr(j, "ies_brightness", where, false);
+    if (auto sit = j.find("scenes"); sit != j.end() && !sit->is_null()) {
+        const std::string at = child(where, "scenes");
+        if (!sit->is_object()) refuse("This value must be an object of scene levels.", at);
+        for (auto it = sit->begin(); it != sit->end(); ++it) l.scenes.push_back({it.key(), numberAt(it.value(), child(at, it.key()))});
+        std::sort(l.scenes.begin(), l.scenes.end(), [](const SceneLevel& a, const SceneLevel& b) { return a.scene < b.scene; });
+    }
+    l.planned = getBoolOr(j, "planned", where, false);
     return l;
 }
 
@@ -2296,6 +2315,19 @@ Json planToJson(const Plan& plan)
             jl["y"] = l.y;
             jl["z"] = l.z;
             if (l.asset) jl["asset"] = *l.asset;
+            if (l.fixture) jl["fixture"] = *l.fixture;
+            if (l.role) jl["role"] = std::string(lightRoleName(*l.role));
+            if (l.rotation != 0.0) jl["rotation"] = l.rotation;
+            if (l.lumens) jl["lumens"] = *l.lumens;
+            if (l.kelvin) jl["kelvin"] = *l.kelvin;
+            if (l.ies) jl["ies"] = *l.ies;
+            if (l.iesBrightness) jl["ies_brightness"] = true;
+            if (!l.scenes.empty()) {
+                Json scenes = Json::object();
+                for (const SceneLevel& scene : l.scenes) scenes[scene.scene] = scene.level;
+                jl["scenes"] = std::move(scenes);
+            }
+            if (l.planned) jl["planned"] = true;
             lights.push_back(std::move(jl));
         }
         jf["lights"] = std::move(lights);
@@ -2342,6 +2374,7 @@ Json planToJson(const Plan& plan)
     if (!plan.surfaceUvs.empty()) out["surface_uvs"] = surfaceUvsToJson(plan.surfaceUvs);
     if (plan.interiorStyle) out["interior_style"] = *plan.interiorStyle;
     if (!isDefaultDetails(plan.details)) out["details"] = detailsToJson(plan.details);
+    if (plan.lightScene) out["light_scene"] = *plan.lightScene;
     return out;
 }
 
@@ -2353,7 +2386,7 @@ PlanRead planFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kPlanFormatName, kPlanFormatVersion, planMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation",
-                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style", "details"});
+                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style", "details", "light_scene"});
 
         Plan plan;
         auto sit = copy.find("scale");
@@ -2380,6 +2413,7 @@ PlanRead planFromJson(const Json& json)
         plan.surfaceUvs = readList<SurfaceUv>(copy, "surface_uvs", "", readSurfaceUv);
         plan.interiorStyle = getOptionalString(copy, "interior_style", "");
         if (auto dit = copy.find("details"); dit != copy.end() && !dit->is_null()) plan.details = readDetails(*dit, "/details");
+        plan.lightScene = getOptionalString(copy, "light_scene", "");
         if (Status s = checkPlan(plan); !s.ok()) {
             refuse(s.message, s.where);
         }
@@ -3071,8 +3105,8 @@ Status migratePlan16To17(Json& json)
     return {};
 }
 
-// Version 17 to 18: nothing is added, because the plan's "details" (issue 298) are optional and a plan without them
-// builds as before.
+// Version 17 to 18: nothing is added, because the plan's "details" (issue 298), the light plan keys of a light and the plan's
+// "light_scene" are optional, and a plan without them builds as before.
 Status migratePlan17To18(Json&)
 {
     return {};

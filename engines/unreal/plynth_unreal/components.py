@@ -3,7 +3,7 @@ import unreal
 from . import blueprint_plan as bp
 from . import component_state
 from . import game_classes as gc
-from . import ue
+from . import ies_profiles, ue
 from .errors import LinkError
 
 # The engine class of each class key of blueprint_plan.
@@ -627,6 +627,7 @@ def write_light(template, values):
     elif values["light"] == "rect":
         ue.try_set(template, "source_width", float(values["width"]))
         ue.try_set(template, "source_height", float(values["height"]))
+    ies_profiles.write(template, values)
 
 
 # Sets the points of a spline template, in its own space, and whether it closes.

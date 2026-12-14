@@ -31,6 +31,10 @@ struct AssetLight {
     // Material names of the asset (AssetInfo::materials) that glow with this light: the bulb, tube or diffuser. Sorted,
     // each once. Empty: nothing of the asset glows with it.
     std::vector<std::string> bulbSlots;
+    // 0.6.1 (issue 299), each written only when set. The IES profile that shapes the light (IesProfiles.h), and whether
+    // its brightness comes from the profile instead of power.
+    std::optional<std::string> ies;
+    bool iesBrightness = false;
 
     bool operator==(const AssetLight&) const = default;
 };

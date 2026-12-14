@@ -12,6 +12,7 @@
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/IesProfiles.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/PathLength.h"
 #include "plynth/core/catalog/AssetCatalog.h"
@@ -1046,6 +1047,26 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built,
                                                      lampCatalog ? buildAssetSourceFor(*lampCatalog) : BuildAssetSource{},
                                                      &settings.lights);
+        // The IES profiles the lights use go beside the assembly (IES/<name>.ies); a light whose profile cannot be found
+        // keeps its plain beam.
+        std::vector<std::string> profiles;
+        for (const AssemblyComponent& c : assembly.components) {
+            if (!c.ies.empty()) profiles.push_back(c.ies);
+        }
+        std::vector<std::string> missingProfiles;
+        const Status iesWritten = writeIesFiles(request.library ? request.library->root : fs::path(), profiles,
+                                                exportDir / std::string(kExportIesFolder), missingProfiles);
+        if (!iesWritten.ok()) {
+            report.status = iesWritten;
+            finish(true);
+            return report;
+        }
+        for (AssemblyComponent& c : assembly.components) {
+            if (std::find(missingProfiles.begin(), missingProfiles.end(), c.ies) != missingProfiles.end()) {
+                c.ies.clear();
+                c.iesBrightness = false;
+            }
+        }
         if (const Status written = writeExportAssembly(assemblyFile, assembly); !written.ok()) {
             report.status = written;
             finish(true);

@@ -150,6 +150,10 @@ struct AssemblyComponent {
     double softSourceRadius = 0.0;
     double sourceLength = 0.0;
     std::string fixture;               // the plan item id of the fixture the light belongs to, or empty
+    // 0.6.1 (issue 299), written only when set: the IES profile that shapes the light ("ies"; its file is IES/<ies>.ies
+    // beside the assembly) and whether the profile gives its brightness instead of intensityLm ("ies_brightness").
+    std::string ies;
+    bool iesBrightness = false;
 
     // Spline.
     std::vector<Vec3> points;

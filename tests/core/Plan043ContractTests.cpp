@@ -266,7 +266,7 @@ TEST_CASE("a plan 12 file saved by 0.4.2 opens as plan 13 and saves with only it
     const std::size_t at = text.find(oldVersion);
     REQUIRE(at != std::string::npos);
     std::string expected = text;
-    expected.replace(at, oldVersion.size(), "\"version\": 17,");
+    expected.replace(at, oldVersion.size(), "\"version\": 18,");
     CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(expected));
 }
 

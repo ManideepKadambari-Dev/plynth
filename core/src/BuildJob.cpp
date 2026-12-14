@@ -728,6 +728,8 @@ SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, dou
     spot.height = light.height;
     spot.radius = light.radius;
     spot.length = light.length;
+    spot.ies = light.ies.value_or(std::string());
+    spot.iesBrightness = light.iesBrightness;
     return spot;
 }
 
@@ -845,7 +847,7 @@ Json finishLightsJson(const FloorFinish& finish)
         entry["kind"] = std::string(lightKindName(l.kind));
         entry["location"] = xyz(l.location);
         entry["power"] = l.power;
-        entry["color"] = xyz(kLightColour);
+        entry["color"] = xyz(l.colour);
         list.push_back(std::move(entry));
     }
     return list;
@@ -2235,6 +2237,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 stand.x = marker.x - bulb[0];
                 stand.y = marker.y + bulb[1];
                 stand.z = std::max(0.0, marker.z - bulb[2]);
+                stand.rotation = marker.rotation;
                 placedItems.push_back(std::move(stand));
                 if (carries) lampMarkers.insert(marker.id);
                 else markerItems.insert(marker.id);
@@ -2448,7 +2451,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             finish.openingAssets.push_back(std::move(placement));
             used.emplace(*chosen, BuildAsset{*chosen, state->blendFile, state->materials});
         }
-        finish.lights = floorLights(floor, level);
+        finish.lights = floorLights(floor, level, project.plan.lightScene);
         std::erase_if(finish.lights, [&](const LightBuild& light) { return lampMarkers.count(light.id) > 0; });
         plan.finish.push_back(std::move(finish));
         plan.floorMaterials.push_back(floorMaterials(project, floor, current, checker, namer));

@@ -406,6 +406,17 @@ TEST_CASE("light roles: strips are accents, ceiling markers and fixture sets mai
     CHECK(defaultLightRole(spot("i4", "r1", {1.0, 1.0, 1.0}, 5.0)) == LightRole::Task);
 }
 
+TEST_CASE("the role a plan marker names is a light's default role", "[core][budget][lights]")
+{
+    GameplayLight wall = marker("l1", "r1", {1.0, 1.0, 1.8});
+    wall.kind = LightKind::Wall;
+    wall.role = LightRole::Accent;
+    CHECK(defaultLightRole(wall) == LightRole::Accent);
+    GameplayLight ceiling = marker("l2", "r1", {1.0, 1.0, 2.4});
+    ceiling.role = LightRole::Task;
+    CHECK(defaultLightRole(ceiling) == LightRole::Task);
+}
+
 TEST_CASE("an Unreal send makes accents glow only and lets the main light of each room cast shadows", "[core][budget][lights]")
 {
     GameplayData data;

@@ -7,6 +7,7 @@
 #include "StairRailings.h"
 #include "Trim.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,12 +28,19 @@ struct LightBuild {
     LightKind kind = LightKind::Ceiling;
     Vec3 location;
     double power = 0.0;
+    Vec3 colour = kLightColour; // 0.6.1: the colour of the marker's colour temperature in the scene, when it has one
 
     bool operator==(const LightBuild&) const = default;
 };
 
-// The lights of a floor at a level, in marker order.
-std::vector<LightBuild> floorLights(const Floor& floor, double elevation);
+// The lights of a floor at a level, in marker order. scene is the plan's light scene (LightPlan.h): each light's power
+// is its lumens times its level there, and a light at level 0 is left out. A marker with a fixture is left out too:
+// the part maker light_fixtures gives its light.
+std::vector<LightBuild> floorLights(const Floor& floor, double elevation, const std::optional<std::string>& scene = std::nullopt);
+
+// Where a light marker's place is in the world: plan x and y turned to world, z from the floor of its room at the
+// floor's level, moved down under a false ceiling and up in a double height room as the build does for its light.
+Vec3 lightMarkerPosition(const Floor& floor, const LightMarker& marker, double elevation);
 
 // The catalog asset fitted into one opening.
 struct OpeningAssetPlacement {

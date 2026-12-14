@@ -372,6 +372,8 @@ Json assetLightEntry(const AssetLight& light) {
     entry["radius"] = light.radius;
     entry["length"] = light.length;
     entry["bulb_slots"] = light.bulbSlots;
+    entry["ies"] = light.ies ? Json(*light.ies) : Json(nullptr);
+    entry["ies_brightness"] = light.iesBrightness;
     return entry;
 }
 
