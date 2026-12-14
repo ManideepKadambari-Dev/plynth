@@ -284,7 +284,7 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
         c.openAngle = numberOf(json, "open_angle", where);
         break;
     case AssemblyComponentKind::Light: {
-        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles", "fixture", "group", "tags"}, where);
+        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles", "fixture", "ies", "ies_brightness", "group", "tags"}, where);
         c.group = groupOf(json, where, true);
         const auto light = assemblyLightKindFromName(textOf(json, "light", where));
         if (!light) throw Problem{where + "/light", "Must be point, spot or rect."};
@@ -309,6 +309,8 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
             c.coneAngles = {v[0], v[1]};
         }
         c.fixture = textOrNull(json, "fixture", where);
+        if (json.contains("ies")) c.ies = nameOf(json, "ies", where);
+        if (json.contains("ies_brightness")) c.iesBrightness = flagOf(json, "ies_brightness", where);
         break;
     }
     case AssemblyComponentKind::Spline: {
@@ -377,6 +379,8 @@ Json componentToJson(const AssemblyComponent& c)
         if (c.light == AssemblyLightKind::Rect) json["rect_size"] = Json::array({rounded(c.rectSize[0]), rounded(c.rectSize[1])});
         if (c.light == AssemblyLightKind::Spot) json["cone_angles"] = Json::array({rounded(c.coneAngles[0]), rounded(c.coneAngles[1])});
         json["fixture"] = c.fixture.empty() ? Json(nullptr) : Json(c.fixture);
+        if (!c.ies.empty()) json["ies"] = c.ies;
+        if (c.iesBrightness) json["ies_brightness"] = true;
         break;
     case AssemblyComponentKind::Spline: {
         Json points = Json::array();

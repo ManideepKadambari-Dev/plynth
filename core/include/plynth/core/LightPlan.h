@@ -112,7 +112,9 @@ inline constexpr double kMaxPlannedLumens = 100000.0;
 // off by day, full in the evening and low at night.
 double defaultSceneLevel(LightRole role, std::string_view scene, bool daylight, bool outside);
 
-// A light's level in the plan's scene: its own level there, 1 when the plan has no scene or the light none for it.
+// A light's level in a scene: its own level there, 1 when there is no scene or the light has none for it.
+double sceneLevelIn(const std::optional<std::string>& scene, const LightMarker& light);
+// The same for the plan's scene.
 double sceneLevelOf(const Plan& plan, const LightMarker& light);
 
 // The colour temperature a light of so many kelvin shows in a scene (kEveningKelvin and kNightKelvin as caps).

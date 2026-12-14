@@ -714,15 +714,15 @@ double rangeIn(const GameplayData& data, const std::optional<Id>& room, const Ve
     return lightRange(lumens, std::nullopt);
 }
 
-// The Blender power the build gave a light marker, or none when the build has no light of that id.
-std::optional<double> markerPower(const BuildPlan& geometry, const Id& id)
+// The light the build made for a light marker, or null when the build has no light of that id.
+const LightBuild* markerBuild(const BuildPlan& geometry, const Id& id)
 {
     for (const FloorFinish& finish : geometry.finish) {
         for (const LightBuild& light : finish.lights) {
-            if (light.id == id) return light.power;
+            if (light.id == id) return &light;
         }
     }
-    return std::nullopt;
+    return nullptr;
 }
 
 // The kind of the light strip of an id; a cove for the hidden strips of a false ceiling, which have none.
@@ -749,9 +749,9 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
         c.group = "props";
         c.light = AssemblyLightKind::Point;
         c.transform.location = marker.position;
-        const std::optional<double> power = markerPower(geometry, marker.id);
-        c.intensityLm = power ? lumensOfBlenderWatts(*power) : markerLumens(marker.kind, 0.0);
-        c.color = kWarmWhite;
+        const LightBuild* built = markerBuild(geometry, marker.id);
+        c.intensityLm = built ? lumensOfBlenderWatts(built->power) : markerLumens(marker.kind, 0.0);
+        c.color = built ? std::array<double, 3>{built->colour.x, built->colour.y, built->colour.z} : kWarmWhite;
         c.radius = rangeIn(data, marker.room, marker.position, c.intensityLm);
         c.castShadows = true;
         c.tags = lightTags(plan, marker.room);
@@ -814,6 +814,8 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
             }
             c.castShadows = true;
             c.fixture = spot.id;
+            c.ies = spot.ies;
+            c.iesBrightness = spot.iesBrightness;
             c.tags = lightTags(plan, room);
             out.components.push_back(std::move(c));
         }

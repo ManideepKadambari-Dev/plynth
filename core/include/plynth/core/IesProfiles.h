@@ -97,4 +97,12 @@ Status removeIesProfile(const std::filesystem::path& libraryRoot, std::string_vi
 // The profile name a file would be imported as.
 std::string iesNameFromFile(const std::filesystem::path& file);
 
+// The folder beside an export's assembly that holds the profiles its lights use, one <name>.ies each.
+inline constexpr std::string_view kExportIesFolder = "IES";
+
+// Writes folder/<name>.ies for each name, once each, and removes other .ies files there. Names with no profile go to
+// missing and get no file. CannotWrite when a file could not be written.
+Status writeIesFiles(const std::filesystem::path& libraryRoot, const std::vector<std::string>& names,
+                     const std::filesystem::path& folder, std::vector<std::string>& missing);
+
 }

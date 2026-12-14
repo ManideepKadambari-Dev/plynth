@@ -468,14 +468,19 @@ double defaultSceneLevel(LightRole role, std::string_view scene, bool daylight, 
     return role == LightRole::Accent ? 0.2 : 0.0;
 }
 
-// The light's own level in the plan's scene.
-double sceneLevelOf(const Plan& plan, const LightMarker& light)
+// The light's own level in a scene.
+double sceneLevelIn(const std::optional<std::string>& scene, const LightMarker& light)
 {
-    if (!plan.lightScene) return 1.0;
+    if (!scene) return 1.0;
     for (const SceneLevel& s : light.scenes) {
-        if (s.scene == *plan.lightScene) return std::clamp(s.level, 0.0, 1.0);
+        if (s.scene == *scene) return std::clamp(s.level, 0.0, 1.0);
     }
     return 1.0;
+}
+
+double sceneLevelOf(const Plan& plan, const LightMarker& light)
+{
+    return sceneLevelIn(plan.lightScene, light);
 }
 
 // Caps the colour temperature for the evening and the night.

@@ -143,6 +143,10 @@ struct AssemblyComponent {
     std::array<double, 2> rectSize{0.5, 0.5};   // Rect: width and height in metres ("rect_size")
     std::array<double, 2> coneAngles{20.0, 40.0}; // Spot: inner and outer cone half angles in degrees ("cone_angles")
     std::string fixture;               // the plan item id of the fixture the light belongs to, or empty
+    // 0.6.1 (issue 299), written only when set: the IES profile that shapes the light ("ies"; its file is IES/<ies>.ies
+    // beside the assembly) and whether the profile gives its brightness instead of intensityLm ("ies_brightness").
+    std::string ies;
+    bool iesBrightness = false;
 
     // Spline.
     std::vector<Vec3> points;

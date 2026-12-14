@@ -141,7 +141,9 @@
                 "cast_shadows": { "type": "boolean" },
                 "rect_size": { "description": "Rect lights: width and height of the emitting rectangle in metres. Written only for rect lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0 } },
                 "cone_angles": { "description": "Spot lights: inner and outer cone half angles in degrees, inner not above outer. Written only for spot lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 90 } },
-                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
+                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+                "ies": { "description": "Optional. The IES profile that shapes the light; its file is IES/<ies>.ies beside the assembly. Written only when set.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+                "ies_brightness": { "description": "Optional. True: the light's brightness comes from the IES profile, not intensity_lm. Written only when true.", "type": "boolean" }
               }
             }
           },

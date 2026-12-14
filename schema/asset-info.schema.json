@@ -80,7 +80,9 @@
         "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
         "offset": { "description": "Where the bulb is.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, 0.5] },
         "facing": { "description": "The way a spot or rect shines.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "default": [0, 0, -1] },
-        "bulb_slots": { "description": "Material names of the asset that glow with the light: the bulb, tube or diffuser.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "default": [] }
+        "bulb_slots": { "description": "Material names of the asset that glow with the light: the bulb, tube or diffuser.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "default": [] },
+        "ies": { "description": "Optional. The IES profile that shapes the light: one of Plynth's own (downlight_narrow, downlight_wide, wall_washer, sconce_up_down, pendant) or one imported into the library's ies folder. Written only when set.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "ies_brightness": { "description": "Optional. True takes the light's brightness from the IES profile instead of power. Written only when true.", "type": "boolean", "default": false }
       }
     },
     "supports": {

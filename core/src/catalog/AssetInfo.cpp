@@ -3,6 +3,7 @@
 #include "../FileIo.h"
 #include "MapExtras.h"
 
+#include "plynth/core/IesProfiles.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <nlohmann/json.hpp>
@@ -223,7 +224,7 @@ double numberAt(const Json& object, const char* key, const std::string& where)
 AssetLight lightFromJson(const Json& json, const std::string& where)
 {
     const Json& entry = objectAt(json, where, {"type"},
-                                 {"colour", "power", "angle", "width", "height", "offset", "facing", "bulb_slots"});
+                                 {"colour", "power", "angle", "width", "height", "offset", "facing", "bulb_slots", "ies", "ies_brightness"});
     AssetLight light;
     light.type = textAt(entry, "type", where);
     if (entry.contains("colour")) light.colour = tripleAt(entry, "colour", where);
@@ -234,6 +235,11 @@ AssetLight lightFromJson(const Json& json, const std::string& where)
     if (entry.contains("offset")) light.offset = tripleAt(entry, "offset", where);
     if (entry.contains("facing")) light.facing = tripleAt(entry, "facing", where);
     if (entry.contains("bulb_slots")) light.bulbSlots = textListAt(entry, "bulb_slots", where);
+    if (entry.contains("ies")) light.ies = textAt(entry, "ies", where);
+    if (entry.contains("ies_brightness")) {
+        if (!entry.at("ies_brightness").is_boolean()) throw ReadProblem{where + "/ies_brightness", "Must be true or false."};
+        light.iesBrightness = entry.at("ies_brightness").get<bool>();
+    }
     require(checkAssetLight(light), where);
     return light;
 }
@@ -251,6 +257,8 @@ Json lightToJson(const AssetLight& light)
     json["offset"] = Json::array({light.offset[0], light.offset[1], light.offset[2]});
     json["facing"] = Json::array({light.facing[0], light.facing[1], light.facing[2]});
     json["bulb_slots"] = light.bulbSlots;
+    if (light.ies) json["ies"] = *light.ies;
+    if (light.iesBrightness) json["ies_brightness"] = true;
     return json;
 }
 
@@ -515,6 +523,9 @@ Status checkAssetLight(const AssetLight& light)
     for (const std::string& slot : light.bulbSlots) {
         if (slot.empty()) return fail(ErrorCode::InvalidValue, "A bulb slot name cannot be empty.");
         if (!seen.insert(slot).second) return fail(ErrorCode::InvalidValue, "The bulb slot \"" + slot + "\" is listed twice.");
+    }
+    if (light.ies && !isIesName(*light.ies)) {
+        return fail(ErrorCode::InvalidValue, "The IES profile \"" + *light.ies + "\" is not a lower case name.");
     }
     return {};
 }

@@ -173,6 +173,10 @@ struct SpotLight {
     std::string type = "spot";
     double width = 0.0;
     double height = 0.0;
+    // 0.6.1 (issue 299): the IES profile that shapes the light (IesProfiles.h), empty for none, and whether its brightness
+    // comes from the profile instead of power. Only the exports use them; the build job leaves them out.
+    std::string ies;
+    bool iesBrightness = false;
 
     bool operator==(const SpotLight&) const = default;
 };

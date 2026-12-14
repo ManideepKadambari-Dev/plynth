@@ -417,6 +417,39 @@ Status importIesFile(const std::filesystem::path& libraryRoot, const std::filesy
     return {};
 }
 
+// Writes the profiles an export uses into its IES folder and clears out the ones it no longer uses.
+Status writeIesFiles(const std::filesystem::path& libraryRoot, const std::vector<std::string>& names,
+                     const std::filesystem::path& folder, std::vector<std::string>& missing)
+{
+    std::error_code ec;
+    std::vector<std::string> wanted;
+    for (const std::string& name : names) {
+        if (std::find(wanted.begin(), wanted.end(), name) != wanted.end()) continue;
+        if (std::find(missing.begin(), missing.end(), name) != missing.end()) continue;
+        if (!iesProfileText(libraryRoot, name)) {
+            missing.push_back(name);
+            continue;
+        }
+        wanted.push_back(name);
+    }
+    if (fs::is_directory(folder, ec)) {
+        for (const fs::directory_entry& entry : fs::directory_iterator(folder, ec)) {
+            const std::string stem = pathToUtf8(entry.path().stem());
+            if (entry.path().extension() == fs::path(kIesExtension) && std::find(wanted.begin(), wanted.end(), stem) == wanted.end()) {
+                fs::remove(entry.path(), ec);
+            }
+        }
+    }
+    if (wanted.empty()) return {};
+    fs::create_directories(folder, ec);
+    if (ec) return fail(ErrorCode::CannotWrite, "The folder " + pathToUtf8(folder) + " could not be made.");
+    for (const std::string& name : wanted) {
+        const std::optional<std::string> text = iesProfileText(libraryRoot, name);
+        if (Status s = fileio::writeAtomic(folder / (name + std::string(kIesExtension)), *text); !s.ok()) return s;
+    }
+    return {};
+}
+
 Status removeIesProfile(const std::filesystem::path& libraryRoot, std::string_view name)
 {
     if (builtInIesText(name)) return fail(ErrorCode::InvalidValue, "The profile " + std::string(name) + " is one of Plynth's own and stays.");

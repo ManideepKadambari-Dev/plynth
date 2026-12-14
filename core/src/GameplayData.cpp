@@ -3,6 +3,7 @@
 
 #include "plynth/core/Collision.h"
 #include "plynth/core/Items.h"
+#include "plynth/core/LightPlan.h"
 #include "plynth/core/Rooms.h"
 
 #include <algorithm>
@@ -189,6 +190,8 @@ std::vector<GameplayLight> planLights(const Plan& plan)
     const std::vector<double> levels = floorElevations(plan);
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         for (const LightMarker& marker : plan.floors[i].lights) {
+            // A marker with a fixture shines through its fixture's spot light; one off in the plan's scene gives none.
+            if (marker.fixture || sceneLevelOf(plan, marker) <= 0.0) continue;
             const Vec2 world = planToWorld({marker.x, marker.y});
             out.push_back({marker.id, plan.floors[i].id, marker.room, marker.kind, {world.x, world.y, levels[i] + marker.z}});
         }
