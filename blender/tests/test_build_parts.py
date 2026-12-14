@@ -296,5 +296,35 @@ class BuildPartsProblemTests(BuildTest):
         self.assertNotIn("site.fbx", os.listdir(self.path("build", "preview")))
 
 
+# The area of the largest flat face of an object that looks up.
+def top_area(obj):
+    return max(p.area for p in obj.data.polygons if p.normal.z > 0.99)
+
+
+class BuildPartBevelTests(BuildTest):
+    # A part that gives its own bevel_width (the rounding its material calls for) is rounded by that width instead of
+    # the build's 0.01 m: a stone coping keeps a wider flat top than a part with the build's bevel, and is still
+    # rounded and closed.
+    def test_part_bevel_width(self):
+        params = copy.deepcopy(load_params("square_room"))
+        params["slots"] = params["slots"] + copy.deepcopy(PART_SLOTS)
+        plain = part("f1_bx1_Box", "test_box", "bx1")
+        plain["prisms"] = [prism(square(6.0, -2.0, 1.0), 0.0, 0.5, "Box_Top")]
+        own = part("f1_bx2_Box", "test_box", "bx2")
+        own["bevel_width"] = 0.002
+        own["prisms"] = [prism(square(9.0, -2.0, 1.0), 0.0, 0.5, "Box_Top")]
+        params["floors"][0]["parts"] = [plain, own]
+        self.assertEqual(validate({"parts": [plain, own]}, load_schema("blender-job-parts")), [])
+        result = self.build(params)
+        self.assertTrue(result["ok"], result.get("error"))
+        built = bpy.data.objects["f1_bx1_Box"]
+        fine = bpy.data.objects["f1_bx2_Box"]
+        self.assertTrue(meshes.is_manifold(fine))
+        self.assertAlmostEqual(meshes.volume(fine), 0.5, delta=0.01)
+        self.assertLess(top_area(built), 0.97)
+        self.assertGreater(top_area(fine), 0.985)
+        self.assertLess(top_area(fine), 0.9999)
+
+
 if __name__ == "__main__":
     unittest.main()
