@@ -742,6 +742,8 @@ def plan(ctx):
         doc = read(path)
         ctx.building_tags = [str(tag) for tag in doc.get("tags") or []]
         ctx.budgets = doc.get("budgets")
+        ctx.shadow_overlap = int(doc.get("shadow_overlap") or 0)
+        ctx.glow = [entry for entry in doc.get("glow") or [] if isinstance(entry, dict)]
         specs, pieces = from_assembly(ctx.job, doc, ctx.building, import_places(ctx))
         drop_missing_slots(specs)
         specs = join_repeats(specs)

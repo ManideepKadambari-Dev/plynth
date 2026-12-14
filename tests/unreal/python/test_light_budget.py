@@ -78,16 +78,37 @@ class LightBudgetTests(unittest.TestCase):
         self.assertEqual(self.run_check(Ctx({"lights": 1, "shadowed_lights": None}), None)[0], "warning")
         self.assertEqual(self.run_check(Ctx({"lights": 1, "shadowed_lights": None}, groups=("shell",)), blueprint_with(9, 9))[0], "pass")
 
+    # More shadowed lights on one place than Virtual Shadow Maps draw warn, with or without a budget, but not for a
+    # send that leaves the lights alone.
+    def test_shadow_overlap_warns_past_sixteen(self):
+        ctx = Ctx(None)
+        ctx.shadow_overlap = 16
+        self.assertEqual(self.run_check(ctx, blueprint_with(2, 2))[0], "pass")
+        ctx.shadow_overlap = 17
+        status, message = self.run_check(ctx, blueprint_with(2, 2))
+        self.assertEqual(status, "warning")
+        self.assertIn("Up to 17 lights that cast shadows reach one place", message)
+        self.assertIn("--shadows-per-room", message)
+        budgeted = Ctx({"lights": 10, "shadowed_lights": None})
+        budgeted.shadow_overlap = 20
+        self.assertEqual(self.run_check(budgeted, blueprint_with(2, 2))[0], "warning")
+        shell_only = Ctx(None, groups=("shell",))
+        shell_only.shadow_overlap = 20
+        self.assertEqual(self.run_check(shell_only, blueprint_with(2, 2))[0], "pass")
+
     def test_the_assembly_budgets_reach_the_context(self):
         ctx = Ctx(None)
         ctx.job = {}
         ctx.building = "Square"
-        doc = {"tags": [], "budgets": {"lights": 8, "shadowed_lights": None}}
+        doc = {"tags": [], "budgets": {"lights": 8, "shadowed_lights": None}, "shadow_overlap": 3,
+               "glow": [{"light": "ls1", "material": "Light_Strip", "nits": 4775.0}]}
         with mock.patch.object(assembly, "assembly_path", lambda c: "x"), mock.patch.object(assembly, "read", lambda p: doc), \
                 mock.patch.object(assembly, "from_assembly", lambda *a: ([], [])), mock.patch.object(assembly, "import_places", lambda c: {}), \
                 mock.patch.object(assembly, "add_draw_distances", lambda c, s: None):
             assembly.plan(ctx)
         self.assertEqual(ctx.budgets, {"lights": 8, "shadowed_lights": None})
+        self.assertEqual(ctx.shadow_overlap, 3)
+        self.assertEqual(ctx.glow, [{"light": "ls1", "material": "Light_Strip", "nits": 4775.0}])
 
 
 if __name__ == "__main__":

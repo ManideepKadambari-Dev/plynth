@@ -386,7 +386,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(lamp["kind"], "child")
         self.assertEqual(lamp["values"]["actor_class"], "/Game/MyLights/BP_MyLamp")
         self.assertEqual(lamp["values"]["data"], {"Intensity": 800.0, "LightColor": [1.0, 0.9, 0.8, 1.0],
-                                                  "AttenuationRadius": 600.0, "Room": "r1"})
+                                                  "AttenuationRadius": 600.0, "CastShadows": True, "Room": "r1"})
         self.assertNotIn("LightSwitch", named)
 
     # A broken assembly file is refused, as is a component of a kind this version does not know.
