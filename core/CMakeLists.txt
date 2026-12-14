@@ -26,6 +26,7 @@ add_library(plynth_core STATIC
     src/catalog/MaterialImport.cpp
     src/catalog/MaterialImporterRegistry.cpp
     src/catalog/ItemAssets.cpp
+    src/catalog/LampReport.cpp
     src/catalog/AssetMaterials.cpp
     src/catalog/BuiltInCatalog.cpp
     src/catalog/Database.cpp
