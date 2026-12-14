@@ -30,10 +30,14 @@
   <a href="#support-plynth">Support</a>
 </p>
 
+| Morning in Unreal Engine 5 | Night in Unreal Engine 5 |
+| --- | --- |
+| <img src=".github/readme/villa-morning.jpg" alt="The Modern Villa sample in soft morning sun with a car parked by a path to the gate"> | <img src=".github/readme/villa-night.jpg" alt="The Modern Villa sample at night with warm rooms, gate lights and a lit path"> |
+
+<p align="center"><sub>The Modern Villa sample, built and furnished with Plynth using BlenderKit materials and furniture, then sent to Unreal Engine 5. The forest, fog, moon and two spotlights were set up in Unreal for these renders.</sub></p>
+
 <p align="center">
-  <img src=".github/readme/hero-cottage.jpg" alt="A charcoal grey cottage with white trim, grid windows, a dormer, a front porch with white columns and railings, set in a garden in front of a wooded hill" width="100%">
-  <br>
-  <sub>A cottage drawn, furnished and built with Plynth, with BlenderKit furniture, doors and windows. The garden, porch roof, deck and steps were added in Blender for this picture.</sub>
+  <img src=".github/readme/plynth-demo.gif" alt="A floor plan image, the walls, doors and rooms Plynth reads from it, the house built in 3D, and the same house rendered in Unreal Engine in the morning and at night" width="100%">
 </p>
 
 ## How it works
@@ -208,6 +212,7 @@ The same pages open inside the app with F1.
 | Page | What it covers |
 |---|---|
 | [Getting started](docs/GETTING_STARTED.md) | From install to your first export. |
+| [Alpha testing](docs/ALPHA_TESTING.md) | Five tasks to try and what to tell us. |
 | [User guide](docs/USER_GUIDE.md) | Every screen and feature. |
 | [Keyboard shortcuts](docs/SHORTCUTS.md) | Keys and mouse actions. |
 | [Command line guide](docs/CLI_GUIDE.md) | Every command and its answer. |
