@@ -60,7 +60,7 @@ bool samplesFolder(const std::string& command, std::filesystem::path& folder, An
     return true;
 }
 
-// The version, the three licenses, the copyright line, the notices file and the license texts.
+// The version, the three licenses, the copyright line, the notices file, the license texts and the sponsors.
 Answer aboutAnswer(const RunContext&) {
     const AboutInfo info = aboutInfo(resourceFolder(ResourceKind::Licenses));
     Json result = Json::object();
@@ -73,6 +73,10 @@ Answer aboutAnswer(const RunContext&) {
     Json files = Json::array();
     for (const std::filesystem::path& file : info.licenseFiles) files.push_back(pathToUtf8(file));
     result["license_files"] = std::move(files);
+    Json thanked = Json::array();
+    for (const Sponsor& sponsor : info.sponsors) thanked.push_back({{"name", sponsor.name}, {"login", sponsor.login}, {"url", sponsor.url}});
+    result["sponsors"] = std::move(thanked);
+    result["sponsor_url"] = std::string(kSponsorsUrl);
     Answer answer = success("about", std::move(result));
     if (!info.status.ok()) answer.warnings.push_back({"not_found", info.status.message});
     return answer;

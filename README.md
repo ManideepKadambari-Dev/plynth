@@ -224,7 +224,9 @@ Plynth is free and open source, and it stays that way. If it saves you time, you
 
 ### Sponsors
 
+<!-- sponsors:start -->
 No sponsors yet. Yours could be the first name here.
+<!-- sponsors:end -->
 
 ## Contributing
 

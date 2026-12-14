@@ -164,6 +164,7 @@ add_library(plynth_core STATIC
     src/guide/Resources.cpp
     src/guide/HelpPages.cpp
     src/guide/About.cpp
+    src/guide/SponsorList.cpp
     src/guide/Samples.cpp
     src/guide/LicenseReport.cpp
     src/catalog/LicensedItems.cpp

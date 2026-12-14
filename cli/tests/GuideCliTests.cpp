@@ -67,6 +67,8 @@ TEST_CASE("about gives the version and the three licenses", "[cli][guide]") {
     CHECK(result.at("sample_license") == "CC0-1.0");
     CHECK(result.at("copyright") == "Copyright 2026 the Plynth authors (see AUTHORS)");
     CHECK(result.at("license_files").size() == 1);
+    CHECK(result.at("sponsors").is_array());
+    CHECK(result.at("sponsor_url") == "https://github.com/sponsors/ManideepKadambari-Dev");
     CHECK_FALSE(result.at("notices_file").is_null());
 }
 

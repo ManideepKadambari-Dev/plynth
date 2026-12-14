@@ -21,6 +21,7 @@ AboutInfo aboutInfo(const fs::path& licensesFolder)
     info.sourceLicense = std::string(kSourceLicense);
     info.binaryLicense = std::string(kBinaryLicense);
     info.sampleLicense = std::string(kSampleLicense);
+    info.sponsors = sponsors();
 
     std::error_code ec;
     if (licensesFolder.empty() || !fs::is_directory(licensesFolder, ec)) {
