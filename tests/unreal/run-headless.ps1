@@ -20,14 +20,17 @@ param(
     [switch]$NightInteriors,
     [switch]$LeafGlass,
     [switch]$SaveLook,
+    [switch]$LampLab,
     [ValidateSet('test', 'template')][string]$ProjectSettings = 'test'
 )
 
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
 # sample project sent with the self check, a second send after a plan change that also swaps the engine's own
 # material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
-# Pack with materials off, and last the starter level with its own picture. With -ProjectSettings template the project copy
-# gets the renderer settings of Unreal's own templates (no baked lighting, shader model 6, virtual shadow maps), so
+# Pack with materials off, and last the starter level with its own picture. With -LampLab the lamp lab sample is
+# added, its lamps get their bulb slots, and it is checked at night lamp by lamp (plynth_lamp_lab.py). With
+# -ProjectSettings template the project copy gets the renderer settings of Unreal's own templates (no baked lighting,
+# shader model 6, virtual shadow maps), so
 # Nanite draws; test keeps the test project's, which has shader model 5 only. The editor is -Editor, else the Unreal
 # Engine 5 that -Engine names (a version such as 5.9 or an install folder), else the newest one installed. Every answer,
 # report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
@@ -42,6 +45,8 @@ $script:answerCount = 0
 . (Join-Path $PSScriptRoot 'template-rendering.ps1')
 . (Join-Path $PSScriptRoot 'find-engine.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# With -LampLab the lamp lab sample is sent too, and checked at night (issue 296).
+if ($LampLab -and $Samples -notcontains 'lamp-lab') { $Samples += 'lamp-lab' }
 
 # Records one step of the run with its result and a short note, and prints it.
 function Add-Step([string]$name, [bool]$passed, [string]$note) {
@@ -729,6 +734,64 @@ function Invoke-LeafGlass([string]$label, [string]$project, $sent) {
     }
 }
 
+# Gives every lamp of the lamp lab its bulb slot, so the import's bulb pieces place its lights, then checks with
+# plynth assets lamps that each lamp was found fixed the right way round with its lights in its bulbs (issue 296).
+function Set-LampLights {
+    $lab = [System.IO.File]::ReadAllText((Join-Path $repo 'samples\projects\lamp-lab\lamps.json')) | ConvertFrom-Json
+    $assets = @(@($lab.lamps) | ForEach-Object { $_.asset } | Select-Object -Unique)
+    $failed = @()
+    foreach ($asset in $assets) {
+        $slots = @(@($lab.lamps) | Where-Object { $_.asset -eq $asset } | Select-Object -First 1).bulb_slots
+        $arguments = @('assets', 'light', $asset)
+        foreach ($slot in @($slots)) { $arguments += @('--bulb-slot', $slot) }
+        $call = Invoke-Plynth "lamp-light-$asset" $arguments 5
+        $problem = Get-AnswerProblem $call
+        if ($problem) { $failed += "${asset}: $problem" }
+    }
+    Add-Step 'lamp lab: every lamp gets its bulb slot' ($failed.Count -eq 0) ($failed -join '; ')
+    $report = Invoke-Plynth 'lamp-lab-report' (@('assets', 'lamps') + $assets) 5
+    $problem = Get-AnswerProblem $report
+    if ($problem) {
+        Add-Step 'lamp lab: plynth assets lamps' $false $problem
+        return
+    }
+    foreach ($entry in @(Get-List (Get-Value (Get-Value $report.Answer 'result') 'lamps'))) {
+        $codes = @(Get-List $entry.problems | ForEach-Object { "$($_.code): $($_.message)" })
+        Add-Step "lamp lab: $($entry.asset) is mounted right with its lights in its bulbs" ([bool]$entry.ok) ($codes -join '; ')
+    }
+}
+
+# Sends the lamp lab again at night and runs plynth_lamp_lab.check in the editor: it finds each lamp's bulbs and
+# lights, pictures each lamp from its fixed camera and writes lamp-lab.json, one step for each lamp. Then golden hour
+# again.
+function Invoke-LampLab([string]$project) {
+    $label = 'lamp-lab-night'
+    $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
+        (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+    Add-Step "${label}: the test level is set to night" $dark ''
+    # Lights are scaled to the level's sun or moon at the send, so the lab is sent again at night.
+    $sent = if ($dark) { Invoke-Send $label $project } else { $null }
+    if ($sent -and -not (Get-AnswerProblem $sent)) {
+        $keep = if ($script:buildingTags.ContainsKey($project)) { $script:buildingTags[$project] } else { '' }
+        Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep) | Out-Null
+        $job = Join-Path $project 'build/links/unreal/unreal_job.json'
+        $lamps = Join-Path $project 'lamps.json'
+        $out = New-Folder (Join-Path $script:shots 'lamp-lab')
+        $ran = Invoke-EditorPython "import plynth_lamp_lab; plynth_lamp_lab.check(r'$job', r'$lamps', r'$out', r'$scripts')"
+        $reportFile = Join-Path $out 'lamp-lab.json'
+        Add-Step "${label}: the lamp lab check ran" ($ran -and (Test-Path $reportFile)) $reportFile
+        if (Test-Path $reportFile) {
+            $report = [System.IO.File]::ReadAllText($reportFile) | ConvertFrom-Json
+            foreach ($entry in @(Get-List $report.lamps)) {
+                Add-Step "${label}: $($entry.item) glows with its lights inside its bulbs" ([bool]$entry.passed) $entry.note
+            }
+        }
+    }
+    $back = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
+        (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+    Add-Step "${label}: the test level is back at golden hour" $back ''
+}
+
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
 function Write-Summary {
     $lines = @('', 'Headless Unreal run', "Run folder: $script:run", '')
@@ -832,6 +895,7 @@ try {
     $problem = Get-AnswerProblem $added
     Add-Step 'the samples are added to it' (-not $problem) $problem
     if ($problem) { throw 'stop' }
+    if ($LampLab) { Set-LampLights }
 
     $script:editorProcess = Start-Editor
     Add-Step 'start the editor' $true "process $($script:editorProcess.Id)"
@@ -957,6 +1021,7 @@ try {
             if ($LeafGlass) { Invoke-LeafGlass "$label-leaf-glass" $first[$sample] $sent }
         }
     }
+    if ($LampLab -and $firstSends.ContainsKey('lamp-lab')) { Invoke-LampLab $first['lamp-lab'] }
     # With -LookOnly the run ends after the first sends and their pictures.
     if ($LookOnly) { throw 'stop' }
 

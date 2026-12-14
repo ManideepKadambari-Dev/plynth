@@ -283,6 +283,7 @@ add_executable(plynth_core_tests
     core/InteriorStyleRoomTests.cpp
     core/SurfaceJoinTests.cpp
     core/ConeRoofTests.cpp
+    core/LampLabTests.cpp
     core/Contract444Tests.cpp
     core/ImportMapsTests.cpp
     core/EngineLibraryTests.cpp

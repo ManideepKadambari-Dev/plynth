@@ -3006,6 +3006,12 @@ Plynth comes with samples drawn for it: plan images, furniture models, materials
 - **Catalog > Add the sample items** imports every sample model and material with the license CC0 and copies the sample shapes and generators into your library. An item the library has already is skipped and keeps its own license.
 - **Sample plans** on the home screen open the New project window and start the new project with that sample as the plan image of floor 1.
 
+### The lamp lab
+
+The **Lamp Lab** sample project is two rooms with eleven lamps of every kind Plynth has to fix and light: two pendants, a three bulb pendant, a ceiling tube, a light strip, a downlight, two wall sconces, a wall spot, a floor lamp and a table lamp on a table. Two of them are stored the wrong way round in their files, a pendant upside down and a sconce with its wall plate at the bottom, so the import has to find their mounting face and turn them. The lamps are sample models made for Plynth, each with a glowing material named `Bulb`.
+
+To try it, add the sample items, give each lamp its bulb with `plynth assets light <id> --bulb-slot Bulb` (for example `lamp_pendant`), open the sample and build. `plynth assets lamps` then shows for each lamp the face it is fixed by, its bulbs and its lights, and names anything wrong: a lamp that still needs a turn, a light outside its bulb, or fewer lights than bulbs. See the CLI guide.
+
 ## Author and the license report
 
 The assets and materials catalogs have an **Author** field under License. Type who made the item and press Enter. It is empty when unknown. Items imported from BlenderKit get their author from the store.

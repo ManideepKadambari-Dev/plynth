@@ -47,14 +47,9 @@ def glow_entries(ctx):
     return read
 
 
-# Returns the light scale this send gives its lights, worked out once: the link's fixed scale, else the level's sun.
+# Returns the light scale this send gives its lights, worked out once (light_scale.glow_scale, shared with lamp bulbs).
 def scale(ctx):
-    found = getattr(ctx, "glow_scale", None)
-    if found is None:
-        fixed = light_scale.fixed_scale(ctx)
-        found = fixed if fixed is not None else light_scale.scale_for(light_scale.level_sun_lux())
-        ctx.glow_scale = found
-    return found
+    return light_scale.glow_scale(ctx)
 
 
 # Makes the planned instance of a material that glow only strips show glow at their strength. Other materials are

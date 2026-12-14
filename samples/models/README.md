@@ -1,6 +1,6 @@
 # Sample models
 
-`chair/`, `sofa/`, `bed/`, `table/`, `tv/`, `door/`, `window/`, `shelf/`, `books/`, `vase/` and `picture/` hold small models drawn for this project. They are made by `make_sample_models.py`, so they belong to the project and is not a downloaded model. To regenerate them, run `python samples/models/make_sample_models.py` from the repository root. It needs only the Python standard library, and the output is the same bytes every run.
+`chair/`, `sofa/`, `bed/`, `table/`, `tv/`, `door/`, `window/`, `shelf/`, `books/`, `vase/`, `picture/` and the eleven `lamp_` folders hold small models drawn for this project. They are made by `make_sample_models.py`, so they belong to the project and is not a downloaded model. To regenerate them, run `python samples/models/make_sample_models.py` from the repository root. It needs only the Python standard library, and the output is the same bytes every run.
 
 Every face of a model has its own place on the UV square, with a small gap round it and the same scale in metres for the whole model, so no two faces share UV space. A baked map or a lightmap then has room for each face, and the export's UV check finds no overlap.
 
@@ -41,6 +41,24 @@ Built the same way, for catalog doors and windows and for decor you place yourse
 | `picture/picture.obj` | `decor` | 0.60 x 0.03 x 0.45 | Frame and canvas, flat at the back |
 
 The files of these six folders are written by the script on the next run of it; until then only the script holds them.
+
+## Lamps
+
+Eleven lamps for the lamp lab sample project (`projects/lamp-lab`), built the same way from plain boxes. The part that glows is the material `Bulb`, a near white with a warm glow (`Ke`), which the lab sets as each lamp's bulb slot. Import them with the category `lamp`; their tags tell the import's mount check how each is fixed.
+
+| Model | Size (width x depth x height) | Mount | Bulbs |
+|---|---|---|---|
+| `lamp_pendant` | 0.30 x 0.30 x 0.70 | Canopy plate on top | One round bulb in an open shade |
+| `lamp_pendant_upside_down` | 0.30 x 0.30 x 0.70 | The same pendant stored upside down: the canopy is at the bottom | One |
+| `lamp_three_bulb` | 0.60 x 0.12 x 0.46 | Canopy on top | Three separate bulbs under a bar |
+| `lamp_tube` | 1.20 x 0.06 x 0.06 | Batten top | One long thin tube |
+| `lamp_sconce` | 0.12 x 0.15 x 0.20 | Wall plate at the back (+Y) | One bare bulb |
+| `lamp_sconce_plate_down` | 0.12 x 0.20 x 0.15 | The same sconce stored with its wall plate at the bottom | One |
+| `lamp_wall_spot` | 0.08 x 0.18 x 0.12 | Wall plate at the back | A flat lens under the head |
+| `lamp_floor` | 0.30 x 0.30 x 1.60 | Base at the bottom | One bulb in an open shade |
+| `lamp_table` | 0.28 x 0.28 x 0.45 | Base at the bottom | One bulb in an open shade |
+| `lamp_strip` | 1.00 x 0.02 x 0.012 | Channel top | A flat diffuser |
+| `lamp_downlight` | 0.14 x 0.14 x 0.015 | Trim top | A flat square diffuser |
 
 ## License
 

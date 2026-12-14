@@ -7838,6 +7838,35 @@ Without `--yes` the answer is `bad_arguments` and nothing is deleted:
 {"ok":false,"command":"assets remove","error":{"code":"bad_arguments","message":"Removing an asset deletes its folder and cannot be undone. Add --yes to confirm."}}
 ```
 
+### assets lamps
+
+Shows what Plynth found on lamp assets after their import: the face each is fixed by, its bulbs and its lights, and what is wrong with them. With ids it reports those assets, lamps or not. Without any it reports every asset in the `lamp` category or carrying a light.
+
+| Option | Meaning |
+|---|---|
+| `<id>...` | The assets to report. Optional. |
+| `--problems` | List only the lamps with a problem. |
+
+```
+plynth assets lamps
+plynth assets lamps lamp_pendant lamp_sconce --problems
+```
+
+The answer has `count`, `with_problems` and `lamps`, one entry each:
+
+| Field | Meaning |
+|---|---|
+| `asset` | The asset id. |
+| `ok` | True when nothing is wrong. |
+| `mount` | What the import's mount check found: `kind` (`ceiling`, `wall`, `stand` or `unknown`), `face` (where the mount is in the asset as stored: `top`, `bottom`, `back`, `front`, `left`, `right` or null), `confidence`, `turns` (the quarter turns about X, Y and Z that would put it right), `applied` (the turns the import made) and `reason`. Null when the check has not run. |
+| `bulbs` | The separate pieces of the lights' bulb slots, each with `centre` and `size` in metres in the asset's own frame (x right, y back, z up, from its bottom centre). Touching pieces count as one. |
+| `lights` | Each light with `shape` (`point`, `tube` for a point light with a length, `spot` or `rect`), `type`, `offset`, `facing`, `radius`, `length`, for a rect `width` and `height`, `power` and `bulb_slots`. |
+| `problems` | What is wrong, each with `code` and `message`. |
+
+Problem codes: `not_checked` (the mount check has not run on the asset), `no_mount` (it found no face the lamp is fixed by), `needs_turn` (the lamp is fixed by another face than its kind needs, top for a ceiling lamp, back for a wall lamp, bottom for a standing one; the message names the `assets orient` command that turns it), `no_light` (the lamp carries no light), `not_measured` (its lights have bulb slots but its pieces were never measured; refresh the asset), `no_bulb` (a light's bulb slots have no piece), `light_outside_bulb` (a light sits more than 1 cm outside every bulb piece of its slots), `too_few_lights` (the lamp has more bulbs than lights). An unknown id is `not_found`.
+
+The lamp lab sample project (`plynth samples open lamp_lab`) has a lamp of every kind to check this on.
+
 ### assets rescan
 
 Rebuilds the asset index from the folders in `items\`, then measures again each asset whose `asset.blend` changed and renders its thumbnail. A folder with only an `asset.blend` gets a new `info.json` and is uncategorized. A folder with a damaged `info.json` is listed in `broken` and the others still load. Folders whose name starts with a dot are skipped.

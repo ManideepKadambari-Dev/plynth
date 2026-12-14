@@ -13,7 +13,18 @@
     {"id": "table", "name": "Table", "file": "models/table/table.obj", "categories": ["table"], "tags": []},
     {"id": "tv", "name": "TV", "file": "models/tv/tv.obj", "categories": ["tv"], "tags": []},
     {"id": "vase", "name": "Vase", "file": "models/vase/vase.obj", "categories": ["decor"], "tags": ["tabletop"]},
-    {"id": "window", "name": "Window", "file": "models/window/window.obj", "categories": ["window"], "tags": []}
+    {"id": "window", "name": "Window", "file": "models/window/window.obj", "categories": ["window"], "tags": []},
+    {"id": "lamp_pendant", "name": "Pendant Lamp", "file": "models/lamp_pendant/lamp_pendant.obj", "categories": ["lamp"], "tags": ["pendant"]},
+    {"id": "lamp_pendant_upside_down", "name": "Pendant Lamp Stored Upside Down", "file": "models/lamp_pendant_upside_down/lamp_pendant_upside_down.obj", "categories": ["lamp"], "tags": ["pendant"]},
+    {"id": "lamp_three_bulb", "name": "Three Bulb Pendant", "file": "models/lamp_three_bulb/lamp_three_bulb.obj", "categories": ["lamp"], "tags": ["pendant"]},
+    {"id": "lamp_tube", "name": "Ceiling Tube", "file": "models/lamp_tube/lamp_tube.obj", "categories": ["lamp"], "tags": ["ceiling_light", "tube"]},
+    {"id": "lamp_sconce", "name": "Wall Sconce", "file": "models/lamp_sconce/lamp_sconce.obj", "categories": ["lamp"], "tags": ["sconce"]},
+    {"id": "lamp_sconce_plate_down", "name": "Wall Sconce Stored Plate Down", "file": "models/lamp_sconce_plate_down/lamp_sconce_plate_down.obj", "categories": ["lamp"], "tags": ["sconce"]},
+    {"id": "lamp_wall_spot", "name": "Wall Spot", "file": "models/lamp_wall_spot/lamp_wall_spot.obj", "categories": ["lamp"], "tags": ["wall_light", "spot"]},
+    {"id": "lamp_floor", "name": "Floor Lamp", "file": "models/lamp_floor/lamp_floor.obj", "categories": ["lamp"], "tags": ["floor_lamp"]},
+    {"id": "lamp_table", "name": "Table Lamp", "file": "models/lamp_table/lamp_table.obj", "categories": ["lamp"], "tags": ["table_lamp"]},
+    {"id": "lamp_strip", "name": "Light Strip", "file": "models/lamp_strip/lamp_strip.obj", "categories": ["lamp"], "tags": ["ceiling_light", "strip"]},
+    {"id": "lamp_downlight", "name": "Downlight", "file": "models/lamp_downlight/lamp_downlight.obj", "categories": ["lamp"], "tags": ["ceiling_light", "downlight"]}
   ],
   "materials": [
     {"id": "brushed_steel", "folder": "materials/brushed_steel"},
@@ -46,6 +57,7 @@
   "projects": [
     {"id": "apartment", "name": "Apartment", "description": "A furnished one floor apartment with two bedrooms, a bathroom, a kitchen and a living room.", "folder": "projects/apartment", "image": "projects/apartment/plans/apartment-01.png"},
     {"id": "house", "name": "House", "description": "A two floor house with a stair, a gable roof and a flat roof over the one storey strip.", "folder": "projects/house", "image": "projects/house/plans/house-01-ground.png"},
-    {"id": "modern_villa", "name": "Modern Villa", "description": "A modern two floor villa with a stone tower, a glass balcony under a thick green roof frame, timber slat screens, sliding glass doors, a timber gate, light strips and a landscaped site.", "folder": "projects/modern-villa", "image": "projects/modern-villa/plans/villa-01-ground.png"}
+    {"id": "modern_villa", "name": "Modern Villa", "description": "A modern two floor villa with a stone tower, a glass balcony under a thick green roof frame, timber slat screens, sliding glass doors, a timber gate, light strips and a landscaped site.", "folder": "projects/modern-villa", "image": "projects/modern-villa/plans/villa-01-ground.png"},
+    {"id": "lamp_lab", "name": "Lamp Lab", "description": "Two rooms with eleven lamps of different kinds, two of them stored the wrong way round, for checking lamp mounts, bulbs and glow.", "folder": "projects/lamp-lab", "image": "projects/lamp-lab/plans/lamp-lab-01.png"}
   ]
 }
