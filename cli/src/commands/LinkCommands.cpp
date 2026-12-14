@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -77,6 +78,8 @@ struct LinkArgs {
     std::string openingsRadius;
     std::string packedLevel;
     std::string lightScale;
+    std::string shadowsPerRoom;
+    std::string lightShadows;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -177,6 +180,8 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["openings_radius"] = options.openingsRadius;
     json["packed_level"] = options.packedLevel;
     json["light_scale"] = options.lightScale ? Json(*options.lightScale) : Json("auto");
+    json["shadows_per_room"] = options.shadowsPerRoom;
+    json["light_shadows"] = options.allShadows ? "all" : "room";
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -468,14 +473,15 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
         args.lods.empty() && args.cheapSmallProps.empty() && args.mergeParts.empty() && args.lightDistance.empty() && args.openings.empty() &&
-        args.openingsRadius.empty() && args.packedLevel.empty() && args.lightScale.empty()) {
+        args.openingsRadius.empty() && args.packedLevel.empty() && args.lightScale.empty() && args.shadowsPerRoom.empty() &&
+        args.lightShadows.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
-                            "--cheap-small-props, --merge-parts, --light-distance, --openings, --openings-radius, --packed-level or "
-                            "--light-scale.");
+                            "--cheap-small-props, --merge-parts, --light-distance, --openings, --openings-radius, --packed-level, "
+                            "--light-scale, --shadows-per-room or --light-shadows.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -534,6 +540,16 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
                                 "--light-scale is auto (lights follow the level's sun or moon) or a number above 0 and up "
                                 "to 100 that multiplies the real lumens of every light, for example 0.005.");
         }
+    }
+    std::optional<int> shadowsPerRoom;
+    if (!args.shadowsPerRoom.empty()) {
+        const auto value = numberOf(args.shadowsPerRoom);
+        if (!value || *value < 0.0 || *value > kMaxShadowsPerRoom || *value != std::floor(*value)) {
+            return badArguments(command, "bad_arguments",
+                                "--shadows-per-room is a whole number from 0 to 16: how many lights in one room cast "
+                                "shadows, the room's main light first. Default 1.");
+        }
+        shadowsPerRoom = static_cast<int>(*value);
     }
     std::string interiorsFolder;
     if (!args.interiorsFolder.empty() && args.interiorsFolder != "rooms") {
@@ -671,6 +687,12 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         options.lightScale.reset();
     } else if (lightScale) {
         options.lightScale = *lightScale;
+    }
+    if (shadowsPerRoom) {
+        options.shadowsPerRoom = *shadowsPerRoom;
+    }
+    if (!args.lightShadows.empty()) {
+        options.allShadows = args.lightShadows == "all";
     }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
@@ -1012,6 +1034,15 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "sun, or its moon at night. A number above 0 and up to 100 multiplies the real lumens of every "
                    "light instead, for example 0.005 for a level with a sun of 10 lux.")
         ->type_name("auto|NUMBER");
+    sub.add_option("--shadows-per-room", args.shadowsPerRoom,
+                   "How many real lights in one room cast shadows in Unreal Engine, 0 to 16: the room's main light first, "
+                   "then its strongest. Outside the rooms only main lights do. Default 1. A project light budget that is "
+                   "on decides instead.")
+        ->type_name("N");
+    sub.add_option("--light-shadows", args.lightShadows,
+                   "room (the default): the shadows per room rule. all: every real light casts shadows with no limit, "
+                   "as before 0.6.1.")
+        ->check(CLI::IsMember({"room", "all"}));
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")

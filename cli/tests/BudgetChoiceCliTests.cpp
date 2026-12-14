@@ -192,6 +192,37 @@ TEST_CASE("a light choice made while the budget is off warns that it has no effe
     CHECK(own.answer.at("warnings").at(0).at("code") == "budget_off");
 }
 
+TEST_CASE("budget light sets a light's role and real light, which count without the budget", "[cli][budget][choices]") {
+    ChoiceSettingsReset reset;
+    Sample sample("choices-light-role");
+    sample.drawRoomSquare();
+    REQUIRE(sample.run({"light-strip", "add", "--kind", "cove", "--points", "1.2,3.2,4.8,3.2"}).exitCode == kExitOk);
+
+    const auto real = sample.run({"budget", "light", "ls1", "--real-light", "on"});
+    REQUIRE(real.exitCode == kExitOk);
+    CHECK(real.answer.at("result").at("light").at("real_light") == true);
+    CHECK(real.answer.at("result").at("light").at("role").is_null());
+    CHECK_FALSE(real.answer.contains("warnings"));
+    CHECK(savedBudget(sample).at("light_budget").at("lights").at("ls1").at("real_light") == true);
+    CHECK(savedBudget(sample).at("light_budget").at("enabled") == false);
+
+    const auto role = sample.run({"budget", "light", "ls1", "--role", "main", "--real-light", "default"});
+    REQUIRE(role.exitCode == kExitOk);
+    CHECK(role.answer.at("result").at("light").at("role") == "main");
+    CHECK(role.answer.at("result").at("light").at("real_light").is_null());
+    CHECK(savedBudget(sample).at("light_budget").at("lights").at("ls1").at("role") == "main");
+    CHECK_FALSE(savedBudget(sample).at("light_budget").at("lights").at("ls1").contains("real_light"));
+
+    const auto shown = sample.run({"budget", "show"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("result").at("light_budget").at("lights").at("ls1").at("role") == "main");
+
+    CHECK(sample.run({"budget", "light", "ls1", "--role", "fill"}).exitCode == kExitBadArguments);
+    const auto back = sample.run({"budget", "light", "ls1", "--role", "default"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK_FALSE(savedBudget(sample).contains("light_budget"));
+}
+
 TEST_CASE("budget cull turns culling on and sets a distance for a size class", "[cli][budget][choices]") {
     ChoiceSettingsReset reset;
     Sample sample("choices-cull");
