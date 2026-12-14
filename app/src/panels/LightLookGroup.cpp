@@ -9,13 +9,16 @@
 #include <plynth/core/IesProfiles.h>
 #include <plynth/core/LightFixtures.h>
 #include <plynth/core/LightPlan.h>
+#include <plynth/core/ProjectFiles.h>
 #include <plynth/core/commands/LightPlanCommands.h>
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QSignalBlocker>
 
 #include <algorithm>
@@ -119,13 +122,17 @@ LightLookGroup::LightLookGroup(ToolController& controller, Selection& selection,
     iesBrightness_ = new QCheckBox(tr("Brightness from the profile"), grid->parentWidget());
     iesBrightness_->setToolTip(tr("Take the brightness from the IES profile instead of the output in lumens"));
     grid->addWidget(iesBrightness_, grid->rowCount(), 0, 1, 2);
+    importIes_ = new QPushButton(tr("Import IES file..."), grid->parentWidget());
+    importIes_->setToolTip(tr("Add an .ies light profile to the library, then give it to this light"));
+    grid->addWidget(importIes_, grid->rowCount(), 0, 1, 2);
 
     const QString sceneTip = tr("The light's level in this light scene, from 0 (off) to 1 (full)");
     scenes_[0] = addSpin(grid, tr("Day level"), sceneTip, 0.0, 1.0, 0.1, 2, QString());
     scenes_[1] = addSpin(grid, tr("Evening level"), sceneTip, 0.0, 1.0, 0.1, 2, QString());
     scenes_[2] = addSpin(grid, tr("Night level"), sceneTip, 0.0, 1.0, 0.1, 2, QString());
 
-    editors_ = {fixture_, role_, rotation_, lumens_, kelvin_, ies_, iesBrightness_, scenes_[0], scenes_[1], scenes_[2]};
+    editors_ = {fixture_, role_, rotation_, lumens_, kelvin_, ies_, iesBrightness_, importIes_, scenes_[0], scenes_[1], scenes_[2]};
+    connect(importIes_, &QPushButton::clicked, this, [this]() { importProfile(); });
     connect(fixture_, &QComboBox::activated, this, [this]() { edit(); });
     connect(role_, &QComboBox::activated, this, [this]() { edit(); });
     connect(ies_, &QComboBox::activated, this, [this]() { edit(); });
@@ -168,6 +175,31 @@ void LightLookGroup::edit()
         return;
     if (!controller_.run(std::make_unique<plynth::SetLightLookCommand>(light->id, look)).ok())
         refresh();
+}
+
+// Asks for an .ies file, copies it into the library's ies folder after reading it (a profile of the same name is
+// replaced) and gives it to the selected light.
+void LightLookGroup::importProfile()
+{
+    if (controller_.library() == nullptr || controller_.catalog() == nullptr) {
+        controller_.showMessage(tr("Open a library first. Imported IES profiles are kept in it."));
+        return;
+    }
+    const QString file = QFileDialog::getOpenFileName(controller_.dialogParent(), tr("Pick an IES light profile"), QString(),
+                                                      tr("IES light profiles (*.ies *.IES)"));
+    if (file.isEmpty())
+        return;
+    plynth::IesProfileInfo imported;
+    const plynth::Status status = plynth::importIesFile(controller_.library()->paths().root,
+                                                        plynth::pathFromUtf8(file.toStdString()), std::string(), true, imported);
+    if (!status.ok()) {
+        controller_.showMessage(fromCore(status.message));
+        return;
+    }
+    refresh();
+    ies_->setCurrentIndex(std::max(0, ies_->findData(fromCore(imported.name))));
+    edit();
+    controller_.showNotice(tr("Imported the IES profile %1.").arg(fromCore(imported.name)));
 }
 
 // Fills the boxes from the selected light, with the library's IES profiles in the profile list.

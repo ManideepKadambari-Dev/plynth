@@ -9,6 +9,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QGridLayout;
+class QPushButton;
 class QWidget;
 
 namespace plynth::app {
@@ -31,6 +32,7 @@ public:
 
 private:
     void edit();
+    void importProfile();
 
     ToolController& controller_;
     Selection& selection_;
@@ -44,6 +46,7 @@ private:
     QDoubleSpinBox* kelvin_ = nullptr;
     QComboBox* ies_ = nullptr;
     QCheckBox* iesBrightness_ = nullptr;
+    QPushButton* importIes_ = nullptr;
     std::array<QDoubleSpinBox*, 3> scenes_{};
 };
 
