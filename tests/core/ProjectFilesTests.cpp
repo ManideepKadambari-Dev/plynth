@@ -328,7 +328,7 @@ TEST_CASE("loadProject errors", "[core][files]") {
     }
     SECTION("a newer version is reported as such") {
         writeFile(tmp.path() / "project.json", R"({"format":"plynth-project","version":1,"name":"A"})");
-        writeFile(tmp.path() / "plan.json", R"({"format":"plynth-plan","version":18,"floors":[{"id":"f1"}]})");
+        writeFile(tmp.path() / "plan.json", R"({"format":"plynth-plan","version":19,"floors":[{"id":"f1"}]})");
         REQUIRE(loadProject(tmp.path()).status.code == ErrorCode::UnsupportedVersion);
     }
     SECTION("a short hand written project loads with defaults") {

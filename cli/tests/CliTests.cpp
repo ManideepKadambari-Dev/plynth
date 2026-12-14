@@ -48,7 +48,7 @@ TEST_CASE("version is one compact line", "[cli]") {
     const auto outcome = runChecked({"version"});
     CHECK(outcome.text ==
           std::string(R"({"ok":true,"command":"version","result":{"version":")") + PLYNTH_EXPECTED_VERSION +
-              "\",\"plan_format\":17,\"project_format\":9}}\n");
+              "\",\"plan_format\":18,\"project_format\":9}}\n");
 }
 
 TEST_CASE("the pretty flag indents the answer and may come anywhere", "[cli]") {

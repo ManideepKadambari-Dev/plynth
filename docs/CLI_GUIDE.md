@@ -8377,7 +8377,7 @@ For a script on a new machine:
 
 ## File format version 18
 
-`plan.json` is at format version 18 and `project.json` stays at version 9. The upgrade from plan 17 changes no data. Plan 18 adds the optional `details`: copings, slab edge bands, the detail assets and the room type rules (see Architectural details). It is written only when it is not the defaults, and a plan without it builds as before.
+`plan.json` is at format version 18 and `project.json` stays at version 9. The upgrade from plan 17 changes no data. Plan 18 adds the optional `details`: copings, slab edge bands, the detail assets and the room type rules (see Architectural details). Plan 18 also adds the light plan keys of a light (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the plan's `light_scene` (see the light plan commands). Each is written only when it is not the default, and a plan without them builds as before.
 
 - A file saved in plan 18 is refused by 0.6.0 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
 
