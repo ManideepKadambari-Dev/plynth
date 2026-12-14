@@ -54,7 +54,7 @@ using Json = nlohmann::ordered_json;
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 17;
+inline constexpr int kPlanFormatVersion = 18;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 9;
 
@@ -134,6 +134,7 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // 14 to 15: nothing is added, because the shape keys (level_offset, steps_at_doors, jali, lean, batter, shells, decals) are optional.
 // 15 to 16: nothing is added, because a decal's "style" is optional.
 // 16 to 17: every room loses its "dressing" key, since set dressing was removed.
+// 17 to 18: nothing is added, because the light plan keys of a light and the plan's "light_scene" are optional.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();

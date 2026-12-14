@@ -40,7 +40,7 @@ TEST_CASE("version answers with the program and format versions", "[cli]") {
     CHECK(outcome.answer.at("command") == "version");
     const auto& result = outcome.answer.at("result");
     CHECK(result.at("version") == PLYNTH_EXPECTED_VERSION);
-    CHECK(result.at("plan_format") == 17);
+    CHECK(result.at("plan_format") == 18);
     CHECK(result.at("project_format") == 9);
 }
 

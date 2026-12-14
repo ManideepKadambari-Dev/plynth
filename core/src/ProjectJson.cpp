@@ -2,6 +2,7 @@
 
 #include "NewerFile.h"
 
+#include "plynth/core/LightFixtures.h"
 #include "plynth/core/MaterialDefaults.h"
 
 #include <nlohmann/json.hpp>
@@ -605,7 +606,8 @@ Stair readStair(const Json& j, const std::string& where)
 // Reads one light marker.
 LightMarker readLight(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "kind", "room", "x", "y", "z", "asset"});
+    expectObject(j, where, {"id", "kind", "room", "x", "y", "z", "asset", "fixture", "role", "rotation", "lumens", "kelvin", "ies",
+                            "ies_brightness", "scenes", "planned"});
     LightMarker l;
     l.id = getString(j, "id", where);
     if (j.contains("kind")) {
@@ -618,6 +620,23 @@ LightMarker readLight(const Json& j, const std::string& where)
     l.y = getNumber(j, "y", where);
     l.z = getNumber(j, "z", where);
     l.asset = getOptionalString(j, "asset", where);
+    l.fixture = getOptionalString(j, "fixture", where);
+    if (const std::optional<std::string> role = getOptionalString(j, "role", where)) {
+        l.role = lightRoleFromName(*role);
+        if (!l.role) refuse("The light role must be \"main\", \"task\" or \"accent\".", child(where, "role"));
+    }
+    l.rotation = getNumberOr(j, "rotation", where, 0.0);
+    l.lumens = getOptionalNumber(j, "lumens", where);
+    l.kelvin = getOptionalNumber(j, "kelvin", where);
+    l.ies = getOptionalString(j, "ies", where);
+    l.iesBrightness = getBoolOr(j, "ies_brightness", where, false);
+    if (auto sit = j.find("scenes"); sit != j.end() && !sit->is_null()) {
+        const std::string at = child(where, "scenes");
+        if (!sit->is_object()) refuse("This value must be an object of scene levels.", at);
+        for (auto it = sit->begin(); it != sit->end(); ++it) l.scenes.push_back({it.key(), numberAt(it.value(), child(at, it.key()))});
+        std::sort(l.scenes.begin(), l.scenes.end(), [](const SceneLevel& a, const SceneLevel& b) { return a.scene < b.scene; });
+    }
+    l.planned = getBoolOr(j, "planned", where, false);
     return l;
 }
 
@@ -2205,6 +2224,19 @@ Json planToJson(const Plan& plan)
             jl["y"] = l.y;
             jl["z"] = l.z;
             if (l.asset) jl["asset"] = *l.asset;
+            if (l.fixture) jl["fixture"] = *l.fixture;
+            if (l.role) jl["role"] = std::string(lightRoleName(*l.role));
+            if (l.rotation != 0.0) jl["rotation"] = l.rotation;
+            if (l.lumens) jl["lumens"] = *l.lumens;
+            if (l.kelvin) jl["kelvin"] = *l.kelvin;
+            if (l.ies) jl["ies"] = *l.ies;
+            if (l.iesBrightness) jl["ies_brightness"] = true;
+            if (!l.scenes.empty()) {
+                Json scenes = Json::object();
+                for (const SceneLevel& scene : l.scenes) scenes[scene.scene] = scene.level;
+                jl["scenes"] = std::move(scenes);
+            }
+            if (l.planned) jl["planned"] = true;
             lights.push_back(std::move(jl));
         }
         jf["lights"] = std::move(lights);
@@ -2250,6 +2282,7 @@ Json planToJson(const Plan& plan)
     if (plan.ruin) out["ruin"] = ruinToJson(*plan.ruin);
     if (!plan.surfaceUvs.empty()) out["surface_uvs"] = surfaceUvsToJson(plan.surfaceUvs);
     if (plan.interiorStyle) out["interior_style"] = *plan.interiorStyle;
+    if (plan.lightScene) out["light_scene"] = *plan.lightScene;
     return out;
 }
 
@@ -2261,7 +2294,7 @@ PlanRead planFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kPlanFormatName, kPlanFormatVersion, planMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation",
-                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style"});
+                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style", "light_scene"});
 
         Plan plan;
         auto sit = copy.find("scale");
@@ -2287,6 +2320,7 @@ PlanRead planFromJson(const Json& json)
         if (auto rit = copy.find("ruin"); rit != copy.end() && !rit->is_null()) plan.ruin = readRuin(*rit, "/ruin");
         plan.surfaceUvs = readList<SurfaceUv>(copy, "surface_uvs", "", readSurfaceUv);
         plan.interiorStyle = getOptionalString(copy, "interior_style", "");
+        plan.lightScene = getOptionalString(copy, "light_scene", "");
         if (Status s = checkPlan(plan); !s.ok()) {
             refuse(s.message, s.where);
         }
@@ -2978,6 +3012,12 @@ Status migratePlan16To17(Json& json)
     return {};
 }
 
+// Version 17 to 18: the light plan keys (0.6.1) are optional and read as the old behaviour, so nothing changes.
+Status migratePlan17To18(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -3063,7 +3103,7 @@ std::span<const Migration> planMigrations()
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
                                                   {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12},
                                                   {12, migratePlan12To13}, {13, migratePlan13To14}, {14, migratePlan14To15}, {15, migratePlan15To16},
-                                                  {16, migratePlan16To17}};
+                                                  {16, migratePlan16To17}, {17, migratePlan17To18}};
     return steps;
 }
 

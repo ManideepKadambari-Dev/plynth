@@ -182,6 +182,10 @@ add_library(plynth_core STATIC
     src/GameplayData.cpp
     src/LightBudgetPlan.cpp
     src/LightOutput.cpp
+    src/ies/IesProfiles.cpp
+    src/lightplan/LightFixtures.cpp
+    src/lightplan/LightPlan.cpp
+    src/commands/LightPlanCommands.cpp
     src/OpeningAssets.cpp
     src/trim/Trim.cpp
     src/Variation.cpp
@@ -603,6 +607,26 @@ if(PLYNTH_FALSE_CEILING_STYLE_SOURCES)
     target_compile_features(plynth_false_ceiling_styles PUBLIC cxx_std_20)
     target_link_libraries(plynth_false_ceiling_styles PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_false_ceiling_styles>)
+endif()
+
+# Light fixture types (LightFixtures.h) and light plan rules (LightPlan.h) register themselves the same way: one file each in
+# src/lightplan/fixtures/ and src/lightplan/rules/.
+file(GLOB PLYNTH_LIGHT_FIXTURE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/lightplan/fixtures/*.cpp)
+if(PLYNTH_LIGHT_FIXTURE_SOURCES)
+    add_library(plynth_light_fixtures OBJECT ${PLYNTH_LIGHT_FIXTURE_SOURCES})
+    target_include_directories(plynth_light_fixtures PRIVATE include src)
+    target_compile_features(plynth_light_fixtures PUBLIC cxx_std_20)
+    target_link_libraries(plynth_light_fixtures PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_light_fixtures>)
+endif()
+
+file(GLOB PLYNTH_LIGHT_RULE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/lightplan/rules/*.cpp)
+if(PLYNTH_LIGHT_RULE_SOURCES)
+    add_library(plynth_light_rules OBJECT ${PLYNTH_LIGHT_RULE_SOURCES})
+    target_include_directories(plynth_light_rules PRIVATE include src)
+    target_compile_features(plynth_light_rules PUBLIC cxx_std_20)
+    target_link_libraries(plynth_light_rules PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_light_rules>)
 endif()
 
 # Ceiling fixture kinds (CeilingFixtures.h) register themselves the same way: one file each in src/ceilings/fixtures/.
