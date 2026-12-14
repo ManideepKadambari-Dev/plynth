@@ -167,7 +167,8 @@ using Json = nlohmann::ordered_json;
 //   hidden_faces    (order 23) only with shaping.remove_hidden_faces, before part_slots: on walls, slab, floor,
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
-//                   stays whole. Counts the faces it removed
+//                   stays whole. A wall face against a slab face and a slab face against a wall face both stay, so
+//                   both stay closed along the floor line (issue 287). Counts the faces it removed
 //   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item meshes only,
 //                   a face goes when it is part of a closed object with its normals out and every triangle of
 //                   it lies completely against an opaque building face that faces it (within 1 mm), found by
@@ -175,6 +176,12 @@ using Json = nlohmann::ordered_json;
 //                   piece of furniture on a floor, the back of a thing on a wall. An open model is never
 //                   touched. Adds to hidden_faces_removed and hidden_triangles_removed. Kit pieces keep the faces on
 //                   their cut lines: a render of the assembled kit showed hairline leaks at the seams without them
+//   seams           (order 23.8) always, after hidden_part_faces: on the same walls, slab, floor, ceiling, roof and
+//                   stair objects, a point within 1e-5 m of a point of another of them is moved onto it, and every
+//                   edge with a point of any of them lying on it (within 1e-5 m, between its ends) is split there, so
+//                   no T junction is left where walls meet a slab (issue 287). The shape does not change. For unreal,
+//                   finish_objects then welds the open edges that lie on each other in every joined mesh, keeping
+//                   them sharp so the shading stays as it was
 //   trim_sheet      (order 38) only with shaping.trim_sheet: the pictures of trim objects (skirting, cornice, casing, sill,
 //                   railing, guard) go on shared sheets as wide as the pictures, each cut to the rows its faces use
 //                   with true neighbour rows around, so no picture is made smaller. The first material of a sheet
