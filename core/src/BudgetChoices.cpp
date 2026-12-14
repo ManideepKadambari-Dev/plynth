@@ -69,6 +69,24 @@ Status expectObject(const Json& json, const std::string& where)
 
 }
 
+std::string_view lightRoleName(LightRole role)
+{
+    switch (role) {
+    case LightRole::Main: return "main";
+    case LightRole::Task: return "task";
+    case LightRole::Accent: return "accent";
+    }
+    return "main";
+}
+
+std::optional<LightRole> lightRoleFromName(std::string_view name)
+{
+    if (name == "main") return LightRole::Main;
+    if (name == "task") return LightRole::Task;
+    if (name == "accent") return LightRole::Accent;
+    return std::nullopt;
+}
+
 bool isPartTextureKind(std::string_view kind)
 {
     return std::find(std::begin(kPartTextureKinds), std::end(kPartTextureKinds), kind) != std::end(kPartTextureKinds);
@@ -194,6 +212,8 @@ Json lightBudgetToJson(const LightBudget& budget)
             Json entry = Json::object();
             if (choice.shadow) entry["shadow"] = *choice.shadow;
             if (choice.range) entry["range"] = *choice.range;
+            if (choice.role) entry["role"] = std::string(lightRoleName(*choice.role));
+            if (choice.realLight) entry["real_light"] = *choice.realLight;
             lights[id] = std::move(entry);
         }
         if (!lights.empty()) out["lights"] = std::move(lights);
@@ -280,6 +300,16 @@ Status lightBudgetFromJson(const Json& json, LightBudget& out)
                 double range = 0.0;
                 if (Status s = readNumber(entry, "range", range, at); !s.ok()) return s;
                 choice.range = range;
+            }
+            if (auto role = entry.find("role"); role != entry.end()) {
+                const std::optional<LightRole> found = role->is_string() ? lightRoleFromName(role->get<std::string>()) : std::nullopt;
+                if (!found) return bad("The role of a light must be main, task or accent.", at + "/role");
+                choice.role = found;
+            }
+            if (entry.contains("real_light")) {
+                bool real = false;
+                if (Status s = readFlag(entry, "real_light", real, at); !s.ok()) return s;
+                choice.realLight = real;
             }
             out.perLight[id] = choice;
         }

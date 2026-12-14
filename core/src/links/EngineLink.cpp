@@ -585,6 +585,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
     prepare.kit = options.kit;
     prepare.gameplay = options.gameplay;
+    prepare.lightRules = LightRules{true, options.shadowsPerRoom, options.allShadows};
     prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     const auto exportStart = std::chrono::steady_clock::now();

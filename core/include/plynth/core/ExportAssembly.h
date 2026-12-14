@@ -19,6 +19,8 @@
 
 namespace plynth {
 
+struct LightBudgetPlan;
+
 using Json = nlohmann::ordered_json;
 
 // The export assembly (Unreal 2.0, issues 238 to 241): one engine neutral file that says how a building is put
@@ -161,6 +163,18 @@ struct AssemblyBudgets {
     bool operator==(const AssemblyBudgets&) const = default;
 };
 
+// Issue 295. The glow of a glow only light strip: no light component is made for it, and its glowing face (the
+// material on the slot Light_Strip, by its materials file key; empty when the export has none) gives its light
+// instead, at nits candela per square metre of real lumens (LightOutput.h glowNits). The engine scales it like the
+// lights. File form {"light", "material", "nits"}.
+struct AssemblyGlow {
+    std::string light;
+    std::string material;
+    double nits = 0.0;
+
+    bool operator==(const AssemblyGlow&) const = default;
+};
+
 struct ExportAssembly {
     std::string building;              // exportFileStem of the project name
     std::vector<AssemblyMesh> meshes;
@@ -169,6 +183,11 @@ struct ExportAssembly {
     std::vector<AssemblyComponent> components;
     std::vector<std::string> tags;     // "Plynth.Building", style tags
     std::optional<AssemblyBudgets> budgets;
+    // Issue 295: the glow only strips, in the order they were met; "glow", written only when not empty.
+    std::vector<AssemblyGlow> glow;
+    // Issue 281: the most lights casting shadows whose reach holds one place, at worst; "shadow_overlap", written
+    // always, read as 0 when missing. Virtual Shadow Maps draw at most 16 on one pixel.
+    int shadowOverlap = 0;
 
     bool operator==(const ExportAssembly&) const = default;
 };
@@ -203,9 +222,11 @@ struct ExportAssembly {
 // the engine link applies the sent record (EngineSync.h applyChangesToAssembly). Ids and names come from the plan ids, mesh names and hashes, so two exports of an
 // unchanged building give the same assembly, and a hash changes only when a mesh's data does.
 // assets is what the library says about each asset, so the lights of lamp assets (point, spot or rect) become light
-// components too; without it only the plan's own lights do.
+// components too; without it only the plan's own lights do. lights is the light plan of the export (LightBudgetPlan.h,
+// the export's ExportSettings::lights): each light takes its shadow and chosen range from it, and a glow only light
+// gives a "glow" entry instead of components. Null or an empty plan keeps the shadows by kind.
 ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project,
-                                  const BuildAssetSource& assets = BuildAssetSource{});
+                                  const BuildAssetSource& assets = BuildAssetSource{}, const LightBudgetPlan* lights = nullptr);
 
 // The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.
 Json exportAssemblyToJson(const ExportAssembly& assembly);

@@ -80,6 +80,9 @@ struct ExportRequest {
     // by the plain profile.
     bool kit = false;
     bool gameplay = false;
+    // Issues 281 and 295: the light rules of the link (LightBudgetPlan.h). The unreal profile always plans its lights
+    // with them (unreal is then taken as true), so the job, the gameplay file and the assembly agree.
+    LightRules lightRules;
     // Issue 170: an export whose job and building.blend equal the last one keeps its files. Issue 241: any other export
     // copies the files and pictures whose hash did not change (ExportReuse). False exports everything again.
     bool reuse = true;

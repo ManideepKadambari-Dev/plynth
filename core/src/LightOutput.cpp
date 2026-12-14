@@ -79,6 +79,12 @@ double lightRange(double lumens, std::optional<double> roomReach)
     return std::max(kMinLightReach, std::min(reach, *roomReach));
 }
 
+double glowNits(double lumens, double area)
+{
+    if (!(area > 0.0)) return 0.0;
+    return std::max(lumens, 0.0) / (kPi * area);
+}
+
 bool stripCastsShadows(LightStripKind kind)
 {
     return kind != LightStripKind::Step;
