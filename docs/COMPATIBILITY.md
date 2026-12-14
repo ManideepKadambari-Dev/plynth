@@ -18,6 +18,10 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.6.1
+
+- **Interior style 2.** Adds the optional keys `light` (a colour temperature and fixture swaps for planned lights), `furniture` and `rooms` (values per room type). Interior style 1 files read with none of them. Every interior style is written as version 2, which 0.6.0 and older refuse as a bad interior style file. `schema/interior-style.v1.schema.json` keeps the old form. The sample interior styles are version 2. The plan format does not change for interior styles.
+
 ## Plynth 0.6.0
 
 - **Plan 17.** Set dressing is removed, so the step from plan 16 drops each room's `dressing` key. Nothing else changes. Older projects open as before, and the key is gone from the file on the next save. A `dressing` size in the texture budget of `project.json` is dropped the same way. A plan saved by 0.6.0 is refused by 0.5.5 and older with `unsupported_version`.
