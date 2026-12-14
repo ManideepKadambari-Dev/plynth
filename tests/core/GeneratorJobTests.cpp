@@ -316,7 +316,8 @@ TEST_CASE("a generator item that is built keeps its plain item warnings", "[core
 {
     JobScratch scratch("genjob-warnings");
     const GeneratorLibrary library = scratch.load();
-    const BuildPlan plan = planWith(roomProject({placedItem(library, "g1", "column", {}, 9.0, 9.0)}), library);
+    // In the corner of the room it reaches past the room into the walls; out on the site it would need no room.
+    const BuildPlan plan = planWith(roomProject({placedItem(library, "g1", "column", {}, 3.95, 3.95)}), library);
 
     REQUIRE(builtCount(plan) == 1);
     REQUIRE_FALSE(plan.problems.empty());
