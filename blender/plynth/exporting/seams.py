@@ -153,7 +153,9 @@ def weld_joined(obj):
         edges = [edge for edge in bm.edges if len(edge.link_faces) == 1]
         for edge in edges:
             edge[was_open] = 1
-        verts = list({vert for edge in edges for vert in edge.verts})
+        # In index order: a set of points has no fixed order, and the weld must give the same mesh every time.
+        bm.verts.index_update()
+        verts = sorted({vert for edge in edges for vert in edge.verts}, key=lambda vert: vert.index)
         before = len(bm.verts)
         if verts:
             bmesh.ops.remove_doubles(bm, verts=verts, dist=WELD)
