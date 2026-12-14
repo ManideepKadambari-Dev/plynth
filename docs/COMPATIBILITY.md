@@ -18,6 +18,10 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.6.1
+
+- **Plan 18.** The plan gets the optional key `details`: parapet copings, slab edge bands, the assets that replace Plynth's details and the skirting and cornice rules per room type. It is written only when it is not the defaults, and the step from plan 17 adds nothing, so an older project builds as before with copings and slab edges off. A plan saved by 0.6.1 is refused by 0.6.0 and older with `unsupported_version`.
+
 ## Plynth 0.6.0
 
 - **Plan 17.** Set dressing is removed, so the step from plan 16 drops each room's `dressing` key. Nothing else changes. Older projects open as before, and the key is gone from the file on the next save. A `dressing` size in the texture budget of `project.json` is dropped the same way. A plan saved by 0.6.0 is refused by 0.5.5 and older with `unsupported_version`.
