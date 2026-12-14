@@ -171,7 +171,8 @@ def load_asset(asset):
                 return None, "it has no collection named %s." % asset["collection"]
             target.collections = [asset["collection"]]
             names = list(source.materials)
-            target.materials = names
+            # A copy: Blender puts the loaded materials into the list it was given, in place of the names.
+            target.materials = list(names)
     except Exception as error:
         return None, str(error)
     collection = target.collections[0]
