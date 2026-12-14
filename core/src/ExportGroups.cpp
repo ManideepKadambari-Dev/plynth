@@ -612,7 +612,8 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
                                   "split_interior", "exterior_version", "building_type",
                                   "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
                                   "nanite", "lods", "light_distance", "openings", "openings_radius",
-                                  "cheap_small_props", "packed_level", "light_scale", "merge_parts"},
+                                  "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room",
+                                  "light_shadows"},
                     where);
         !s.ok()) {
         return s;
@@ -712,6 +713,18 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
             return fail(ErrorCode::BadFile, "\"light_scale\" must be auto or a number above 0 and up to 100.", where + "/light_scale");
         }
     }
+    if (const auto shadows = json.find("shadows_per_room"); shadows != json.end()) {
+        if (!shadows->is_number_integer() || shadows->get<long long>() < 0 || shadows->get<long long>() > kMaxShadowsPerRoom) {
+            return fail(ErrorCode::BadFile, "\"shadows_per_room\" must be a whole number from 0 to 16.", where + "/shadows_per_room");
+        }
+        link.shadowsPerRoom = static_cast<int>(shadows->get<long long>());
+    }
+    if (const auto shadows = json.find("light_shadows"); shadows != json.end()) {
+        if (!shadows->is_string() || (*shadows != "room" && *shadows != "all")) {
+            return fail(ErrorCode::BadFile, "\"light_shadows\" must be room or all.", where + "/light_shadows");
+        }
+        link.allShadows = *shadows == "all";
+    }
     if (const auto folder = json.find("interiors_folder"); folder != json.end() && !folder->is_null()) {
         if (!folder->is_string()) return fail(ErrorCode::BadFile, "\"interiors_folder\" must be a folder path or null.", where + "/interiors_folder");
         link.interiorsFolder = folder->get<std::string>();
@@ -778,6 +791,8 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
     if (link.packedLevel) json["packed_level"] = true;
     if (link.lightScale) json["light_scale"] = *link.lightScale;
+    if (link.shadowsPerRoom != kDefaultShadowsPerRoom) json["shadows_per_room"] = link.shadowsPerRoom;
+    if (link.allShadows) json["light_shadows"] = "all";
     if (link.target) {
         Json target = Json::object();
         target["project_name"] = link.target->projectName;

@@ -1574,3 +1574,37 @@ TEST_CASE("link unreal set stores a light scale, shows it, a send carries it, an
     CHECK(back.answer.at("result").at("settings").at("light_scale") == "auto");
     CHECK_FALSE(flat.options().at("links").at("unreal").contains("light_scale"));
 }
+
+TEST_CASE("link unreal set stores the shadows per room and the all shadows switch, and refuses bad values", "[cli][link][lights]") {
+    LinkSample flat("link-shadow-budget", 7231);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("shadows_per_room") == 1);
+    CHECK(before.answer.at("result").at("settings").at("light_shadows") == "room");
+
+    const auto set = flat.link({"set", "--shadows-per-room", "2", "--light-shadows", "all"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(set.answer.at("result").at("settings").at("shadows_per_room") == 2);
+    CHECK(set.answer.at("result").at("settings").at("light_shadows") == "all");
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("shadows_per_room") == 2);
+    CHECK(saved.at("links").at("unreal").at("light_shadows") == "all");
+
+    for (const char* value : {"-1", "17", "1.5", "many"}) {
+        INFO(value);
+        const auto bad = flat.link({"set", "--shadows-per-room", value});
+        CHECK(bad.exitCode == kExitBadArguments);
+    }
+    CHECK(flat.link({"set", "--light-shadows", "some"}).exitCode != kExitOk);
+    CHECK(flat.options().at("links").at("unreal").at("shadows_per_room") == 2);
+
+    // Back at the defaults, nothing of them is written.
+    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
+    const auto back = flat.link({"set", "--shadows-per-room", "1", "--light-shadows", "room"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK(back.answer.at("result").at("settings").at("shadows_per_room") == 1);
+    const nlohmann::json unreal = flat.options().at("links").at("unreal");
+    CHECK_FALSE(unreal.contains("shadows_per_room"));
+    CHECK_FALSE(unreal.contains("light_shadows"));
+}

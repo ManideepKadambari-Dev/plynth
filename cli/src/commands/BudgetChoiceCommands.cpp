@@ -38,6 +38,8 @@ struct ChoiceOptions {
     std::string id;
     std::string shadow;
     std::string range;
+    std::string role;
+    std::string realLight;
     // cull
     std::vector<std::string> distances;
     // far
@@ -71,6 +73,8 @@ Json lightsJson(const LightBudget& lights) {
         Json entry = Json::object();
         entry["shadow"] = choice.shadow ? Json(*choice.shadow) : Json(nullptr);
         entry["range"] = choice.range ? Json(*choice.range) : Json(nullptr);
+        entry["role"] = choice.role ? Json(std::string(lightRoleName(*choice.role))) : Json(nullptr);
+        entry["real_light"] = choice.realLight ? Json(*choice.realLight) : Json(nullptr);
         perLight[id] = std::move(entry);
     }
     Json out = Json::object();
@@ -298,14 +302,18 @@ Answer lightsCommand(const ChoiceOptions& options, const RunContext& context) {
                      section);
 }
 
-// Says whether a plan id names a light marker, a light strip or an item (a lamp or a fixture set).
+// Says whether a plan id names a light marker, a light strip, an item (a lamp) or a ceiling fixture set.
 bool isLightId(const Plan& plan, const std::string& id) {
-    const Floor* floor = findFloorContaining(plan, id);
-    return floor != nullptr && (findLight(*floor, id) != nullptr || findLightStrip(*floor, id) != nullptr ||
-                                findItem(*floor, id) != nullptr);
+    for (const Floor& floor : plan.floors) {
+        if (findLight(floor, id) != nullptr || findLightStrip(floor, id) != nullptr || findItem(floor, id) != nullptr ||
+            findFixtureSet(floor, id) != nullptr) {
+            return true;
+        }
+    }
+    return false;
 }
 
-// budget light <id>: one light's own shadow and range choice.
+// budget light <id>: one light's own shadow, range, role and real light choice.
 Answer lightCommand(const ChoiceOptions& options, const RunContext& context) {
     const std::string command = "budget light";
     const auto section = [&](const ExportBudget& b) {
@@ -315,16 +323,18 @@ Answer lightCommand(const ChoiceOptions& options, const RunContext& context) {
         out["id"] = options.id;
         out["shadow"] = choice.shadow ? Json(*choice.shadow) : Json(nullptr);
         out["range"] = choice.range ? Json(*choice.range) : Json(nullptr);
+        out["role"] = choice.role ? Json(std::string(lightRoleName(*choice.role))) : Json(nullptr);
+        out["real_light"] = choice.realLight ? Json(*choice.realLight) : Json(nullptr);
         return out;
     };
-    if (options.shadow.empty() && options.range.empty()) {
+    if (options.shadow.empty() && options.range.empty() && options.role.empty() && options.realLight.empty()) {
         return showBudget(command, context, options.project, "light", section);
     }
     return editProject(command, context, options.project, [&](Document& document) {
         if (!isLightId(document.plan(), options.id)) {
             return failure(command, fail(ErrorCode::NotFound,
-                                         options.id + " is not a light marker, a light strip or an item. Find the ids "
-                                                      "with 'light list'."));
+                                         options.id + " is not a light marker, a light strip, an item or a ceiling "
+                                                      "fixture set. Find the ids with 'light list'."));
         }
         const ExportBudget previous = document.project().settings.budget;
         ExportBudget budget = previous;
@@ -347,6 +357,16 @@ Answer lightCommand(const ChoiceOptions& options, const RunContext& context) {
             }
             choice.range = metres;
         }
+        if (options.role == "default") {
+            choice.role.reset();
+        } else if (!options.role.empty()) {
+            choice.role = lightRoleFromName(options.role);
+        }
+        if (options.realLight == "on" || options.realLight == "off") {
+            choice.realLight = options.realLight == "on";
+        } else if (options.realLight == "default") {
+            choice.realLight.reset();
+        }
         if (choice.isDefault()) {
             budget.lightBudget.perLight.erase(options.id);
         } else {
@@ -360,7 +380,7 @@ Answer lightCommand(const ChoiceOptions& options, const RunContext& context) {
         result["previous"] = section(previous);
         result["budget_on"] = document.project().settings.budget.lightBudget.enabled;
         Answer answer = success(command, std::move(result));
-        if (!document.project().settings.budget.lightBudget.enabled) {
+        if (!document.project().settings.budget.lightBudget.enabled && (!options.shadow.empty() || !options.range.empty())) {
             answer.warnings.push_back({"budget_off", "The light budget is off, so this choice has no effect until you run "
                                                      "'budget lights --enabled on'."});
         }
@@ -558,8 +578,10 @@ std::vector<CommandSpec> budgetChoiceCommands() {
     CommandSpec light;
     light.words = {"budget", "light"};
     light.description =
-        "Show or set one light's own shadow and range choice. The id is a light marker, a light strip or an item such as a "
-        "lamp or a ceiling fixture set. Use default to go back to the project's choice.";
+        "Show or set one light's own shadow, range, role and real light choice. The id is a light marker, a light strip, "
+        "an item such as a lamp, or a ceiling fixture set. Use default to go back to the project's choice. The role and "
+        "the real light choice count whether the light budget is on or not: in an Unreal Engine send an accent light "
+        "(by default every light strip) only glows, with no real light, unless you turn its real light on.";
     light.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ChoiceOptions>();
         addProjectOption(sub, options->project);
@@ -568,6 +590,14 @@ std::vector<CommandSpec> budgetChoiceCommands() {
             ->check(CLI::IsMember({"on", "off", "default"}));
         sub.add_option("--range", options->range, "This light's range in metres, 0.5 to 500, or default for the fitted range.")
             ->type_name("metres|default");
+        sub.add_option("--role", options->role,
+                       "What the light is for: main (lights the room), task (lights a place), accent (only shows), or default "
+                       "for the role its kind gives: strips accent, ceiling markers and fixture sets main, the rest task.")
+            ->check(CLI::IsMember({"main", "task", "accent", "default"}));
+        sub.add_option("--real-light", options->realLight,
+                       "Whether an Unreal Engine send makes a real light for it (on) or only its glow (off); default: on for "
+                       "main and task, off for accent.")
+            ->check(CLI::IsMember({"on", "off", "default"}));
         return [options](const RunContext& context) { return lightCommand(*options, context); };
     };
 

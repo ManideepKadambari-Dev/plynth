@@ -182,6 +182,7 @@ add_library(plynth_core STATIC
     src/GameplayData.cpp
     src/LightBudgetPlan.cpp
     src/LightOutput.cpp
+    src/LightReach.cpp
     src/OpeningAssets.cpp
     src/trim/Trim.cpp
     src/Variation.cpp

@@ -5,7 +5,11 @@
 
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportAssembly.h>
+#include <plynth/core/GameplayData.h>
+#include <plynth/core/LightBudgetPlan.h>
 #include <plynth/core/LightOutput.h>
+#include <plynth/core/LightReach.h>
+#include <plynth/core/LightStrips.h>
 #include <plynth/core/Rooms.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -508,7 +512,8 @@ TEST_CASE("light strips export at realistic lumens, with ranges inside their roo
     const AssemblyComponent& outside = componentNamed(assembly, "Light_ls2_1");
     CHECK_THAT(outside.intensityLm, Catch::Matchers::WithinAbs(900.0, 1e-6));
     CHECK(outside.castShadows);
-    CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(lightReach(900.0), 1e-6));
+    // Outside every room a light reaches no further than the outdoor cap (issue 288); this one shines straight down.
+    CHECK_THAT(outside.radius, Catch::Matchers::WithinAbs(kOutdoorLightReach, 1e-6));
     CHECK(std::find(outside.tags.begin(), outside.tags.end(), "Room:Outside") != outside.tags.end());
 
     // A cove shines up and a soffit down; both lie along their piece, the cove's second piece along Y.
@@ -531,6 +536,108 @@ TEST_CASE("light strips export at realistic lumens, with ranges inside their roo
     CHECK_THAT(turnedFacing.z, Catch::Matchers::WithinAbs(1.0, 1e-9));
     CHECK_THAT(std::abs(turnedWidth.y), Catch::Matchers::WithinAbs(1.0, 1e-9));
     CHECK_THAT(componentNamed(assembly, "Light_ls1_2").rectSize[0], Catch::Matchers::WithinAbs(1.5, 1e-9));
+}
+
+namespace {
+
+// The light plan an Unreal Engine send works out for a project (Export.cpp), with the link's default rules.
+LightBudgetPlan unrealLights(const Project& project, const LightBudget& budget = {})
+{
+    const BuildPlan geometry = makeBuildPlan(project, BuildAssetSource{});
+    std::vector<GameplayLight> lights = planLights(project.plan);
+    for (GameplayLight& l : planStripLights(project.plan, geometry.stripLights)) lights.push_back(std::move(l));
+    for (GameplayLight& l : planSpotLights(project.plan, geometry.spotLights)) lights.push_back(std::move(l));
+    LightRules rules;
+    rules.unreal = true;
+    return planLightBudget(gameplayData(project.settings.name, project.plan, geometry.floors, lights), budget, rules);
+}
+
+}
+
+TEST_CASE("an Unreal light plan makes strips glow only, keeps one shadow per room and turns wall lamps from their wall", "[core][assembly][lights]")
+{
+    TempDir tmp("assembly-light-roles");
+    Project project = houseProject();
+    LightStrip cove;
+    cove.id = "ls1";
+    cove.kind = LightStripKind::Cove;
+    cove.points = {{0.5, 0.5}, {2.5, 0.5}, {2.5, 2.0}};
+    cove.z = 2.4;
+    cove.power = 16.0;
+    project.plan.floors[0].lightStrips = {cove};
+    LightMarker lamp;
+    lamp.id = "l9";
+    lamp.kind = LightKind::Wall;
+    lamp.x = 1.0;
+    lamp.y = -0.1;
+    lamp.z = 1.8;
+    project.plan.floors[0].lights.push_back(lamp);
+    const ExportReport report = houseReport(tmp.path());
+    writeText(report.materialsFile,
+              R"({"materials": [{"key": "BrickRed", "material": "brick_red"}, {"key": "Plaster", "material": "plaster"}, {"key": "Glass", "material": null}, {"key": "LightStrip", "material": null}],
+                  "slots": [{"slot": "Wall_Outside", "material": "BrickRed"}, {"slot": "Wall_Inside", "material": "Plaster"}, {"slot": "Glass", "material": "Glass"}, {"slot": "Light_Strip", "material": "LightStrip"}]})");
+
+    const LightBudgetPlan lights = unrealLights(project);
+    const ExportAssembly assembly = makeExportAssembly(report, nullptr, project, BuildAssetSource{}, &lights);
+
+    // The cove is an accent: no light component, only its glow at the luminance that gives 300 lm a metre.
+    for (const AssemblyComponent& c : assembly.components) CHECK(c.name.rfind("Light_ls1", 0) != 0);
+    REQUIRE(assembly.glow.size() == 1);
+    CHECK(assembly.glow[0].light == "ls1");
+    CHECK(assembly.glow[0].material == "LightStrip");
+    CHECK_THAT(assembly.glow[0].nits, Catch::Matchers::WithinAbs(glowNits(300.0, kStripWidth), 1e-3));
+
+    // The ceiling light is r1's main light and keeps its shadow; the wall lamp outside shines away from the wall,
+    // tilted down, without a shadow, and reaches no further than the outdoor cap.
+    CHECK(componentNamed(assembly, "Light_l1").castShadows);
+    const AssemblyComponent& sconce = componentNamed(assembly, "Light_l9");
+    CHECK(sconce.light == AssemblyLightKind::Spot);
+    CHECK_FALSE(sconce.castShadows);
+    CHECK(sconce.radius <= kOutdoorLightReach + 1e-9);
+    CHECK_THAT(sconce.transform.rotationZDegrees, Catch::Matchers::WithinAbs(90.0, 1e-6));
+    REQUIRE(sconce.transform.rotation.has_value());
+    CHECK_THAT(sconce.transform.rotation->y, Catch::Matchers::WithinAbs(30.0, 1e-6));
+    CHECK_THAT(sconce.coneAngles[1], Catch::Matchers::WithinAbs(75.0, 1e-9));
+    CHECK(assembly.shadowOverlap == 1);
+
+    const Json json = exportAssemblyToJson(assembly);
+    INFO(schemaProblem("export-assembly.schema.json", plain(json)));
+    REQUIRE(schemaProblem("export-assembly.schema.json", plain(json)).empty());
+    CHECK(json["glow"][0]["material"] == "LightStrip");
+    CHECK(json["shadow_overlap"] == 1);
+    const ExportAssemblyRead read = exportAssemblyFromJson(json);
+    requireOk(read.status);
+    CHECK(read.assembly == assembly);
+
+    // The strip's own real light choice brings its light back, without a shadow; a chosen range wins over the reach.
+    LightBudget own;
+    own.perLight["ls1"] = LightChoice{std::nullopt, std::nullopt, std::nullopt, true};
+    own.perLight["l1"] = LightChoice{std::nullopt, 2.5};
+    const LightBudgetPlan chosen = unrealLights(project, own);
+    const ExportAssembly real = makeExportAssembly(report, nullptr, project, BuildAssetSource{}, &chosen);
+    CHECK(real.glow.empty());
+    CHECK_FALSE(componentNamed(real, "Light_ls1_1").castShadows);
+    CHECK_THAT(componentNamed(real, "Light_l1").radius, Catch::Matchers::WithinAbs(2.5, 1e-9));
+
+    // Without a plan every strip is a real light and the shadows follow the kind, as before.
+    const ExportAssembly byKind = makeExportAssembly(report, nullptr, project);
+    CHECK(componentNamed(byKind, "Light_ls1_1").castShadows);
+    CHECK(byKind.glow.empty());
+    CHECK(byKind.shadowOverlap >= 2);
+}
+
+TEST_CASE("an assembly file without glow or a shadow overlap reads as none", "[core][assembly][lights]")
+{
+    TempDir tmp("assembly-old-lights");
+    const ExportAssembly assembly = makeExportAssembly(houseReport(tmp.path()), nullptr, houseProject());
+    Json json = exportAssemblyToJson(assembly);
+    json.erase("shadow_overlap");
+    const ExportAssemblyRead read = exportAssemblyFromJson(json);
+    requireOk(read.status);
+    CHECK(read.assembly.shadowOverlap == 0);
+    CHECK(read.assembly.glow.empty());
+    json["glow"] = Json::array({Json{{"light", "ls1"}, {"material", nullptr}, {"nits", -1.0}}});
+    CHECK(exportAssemblyFromJson(json).status.code == ErrorCode::BadFile);
 }
 
 TEST_CASE("a sample building gives its shell, part, library, door, light, footprint and front door components", "[core][assembly]")

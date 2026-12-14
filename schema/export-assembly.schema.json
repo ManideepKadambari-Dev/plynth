@@ -186,7 +186,22 @@
           }
         }
       ]
-    }
+    },
+    "glow": {
+      "description": "Issue 295. The glow only light strips: no light component is made for them, and the material on their Light_Strip slot glows instead at nits candela per square metre of real lumens, scaled by the engine like the lights. Written only when not empty.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["light", "material", "nits"],
+        "additionalProperties": false,
+        "properties": {
+          "light": { "description": "The plan id of the strip.", "type": "string", "minLength": 1 },
+          "material": { "description": "The materials file key of the glowing material, null when the export has none.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+          "nits": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "shadow_overlap": { "description": "Issue 281. The most lights casting shadows whose reach holds one place, at worst. Virtual Shadow Maps draw at most 16 on one pixel. Read as 0 when missing.", "type": "integer", "minimum": 0 }
   },
   "definitions": {
     "sha1": { "type": "string", "pattern": "^[0-9a-f]{40}$" },

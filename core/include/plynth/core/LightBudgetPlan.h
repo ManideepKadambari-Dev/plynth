@@ -15,6 +15,8 @@ namespace plynth {
 struct PlannedLight {
     Id id;
     std::optional<Id> room;
+    LightRole role = LightRole::Main; // its own choice, else defaultLightRole
+    bool real = true;                 // an Unreal Engine send makes a real light; false: glow only (issue 295)
     bool shadow = false;              // casts shadows in the export
     std::optional<double> range;      // metres; empty: the engine keeps its own range
     bool fitted = false;              // the range was fitted to the room, not chosen
@@ -36,13 +38,36 @@ struct LightBudgetPlan {
     bool operator==(const LightBudgetPlan&) const = default;
 };
 
+// Issues 281 and 295: the rules of an Unreal Engine send, from the link's options (ExportGroups.h). unreal false is
+// every other export, which the roles do not change.
+struct LightRules {
+    bool unreal = false;
+    int shadowsPerRoom = 1;   // ExportGroups.h kDefaultShadowsPerRoom
+    bool allShadows = false;  // every real light casts shadows with no limit, as before 0.6.1
+
+    bool operator==(const LightRules&) const = default;
+};
+
+// A light below this many lumens casts no shadow unless its own choice says so: it gives too little light to show one.
+inline constexpr double kMinShadowLumens = 100.0;
+
+// The role a light has when it has no choice of its own: accent for a light strip, main for a ceiling marker and the
+// downlights of a fixture set, task for wall and standing markers and the lights of lamp items.
+LightRole defaultLightRole(const GameplayLight& light);
+
 // Works out the plan. A light without a choice of its own casts shadows when the budget's default says so; when a
-// room then holds more of them than shadowLightsPerRoom, light markers keep theirs first, then the strongest
-// (watts), then by id, and the rest lose them. A light with its own shadow choice of yes still counts against its
-// room's limit. A light without its own range gets the distance to the far corner of its room when the budget fits
-// ranges and the light is in a room, never below kMinFittedRange; a light outside every room keeps the engine's
-// range. An off budget gives an empty plan.
-LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& budget);
+// room then holds more of them than shadowLightsPerRoom, main lights keep theirs first, then light markers, then the
+// strongest (watts), then by id, and the rest lose them. A light with its own shadow choice of yes still counts
+// against its room's limit. A light without its own range gets the distance to the far corner of its room when the
+// budget fits ranges and the light is in a room, never below kMinFittedRange; a light outside every room keeps the
+// engine's range. An off budget gives an empty plan.
+//
+// With rules.unreal the plan is never empty and also holds each light's role and whether it is real: a glow only
+// light casts no shadow and takes no room's place. When the project budget is off the link's rules decide the
+// shadows: with allShadows every real light casts them; otherwise in each room only the real main and task lights of
+// at least kMinShadowLumens may, main lights first, at most shadowsPerRoom of them, and outside the rooms only main
+// lights do. A light's own shadow choice always wins.
+LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& budget, const LightRules& rules = {});
 
 // The plan in the export job's "light_budget": {"lights": {"<id>": {"shadow": bool, "range": metres}}}, the range
 // left out when empty. Null for an empty plan.

@@ -530,6 +530,14 @@ Json exportAssemblyToJson(const ExportAssembly& assembly)
     } else {
         json["budgets"] = nullptr;
     }
+    if (!assembly.glow.empty()) {
+        Json glow = Json::array();
+        for (const AssemblyGlow& g : assembly.glow) {
+            glow.push_back(Json{{"light", g.light}, {"material", g.material.empty() ? Json(nullptr) : Json(g.material)}, {"nits", g.nits}});
+        }
+        json["glow"] = std::move(glow);
+    }
+    json["shadow_overlap"] = assembly.shadowOverlap;
     return json;
 }
 
@@ -538,7 +546,7 @@ ExportAssemblyRead exportAssemblyFromJson(const Json& json)
 {
     ExportAssemblyRead result;
     try {
-        onlyFields(json, {"format", "version", "building", "meshes", "materials", "textures", "components", "tags", "budgets"}, "");
+        onlyFields(json, {"format", "version", "building", "meshes", "materials", "textures", "components", "tags", "budgets", "glow", "shadow_overlap"}, "");
         if (textOf(json, "format", "") != kExportAssemblyFormat) throw Problem{"/format", "This is not an export assembly file."};
         const Json& version = member(json, "version", "");
         if (!version.is_number_integer()) throw Problem{"/version", "Must be a whole number."};
@@ -600,6 +608,25 @@ ExportAssemblyRead exportAssemblyFromJson(const Json& json)
                 *field = static_cast<int>(v.get<long long>());
             }
             assembly.budgets = b;
+        }
+        if (const auto glow = json.find("glow"); glow != json.end()) {
+            if (!glow->is_array()) throw Problem{"/glow", "Must be a list."};
+            for (std::size_t i = 0; i < glow->size(); ++i) {
+                const std::string where = "/glow/" + std::to_string(i);
+                const Json& entry = (*glow)[i];
+                onlyFields(entry, {"light", "material", "nits"}, where);
+                AssemblyGlow g;
+                g.light = nameOf(entry, "light", where);
+                g.material = textOrNull(entry, "material", where);
+                const Json& nits = member(entry, "nits", where);
+                if (!nits.is_number() || nits.get<double>() < 0.0) throw Problem{where + "/nits", "Must be a number, 0 or more."};
+                g.nits = nits.get<double>();
+                assembly.glow.push_back(std::move(g));
+            }
+        }
+        if (const auto overlap = json.find("shadow_overlap"); overlap != json.end()) {
+            if (!overlap->is_number_integer() || overlap->get<long long>() < 0) throw Problem{"/shadow_overlap", "Must be a whole number, 0 or more."};
+            assembly.shadowOverlap = static_cast<int>(overlap->get<long long>());
         }
         result.assembly = std::move(assembly);
     } catch (const Problem& problem) {

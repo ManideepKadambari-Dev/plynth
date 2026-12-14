@@ -78,6 +78,10 @@ double lightReach(double lumens);
 // corner (roomReach) so its light stays in the room, never below kMinLightReach.
 double lightRange(double lumens, std::optional<double> roomReach);
 
+// Issue 295. The luminance in candela per square metre (nits) a glowing face of so many square metres needs to give
+// so many lumens to its side, as an even (Lambertian) emitter: lumens / (pi * area). 0 for no area.
+double glowNits(double lumens, double area);
+
 // Whether the pieces of a strip of a kind cast shadows. Cove, soffit and edge strips run along walls and slab edges,
 // so a range alone cannot keep their light on their own side; step strips are small and reach little.
 bool stripCastsShadows(LightStripKind kind);

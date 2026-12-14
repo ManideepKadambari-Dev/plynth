@@ -175,7 +175,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "shadow": { "type": "boolean" },
-                  "range": { "description": "Metres.", "type": "number", "minimum": 0.5, "maximum": 500 }
+                  "range": { "description": "Metres.", "type": "number", "minimum": 0.5, "maximum": 500 },
+                  "role": { "description": "Issue 295. What the light is for; missing: the role its kind gives (strips accent, ceiling lights and downlights main, the rest task). Counts whether the budget is on or not.", "enum": ["main", "task", "accent"] },
+                  "real_light": { "description": "Issue 295. Whether an Unreal Engine send makes a real light for it; missing: true for main and task, false (glow only) for accent. Counts whether the budget is on or not.", "type": "boolean" }
                 }
               }
             }

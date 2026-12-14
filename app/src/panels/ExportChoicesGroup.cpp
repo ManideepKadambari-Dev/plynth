@@ -188,6 +188,22 @@ ExportChoicesGroup::ExportChoicesGroup(QWidget* parent) : QWidget(parent)
     prepareMetres(lightRange_, 0.0, plynth::kMaxLightRange, 0.5, tr("The light's own range. Fitted to the room when not set"));
     lightRange_->setSpecialValueText(tr("Fitted to room"));
     section->addRow(tr("Its range"), lightRange_);
+    lightRole_ = new QComboBox(section);
+    lightRole_->addItem(tr("By its kind"), -1);
+    lightRole_->addItem(tr("Main"), static_cast<int>(plynth::LightRole::Main));
+    lightRole_->addItem(tr("Task"), static_cast<int>(plynth::LightRole::Task));
+    lightRole_->addItem(tr("Accent"), static_cast<int>(plynth::LightRole::Accent));
+    lightRole_->setToolTip(tr("What the light is for. Main lights the room, task lights a place, accent only shows. By "
+                              "its kind: strips are accents, ceiling lights and downlights main, the rest task. Counts "
+                              "whether the budget is on or not"));
+    section->addRow(tr("Its role"), lightRole_);
+    lightReal_ = new QComboBox(section);
+    lightReal_->addItem(tr("By its role"), 0);
+    lightReal_->addItem(tr("Real light"), 1);
+    lightReal_->addItem(tr("Glow only"), 2);
+    lightReal_->setToolTip(tr("Whether Unreal Engine gets a real light for it or only its glowing strip. By its role: a "
+                              "real light for main and task, glow only for accent"));
+    section->addRow(tr("In Unreal"), lightReal_);
     auto* lightRow = new QWidget(section);
     auto* lightLayout = new QHBoxLayout(lightRow);
     lightLayout->setContentsMargins(0, 0, 0, 0);
@@ -382,6 +398,10 @@ void ExportChoicesGroup::updateLists()
             parts << (*choice.shadow ? tr("shadows on") : tr("shadows off"));
         if (choice.range)
             parts << tr("range %1 m").arg(*choice.range, 0, 'f', 1);
+        if (choice.role)
+            parts << tr("role %1").arg(fromCore(std::string(plynth::lightRoleName(*choice.role))));
+        if (choice.realLight)
+            parts << (*choice.realLight ? tr("real light") : tr("glow only"));
         lights << QStringLiteral("%1: %2").arg(fromCore(id), parts.join(QStringLiteral(", ")));
     }
     lightList_->setText(lights.isEmpty() ? tr("No light has its own choice.") : lights.join(QStringLiteral("\n")));
@@ -464,7 +484,8 @@ void ExportChoicesGroup::removeHero()
     commit(budget);
 }
 
-// Gives the typed light its own shadow and range choice; a choice with nothing set takes the entry away.
+// Gives the typed light its own shadow, range, role and real light choice; a choice with nothing set takes the entry
+// away.
 void ExportChoicesGroup::setLightChoice()
 {
     const std::string id = lightId_->text().trimmed().toStdString();
@@ -478,6 +499,14 @@ void ExportChoicesGroup::setLightChoice()
         choice.shadow = false;
     if (lightRange_->value() > 0.0)
         choice.range = lightRange_->value();
+    const int role = lightRole_->currentData().toInt();
+    if (role >= 0)
+        choice.role = static_cast<plynth::LightRole>(role);
+    const int real = lightReal_->currentData().toInt();
+    if (real == 1)
+        choice.realLight = true;
+    else if (real == 2)
+        choice.realLight = false;
     plynth::ExportBudget budget = shown_;
     if (choice.isDefault())
         budget.lightBudget.perLight.erase(id);

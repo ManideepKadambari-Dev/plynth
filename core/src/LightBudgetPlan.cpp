@@ -1,5 +1,7 @@
 #include "plynth/core/LightBudgetPlan.h"
 
+#include "plynth/core/LightOutput.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -13,7 +15,9 @@ struct Gathered {
     Id id;
     std::optional<Id> room;
     bool marker = false;
+    LightRole role = LightRole::Main;
     double power = 0.0;
+    double lumens = 0.0;
     double range = 0.0;
 };
 
@@ -34,6 +38,14 @@ double pieceWatts(const GameplayLight& light)
     return 0.0;
 }
 
+}
+
+LightRole defaultLightRole(const GameplayLight& light)
+{
+    if (light.strip) return LightRole::Accent;
+    if (light.id.rfind(kFixtureSetIdPrefix, 0) == 0) return LightRole::Main;
+    if (light.spot) return LightRole::Task;
+    return light.kind == LightKind::Ceiling ? LightRole::Main : LightRole::Task;
 }
 
 const PlannedLight* LightBudgetPlan::find(const Id& id) const
@@ -57,11 +69,13 @@ int LightBudgetPlan::fittedRanges() const
     return static_cast<int>(std::count_if(lights.begin(), lights.end(), [](const PlannedLight& l) { return l.fitted; }));
 }
 
-LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& budget)
+LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& budget, const LightRules& rules)
 {
     LightBudgetPlan plan;
-    if (!budget.enabled) return plan;
+    if (!budget.enabled && !rules.unreal) return plan;
     plan.enabled = true;
+    // Without the project budget an Unreal Engine send follows the link's rules.
+    const bool linkRules = rules.unreal && !budget.enabled;
     std::map<Id, const GameplayRoom*> rooms;
     for (const GameplayRoom& room : data.rooms) rooms[room.id] = &room;
 
@@ -72,10 +86,15 @@ LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& bud
             g.id = light.id;
             g.room = light.room;
             g.marker = !light.strip && !light.spot;
+            g.role = defaultLightRole(light);
         }
         g.power += pieceWatts(light);
-        if (!light.room) continue;
-        const auto room = rooms.find(*light.room);
+        const auto room = light.room ? rooms.find(*light.room) : rooms.end();
+        if (g.marker) {
+            g.lumens += markerLumens(light.kind, room != rooms.end() ? room->second->area : 0.0);
+        } else {
+            g.lumens += lumensOfBlenderWatts(pieceWatts(light));
+        }
         if (room != rooms.end()) g.range = std::max(g.range, farCorner(*room->second, light.position));
     }
 
@@ -86,17 +105,34 @@ LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& bud
         planned.room = g.room;
         const auto choice = budget.perLight.find(id);
         const LightChoice own = choice == budget.perLight.end() ? LightChoice{} : choice->second;
-        planned.shadow = own.shadow.value_or(budget.shadows);
+        planned.role = own.role.value_or(g.role);
+        planned.real = !rules.unreal || own.realLight.value_or(planned.role != LightRole::Accent);
+        if (!planned.real) {
+            plan.lights.push_back(std::move(planned));
+            continue;
+        }
+        if (own.shadow) {
+            planned.shadow = *own.shadow;
+        } else if (!linkRules) {
+            planned.shadow = budget.shadows;
+        } else if (rules.allShadows) {
+            planned.shadow = true;
+        } else {
+            planned.shadow = planned.role != LightRole::Accent && g.lumens >= kMinShadowLumens &&
+                             (g.room || planned.role == LightRole::Main);
+        }
         if (own.range) {
             planned.range = *own.range;
-        } else if (budget.fitRange && g.room && g.range > 0.0) {
+        } else if (budget.enabled && budget.fitRange && g.room && g.range > 0.0) {
             planned.range = std::clamp(g.range, kMinFittedRange, kMaxLightRange);
             planned.fitted = true;
         }
         plan.lights.push_back(std::move(planned));
     }
     // The ids came out of an ordered map, so the plan is sorted by id.
-    if (budget.shadowLightsPerRoom) {
+    std::optional<int> limit = budget.shadowLightsPerRoom;
+    if (linkRules) limit = rules.allShadows ? std::nullopt : std::optional<int>(std::max(rules.shadowsPerRoom, 0));
+    if (limit) {
         for (std::size_t i = 0; i < plan.lights.size(); ++i) {
             if (plan.lights[i].shadow && plan.lights[i].room) byRoom[*plan.lights[i].room].push_back(i);
         }
@@ -104,10 +140,16 @@ LightBudgetPlan planLightBudget(const GameplayData& data, const LightBudget& bud
             std::stable_sort(indexes.begin(), indexes.end(), [&](std::size_t a, std::size_t b) {
                 const Gathered& ga = gathered[plan.lights[a].id];
                 const Gathered& gb = gathered[plan.lights[b].id];
+                if (rules.unreal) {
+                    const bool mainA = plan.lights[a].role == LightRole::Main;
+                    const bool mainB = plan.lights[b].role == LightRole::Main;
+                    if (mainA != mainB) return mainA;
+                }
                 if (ga.marker != gb.marker) return ga.marker;
+                if (rules.unreal) return ga.lumens > gb.lumens;
                 return ga.power > gb.power;
             });
-            for (std::size_t n = static_cast<std::size_t>(*budget.shadowLightsPerRoom); n < indexes.size(); ++n) {
+            for (std::size_t n = static_cast<std::size_t>(*limit); n < indexes.size(); ++n) {
                 plan.lights[indexes[n]].shadow = false;
                 plan.lights[indexes[n]].lostShadow = true;
             }

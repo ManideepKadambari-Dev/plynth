@@ -61,6 +61,8 @@ private:
     QLineEdit* lightId_ = nullptr;
     QComboBox* lightShadow_ = nullptr;
     QDoubleSpinBox* lightRange_ = nullptr;
+    QComboBox* lightRole_ = nullptr;
+    QComboBox* lightReal_ = nullptr;
     QPushButton* lightSet_ = nullptr;
     QPushButton* lightRemove_ = nullptr;
     QLabel* lightList_ = nullptr;

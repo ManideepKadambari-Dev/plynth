@@ -41,14 +41,26 @@ struct PartTextureBudget {
     bool operator==(const PartTextureBudget&) const = default;
 };
 
+// Issue 295: what a light is for. A main light lights the room, a task light lights a place in it (a lamp, a wall
+// light), an accent light only shows: a cove, a shelf strip, a step light, a soffit edge. In an Unreal Engine send an
+// accent light is glow only (its strip or fitting glows and no real light is made) unless it asks for a real light.
+enum class LightRole { Main, Task, Accent };
+
+// "main", "task" and "accent".
+std::string_view lightRoleName(LightRole role);
+std::optional<LightRole> lightRoleFromName(std::string_view name);
+
 // Issue 252: lights. Off, lights keep today's shadows and range. On, every light casts shadows only when the
 // project default or its own choice says so, its range is fitted to its room, and a room holds at most
 // shadowLightsPerRoom lights that cast shadows (the loudest keep them, the rest are listed in the report).
+// role and realLight (issue 295) count whether the budget is on or not: they change what an Unreal Engine send makes.
 struct LightChoice {
     std::optional<bool> shadow; // empty: the project default
     std::optional<double> range; // metres; empty: fitted to the room when the project fits ranges
+    std::optional<LightRole> role; // empty: the role its kind gives (LightBudgetPlan.h defaultLightRole)
+    std::optional<bool> realLight; // empty: a real light for a main or task light, glow only for an accent light
 
-    bool isDefault() const { return !shadow && !range; }
+    bool isDefault() const { return !shadow && !range && !role && !realLight; }
     bool operator==(const LightChoice&) const = default;
 };
 
