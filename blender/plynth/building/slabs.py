@@ -27,11 +27,15 @@ FLAT = 0.999
 # and bottom is never built because the rooms' floors and ceilings or a roof lie there.
 def run(ctx):
     floors = ctx.params["floors"]
-    for number, floor in enumerate(floors):
+    # A partial build lists only the floors it rebuilds; the floor above may be a kept one.
+    every = ctx.state.get("all_floors") or floors
+    order = [entry["id"] for entry in every]
+    for floor in floors:
         slab = floor["slab"]
         if not slab["polygons"] and not slab["undersides"] and not slab["tops"]:
             continue
-        above = floors[number + 1] if number + 1 < len(floors) else None
+        number = order.index(floor["id"])
+        above = every[number + 1] if number + 1 < len(every) else None
         try:
             make_slab(ctx, floor, slab, above)
         except Exception as error:
