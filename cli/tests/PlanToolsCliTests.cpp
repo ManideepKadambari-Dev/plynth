@@ -124,7 +124,7 @@ TEST_CASE("style show gives one style and refuses an unknown one", "[cli][style]
     CHECK(style.at("materials").at("wall_outside") == "light_render");
     CHECK(style.at("roof").at("type") == "flat");
     CHECK(style.at("railing").at("style") == "glass");
-    CHECK(style.at("trim").at("skirting").at("profile") == "square");
+    CHECK(style.at("trim").at("skirting").at("profile") == "shadow_gap_base");
 
     const auto missing = runChecked({"style", "show", "gothic"}, temp.path());
     CHECK(missing.exitCode == kExitFailed);

@@ -159,6 +159,7 @@ Status checkStyleReferences(const Style& style);
 // project.settings.look.weathering; when decals is set, removes every plan decal whose style is set and lays the
 // style's rules on every floor (the rule's place(), ids from the plan, Decal::style = style.id; a rule that finds
 // no place on a floor is skipped there, not an error). variation is not applied here (see applyStyleVariation).
+// The sample styles also set the plan's architectural details by their id (ArchDetails.h styleDetails).
 // checkStyleReferences also asks the decal registries: NotFound for an unknown rule; an unknown decal id is allowed
 // (a user library material, as in Decals.h).
 Status applyStyle(Project& project, const Style& style, const StyleApplyOptions& options = {});
