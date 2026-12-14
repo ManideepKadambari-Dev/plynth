@@ -5,7 +5,7 @@ import re
 import bpy
 from mathutils import Matrix
 
-from . import Step, count, materials, report
+from . import Step, count, material_names, materials, report
 from .loose_parts import mesh_needs_viewer_fix
 from .. import meshes, shading
 from ..registry import BUILD_STEPS
@@ -49,7 +49,8 @@ def run(ctx):
 
 # Gives every material of an appended asset that the job lists the image maps of the job, so each one has image
 # nodes with absolute full size paths whatever the asset file held. The appended material may carry a number
-# suffix when another asset had the same name. Returns one entry for the materials file per material.
+# suffix when another asset had the same name, so each is matched by its asset's own name, which the entry keeps as
+# source_name. Returns one entry for the materials file per material.
 def prepare_materials(ctx, asset, collection):
     wanted = {entry["name"]: entry["maps"] for entry in asset.get("materials", [])}
     by_name = {entry["name"]: entry for entry in asset.get("materials", [])}
@@ -65,13 +66,13 @@ def prepare_materials(ctx, asset, collection):
     # move is made here, so the build, the exports and the engines all read the first UV map.
     named = {}
     for mat in found:
-        name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
-        if name in wanted:
+        name = listed_name(mat, wanted)
+        if name is not None:
             named[mat.name] = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
     first_uv_maps(collection.all_objects, named)
     for mat in found:
-        name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
-        if name not in wanted:
+        name = listed_name(mat, wanted)
+        if name is None:
             continue
         maps = {k: (v.replace("\\", "/") if v else None) for k, v in wanted[name].items() if k != "uv_map"}
         ctx.state["asset_uv_maps"][(asset["id"], name)] = None
@@ -82,8 +83,8 @@ def prepare_materials(ctx, asset, collection):
             report(ctx, "material_failed", "warning", "The material %s of asset %s could not be loaded: %s" % (
                 name, asset["id"], error), None, None)
             continue
-        listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
-                  "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
+        listed = {"name": mat.name, "source_name": source_name(mat), "material": None, "surface": None,
+                  "asset": asset["id"], "maps": maps, "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
         add_source_surface(listed, mat, by_name[name])
         materials.add_extra_values(listed, maps, values)
         glow = asset.get("glow")
@@ -125,6 +126,35 @@ def make_glow(mat, glow):
     shader.inputs["Emission Strength"].default_value = float(glow["strength"])
 
 
+# The name each appended asset material has in its own blend file, by the material's pointer. Blender adds .001 to a
+# name the scene already has, so the name in the scene can differ from the asset's own; the asset's own name is what
+# the library lists the material's maps under, and X and X.001 are two materials of their own (issue 284).
+SOURCE_NAMES = {}
+
+
+# Notes the asset's own name of every material just appended and drops the materials no object uses, which were only
+# appended to learn their names.
+def note_source_names(names, appended):
+    for name, mat in zip(names, appended):
+        if mat is None:
+            continue
+        if mat.users == 0:
+            bpy.data.materials.remove(mat)
+            continue
+        SOURCE_NAMES[mat.as_pointer()] = name
+
+
+# Returns the name a material has in its asset's own blend file, or its name in the scene when it came from no asset.
+def source_name(mat):
+    return SOURCE_NAMES.get(mat.as_pointer(), mat.name)
+
+
+# Returns the name of the job's list a material stands for: its asset's own name when the list has it, else that name
+# without Blender's number, for a list made before names kept their number. None when the list has neither.
+def listed_name(mat, wanted):
+    return material_names.listed(source_name(mat), wanted)
+
+
 # Appends the collection of one asset from its blend file and makes its meshes safe for the 3D view, which an
 # asset imported before that cleanup may still need. A mesh that is already safe is only checked with bulk reads,
 # not copied into a bmesh. Returns the collection and an empty reason, or None and
@@ -138,11 +168,14 @@ def load_asset(asset):
             if asset["collection"] not in source.collections:
                 return None, "it has no collection named %s." % asset["collection"]
             target.collections = [asset["collection"]]
+            names = list(source.materials)
+            target.materials = names
     except Exception as error:
         return None, str(error)
     collection = target.collections[0]
     if collection is None:
         return None, "the collection could not be appended."
+    note_source_names(names, target.materials)
     done = set()
     for obj in collection.all_objects:
         if obj.type == "MESH" and obj.data.name not in done:
@@ -272,8 +305,9 @@ def copy_asset(ctx, floor, asset_id, collection, name, hidden_parts, entries):
         matrix = shift @ source.matrix_world
         meshes.transform_mesh(mesh, matrix)
         for index, mat in enumerate(mesh.materials):
-            if mat is not None and overrides.get(plain_name(mat.name)) is not None:
-                mesh.materials[index] = overrides[plain_name(mat.name)]
+            slot = listed_name(mat, overrides) if mat is not None else None
+            if slot is not None and overrides[slot] is not None:
+                mesh.materials[index] = overrides[slot]
         parts.append(bpy.data.objects.new(source.name, mesh))
     target = ctx.state["collections"][floor["id"]]
     for part in parts:

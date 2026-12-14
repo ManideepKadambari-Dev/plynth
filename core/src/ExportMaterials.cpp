@@ -105,10 +105,12 @@ const fs::path& channelSource(const BuiltMaterial& material, std::size_t channel
 }
 
 // The FBX slot name of a built material: the slot name of a built surface, or <Asset in PascalCase>_<material name>
-// for furniture.
+// for furniture. The material name is the asset's own, number and all, so X and X.001 keep two slots (issue 284);
+// a file without it gives the scene name without Blender's number.
 std::string slotNameOf(const BuiltMaterial& m)
 {
-    return m.asset.empty() ? sanitized(m.name) : pascalCase(m.asset) + "_" + sanitized(withoutBlenderNumber(m.name));
+    if (m.asset.empty()) return sanitized(m.name);
+    return pascalCase(m.asset) + "_" + sanitized(m.sourceName.empty() ? withoutBlenderNumber(m.name) : m.sourceName);
 }
 
 // A number held inside a range.

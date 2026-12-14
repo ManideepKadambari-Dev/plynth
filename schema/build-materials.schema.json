@@ -22,6 +22,7 @@
             "description": "The neutral surface, or null for a catalog material, for furniture and for the built-in light strip look, which glows in the colour of the job's strip lights.",
             "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", "Light_Bulb", "Awning", "Thatch", null]
           },
+          "source_name": { "description": "For a material of furniture: its name in the asset's own blend file, number suffix and all (flowerBox.001). The scene name can differ when another asset had the same name. Left out in files written before 0.6.1.", "type": "string", "minLength": 1 },
           "asset": { "description": "The asset id for a material of furniture. Left out for built surfaces, and in files written before milestone 10.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
           "maps": {
             "type": "object",

@@ -1145,3 +1145,40 @@ TEST_CASE("what an asset's model file says about sides and alpha reaches the mat
         }
     }
 }
+
+TEST_CASE("asset materials named X and X.001 keep their own slots, keys and textures", "[core][export][exportmaterials]")
+{
+    // The concrete planter of issue 284: flowerBox and flowerBox.001 are two materials with maps of their own. The
+    // build scene may have renamed them, so the slot comes from the asset's own name.
+    BuiltMaterial box = built("flowerBox.002", "", "", "planter_concrete_long", {0, 1});
+    box.sourceName = "flowerBox";
+    BuiltMaterial second = built("flowerBox.003", "", "", "planter_concrete_long", {0, 1});
+    second.sourceName = "flowerBox.001";
+    BuiltMaterial glass = built("AR3DMat Architectural Clear Glass.001", "", "", "lamp_user_3", {0});
+    glass.sourceName = "AR3DMat Architectural Clear Glass.001";
+    const std::vector<std::string> textures{"T_PlanterConcreteLong_flowerBox_BaseColor.jpg", "T_PlanterConcreteLong_flowerBox_Normal.jpg",
+                                            "T_PlanterConcreteLong_flowerBox_001_BaseColor.jpg",
+                                            "T_PlanterConcreteLong_flowerBox_001_Normal.png",
+                                            "T_LampUser3_AR3DMat_Architectural_Clear_Glass_001_BaseColor.png"};
+    const ExportMaterialSet set = exportMaterialSet({box, second, glass}, {}, {}, textures, "T_", std::nullopt);
+
+    REQUIRE(slotOf(set, "PlanterConcreteLong_flowerBox"));
+    REQUIRE(slotOf(set, "PlanterConcreteLong_flowerBox_001"));
+    REQUIRE(slotOf(set, "LampUser3_AR3DMat_Architectural_Clear_Glass_001"));
+    CHECK(slotOf(set, "PlanterConcreteLong_flowerBox")->material == "PlanterConcreteLong_flowerBox");
+    CHECK(slotOf(set, "PlanterConcreteLong_flowerBox_001")->material == "PlanterConcreteLong_flowerBox_001");
+    const ExportMaterial* first = materialOf(set, "PlanterConcreteLong_flowerBox");
+    const ExportMaterial* numbered = materialOf(set, "PlanterConcreteLong_flowerBox_001");
+    REQUIRE(first);
+    REQUIRE(numbered);
+    CHECK(first->textures[0] == "Textures/T_PlanterConcreteLong_flowerBox_BaseColor.jpg");
+    CHECK(numbered->textures[0] == "Textures/T_PlanterConcreteLong_flowerBox_001_BaseColor.jpg");
+    CHECK(numbered->textures[1] == "Textures/T_PlanterConcreteLong_flowerBox_001_Normal.png");
+    CHECK(set.materials.size() == 3);
+}
+
+TEST_CASE("an asset material from a build without source names keeps the old slot name", "[core][export][exportmaterials]")
+{
+    const ExportMaterialSet set = exportMaterialSet({built("Fabric.001", "", "", "sofa", {0})}, {}, {}, {}, "T_", std::nullopt);
+    CHECK(slotOf(set, "Sofa_Fabric") != nullptr);
+}
