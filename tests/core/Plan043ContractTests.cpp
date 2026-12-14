@@ -149,7 +149,7 @@ TEST_CASE("plan 0.4.3 objects round trip through the plan file and fit the schem
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 17);
+    CHECK(json["version"] == 18);
     CHECK(json["floors"][0]["walls"][1]["kind"] == "log");
     CHECK(json["floors"][0]["walls"][1]["log"].contains("corner_asset"));
     CHECK(json["floors"][0]["walls"][0]["half_timber"]["side"] == "right");

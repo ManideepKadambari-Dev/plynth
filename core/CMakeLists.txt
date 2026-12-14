@@ -184,6 +184,8 @@ add_library(plynth_core STATIC
     src/LightOutput.cpp
     src/OpeningAssets.cpp
     src/trim/Trim.cpp
+    src/details/ArchDetails.cpp
+    src/details/TrimAssets.cpp
     src/Variation.cpp
     src/BuildFinish.cpp
     src/commands/LightCommands.cpp
@@ -200,6 +202,7 @@ add_library(plynth_core STATIC
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
+    src/commands/DetailCommands.cpp
     src/commands/OpeningFitCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp

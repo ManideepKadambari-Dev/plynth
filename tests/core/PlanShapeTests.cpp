@@ -109,7 +109,7 @@ TEST_CASE("a plan that uses no shape field writes none of the plan 15 keys", "[c
 {
     Project p = squareHouse();
     const nlohmann::ordered_json json = planToJson(p.plan);
-    CHECK(json["version"] == 17);
+    CHECK(json["version"] == 18);
     const std::string text = json.dump();
     for (const char* key : {"level_offset", "steps_at_doors", "\"jali\"", "\"lean\"", "\"batter\"", "\"shells\"", "\"decals\""}) {
         INFO(key);
@@ -384,10 +384,10 @@ TEST_CASE("every shape value out of range is refused by checkPlan with a clear m
     }
 }
 
-TEST_CASE("a plan with a newer version than 17 is refused", "[core][plan][json][shapes15]")
+TEST_CASE("a plan with a newer version than 18 is refused", "[core][plan][json][shapes15]")
 {
     nlohmann::ordered_json json = planToJson(squareHouse().plan);
-    json["version"] = 18;
+    json["version"] = 19;
     CHECK(planFromJson(json).status.code == ErrorCode::UnsupportedVersion);
 }
 
