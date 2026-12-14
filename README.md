@@ -24,7 +24,7 @@
   <a href="#features">Features</a> |
   <a href="#install">Install</a> |
   <a href="#command-line-and-automation">Command line</a> |
-  <a href="#new-in-055">New in 0.5.5</a> |
+  <a href="https://github.com/ManideepKadambari-Dev/plynth/releases">Release notes</a> |
   <a href="#what-is-coming">What is coming</a> |
   <a href="#documentation">Docs</a> |
   <a href="#support-plynth">Support</a>
@@ -173,29 +173,6 @@ A refusal has `"ok":false` and an error with a short `code` a program can test a
 ```
 
 An edit session lets the app and a script work on the same project without overwriting each other. The [command line guide](docs/CLI_GUIDE.md) lists every command, option, answer and error code, and `plynth help` prints the same list for the installed version.
-
-## New in 0.5.5
-
-Plynth 0.5.5 is the first alpha. The version number stays 0.5.5. The app, the installer and the update dialog now say "alpha".
-
-- **Fewer, cheaper meshes in Unreal.** A send makes one glass mesh for the building and cuts each floor's shell into walls, floors and ceilings. Glass no longer draws a second time for refraction, and small props stay out of Lumen's distance fields (`--cheap-small-props`).
-- **Shared materials.** Equal materials of different buildings use one material instance and one texture set in `Plynth/Shared`.
-- **Windows light up at night.** Fake interiors and far glass pick a lit or dark room for each window. Set `NightAmount` in `MPC_Plynth` from 0 to 1.
-- **A two step far chain.** Far buildings show their far version up to 512 m, then one simplified mesh for each 1 km cell.
-- **Optional packed level** for static buildings (`--packed-level`).
-- **Thin wall notes.** A send names the walls thinner than 0.10 m, where light may leak in Unreal Engine.
-
-The full list is in the [release notes](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
-
-## New in 0.5.4
-
-- **Style presets with weathering and decals.** A style can set the weathering, lay dirt and leak decals and set the wear and dirt of each copy in Unreal. Applying another style replaces the decals the first one laid and keeps the ones you placed.
-- **Faster exports after a small change.** Files and pictures that did not change are copied from the last export, and FBX files are the same bytes every time for the same building. A sync imports only what changed.
-- **Insides in their own Blueprint.** With the inside split off, Unreal keeps it in `BP_<Building>_Interior`, one copy for each placed building, on a shared World Partition data layer.
-- **Leaner far versions.** The far version leaves out the inside, door and window leaves hide at the far distance, and the HLOD mesh is the far version alone.
-- **Smaller fixes.** Equal parts merge into one mesh wherever they stand, decals are sharp up close, a send to Unreal warns about the light budget, and the installer lets you turn the update check off. The code signing policy and privacy pages are new.
-
-The full list is in the [release notes](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
 
 ## What is coming
 
