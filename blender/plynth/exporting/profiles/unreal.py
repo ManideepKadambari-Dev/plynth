@@ -5,7 +5,8 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import glass_rules, kit_merge, part_glass, part_kinds, part_merge, part_merge_rules, part_models, split_meshes
+from .. import glass_rules, kit_merge, part_glass, part_kinds, part_merge, part_merge_rules, part_models, seams
+from .. import split_meshes
 from .. import rooms, zone_rules
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
@@ -42,9 +43,10 @@ def share_uv_names(parts):
         main.name = UV_NAME
 
 
-# Joins the parts into one mesh object with the name and returns it. A part whose first UV map is the shared
-# one leads the join, so that map stays the first of the result. counts, when given, are the triangles each floor
-# gives the mesh, for parts that are already meshes of several floors.
+# Joins the parts into one mesh object with the name and returns it, with the points where the parts meet welded
+# (seams.weld_joined). A part whose first UV map is the shared one leads the join, so that map stays the first of the
+# result. counts, when given, are the triangles each floor gives the mesh, for parts that are already meshes of
+# several floors.
 def join_parts(parts, name, group_id, counts=None):
     kinds = sorted({o.get("plynth_kind") or "" for o in parts})
     floors = counts if counts is not None else split_meshes.floor_triangles(parts)
@@ -55,6 +57,7 @@ def join_parts(parts, name, group_id, counts=None):
         with bpy.context.temp_override(active_object=lead, object=lead, selected_objects=ordered,
                                        selected_editable_objects=ordered):
             bpy.ops.object.join()
+        seams.weld_joined(lead)
     for key in [k for k in lead.keys() if k.startswith("plynth_")]:
         del lead[key]
     lead.name = name

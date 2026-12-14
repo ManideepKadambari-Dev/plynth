@@ -34,6 +34,8 @@ WEIGHT = "bevel_weight_edge"
 SKIPPED = "plynth_bevel_skipped"
 # The face attribute slabs.py gives a side face a wall face meets in one plane: 1 at its bottom edge, 2 at its top.
 FLUSH = "plynth_flush"
+# The face attribute slabs.py gives the cover faces that lie on the walls below a slab and under the walls above it.
+COVER = "plynth_cover"
 LEVEL_TOLERANCE = 1e-5
 # Faces whose normals differ by less than this (as 1 minus the cosine of the angle) lie in one plane, and UVs nearer
 # than UV_TOLERANCE are the same.
@@ -147,7 +149,8 @@ def flush_edge(edge, flush):
 
 # Marks the sharp edges of the walls for the bevel, leaving out the edges of the top and bottom faces: a slab,
 # a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. The
-# edges of a slab face where a wall face meets it in one plane (FLUSH) stay sharp for the same reason. With
+# edges of a slab face where a wall face meets it in one plane (FLUSH) and the edges of a slab's cover faces (COVER),
+# which lie on the walls, stay sharp for the same reason. With
 # min_neighbour above 0, an edge next to an edge shorter than that stays sharp, so a bevel without the overlap
 # clamp cannot overlap; those edges get the SKIPPED mark so a second pass can round them.
 def mark_edges(walls, min_neighbour=0.0):
@@ -155,6 +158,7 @@ def mark_edges(walls, min_neighbour=0.0):
     bm.from_mesh(walls.data)
     sides = bm.faces.layers.int.get("plynth_side")
     flush = bm.faces.layers.int.get(FLUSH)
+    cover = bm.faces.layers.int.get(COVER)
     weights = bm.edges.layers.float.get(WEIGHT) or bm.edges.layers.float.new(WEIGHT)
     skipped = bm.edges.layers.int.get(SKIPPED) or bm.edges.layers.int.new(SKIPPED) if min_neighbour > 0.0 else None
     for edge in bm.edges:
@@ -164,6 +168,8 @@ def mark_edges(walls, min_neighbour=0.0):
         if sides is not None and any(face[sides] == TOP_SIDE for face in faces):
             continue
         if flush is not None and flush_edge(edge, flush):
+            continue
+        if cover is not None and any(face[cover] for face in faces):
             continue
         if min_neighbour > 0.0 and short_neighbour(edge, min_neighbour):
             edge[skipped] = 1

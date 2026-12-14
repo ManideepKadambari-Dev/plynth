@@ -92,3 +92,33 @@ TEST_CASE("walls that are not solid are left out of the Lumen notes", "[core][li
     project.plan.floors[0].walls[0].kind = WallKind::Curtain;
     CHECK(unrealLumenNotes(project.plan).empty());
 }
+
+TEST_CASE("a slab thinner than 0.10 m gets its own sentence after the floor's walls", "[core][link][unreal]")
+{
+    Project project = squareProjectWithWalls();
+    project.plan.floors[0].slabThickness = kUnrealMinLumenWallThickness;
+    CHECK(unrealLumenNotes(project.plan).empty());
+    project.plan.floors[0].slabThickness = 0.06;
+    std::vector<std::string> notes = unrealLumenNotes(project.plan);
+    REQUIRE(notes.size() == 1);
+    CHECK(notes[0] == "Floor 1 has a slab 0.06 m thick above it, thinner than 0.10 m: light may leak through it in Unreal "
+                      "Engine. Make it at least 0.10 m thick.");
+    thin(project.plan.floors[0], {{"w2", 0.08}});
+    notes = unrealLumenNotes(project.plan);
+    REQUIRE(notes.size() == 2);
+    CHECK(notes[0].rfind("Floor 1 has 1 wall thinner", 0) == 0);
+    CHECK(notes[1].rfind("Floor 1 has a slab 0.06 m thick", 0) == 0);
+}
+
+TEST_CASE("each floor with a thin slab has its own sentence", "[core][link][unreal]")
+{
+    Project project = squareProjectWithWalls();
+    Floor upper = squareFloorWithWalls();
+    upper.id = "f2";
+    upper.name = "Floor 2";
+    upper.slabThickness = 0.05;
+    project.plan.floors.push_back(upper);
+    const std::vector<std::string> notes = unrealLumenNotes(project.plan);
+    REQUIRE(notes.size() == 1);
+    CHECK(notes[0].rfind("Floor 2 has a slab 0.05 m thick", 0) == 0);
+}
