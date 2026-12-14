@@ -17,6 +17,7 @@ add_library(plynth_cli STATIC
     src/Registry.cpp
     src/commands/AgentGuideCommands.cpp
     src/commands/AssetCommands.cpp
+    src/commands/LampCommands.cpp
     src/commands/BlenderCommands.cpp
     src/commands/BuildCommands.cpp
     src/commands/CanopyCommands.cpp
