@@ -4266,7 +4266,7 @@ Problems with fit and overlap never refuse. The command works and the answer has
 
 | Code | Meaning |
 |---|---|
-| `no_room` | The centre of the item is in no room. |
+| `no_room` | The centre of the item is inside the house but in no room. Items outside the house, such as planters, bollards or a parked car, need no room and get no warning. |
 | `outside_room` | Part of the footprint is outside its room. |
 | `overlaps_item` | Its box overlaps another item's box. Footprints must share more than 1 cm by 1 cm, and the heights must overlap too, so a TV above a cabinet is fine. An item and the item it stands on never overlap, and neither do a rug and a floor item over it. `other` is the item. |
 | `overlaps_wall` | The footprint overlaps a wall. A wall item's own wall is not counted. `other` is the wall. |

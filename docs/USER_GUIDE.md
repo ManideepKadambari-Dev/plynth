@@ -539,7 +539,7 @@ Plynth tells you about problems with furniture, but does not stop you. Real room
 
 | Warning | What it means |
 |---|---|
-| Not in any room | The middle of the item is outside every room. |
+| Not in any room | The middle of the item is inside the house but outside every room. Items in the garden or on the street get no warning. |
 | Outside its room | Part of the footprint sticks out of its room. |
 | Overlaps another item | Two items occupy the same space. Items stacked at different heights, like a TV above a cabinet, are fine. |
 | Overlaps a wall | A floor item is inside a wall. Move it out. |

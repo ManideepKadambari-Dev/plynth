@@ -6,6 +6,7 @@
 #include "plynth/core/Rooms.h"
 #include "plynth/core/SplitLevels.h"
 #include "plynth/core/Stacking.h"
+#include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/catalog/AssetInfo.h"
 
@@ -175,6 +176,8 @@ struct FloorContext {
     };
     std::vector<RoomInfo> rooms;
     std::vector<WallInfo> walls;
+    // Everything the floor covers (floorFootprint), worked out the first time an item stands in no room.
+    mutable std::optional<std::vector<PlanArea>> footprint;
 };
 
 // Works out the rooms and wall bands of a floor once.
@@ -192,6 +195,15 @@ FloorContext makeContext(const Floor& floor)
         context.walls.push_back({wall.id, toPaths(wallBand(floor, wall))});
     }
     return context;
+}
+
+// Says whether a point lies inside the outline of what the floor covers, so inside the house rather than out on the
+// site. Holes count as inside, so the space walls close in without a room still does.
+bool onFootprint(const Floor& floor, const FloorContext& context, Vec2 point)
+{
+    if (!context.footprint) context.footprint = floorFootprint(floor);
+    return std::any_of(context.footprint->begin(), context.footprint->end(),
+                       [&](const PlanArea& area) { return insidePolygon(point, area.outline); });
 }
 
 // The plain name of what an item is, with its id: "Sofa i1". A new item with no id yet is just "Sofa".
@@ -599,9 +611,10 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
             break;
         }
     }
-    if (!room) {
+    // An item outside the house, such as a planter or a garden lamp, needs no room.
+    if (!room && onFootprint(floor, context, footprint.centre)) {
         add(ItemProblemKind::NoRoom, {}, label + " is not in any room.");
-    } else if (uncoveredArea(shape, room->area) > kItemOverlapArea) {
+    } else if (room && uncoveredArea(shape, room->area) > kItemOverlapArea) {
         add(ItemProblemKind::OutsideRoom, room->id, label + " sticks out of room " + room->id + ".");
     }
 

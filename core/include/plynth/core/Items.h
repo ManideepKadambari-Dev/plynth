@@ -167,7 +167,8 @@ ItemSnap snapItemPosition(const Floor& floor, const Item& item, Vec2 wanted, con
 
 // Something wrong with a placed item that does not stop the plan from being saved or built.
 enum class ItemProblemKind {
-    NoRoom,          // "no_room": its centre is in no room
+    NoRoom,          // "no_room": its centre is in no room but inside the outline of what the floor covers
+                     // (floorFootprint, holes counted as inside); an item out on the site needs no room
     OutsideRoom,     // "outside_room": part of its footprint is outside its room's floor area
     OverlapsItem,    // "overlaps_item": its box overlaps another item's box (footprints and heights), leaving
                      // out the item it stands on and an underlay under a floor item (Stacking.h)
