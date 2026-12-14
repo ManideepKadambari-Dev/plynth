@@ -190,7 +190,8 @@ TEST_CASE("the trim bevel rounds the outer corners of the profile", "[core][deta
     settings.skirting.profile = "square";
     settings.skirting.height = 0.1;
     settings.skirting.depth = 0.015;
-    const TrimBuild* plain = kindOf(trimWith(p, settings, {}), TrimKind::Skirting);
+    const std::vector<TrimBuild> sharp = trimWith(p, settings, {});
+    const TrimBuild* plain = kindOf(sharp, TrimKind::Skirting);
     TrimOptions options;
     options.bevel = 0.001;
     const std::vector<TrimBuild> bevelled = trimWith(p, settings, options);
