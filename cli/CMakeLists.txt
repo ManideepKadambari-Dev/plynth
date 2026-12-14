@@ -67,6 +67,8 @@ add_library(plynth_cli STATIC
     src/commands/VersionCommand.cpp
     src/commands/WallCommands.cpp
     src/commands/LightCommands.cpp
+    src/commands/LightPlanCommands.cpp
+    src/commands/IesCommands.cpp
     src/commands/LightStripCommands.cpp
     src/commands/LightingCommands.cpp
     src/commands/TrimCommands.cpp

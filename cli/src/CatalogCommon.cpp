@@ -370,6 +370,8 @@ Json assetLightEntry(const AssetLight& light) {
     entry["offset"] = Json::array({light.offset[0], light.offset[1], light.offset[2]});
     entry["facing"] = Json::array({light.facing[0], light.facing[1], light.facing[2]});
     entry["bulb_slots"] = light.bulbSlots;
+    entry["ies"] = light.ies ? Json(*light.ies) : Json(nullptr);
+    entry["ies_brightness"] = light.iesBrightness;
     return entry;
 }
 

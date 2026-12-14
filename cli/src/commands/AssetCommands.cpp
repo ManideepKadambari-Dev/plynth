@@ -1,6 +1,7 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/IesProfiles.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/catalog/AssetInfo.h>
 
@@ -62,6 +63,8 @@ struct LightOptions {
     std::vector<std::string> bulbSlots;
     bool clearBulbSlots = false;
     bool none = false;
+    std::optional<std::string> ies;
+    std::optional<std::string> iesBrightness;
 };
 
 struct RoomAddOptions {
@@ -288,7 +291,8 @@ Answer assetsLight(const RunContext& context, const LightOptions& options) {
         return badId;
     }
     const bool change = options.type || options.colour || options.power || options.angle || options.size ||
-                        options.offset || options.facing || !options.bulbSlots.empty() || options.clearBulbSlots;
+                        options.offset || options.facing || !options.bulbSlots.empty() || options.clearBulbSlots ||
+                        options.ies || options.iesBrightness;
     if (options.none && change) {
         return badArguments(command, "bad_arguments", "--none cannot be used with the other options.");
     }
@@ -351,6 +355,19 @@ Answer assetsLight(const RunContext& context, const LightOptions& options) {
             }
         }
         std::sort(light.bulbSlots.begin(), light.bulbSlots.end());
+        if (options.ies) {
+            if (*options.ies == "none") {
+                light.ies.reset();
+            } else if (!findIesProfile(opened.paths.root, *options.ies)) {
+                return failure(command, fail(ErrorCode::NotFound, "There is no IES profile " + *options.ies +
+                                                                      ". Run 'plynth ies list' to see them."));
+            } else {
+                light.ies = *options.ies;
+            }
+        }
+        if (options.iesBrightness) {
+            light.iesBrightness = *options.iesBrightness == "on";
+        }
         for (const std::string& slot : light.bulbSlots) {
             if (std::find(read.info.materials.begin(), read.info.materials.end(), slot) == read.info.materials.end()) {
                 return failure(command, fail(ErrorCode::InvalidValue, "The asset has no material named \"" + slot + "\"."));
@@ -717,6 +734,14 @@ std::vector<CommandSpec> assetCommands() {
                        "A material of the asset that glows with the light: the bulb, tube or diffuser. Repeatable.")
             ->type_name("material");
         sub.add_flag("--clear-bulb-slots", options->clearBulbSlots, "Make no material of the asset glow.");
+        sub.add_option("--ies", options->ies,
+                       "The IES profile that shapes the light in Unreal: one of Plynth's own or one imported with "
+                       "'plynth ies import', or none.")
+            ->type_name("profile|none");
+        sub.add_option("--ies-brightness", options->iesBrightness,
+                       "on takes the brightness from the IES profile, off (the default) from --power.")
+            ->type_name("on|off")
+            ->check(CLI::IsMember({"on", "off"}));
         sub.add_flag("--none", options->none, "Remove the light.");
         return [options](const RunContext& context) { return assetsLight(context, *options); };
     };

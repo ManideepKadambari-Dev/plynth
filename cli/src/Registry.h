@@ -79,6 +79,8 @@ std::vector<CommandSpec> generatorCommands();
 std::vector<CommandSpec> renderCommands();
 std::vector<CommandSpec> packCommands();
 std::vector<CommandSpec> lightCommands();
+std::vector<CommandSpec> lightPlanCommands();
+std::vector<CommandSpec> iesCommands();
 std::vector<CommandSpec> lightStripCommands();
 std::vector<CommandSpec> lightingCommands();
 std::vector<CommandSpec> siteCommands();
