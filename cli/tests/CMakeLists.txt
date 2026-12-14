@@ -85,6 +85,7 @@ add_executable(plynth_cli_tests
     LookCliTests.cpp
     SiteCliTests.cpp
     TrimCliTests.cpp
+    DetailCliTests.cpp
     FacadeCliTests.cpp
     FinishCliTests.cpp
     VariationCliTests.cpp

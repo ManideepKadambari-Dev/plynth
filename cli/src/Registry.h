@@ -84,6 +84,7 @@ std::vector<CommandSpec> lightingCommands();
 std::vector<CommandSpec> siteCommands();
 std::vector<CommandSpec> foundationCommands();
 std::vector<CommandSpec> trimCommands();
+std::vector<CommandSpec> detailCommands();
 std::vector<CommandSpec> claddingCommands();
 std::vector<CommandSpec> variationCommands();
 std::vector<CommandSpec> guideCommands();
