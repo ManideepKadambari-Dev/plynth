@@ -4,11 +4,14 @@
 #include "document/Selection.h"
 
 #include <plynth/core/Furnish.h>
+#include <plynth/core/InteriorStyles.h>
+#include <plynth/core/Library.h>
 #include <plynth/core/catalog/BuildChoices.h>
 #include <plynth/core/commands/FurnishCommands.h>
 
 #include <QString>
 
+#include <filesystem>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -21,6 +24,24 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+
+// The furnishing order of a room's interior style (its furniture, then assets tagged with it, then Plynth's own
+// items), or the usual order when the room has no style or it cannot be found.
+plynth::FurnishPreference stylePreference(const plynth::Room& room, const LibraryHost* library)
+{
+    if (!room.interiorStyle)
+        return {};
+    const std::filesystem::path styles = plynth::sampleStylesFolder();
+    const std::filesystem::path samples = styles.empty() ? std::filesystem::path() : plynth::sampleInteriorStylesFolder(styles);
+    const std::filesystem::path user = library != nullptr && library->hasLibrary()
+                                           ? plynth::libraryInteriorStylesFolder(library->paths().root)
+                                           : std::filesystem::path();
+    const plynth::InteriorStyleList list = plynth::listInteriorStyles(samples, user);
+    const plynth::InteriorStyle* style = plynth::findInteriorStyle(list, *room.interiorStyle);
+    if (style == nullptr)
+        return {};
+    return plynth::furnishPreferenceFor(plynth::interiorRoomLook(*style, room.type), plynth::plynthItemIds());
 }
 
 }
@@ -52,7 +73,8 @@ bool ToolController::furnishRoom(const plynth::Id& roomId, const std::string& pr
         return false;
     }
     const plynth::BuildChoices choices = plynth::buildChoicesFrom(assets, nullptr);
-    const plynth::FurnishPlan planned = plynth::planFurnishing(*floor, *room, *preset, choices.assets, seed);
+    const plynth::FurnishPlan planned = plynth::planFurnishing(*floor, *room, *preset, choices.assets, seed,
+                                                               stylePreference(*room, library()));
     if (!planned.status.ok()) {
         showMessage(fromCore(planned.status.message));
         return false;
