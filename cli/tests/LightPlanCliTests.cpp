@@ -224,3 +224,13 @@ TEST_CASE("ies list shows Plynth's own profiles, and ies import and remove manag
     REQUIRE(ownStays.exitCode == kExitFailed);
     CHECK(errorCode(ownStays) == "invalid_value");
 }
+
+TEST_CASE("the agent guides name the light plan and IES import", "[cli][agent][lightplan]") {
+    const std::filesystem::path docs(PLYNTH_DOCS_DIR);
+    for (const std::filesystem::path& file : {docs / "templates" / "SKILL.md", docs / "templates" / "project-agents.md", docs / "AI_INTEGRATION.md"}) {
+        INFO(file.string());
+        const std::string text = readFile(file);
+        CHECK(text.find("plynth light plan") != std::string::npos);
+        CHECK(text.find("plynth ies import") != std::string::npos);
+    }
+}
