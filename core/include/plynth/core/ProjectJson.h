@@ -49,12 +49,14 @@ using Json = nlohmann::ordered_json;
 // Version 16 of the plan adds the optional decal key "style" (0.5.4), the id of the style preset that laid the decal,
 // written only when set; the step from 15 adds nothing, and an older decal reads as one the user placed.
 // Version 17 of the plan (0.6.0) removes set dressing: the step from 16 drops every room's "dressing" switch.
-// The plan is written as version 17 and the project as version 9 once the steps below are in; every older version
+// Version 18 of the plan (0.6.1, issue 298) adds the optional "details" (ArchDetails.h), written only when not the
+// defaults; the step from 17 adds nothing, and an older plan reads with copings and slab edges off.
+// The plan is written as version 18 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 17;
+inline constexpr int kPlanFormatVersion = 18;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 9;
 
@@ -134,6 +136,7 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // 14 to 15: nothing is added, because the shape keys (level_offset, steps_at_doors, jali, lean, batter, shells, decals) are optional.
 // 15 to 16: nothing is added, because a decal's "style" is optional.
 // 16 to 17: every room loses its "dressing" key, since set dressing was removed.
+// 17 to 18: nothing is added, because the plan's "details" are optional and read as the defaults.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();

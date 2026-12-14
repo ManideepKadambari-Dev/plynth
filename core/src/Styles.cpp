@@ -2,6 +2,7 @@
 
 #include "FileIo.h"
 #include "commands/CommandSupport.h"
+#include "plynth/core/ArchDetails.h"
 #include "plynth/core/Decals.h"
 #include "plynth/core/ExportGroups.h"
 #include "plynth/core/PlanShapes.h"
@@ -380,6 +381,7 @@ Status applyStyle(Project& project, const Style& style, const StyleApplyOptions&
         }
     }
     if (options.clearOverrides) clearOverrides(plan, surfaces);
+    if (std::optional<PlanDetails> details = styleDetails(style.id, plan.details)) plan.details = std::move(*details);
     if (const Status s = checkPlan(plan); !s.ok()) return s;
     project = std::move(next);
     return {};

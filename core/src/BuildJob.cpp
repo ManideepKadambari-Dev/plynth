@@ -28,6 +28,8 @@
 #include "PlanRingClean.h"
 #include "catalog/MapExtras.h"
 #include "parts/RoofCuts.h"
+#include "details/TrimAssets.h"
+#include "plynth/core/ArchDetails.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2359,8 +2361,27 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         {
             std::vector<WorldPolygon> atFloor = floorHoles;
             atFloor.insert(atFloor.end(), ceilingHoles.begin(), ceilingHoles.end());
-            finish.trim = trimBuild(floor, current, project.settings.trim, atFloor, ceilingHoles);
+            TrimOptions trimOptions;
+            trimOptions.details = &project.plan.details;
+            trimOptions.bevel = trimBevel(surfaceDefaultMaterial(project, Surface::Trim).material.value_or(std::string()));
+            finish.trim = trimBuild(floor, current, project.settings.trim, atFloor, ceilingHoles, trimOptions);
             dropRuinedTrim(finish.trim, ruinHere.gaps);
+            // The catalog assets the plan's details put on the trim (issue 298) join the floor's part assets.
+            {
+                PartInput input;
+                input.project = &project;
+                input.floor = &floor;
+                input.floorIndex = index;
+                input.levels = &levels;
+                input.floors = &plan.floors;
+                input.asset = partAssetLookup(assets);
+                detailassets::TrimAssetSwap swapped = detailassets::swapTrimAssets(input, project.plan.details, finish.trim);
+                for (BuildProblem& problem : swapped.problems) plan.problems.push_back(std::move(problem));
+                for (PartAssetPlacement& placement : swapped.placements) {
+                    if (!partObjects.insert(placement.object).second) continue;
+                    plan.partAssets.back().push_back(std::move(placement));
+                }
+            }
             for (const TrimBuild& t : finish.trim) {
                 if (!t.profileMissing) continue;
                 const std::string kind(trimKindName(t.kind));

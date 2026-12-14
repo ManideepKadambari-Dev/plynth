@@ -20,21 +20,24 @@
   "trim": {
     "skirting": {
       "enabled": true,
-      "profile": "square",
-      "height": 0.08,
-      "depth": 0.012
+      "profile": "shadow_gap_base",
+      "height": 0.12,
+      "depth": 0.018
     },
     "cornice": {
-      "enabled": false
+      "enabled": true,
+      "profile": "shadow_gap",
+      "height": 0.03,
+      "depth": 0.0125
     },
     "casing": {
       "enabled": false
     },
     "sill": {
       "enabled": true,
-      "profile": "square",
-      "height": 0.03,
-      "depth": 0.04
+      "profile": "weathered",
+      "height": 0.04,
+      "depth": 0.045
     },
     "railing": {
       "enabled": true,

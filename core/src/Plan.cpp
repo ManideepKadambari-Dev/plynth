@@ -1,4 +1,5 @@
 #include "plynth/core/Plan.h"
+#include "plynth/core/ArchDetails.h"
 
 #include "plynth/core/Awnings.h"
 #include "plynth/core/BayWindows.h"
@@ -1395,6 +1396,7 @@ Status checkPlan(const Plan& plan)
     }
     if (auto s = checkSite(plan.site, seen); !s.ok()) return s;
     if (auto s = checkOptionalName(plan.interiorStyle, "interior style", "/interior_style"); !s.ok()) return s;
+    if (auto s = checkPlanDetails(plan.details, "/details"); !s.ok()) return s;
     return checkFoundationFields(plan.foundation);
 }
 

@@ -6,9 +6,12 @@
 #include "window/BackgroundTask.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/ArchDetails.h>
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/Document.h>
+#include <plynth/core/RoomTypes.h>
 #include <plynth/core/TrimProfiles.h>
+#include <plynth/core/commands/DetailCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 
 #include <QApplication>
@@ -30,7 +33,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
+#include <string>
 
 namespace plynth::app {
 
@@ -230,6 +235,208 @@ void TrimGroup::refresh()
     }
     setSpin(railingHeight_, trim.railingHeight);
     railingHeight_->setEnabled(editable && trim.railing.enabled);
+    refreshing_ = false;
+}
+
+namespace {
+
+// The value of a room type rule box: 0 the built-in rule, 1 on, 2 off.
+std::optional<bool> ruleOf(const QComboBox* box)
+{
+    const int value = box->currentData().toInt();
+    if (value == 1)
+        return true;
+    if (value == 2)
+        return false;
+    return std::nullopt;
+}
+
+// Fills a room type rule box, naming what the built-in rule gives, and selects the plan's own value.
+void fillRule(QComboBox* box, bool builtIn, const std::optional<bool>& own)
+{
+    const QSignalBlocker blocker(box);
+    box->clear();
+    box->addItem(builtIn ? QObject::tr("Built-in (on)") : QObject::tr("Built-in (off)"), 0);
+    box->addItem(QObject::tr("On"), 1);
+    box->addItem(QObject::tr("Off"), 2);
+    box->setCurrentIndex(own ? (*own ? 1 : 2) : 0);
+}
+
+// Two widgets side by side in one cell.
+QWidget* pairOf(QWidget* parent, QWidget* left, QWidget* right)
+{
+    auto* both = new QWidget(parent);
+    auto* line = new QHBoxLayout(both);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(Theme::instance().unit() * 2);
+    line->addWidget(left, 1);
+    line->addWidget(right, 1);
+    return both;
+}
+
+// A combo box in the theme's look.
+QComboBox* makeCombo(QWidget* parent, const QString& tip)
+{
+    const Theme& t = Theme::instance();
+    auto* box = new QComboBox(parent);
+    t.setText(box, TextRole::Body);
+    box->setStyle(t.controlStyle());
+    box->setToolTip(tip);
+    return box;
+}
+
+}
+
+// Adds the Details title, the coping and slab edge rows and the room type rows.
+DetailsGroup::DetailsGroup(plynth::Document& document, ToolController& controller, QGridLayout* grid, QObject* parent)
+    : QObject(parent), document_(document), controller_(controller)
+{
+    const Theme& t = Theme::instance();
+    grid_ = openSection(grid, tr("Details"), true);
+    QWidget* host = grid_->parentWidget();
+
+    coping_ = new QCheckBox(tr("Copings"), host);
+    t.setText(coping_, TextRole::Small);
+    coping_->setToolTip(tr("A coping on top of every flat roof parapet, reaching past both faces so rain drips clear"));
+    copingThickness_ = makeSpin(host, plynth::kMinCopingThickness, plynth::kMaxCopingThickness, 0.005,
+                                tr("Thickness of the coping"));
+    copingOverhang_ = makeSpin(host, plynth::kMinCopingOverhang, plynth::kMaxCopingOverhang, 0.005,
+                               tr("How far the coping reaches past each face of the parapet"));
+    int row = grid_->rowCount();
+    grid_->addWidget(coping_, row, 0, Qt::AlignVCenter);
+    grid_->addWidget(pairOf(host, copingThickness_, copingOverhang_), row, 1);
+
+    slabEdge_ = new QCheckBox(tr("Slab edges"), host);
+    t.setText(slabEdge_, TextRole::Small);
+    slabEdge_->setToolTip(tr("A band over the slab edge at every floor line above the ground"));
+    slabEdgeProfile_ = makeCombo(host, tr("The cross section of the slab edge band"));
+    row = grid_->rowCount();
+    grid_->addWidget(slabEdge_, row, 0, Qt::AlignVCenter);
+    grid_->addWidget(slabEdgeProfile_, row, 1);
+    slabEdgeHeight_ = makeSpin(host, plynth::kMinSlabEdgeHeight, plynth::kMaxSlabEdgeHeight, 0.01, tr("Height of the band"));
+    slabEdgeDepth_ = makeSpin(host, plynth::kMinSlabEdgeDepth, plynth::kMaxSlabEdgeDepth, 0.005,
+                              tr("How far the band stands out from the wall"));
+    row = grid_->rowCount();
+    grid_->addWidget(makeName(grid_, tr("Height, depth"), tr("The size of the slab edge band")), row, 0, Qt::AlignVCenter);
+    grid_->addWidget(pairOf(host, slabEdgeHeight_, slabEdgeDepth_), row, 1);
+
+    roomType_ = makeCombo(host, tr("The room type whose skirting and cornices are shown below"));
+    row = grid_->rowCount();
+    grid_->addWidget(makeName(grid_, tr("Room type"), tr("Skirting and cornices per room type")), row, 0, Qt::AlignVCenter);
+    grid_->addWidget(roomType_, row, 1);
+    roomSkirting_ = makeCombo(host, tr("Skirting in rooms of this type"));
+    roomCornice_ = makeCombo(host, tr("Cornices in rooms of this type"));
+    row = grid_->rowCount();
+    grid_->addWidget(makeName(grid_, tr("Skirting, cornice"),
+                              tr("Bathrooms, washrooms, toilets, laundries, utility rooms, storage and garages have "
+                                 "none unless set here")),
+                     row, 0, Qt::AlignVCenter);
+    grid_->addWidget(pairOf(host, roomSkirting_, roomCornice_), row, 1);
+
+    connect(coping_, &QCheckBox::clicked, this, [this]() { editDetails(); });
+    connect(slabEdge_, &QCheckBox::clicked, this, [this]() { editDetails(); });
+    connect(slabEdgeProfile_, &QComboBox::activated, this, [this]() { editDetails(); });
+    for (QDoubleSpinBox* spin : {copingThickness_, copingOverhang_, slabEdgeHeight_, slabEdgeDepth_})
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this]() { editDetails(); });
+    connect(roomType_, &QComboBox::activated, this, [this]() { refresh(); });
+    connect(roomSkirting_, &QComboBox::activated, this, [this]() { editRoomType(); });
+    connect(roomCornice_, &QComboBox::activated, this, [this]() { editRoomType(); });
+    refresh();
+}
+
+// Runs SetPlanDetailsCommand with the coping and slab edge rows. The rows go back to the plan on a refusal.
+void DetailsGroup::editDetails()
+{
+    if (refreshing_)
+        return;
+    plynth::PlanDetails details = document_.plan().details;
+    details.coping.enabled = coping_->isChecked();
+    details.coping.thickness = copingThickness_->value();
+    details.coping.overhang = copingOverhang_->value();
+    details.slabEdge.enabled = slabEdge_->isChecked();
+    const QString profile = slabEdgeProfile_->currentData().toString();
+    if (!profile.isEmpty())
+        details.slabEdge.profile = profile.toStdString();
+    details.slabEdge.height = slabEdgeHeight_->value();
+    details.slabEdge.depth = slabEdgeDepth_->value();
+    if (details == document_.plan().details)
+        return;
+    if (!controller_.run(std::make_unique<plynth::SetPlanDetailsCommand>(details)).ok())
+        refresh();
+}
+
+// Runs SetRoomTypeTrimCommand for the room type shown.
+void DetailsGroup::editRoomType()
+{
+    if (refreshing_)
+        return;
+    const std::string type = roomType_->currentData().toString().toStdString();
+    if (type.empty())
+        return;
+    controller_.run(std::make_unique<plynth::SetRoomTypeTrimCommand>(type, ruleOf(roomSkirting_), ruleOf(roomCornice_)));
+    refresh();
+}
+
+// Fills every row from the plan. The room type shown stays when it is still listed.
+void DetailsGroup::refresh()
+{
+    refreshing_ = true;
+    const plynth::PlanDetails& details = document_.plan().details;
+    const bool editable = !document_.isReadOnly();
+    {
+        const QSignalBlocker blocker(coping_);
+        coping_->setChecked(details.coping.enabled);
+    }
+    setSpin(copingThickness_, details.coping.thickness);
+    setSpin(copingOverhang_, details.coping.overhang);
+    {
+        const QSignalBlocker blocker(slabEdge_);
+        slabEdge_->setChecked(details.slabEdge.enabled);
+    }
+    {
+        const QSignalBlocker blocker(slabEdgeProfile_);
+        slabEdgeProfile_->clear();
+        for (const plynth::TrimProfile* profile : plynth::allTrimProfiles())
+            slabEdgeProfile_->addItem(fromCore(profile->name()), fromCore(profile->id()));
+        const QString current = QString::fromStdString(details.slabEdge.profile);
+        int index = slabEdgeProfile_->findData(current);
+        if (index < 0) {
+            slabEdgeProfile_->addItem(tr("%1 (not found)").arg(current), current);
+            index = slabEdgeProfile_->count() - 1;
+        }
+        slabEdgeProfile_->setCurrentIndex(index);
+    }
+    setSpin(slabEdgeHeight_, details.slabEdge.height);
+    setSpin(slabEdgeDepth_, details.slabEdge.depth);
+    {
+        const QSignalBlocker blocker(roomType_);
+        const QString shown = roomType_->currentData().toString();
+        roomType_->clear();
+        for (const plynth::RoomType& type : plynth::roomTypes())
+            roomType_->addItem(fromCore(type.name), fromCore(type.id));
+        for (const plynth::RoomTypeTrim& own : details.roomTypes) {
+            if (roomType_->findData(fromCore(own.roomType)) < 0)
+                roomType_->addItem(fromCore(own.roomType), fromCore(own.roomType));
+        }
+        const int index = roomType_->findData(shown);
+        roomType_->setCurrentIndex(index >= 0 ? index : 0);
+    }
+    const std::string type = roomType_->currentData().toString().toStdString();
+    const plynth::RoomTypeTrim* own = plynth::findRoomTypeTrim(details, type);
+    const std::optional<std::string> typeId = type.empty() ? std::optional<std::string>() : std::optional<std::string>(type);
+    fillRule(roomSkirting_, plynth::builtInRoomTrim(typeId, plynth::TrimKind::Skirting), own ? own->skirting : std::nullopt);
+    fillRule(roomCornice_, plynth::builtInRoomTrim(typeId, plynth::TrimKind::Cornice), own ? own->cornice : std::nullopt);
+
+    coping_->setEnabled(editable);
+    copingThickness_->setEnabled(editable && details.coping.enabled);
+    copingOverhang_->setEnabled(editable && details.coping.enabled);
+    slabEdge_->setEnabled(editable);
+    slabEdgeProfile_->setEnabled(editable && details.slabEdge.enabled);
+    slabEdgeHeight_->setEnabled(editable && details.slabEdge.enabled);
+    slabEdgeDepth_->setEnabled(editable && details.slabEdge.enabled);
+    roomType_->setEnabled(roomType_->count() > 0);
+    roomSkirting_->setEnabled(editable && !type.empty());
+    roomCornice_->setEnabled(editable && !type.empty());
     refreshing_ = false;
 }
 

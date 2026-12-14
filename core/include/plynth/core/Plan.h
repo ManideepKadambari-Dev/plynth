@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DetailSizes.h"
 #include "FinishSettings.h"
 #include "Status.h"
 
@@ -1205,6 +1206,58 @@ struct SurfaceUv {
     bool operator==(const SurfaceUv&) const = default;
 };
 
+// Architectural details (issue 298, plan format 18, ArchDetails.h): parapet copings, slab edge bands, the catalog
+// assets that replace Plynth's trim and details, and which room types get skirting and cornices. Written as the plan's
+// "details" only when it is not the default.
+
+// A coping on top of every flat roof parapet: thickness tall, overhang past each face of the parapet. Off in a plan
+// that does not say, so older plans build as before; a new project turns it on (NewProject.h).
+struct CopingDetail {
+    bool enabled = false;
+    double thickness = kCopingThickness;
+    double overhang = kCopingOverhang;
+    std::optional<std::string> material; // empty: the project's outside wall material
+
+    bool operator==(const CopingDetail&) const = default;
+};
+
+// A band round the outside walls at every floor line above the lowest floor, over the slab's edge. profile names a
+// trim profile (TrimProfiles.h).
+struct SlabEdgeDetail {
+    bool enabled = false;
+    std::string profile = "slab_edge";
+    double height = kSlabEdgeHeight;
+    double depth = kSlabEdgeDepth;
+    std::optional<std::string> material; // empty: the project's outside wall material
+
+    bool operator==(const SlabEdgeDetail&) const = default;
+};
+
+// Skirting and cornices in the rooms of one room type, over the built-in rule for that type (ArchDetails.h). Empty
+// keeps the built-in rule.
+struct RoomTypeTrim {
+    std::string roomType;
+    std::optional<bool> skirting;
+    std::optional<bool> cornice;
+
+    bool operator==(const RoomTypeTrim&) const = default;
+};
+
+struct PlanDetails {
+    CopingDetail coping;                    // "coping"
+    SlabEdgeDetail slabEdge;                // "slab_edge"
+    // "assets": the catalog asset for each detail role of the part "details" (PartAssets.h). Empty: Plynth's own.
+    std::optional<PartAsset> skirtingAsset; // "skirting", fit Run along every straight piece
+    std::optional<PartAsset> corniceAsset;  // "cornice", fit Run
+    std::optional<PartAsset> casingAsset;   // "casing", fit Box round the casing of each door face
+    std::optional<PartAsset> sillAsset;     // "sill", fit Run
+    std::optional<PartAsset> copingAsset;   // "coping", fit Run along every parapet side
+    std::optional<PartAsset> slabEdgeAsset; // "slab_edge", fit Run
+    std::vector<RoomTypeTrim> roomTypes;    // "room_types", each room type once
+
+    bool operator==(const PlanDetails&) const = default;
+};
+
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
 // roof is the default for every roof section without an entry of its own in roofSections.
 // groundFloor (plan format 8) is the floor at ground level; floors below it in plan order lie below the ground,
@@ -1226,6 +1279,8 @@ struct Plan {
     std::vector<SurfaceUv> surfaceUvs;     // "surface_uvs", sorted by slot, each slot once
     // Plan 0.4.3, written only when set.
     std::optional<std::string> interiorStyle; // "interior_style": the style last applied to the whole building
+    // Plan format 18, written only when not the default.
+    PlanDetails details;                      // "details"
 
     bool operator==(const Plan&) const = default;
 };
@@ -1364,6 +1419,7 @@ bool isValidId(std::string_view id);
 // Plan format 15: the shape fields by the checks of PlanShapes.h (room level offset, wall lean and batter, jali fill,
 // decals, shells and their openings), every new PartAsset by checkPartAssetValues, and the ids of decals, shells and
 // shell openings unique across the plan. A decal whose wall is gone is allowed: the build reports it.
+// Plan format 18: the details by checkPlanDetails (ArchDetails.h).
 Status checkPlan(const Plan& plan);
 
 // Checks one part asset: id well formed, size sides finite and above 0, materials and hiddenParts by the rules of an

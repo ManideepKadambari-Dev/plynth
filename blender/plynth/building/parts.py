@@ -341,11 +341,14 @@ def along_uv(face, layer, direction):
 
 
 # Rounds the sharp edges of a part with the build's bevel, or the project's own width, when the part asks for it
-# and holds a solid. The result is kept only when it is sound, as for the walls.
+# and holds a solid. A part that gives its own bevel_width (the width its material calls for) uses that instead,
+# while the build's bevel is on. The result is kept only when it is sound, as for the walls.
 def round_edges(ctx, obj, part, floor_id):
     width, segments, own = bevel_step.bevel_settings(ctx)
     if not part["bevel"] or width <= 0 or not (part["prisms"] or part["sweeps"]):
         return
+    if part.get("bevel_width"):
+        width, own = float(part["bevel_width"]), False
     if meshes.volume(obj) <= MIN_AREA:
         return
     bevel_step.bevel(ctx, floor_id, obj, width, segments,

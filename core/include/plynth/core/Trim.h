@@ -56,11 +56,20 @@ struct TrimBuild {
     bool operator==(const TrimBuild&) const = default;
 };
 
+// What the build adds to the rules above (issue 298, ArchDetails.h). details, when set, gives the rules per room
+// type: skirting and cornices run only along the faces of rooms whose type gets them (roomGetsTrim), so a path is
+// broken where it passes from such a room to one without. bevel cuts the outer corners of every profile by
+// bevelledOutline, keeping a skirting's bottom and a cornice's top whole. The defaults change nothing.
+struct TrimOptions {
+    const PlanDetails* details = nullptr;
+    double bevel = 0.0;
+};
+
 // The trim of a floor by the rules above, one entry per enabled kind that gives at least one sweep, in the
 // order of TrimKind. build is what openingBuild, roomBuild and wallSolids give for the floor.
 std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, const TrimSettings& settings,
                                  const std::vector<WorldPolygon>& skipAtFloor,
-                                 const std::vector<WorldPolygon>& skipAtCeiling);
+                                 const std::vector<WorldPolygon>& skipAtCeiling, const TrimOptions& options = {});
 
 // Sweeps a profile along a path of world points. Profile x is placed along the side direction (the path's
 // direction crossed with up, so to the right of the path seen from up), profile y along up. At an inner point the

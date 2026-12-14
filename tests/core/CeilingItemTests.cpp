@@ -86,7 +86,7 @@ TEST_CASE("an item written with no tilt and no ceiling writes none of the plan 1
     Project p = livingRoom();
     place(p, newPendant());
     const nlohmann::ordered_json json = planToJson(p.plan);
-    CHECK(json["version"] == 17);
+    CHECK(json["version"] == 18);
     const nlohmann::ordered_json& item = json["floors"][0]["items"][0];
     CHECK_FALSE(item.contains("tilt_x"));
     CHECK_FALSE(item.contains("tilt_y"));

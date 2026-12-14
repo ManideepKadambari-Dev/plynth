@@ -1121,9 +1121,28 @@ A dormer must stay on the roof face it stands on: not past the ridge, a hip, a v
 
 On the command line they are `plynth bay` and `plynth opening corner add`.
 
+## Architectural details
+
+Small details make a building look finished: skirting where the walls meet the floor, a cornice or a shadow gap where they meet the ceiling, casings round doors, sills under windows, copings on parapets and a band over the slab edge at each floor line. Plynth builds all of them with real sizes and rounds their edges by material, so they catch the light like real ones.
+
+The **Details** group of the project page holds the parts the Trim group does not:
+
+- **Copings** sit on every flat roof parapet, 50 mm thick and reaching 50 mm past each face so rain drips clear. New projects have them on. Their corners are mitred and each coping is one closed solid.
+- **Slab edges** add a band round the outside walls at every floor line above the ground, over the edge of the slab. Pick its profile and size. It is mitred at the corners and stops at openings.
+- **Room type** with **Skirting, cornice** chooses whether the rooms of a type get skirting and cornices. Bathrooms, washrooms, toilets, laundries, utility rooms, storage and garages get none by default, because tiles run to the floor there or the room is a service space. **Built-in** follows that rule.
+- The **Asset** rows below swap any detail for an asset of your library: skirting, cornice, door casing, window sill, parapet coping and slab edge band. Skirting, cornices, sills, copings and slab edges repeat the asset along every straight run; a run shorter than half the asset keeps Plynth's own profile, so no copy is squashed. A casing stretches the asset round each side of each door. Plynth's own detail is built whenever the asset is missing or cannot fit.
+
+The trim profiles include a **Shadow gap** (a flush lining with a dark channel under the ceiling), a **Shadow gap base** (a flush skirting standing on a dark channel), a **Weathered sill** that falls 10 degrees with a drip groove, and a **Slab edge** band. The Modern style uses the shadow gaps, a weathered sill and slab edge bands; the Cottage style a tall classic skirting, a plaster cove and a 69 mm architrave; Industrial a plain square skirting and no copings.
+
+Edges are rounded by what they are made of: metal and glass stay sharp (0.5 mm and 0.3 mm), timber gets 2 mm, plaster and brick 3 mm, tile 1 mm, and stone and concrete 5 mm. Trim takes the rounding of the trim material, up to 3 mm; a coping takes the full rounding of its material.
+
+The sizes follow common building practice: skirting 120 to 145 mm tall and 18 mm thick, a plaster cove about 90 mm down the wall and 80 mm out, a 15 mm shadow gap, architraves 69 mm wide and about 20 mm thick, outside sills reaching 40 to 50 mm past the wall and falling about 10 degrees, and copings 50 mm thick reaching at least 40 mm past each face.
+
+On the command line it is `plynth details show`, `plynth details set` and `plynth details room-type`, and `plynth part asset details --role <role>` for the assets.
+
 ## Swapping a part for your own asset
 
-Every part Plynth adds, other than the shell of walls, floors, slabs, ceilings and roofs, can be built from an asset of your library instead. It works the same for columns, pergolas and their posts, awnings, bands, frames, opening surrounds, light well gratings, bay windows, curtain wall mullions and glass, lifts, corner posts, the rubble of a ruin, the guard rail posts and panels of a floor void, exposed rafters, the bays of half-timber framing, the corner crossings of log walls, false ceilings and ceiling fixtures.
+Every part Plynth adds, other than the shell of walls, floors, slabs, ceilings and roofs, can be built from an asset of your library instead. It works the same for columns, pergolas and their posts, awnings, bands, frames, opening surrounds, light well gratings, bay windows, curtain wall mullions and glass, lifts, corner posts, the rubble of a ruin, the guard rail posts and panels of a floor void, exposed rafters, the bays of half-timber framing, the corner crossings of log walls, false ceilings and ceiling fixtures. The architectural details (skirting, cornices, casings, sills, copings and slab edges) are swapped in the Details group of the project page.
 
 1. Select the part. Its group in the inspector has an **Asset** row.
 2. Press the row and pick an asset. The list shows the assets of the matching category first. **Show all assets** lists the rest.

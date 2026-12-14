@@ -4900,7 +4900,7 @@ plynth trim profiles --library D:\Plynth\Library
 {"ok":true,"command":"trim profiles","result":{"profiles":[{"id":"square","name":"Square","built_in":true},{"id":"bevel","name":"Bevel","built_in":true},{"id":"rounded","name":"Rounded","built_in":true},{"id":"classic","name":"Classic","built_in":true},{"id":"cove","name":"Cove","built_in":true},{"id":"round","name":"Round","built_in":true}]}}
 ```
 
-The built-in profiles come first, then the custom ones of the library: every `Library\shapes\<id>.profile.json` file (see [GENERATORS.md](GENERATORS.md)). Without `--library` the library in the settings is used when there is one. A `--library` folder that is not a library is `no_library`.
+The built-in profiles come first, among them `shadow_gap` (a flush lining with a dark channel under the ceiling), `shadow_gap_base` (a flush skirting on a dark channel), `weathered` (an outside sill falling 10 degrees with a drip groove) and `slab_edge`, then the custom ones of the library: every `Library\shapes\<id>.profile.json` file (see [GENERATORS.md](GENERATORS.md)). Without `--library` the library in the settings is used when there is one. A `--library` folder that is not a library is `no_library`.
 
 ### trim set
 
@@ -4923,6 +4923,64 @@ plynth trim set railing --railing-height 1.0
 
 The answer has the shape of `trim show`. An unknown kind and a size out of range are `invalid_value`, an unknown profile `not_found`. No option, both `--on` and `--off`, and `--railing-height` with another kind are `bad_arguments`. Nothing changes after a refusal. `trim set` follows the edit rules of every command that changes the project.
 
+### Architectural details
+
+Details are the small parts that make a building look finished. The trim above is one family of them. The others are copings on flat roof parapets and a band over the slab edge at every floor line. A new project has copings on. A plan from an older release has them off, so it builds as before.
+
+- Copings sit on top of each parapet. They are 50 mm thick and reach 50 mm past each face, so rain drips clear of the wall. Their corners are mitred and each is one closed solid.
+- A slab edge band runs round the outside walls at every floor line above the ground. It is a facade band lowered over the slab's edge, so its corners are mitred and it stops at openings.
+- Skirting and cornices follow rules per room type. Bathrooms, washrooms, toilets, showers, en suites, laundries, utility rooms, plant rooms, storage and garages get none, because tiles run to the floor there or the room is a service space. `details room-type` changes that for any type.
+- Edges are rounded by material. Metal and glass stay sharp (0.5 mm and 0.3 mm), timber gets 2 mm, plaster and brick 3 mm, tile 1 mm, and stone and concrete 5 mm. Trim profiles take the trim material's rounding, up to 3 mm, on their outer corners. A coping takes the full rounding of its material.
+- Every detail can be swapped for a catalog asset on the part `details`, with the roles `skirting`, `cornice`, `casing`, `sill`, `coping` and `slab_edge`. Use `part roles details`, `part asset details --role <role> --asset <id>` and `part look`. Skirting, cornices, sills, copings and slab edges repeat the asset along every straight piece. A piece shorter than half the asset's width keeps Plynth's own profile, so no copy is squashed. A casing stretches the asset round each face of each door. When the asset is missing or cannot fit, Plynth's own detail is built and the build says why.
+- The style presets set details too: `modern` turns on slab edge bands and copings, `cottage` uses copings with a 60 mm overhang, and `industrial` turns both off.
+
+### details show
+
+```
+plynth details show
+```
+
+```json
+{"ok":true,"command":"details show","result":{"coping":{"enabled":true,"thickness":0.05,"overhang":0.05,"material":null},"slab_edge":{"enabled":false,"profile":"slab_edge","profile_found":true,"height":0.25,"depth":0.025,"material":null},"part":"details","assets":{"skirting":null,"cornice":null,"casing":null,"sill":null,"coping":null,"slab_edge":null},"room_types":[{"room_type":"living","skirting":true,"cornice":true,"own":false},{"room_type":"bathroom","skirting":false,"cornice":false,"own":false}]}}
+```
+
+`room_types` lists every room type in use, then any type the plan names that is not in the list, with whether its rooms get skirting and cornices and whether the plan sets its own rule (`own`). The list is shortened here. `material` null means the project's outside wall material. `details show` only reads and is never refused by the lock.
+
+### details set
+
+Turns copings and slab edge bands on or off, or changes them. What you leave out stays.
+
+| Option | Meaning |
+|---|---|
+| `--coping on\|off` | Copings on flat roof parapets. |
+| `--coping-thickness <metres>` | From 0.02 to 0.3. |
+| `--coping-overhang <metres>` | Past each face of the parapet, from 0 to 0.3. |
+| `--coping-material <id\|none>` | A material id, or `none` for the outside wall material. |
+| `--slab-edge on\|off` | A band over the slab edge at every floor line above the ground. |
+| `--slab-edge-profile <id>` | A profile from `trim profiles`. Default `slab_edge`. |
+| `--slab-edge-height <metres>` | From 0.05 to 1. |
+| `--slab-edge-depth <metres>` | How far it stands out, from 0.005 to 0.3. |
+| `--slab-edge-material <id\|none>` | A material id, or `none` for the outside wall material. |
+| `--library <folder>` | The library whose custom profiles `--slab-edge-profile` may name. |
+
+```
+plynth details set --coping on --coping-overhang 0.06
+plynth details set --slab-edge on --slab-edge-height 0.3
+```
+
+The answer has the shape of `details show`. No option, or a switch other than `on` or `off`, is `bad_arguments`; a size out of range `invalid_value`; an unknown profile `not_found`. Nothing changes after a refusal.
+
+### details room-type
+
+Chooses whether rooms of one type get skirting and cornices. `default` goes back to the built-in rule for that kind.
+
+```
+plynth details room-type bathroom --skirting on
+plynth details room-type garage --skirting default --cornice off
+```
+
+The answer has the shape of `details show`. Neither option, or a value other than `on`, `off` or `default`, is `bad_arguments`; a room type that is not a valid name `invalid_value`.
+
 ### Style presets
 
 A style preset changes the look of the whole house with one choice: the default materials for walls, floors, ceilings, roofs and the rest, the trim profiles and sizes, the roof type and its shape, the style of every drawn railing and fence, the frames of every window, the project's weathering, decals laid by rule on every floor and the wear, dirt and random values of the Unreal link. Three ship with Plynth, `modern`, `cottage` and `industrial`, as files in `samples/styles/`. You can save the look of a project as your own style and apply it to other projects. A style is one file, `<id>.style.json`, described by `schema/style.schema.json` (version 2; version 1 files still read). Whatever a style leaves out stays as it is.
@@ -4938,7 +4996,7 @@ plynth style list
 ```
 
 ```json
-{"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.14,"depth":0.02}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
+{"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.145,"depth":0.018}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
 ```
 
 A style that has them also lists `weathering` (an object with `amount`, `dirt_height`, `streaks`, `edge_wear` and `seed`, or null when the style turns weathering off), `decals` (a list of `{"rule", "decal", "seed"}`; an empty list only removes the decals an earlier style laid) and `variation` (`wear`, `dirt` and `random`, each 0 to 1). `sample` is true for the styles that ship. `usable` is false and `problem` says why when the style names a roof type, railing style or trim profile this machine does not have. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`. `--library <folder>` names the library.
@@ -8121,6 +8179,12 @@ For a script on a new machine:
 4. `plynth assets import <file>` for each model. Add `--category` and `--tag` so you do not have to edit afterwards.
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
+
+## File format version 18
+
+`plan.json` is at format version 18 and `project.json` stays at version 9. The upgrade from plan 17 changes no data. Plan 18 adds the optional `details`: copings, slab edge bands, the detail assets and the room type rules (see Architectural details). It is written only when it is not the defaults, and a plan without it builds as before.
+
+- A file saved in plan 18 is refused by 0.6.0 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
 
 ## File format version 17
 

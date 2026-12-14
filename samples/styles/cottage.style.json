@@ -23,26 +23,26 @@
     "skirting": {
       "enabled": true,
       "profile": "classic",
-      "height": 0.14,
-      "depth": 0.02
+      "height": 0.145,
+      "depth": 0.018
     },
     "cornice": {
       "enabled": true,
       "profile": "cove",
-      "height": 0.1,
-      "depth": 0.1
+      "height": 0.09,
+      "depth": 0.08
     },
     "casing": {
       "enabled": true,
       "profile": "bevel",
-      "height": 0.09,
+      "height": 0.069,
       "depth": 0.02
     },
     "sill": {
       "enabled": true,
-      "profile": "rounded",
+      "profile": "weathered",
       "height": 0.04,
-      "depth": 0.05
+      "depth": 0.045
     },
     "railing": {
       "enabled": true,

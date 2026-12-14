@@ -126,6 +126,9 @@ struct BuildPart {
     std::vector<PartSweep> sweeps;
     std::optional<PartShell> shell; // a shell building; it has no prisms, faces or sweeps
     bool bevel = true;     // the build's bevel on its edges (DESIGN.md section 7.13a)
+    // The width of that bevel for this part's material (ArchDetails.h materialBevel), in metres; empty: the build's.
+    // Written to the job as "bevel_width" only when set.
+    std::optional<double> bevelWidth;
     PartUv uv = PartUv::World;
     // Its collision (Collision.h): pieces raised from bottom to top, and convex hulls. Empty for none (glass,
     // light housings). Named <object>_Collision_<NN> in the build.
@@ -284,7 +287,8 @@ PartSurfaceSlot partSlot(std::string_view name, std::string_view look, const std
 
 // The job form, written by makeBuildJob into each floor as "parts", "strip_lights", and once at the top level as
 // "site_parts", each left out when empty (schema/blender-job-parts.schema.json):
-//   part: {"object", "plynth_kind", "plynth_id", "bevel": true, "uv": "world" | "along" | "grain",
+//   part: {"object", "plynth_kind", "plynth_id", "bevel": true, "bevel_width": metres (only when set),
+//          "uv": "world" | "along" | "grain",
 //          "prisms": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...], "bottom", "top", "slot",
 //                      "side_slot": null or slot}],
 //          "faces": [{"outline": [[x, y, z], ...], "holes": [[[x, y, z], ...], ...], "slot"}],

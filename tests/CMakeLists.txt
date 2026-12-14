@@ -165,6 +165,7 @@ add_executable(plynth_core_tests
     core/OpeningAssetsTests.cpp
     core/OpeningFitTests.cpp
     core/TrimTests.cpp
+    core/ArchDetailsTests.cpp
     core/VariationTests.cpp
     core/FinishFormatTests.cpp
     core/PlanFormat8Tests.cpp

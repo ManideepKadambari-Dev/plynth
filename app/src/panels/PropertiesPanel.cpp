@@ -65,6 +65,7 @@
 #include <plynth/core/Items.h>
 #include <plynth/core/LightOutput.h>
 #include <plynth/core/LightStrips.h>
+#include <plynth/core/ArchDetails.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Roofs.h>
@@ -511,6 +512,9 @@ void PropertiesPanel::buildNothingPage()
                                               []() { return plynth::Id(plynth::kRoofDefaultPartId); }, this);
 
     trimGroup_ = new TrimGroup(document_, controller_, grid, this);
+    detailsGroup_ = new DetailsGroup(document_, controller_, grid, this);
+    detailAssets_ = new PartAssetGroup(document_, controller_, detailsGroup_->grid(), materialHooks(),
+                                       []() { return plynth::Id(plynth::kDetailsPartId); }, this);
     variationGroup_ = new VariationGroup(document_, controller_, grid, this);
     for (QWidget* editor : variationGroup_->editors())
         editors_.push_back(editor);
@@ -2855,6 +2859,8 @@ void PropertiesPanel::refreshNothing()
     fillRoofEditor(roofDefault_, document_.plan().roof);
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
+    detailsGroup_->refresh();
+    detailAssets_->refresh();
     variationGroup_->refresh();
     lightingGroup_->refresh();
     lookGroup_->refresh();

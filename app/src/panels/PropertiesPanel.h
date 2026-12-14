@@ -76,6 +76,7 @@ class SurfaceUvGroup;
 class InteriorGroup;
 class InteriorStyleGroup;
 struct MaterialHooks;
+class DetailsGroup;
 class TrimGroup;
 class VariationGroup;
 class Selection;
@@ -487,6 +488,8 @@ private:
     QCheckBox* stepsAtDoors_ = nullptr;
 
     TrimGroup* trimGroup_ = nullptr;
+    DetailsGroup* detailsGroup_ = nullptr;
+    PartAssetGroup* detailAssets_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
     StairCoreGroup* stairCoreGroup_ = nullptr;

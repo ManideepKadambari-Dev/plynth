@@ -125,6 +125,8 @@ NewProjectResult createNewProject(Project& project, const fs::path& folder, cons
     std::error_code ec;
     // A failed check counts as "was there", so a folder that could not be read is never removed.
     const bool existed = fs::status(folder, ec).type() != fs::file_type::not_found;
+    // New buildings get copings on their parapets (issue 298); older plans keep building without them.
+    project.plan.details.coping.enabled = true;
     out.status = createProject(project, folder, sourceFolder);
     if (!out.status.ok()) {
         // A folder this call made would block the next try, since a folder with files in it is refused.

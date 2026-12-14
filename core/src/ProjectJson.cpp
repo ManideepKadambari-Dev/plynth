@@ -2,6 +2,7 @@
 
 #include "NewerFile.h"
 
+#include "plynth/core/ArchDetails.h"
 #include "plynth/core/MaterialDefaults.h"
 
 #include <nlohmann/json.hpp>
@@ -11,6 +12,7 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -2014,6 +2016,95 @@ Json generatorUseToJson(const GeneratorUse& g)
 
 }
 
+namespace {
+
+// The keys of the details' asset list, in the order they are written.
+constexpr std::string_view kDetailAssetRoles[] = {"skirting", "cornice", "casing", "sill", "coping", "slab_edge"};
+
+// Turns the plan's architectural details into their plan.json form.
+Json detailsToJson(const PlanDetails& d)
+{
+    Json out = Json::object();
+    Json coping = Json::object();
+    coping["enabled"] = d.coping.enabled;
+    coping["thickness"] = d.coping.thickness;
+    coping["overhang"] = d.coping.overhang;
+    coping["material"] = optionalText(d.coping.material);
+    out["coping"] = std::move(coping);
+    Json edge = Json::object();
+    edge["enabled"] = d.slabEdge.enabled;
+    edge["profile"] = d.slabEdge.profile;
+    edge["height"] = d.slabEdge.height;
+    edge["depth"] = d.slabEdge.depth;
+    edge["material"] = optionalText(d.slabEdge.material);
+    out["slab_edge"] = std::move(edge);
+    Json assets = Json::object();
+    for (std::string_view role : kDetailAssetRoles) {
+        const std::optional<PartAsset>* asset = detailAssetField(d, role);
+        assets[std::string(role)] = asset && *asset ? partAssetToJson(**asset) : Json(nullptr);
+    }
+    out["assets"] = std::move(assets);
+    Json rooms = Json::array();
+    for (const RoomTypeTrim& entry : d.roomTypes) {
+        Json je = Json::object();
+        je["room_type"] = entry.roomType;
+        je["skirting"] = entry.skirting ? Json(*entry.skirting) : Json(nullptr);
+        je["cornice"] = entry.cornice ? Json(*entry.cornice) : Json(nullptr);
+        rooms.push_back(std::move(je));
+    }
+    out["room_types"] = std::move(rooms);
+    return out;
+}
+
+// Reads the plan's architectural details. Every key may be missing, which keeps its default.
+PlanDetails readDetails(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"coping", "slab_edge", "assets", "room_types"});
+    PlanDetails d;
+    if (auto it = j.find("coping"); it != j.end()) {
+        const std::string at = child(where, "coping");
+        expectObject(*it, at, {"enabled", "thickness", "overhang", "material"});
+        d.coping.enabled = getBoolOr(*it, "enabled", at, d.coping.enabled);
+        d.coping.thickness = getNumberOr(*it, "thickness", at, d.coping.thickness);
+        d.coping.overhang = getNumberOr(*it, "overhang", at, d.coping.overhang);
+        d.coping.material = getOptionalString(*it, "material", at);
+    }
+    if (auto it = j.find("slab_edge"); it != j.end()) {
+        const std::string at = child(where, "slab_edge");
+        expectObject(*it, at, {"enabled", "profile", "height", "depth", "material"});
+        d.slabEdge.enabled = getBoolOr(*it, "enabled", at, d.slabEdge.enabled);
+        if (it->contains("profile")) d.slabEdge.profile = getString(*it, "profile", at);
+        d.slabEdge.height = getNumberOr(*it, "height", at, d.slabEdge.height);
+        d.slabEdge.depth = getNumberOr(*it, "depth", at, d.slabEdge.depth);
+        d.slabEdge.material = getOptionalString(*it, "material", at);
+    }
+    if (auto it = j.find("assets"); it != j.end()) {
+        const std::string at = child(where, "assets");
+        expectObject(*it, at, {"skirting", "cornice", "casing", "sill", "coping", "slab_edge"});
+        for (std::string_view role : kDetailAssetRoles) {
+            const std::string key(role);
+            if (std::optional<PartAsset>* field = detailAssetField(d, role)) {
+                *field = readOptionalPartAsset(*it, key.c_str(), at);
+            }
+        }
+    }
+    if (const Json* rooms = getArray(j, "room_types", where, false)) {
+        for (std::size_t i = 0; i < rooms->size(); ++i) {
+            const std::string at = child(where, "room_types") + "/" + std::to_string(i);
+            const Json& je = (*rooms)[i];
+            expectObject(je, at, {"room_type", "skirting", "cornice"});
+            RoomTypeTrim entry;
+            entry.roomType = getString(je, "room_type", at);
+            entry.skirting = getOptionalBool(je, "skirting", at);
+            entry.cornice = getOptionalBool(je, "cornice", at);
+            d.roomTypes.push_back(std::move(entry));
+        }
+    }
+    return d;
+}
+
+}
+
 // Turns a plan into its plan.json form.
 Json planToJson(const Plan& plan)
 {
@@ -2250,6 +2341,7 @@ Json planToJson(const Plan& plan)
     if (plan.ruin) out["ruin"] = ruinToJson(*plan.ruin);
     if (!plan.surfaceUvs.empty()) out["surface_uvs"] = surfaceUvsToJson(plan.surfaceUvs);
     if (plan.interiorStyle) out["interior_style"] = *plan.interiorStyle;
+    if (!isDefaultDetails(plan.details)) out["details"] = detailsToJson(plan.details);
     return out;
 }
 
@@ -2261,7 +2353,7 @@ PlanRead planFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kPlanFormatName, kPlanFormatVersion, planMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation",
-                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style"});
+                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style", "details"});
 
         Plan plan;
         auto sit = copy.find("scale");
@@ -2287,6 +2379,7 @@ PlanRead planFromJson(const Json& json)
         if (auto rit = copy.find("ruin"); rit != copy.end() && !rit->is_null()) plan.ruin = readRuin(*rit, "/ruin");
         plan.surfaceUvs = readList<SurfaceUv>(copy, "surface_uvs", "", readSurfaceUv);
         plan.interiorStyle = getOptionalString(copy, "interior_style", "");
+        if (auto dit = copy.find("details"); dit != copy.end() && !dit->is_null()) plan.details = readDetails(*dit, "/details");
         if (Status s = checkPlan(plan); !s.ok()) {
             refuse(s.message, s.where);
         }
@@ -2978,6 +3071,13 @@ Status migratePlan16To17(Json& json)
     return {};
 }
 
+// Version 17 to 18: nothing is added, because the plan's "details" (issue 298) are optional and a plan without them
+// builds as before.
+Status migratePlan17To18(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -3063,7 +3163,7 @@ std::span<const Migration> planMigrations()
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
                                                   {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12},
                                                   {12, migratePlan12To13}, {13, migratePlan13To14}, {14, migratePlan14To15}, {15, migratePlan15To16},
-                                                  {16, migratePlan16To17}};
+                                                  {16, migratePlan16To17}, {17, migratePlan17To18}};
     return steps;
 }
 
