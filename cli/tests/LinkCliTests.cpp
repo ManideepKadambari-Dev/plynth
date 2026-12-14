@@ -1604,7 +1604,11 @@ TEST_CASE("link unreal set stores the shadows per room and the all shadows switc
     const auto back = flat.link({"set", "--shadows-per-room", "1", "--light-shadows", "room"});
     REQUIRE(back.exitCode == kExitOk);
     CHECK(back.answer.at("result").at("settings").at("shadows_per_room") == 1);
-    const nlohmann::json unreal = flat.options().at("links").at("unreal");
+    // With every setting at its default the file may drop the link entry altogether.
+    const nlohmann::json options = flat.options();
+    const nlohmann::json unreal = options.contains("links") && options.at("links").contains("unreal")
+                                      ? options.at("links").at("unreal")
+                                      : nlohmann::json::object();
     CHECK_FALSE(unreal.contains("shadows_per_room"));
     CHECK_FALSE(unreal.contains("light_shadows"));
 }
