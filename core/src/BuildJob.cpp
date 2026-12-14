@@ -696,8 +696,6 @@ Json roofJson(const RoofBuild& r, const RoofMaterialIds* ids)
     return json;
 }
 
->>>
-
 // A vector turned the way an asset is turned in the build: about its x, then y, then z (Blender Euler XYZ).
 Vec3 turnedLikeAsset(Vec3 v, double rx, double ry, double rz)
 {
