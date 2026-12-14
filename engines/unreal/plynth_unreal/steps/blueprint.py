@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import assembly, components, light_scale, ue
+from .. import assembly, component_state, components, light_scale, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import lights_near, room_lights
@@ -171,25 +171,56 @@ def add_near_lights(ctx, specs):
 
 
 # Brings the Blueprint's components in line with the plan (the building's components unless others are given). The
-# root is static when the project draws without baked lighting, unless static says otherwise. Returns the diff it
-# carried out.
+# root is static when the project draws without baked lighting, unless static says otherwise. A value the user changed
+# in a Plynth component since the last send stays, also when the component is made again under another class, and the
+# send report names it (issue 289). Returns the diff it carried out, with the kept values under "kept".
 def update(ctx, blueprint, planned=None, static=None):
     actor_root, found = components.read(blueprint)
     static = getattr(ctx, "static_mobility", False) if static is None else static
     root, moved = components.root(blueprint, actor_root, found, static)
     plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
     plan["root"] = moved
+    record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
+    remade = dict((name.lower(), components.snapshot(found[name][1])) for name in plan["remove"]
+                  if any(item["name"].lower() == name.lower() for item in plan["add"]))
     for name in plan["remove"]:
         if not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
         del found[name]
+        if name.lower() not in remade:
+            record.pop(name.lower(), None)
+    kept = {}
     for item in plan["change"]:
-        components.write(ctx, found_template(found, item["name"]), item)
+        key = item["name"].lower()
+        record[key], values = components.guarded_write(ctx, found_template(found, item["name"]), item, record.get(key))
+        if values:
+            kept[item["name"]] = values
     for item in plan["add"]:
+        key = item["name"].lower()
         parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
         _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
-        components.write(ctx, template, item)
+        if key in remade:
+            record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
+                                                           component_state.TRANSFORM)
+        else:
+            record[key], values = components.guarded_write(ctx, template, item, None)
+        if values:
+            kept[item["name"]] = values
+    save_record(blueprint, record)
+    plan["kept"] = kept
+    if kept:
+        ctx.result.note(component_state.kept_sentence(blueprint.get_name(), kept))
     return plan
+
+
+# Notes on the Blueprint asset what Plynth wrote to its components, when that changed.
+def save_record(blueprint, record):
+    text = component_state.dump(record)
+    if ue.get_tag(blueprint, component_state.TAG_VALUES) != text:
+        try:
+            ue.set_tag(blueprint, component_state.TAG_VALUES, text)
+        except Exception as error:
+            ue.warn("could not note what Plynth wrote to the components of %s: %s" % (blueprint.get_name(), error))
 
 
 # Returns the template of a component by name, whatever the case of its name.

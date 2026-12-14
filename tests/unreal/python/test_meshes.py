@@ -143,6 +143,26 @@ class MeshTests(unittest.TestCase):
         self.assertEqual(again.result.asset_action(MESHES + "/SM_House_f2"), "updated")
         self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_House_f2")))
 
+    # The building glass in a file of its own (issue 285): when only the glass changed, as when an item moved, only the
+    # glass file is imported again and the send report counts the meshes imported and skipped.
+    def test_only_the_changed_file_is_imported_again(self):
+        entries = [self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)]),
+                   self.entry("House_Glass.fbx", [("SM_House_Glass", True)], actor="House_Glass")]
+        first = self.context(entries)
+        meshes.run(first)
+        self.assertIn("Meshes of the building: 3 imported, 0 skipped as unchanged.", first.result.notes)
+        again = self.context(entries)
+        again.job["changed"] = {"everything": False, "meshes": {"SM_House_f1": False, "SM_House_f2": False,
+                                                                "SM_House_Glass": True},
+                                "materials": {}, "textures": {}}
+        with open(self.folder + "/House_Glass.fbx", "wb") as handle:
+            handle.write(b"fbx moved")
+        meshes.run(again)
+        self.assertEqual([item[0] for item in self.imports], ["House.fbx", "House_Glass.fbx", "House_Glass.fbx"])
+        self.assertEqual(again.result.asset_action(MESHES + "/SM_House_f1"), "unchanged")
+        self.assertEqual(again.result.asset_action(MESHES + "/SM_House_Glass"), "updated")
+        self.assertIn("Meshes of the building: 1 imported, 2 skipped as unchanged.", again.result.notes)
+
     def test_one_mesh_missing_imports_the_whole_file_again(self):
         entry = self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])
         meshes.run(self.context([entry]))

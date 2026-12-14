@@ -1,6 +1,7 @@
 import unreal
 
 from . import blueprint_plan as bp
+from . import component_state
 from . import game_classes as gc
 from . import ue
 from .errors import LinkError
@@ -169,6 +170,34 @@ def write(ctx, template, item):
         write_openings(template, values.get("data") or {})
     elif kind == "near_lights":
         write_near_lights(template, values.get("data") or {})
+
+
+# A value a template lacks, told apart from a value that is None.
+MISSING = object()
+
+
+# Returns the values of a template that a user may change and a send keeps (component_state.GUARDED), as name to
+# value. A value its class does not have is left out.
+def snapshot(template):
+    found = {}
+    for name in component_state.GUARDED:
+        value = ue.try_get(template, name, MISSING)
+        if value is not MISSING:
+            found[name] = value
+    return found
+
+
+# Writes a spec into its template like write, but keeps every value the user changed since Plynth last wrote it
+# (issue 289): last holds the fingerprints Plynth noted then, None for none. before, the values to compare, defaults to
+# the template's own; a component made again under another class passes the old one's. skip lists values never kept.
+# Returns (the fingerprints to note, the names of the values kept).
+def guarded_write(ctx, template, item, last, before=None, skip=()):
+    before = snapshot(template) if before is None else before
+    write(ctx, template, item)
+    kept, wrote = component_state.decide(before, snapshot(template), last, skip)
+    for name in kept:
+        ue.try_set(template, name, before[name])
+    return wrote, kept
 
 
 # Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go

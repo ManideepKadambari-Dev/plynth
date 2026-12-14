@@ -7,6 +7,7 @@ from mathutils import Matrix
 from .. import registry, shading
 from ..building import assets as build_assets
 from ..building import collision as build_collision
+from ..building.material_names import override_of
 from ..exporters import fbx  # noqa: F401
 from ..exporting import pascal, sanitize, split_meshes, texture_budget, textures
 from ..exporting.hidden_faces import is_translucent
@@ -55,10 +56,16 @@ def plain_name(name):
     return re.sub(r"\.\d{3}$", "", name)
 
 
-# Takes every object out of the scene, so only the asset is exported.
+# Takes every object out of the scene, so only the asset is exported, and drops the meshes and materials nothing uses
+# any more, so a material of this export gets the slot name it is given and not one with .001 added.
 def clear_scene():
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
+    for mesh in [m for m in bpy.data.meshes if m.users == 0]:
+        bpy.data.meshes.remove(mesh)
+    for mat in [m for m in bpy.data.materials if m.users == 0]:
+        bpy.data.materials.remove(mat)
+    build_assets.SOURCE_NAMES.clear()
 
 
 # Makes a material from maps. A map that cannot be read is a bad_job with a sentence, since a library item must
@@ -92,32 +99,34 @@ def asset_object(params, collection_target):
     made = {}
     plan = {}
     translucent = set()
-    by_plain = {}
-    for entry in params["materials"]:
-        by_plain[plain_name(entry["name"])] = entry
+    by_name = {entry["name"]: entry for entry in params["materials"]}
     used = sorted({m for obj in loaded.all_objects if obj.type == "MESH" for m in obj.data.materials if m is not None},
                   key=lambda m: m.name)
+    # Each material is known by its asset's own name, number and all, so X and X.001 keep their own slots and maps
+    # (issue 284), whatever name the scene gave it.
+    names = {mat: build_assets.source_name(mat) for mat in used}
     # The engine reads the first UV map for every material, so a material that names another one has it moved there.
     build_assets.first_uv_maps(loaded.all_objects, {
-        mat.name: (by_plain.get(plain_name(mat.name)) or {}).get("uv_map") or None for mat in used})
+        mat.name: (by_name.get(build_assets.listed_name(mat, by_name)) or {}).get("uv_map") or None for mat in used})
     for mat in used:
-        plain = plain_name(mat.name)
-        if plain in overrides:
+        name = names[mat]
+        if override_of(overrides, name) is not None:
             continue
-        entry = by_plain.get(plain)
-        if entry is None:
+        listed = build_assets.listed_name(mat, by_name)
+        if listed is None:
             continue
-        final = "%s_%s" % (base, sanitize(plain))
+        entry = by_name[listed]
+        final = "%s_%s" % (base, sanitize(name))
         mat.name = final
         shading_maps = {k: (v.replace("\\", "/") if v else None) for k, v in entry["maps"].items()}
         try:
             shading.apply_maps(mat, shading_maps, None, entry.get("surface"))
         except shading.MapError as error:
-            raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (plain, asset_id, error))
-        made[plain] = mat
-        plan[final] = {"material": mat, "entry": {"asset": asset_id, "material": None}, "base": None}
+            raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (name, asset_id, error))
+        made[name] = mat
+        plan[mat.name] = {"material": mat, "entry": {"asset": asset_id, "material": None}, "base": None}
         if is_translucent(mat, ()):
-            translucent.add(final)
+            translucent.add(mat.name)
     for slot, library in overrides.items():
         final = "%s_%s" % (base, sanitize(slot))
         mat = made_material(final, library["maps"], None)
@@ -139,9 +148,9 @@ def asset_object(params, collection_target):
         for index, mat in enumerate(data.materials):
             if mat is None:
                 continue
-            replacement = made.get(plain_name(mat.name))
-            if replacement is None:
-                replacement = bpy.data.materials.get("%s_%s" % (base, sanitize(plain_name(mat.name))))
+            name = names.get(mat, build_assets.source_name(mat))
+            slot = override_of(overrides, name)
+            replacement = made.get(slot if slot is not None else name)
             if replacement is not None:
                 data.materials[index] = replacement
         part = bpy.data.objects.new(source.name, data)

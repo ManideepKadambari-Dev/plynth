@@ -233,6 +233,9 @@ struct BuiltMaterial {
     std::filesystem::path occlusion;  // empty when there is none
     AlphaMode alphaMode = AlphaMode::Opaque;
     std::string asset;                // the asset id for a material of furniture; empty for a built surface
+    // For a material of furniture: its name in the asset's own blend file, number suffix and all ("flowerBox.001"),
+    // which names its slot. Empty in files written before 0.6.1; then the name without its number is used.
+    std::string sourceName;
     std::optional<TileSize> tileSize; // what the build divided a catalog material's UVs by (tile_size in the file);
                                       // empty for a neutral look, for furniture and when the file has none
     // The catalog material's texture placement the build applied (uv_offset and uv_rotation in the file); empty

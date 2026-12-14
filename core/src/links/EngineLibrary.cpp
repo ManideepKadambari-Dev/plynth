@@ -83,6 +83,13 @@ std::string withoutBlenderNumber(const std::string& name)
     return name;
 }
 
+// True when a variant puts a library material on the asset's material of this name: by its own name, number and all
+// (issue 284), or by the name without its number, as the export task matches it too.
+bool overridden(const std::map<std::string, std::string>& overrides, const std::string& name)
+{
+    return overrides.count(name) != 0 || overrides.count(withoutBlenderNumber(name)) != 0;
+}
+
 // A folder or file as text for a job: absolute, forward slashes.
 std::string absoluteText(const fs::path& path)
 {
@@ -451,10 +458,10 @@ Status makeInput(const LibraryExportRequest& request, const LibraryWanted& wante
             if (const Json surface = mapextras::surfaceToJson(material.maps); !surface.is_null()) entry["surface"] = surface;
             if (!material.uvMap.empty()) entry["uv_map"] = material.uvMap;
             materials.push_back(std::move(entry));
-            const std::string plain = withoutBlenderNumber(material.name);
-            if (overrides.count(plain) == 0) {
+            if (!overridden(overrides, material.name)) {
                 out.built.push_back(builtFrom(material.name, wanted.id, {}, material.maps, folder));
                 out.built.back().source = material.source;
+                out.built.back().sourceName = material.name;
             }
         }
         Json variant = Json::object();

@@ -1140,6 +1140,7 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 built.surfaceValues = holder.surface;
             }
             if (m.contains("asset")) built.asset = optionalText(m, "asset", where);
+            if (m.contains("source_name")) built.sourceName = optionalText(m, "source_name", where);
             if (m.contains("glass")) {
                 if (!m["glass"].is_boolean()) throw std::string(where + "/glass");
                 built.glass = m["glass"].get<bool>();

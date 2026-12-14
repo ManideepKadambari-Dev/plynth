@@ -294,6 +294,7 @@ Json materialJson(const BuiltMaterial& m)
     json["material"] = m.material.empty() ? Json(nullptr) : Json(m.material);
     json["surface"] = m.surface.empty() ? Json(nullptr) : Json(m.surface);
     if (!m.asset.empty()) json["asset"] = m.asset;
+    if (!m.sourceName.empty()) json["source_name"] = m.sourceName;
     Json maps = Json::object();
     maps["base_color"] = absolutePath(m.baseColor);
     maps["normal"] = absolutePath(m.normal);

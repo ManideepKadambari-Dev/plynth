@@ -627,6 +627,18 @@ TEST_CASE("readBuiltMaterials reads a library material with an opacity map", "[c
     const BuiltMaterialsRead sided = readBuiltMaterials(tmp.path());
     plynth::test::requireOk(sided.status);
     REQUIRE(sided.materials[0].source == SourceSurface{true, "mask", 0.3});
+    REQUIRE(sided.materials[0].sourceName.empty());
+
+    // An asset's material keeps its own name, number and all (issue 284).
+    json["materials"][0]["asset"] = "planter_concrete_long";
+    json["materials"][0]["source_name"] = "flowerBox.001";
+    std::ofstream(tmp.path() / "build" / "materials.json") << json.dump(2);
+    REQUIRE(plynth::test::schemaProblem("build-materials.schema.json", json).empty());
+    const BuiltMaterialsRead named = readBuiltMaterials(tmp.path());
+    plynth::test::requireOk(named.status);
+    REQUIRE(named.materials[0].sourceName == "flowerBox.001");
+    json["materials"][0].erase("asset");
+    json["materials"][0].erase("source_name");
     json["materials"][0]["alpha_source"] = "clip";
     std::ofstream(tmp.path() / "build" / "materials.json") << json.dump(2);
     REQUIRE(readBuiltMaterials(tmp.path()).status.code == ErrorCode::BadFile);
