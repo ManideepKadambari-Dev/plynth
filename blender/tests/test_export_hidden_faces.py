@@ -61,14 +61,14 @@ class HiddenFaceTests(ExportTest):
         self.assertEqual(self.faces("Floor"), 5)
         self.assertEqual(self.faces("Slab"), 6)
 
-    # The top of a wall under the next floor's slab goes.
+    # The top of a wall under the next floor's slab stays, so the walls stay closed along the floor line (issue 287).
     def test_wall_under_slab(self):
         scenes.empty_scene()
         scenes.add_box("Wall", (0, 0, 0), (4, 0.2, 3.0), "walls")
         scenes.add_box("Upper_Slab", (-0.5, -0.5, 3.0), (4.5, 4.5, 3.2), "slab")
         output = self.run_scene()
-        self.assertEqual(output["hidden_faces_removed"], 1)
-        self.assertEqual(self.faces("Wall"), 5)
+        self.assertEqual(output["hidden_faces_removed"], 0)
+        self.assertEqual(self.faces("Wall"), 6)
         self.assertEqual(self.faces("Upper_Slab"), 6)
 
     # The reveal faces of a window opening stay, and so do both faces of the wall.

@@ -92,11 +92,21 @@ class HiddenFaceTests(unittest.TestCase):
         floor = box((0, 0, 0.0), (4, 4, 0.02), "floor")
         self.assertEqual(hidden_of([slab, floor]), [(0, "top")])
 
-    # The top of a wall under the next floor's slab goes, the slab's underside is partly covered and stays.
+    # The top of a wall under the next floor's slab stays, so the walls stay closed along the floor line.
     def test_wall_under_slab(self):
         wall = box((0, 0, 0), (4, 0.2, 3.0), "walls")
         slab = box((-0.5, -0.5, 3.0), (4.5, 4.5, 3.2), "slab")
-        self.assertEqual(hidden_of([wall, slab]), [(0, "top")])
+        self.assertEqual(hidden_of([wall, slab]), [])
+
+    # A slab's cover that lies exactly on a wall top and the wall top both stay, as does the bottom of the wall above
+    # on the slab's top. Another kind on the same wall top still goes.
+    def test_slab_cover_on_wall(self):
+        wall = box((0, 0, 0), (4, 0.2, 3.0), "walls")
+        cover = box((0, 0, 3.0), (4, 0.2, 3.2), "slab")
+        upper = box((0, 0, 3.2), (4, 0.2, 6.0), "walls")
+        self.assertEqual(hidden_of([wall, cover, upper]), [])
+        roof = box((0, 0, 3.0), (4, 0.2, 3.2), "roof")
+        self.assertEqual(hidden_of([wall, roof]), [(0, "top"), (1, "bottom")])
 
     # A gap bigger than the limit between the faces keeps them both.
     def test_gap(self):

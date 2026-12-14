@@ -8,6 +8,10 @@ from ..registry import EXPORT_STEPS
 ORDER = 23
 KINDS = ("walls", "slab", "floor", "ceiling", "roof", "stair")
 SOLID_KINDS = ("walls", "slab", "stair")
+# Faces that stay when a face of the other kind lies against them: a wall top under a slab and the slab's cover on it
+# both stay, so the walls and the slab are each closed along the floor line and no gap opens between them in an
+# engine (issue 287).
+KEPT_AGAINST = {"slab": ("walls",), "walls": ("slab",)}
 BEHIND = 0.001
 INSET = 0.01
 GRID = 0.25
@@ -93,7 +97,7 @@ def polygon_islands(loop_vertices, starts, totals, vertex_count):
 # of a kind in KINDS that are eligible are in the world.
 def build_world(parts):
     columns = {key: [] for key in ("normals", "island", "solid", "part", "polygon", "corners", "corner_count",
-                                   "tris", "tri_face", "tri_count")}
+                                   "tris", "tri_face", "tri_count", "kind")}
     offset = 0
     face_total = 0
     for number, part in enumerate(parts):
@@ -122,6 +126,7 @@ def build_world(parts):
         columns["island"].append(islands[chosen] + offset)
         columns["solid"].append(closed[chosen] & (part["kind"] in SOLID_KINDS))
         columns["part"].append(np.full(len(chosen), number, dtype=np.int64))
+        columns["kind"].append(np.full(len(chosen), part["kind"], dtype=object))
         columns["polygon"].append(chosen)
         corners = [vertices[loop_vertices[starts[i]:starts[i] + totals[i]]] for i in chosen]
         columns["corners"].extend(corners)
@@ -139,7 +144,7 @@ def build_world(parts):
     tris = join("tris", (0, 3, 3), np.float64)
     tri_face = join("tri_face", (0,), np.int64)
     return World(normals=normals, island=join("island", (0,), np.int64),
-                 solid=join("solid", (0,), bool), part=join("part", (0,), np.int64),
+                 solid=join("solid", (0,), bool), part=join("part", (0,), np.int64), kind=join("kind", (0,), object),
                  polygon=join("polygon", (0,), np.int64), tris=tris,
                  tri_face=tri_face, tri_count=tri_count, cast_tris=tris - normals[tri_face][:, None, :] * SINK,
                  tri_start=np.concatenate([[0], np.cumsum(tri_count)[:-1]]).astype(np.int64) if len(tri_count)
@@ -212,7 +217,8 @@ def grid_samples(corners, tris, normal):
 
 # Says whether the space just beyond a point of face number index is taken: a ray from BEHIND metres behind the
 # point along the face's normal, going past its own island, first meets either the inside of a closed solid
-# (the face is buried in it) or, within gap, an opaque face turned towards it (the faces touch).
+# (the face is buried in it) or, within gap, an opaque face turned towards it (the faces touch). Touching does not
+# count for the pairs in KEPT_AGAINST.
 def point_covered(world, caster, index, point, gap):
     normal = world.normals[index]
     origin = point - normal * BEHIND
@@ -230,6 +236,8 @@ def point_covered(world, caster, index, point, gap):
         facing = float(np.dot(world.normals[other], normal))
         if facing > 0.0:
             return bool(world.solid[other])
+        if world.kind[other] in KEPT_AGAINST.get(world.kind[index], ()):
+            return False
         return travelled + distance <= BEHIND + gap and facing < OPPOSING
     return False
 
