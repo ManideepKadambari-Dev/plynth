@@ -4273,6 +4273,7 @@ Problems with fit and overlap never refuse. The command works and the answer has
 | `overlaps_opening` | A wall item overlaps a door or window on its wall. `other` is the opening. |
 | `off_wall` | A wall item is more than 1 cm from the face of its wall, for example after you moved a wall point. Move it along the wall, or attach it again, to put it flat again. |
 | `off_ceiling` | A ceiling item's top is more than 1 cm from the underside of its room's ceiling, for example after you moved it into a room with another ceiling by hand. Run `item mount-ceiling` again to put it back. |
+| `wrong_mount` | A ceiling or wall item whose asset is fixed by another face than its top (ceiling) or its back (wall), as `assets mount` found it. The message names the command that turns the asset. |
 | `too_tall` | A floor item reaches above the ceiling, or a wall item above its wall. |
 | `missing_asset` | The asset is not in the library. |
 | `size_changed` | The library's size for the asset is different from the size stored in the item. `item swap <id> <same asset>` updates it. |
@@ -7194,6 +7195,7 @@ Options:
 - `--normal <auto|opengl|directx>`: how the model's normal maps are read. `directx` flips the green channel of every normal map of the model. Use it when bumps look pushed in, which is common for an FBX made for Unreal. `opengl` leaves every map as it is. `auto`, the default, goes by each image's file name: `dx` or `directx` is flipped, `gl`, `ogl` or `opengl` is not. When the name says nothing and the material has a height map, the slopes of the height tell the convention. When nothing tells, the map is read as OpenGL, and an FBX, OBJ, `.blend` or zip gets one `normal_convention` warning for the whole model that names this option. A glTF or USD model gets none, because those formats are OpenGL by their own rules, and neither does a BlenderKit model. The maps Plynth keeps are always OpenGL, so `assets orient` and `assets thumbnail` never flip a map again. For a Fab zip the value replaces the importer's own `normal` option.
 - `--allow-missing-images`: go on when an image a material uses cannot be found. The missing image's channel gets a neutral value (mid grey base color, a flat normal, the shader's own value for every other channel) and the warning `image_missing` names the image and the material. Without it the import stops, nothing is added to the library, and the error lists every missing image, so you can find the files and import again. A model is never left with pink surfaces. The app's **Import anyway** button does the same.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
+- `--keep-orientation`: never turn the model to its mounting face. The check still runs and its proposal is in the answer (see `assets mount`).
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
 - `--option <key=value>`: an option for the importer. Repeat for several. A dotted key makes nested options, so `maps.*.base_color=<entry>` sets one texture. A value that is valid JSON is read as JSON (`max_texture_size=2048`, `formats=["gltf","fbx"]`), anything else is text. A value without `=` is `invalid_value`. Options you do not give come from the saved ones (see `library integration set`). A material name with a dot in it needs the JSON form (see "Fab zips" below).
 - `--dry-run`: show the importer, its options and its plan, and import nothing. No Blender runs and the library does not change. See "Store imports" below.
@@ -7202,7 +7204,7 @@ Options:
 {"ok":true,"command":"assets import","result":{"asset":{"id":"chair","name":"Chair","categories":["chair"],"tags":["oak"],"license":"unknown","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":0.45,"depth":0.5,"height":0.9},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair"},"importer":"local_file","thumbnail_failed":false,"original_removed":false}}
 ```
 
-The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`. `source_notes` is only there when the model's own files say where it is from (next section).
+The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`. `source_notes` is only there when the model's own files say where it is from (next section). `mount` is what the mount check found (see `assets mount`), and `mount_preview` the picture of a proposed turn that was not made.
 
 **License and author from the source.** Many models carry their own credit, and the import reads it:
 
@@ -7274,6 +7276,38 @@ Give at least one turn. The answer holds the asset entry, the turns that were ma
 ```
 
 Refusals: a turn that is not 0, 90, 180 or 270, or one that is missing, is `invalid_value` or `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
+
+An asset with a light (`assets set --light`) keeps it in step: the light's offset and facing turn with the model, so the bulb stays at the same place on it. A mount the import found (see `assets mount`) turns with it too.
+
+### assets mount
+
+Finds the face an asset is fixed by: the plate or canopy at the end of the cable or stem of a ceiling lamp, the flat back plate of a wall lamp, the base of a floor or table lamp. Models from a store keep the orientation of their source file, so a pendant can arrive with its ceiling rose at the bottom, or a wall light with its back plate facing the room. With `--apply` the asset is turned so the face is where Plynth fixes it: up for a ceiling item, at the back for a wall item, down for a standing one.
+
+```
+plynth assets mount lamp_rattan
+plynth assets mount wall_light --kind wall --apply --update-items --project D:\Demo\Flat
+```
+
+Options:
+
+- `<id>`: the asset.
+- `--kind <ceiling|wall|stand>`: how the asset is fixed. Default: what an earlier check found, otherwise what its name, categories and tags say (`pendant`, `chandelier` or `ceiling` for a ceiling item, `sconce` or `wall light` for a wall item, `floor lamp` or `table lamp` for a standing one).
+- `--apply`: turn the asset with the proposed quarter turns, as `assets orient` does.
+- `--update-items`: with `--apply`, give every item of this asset in the project its new size, as one undo step.
+
+The check uses plain geometry, no learning. For a ceiling item it looks along each axis for a long thin stem or cable with a plate or canopy at its far end, and takes the end that glows least. For a wall item the back is the largest flat face that does not glow. For a standing item the bottom is the largest flat face, away from the light. A model with no stem that glows is taken as a flush ceiling light fixed by the side away from its light.
+
+The answer holds the asset entry, `mount`, `turned` and `items_updated`. `mount` has `kind`, `face` (where the mounting face is now: `top`, `bottom`, `back`, `front`, `left` or `right`, as seen from the asset's front, or null when nothing marks one), `confidence` from 0 to 1, `turns` (the quarter turns about X, then Y, then Z that put the face in place, all 0 when it is right), `applied` (the turns the import made itself), `reason` (one plain sentence), `needs_turn` and `turn_command`. `mount_preview` is a picture of the asset turned as proposed when a turn is proposed and not made, otherwise null. With `--apply`, `turns` gives the turns that were made and `thumbnail_failed` says whether the new thumbnail failed. The result is kept in the asset's `info.json` as `mount`.
+
+```json
+{"ok":true,"command":"assets mount","result":{"asset":{"id":"lamp_rattan","name":"Rattan Pendant","categories":["lamp"],"tags":[],"license":"royalty_free","source":{"kind":"blenderkit","reference":"https://www.blenderkit.com/asset-gallery-detail/0c1d4a2e-1111-2222-3333-444455556666/","imported_at":"2026-12-14T16:09:33Z"},"size":{"width":0.7,"depth":0.7,"height":0.9},"triangles":48000,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/lamp_rattan/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/lamp_rattan"},"mount":{"kind":"ceiling","face":"bottom","confidence":0.82,"turns":[0,180,0],"applied":[0,0,0],"reason":"A thin stem or cable runs from the bottom to the body of the model.","needs_turn":true,"turn_command":"plynth assets mount lamp_rattan --apply"},"turned":false,"mount_preview":"D:/Demo/Library/assets/items/lamp_rattan/mount_preview.png","items_updated":0}}
+```
+
+Refusals: a `--kind` that is not `ceiling`, `wall` or `stand` is `invalid_value`, and `--update-items` without `--apply` is `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
+
+At import the same check runs on every model. When the words of the asset say how it is fixed (the store's category, such as BlenderKit's `ceiling-light`, then `--category`, `--tag` and the name) and the check is at least 60 percent sure, the import turns the model by itself and `mount.applied` says how. Otherwise nothing is turned: the answer's `mount` holds the proposal, `mount_preview` the picture of it, and the warning `mount_not_turned` names the command that turns it. `--keep-orientation` never turns, and neither does an import that gives `--rotate-x` or `--rotate-y`.
+
+An item that hangs from the ceiling or on a wall gets the warning `wrong_mount` when its asset's mounting face was found elsewhere than its top (ceiling) or its back (wall).
 
 ### Store imports
 
@@ -7457,7 +7491,7 @@ plynth assets list --category chair
 
 ### assets info
 
-Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup, the Blender version that cleaned it, and `source_notes`: what the model's own files said about its title, author, license and address, word for word, or `null` when they said nothing (see "License and author from the source" under `assets import`). `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
+Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup, the Blender version that cleaned it, and `source_notes`: what the model's own files said about its title, author, license and address, word for word, or `null` when they said nothing (see "License and author from the source" under `assets import`). `mount` is what the mount check found (see `assets mount`), or `null` for an asset that was never checked. `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
 
 ```
 plynth assets info chair_2
@@ -8015,7 +8049,7 @@ Codes in use:
 - The cleanup codes listed under `assets import`: `high_polycount`, `scale_suspicious`, `missing_texture`, `normal_convention`, `removed_objects`, `unsupported_object`, `fbx_failed`.
 - The material import codes listed under `materials import`: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material`, `normal_convention`.
 - The build codes listed under `build`, including `missing_material`, `material_broken`, `material_failed`, the stair and roof codes. `build` puts one warning in the list for every problem it found, whether its severity is `error` or `warning`.
-- The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
+- The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`, `wrong_mount`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
 - `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
 - `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
