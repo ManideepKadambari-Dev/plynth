@@ -26,7 +26,8 @@
   <a href="#command-line-and-automation">Command line</a> |
   <a href="#new-in-055">New in 0.5.5</a> |
   <a href="#what-is-coming">What is coming</a> |
-  <a href="#documentation">Docs</a>
+  <a href="#documentation">Docs</a> |
+  <a href="#support-plynth">Support</a>
 </p>
 
 <p align="center">
@@ -216,6 +217,14 @@ The same pages open inside the app with F1.
 | [Compatibility](docs/COMPATIBILITY.md) | What each release promises about older projects. |
 | [Code signing policy](docs/CODE_SIGNING.md) | Who signs the Windows programs and how. |
 | [Privacy](docs/PRIVACY.md) | What Plynth sends and how to turn the update check off. |
+
+## Support Plynth
+
+Plynth is free and open source, and it stays that way. If it saves you time, you can [sponsor its development on GitHub](https://github.com/sponsors/ManideepKadambari-Dev). Sponsorship pays for build and test hardware and for the time to fix bugs and add what people ask for.
+
+### Sponsors
+
+No sponsors yet. Yours could be the first name here.
 
 ## Contributing
 
