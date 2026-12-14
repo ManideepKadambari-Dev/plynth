@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/ManideepKadambari-Dev/plynth/discussions/categories/q-a
+    about: How do I do something in Plynth? Ask in Discussions.
+  - name: Share what you built
+    url: https://github.com/ManideepKadambari-Dev/plynth/discussions/categories/show-and-tell
+    about: Show a building you made with Plynth.
+  - name: Report a security problem
+    url: https://github.com/ManideepKadambari-Dev/plynth/security/policy
+    about: Please report security problems privately, not in a public issue.

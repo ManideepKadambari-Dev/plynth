@@ -1,6 +1,6 @@
 # Contributing to Plynth
 
-Thanks for helping. This page covers how to build Plynth, how a change is checked and the rules the code follows.
+Thanks for helping. This page covers how to build Plynth, how a change is checked and the rules the code follows. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Platform
 

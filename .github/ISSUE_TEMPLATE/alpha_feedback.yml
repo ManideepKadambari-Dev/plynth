@@ -1,0 +1,55 @@
+name: Alpha feedback
+description: How your alpha test went, from install to export
+labels: ["alpha feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for testing. The tasks are in the [alpha testing guide](https://github.com/ManideepKadambari-Dev/plynth/blob/main/docs/ALPHA_TESTING.md). Short answers are fine.
+  - type: input
+    id: version
+    attributes:
+      label: Plynth version
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows, Blender and Unreal versions
+      placeholder: Windows 11, Blender 5.2, Unreal 5.6 (or none)
+  - type: checkboxes
+    id: tasks
+    attributes:
+      label: Tasks you finished
+      options:
+        - label: Installed and started Plynth
+        - label: Opened and built a sample
+        - label: Built a house from my own floor plan image
+        - label: Exported it or sent it to Unreal
+        - label: Used the command line or an AI assistant
+  - type: dropdown
+    id: crash
+    attributes:
+      label: Did anything crash?
+      options:
+        - "No"
+        - Yes, details below
+    validations:
+      required: true
+  - type: input
+    id: minutes
+    attributes:
+      label: Minutes from install to your first 3D building
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where you got stuck
+      description: Which task stopped you, and what happened. Attach the log the error names if there is one.
+  - type: textarea
+    id: real_use
+    attributes:
+      label: What would make you use Plynth in a real project?
+  - type: textarea
+    id: add_remove
+    attributes:
+      label: One thing to remove, one thing to add
