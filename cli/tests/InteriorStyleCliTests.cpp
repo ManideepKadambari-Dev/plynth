@@ -6,6 +6,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -40,21 +41,21 @@ std::string roomId(const Sample& sample) {
 
 }
 
-TEST_CASE("interior styles lists the four sample styles without a project or a library", "[cli][interiorstyle]") {
+TEST_CASE("interior styles lists the sample styles without a project or a library", "[cli][interiorstyle]") {
     SettingsReset reset;
     const plynth::cli::testing::TempFolder temp("interior-styles");
     const auto outcome = runChecked({"interior", "styles"}, temp.path());
     REQUIRE(outcome.exitCode == kExitOk);
     CHECK(outcome.answer.at("command") == "interior styles");
     const auto& styles = outcome.answer.at("result").at("styles");
-    REQUIRE(styles.size() == 4);
+    REQUIRE(styles.size() == 8);
     std::vector<std::string> ids;
     for (const auto& style : styles) {
         ids.push_back(style.at("id").get<std::string>());
         CHECK(style.at("sample") == true);
         CHECK_FALSE(style.at("name").get<std::string>().empty());
     }
-    CHECK(ids == std::vector<std::string>{"luxury", "plain", "poor", "shack"});
+    CHECK(ids == std::vector<std::string>{"classic", "industrial", "luxury", "modern_minimal", "plain", "poor", "scandinavian", "shack"});
     CHECK(outcome.answer.at("result").at("refused").empty());
 }
 
@@ -146,7 +147,7 @@ TEST_CASE("interior save keeps a room's look in the library and interior apply u
 
     const auto list = runChecked({"interior", "styles"}, sample.temp.path());
     REQUIRE(list.exitCode == kExitOk);
-    CHECK(list.answer.at("result").at("styles").size() == 5);
+    CHECK(list.answer.at("result").at("styles").size() == 9);
 
     CHECK(errorCode(sample.run({"interior", "save", "my_room", "--room", room})) == "already_exists");
     CHECK(errorCode(sample.run({"interior", "save", "luxury"})) == "already_exists");
@@ -156,4 +157,75 @@ TEST_CASE("interior save keeps a room's look in the library and interior apply u
     const auto mine = sample.run({"interior", "apply", "my_room", "--room", room});
     REQUIRE(mine.exitCode == kExitOk);
     CHECK(readJson(sample, "plan.json").at("floors").at(0).at("rooms").at(0).at("interior_style") == "my_room");
+}
+
+TEST_CASE("interior show gives the light and the room types of a version 2 style", "[cli][interiorstyle][issue300]") {
+    SettingsReset reset;
+    const plynth::cli::testing::TempFolder temp("interior-show-rooms");
+    const auto shown = runChecked({"interior", "show", "classic"}, temp.path());
+    REQUIRE(shown.exitCode == kExitOk);
+    const auto& style = shown.answer.at("result");
+    CHECK(style.at("light").at("kelvin") == 2700.0);
+    CHECK(style.at("light").at("swaps").at("downlight") == "ceiling_light");
+    CHECK(style.at("rooms").at("bathroom").at("materials").at("floor") == "grey_tile");
+    CHECK(style.at("rooms").at("bathroom").at("details").at("cornice") == false);
+    CHECK(style.at("rooms").at("office").at("light").at("kelvin") == 4000.0);
+}
+
+TEST_CASE("interior apply keeps values set by hand, takes a floor and reports what it kept", "[cli][interiorstyle][issue300]") {
+    SettingsReset reset;
+    const Sample sample("interior-apply-keep");
+    sample.drawRoomSquare();
+    const std::string room = roomId(sample);
+    REQUIRE(sample.run({"interior", "apply", "plain", "--room", room}).exitCode == kExitOk);
+    auto plan = readJson(sample, "plan.json");
+    plan["floors"][0]["rooms"][0]["wall_material"] = "painted_wood";
+    {
+        std::ofstream out(sample.folder / "plan.json", std::ios::binary | std::ios::trunc);
+        out << plan.dump(2) << "\n";
+    }
+    const std::string floor = plan.at("floors").at(0).at("id").get<std::string>();
+
+    const auto kept = sample.run({"interior", "apply", "classic", "--floor", floor});
+    REQUIRE(kept.exitCode == kExitOk);
+    const auto& result = kept.answer.at("result");
+    CHECK(result.at("floor") == floor);
+    CHECK(result.at("room").is_null());
+    CHECK(result.at("building") == false);
+    CHECK(result.at("rooms") == nlohmann::json::array({room}));
+    REQUIRE(result.at("kept").size() == 1);
+    CHECK(result.at("kept").at(0).at("id") == room);
+    CHECK(result.at("kept").at(0).at("what") == "wall_material");
+    CHECK(result.at("lights_changed") == 0);
+    CHECK(result.at("furnished").empty());
+    CHECK(result.at("items_placed") == 0);
+    plan = readJson(sample, "plan.json");
+    const auto& r = plan.at("floors").at(0).at("rooms").at(0);
+    CHECK(r.at("wall_material") == "painted_wood");
+    CHECK(r.at("floor_material") == "oak_planks");
+    CHECK(r.at("interior_style") == "classic");
+    CHECK_FALSE(plan.contains("interior_style"));
+
+    const auto replaced = sample.run({"interior", "apply", "classic", "--room", room, "--replace-hand-set"});
+    REQUIRE(replaced.exitCode == kExitOk);
+    CHECK(replaced.answer.at("result").at("kept").empty());
+    CHECK(readJson(sample, "plan.json").at("floors").at(0).at("rooms").at(0).at("wall_material") == "light_render");
+
+    const auto noFloor = sample.run({"interior", "apply", "classic", "--floor", "f_ghost"});
+    CHECK(noFloor.exitCode == kExitFailed);
+    CHECK(errorCode(noFloor) == "not_found");
+}
+
+TEST_CASE("interior apply --furnish needs a library and places nothing from an empty one", "[cli][interiorstyle][issue300]") {
+    SettingsReset reset;
+    const Sample sample("interior-apply-furnish");
+    sample.drawRoomSquare();
+    const std::string room = roomId(sample);
+    const auto library = sample.temp.path() / "Library";
+    REQUIRE(runChecked({"library", "init", utf8(library), "--use"}).exitCode == kExitOk);
+    const auto furnished = sample.run({"interior", "apply", "scandinavian", "--room", room, "--furnish"});
+    REQUIRE(furnished.exitCode == kExitOk);
+    CHECK(furnished.answer.at("result").at("items_placed") == 0);
+    CHECK(furnished.answer.at("result").at("furnished").empty());
+    CHECK(readJson(sample, "plan.json").at("floors").at(0).at("rooms").at(0).at("interior_style") == "scandinavian");
 }

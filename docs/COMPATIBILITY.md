@@ -20,7 +20,9 @@ The number is the format version the file had before the upgrade. The names abov
 
 ## Plynth 0.6.1
 
-- **Plan 18.** The plan gets the optional key `details`: parapet copings, slab edge bands, the assets that replace Plynth's details and the skirting and cornice rules per room type. It is written only when it is not the defaults, and the step from plan 17 adds nothing, so an older project builds as before with copings and slab edges off. A plan saved by 0.6.1 is refused by 0.6.0 and older with `unsupported_version`.
+- **Plan 18.** The plan gets the optional key `details` (parapet copings, slab edge bands, the assets that replace Plynth's details and the skirting and cornice rules per room type), the optional light plan keys of a light marker (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the optional `light_scene`. Each is written only when it is not the defaults, and the step from plan 17 adds nothing, so an older project builds as before with copings and slab edges off and every light at full. A plan saved by 0.6.1 is refused by 0.6.0 and older with `unsupported_version`.
+- **Interior style 2.** Adds the optional keys `light` (a colour temperature and fixture swaps for planned lights), `furniture` and `rooms` (values per room type). Interior style 1 files read with none of them. Every interior style is written as version 2, which 0.6.0 and older refuse as a bad interior style file. `schema/interior-style.v1.schema.json` keeps the old form. The sample interior styles are version 2. The plan format does not change for interior styles.
+- **Asset lights.** An asset's `info.json` now writes its lights as a `lights` list and may have `glows` and `pieces` keys, and a light may have `radius`, `length`, `ies` and `ies_brightness`. The version stays 1: 0.6.1 still reads the one `light` of an older file and writes it as `lights` when the asset is next changed. Plynth 0.6.0 and older refuse an asset with these keys as a bad file; `plynth assets light <id> --none` before going back removes the lights and glows, and `pieces` must be removed by hand. The Unreal library export cache is at version 3, so every library asset is exported once more on the first send.
 
 ## Plynth 0.6.0
 
@@ -70,9 +72,6 @@ Plynth 0.5.3 saves plans at format 15 and keeps the project file at format 9. Th
 
 An asset's `info.json` may have a new `light` key. Older Plynth versions refuse such an asset as a bad file; remove the key (or `plynth assets light <id> --none` before going back) to use it there.
 
-## Plynth 0.6.1
-
-An asset's `info.json` now writes its lights as a `lights` list and may have `glows` and `pieces` keys, and a light may have `radius` and `length`. The version stays 1: 0.6.1 still reads the one `light` of an older file and writes it as `lights` when the asset is next changed. Plynth 0.6.0 and older refuse an asset with these keys as a bad file; `plynth assets light <id> --none` before going back removes the lights and glows, and `pieces` must be removed by hand. The Unreal library export cache is at version 3, so every library asset is exported once more on the first send.
 This section covers the files of the Unreal Engine link. The plan and project formats are described where they change; nothing in this section changes them.
 
 - **Export options keep version 6.** `plain` gets the optional key `lods` (the plain export's LOD groups), written only when `false`. A file without it reads with the groups on, which is the new default. A 0.5.3 or older Plynth refuses a file that has the key; remove it (or `plynth export format --lods on`) before going back. The export report gets the optional keys `lod_triangles` (and `lod_meshes` now counts the meshes of an LOD group); its version stays 1. The Blender job's `lod_groups` and the result's `lods.level_triangles` are optional too, so the job and result versions stay. FBX and GLB files of a plain export hold LOD groups unless the switch is off: an empty named like the mesh with `<name>_LOD0` (the full mesh, as before), `_LOD1` and `_LOD2` under it, so a tool that lists every object sees more of them.

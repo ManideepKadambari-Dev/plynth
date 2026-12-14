@@ -249,6 +249,7 @@ add_library(plynth_core STATIC
     src/FalseCeilings.cpp
     src/CeilingFixtures.cpp
     src/commands/CeilingFixtureCommands.cpp
+    src/InteriorStyleLinks.cpp
     src/InteriorStyles.cpp
     src/commands/InteriorStyleCommands.cpp
     src/commands/RoofCoveringCommands.cpp

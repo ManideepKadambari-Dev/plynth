@@ -6,6 +6,7 @@
 
 #include <vector>
 
+class QCheckBox;
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -21,7 +22,9 @@ class ToolController;
 // button that applies the chosen one to the selected room, or to every room and the building on the project page,
 // as one undo step through ApplyInteriorStyleCommand. The picker starts at the style in use, and a note says what the
 // chosen style does. A second button saves the inside look of the room, or of the building, as a style of the
-// library, as plynth interior save does.
+// library, as plynth interior save does. On the project page a scope picker applies the style to the whole building
+// or only to the rooms of the shown floor. Both pages keep the values the user set by hand unless "Keep my changes" is
+// off, and "Furnish empty rooms" fills the rooms without items from the library in the same undo step.
 class InteriorStyleGroup : public QObject {
     Q_OBJECT
 public:
@@ -49,6 +52,9 @@ private:
     std::vector<QWidget*> editors_;
 
     QComboBox* style_ = nullptr;
+    QComboBox* scope_ = nullptr;
+    QCheckBox* keep_ = nullptr;
+    QCheckBox* furnish_ = nullptr;
     QPushButton* apply_ = nullptr;
     QPushButton* save_ = nullptr;
     QLabel* note_ = nullptr;

@@ -298,3 +298,15 @@ TEST_CASE("the agent guides name the budget choices", "[cli][agent][budget]") {
         CHECK(text.find("plynth budget light <id>") != std::string::npos);
     }
 }
+
+TEST_CASE("the agent guides name the interior styles and keeping the user's values", "[cli][agent][interiorstyle]") {
+    const fs::path templates = fs::path(PLYNTH_DOCS_DIR) / "templates";
+    const std::vector<std::string> texts = {skillTemplate(), readFile(templates / "project-agents.md"),
+                                            readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md")};
+    for (const std::string& text : texts) {
+        for (const char* words : {"plynth interior apply <id>", "--floor <id>", "--replace-hand-set", "--furnish", "kept"}) {
+            INFO(words);
+            CHECK(text.find(words) != std::string::npos);
+        }
+    }
+}

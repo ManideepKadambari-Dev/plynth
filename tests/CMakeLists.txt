@@ -280,6 +280,7 @@ add_executable(plynth_core_tests
     core/AssetLightTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp
+    core/InteriorStyleRoomTests.cpp
     core/SurfaceJoinTests.cpp
     core/ConeRoofTests.cpp
     core/Contract444Tests.cpp

@@ -5192,16 +5192,32 @@ plynth style remove my_house
 
 ### Interior styles
 
-An interior style sets the inside look of one room, or of every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures and a light level. Put on the whole building, it also sets the trim, the weathering, the ruin amount and a window fill. Four ship with Plynth, as files in `samples/styles/interiors/`:
+An interior style sets the inside look of one room, the rooms of one floor, or every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures, a light level, the colour and fixtures of the planned lights, and the furniture it prefers. A style can set other values for each room type, so a bathroom gets tiles while the living room gets oak. Put on the whole building, it also sets the trim, skirting and cornices on or off per room type, the weathering, the ruin amount and a window fill. Eight ship with Plynth, as files in `samples/styles/interiors/`:
 
 | Id | Look |
 |---|---|
+| `modern_minimal` | White walls and ceilings over concrete, shadow gaps at the floor and ceiling instead of mouldings, recessed downlights in neutral white (3000 K, 4000 K in kitchens and studies). |
+| `scandinavian` | Light oak floors, white walls, a simple square skirting and no cornice, warm white light (2700 K) from simple ceiling lights. |
+| `industrial` | Brick walls, concrete floors and ceilings, no skirting or mouldings, surface ceiling lights with warm filament light. Bedrooms get oak and white walls. |
+| `classic` | Oak floors, painted walls, a tall moulded skirting, a cove cornice and moulded casings, warm ceiling and wall lights. |
 | `luxury` | Stone tiles, wood panelled walls, a cove ceiling with a hidden light strip, downlights, tall skirting and a deep crown moulding. |
 | `plain` | Painted plaster walls and ceiling, oak floors, simple square skirting and no cornice. |
 | `poor` | Bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in the middle of each room. |
 | `shack` | Walls of mixed boards, a bare concrete floor, rough wood boards on the ceiling, boarded up windows, rubble, heavy weathering and one bare bulb in each room. |
 
-A style is one file, `<id>.interior.json`, described by `schema/interior-style.schema.json`. Your own are saved in the library's `styles/interiors/` folder. The style writes plain values into the plan, so every material, false ceiling and fixture set it makes can be changed afterwards like any other, and the false ceilings and fixtures keep their asset swap.
+In the four new styles every bathroom gets tile floors and walls and no skirting or cornice, and studies get cooler light.
+
+A style is one file, `<id>.interior.json`, described by `schema/interior-style.schema.json`. Adding a style is adding a file; no code changes. Your own are saved in the library's `styles/interiors/` folder. The style writes plain values into the plan, so every material, false ceiling and fixture set it makes can be changed afterwards like any other, and the false ceilings and fixtures keep their asset swap.
+
+Version 2 of the file adds three keys. Version 1 files still read (`schema/interior-style.v1.schema.json`), and every file is written as version 2.
+
+| Key | Meaning |
+|---|---|
+| `light` | `kelvin`: the colour temperature of the room's planned lights. `swaps`: fixture types of the light plan turned into others, for example `{"downlight": "ceiling_light"}`. A swap is only made between fixtures that hang the same way. |
+| `furniture` | Library asset ids that furnishing tries first, in order. |
+| `rooms` | Values per room type id, over the style's own: `materials`, `details` (`skirting` and `cornice` true or false, building only), `light` and `furniture`. |
+
+Applying a style keeps what you set by hand. A value counts as the style's when it is empty, or when it is what the room's earlier style gave it. A planned light's colour counts as the style's when it is the light plan's own for the room type. Anything else is yours and stays, and the answer lists it in `kept`. Lights you placed yourself are never changed. Furnishing a styled room tries the style's furniture for the room type first, then library assets tagged with the style id, then Plynth's own items, then the rest of the library.
 
 ### interior styles
 
@@ -5229,24 +5245,29 @@ An unknown id is `not_found`.
 
 ### interior apply
 
-Puts an interior style on one room, or on every room and the building, as one undo step.
+Puts an interior style on one room, the rooms of one floor, or every room and the building, as one undo step. Values you set by hand stay.
 
 | Option | Meaning |
 |---|---|
 | `<id>` | Required. The style. |
-| `--room <id>` | Only this room. Without it, every room and the building. |
-| `--library <folder>` | The library the style is looked up in. |
+| `--room <id>` | Only this room. |
+| `--floor <id>` | Only the rooms of this floor. Without `--room` and `--floor`, every room and the building. |
+| `--replace-hand-set` | Put the style on every value, also the ones you set by hand. |
+| `--furnish` | Also furnish every room of the scope that has no items yet, from the library, in the same undo step. Needs a library. |
+| `--library <folder>` | The library the style and the furniture are looked up in. |
 
 ```
-plynth interior apply luxury
-plynth interior apply shack --room r3
+plynth interior apply scandinavian
+plynth interior apply classic --floor f2
+plynth interior apply shack --room r3 --replace-hand-set
+plynth interior apply modern_minimal --furnish
 ```
 
 ```json
-{"ok":true,"command":"interior apply","result":{"style":"luxury","name":"Luxury","room":null,"rooms":["r1","r2","r3"],"fixture_sets":3,"building":true,"windows_filled":0}}
+{"ok":true,"command":"interior apply","result":{"style":"classic","name":"Classic","room":null,"floor":"f2","rooms":["r4","r5"],"fixture_sets":0,"building":false,"windows_filled":0,"kept":[{"id":"r4","what":"wall_material"}],"lights_changed":6,"furnished":[],"items_placed":0}}
 ```
 
-`rooms` lists the rooms the style reached. `fixture_sets` counts the fixture sets those rooms have now. `windows_filled` counts the windows that have the style's window fill, for a building style that sets one: `shack` boards up every window. An unknown style or room is `not_found`, and the project is left as it was.
+`rooms` lists the rooms the style reached. `fixture_sets` counts the fixture sets those rooms have now. `windows_filled` counts the windows that have the style's window fill, for a building style that sets one: `shack` boards up every window. `kept` lists what stayed as you set it: `id` is a room, a light or a room type, and `what` is one of `floor_material`, `wall_material`, `ceiling_material`, `false_ceiling`, `fixtures`, `light` or `details`. `lights_changed` counts the planned lights that got the style's colour or fixture; plan the lighting first (`plynth light plan`) to see them. `furnished` lists the rooms that got furniture and `items_placed` counts the items. An unknown style, room or floor is `not_found`, and the project is left as it was.
 
 ### interior save
 

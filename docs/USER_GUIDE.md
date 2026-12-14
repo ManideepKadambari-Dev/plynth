@@ -2034,18 +2034,28 @@ The false ceiling and each fixture set have an **Asset** row that swaps them for
 
 ## Interior styles
 
-An interior style sets the inside look of one room, or of every room and the building, with one choice. Four come with Plynth:
+An interior style sets the inside look of one room, the rooms of one floor, or every room and the building, with one choice. A style knows room types: a bathroom gets tiles and no mouldings while the living room gets oak and a skirting, and a study gets cooler light than a bedroom. Eight come with Plynth:
 
+- **Modern minimal**: white walls and ceilings over concrete, shadow gaps instead of mouldings, recessed downlights in neutral white.
+- **Warm Scandinavian**: light oak floors, white walls, a simple square skirting, warm white light from simple ceiling lights.
+- **Industrial**: brick walls, concrete floors and ceilings, no mouldings, surface ceiling lights with warm filament light.
+- **Classic**: oak floors, painted walls, a tall moulded skirting, a cove cornice, moulded door casings, warm ceiling and wall lights.
 - **Luxury**: stone tiles, wood panelled walls, a cove ceiling with a hidden light, downlights, tall skirting and a deep crown moulding.
 - **Plain**: painted plaster walls and ceiling, oak floors, simple square skirting and no cornice.
 - **Poor**: bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in each room.
 - **Post-apocalyptic shack**: walls of mixed boards, a bare concrete floor, rough wood boards on the ceiling, boarded up windows, rubble, heavy weathering and one bare bulb in each room.
 
-**One room.** Select the room. In its **Interior style** group, pick a style and press **Apply to this room**. The room gets the style's floor, wall and ceiling materials, its false ceiling and its ceiling fixtures.
+**One room.** Select the room. In its **Interior style** group, pick a style and press **Apply to this room**. The room gets the style's floor, wall and ceiling materials for its room type, its false ceiling, its ceiling fixtures and the light of its planned lights.
 
-**The whole building.** With nothing selected, use the **Interior style** group of the building and press **Apply to the building**. Every room gets the style, and the building also gets its trim, weathering, ruin amount and window fill. The shack style boards up every window.
+**A floor or the whole building.** With nothing selected, use the **Interior style** group of the building. **Apply to** picks **Whole building** or **Shown floor**; press **Apply the style**. Every room in reach gets the style. The whole building also gets the trim, skirting and cornices on or off per room type, weathering, ruin amount and window fill. The shack style boards up every window.
 
-Either way it is one undo step. The note under the picker says what the chosen style does and which style is in use. Everything the style sets is an ordinary value afterwards: change a material, the false ceiling or a fixture set as you like. When you furnish or dress a room afterwards, Plynth prefers library assets tagged with the style's name, such as `luxury` or `shack`.
+**Your changes stay.** With **Keep my changes** on (the default), a material, false ceiling, fixture set or light colour you changed by hand is left as it is, and the message after applying says how many values were kept. Turn it off to put the style on everything.
+
+**Light.** A style gives the lights the light plan placed its colour temperature, for example a warm 2700 K, and can swap one kind of fitting for another that hangs the same way, such as downlights for surface ceiling lights. Plan the lighting first, then apply the style; lights you placed yourself are never changed.
+
+**Furniture.** Tick **Furnish empty rooms** to furnish every room without furniture in the same step. Furnishing a styled room, now or later, tries the furniture the style names for that room type first, then library assets tagged with the style's name, such as `scandinavian`, then Plynth's own items, then the rest of your library.
+
+Either way it is one undo step. The note under the picker says what the chosen style does and which style is in use. Everything the style sets is an ordinary value afterwards: change a material, the false ceiling or a fixture set as you like.
 
 Your own styles live in the `styles/interiors` folder of your library and show in the picker with **(yours)** after the name. Save one with **Save as a style** under the style picker, or with `plynth interior save`. The other commands are `plynth interior styles`, `show` and `apply`.
 

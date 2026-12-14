@@ -2,11 +2,14 @@
 #include "../Common.h"
 
 #include <plynth/core/Furnish.h>
+#include <plynth/core/InteriorStyles.h>
+#include <plynth/core/Library.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/catalog/BuildChoices.h>
 #include <plynth/core/commands/FurnishCommands.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -65,6 +68,22 @@ Answer roomPresets() {
     return success(command, std::move(result));
 }
 
+// The furnishing order of a room's interior style: its furniture for the room's type, then (by furnishing itself)
+// assets tagged with the style, then Plynth's own items. The usual order when the room has no style or it is not found.
+FurnishPreference stylePreference(const Room& room, const std::filesystem::path& libraryRoot) {
+    if (!room.interiorStyle) {
+        return {};
+    }
+    const std::filesystem::path styles = sampleStylesFolder();
+    const InteriorStyleList list = listInteriorStyles(styles.empty() ? std::filesystem::path() : sampleInteriorStylesFolder(styles),
+                                                      libraryInteriorStylesFolder(libraryRoot));
+    const InteriorStyle* style = findInteriorStyle(list, *room.interiorStyle);
+    if (style == nullptr) {
+        return {};
+    }
+    return furnishPreferenceFor(interiorRoomLook(*style, room.type), plynthItemIds());
+}
+
 // Fills a room with a preset's furniture from the library, as one undo step.
 Answer roomFurnish(const RunContext& context, const FurnishOptions& options) {
     const std::string command = "room furnish";
@@ -101,7 +120,8 @@ Answer roomFurnish(const RunContext& context, const FurnishOptions& options) {
         }
         const BuildChoices choices = buildChoicesFrom(opened.catalog.get(), nullptr);
         const FurnishPlan planned = planFurnishing(*floor, *room, *preset, choices.assets,
-                                                   static_cast<std::uint32_t>(options.seed.value_or(0)));
+                                                   static_cast<std::uint32_t>(options.seed.value_or(0)),
+                                                   stylePreference(*room, opened.paths.root));
         if (!planned.status.ok()) {
             return failure(command, planned.status);
         }
