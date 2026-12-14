@@ -17,6 +17,16 @@ TEST_CASE("About gives the three licenses and the copyright line", "[about]")
     CHECK(kCopyrightLine == "Copyright 2026 the Plynth authors (see AUTHORS)");
 }
 
+TEST_CASE("Every thanked sponsor has a login and a GitHub link", "[about]")
+{
+    CHECK(kSponsorsUrl == "https://github.com/sponsors/ManideepKadambari-Dev");
+    for (const Sponsor& sponsor : sponsors()) {
+        CHECK_FALSE(sponsor.login.empty());
+        CHECK(sponsor.url == "https://github.com/" + sponsor.login);
+    }
+    CHECK(aboutInfo({}).sponsors.size() == sponsors().size());
+}
+
 TEST_CASE("About works without a licenses folder and says so", "[about]")
 {
     TempFolder root;

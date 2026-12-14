@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QStringList>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QVBoxLayout>
@@ -98,6 +99,23 @@ AboutPage::AboutPage(const GuideStyle& style, const QPixmap& logo, const std::fi
     if (!info.status.ok()) {
         column->addWidget(sentence(tr("The license notices are missing from this copy of Plynth."), style, true, body));
     }
+
+    column->addWidget(groupHeading(tr("Sponsors"), style, body));
+    const QString sponsorUrl = QString::fromUtf8(kSponsorsUrl.data(), static_cast<qsizetype>(kSponsorsUrl.size()));
+    QStringList thanked;
+    for (const plynth::Sponsor& sponsor : info.sponsors) {
+        const QString shown = sponsor.name.empty() ? fromCore(sponsor.login) : fromCore(sponsor.name);
+        thanked << QStringLiteral("<a href=\"%1\">%2</a>").arg(fromCore(sponsor.url).toHtmlEscaped(), shown.toHtmlEscaped());
+    }
+    QLabel* sponsorLine = sentence(thanked.isEmpty()
+                                       ? tr("No sponsors yet. <a href=\"%1\">Sponsor Plynth on GitHub</a> to keep it free.").arg(sponsorUrl)
+                                       : tr("Thank you to %1. <a href=\"%2\">Sponsor Plynth on GitHub</a>.").arg(thanked.join(QStringLiteral(", ")), sponsorUrl),
+                                   style, false, body);
+    sponsorLine->setTextFormat(Qt::RichText);
+    sponsorLine->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    sponsorLine->setOpenExternalLinks(true);
+    sponsorLine->setToolTip(tr("People who sponsor Plynth's development"));
+    column->addWidget(sponsorLine);
 
     column->addWidget(groupHeading(tr("Third party notices"), style, body));
     notices_ = new QTextBrowser(body);

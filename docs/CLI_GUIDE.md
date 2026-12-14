@@ -6733,17 +6733,17 @@ plynth session status
 
 ### about
 
-Shows the version, the licenses of Plynth and of its samples, the copyright line, and where the third party notices and the license texts are. The licenses folder is found beside the program, or where `PLYNTH_LICENSES` points.
+Shows the version, the licenses of Plynth and of its samples, the copyright line, where the third party notices and the license texts are, and the public sponsors this version thanks. The licenses folder is found beside the program, or where `PLYNTH_LICENSES` points.
 
 ```
 plynth about
 ```
 
 ```json
-{"ok":true,"command":"about","result":{"version":"0.0.1","copyright":"Copyright 2026 the Plynth authors (see AUTHORS)","source_license":"GPL-3.0-or-later","program_license":"GPL-3.0-only","sample_license":"CC0-1.0","notices_file":"D:/Plynth/licenses/THIRD_PARTY_NOTICES.md","license_files":["D:/Plynth/licenses/texts/CC0-1.0.txt"]}}
+{"ok":true,"command":"about","result":{"version":"0.0.1","copyright":"Copyright 2026 the Plynth authors (see AUTHORS)","source_license":"GPL-3.0-or-later","program_license":"GPL-3.0-only","sample_license":"CC0-1.0","notices_file":"D:/Plynth/licenses/THIRD_PARTY_NOTICES.md","license_files":["D:/Plynth/licenses/texts/CC0-1.0.txt"],"sponsors":[{"name":"Ada Lovelace","login":"ada","url":"https://github.com/ada"}],"sponsor_url":"https://github.com/sponsors/ManideepKadambari-Dev"}}
 ```
 
-Without the licenses folder the answer is still ok, with `notices_file` null and a `not_found` warning.
+Without the licenses folder the answer is still ok, with `notices_file` null and a `not_found` warning. `sponsors` is empty when nobody was sponsoring when the version was made.
 
 ### docs list
 
