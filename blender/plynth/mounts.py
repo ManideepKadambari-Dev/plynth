@@ -12,12 +12,15 @@ KINDS = ("unknown", "ceiling", "wall", "stand")
 # z up).
 FACES = {"top": (2, 1), "bottom": (2, -1), "back": (1, 1), "front": (1, -1), "right": (0, 1), "left": (0, -1)}
 EXPECTED = {"ceiling": "top", "wall": "back", "stand": "bottom"}
+OPPOSITE = {"top": "bottom", "bottom": "top", "back": "front", "front": "back", "right": "left", "left": "right"}
 # Slices along each axis and cells across each slice for the occupancy profile.
 SLICES = 24
 CELLS = 24
 SAMPLES = 60000
-# A slice counts as stem or cable when it fills at most this share of the fullest slice.
+# A slice counts as stem or cable when it fills at most this share of the fullest slice and what it holds spans at
+# most STEM_SPAN of the box across both other axes, so the thin sides of a hollow box or a shade are not taken for one.
 STEM_SHARE = 0.12
+STEM_SPAN = 0.5
 # The canopy or plate before a stem may take up at most this many slices from the end.
 CAP_SLICES = 5
 # A flat face counts as an end cap when it lies within this share of the box (at least END_MIN metres) of the end.
@@ -101,10 +104,11 @@ def measure(tris, glow):
     a, b, c = tris[picked, 0], tris[picked, 1], tris[picked, 2]
     points = np.concatenate([(1 - r1) * a + r1 * (1 - r2) * b + r1 * r2 * c, flat[:: max(1, len(flat) // SAMPLES)]])
 
-    occupancy = []
+    occupancy, spans = [], []
     for axis in range(3):
         if extent[axis] < 1e-6:
             occupancy.append(np.zeros(SLICES, dtype=np.int64))
+            spans.append(np.ones(SLICES))
             continue
         across = [k for k in range(3) if k != axis]
         slice_index = np.clip(((points[:, axis] - low[axis]) / extent[axis] * SLICES).astype(np.int64), 0, SLICES - 1)
@@ -112,6 +116,14 @@ def measure(tris, glow):
                  for k in across]
         keys = np.unique(slice_index * CELLS * CELLS + cells[0] * CELLS + cells[1])
         occupancy.append(np.bincount(keys // (CELLS * CELLS), minlength=SLICES))
+        span = np.zeros(SLICES)
+        for k, cell in enumerate(cells):
+            low_cell = np.full(SLICES, CELLS, dtype=np.int64)
+            high_cell = np.full(SLICES, -1, dtype=np.int64)
+            np.minimum.at(low_cell, slice_index, cell)
+            np.maximum.at(high_cell, slice_index, cell)
+            span = np.maximum(span, np.clip(high_cell - low_cell + 1, 0, CELLS) / CELLS)
+        spans.append(span)
 
     caps, glow_at = {}, {}
     glow_area = float(area[glow].sum())
@@ -126,30 +138,32 @@ def measure(tris, glow):
         if glow_centre is not None and extent[axis] > 1e-6:
             share = (glow_centre[axis] - low[axis]) / extent[axis]
             glow_at[face] = float(1.0 - share if side > 0 else share)
-    return {"extent": extent, "occupancy": occupancy, "caps": caps, "glow_away": glow_at}
+    return {"extent": extent, "occupancy": occupancy, "spans": spans, "caps": caps, "glow_away": glow_at}
 
 
-# The occupancy from a face's end inward.
+# The occupancy from a face's end inward, and the span of each slice in the same order.
 def from_end(data, face):
     axis, side = FACES[face]
     counts = np.asarray(data["occupancy"][axis], dtype=np.float64)
-    return counts[::-1] if side > 0 else counts
+    spans = np.asarray(data["spans"][axis], dtype=np.float64) if "spans" in data else np.zeros(len(counts))
+    return (counts[::-1], spans[::-1]) if side > 0 else (counts, spans)
 
 
 # How much a face looks like the canopy end of a pendant: a thin stem or cable that starts at most CAP_SLICES slices
 # from the end and leads to a fuller body. 0 when there is none, up to 1.
 def stem_score(data, face):
-    counts = from_end(data, face)
+    counts, spans = from_end(data, face)
     fullest = counts.max()
     if fullest <= 0:
         return 0.0
     share = counts / fullest
-    thin = np.nonzero(share <= STEM_SHARE)[0]
+    narrow = (share <= STEM_SHARE) & (spans <= STEM_SPAN)
+    thin = np.nonzero(narrow)[0]
     if thin.size == 0 or thin[0] > CAP_SLICES:
         return 0.0
     start = int(thin[0])
     run = 0
-    while start + run < len(share) and share[start + run] <= STEM_SHARE:
+    while start + run < len(share) and narrow[start + run]:
         run += 1
     body = share[start + run:]
     if run < 2 or body.size == 0 or body.max() < 0.3:
@@ -167,7 +181,8 @@ def glow_factor(data, face):
     return 1.0 if away is None else 0.5 + 0.5 * away
 
 
-# The score of each face for a kind.
+# The score of each face for a kind. For a wall or a standing item a face counts by how much more flat end it has
+# than the face across from it, so the two equal sides of a shade or a box are never taken for the mounting face.
 def face_scores(data, kind):
     caps = data["caps"]
     biggest = max(caps.values()) if caps else 0.0
@@ -177,7 +192,8 @@ def face_scores(data, kind):
         if kind == "ceiling":
             scores[face] = stem_score(data, face) * glow_factor(data, face) * (0.7 + 0.3 * cap)
         else:
-            scores[face] = cap * glow_factor(data, face)
+            extra = max(0.0, caps[face] - caps[OPPOSITE[face]]) / biggest if biggest > 0 else 0.0
+            scores[face] = extra * glow_factor(data, face)
     return scores
 
 
