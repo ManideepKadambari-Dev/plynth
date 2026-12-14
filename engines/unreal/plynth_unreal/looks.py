@@ -87,15 +87,18 @@ def is_kit(item):
 # says a key shows differently on a kit piece. Far glass adds a twin of each component with glass, named
 # <name>_Far, shown from the distance on where the component itself stops up to the component's own farthest draw
 # distance, and the glass itself stays out of the HLOD mesh, which takes the opaque twin. A component that stops drawing
-# before the far glass distance gets no twin. Fake interiors swap the glass, and the keys
-# is_interior names (the back plane of the exterior-only version), for the interior window instead and need no twin.
+# before the far glass distance gets no twin. The twin changes only the glass slots (issue 283): every other slot keeps
+# what the component shows, its own key when the component names its materials, else the mesh's own material, so a
+# library asset keeps the material of each of its slots. The far version of the building gets no twin. Fake interiors
+# swap the glass, and the keys is_interior names (the back plane of the exterior-only version), for the interior window
+# instead and need no twin.
 def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
     is_interior = is_interior or is_glass
     out = []
     needed = set()
     distance = looks["far_glass"]
     for item in specs:
-        if item["kind"] not in MESH_KINDS:
+        if item["kind"] not in MESH_KINDS or item["values"].get("far"):
             out.append(item)
             continue
         item = copy.deepcopy(item)
@@ -117,7 +120,8 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None):
         elif glass and distance is not None and not beyond_draw(values, distance):
             twin = copy.deepcopy(item)
             twin["name"] = bp.component_name(item["name"] + FAR_SUFFIX)
-            twin_keys = [variant_key(split_key(key)[0], FAR) if key in glass else key for key in keys]
+            twin_keys = [variant_key(split_key(key)[0], FAR) if key in glass else (key if named else "")
+                         for key in keys]
             set_materials(twin["values"], twin_keys, named)
             twin["values"]["min_distance"] = round(distance * 100.0, 2)
             # The near component keeps the glass's collision; a second copy would only double it.
