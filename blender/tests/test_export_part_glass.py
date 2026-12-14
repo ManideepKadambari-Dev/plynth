@@ -388,8 +388,9 @@ class PartGlassExportTests(ExportTest):
                 flags = [is_glass(name) for name in set(materials)]
                 self.assertFalse(glass_rules.mixed(flags),
                                  "%s in %s mixes glass and opaque faces" % (mesh_name, file_name))
-        self.assertIn("SM_Square_Glass", files["Square.fbx"], sorted(files["Square.fbx"]))
-        glass = files["Square.fbx"]["SM_Square_Glass"]
+        self.assertIn("SM_Square_Glass", files["Square_Glass.fbx"], sorted(files))
+        self.assertNotIn("SM_Square_Glass", files["Square.fbx"])
+        glass = files["Square_Glass.fbx"]["SM_Square_Glass"]
         self.assertTrue(all(is_glass(name) for name in glass))
         self.assertEqual(len(glass), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS)
         for mesh_name, materials in files["Square_Parts.fbx"].items():
@@ -425,7 +426,7 @@ class PartGlassExportTests(ExportTest):
         self.assertTrue(any(is_glass(name) for name in openings[sash["mesh"]]))
         self.assertFalse(any(is_glass(name) for name in openings[sash["still"]["mesh"]]))
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.fbx(filepath=os.path.join(folder, "Square.fbx"))
+        bpy.ops.import_scene.fbx(filepath=os.path.join(folder, "Square_Glass.fbx"))
         glass = bpy.data.objects["SM_Square_Glass"].data
         self.assertEqual(glass.uv_layers[glass_rules.LEAF_UV_INDEX].name, glass_rules.LEAF_UV)
         marks = [0.0] * (2 * len(glass.loops))
@@ -461,7 +462,7 @@ class PartGlassExportTests(ExportTest):
         self.assertEqual(sorted(openings), [sash["mesh"]])
         self.assertTrue(all(is_glass(name) for name in openings[sash["mesh"]]))
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.fbx(filepath=os.path.join(folder, "Square.fbx"))
+        bpy.ops.import_scene.fbx(filepath=os.path.join(folder, "Square_Glass.fbx"))
         glass = bpy.data.objects["SM_Square_Glass"].data
         glass.calc_loop_triangles()
         self.assertEqual(len(glass.loop_triangles), ALL_GLASS + 2 * HALF_GLASS + ALL_GLASS + ALL_GLASS)
@@ -478,7 +479,7 @@ class PartGlassExportTests(ExportTest):
         lods = result["output"]["lods"]
         self.assertEqual([e for e in lods["entries"] if "Glass" in e["mesh"]], [])
         files = self.written(params)
-        self.assertIn("SM_Square_Glass", files["Square.fbx"])
+        self.assertIn("SM_Square_Glass", files["Square_Glass.fbx"])
         for file_name, meshes in files.items():
             self.assertEqual([n for n in meshes if "Glass_LOD" in n], [], file_name)
         self.assertEqual([f for f in lods["files"] if "Glass" in str(f)], [])
@@ -588,8 +589,10 @@ class HouseSendTests(helpers.TempFolderTest):
             self.assertTrue([n for n in names if n.endswith(".fbx")], names)
             self.assertIn("m12c_parts.json", names)
             meshes_of = {}
-            for group in params["groups"]:
-                meshes_of.update(read_meshes(os.path.join(params["output_folder"], group["file"])))
+            # The building glass is written to a file of its own beside its group's file (issue 285).
+            for entry in output["files"]:
+                if not entry.get("role"):
+                    meshes_of.update(read_meshes(os.path.join(params["output_folder"], entry["file"])))
             glass = [m for n, m in meshes_of.items() if n.endswith("_Glass")]
             self.assertEqual(len(glass), 1, sorted(meshes_of))
             (plain if label == "plain" else extra)["glass"] = len(glass[0])

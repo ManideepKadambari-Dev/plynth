@@ -38,6 +38,27 @@ KIT_GLASS_SLOT = "Glass"
 GLASS_ONLY_MARK = "plynth_glass_only"
 
 
+# The start of an engine mesh name, left off the name of a glass mesh's own file.
+MESH_PREFIX = "SM_"
+
+
+# Returns the file a building glass mesh is written to on its own (issue 285): the mesh name without SM_ and the
+# extension of its group's file, made unique against the lower case names in taken, which it joins. The glass holds the
+# glass of every placed library asset, so moving one item changes it, and in a file of its own it is the only mesh the
+# engine imports again.
+def glass_file_name(group_file, mesh_name, taken):
+    dot = group_file.rfind(".")
+    extension = group_file[dot:] if dot > 0 else ".fbx"
+    stem = mesh_name[len(MESH_PREFIX):] if mesh_name.startswith(MESH_PREFIX) else mesh_name
+    name = stem + extension
+    number = 2
+    while name.lower() in taken:
+        name = "%s_%d%s" % (stem, number, extension)
+        number += 1
+    taken.add(name.lower())
+    return name
+
+
 # Returns the kind a group is chosen by: the glass of a kit piece goes where the walls go, any other kind as it is.
 def group_kind(kind):
     return "walls" if kind == KIT_GLASS_KIND else kind

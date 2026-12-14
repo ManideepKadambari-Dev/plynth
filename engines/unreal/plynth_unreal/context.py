@@ -103,6 +103,13 @@ class Context:
             return "shell" if shell else "parts"
         return value
 
+    # True when the job's send set carries a group (shell, openings or props). A job without the key sends everything.
+    def sends(self, group):
+        value = self.job.get("send", "all")
+        if isinstance(value, dict):
+            return bool(value.get(group, True))
+        return value == "all" or (value == "shell") == (group == "shell")
+
     # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
     def send_shell(self):
         return self.send() in ("all", "shell")

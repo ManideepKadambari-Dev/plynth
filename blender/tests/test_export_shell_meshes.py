@@ -8,6 +8,8 @@ from export_helpers import job_params, read_names
 from test_export_interior_split import shaped
 
 FILE = "Square.fbx"
+# With glass_together the building glass is written to a file of its own (issue 285).
+GLASS_FILE = "Square_Glass.fbx"
 TWO_FLOORS = sh.FLOORS
 GLASS = ["Glass_o1"]
 
@@ -58,14 +60,23 @@ class ShellMeshesTests(helpers.TempFolderTest):
         self.assertTrue(result["ok"], result["error"])
         return result["output"]
 
-    # Returns the mesh entries of the first written file.
+    # Returns the written files of the shell: the group's file and, with glass_together, the glass file.
+    def shell_files(self, output):
+        return [entry for entry in output["files"] if not entry.get("role")]
+
+    # Returns the mesh entries of the shell's files, in file order.
     def meshes(self, output):
-        return output["files"][0]["meshes"]
+        return [mesh for entry in self.shell_files(output) for mesh in entry["meshes"]]
+
+    # Returns the triangles of the shell's files.
+    def triangles(self, output):
+        return sum(entry["triangles"] for entry in self.shell_files(output))
 
     # Returns {material: triangles over all meshes}: the faces and their materials, which a cut or a join keeps.
     def faces_by_material(self, output):
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.fbx(filepath=self.path("export", ".staging", FILE))
+        for entry in self.shell_files(output):
+            bpy.ops.import_scene.fbx(filepath=self.path("export", ".staging", entry["file"]))
         found = {}
         for obj in bpy.data.objects:
             if obj.type != "MESH" or obj.name.startswith("UCX_"):
@@ -98,10 +109,13 @@ class ShellMeshesTests(helpers.TempFolderTest):
         self.assertEqual([m["name"] for m in glass], ["SM_Square_Glass"])
         self.assertEqual({m["name"] for m in self.meshes(output)}, {"SM_Square_f1", "SM_Square_f2", "SM_Square_Glass"})
         self.assertEqual(glass[0]["materials"], GLASS)
-        self.assertEqual(output["files"][0]["triangles"], before["files"][0]["triangles"])
+        self.assertEqual(self.triangles(output), self.triangles(before))
         self.assertEqual(self.faces_by_material(output), faces_before)
         self.must_pass(output)
-        self.assertIn("SM_Square_Glass", read_names(self.path("export", ".staging", FILE)))
+        self.assertEqual([entry["file"] for entry in self.shell_files(output)], [FILE, GLASS_FILE])
+        self.assertIn("SM_Square_Glass", read_names(self.path("export", ".staging", GLASS_FILE)))
+        self.assertNotIn("SM_Square_Glass", read_names(self.path("export", ".staging", FILE)))
+        self.assertEqual(output["files"][1]["group"], output["files"][0]["group"])
 
     # The opaque shell of each floor is walls, floors and ceilings, slabs with floors and the roof with ceilings.
     def test_surfaces_apart(self):
@@ -117,7 +131,7 @@ class ShellMeshesTests(helpers.TempFolderTest):
         self.assertEqual(by_name["SM_Square_f1_Walls"]["materials"], ["Wall_a"])
         glass = sorted(m["name"] for m in self.meshes(output) if m["translucent"])
         self.assertEqual(glass, ["SM_Square_f1_Walls_Glass", "SM_Square_f2_Walls_Glass"])
-        self.assertEqual(output["files"][0]["triangles"], before["files"][0]["triangles"])
+        self.assertEqual(self.triangles(output), self.triangles(before))
         self.assertEqual(self.faces_by_material(output), faces_before)
         self.must_pass(output)
 

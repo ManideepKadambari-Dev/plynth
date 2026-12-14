@@ -108,7 +108,9 @@ def import_pieces(ctx):
     paths = [ctx.openings_folder + "/" + name for name in names]
     source_hash = file_hash(filename, "openings", names)
     before = [ue.load(path) for path in paths]
-    if all(ctx.unchanged(asset, source_hash) for asset in before):
+    # A send of the props alone leaves the doors and windows as they are when they are all there (issue 285).
+    kept = not ctx.sends("openings") and all(asset is not None for asset in before)
+    if kept or all(ctx.unchanged(asset, source_hash) for asset in before):
         for asset, path in zip(before, paths):
             ctx.claim(asset, path, "unchanged")
     else:
