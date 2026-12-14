@@ -66,6 +66,12 @@ def load_library():
     exporting.__path__ = []
     building = module(PACKAGE + ".building", assets=module("assets"), collision=module("collision"))
     building.__path__ = []
+    # The name rules are plain Python, so the real module is used.
+    names_spec = importlib.util.spec_from_file_location(PACKAGE + ".building.material_names",
+                                                        os.path.join(PLYNTH, "building", "material_names.py"))
+    material_names = importlib.util.module_from_spec(names_spec)
+    names_spec.loader.exec_module(material_names)
+    building.material_names = material_names
     exporters = module(PACKAGE + ".exporters", fbx=module("fbx"))
     exporters.__path__ = []
     registry_spec = importlib.util.spec_from_file_location(PACKAGE + ".registry", os.path.join(PLYNTH, "registry.py"))
@@ -74,7 +80,7 @@ def load_library():
         "bpy": module("bpy"), "mathutils": module("mathutils", Matrix=object), PACKAGE: package,
         PACKAGE + ".tasks": tasks, PACKAGE + ".registry": registry, PACKAGE + ".shading": module(PACKAGE + ".shading"),
         PACKAGE + ".building": building, PACKAGE + ".building.assets": building.assets,
-        PACKAGE + ".building.collision": building.collision, PACKAGE + ".exporters": exporters,
+        PACKAGE + ".building.collision": building.collision, PACKAGE + ".building.material_names": material_names, PACKAGE + ".exporters": exporters,
         PACKAGE + ".exporters.fbx": exporters.fbx, PACKAGE + ".exporting": exporting,
         PACKAGE + ".exporting.textures": textures, PACKAGE + ".exporting.texture_budget": texture_budget,
         PACKAGE + ".exporting.hidden_faces": hidden_faces,

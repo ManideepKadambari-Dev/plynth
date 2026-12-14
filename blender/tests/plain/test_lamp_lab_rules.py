@@ -47,7 +47,8 @@ class BulbPieceTests(unittest.TestCase):
         self.assertEqual(len(pieces["Bulb"]), 1)
         self.assert_close(pieces["Bulb"][0]["centre"], (0.0, 0.0, 0.05))
         self.assert_close(pieces["Bulb"][0]["size"], (0.1, 0.1, 0.1))
-        self.assertGreater(pieces["Bulb"][0]["area"], 0.1)
+        # A 0.05 m ball has 4 pi r squared, about 0.031 square metres; twelve sides give a little less.
+        self.assertAlmostEqual(pieces["Bulb"][0]["area"], 0.0314, delta=0.003)
 
     # The stem and its canopy plate touch, so the metal is one piece, and the bulb is its own.
     def test_stem_with_plate(self):
