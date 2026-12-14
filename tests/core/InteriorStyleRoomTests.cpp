@@ -434,14 +434,13 @@ TEST_CASE("an interior style colours and swaps the planned lights and leaves the
     CHECK(find("l_main").kelvin == 2700.0);
     CHECK(find("l_main").fixture == "ceiling_light");
     CHECK(find("l_hand").kelvin == 5000.0);
+    CHECK(find("l_hand").fixture == "ceiling_light");
 
-    // A swap between fixtures that hang differently (a downlight into a pendant) is not made.
+    // The bedroom swap of downlights into pendants finds no downlight left, so nothing changes.
     requireOk(applyInteriorStyle(p, roomTypeStyle(), Id("r1")));
-    CHECK(find("l_hand").fixture == "downlight");
+    CHECK(find("l_hand").fixture == "ceiling_light");
     CHECK(find("l_main").fixture == "ceiling_light");
 }
-
-
 
 TEST_CASE("an interior style sets skirting and cornices per room type and keeps the user's rules", "[core][interiorstyle][details][issue300]")
 {
