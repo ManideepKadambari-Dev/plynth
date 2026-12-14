@@ -840,6 +840,36 @@ void quietFailures()
     }
 }
 
+// The fake's mount check: every model is stored upside down or facing away. A ceiling item has its canopy at the
+// bottom, a wall item its back plate at the front, a standing one its base at the top; unknown finds nothing. With
+// apply the turn is made, as the real cleanup does when it is sure; otherwise the proposed turn's picture is written
+// to the preview file when one is given.
+Json fakeMount(const Json& request, bool cleanup)
+{
+    const std::string kind = request.value("kind", "unknown");
+    Json mount = Json{{"kind", kind}, {"face", nullptr}, {"confidence", 0.0}, {"turns", Json::array({0, 0, 0})},
+                      {"applied", Json::array({0, 0, 0})}, {"reason", "Nothing marks a mounting face."}, {"preview_file", nullptr}};
+    if (kind == "unknown") return mount;
+    const std::string face = kind == "ceiling" ? "bottom" : kind == "wall" ? "front" : "top";
+    const Json turns = kind == "wall" ? Json::array({0, 0, 180}) : Json::array({0, 180, 0});
+    const std::string target = kind == "ceiling" ? "top" : kind == "wall" ? "back" : "bottom";
+    mount["confidence"] = 0.9;
+    mount["reason"] = "Fake mount check.";
+    if (cleanup && request.value("apply", false)) {
+        mount["face"] = target;
+        mount["applied"] = turns;
+        return mount;
+    }
+    mount["face"] = face;
+    mount["turns"] = turns;
+    if (request.contains("preview_file")) {
+        const fs::path preview = pathFrom(request["preview_file"].get<std::string>());
+        writeFile(preview, tinyPng());
+        mount["preview_file"] = preview.filename().string();
+    }
+    return mount;
+}
+
 int main()
 {
     quietFailures();
@@ -1052,6 +1082,7 @@ int main()
         }
         const std::string notes = readSmallFile(pathFrom(params["source"]["file"].get<std::string>() + ".source_info.json"));
         if (!notes.empty()) ordered["source_info"] = Json::parse(notes);
+        if (params.contains("mount")) ordered["mount"] = fakeMount(params["mount"], true);
         result["output"] = ordered;
     } else if (task == "render_thumbnail") {
         const fs::path file = pathFrom(params["output_file"].get<std::string>());
@@ -1071,6 +1102,7 @@ int main()
         output["thumbnail"] = Json{{"file", pathFrom(params["output_file"].get<std::string>()).filename().string()},
                                    {"engine", "eevee"},
                                    {"error", nullptr}};
+        if (params.contains("mount")) output["mount"] = fakeMount(params["mount"], false);
         result["output"] = output;
     } else if (task == "export_library_many") {
         result["output"] = libraryManyOutput(params);

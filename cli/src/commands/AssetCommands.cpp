@@ -204,6 +204,7 @@ Answer assetsInfo(const RunContext& context, const IdOptions& options) {
     entry["warnings"] = std::move(warnings);
     entry["blender_version"] = read.info.blenderVersion;
     entry["source_notes"] = read.info.sourceNotes ? sourceNotesToJson(*read.info.sourceNotes) : Json(nullptr);
+    entry["mount"] = read.info.mount ? mountToJson(*read.info.mount) : Json(nullptr);
     return success(command, std::move(entry));
 }
 

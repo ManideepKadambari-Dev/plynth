@@ -106,6 +106,16 @@ struct ThumbnailSpec {
 // asset.fbx does not fail it either: fbx_file is null with the warning fbx_failed.
 // Thumbnails are rendered with Eevee only. There is no engine choice and no other
 // engine to fall back to: when Eevee cannot render, the render has failed.
+// Issue 293: what a cleanup_asset or render_thumbnail job is asked about the face the model is fixed by (params
+// "mount"). kind comes from mountKindFromWords. apply (cleanup only) lets the job turn the model when kind is not
+// Unknown and it is at least kMountApplyConfidence sure. previewFile, when not empty, gets a thumbnail of the model
+// turned as proposed when it was not turned.
+struct MountRequest {
+    MountKind kind = MountKind::Unknown;
+    bool apply = false;
+    std::filesystem::path previewFile;
+};
+
 struct CleanupJob {
     std::filesystem::path sourceFile;
     std::string format;
@@ -139,6 +149,7 @@ struct CleanupJob {
     // empty. The worker looks in it for a license file and a readme. A single file gets none, so a license that
     // happens to lie beside it is never taken for its own.
     std::filesystem::path sourceFolder;
+    std::optional<MountRequest> mount; // written as the param "mount" only when set
 };
 
 // render_thumbnail: open an existing asset.blend without changing it, measure it when asked, render
@@ -158,6 +169,7 @@ struct ThumbnailJob {
     bool measure = true;
     std::filesystem::path fbxFile; // empty: no asset.fbx is written
     ThumbnailSpec thumbnail;
+    std::optional<MountRequest> mount; // written as the param "mount" only when set
 };
 
 Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::filesystem::path& resultFile);
@@ -199,6 +211,10 @@ struct AssetJobOutput {
     // cleanup only: what the model's own files said about its source, cut to kMaxSourceNoteLength; empty when
     // they said nothing. BadFile when it is not an object of texts.
     std::optional<AssetSourceNotes> sourceInfo;
+    // Output "mount", when the job asked for it: what the mount check found, and the file name of the picture of the
+    // proposed turn (empty when none was rendered). BadFile when it is not valid.
+    std::optional<AssetMount> mount;
+    std::string mountPreviewFile;
     bool thumbnailRendered = false;
     std::string thumbnailEngine;
     std::string thumbnailError;

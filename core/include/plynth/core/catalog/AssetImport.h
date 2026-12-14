@@ -30,7 +30,10 @@ namespace plynth {
 // 3. The importer's plan. When it has a fetch: runImportFetch in the work folder with factory startup off and
 //    its progress in the Blender stage, then applyFetch (StoreFetch.h). An address without a request id gets
 //    its id here: catalogIdFromName of the fetched name, or the importer's id when there is none, made
-//    unique. Then the cleanup_asset job in Blender (runBlenderJob, always factory startup).
+//    unique. Then the cleanup_asset job in Blender (runBlenderJob, always factory startup). The job carries a mount
+//    request (issue 293): the kind from mountKindFromWords of the plan's store category, the request's categories and
+//    tags and the name, apply when request.autoMount is set and the request turns nothing about X or Y, and
+//    item/mount_preview.png as the preview. Its result becomes info.json "mount".
 // 4. Write item/info.json from the result, the request and the plan (a plan name that is not a valid name
 //    gives way to one made from the id, a plan license the catalog does not have to kUnknownLicenseId),
 //    rename item/ to items/<id>, index it. What the model's own files said about its source (the result's
@@ -86,6 +89,11 @@ struct ImportOutcome {
     std::filesystem::path comparePicture;   // items/<id>/compare.png when the look check flagged a difference
     // What the model's own files said about its source, as kept in info.json. Empty when they said nothing.
     std::optional<AssetSourceNotes> sourceNotes;
+    // Issue 293. What the mount check found, as kept in info.json "mount"; empty when the model was not checked.
+    std::optional<AssetMount> mount;
+    // items/<id>/mount_preview.png: a thumbnail of the model turned as proposed, rendered when the check proposed a
+    // turn it did not apply. Empty when there is none.
+    std::filesystem::path mountPreview;
 };
 
 // Imports one file, folder or address with the steps above. Blocks; the app runs it on a worker thread
@@ -128,8 +136,22 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
 // blend, scale 1) and these quarter turns, into a staging folder, whose asset.blend, asset.fbx, textures/ and
 // thumb.png then replace the item's, as refreshAsset does; name, categories, tags, license and source stay. Its
 // size is measured again. InvalidValue for a turn that is not 0, 90, 180 or 270, or all three 0. NotFound for an
-// unknown asset. Placed items keep their old size until the front end runs updateItemSizesCommand.
+// unknown asset. Placed items keep their old size until the front end runs updateItemSizesCommand. The asset's lights
+// (AssetInfo::lights) and measured pieces turn with it (turnedLight, turnedPiece), and so does the face of its mount (turnedMount).
 // allowMissingImages is as for refreshAsset.
+// The file name of the picture of a proposed mount turn, in the item folder.
+inline constexpr std::string_view kMountPreviewName = "mount_preview.png";
+
+// Runs the mount check on an asset in the catalog (issue 293): the render_thumbnail job on its asset.blend with no
+// render, no measure and no FBX, and the mount request with the kind given, or else the kind the asset's mount already
+// has, or else mountKindFromWords of its categories, tags and name. Writes the result as info.json "mount", renders
+// mount_preview.png into the item folder when a turn is proposed, and indexes the asset again. The model is not
+// changed: "assets orient" or reorientAsset with the mount's turns applies the turn. NotFound for an unknown asset.
+ImportOutcome checkAssetMount(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
+                              std::optional<MountKind> kind = std::nullopt,
+                              const std::function<void(const ImportProgress&)>& onProgress = {},
+                              std::stop_token stop = {});
+
 ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                             int rotateX, int rotateY, int rotateZ,
                             const std::function<void(const ImportProgress&)>& onProgress = {},

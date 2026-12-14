@@ -40,4 +40,9 @@ std::vector<CategoryEntry> placingCategories(const AssetCatalog& catalog, std::s
 // present with its last size.
 AssetLookup assetLookupFor(const AssetCatalog& catalog);
 
+// An AssetMountLookup (Items.h) that reads the mount from the asset's info.json. What a file said is kept in a
+// cache shared by every lookup until the file's write time changes, so drawing the plan reads each file once. The
+// catalog must outlive the lookup.
+AssetMountLookup assetMountLookupFor(const AssetCatalog& catalog);
+
 }

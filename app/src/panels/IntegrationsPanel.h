@@ -77,9 +77,12 @@ public:
     void showNotice(const QString& integrationId, const QString& text);
     // Adds a line under the import buttons of a card that says what an import added, with a button that shows
     // the new item and one that removes the line. standUp, when set, adds a Stand it up button that turns the
-    // new item a quarter about X.
+    // new item a quarter about X. turnMount, when set, adds a Turn it button for a lamp the import was not sure how to
+    // hang, and the two pictures, the thumbnail as imported and the thumbnail turned as proposed, are shown before the
+    // text when both are given.
     void showAdded(const QString& integrationId, const QString& text, const QString& showText, const QString& showTip,
-                   std::function<void()> show, std::function<void()> compare = {}, std::function<void()> standUp = {});
+                   std::function<void()> show, std::function<void()> compare = {}, std::function<void()> standUp = {},
+                   std::function<void()> turnMount = {}, const QString& nowPicture = {}, const QString& turnedPicture = {});
 
 protected:
     void showEvent(QShowEvent* event) override;

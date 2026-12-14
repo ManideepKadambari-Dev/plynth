@@ -94,6 +94,7 @@
               "source_folder": { "description": "The folder the user picked when the source is a folder. The worker looks in it for a license file and a readme (output source_info). Missing for a single file, which is given no folder to search.", "type": "string", "minLength": 1 },
               "search_folders": { "description": "Issue 193. Absolute folders the texture search looks in after the model's own folder, written by core when the model sits one level below the folder the user picked. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "missing_images": { "description": "Issue 167. Only neutral is written: an image a material uses that cannot be found gets a neutral value for its channel (warning image_missing). Missing: such an image stops the job with images_missing.", "const": "neutral" },
+              "mount": { "$ref": "#/definitions/mount" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
           }
@@ -113,6 +114,7 @@
               "output_file": { "type": "string", "minLength": 1 },
               "measure": { "type": "boolean" },
               "fbx_file": { "description": "Where to export the model as asset.fbx for the live preview, or null for no export.", "type": ["string", "null"], "minLength": 1 },
+              "mount": { "$ref": "#/definitions/mount" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
           }
@@ -758,6 +760,17 @@
     }
   ],
   "definitions": {
+    "mount": {
+      "description": "Issue 293. Look for the face the model is fixed by (output mount). kind comes from the asset's words in core. apply turns the model with the found quarter turns before the pivot is set when kind is not unknown and the check is sure enough (cleanup_asset only). preview_file, when given, gets a thumbnail of the model turned as proposed when it is not turned.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["unknown", "ceiling", "wall", "stand"] },
+        "apply": { "type": "boolean" },
+        "preview_file": { "type": "string", "minLength": 1 }
+      }
+    },
     "surface": {
       "description": "Issue 167: the numbers that go with the extra maps, each written only when its map is there. emission_strength is Blender's Emission Strength, height_scale the metres between black and white of the height map, displacement how the source used it, ior goes with a transmission or specular map, subsurface_scale is the metres of the radius map's 1.0.",
       "type": "object",

@@ -4,6 +4,7 @@
 #include "../EditSession.h"
 #include "../Status.h"
 #include "AssetLight.h"
+#include "AssetMount.h"
 #include "AssetSupports.h"
 #include "CatalogNames.h"
 #include "MaterialMaps.h"
@@ -176,6 +177,9 @@ struct AssetInfo {
     // info.json "source_notes" (SourceNotes.h): what the model's own files said about its title, author, license
     // and address, word for word. Empty: they said nothing. Cleaning the asset again keeps them.
     std::optional<AssetSourceNotes> sourceNotes;
+    // info.json "mount" (issue 293): where the import's mount check found the face the asset is fixed by, and the
+    // turns that would put it in place. Empty: the asset was not checked.
+    std::optional<AssetMount> mount;
 
     bool operator==(const AssetInfo&) const = default;
 };

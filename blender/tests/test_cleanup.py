@@ -160,9 +160,9 @@ class CleanupOptionTests(CleanupTest):
         lines = [line for line in self.printed.splitlines() if line.startswith("PLYNTH:")]
         steps = [json.loads(line[7:])["progress"]["step"] for line in lines]
         self.assertEqual(steps[:10], ["import_source", "read_source_info", "leave_out_helpers", "realize_instances",
-                                      "remove_extras", "user_transform", "apply_transforms", "set_pivot",
-                                      "name_objects", "collect_textures"])
-        self.assertEqual(steps[-3:], ["save_blend", "export_fbx", "render_thumbnail"])
+                                      "remove_extras", "user_transform", "apply_transforms", "find_mount",
+                                      "set_pivot", "name_objects"])
+        self.assertEqual(steps[-4:], ["save_blend", "export_fbx", "render_thumbnail", "mount_preview"])
 
     # Bad params are bad_job and a format that is not registered is unsupported_format.
     def test_bad_params(self):

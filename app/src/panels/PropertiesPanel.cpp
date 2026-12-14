@@ -4391,7 +4391,8 @@ void PropertiesPanel::refreshItem()
     const plynth::GeneratorItemLookup generatorLookup =
         isGenerator && host != nullptr ? plynth::generatorItemLookupFor(host->generators(), host->addonCache())
                                        : plynth::GeneratorItemLookup();
-    for (const plynth::ItemProblem& problem : plynth::checkItem(*floor, *item, lookup, generatorLookup)) {
+    const plynth::AssetMountLookup mountLookup = catalog != nullptr ? plynth::assetMountLookupFor(*catalog) : plynth::AssetMountLookup();
+    for (const plynth::ItemProblem& problem : plynth::checkItem(*floor, *item, lookup, generatorLookup, mountLookup)) {
         if (problem.kind == plynth::ItemProblemKind::GeneratorChanged)
             generatorChanged = true;
         else if (problem.kind == plynth::ItemProblemKind::MissingGenerator ||

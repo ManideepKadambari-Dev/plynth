@@ -522,7 +522,7 @@ class Fetch:
             fields = {"id": field(asset_data, "id"), "assetType": field(asset_data, "assetType"),
                       "name": field(asset_data, "name"), "displayName": field(asset_data, "displayName"),
                       "author": field(author, "fullName") if isinstance(author, dict) else None,
-                      "license": field(asset_data, "license")}
+                      "license": field(asset_data, "license"), "category": field(asset_data, "category")}
             self.noted = (given[-1], fields)
         return try_finished_append
 
@@ -683,6 +683,8 @@ class Fetch:
             else:
                 self.fail(NO_MATERIAL)
         author = str(fields.get("author") or "").strip() or None
+        category = fields.get("category")
         return {"file": file, "format": "blend", "kind": self.kind, "name": shown, "author": author,
                 "license": LICENSES.get(str(fields.get("license") or "").strip().lower()),
-                "reference": PAGE_ADDRESS % self.base_id, "material": material}
+                "reference": PAGE_ADDRESS % self.base_id, "material": material,
+                "category": category.strip() or None if isinstance(category, str) else None}

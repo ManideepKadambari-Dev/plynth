@@ -352,6 +352,10 @@ FetchOutput readFetchResult(const Json& result, std::string_view task, std::stri
     for (const auto& [name, target] : optional) {
         if (!textField(output, name, *target, true)) return bad(std::string("/output/") + name, "Must be text or null.");
     }
+    // Issue 293: the store's category is optional, as older fetch tasks do not write it.
+    if (output.contains("category") && !textField(output, "category", out.category, true)) {
+        return bad("/output/category", "Must be text or null.");
+    }
     return out;
 }
 
@@ -470,6 +474,7 @@ Status applyFetch(const FetchRun& run, const ImportFetch& fetch, ImportPlan& pla
     if (plan.license.empty()) plan.license = run.output.license;
     if (plan.author.empty()) plan.author = run.output.author;
     if (plan.reference.empty()) plan.reference = run.output.reference;
+    if (plan.storeCategory.empty()) plan.storeCategory = run.output.category;
     return {};
 }
 

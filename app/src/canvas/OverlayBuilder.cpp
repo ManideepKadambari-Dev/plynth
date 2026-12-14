@@ -831,14 +831,17 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     }
 
     plynth::AssetLookup lookup;
-    if (catalog != nullptr)
+    plynth::AssetMountLookup mountLookup;
+    if (catalog != nullptr) {
         lookup = plynth::assetLookupFor(*catalog);
+        mountLookup = plynth::assetMountLookupFor(*catalog);
+    }
     plynth::GeneratorItemLookup generatorLookup;
     if (generators != nullptr) {
         static const std::optional<plynth::AddonCache> noCache;
         generatorLookup = plynth::generatorItemLookupFor(*generators, addons != nullptr ? *addons : noCache);
     }
-    const std::vector<plynth::ItemProblem> problems = plynth::itemProblems(floor, lookup, generatorLookup);
+    const std::vector<plynth::ItemProblem> problems = plynth::itemProblems(floor, lookup, generatorLookup, mountLookup);
     for (const plynth::Item& item : floor.items) {
         OverlayItem entry;
         entry.id = fromCore(item.id);

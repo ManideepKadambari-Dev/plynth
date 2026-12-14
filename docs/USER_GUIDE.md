@@ -539,7 +539,7 @@ Plynth tells you about problems with furniture, but does not stop you. Real room
 
 | Warning | What it means |
 |---|---|
-| Not in any room | The middle of the item is outside every room. |
+| Not in any room | The middle of the item is inside the house but outside every room. Items in the garden or on the street get no warning. |
 | Outside its room | Part of the footprint sticks out of its room. |
 | Overlaps another item | Two items occupy the same space. Items stacked at different heights, like a TV above a cabinet, are fine. |
 | Overlaps a wall | A floor item is inside a wall. Move it out. |
@@ -1643,6 +1643,7 @@ Models from different places differ in size, orientation and where their middle 
 - **Metres.** Sizes are in metres. If a file used other units, Plynth warns you (see below) and you can import again with a scale.
 - **The pivot is at the bottom centre.** The point a model is placed by is the middle of its footprint, on the floor. A chair then stands on the floor where you put it.
 - **The front faces -Y.** That is Blender's front view. Plynth cannot see which side of a model is its front, so it assumes the file's front. If a model faces the wrong way in its thumbnail, import it again with `plynth assets import <file> --rotate 90` (or 180 or 270).
+- **Lamps hang by the right face.** Store models keep the orientation of their file, so a pendant can arrive with its ceiling rose at the bottom, or a wall light with its back plate facing the room. Plynth looks for the face each lamp is fixed by: the plate or canopy at the end of the cable or stem of a ceiling lamp, the largest flat face of a wall lamp that does not glow, the wide base of a floor or table lamp. When the name or the store's category says how the lamp is fixed and Plynth is sure, it turns the model so that face is up (ceiling), at the back (wall) or down (standing). When it is not sure, nothing is turned: the import row shows the thumbnail next to a picture of the proposed turn with a **Turn it** button, and on the command line `plynth assets mount <id> --apply` does the same. A lamp's light turns with it. A ceiling or wall item whose asset hangs by another face shows the warning "fixed by its ..." in its properties.
 - **Transforms are applied.** Every object has its scale and rotation baked in, so nothing is hidden.
 - **One collection, tidy names.** All objects sit in one collection named after the asset id, named in order, such as `chair_01`, `chair_02`.
 - **Cameras, lights and empties are removed.** Objects that hang from them stay where they were.

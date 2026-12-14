@@ -3,6 +3,7 @@ import os
 import bpy
 
 from .. import exporters
+from .. import mounts
 from .. import scene
 from .. import thumbnail
 from ..cleanup import measure as measure_step
@@ -34,6 +35,7 @@ def check_params(params):
         raise WorkerError("bad_job", "The job does not say whether to measure.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
+    mounts.check_request(params.get("mount"), False)
 
 
 # Opens an asset.blend without saving it, measures it when asked, writes the FBX when asked and renders its thumbnail.
@@ -72,6 +74,13 @@ def run(ctx):
         output["thumbnail"] = {"file": os.path.basename(output_file), "engine": engine, "error": None}
     else:
         output["thumbnail"] = {"file": None, "engine": None, "error": None}
+
+    request = ctx.params.get("mount")
+    if request is not None:
+        found = mounts.find(objects, request["kind"])
+        if any(found["turns"]) and request.get("preview_file"):
+            found["preview_file"] = mounts.render_preview(found, request["preview_file"], spec)
+        output["mount"] = found
     ctx.output = output
 
 

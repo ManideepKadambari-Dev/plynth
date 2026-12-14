@@ -18,6 +18,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShowEvent>
@@ -415,7 +416,8 @@ void IntegrationsPanel::showNotice(const QString& integrationId, const QString& 
 // Adds a line for a finished import at the top of the card's list, keeping the last few.
 void IntegrationsPanel::showAdded(const QString& integrationId, const QString& text, const QString& showText,
                                   const QString& showTip, std::function<void()> show, std::function<void()> compare,
-                                  std::function<void()> standUp)
+                                  std::function<void()> standUp, std::function<void()> turnMount, const QString& nowPicture,
+                                  const QString& turnedPicture)
 {
     constexpr int kKeptLines = 5;
     Card* card = cardFor(integrationId);
@@ -431,6 +433,18 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
     auto* mark = new QLabel(row);
     mark->setPixmap(iconPixmap("check", t.iconSizeSmall(), t.success(), devicePixelRatioF()));
     line->addWidget(mark);
+    if (!nowPicture.isEmpty() && !turnedPicture.isEmpty()) {
+        const int side = t.controlHeight() * 3;
+        const std::pair<QString, QString> pictures[] = {{nowPicture, tr("As imported")}, {turnedPicture, tr("Turned as proposed")}};
+        for (const auto& [file, tip] : pictures) {
+            auto* picture = new QLabel(row);
+            const QPixmap pixmap(file);
+            picture->setPixmap(pixmap.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            picture->setFixedSize(side, side);
+            picture->setToolTip(tip);
+            line->addWidget(picture);
+        }
+    }
     auto* label = new QLabel(row);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
@@ -459,6 +473,16 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
             standUp();
         });
         line->addWidget(stand);
+    }
+    if (turnMount) {
+        auto* turn = new QPushButton(tr("Turn it"), row);
+        Theme::setRole(turn, Role::Secondary);
+        turn->setToolTip(tr("Turn the model as the right picture shows, so it hangs by its mounting face"));
+        connect(turn, &QPushButton::clicked, this, [turnMount, turn]() {
+            turn->setEnabled(false);
+            turnMount();
+        });
+        line->addWidget(turn);
     }
     if (show) {
         auto* open = new QPushButton(showText, row);

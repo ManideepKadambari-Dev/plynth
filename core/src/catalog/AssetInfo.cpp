@@ -324,7 +324,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
     objectAt(json, "", {"format", "version", "id", "name", "categories", "tags", "license", "source", "size",
                         "triangles", "objects", "materials", "textures", "blend", "thumbnail", "cleanup"},
               {"material_maps", "supports", "author", "parts", "light", "lights", "glows", "pieces", "collision_hulls",
-               "source_notes"});
+               "source_notes", "mount"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kAssetInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth asset file."};
     }
@@ -434,6 +434,11 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
     }
     if (json.contains("glows")) info.glows = glowsFromJson(json.at("glows"), "/glows");
     if (json.contains("pieces")) info.pieces = piecesFromJson(json.at("pieces"), "/pieces");
+    if (json.contains("mount")) {
+        AssetMount mount;
+        if (const Status s = mountFromJson(json.at("mount"), "/mount", mount); !s.ok()) throw ReadProblem{s.where, s.message};
+        info.mount = std::move(mount);
+    }
     if (json.contains("collision_hulls")) info.collisionHulls = static_cast<int>(countAt(json, "collision_hulls", ""));
     if (json.contains("source_notes")) {
         AssetSourceNotes notes;
@@ -605,6 +610,7 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
         }
         json["pieces"] = std::move(pieces);
     }
+    if (info.mount) json["mount"] = mountToJson(*info.mount);
     if (info.collisionHulls > 0) json["collision_hulls"] = info.collisionHulls;
     if (info.sourceNotes) json["source_notes"] = sourceNotesToJson(*info.sourceNotes);
     if (info.parts) {

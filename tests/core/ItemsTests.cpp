@@ -282,11 +282,24 @@ TEST_CASE("checkItem reports where an item stands", "[core][items][problems]") {
         REQUIRE(has(problems, ItemProblemKind::OutsideRoom, "r1"));
         REQUIRE_FALSE(has(problems, ItemProblemKind::NoRoom));
     }
-    SECTION("centre in no room") {
+    SECTION("outside the house needs no room") {
         f.items = {makeItem("i1", "sofa", 10, 10, kSofa)};
+        const auto problems = checkItem(f, f.items[0]);
+        REQUIRE_FALSE(has(problems, ItemProblemKind::NoRoom));
+        REQUIRE_FALSE(has(problems, ItemProblemKind::OutsideRoom));
+        REQUIRE(itemProblems(f).empty());
+    }
+    SECTION("inside the walls but in no room") {
+        f.rooms.clear();
+        f.items = {makeItem("i1", "sofa", 2, 2, kSofa)};
         const auto problems = checkItem(f, f.items[0]);
         REQUIRE(has(problems, ItemProblemKind::NoRoom));
         REQUIRE_FALSE(has(problems, ItemProblemKind::OutsideRoom));
+    }
+    SECTION("standing in a wall with no room behind it") {
+        f.rooms.clear();
+        f.items = {makeItem("i1", "lamp", 2, 0, {0.1, 0.1, 0.5})};
+        REQUIRE(has(checkItem(f, f.items[0]), ItemProblemKind::NoRoom));
     }
     SECTION("flush against a wall is fine") {
         f.items = {makeItem("i1", "sofa", 2, 0.1 + 0.45, kSofa)};

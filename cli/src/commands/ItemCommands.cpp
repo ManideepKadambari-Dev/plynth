@@ -252,7 +252,8 @@ Json itemEntry(const Floor& floor, const Item& item, const ItemLibrary& lib) {
     const AssetCatalog* catalog = lib.catalog();
     const AssetLookup lookup = catalog != nullptr ? assetLookupFor(*catalog) : AssetLookup{};
     const GeneratorItemLookup generatorLookup = lib.have ? lib.generators.lookup() : GeneratorItemLookup{};
-    const std::vector<ItemProblem> problems = checkItem(floor, item, lookup, generatorLookup);
+    const AssetMountLookup mountLookup = catalog != nullptr ? assetMountLookupFor(*catalog) : AssetMountLookup{};
+    const std::vector<ItemProblem> problems = checkItem(floor, item, lookup, generatorLookup, mountLookup);
 
     std::string state = "unknown";
     Json name = nullptr;
@@ -372,7 +373,8 @@ Answer itemAnswer(const std::string& command, const Document& document, const Id
     }
     const AssetLookup lookup = lib.catalog() != nullptr ? assetLookupFor(*lib.catalog()) : AssetLookup{};
     const GeneratorItemLookup generatorLookup = lib.have ? lib.generators.lookup() : GeneratorItemLookup{};
-    const std::vector<ItemProblem> problems = checkItem(*floor, *item, lookup, generatorLookup);
+    const AssetMountLookup mountLookup = lib.catalog() != nullptr ? assetMountLookupFor(*lib.catalog()) : AssetMountLookup{};
+    const std::vector<ItemProblem> problems = checkItem(*floor, *item, lookup, generatorLookup, mountLookup);
     if (strict && !problems.empty()) {
         const std::string count = problems.size() == 1 ? "1 problem" : std::to_string(problems.size()) + " problems";
         return failure(command, fail(ErrorCode::InvalidValue, problems.front().message + " " + count + " in all."));
