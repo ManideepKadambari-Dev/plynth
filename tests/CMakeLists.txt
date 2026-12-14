@@ -253,6 +253,7 @@ add_executable(plynth_core_tests
     core/ExportReadyTests.cpp
     core/StyleTests.cpp
     core/FurnishTests.cpp
+    core/LightPlanTests.cpp
     core/SelectionTests.cpp
     core/BayWindowTests.cpp
     core/CornerWindowTests.cpp
