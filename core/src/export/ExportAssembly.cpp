@@ -284,7 +284,8 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
         c.openAngle = numberOf(json, "open_angle", where);
         break;
     case AssemblyComponentKind::Light: {
-        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles", "fixture", "group", "tags"}, where);
+        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles",
+                          "source_radius", "soft_source_radius", "source_length", "fixture", "group", "tags"}, where);
         c.group = groupOf(json, where, true);
         const auto light = assemblyLightKindFromName(textOf(json, "light", where));
         if (!light) throw Problem{where + "/light", "Must be point, spot or rect."};
@@ -308,6 +309,9 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
             if (v.size() != 2 || v[0] < 0.0 || v[1] > 90.0 || v[0] > v[1]) throw Problem{where + "/cone_angles", "Must be inner and outer angles from 0 to 90, inner not above outer."};
             c.coneAngles = {v[0], v[1]};
         }
+        if (json.contains("source_radius")) c.sourceRadius = distanceOf(json, "source_radius", where);
+        if (json.contains("soft_source_radius")) c.softSourceRadius = distanceOf(json, "soft_source_radius", where);
+        if (json.contains("source_length")) c.sourceLength = distanceOf(json, "source_length", where);
         c.fixture = textOrNull(json, "fixture", where);
         break;
     }
@@ -376,6 +380,11 @@ Json componentToJson(const AssemblyComponent& c)
         json["cast_shadows"] = c.castShadows;
         if (c.light == AssemblyLightKind::Rect) json["rect_size"] = Json::array({rounded(c.rectSize[0]), rounded(c.rectSize[1])});
         if (c.light == AssemblyLightKind::Spot) json["cone_angles"] = Json::array({rounded(c.coneAngles[0]), rounded(c.coneAngles[1])});
+        if (c.light != AssemblyLightKind::Rect) {
+            if (c.sourceRadius > 0.0) json["source_radius"] = rounded(c.sourceRadius);
+            if (c.softSourceRadius > 0.0) json["soft_source_radius"] = rounded(c.softSourceRadius);
+            if (c.sourceLength > 0.0) json["source_length"] = rounded(c.sourceLength);
+        }
         json["fixture"] = c.fixture.empty() ? Json(nullptr) : Json(c.fixture);
         break;
     case AssemblyComponentKind::Spline: {

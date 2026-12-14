@@ -160,6 +160,15 @@ class FixedScaleTests(unittest.TestCase):
         self.assertAlmostEqual(specs[0]["values"]["lumens"], 400.0)
 
     # Without the job key the lights follow the sun as before.
+    # Issue 290: the glow of lamp bulbs takes the scale the lights get, worked out once for the send.
+    def test_glow_scale_is_the_light_scale(self):
+        ctx = Ctx(light_scale=0.25)
+        self.assertEqual(light_scale.glow_scale(ctx), 0.25)
+        ctx.job["light_scale"] = 0.5
+        self.assertEqual(light_scale.glow_scale(ctx), 0.25)
+        with mock.patch.object(light_scale, "level_sun_lux", return_value=None):
+            self.assertEqual(light_scale.glow_scale(Ctx()), light_scale.scale_for(None))
+
     def test_auto_keeps_the_sun_rule(self):
         specs = [lamp(800.0)]
         with mock.patch.object(light_scale.ue, "actors", return_value=level_with(sun_actor(12.0))):

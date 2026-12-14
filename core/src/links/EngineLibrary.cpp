@@ -443,6 +443,8 @@ Status makeInput(const LibraryExportRequest& request, const LibraryWanted& wante
         if (!info.status.ok()) return info.status;
         const std::string pascal = pascalCase(wanted.id);
         std::map<std::string, std::string> overrides(wanted.variant.materials.begin(), wanted.variant.materials.end());
+        // Issue 290: the bulb of a lamp asset glows in the engine too, in nits that follow the level's light scale.
+        const std::vector<AssetGlowLook> glows = assetGlowLooks(info.info.lights, info.info.glows, info.info.pieces);
         Json materials = Json::array();
         for (const AssetMaterial& material : info.info.materialMaps) {
             Json entry = Json::object();
@@ -455,6 +457,12 @@ Status makeInput(const LibraryExportRequest& request, const LibraryWanted& wante
             if (overrides.count(plain) == 0) {
                 out.built.push_back(builtFrom(material.name, wanted.id, {}, material.maps, folder));
                 out.built.back().source = material.source;
+                for (const AssetGlowLook& glow : glows) {
+                    if (glow.slot != material.name && glow.slot != plain) continue;
+                    out.built.back().emissionColour = glow.colour;
+                    out.built.back().emissionStrength = glow.nits;
+                    out.built.back().glowFollowsLights = true;
+                }
             }
         }
         Json variant = Json::object();
@@ -476,6 +484,15 @@ Status makeInput(const LibraryExportRequest& request, const LibraryWanted& wante
         params["collection"] = wanted.id;
         params["materials"] = std::move(materials);
         params["variant"] = std::move(variant);
+        if (!glows.empty()) {
+            Json glowList = Json::array();
+            for (const AssetGlowLook& glow : glows) {
+                glowList.push_back(Json{{"slot", glow.slot},
+                                        {"colour", Json::array({glow.colour[0], glow.colour[1], glow.colour[2]})},
+                                        {"strength", glowBlenderStrength(glow.nits)}});
+            }
+            params["glows"] = std::move(glowList);
+        }
         params["mesh_name"] = "SM_" + pascal + (variantName.empty() ? std::string() : "_" + variantName);
         params["texture_prefix"] = std::string(kTexturePrefix);
         out.materialsStem = pascal + (variantName.empty() ? std::string() : "_" + variantName);

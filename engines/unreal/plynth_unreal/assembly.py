@@ -297,6 +297,12 @@ def light_spec(component, group, where, tags):
         size = component.get("rect_size") or component.get("size") or [0.5, 0.5]
         values["width"] = round(float(size[0]) * CM, 2)
         values["height"] = round(float(size[1]) * CM, 2)
+    else:
+        # Issue 294: the size of a lamp's bulb, left out for a light from a point so its fingerprint stays the same.
+        for key in ("source_radius", "soft_source_radius", "source_length"):
+            size = component.get(key)
+            if isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0.0:
+                values[key] = round(float(size) * CM, 2)
     return bp.spec(component["name"], "light", group, **values)
 
 
@@ -626,9 +632,29 @@ def material_entries(ctx, item):
     return [entry for entry in doc["materials"] if entry["key"] in keys]
 
 
-# True when a mesh component shows a material that glows.
+# Returns the library materials file entries a library mesh component shows, by the slot names of its mesh, so a lamp
+# asset's glowing bulb counts as glowing (issue 290). Empty when the send carries no library.
+def library_entries(ctx, item):
+    docs = getattr(ctx, "library_docs", None) or []
+    path = item["values"].get("mesh")
+    if not docs or not path:
+        return []
+    mesh = ue.load(path)
+    names = set()
+    for slot in (ue.try_get(mesh, "static_materials", []) or []) if mesh is not None else []:
+        for name in user_slots.slot_names(slot):
+            names.add(str(name).lower())
+    found = []
+    for entry in docs:
+        doc = entry.get("doc") or {}
+        keys = set(slot["material"] for slot in doc.get("slots") or [] if str(slot.get("slot", "")).lower() in names)
+        found += [material for material in doc.get("materials") or [] if material.get("key") in keys]
+    return found
+
+
+# True when a mesh component shows a material that glows: one of the building's or of a library asset.
 def is_emissive(ctx, item):
-    for entry in material_entries(ctx, item):
+    for entry in material_entries(ctx, item) + library_entries(ctx, item):
         glow = (entry.get("settings") or {}).get("emissive")
         if (isinstance(glow, dict) and float(glow.get("strength") or 0.0) > 0.0) or \
                 "emission" in description_of(entry)["features"]:

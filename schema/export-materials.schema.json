@@ -146,7 +146,7 @@
               "normal_strength": { "type": "number", "minimum": 0, "maximum": 10 },
               "occlusion_strength": { "type": "number", "minimum": 0, "maximum": 1 },
               "emissive": {
-                "description": "The glow of the light strip look; null for every other material.",
+                "description": "The glow of the light strip look and of the bulbs of lamp assets; null for every other material.",
                 "oneOf": [
                   { "type": "null" },
                   {
@@ -155,7 +155,8 @@
                     "additionalProperties": false,
                     "properties": {
                       "colour": { "$ref": "#/definitions/colour" },
-                      "strength": { "description": "Blender emission strength.", "type": "number", "minimum": 0, "maximum": 1000 }
+                      "strength": { "description": "Blender emission strength, or nits with follows_lights.", "type": "number", "minimum": 0, "maximum": 10000000 },
+                      "follows_lights": { "description": "Issue 290: the glow of a lamp asset's bulb, in nits, which the engine scales with its level's light scale as it scales the lights. Written only when true.", "const": true }
                     }
                   }
                 ]

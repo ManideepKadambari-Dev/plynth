@@ -9,6 +9,9 @@ from .parameters import (DEFAULT_DETAIL_NORMAL, EXTRA_MAPS, MAP_PARAMETERS, PARE
 # The glow of the light strip is Blender's emission strength times this to get Unreal's EmissiveStrength. It is
 # one number so the headless run can tune it by looking at the night pictures.
 EMISSIVE_STRENGTH_SCALE = 1.0
+# The brightest a lamp's bulb glows once scaled (issue 290), as a glow only strip (accent_glow MAX_STRENGTH): small
+# faces that glow very brightly make Lumen's bounce light noisy.
+MAX_LAMP_GLOW = 1000.0
 
 # The values the parents start with; an instance sets a value only when the material's value differs from it.
 VALUE_DEFAULTS = {"BaseColor": (0.8, 0.8, 0.8), "Roughness": 0.5, "Metallic": 0.0, "Opacity": 1.0}
@@ -67,8 +70,9 @@ def close_all(left, right):
 # for a cut-out the opacity level it is cut at when the file gives one) and
 # the names of what the master cannot show ("not_exact"). weathering says the file has the
 # building's weathering, which every building material that is not furniture blends. Nothing here needs the
-# engine.
-def plan(entry, texture_assets, weathering=False, shape_wear=False):
+# engine. glow_scale multiplies the glow of a lamp asset's bulb (emissive "follows_lights", in nits): the level's light
+# scale, so the bulb is as much brighter than its surroundings as its light is (issue 290).
+def plan(entry, texture_assets, weathering=False, shape_wear=False, glow_scale=1.0):
     description = description_of(entry)
     overrides = description["overrides"]
     blend = overrides["blend"]
@@ -93,7 +97,7 @@ def plan(entry, texture_assets, weathering=False, shape_wear=False):
         if channel in channels and entry["textures"][channel] is None and not close(values[channel],
                                                                                    VALUE_DEFAULTS[name]):
             scalars[name] = float(values[channel])
-    settings_plan(entry["settings"], switches, scalars, vectors)
+    settings_plan(entry["settings"], switches, scalars, vectors, glow_scale)
     defaults = breakup_plan(entry["settings"].get("breakup"), switches, scalars)
     if weathering and entry.get("asset") is None and blend in WEATHERING_BLENDS:
         switches["UseWeathering"] = True
@@ -185,7 +189,7 @@ def breakup_plan(breakup, switches, scalars):
 
 
 # Adds the settings that are not at their defaults.
-def settings_plan(settings, switches, scalars, vectors):
+def settings_plan(settings, switches, scalars, vectors, glow_scale=1.0):
     if settings["mapping"] == "world":
         switches["UseWorldMapping"] = True
     tile = float(settings["world_tile_size"][0]) * 100.0
@@ -206,7 +210,10 @@ def settings_plan(settings, switches, scalars, vectors):
     if emissive is not None:
         switches["UseEmissive"] = True
         vectors["EmissiveColor"] = [float(part) for part in emissive["colour"]] + [1.0]
-        scalars["EmissiveStrength"] = float(emissive["strength"]) * EMISSIVE_STRENGTH_SCALE
+        if emissive.get("follows_lights"):
+            scalars["EmissiveStrength"] = round(min(float(emissive["strength"]) * float(glow_scale), MAX_LAMP_GLOW), 4)
+        else:
+            scalars["EmissiveStrength"] = float(emissive["strength"]) * EMISSIVE_STRENGTH_SCALE
 
 
 # The look of window glass far away (issue 253): opaque, dark with a little of the glass colour, smooth and with a

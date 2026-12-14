@@ -142,6 +142,11 @@ struct AssemblyComponent {
     bool castShadows = true;
     std::array<double, 2> rectSize{0.5, 0.5};   // Rect: width and height in metres ("rect_size")
     std::array<double, 2> coneAngles{20.0, 40.0}; // Spot: inner and outer cone half angles in degrees ("cone_angles")
+    // Issue 294, point and spot: the size of the bulb in metres ("source_radius", "soft_source_radius" and, for a tube
+    // along the light's forward axis, "source_length"), each written only when above 0.
+    double sourceRadius = 0.0;
+    double softSourceRadius = 0.0;
+    double sourceLength = 0.0;
     std::string fixture;               // the plan item id of the fixture the light belongs to, or empty
 
     // Spline.

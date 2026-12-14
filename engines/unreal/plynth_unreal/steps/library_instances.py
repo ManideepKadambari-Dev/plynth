@@ -1,4 +1,4 @@
-from .. import instance_plan, library_manifest, mesh_settings, ue
+from .. import instance_plan, library_manifest, light_scale, mesh_settings, ue
 from ..master import TAG_SHADING_MODE
 from ..registry import step
 from . import instances
@@ -33,9 +33,12 @@ def run(ctx):
 
 
 # Makes or updates one material instance of a library asset and returns it. A slot that shows a library material gets
-# that material's shared instance; any other material gets MI_<asset>_<material> in the asset's own folder.
+# that material's shared instance; any other material gets MI_<asset>_<material> in the asset's own folder. The glow of
+# a lamp's bulb follows the send's light scale (issue 290).
 def make_instance(ctx, item, folder, material, texture_assets):
-    wanted = instance_plan.plan(material, texture_assets)
+    glow = (material.get("settings") or {}).get("emissive")
+    scale = light_scale.glow_scale(ctx) if isinstance(glow, dict) and glow.get("follows_lights") else 1.0
+    wanted = instance_plan.plan(material, texture_assets, glow_scale=scale)
     parent = ctx.parents["master"]
     mode = ue.get_tag(parent, TAG_SHADING_MODE)
     return instances.build(ctx, material, wanted, parent, mode, (folder, "asset:" + item["id"]))

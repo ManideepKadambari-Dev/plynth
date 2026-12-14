@@ -736,6 +736,17 @@ LightStripKind stripKind(const Plan& plan, const Id& id)
     return LightStripKind::Cove;
 }
 
+// True when the build gives a lamp asset's lights for the light marker of an id: its asset carries lights.
+bool lampGivesLights(const BuildPlan& geometry, const Id& id)
+{
+    for (const std::vector<SpotLight>& floor : geometry.spotLights) {
+        for (const SpotLight& spot : floor) {
+            if (spot.id == id) return true;
+        }
+    }
+    return false;
+}
+
 // The lights of the plan and the build: markers as point lights, strips as rect lights, downlights as spot lights.
 // Each carries the tags of its room, so a game can switch the lights of one room. Brightness comes from the build
 // (LightOutput.h); the range ends at the far corner of the light's room, so its light stays in the room. Markers,
@@ -743,6 +754,8 @@ LightStripKind stripKind(const Plan& plan, const Id& id)
 void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& data, Names& names, ExportAssembly& out)
 {
     for (const GameplayLight& marker : planLights(plan)) {
+        // A marker whose lamp asset carries lights gives those, below, in place of its own (issue 291).
+        if (lampGivesLights(geometry, marker.id)) continue;
         AssemblyComponent c;
         c.name = names.component("Light_" + plain(marker.id));
         c.kind = AssemblyComponentKind::Light;
@@ -798,6 +811,8 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
                                             : AssemblyLightKind::Spot;
             if (c.light == AssemblyLightKind::Point) {
                 c.transform.location = spot.position;
+                // A tube lies along the light's forward axis (issue 294).
+                if (spot.length > 0.0) c.transform = aimedTransform(spot.position, spot.facing);
             } else {
                 c.transform = aimedTransform(spot.position, spot.facing);
             }
@@ -812,6 +827,10 @@ void addLights(const Plan& plan, const BuildPlan& geometry, const GameplayData& 
             } else if (c.light == AssemblyLightKind::Rect) {
                 c.rectSize = {std::max(spot.width, 0.001), std::max(spot.height, 0.001)};
             }
+            // The bulb's size (issue 294): soft shadows as wide as the bulb, and a tube along the light's forward axis.
+            c.sourceRadius = spot.radius;
+            c.softSourceRadius = spot.radius;
+            c.sourceLength = spot.length;
             c.castShadows = true;
             c.fixture = spot.id;
             c.tags = lightTags(plan, room);
@@ -968,6 +987,9 @@ void roundAssembly(ExportAssembly& assembly)
         c.radius = r(c.radius);
         for (double& v : c.rectSize) v = r(v);
         for (double& v : c.coneAngles) v = r(v);
+        c.sourceRadius = r(c.sourceRadius);
+        c.softSourceRadius = r(c.softSourceRadius);
+        c.sourceLength = r(c.sourceLength);
         for (Vec3& p : c.points) vec(p);
     }
 }

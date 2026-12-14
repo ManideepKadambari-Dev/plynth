@@ -526,7 +526,7 @@ def write_child_data(template, data):
 
 
 # Sets a light template's brightness in lumens, reach, colour, shadows, the distance it fades out at, and its cone or
-# size. Lights move, so the building needs no light build.
+# size and the size of its bulb. Lights move, so the building needs no light build.
 def write_light(template, values):
     mobility = ue.enum_value("ComponentMobility", "MOVABLE")
     if mobility is not None:
@@ -544,6 +544,10 @@ def write_light(template, values):
         template.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
     except Exception as error:
         ue.warn("could not set the colour of a light: %s" % error)
+    if values["light"] in ("point", "spot"):
+        ue.try_set(template, "source_radius", float(values.get("source_radius") or 0.0))
+        ue.try_set(template, "soft_source_radius", float(values.get("soft_source_radius") or 0.0))
+        ue.try_set(template, "source_length", float(values.get("source_length") or 0.0))
     if values["light"] == "spot":
         ue.try_set(template, "outer_cone_angle", float(values["outer"]))
         ue.try_set(template, "inner_cone_angle", float(values["inner"]))
