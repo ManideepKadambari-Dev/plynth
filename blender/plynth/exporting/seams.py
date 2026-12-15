@@ -5,6 +5,7 @@ from mathutils.kdtree import KDTree
 
 from . import Step
 from .prepare import world_matrix
+from ..building import clean_faces
 from ..registry import EXPORT_STEPS
 
 ORDER = 23.8
@@ -96,7 +97,10 @@ def points_on_edge(tree, start, end, skip):
 
 # Splits every edge of one object at the points of the shell that lie on it, each new point placed exactly on the point
 # it meets, so the faces on both sides of a T junction share it and no crack can open there. UVs and other corner
-# values of the new points are shared out along the edge by Blender. Returns how many points were added.
+# values of the new points are shared out along the edge by Blender. Each face that got a point is then cut into
+# triangles chosen for their shape, and the slivers left are unfolded into the flat faces beside them
+# (clean_faces.triangulate_fair and unfold_slivers): left whole, a face with three points in a line is cut by the
+# engine into triangles with no area or into slivers. Returns how many points were added.
 def split_object(obj, number, points, tree):
     mesh = obj.data
     matrix = world_matrix(obj)
@@ -116,6 +120,7 @@ def split_object(obj, number, points, tree):
             if hits:
                 plans.append((a, b, hits))
         added = 0
+        touched = set()
         for start, end, hits in plans:
             current = start
             for _, co in hits:
@@ -129,9 +134,16 @@ def split_object(obj, number, points, tree):
                     continue
                 _, fresh = bmesh.utils.edge_split(edge, current, fraction)
                 fresh.co = local
+                touched.update(fresh.link_faces)
                 current = fresh
                 added += 1
         if added:
+            bm.faces.index_update()
+            faces = sorted((face for face in touched if face.is_valid and len(face.verts) > 3), key=lambda f: f.index)
+            bm.normal_update()
+            clean_faces.triangulate_fair(bm, faces)
+            bm.normal_update()
+            clean_faces.unfold_slivers(bm)
             bm.to_mesh(mesh)
             mesh.update()
         return added
