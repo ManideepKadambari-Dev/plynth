@@ -41,6 +41,11 @@ DOOR = {"id": "door", "wall": "w7", "offset": 4.2, "width": 0.9, "height": 2.1}
 # The inside face of the wall the wall lamps hang on (w1, along the top of the plan).
 WALL_FACE_Y = 0.5 + THICKNESS / 2.0
 
+# The ceiling strip runs along wall w4 15 cm off its inside face, clear of the 8 cm cornice where the wall meets the
+# ceiling, which would cover a strip fixed tight to the wall. Its camera stands in front of it and below, looking up at
+# its glowing underside.
+STRIP_Y = 5.5 - THICKNESS / 2.0 - 0.15 - 0.01
+
 # Each lamp: item id, asset, room, how it is placed (ceiling, wall or stand), x, y, the height of its bottom for a wall
 # lamp or a standing one, its mount kind, the face the mount is on in the file as stored, the light each bulb gets,
 # and the camera's place from the first bulb in plan metres (x right, y down the plan, z up).
@@ -56,7 +61,7 @@ LAMPS = [
     ("wall_spot", "lamp_wall_spot", "living", "wall", 4.6, None, 1.8, "wall", "back", "rect", (0.0, 0.8, -0.9)),
     ("floor_lamp", "lamp_floor", "bedroom", "stand", 10.0, 5.0, 0.0, "stand", "bottom", "point", (-0.6, -0.6, 1.0)),
     ("table_lamp", "lamp_table", "bedroom", "stand", 8.5, 3.0, None, "stand", "bottom", "point", (0.0, 0.6, 0.8)),
-    ("strip", "lamp_strip", "bedroom", "ceiling", 8.5, 5.39, None, "ceiling", "top", "rect", (0.0, -0.9, -0.9)),
+    ("strip", "lamp_strip", "bedroom", "ceiling", 8.5, STRIP_Y, None, "ceiling", "top", "rect", (0.0, -0.6, -1.0)),
     ("downlight", "lamp_downlight", "bedroom", "ceiling", 7.5, 1.5, None, "ceiling", "top", "rect", (0.0, 1.0, -1.2)),
 ]
 # The table the table lamp stands on.
