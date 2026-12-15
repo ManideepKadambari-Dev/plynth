@@ -203,7 +203,8 @@ class LampLabTests(CleanupTest):
                                      sorted(round(v, 3) for v in wanted["size"]))
 
     # The mount check on made up parts: a pendant's canopy plate at the end of its stem, the same upside down, a wall
-    # light's back plate, the same with its plate down, a downlight's trim and a tube's batten.
+    # light's back plate, the same with its plate down, a downlight's trim, a tube's batten, a light hung by three cables
+    # and the same upside down, and a wall spot stored with its base disc down.
     def test_made_up_mounts(self):
         cases = [
             ("stem_with_plate", lamp_shapes.stem_with_plate(), "ceiling", "top"),
@@ -212,6 +213,9 @@ class LampLabTests(CleanupTest):
             ("wall_plate_down", lamp_shapes.back_down(lamp_shapes.wall_plate()), "wall", "bottom"),
             ("flat_panel", lamp_shapes.flat_panel(), "ceiling", "top"),
             ("long_bar", lamp_shapes.long_bar(), "ceiling", "top"),
+            ("triple_pendant", lamp_shapes.triple_pendant(), "ceiling", "top"),
+            ("triple_upside_down", lamp_shapes.upside_down(lamp_shapes.triple_pendant()), "ceiling", "bottom"),
+            ("wall_spot", lamp_shapes.wall_spot(), "wall", "bottom"),
         ]
         for name, mesh, kind, face in cases:
             with self.subTest(shape=name):

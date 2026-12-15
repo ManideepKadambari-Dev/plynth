@@ -165,6 +165,42 @@ def three_bulbs():
     return mesh
 
 
+# A ceiling light of three cups on the ceiling, each with a thin cable down to one long LED bar along x.
+def triple_pendant():
+    mesh = Mesh()
+    for x in (-0.25, 0.0, 0.25):
+        mesh.stem(x, 0.0, 0.96, 1.0, 0.06, "Metal")
+        mesh.stem(x, 0.0, 0.04, 0.96, 0.002, "Metal")
+    return (mesh.box((-0.31, -0.02, 0.01), (0.31, 0.02, 0.04), "Metal")
+            .box((-0.30, -0.015, 0.0), (0.30, 0.015, 0.01), "Bulb"))
+
+
+# A small wall spot lying with its round base down: a shallow base open underneath as wall bases are, a short arm up
+# from it and a round head along y whose lens at the front glows.
+def wall_spot():
+    head = Mesh().stem(0.0, 0.0, -0.065, 0.045, 0.04, "Metal").stem(0.0, 0.0, -0.068, -0.065, 0.035, "Bulb")
+    head = head.moved(lambda p: (p[0], p[2], p[1] + 0.085))
+    mesh = Mesh().stem(0.0, 0.015, 0.0, 0.03, 0.05, "Metal")
+    del mesh.faces[-2]
+    mesh.stem(0.0, 0.015, 0.03, 0.045, 0.008, "Metal")
+    offset = len(mesh.points)
+    mesh.points += head.points
+    mesh.faces += [([i + offset for i in ids], material) for ids, material in head.faces]
+    return mesh
+
+
+# Returns the triangles of a mesh as the mount rules take them: corners as a list of (3, 3) and whether each glows,
+# which here means it is of the Bulb material.
+def triangles(mesh):
+    import numpy as np
+    corners, glows = [], []
+    for ids, material in mesh.faces:
+        for a, b in zip(ids[1:-1], ids[2:]):
+            corners.append([mesh.points[ids[0]], mesh.points[a], mesh.points[b]])
+            glows.append(material == "Bulb")
+    return np.array(corners, dtype=np.float64), np.array(glows, dtype=bool)
+
+
 # A mesh turned half a turn about Y: what was on top is at the bottom.
 def upside_down(mesh):
     return mesh.moved(lambda p: (-p[0], p[1], -p[2]))
