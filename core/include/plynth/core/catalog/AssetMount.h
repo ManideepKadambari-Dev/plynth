@@ -35,7 +35,7 @@ std::optional<MountFace> expectedMountFace(MountKind kind);
 // The kind a set of words points to: the store's own category (such as BlenderKit's "ceiling-light"), the asset's
 // categories and tags, and its name. Each text is split into words. "pendant", "chandelier", "ceiling",
 // "suspension" and "hanging" say Ceiling; "sconce", or "wall" with a light word, a mirror, clock, picture or painting
-// say Wall; "floor", "table", "desk", "bedside" or "standing" with a light word, or "torchiere", say Stand. The first
+// say Wall; "floor", "table", "desk", "bedside" or "standing" with a light word, or "torchiere" or "bollard", say Stand. The first
 // text that names exactly one kind wins, in the order store category, categories, tags, name. Unknown when none does.
 MountKind mountKindFromWords(std::string_view storeCategory, const std::vector<std::string>& categories,
                              const std::vector<std::string>& tags, std::string_view name);
@@ -72,8 +72,15 @@ struct AssetMount {
 // A mount is applied at import only when its kind came from the words (not Unknown) and confidence is at least this.
 inline constexpr double kMountApplyConfidence = 0.6;
 
-// Says whether a mount still needs turning: a face was found and it is not where its kind needs it.
+// Says whether the check proposes a turn: a face was found and it is not where its kind needs it.
+bool mountProposesTurn(const AssetMount& mount);
+
+// Says whether a mount still needs turning: the check proposes a turn and is at least kMountApplyConfidence sure.
 bool mountNeedsTurn(const AssetMount& mount);
+
+// Says whether the check proposes a turn but is less than kMountApplyConfidence sure of it. Such a proposal is shown
+// as unsure and never warned about on items or in the lamp report's problems.
+bool mountUnsure(const AssetMount& mount);
 
 // The file form and back. mountFromJson gives BadFile with a JSON pointer below where.
 Json mountToJson(const AssetMount& mount);

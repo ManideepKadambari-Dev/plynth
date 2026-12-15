@@ -91,6 +91,7 @@ AssetMountLookup fixedBy(std::optional<MountFace> face)
         AssetMount mount;
         mount.kind = MountKind::Ceiling;
         mount.face = face;
+        mount.confidence = 0.9;
         return mount;
     };
 }
@@ -112,6 +113,7 @@ TEST_CASE("the words of an asset say how it is fixed", "[core][mount]") {
     CHECK(mountKindFromWords("", {"lamp"}, {"light", "outdoor"}, "Exterior Wall Lamp Sconce") == MountKind::Wall);
     CHECK(mountKindFromWords("", {"lamp"}, {}, "Oslo Floor Lamp") == MountKind::Stand);
     CHECK(mountKindFromWords("", {}, {}, "Desk lamp") == MountKind::Stand);
+    CHECK(mountKindFromWords("", {"lamp"}, {"light", "outdoor"}, "Bollard lighting") == MountKind::Stand);
     CHECK(mountKindFromWords("", {"lamp"}, {}, "Tube Light") == MountKind::Unknown);
     CHECK(mountKindFromWords("", {"sofa"}, {}, "Grey sofa") == MountKind::Unknown);
     CHECK(mountKindFromWords("", {}, {}, "TV wall unit") == MountKind::Unknown);
@@ -214,13 +216,19 @@ TEST_CASE("a mount round trips through its file form and bad values are refused"
     AssetMount read;
     plynth::test::requireOk(mountFromJson(mountToJson(mount), "/mount", read));
     CHECK(read == mount);
+    CHECK(mountProposesTurn(read));
+    CHECK(mountUnsure(read));
+    CHECK_FALSE(mountNeedsTurn(read));
+    read.confidence = kMountApplyConfidence;
     CHECK(mountNeedsTurn(read));
+    CHECK_FALSE(mountUnsure(read));
 
     Json none = mountToJson(AssetMount{});
     CHECK(none["face"].is_null());
     plynth::test::requireOk(mountFromJson(none, "/mount", read));
     CHECK_FALSE(read.face.has_value());
     CHECK_FALSE(mountNeedsTurn(read));
+    CHECK_FALSE(mountUnsure(read));
 
     Json bad = mountToJson(mount);
     bad["face"] = "up";
@@ -243,6 +251,7 @@ TEST_CASE("a mount follows its asset when the asset is turned", "[core][mount]")
     AssetMount mount;
     mount.kind = MountKind::Ceiling;
     mount.face = MountFace::Bottom;
+    mount.confidence = 0.9;
     mount.turns = mountTurns(MountFace::Bottom, MountKind::Ceiling);
     const AssetMount after = turnedMount(mount, mount.turns);
     CHECK(after.face == MountFace::Top);
@@ -277,6 +286,18 @@ TEST_CASE("a ceiling or wall item whose asset hangs by another face is reported 
         lamp.wall = "w1";
         CHECK(has(checkItem(f, lamp, {}, {}, fixedBy(MountFace::Top)), ItemProblemKind::WrongMount));
         CHECK_FALSE(has(checkItem(f, lamp, {}, {}, fixedBy(MountFace::Back)), ItemProblemKind::WrongMount));
+    }
+    SECTION("a mount the check is not sure of says nothing") {
+        lamp.onCeiling = true;
+        lamp.z = ceilingItemZ(f, lamp);
+        const AssetMountLookup unsure = [](std::string_view) -> std::optional<AssetMount> {
+            AssetMount mount;
+            mount.kind = MountKind::Ceiling;
+            mount.face = MountFace::Right;
+            mount.confidence = 0.009;
+            return mount;
+        };
+        CHECK_FALSE(has(checkItem(f, lamp, {}, {}, unsure), ItemProblemKind::WrongMount));
     }
     SECTION("a missing asset says nothing") {
         lamp.onCeiling = true;

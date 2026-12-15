@@ -39,8 +39,9 @@ std::string orientCommand(std::string_view assetId, const QuarterTurns& turns)
     return text;
 }
 
-// The problems of the mount check's result.
-void mountProblems(std::string_view assetId, const std::optional<AssetMount>& mount, std::vector<LampProblem>& out)
+// The problems of the mount check's result, and a note when it proposes a turn it is not sure of.
+void mountProblems(std::string_view assetId, const std::optional<AssetMount>& mount, std::vector<LampProblem>& out,
+                   std::vector<LampProblem>& notes)
 {
     if (!mount) {
         out.push_back({"not_checked", "The mount check has not run on this asset."});
@@ -56,6 +57,12 @@ void mountProblems(std::string_view assetId, const std::optional<AssetMount>& mo
                                          std::string(mountKindName(mount->kind)) + " lamp is fixed by its " +
                                          std::string(mountFaceName(*expected)) + ". Turn it with " +
                                          orientCommand(assetId, mount->turns) + "."});
+    } else if (mountUnsure(*mount)) {
+        const int percent = static_cast<int>(mount->confidence * 100.0 + 0.5);
+        notes.push_back({"mount_unsure", "The mount check thinks the lamp may be fixed by its " +
+                                             std::string(mountFaceName(*mount->face)) + ", but it is only " +
+                                             std::to_string(percent) + "% sure. If that is right, turn it with " +
+                                             orientCommand(assetId, mount->turns) + "."});
     }
 }
 
@@ -120,7 +127,7 @@ LampReport lampReport(std::string_view assetId, const std::optional<AssetMount>&
     report.lights = lights;
     const std::vector<std::string> slots = allBulbSlots(lights);
     if (pieces && !slots.empty()) report.bulbs = bulbPieces(*pieces, slots);
-    mountProblems(assetId, mount, report.problems);
+    mountProblems(assetId, mount, report.problems, report.notes);
     lightProblems(lights, pieces, report.bulbs.size(), report.problems);
     return report;
 }
@@ -173,6 +180,11 @@ Json lampReportToJson(const LampReport& report)
         problems.push_back(Json{{"code", problem.code}, {"message", problem.message}});
     }
     json["problems"] = std::move(problems);
+    Json notes = Json::array();
+    for (const LampProblem& note : report.notes) {
+        notes.push_back(Json{{"code", note.code}, {"message", note.message}});
+    }
+    json["notes"] = std::move(notes);
     return json;
 }
 

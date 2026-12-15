@@ -183,6 +183,7 @@ TEST_CASE("the lamp report says which turn puts an upside down pendant right", "
     AssetMount mount;
     mount.kind = MountKind::Ceiling;
     mount.face = MountFace::Bottom;
+    mount.confidence = 1.0;
     mount.turns = mountTurns(MountFace::Bottom, MountKind::Ceiling);
     const LampReport report = lampReport("pendant_upside_down", mount, lightsAtBulbs(bulbLight(), stemWithPlate(), true),
                                          stemWithPlate());
@@ -191,6 +192,25 @@ TEST_CASE("the lamp report says which turn puts an upside down pendant right", "
     CHECK(report.problems[0].message ==
           "The lamp is fixed by its bottom, but a ceiling lamp is fixed by its top. Turn it with plynth assets orient "
           "pendant_upside_down --y 180.");
+}
+
+TEST_CASE("the lamp report keeps a turn the check is not sure of as a note, not a problem", "[catalog][lamp][report]")
+{
+    AssetMount mount;
+    mount.kind = MountKind::Ceiling;
+    mount.face = MountFace::Right;
+    mount.confidence = 0.009;
+    mount.turns = mountTurns(MountFace::Right, MountKind::Ceiling);
+    const LampReport report = lampReport("led_triple", mount, lightsAtBulbs(bulbLight(), stemWithPlate(), true), stemWithPlate());
+    CHECK(report.problems.empty());
+    REQUIRE(report.notes.size() == 1);
+    CHECK(report.notes[0].code == "mount_unsure");
+    CHECK(report.notes[0].message ==
+          "The mount check thinks the lamp may be fixed by its right, but it is only 1% sure. If that is right, turn it "
+          "with plynth assets orient led_triple --y 270.");
+    const Json json = lampReportToJson(report);
+    CHECK(json.at("ok") == true);
+    CHECK(json.at("notes").size() == 1);
 }
 
 TEST_CASE("the lamp report names a mount check that found no face", "[catalog][lamp][report]")

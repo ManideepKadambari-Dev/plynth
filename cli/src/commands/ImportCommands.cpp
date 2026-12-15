@@ -104,11 +104,13 @@ Json warningsJson(const std::vector<BlenderWarning>& warnings) {
     return list;
 }
 
-// The answer form of a mount: its info.json form, whether it still needs turning and the command that turns it.
+// The answer form of a mount: its info.json form, whether it still needs turning, whether the proposed turn is unsure
+// and the command that turns it.
 Json mountAnswer(const std::string& assetId, const AssetMount& mount) {
     Json json = mountToJson(mount);
     json["needs_turn"] = mountNeedsTurn(mount);
-    json["turn_command"] = mountNeedsTurn(mount) ? Json("plynth assets mount " + assetId + " --apply") : Json(nullptr);
+    json["unsure"] = mountUnsure(mount);
+    json["turn_command"] = mountProposesTurn(mount) ? Json("plynth assets mount " + assetId + " --apply") : Json(nullptr);
     return json;
 }
 
@@ -118,6 +120,14 @@ std::string mountProposalSentence(const std::string& assetId, const AssetMount& 
     return assetId + " looks like a " + std::string(mountKindName(mount.kind)) + " item fixed by its " +
            std::string(mountFaceName(*mount.face)) + " (" + std::to_string(percent) +
            "% sure), so it was not turned. Check the picture and run plynth assets mount " + assetId + " --apply to turn it.";
+}
+
+// One plain sentence on a proposed mount turn the check is not sure of.
+std::string mountUnsureSentence(const std::string& assetId, const AssetMount& mount) {
+    const int percent = static_cast<int>(mount.confidence * 100.0 + 0.5);
+    return assetId + " may be fixed by its " + std::string(mountFaceName(*mount.face)) + ", but the check is only " +
+           std::to_string(percent) + "% sure, so it was left as it is. If the picture shows it right, run plynth assets mount " +
+           assetId + " --apply.";
 }
 
 // Whether a turn is one of the four quarter turns.
@@ -248,6 +258,8 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     }
     if (outcome.mount && mountNeedsTurn(*outcome.mount)) {
         answer.warnings.push_back({"mount_not_turned", mountProposalSentence(outcome.assetId, *outcome.mount)});
+    } else if (outcome.mount && mountUnsure(*outcome.mount)) {
+        answer.warnings.push_back({"mount_unsure", mountUnsureSentence(outcome.assetId, *outcome.mount)});
     }
     return answer;
 }
@@ -417,7 +429,7 @@ Answer assetsMount(const RunContext& context, const MountOptions& options) {
     Json result = Json::object();
     bool turned = false;
     std::vector<BlenderWarning> warnings = checked.warnings;
-    if (options.apply && mountNeedsTurn(mount)) {
+    if (options.apply && mountProposesTurn(mount)) {
         const QuarterTurns turns = mount.turns;
         const ImportOutcome outcome = reorientAsset(*opened.catalog, importContext, options.id, turns[0], turns[1], turns[2],
                                                     {}, stopToken(context));

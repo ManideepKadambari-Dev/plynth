@@ -25,6 +25,8 @@ namespace plynth {
 //   no_bulb             a light's bulb slots have no piece
 //   light_outside_bulb  a light sits outside every bulb piece of its slots
 //   too_few_lights      it has more bulb pieces than lights
+// A note uses the same form and is not a problem:
+//   mount_unsure        the mount check proposes a turn but is less than kMountApplyConfidence sure of it
 struct LampProblem {
     std::string code;
     std::string message;
@@ -39,6 +41,7 @@ struct LampReport {
     std::vector<AssetPiece> bulbs;    // the separate pieces of every bulb slot of its lights, touching ones joined
     std::vector<AssetLight> lights;
     std::vector<LampProblem> problems; // in the order of the codes above
+    std::vector<LampProblem> notes;    // what is worth a look but not wrong, such as an unsure mount proposal
 
     bool operator==(const LampReport&) const = default;
 };
@@ -68,7 +71,7 @@ LampReport lampReportOf(const AssetInfo& info);
 // Says whether an asset counts as a lamp for the report: it is in the lamp category or carries a light.
 bool isLampAsset(const AssetInfo& info);
 
-// The answer form of a report: asset, ok (no problems), mount (or null), bulbs, lights and problems. Lengths in
+// The answer form of a report: asset, ok (no problems), mount (or null), bulbs, lights, problems and notes. Lengths in
 // metres, positions in the asset's own frame (x right, y back, z up, from its bottom centre).
 Json lampReportToJson(const LampReport& report);
 

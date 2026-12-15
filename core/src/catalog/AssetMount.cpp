@@ -113,7 +113,7 @@ MountKind kindOfText(std::string_view text)
     const bool ceiling = hasAny(words, {"pendant", "pendants", "chandelier", "ceiling", "suspension", "hanging"});
     const bool wall = hasAny(words, {"sconce", "sconces"}) ||
                       (words.count("wall") > 0 && (light || hasAny(words, {"mirror", "clock", "picture", "painting"})));
-    const bool stand = hasAny(words, {"torchiere"}) || (light && hasAny(words, {"floor", "table", "desk", "bedside", "standing"}));
+    const bool stand = hasAny(words, {"torchiere", "bollard", "bollards"}) || (light && hasAny(words, {"floor", "table", "desk", "bedside", "standing"}));
     const int named = int(ceiling) + int(wall) + int(stand);
     if (named != 1) return MountKind::Unknown;
     return ceiling ? MountKind::Ceiling : wall ? MountKind::Wall : MountKind::Stand;
@@ -249,10 +249,22 @@ QuarterTurns mountTurns(MountFace face, MountKind kind)
 }
 
 // Says whether the mount was found somewhere other than where its kind needs it.
-bool mountNeedsTurn(const AssetMount& mount)
+bool mountProposesTurn(const AssetMount& mount)
 {
     const std::optional<MountFace> target = expectedMountFace(mount.kind);
     return mount.face && target && *mount.face != *target;
+}
+
+// Says whether the proposed turn is sure enough to count.
+bool mountNeedsTurn(const AssetMount& mount)
+{
+    return mountProposesTurn(mount) && mount.confidence >= kMountApplyConfidence;
+}
+
+// Says whether the proposed turn is too unsure to count.
+bool mountUnsure(const AssetMount& mount)
+{
+    return mountProposesTurn(mount) && mount.confidence < kMountApplyConfidence;
 }
 
 // The info.json form of a mount.

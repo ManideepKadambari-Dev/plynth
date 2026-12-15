@@ -67,6 +67,7 @@ TEST_CASE("assets import turns a ceiling lamp it is sure of", "[cli][mount]") {
     CHECK(mount.at("face") == "top");
     CHECK(mount.at("applied") == nlohmann::json::array({0, 180, 0}));
     CHECK(mount.at("needs_turn") == false);
+    CHECK(mount.at("unsure") == false);
     CHECK(mount.at("turn_command").is_null());
     CHECK_FALSE(imported.answer.at("result").contains("mount_preview"));
     CHECK_FALSE(holds(warningCodes(imported), "mount_not_turned"));
@@ -81,6 +82,7 @@ TEST_CASE("assets import --keep-orientation only proposes the turn", "[cli][moun
     const auto& result = imported.answer.at("result");
     CHECK(result.at("mount").at("face") == "bottom");
     CHECK(result.at("mount").at("needs_turn") == true);
+    CHECK(result.at("mount").at("unsure") == false);
     CHECK(result.at("mount").at("turn_command") == "plynth assets mount pendant --apply");
     CHECK(std::filesystem::is_regular_file(plynth::pathFromUtf8(result.at("mount_preview").get<std::string>())));
     CHECK(holds(warningCodes(imported), "mount_not_turned"));

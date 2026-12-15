@@ -2173,13 +2173,15 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
         std::function<void()> turnMount;
         QString nowPicture;
         QString turnedPicture;
-        if (read.status.ok() && read.info.mount && plynth::mountNeedsTurn(*read.info.mount)) {
+        if (read.status.ok() && read.info.mount && plynth::mountProposesTurn(*read.info.mount)) {
             const plynth::AssetMount& mount = *read.info.mount;
             const int percent = static_cast<int>(mount.confidence * 100.0 + 0.5);
-            text += QLatin1Char('\n') + tr("It looks like a %1 lamp fixed by its %2 (%3% sure), so it was not turned.")
-                                            .arg(fromCore(std::string(plynth::mountKindName(mount.kind))),
-                                                 fromCore(std::string(plynth::mountFaceName(*mount.face))))
-                                            .arg(percent);
+            const QString sentence = plynth::mountUnsure(mount)
+                                         ? tr("It may be a %1 lamp fixed by its %2, but the check is only %3% sure, so it was left as it is.")
+                                         : tr("It looks like a %1 lamp fixed by its %2 (%3% sure), so it was not turned.");
+            text += QLatin1Char('\n') + sentence.arg(fromCore(std::string(plynth::mountKindName(mount.kind))),
+                                                      fromCore(std::string(plynth::mountFaceName(*mount.face))))
+                                             .arg(percent);
             const plynth::QuarterTurns turns = mount.turns;
             turnMount = [this, assetId, turns]() { emit assets_->turnUprightRequested(assetId, turns[0], turns[1], turns[2]); };
             std::error_code pictureError;

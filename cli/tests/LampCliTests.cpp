@@ -105,6 +105,7 @@ TEST_CASE("assets lamps reports every lamp's mount, bulbs and lights", "[cli][as
     REQUIRE(pendant.at("lights").size() == 1);
     CHECK(pendant.at("lights").at(0).at("shape") == "point");
     CHECK(pendant.at("problems").empty());
+    CHECK(pendant.at("notes").empty());
     CHECK(sconce.at("ok") == false);
     CHECK(sconce.at("mount").is_null());
     REQUIRE(sconce.at("problems").size() == 2);

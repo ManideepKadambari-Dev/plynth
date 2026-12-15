@@ -186,7 +186,8 @@ enum class ItemProblemKind {
     OffCeiling,           // "off_ceiling": a ceiling item's top is further than kItemOffCeilingTolerance from the
                           // underside of its room's ceiling
     WrongMount,           // "wrong_mount" (issue 293): a ceiling or wall item whose asset's mount check found its
-                          // mounting face somewhere other than its top (ceiling) or its back (wall)
+                          // mounting face somewhere other than its top (ceiling) or its back (wall), at least
+                          // kMountApplyConfidence sure
 };
 
 // The stable lower case name of a problem kind, used by the CLI as a warning code.

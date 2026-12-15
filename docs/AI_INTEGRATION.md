@@ -64,7 +64,7 @@ You are working on a Plynth project. Plynth is driven only through the plynth co
   again with "--normal directx".
 - After importing a lamp, read "mount" in the answer: the import may have turned a ceiling, wall or
   standing lamp so it hangs from its canopy or back plate. When the warning "mount_not_turned"
-  says the check was not sure, show me "mount_preview" and turn it with
+  or "mount_unsure" says it was not turned, show me "mount_preview" and turn it with
   "plynth assets mount <id> --apply" only when I agree.
 - When an import answers with "source_notes", tell me the license and the author the model's own
   files name, word for word, and which license the asset got. Never set a license they do not say.

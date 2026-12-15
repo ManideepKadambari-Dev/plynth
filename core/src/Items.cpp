@@ -713,7 +713,8 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
     if (mounts && !item.generator && itemMountKind(item) != ItemMountKind::None) {
         const bool ceiling = itemMountKind(item) == ItemMountKind::Ceiling;
         const MountFace wanted = ceiling ? MountFace::Top : MountFace::Back;
-        if (const std::optional<AssetMount> mount = mounts(item.asset); mount && mount->face && *mount->face != wanted) {
+        const std::optional<AssetMount> mount = mounts(item.asset);
+        if (mount && mount->face && *mount->face != wanted && mount->confidence >= kMountApplyConfidence) {
             add(ItemProblemKind::WrongMount, {},
                 label + (ceiling ? " hangs from the ceiling" : " hangs on a wall") + ", but asset " + item.asset + " is fixed by its " +
                     std::string(mountFaceName(*mount->face)) + ". Turn it with plynth assets mount " + item.asset + " --apply.");
