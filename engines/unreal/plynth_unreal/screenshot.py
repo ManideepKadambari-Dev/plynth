@@ -6,7 +6,8 @@ import time
 
 import unreal
 
-from . import ue
+from . import ue, user_slots
+from .steps.library_instances import slot_key
 from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
@@ -29,6 +30,8 @@ STRIP_BRIGHT = 200
 STRIP_FILL = 1.3
 STRIP_MIN_DISTANCE_CM = 60.0
 STRIP_NAME = re.compile(r"light_?strip", re.IGNORECASE)
+# The number the engine or Blender adds to a repeated slot name, such as "_001", in the form slot_key gives.
+COPY_NUMBER = re.compile(r"_\d{3}$")
 # Close to a strip piece the camera stands far enough that the strip's width fills this share of the picture
 # height, which puts it across a few rows of the sample grid, but never nearer than the engine's near clip plane.
 STRIP_SHARE = 0.15
@@ -271,16 +274,22 @@ def section_slots(mesh):
 
 # Returns the triangles of the given slots from the mesh's source geometry, in the mesh's own space. The sections
 # are made from the polygon groups in order, so polygon group i draws with section i's slot. When the counts
-# differ that cannot be relied on and nothing is returned.
+# differ, or a group's own slot name names another slot than its section draws with, that cannot be relied on and
+# nothing is returned, so the caller reads the drawn sections instead.
 def source_triangles(mesh, slots):
     sections = section_slots(mesh)
     description = mesh.get_static_mesh_description(0)
     if description is None or description.get_polygon_group_count() != len(sections):
         return []
+    names = slot_name_keys(mesh)
+    groups = [unreal.PolygonGroupID(id_value=group) for group in range(len(sections))]
+    for group_id, slot in zip(groups, sections):
+        named = group_slot(description, group_id, names)
+        if named is not None and named != slot:
+            return []
     positions = {}
     found = []
-    for group, slot in enumerate(sections):
-        group_id = unreal.PolygonGroupID(id_value=group)
+    for group_id, slot in zip(groups, sections):
         if slot not in slots or not description.is_polygon_group_valid(group_id):
             continue
         for polygon in description.get_polygon_group_polygons(group_id):
@@ -293,6 +302,38 @@ def source_triangles(mesh, slots):
                     corners.append(positions[vertex.id_value])
                 if len(corners) == 3:
                     found.append(corners)
+    return found
+
+
+# Returns the names each material slot of the mesh is known by, in the form slot_key gives, one list for each slot.
+def slot_name_keys(mesh):
+    return [[slot_key(name) for name in user_slots.slot_names(slot) if name != "None"]
+            for slot in mesh.get_editor_property("static_materials")]
+
+
+# Returns the index of the one slot whose name is the slot name a polygon group of the source carries, or None when
+# the group has no name, the name cannot be read or it names no slot or more than one.
+def group_slot(description, group_id, names):
+    try:
+        name = str(description.get_polygon_group_material_slot_name(group_id))
+    except Exception:
+        return None
+    if not name or name == "None":
+        return None
+    matches = [index for index, known in enumerate(names) if slot_key(name) in known]
+    return matches[0] if len(matches) == 1 else None
+
+
+# Returns the indices of the mesh's material slots named one of the wanted slot names. A slot is known by its own
+# name and its imported name, compared the way the engine keeps them, with a copy's number such as "_001" left
+# off. The material on a slot does not count: its name holds the asset's name, which may hold the wanted word too,
+# as a lamp named three_bulb does on its metal.
+def named_slots(mesh, wanted):
+    keys = set(slot_key(name) for name in wanted)
+    found = []
+    for index, known in enumerate(slot_name_keys(mesh)):
+        if any(name in keys or COPY_NUMBER.sub("", name) in keys for name in known):
+            found.append(index)
     return found
 
 

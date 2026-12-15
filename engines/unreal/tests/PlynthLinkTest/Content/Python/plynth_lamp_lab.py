@@ -321,20 +321,6 @@ def draw_transforms(component):
     return [component.get_world_transform()]
 
 
-# Returns the indices of a mesh's material slots whose slot name or material names one of the bulb slots.
-def bulb_slots_of(component, mesh, slots):
-    names = [str(slot.get_editor_property("material_slot_name")) for slot in mesh.get_editor_property("static_materials")]
-    materials = component.get_materials()
-    found = []
-    for index in range(max(len(names), len(materials))):
-        texts = [names[index] if index < len(names) else ""]
-        if index < len(materials) and materials[index] is not None:
-            texts.append(materials[index].get_name())
-        if any(slot in text.lower() for text in texts for slot in slots):
-            found.append(index)
-    return found
-
-
 # Returns the actors of the building with the tag and the actors of their child actor components.
 def building_actors(tag):
     ours = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
@@ -348,7 +334,7 @@ def building_actors(tag):
 
 
 # Returns the world triangles of every bulb slot of the building's meshes, in centimetres, and the bulb slots as
-# (mesh component, slot index).
+# (mesh component, slot index). A bulb slot is found by its slot name only, see screenshot.named_slots.
 def bulb_triangles(ours, slots, screenshot):
     found = []
     used = []
@@ -357,7 +343,7 @@ def bulb_triangles(ours, slots, screenshot):
             mesh = component.get_editor_property("static_mesh")
             if mesh is None:
                 continue
-            indices = bulb_slots_of(component, mesh, slots)
+            indices = screenshot.named_slots(mesh, slots)
             if not indices:
                 continue
             used.extend((component, index) for index in indices)

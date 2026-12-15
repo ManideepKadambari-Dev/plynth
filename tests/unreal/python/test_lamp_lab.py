@@ -10,12 +10,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal", "tests", "PlynthLinkTest", "Content",
                                 "Python"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
 
 import fake_unreal  # noqa: E402
 
 unreal = fake_unreal.install()
 
 import plynth_lamp_lab as lab  # noqa: E402
+from plynth_unreal import screenshot, ue  # noqa: E402
 
 LAMPS_FILE = os.path.join(HERE, "..", "..", "..", "samples", "projects", "lamp-lab", "lamps.json")
 
@@ -258,6 +260,202 @@ class PlaceLampTests(unittest.TestCase):
             placed = lab.place_lamp(lamp, boxes, lights)
             entry = lab.lamp_entry(placed, {}, [GLOWING] * len(lamp["bulbs"]))
             self.assertTrue(entry["passed"], "%s: %s" % (lamp["item"], entry["note"]))
+
+
+# One material slot of a stand-in mesh: its name, its imported name and the material on it.
+def slot(name, imported, material):
+    return unreal.Plain(material_slot_name=name, imported_material_slot_name=imported,
+                        material_interface=unreal.Plain(name=material))
+
+
+# One triangle spanning a box of the sample chandelier, given in metres, as centimetres.
+def triangle_of(x, y, z):
+    return [(x[0] * 100.0, y[0] * 100.0, z[0] * 100.0), (x[1] * 100.0, y[0] * 100.0, z[0] * 100.0),
+            (x[1] * 100.0, y[1] * 100.0, z[1] * 100.0)]
+
+
+# The sample chandelier's metal and its three bulbs (samples/models/make_sample_models.py CHANDELIER_BOXES).
+METAL = [triangle_of(x, y, z) for x, y, z in [((0.24, 0.36), (0.00, 0.12), (0.57, 0.60)),
+                                              ((0.29, 0.31), (0.05, 0.07), (0.30, 0.57)),
+                                              ((0.00, 0.60), (0.04, 0.08), (0.28, 0.30)),
+                                              ((0.03, 0.07), (0.04, 0.08), (0.22, 0.28)),
+                                              ((0.28, 0.32), (0.04, 0.08), (0.22, 0.28)),
+                                              ((0.53, 0.57), (0.04, 0.08), (0.22, 0.28))]]
+BULBS = [triangle_of(x, (0.02, 0.10), (0.14, 0.22)) for x in [(0.01, 0.09), (0.26, 0.34), (0.51, 0.59)]]
+
+
+class Vertex:
+    # Holds the number of one source vertex.
+    def __init__(self, number):
+        self.id_value = number
+
+
+class Description:
+    # A source mesh of polygon groups, each a slot name (or None for a mesh that cannot tell) and its triangles.
+    def __init__(self, groups, named=True):
+        self.groups = groups
+        self.points = []
+        self.triangles = []
+        for _, triangles in groups:
+            for triangle in triangles:
+                self.triangles.append([len(self.points) + k for k in range(3)])
+                self.points.extend(triangle)
+        if not named:
+            self.get_polygon_group_material_slot_name = None
+
+    # Returns how many polygon groups there are.
+    def get_polygon_group_count(self):
+        return len(self.groups)
+
+    # True for a group that exists.
+    def is_polygon_group_valid(self, group_id):
+        return group_id.values["id_value"] < len(self.groups)
+
+    # Returns the slot name a group carries.
+    def get_polygon_group_material_slot_name(self, group_id):
+        return self.groups[group_id.values["id_value"]][0]
+
+    # Returns a group's polygons, one triangle each.
+    def get_polygon_group_polygons(self, group_id):
+        first = sum(len(t) for _, t in self.groups[:group_id.values["id_value"]])
+        return list(range(first, first + len(self.groups[group_id.values["id_value"]][1])))
+
+    # Returns the triangles of a polygon.
+    def get_polygon_triangles(self, polygon):
+        return [polygon]
+
+    # Returns the corners of a triangle.
+    def get_triangle_vertices(self, triangle):
+        return [Vertex(number) for number in self.triangles[triangle]]
+
+    # Returns where a vertex is.
+    def get_vertex_position(self, vertex):
+        return unreal.Vector(*self.points[vertex.id_value])
+
+
+class Mesh:
+    # A static mesh with its slots, the slot each drawn section uses, and its source groups. The drawn sections hold
+    # the same triangles as the groups, in order.
+    def __init__(self, slots, sections, description):
+        self.slots, self.sections, self.description = slots, sections, description
+
+    # Returns a property of the mesh.
+    def get_editor_property(self, name):
+        return {"static_materials": self.slots}[name]
+
+    # Returns how many sections a level of detail draws.
+    def get_num_sections(self, lod):
+        return len(self.sections)
+
+    # Returns the source of a level of detail.
+    def get_static_mesh_description(self, lod):
+        return self.description
+
+
+class Tools:
+    # Returns the slot a section of the stand-in mesh draws with.
+    @staticmethod
+    def get_lod_material_slot(mesh, lod, section):
+        return mesh.sections[section]
+
+
+class Sections:
+    # Returns the vertices and indices of one drawn section of the stand-in mesh.
+    @staticmethod
+    def get_section_from_static_mesh(mesh, lod, section):
+        triangles = mesh.description.groups[section][1]
+        vertices = [unreal.Vector(*corner) for triangle in triangles for corner in triangle]
+        return vertices, list(range(len(vertices)))
+
+
+class Places:
+    # Returns a point moved by a transform, here none at all.
+    @staticmethod
+    def transform_location(transform, point):
+        return point
+
+
+class Component:
+    # One mesh component of an actor.
+    def __init__(self, mesh):
+        self.mesh = mesh
+
+    # Returns a property of the component.
+    def get_editor_property(self, name):
+        return {"static_mesh": self.mesh}[name]
+
+    # Returns where the component is.
+    def get_world_transform(self):
+        return unreal.Transform()
+
+
+class Actor:
+    # An actor holding one mesh component.
+    def __init__(self, mesh):
+        self.component = Component(mesh)
+
+    # Returns the actor's mesh components.
+    def get_components_by_class(self, kind):
+        return [self.component]
+
+
+# The sample chandelier as the library brings it: the metal slot first with a material named after the lamp, which
+# holds the word bulb, then the bulb slot. The drawn sections and the source groups list the bulb first.
+def chandelier(groups=None, named=True):
+    slots = [slot("Metal", "Metal", "MI_LampThreeBulb_Metal_1a2b3c"), slot("Bulb", "Bulb", "MI_LampThreeBulb_Bulb_4d5e6f")]
+    groups = groups or [("Bulb", BULBS), ("Metal", METAL)]
+    return Mesh(slots, [1, 0], Description(groups, named))
+
+
+class SlotLookupTests(unittest.TestCase):
+    # Puts the stand-in engine tools in place for each test and takes them away after.
+    def setUp(self):
+        self.tools = ue.mesh_tools
+        ue.mesh_tools = lambda: Tools
+        unreal.ProceduralMeshLibrary = Sections
+        unreal.MathLibrary = Places
+
+    def tearDown(self):
+        ue.mesh_tools = self.tools
+        del unreal.ProceduralMeshLibrary
+        del unreal.MathLibrary
+
+    # A slot is found by its own name only: the metal's material named after the three bulb lamp does not make it a
+    # bulb, and the case, a copy's number and an empty slot name with an imported name are all allowed.
+    def test_named_slots(self):
+        self.assertEqual(screenshot.named_slots(chandelier(), ["bulb"]), [1])
+        mesh = Mesh([slot("LampThreeBulb_Metal", "LampThreeBulb_Metal", "M"), slot("BULB_001", "BULB.001", "M"),
+                     slot("None", "Bulb", "M"), slot("Bulbs", "Bulbs", "MI_Bulb")], [], None)
+        self.assertEqual(screenshot.named_slots(mesh, ["Bulb"]), [1, 2])
+
+    # The source triangles of the bulb slot are the bulbs only, though the sections list the slots in another order
+    # than the mesh does.
+    def test_source_triangles_follow_the_sections(self):
+        mesh = chandelier()
+        self.assertEqual(screenshot.source_triangles(mesh, [1]), BULBS)
+        self.assertEqual(screenshot.source_triangles(mesh, [0]), METAL)
+
+    # A mesh whose source cannot name its groups' slots is read by the sections' order, as before.
+    def test_source_triangles_without_group_names(self):
+        self.assertEqual(screenshot.source_triangles(chandelier(named=False), [1]), BULBS)
+
+    # When a group's own slot name names another slot than its section draws with, the source is not trusted and the
+    # drawn sections are read instead, which hold the bulbs.
+    def test_source_and_sections_disagree(self):
+        mesh = chandelier(groups=[("Metal", BULBS), ("Bulb", METAL)])
+        self.assertEqual(screenshot.source_triangles(mesh, [1]), [])
+        self.assertEqual(screenshot.section_triangles(mesh, [1]), BULBS)
+
+    # The lamp lab finds the three bulbs of the chandelier as three bulb sized boxes and turns only the bulb slot's
+    # glow off.
+    def test_three_bulbs_found(self):
+        actor = Actor(chandelier())
+        triangles, used = lab.bulb_triangles([actor], ["bulb"], screenshot)
+        boxes = lab.bulb_boxes(triangles)
+        self.assertEqual(len(boxes), 3)
+        for found in boxes:
+            self.assertFalse(lab.too_big(found, [0.08, 0.08, 0.08]))
+        self.assertEqual(used, [(actor.component, 1)])
 
 
 if __name__ == "__main__":
