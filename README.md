@@ -176,9 +176,7 @@ An edit session lets the app and a script work on the same project without overw
 
 ## What is coming
 
-Plynth is an alpha. These are the next steps. Plans can change.
-
-- **Later.** A Unity export.
+Plynth is an alpha. Plans can change. The live link is for Unreal Engine; other engines get a plain FBX or GLB.
 
 Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones). Every release opens projects saved by older releases and keeps your old files in a backup folder (see [Compatibility](docs/COMPATIBILITY.md)). Keep a copy of projects you care about.
 
