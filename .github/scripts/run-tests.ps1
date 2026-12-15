@@ -70,17 +70,22 @@ function Write-Result([string[]]$lines, [int]$code) {
 # be used: with tags as labels, the core tests tagged [blender] or [unreal] carry them too.
 # The sweeps that build a turned plan at every degree take about ten minutes in Debug on a hosted runner.
 $timeout = if ($Preset -eq 'debug') { '1500' } else { '600' }
-$select = @('-E', '^(blender|unreal)_', '-LE', '^gpu$')
+# A full run starts the big Catch programs in batches (label shard). A filtered run picks single cases (label case).
+$filtered = [bool]($env:TEST_FILTER -or $env:TEST_LABELS)
+$leftOut = if ($filtered) { 'shard' } else { 'case' }
+$select = @('-E', '^(blender|unreal)_', '-LE', "^(gpu|$leftOut)$")
 # The filter comes from the environment so its text is never part of a script line.
 if ($env:TEST_FILTER) { $select += @('-R', $env:TEST_FILTER) }
 if ($env:TEST_LABELS) { $select += @('-L', $env:TEST_LABELS) }
+$started = Get-Date
 
 if ($sharded) {
     # Every shard lists the same tests in the same order and works out the same split, then runs its own part.
     # CTest numbers and listing order can differ between calls, so the split works on sorted unique names
     # and each part passes its names in a file.
-    # The slow sweeps weigh as much as many ordinary tests, so each shard gets one or two of them, and the
-    # plain Python tests share one fixture, so they stay together in the first shard.
+    # The slow sweeps weigh as much as many ordinary tests, so each shard gets one or two of them, a batch of
+    # Catch cases weighs about a fifth of a sweep, and the plain Python tests share one fixture, so they stay
+    # together in the first shard.
     $listing = @(& ctest --test-dir $TestDir -C $config -N @select)
     if ($LASTEXITCODE -ne 0) { throw "listing the tests failed with code $LASTEXITCODE" }
     $tests = @()
@@ -88,7 +93,7 @@ if ($sharded) {
         if ($line -match '^\s*Test\s+#(\d+):\s*(.+?)\s*$') { $tests += [pscustomobject]@{ Number = [int]$Matches[1]; Name = $Matches[2] } }
     }
     if ($tests.Count -eq 0) {
-        if ($Shard -eq 0 -and -not ($env:TEST_FILTER -or $env:TEST_LABELS)) { throw 'CTest listed no tests' }
+        if ($Shard -eq 0 -and -not $filtered) { throw 'CTest listed no tests' }
         Write-Result @("### $title", '', 'No tests match the filter in this build.', '') 0
     }
     $load = New-Object 'double[]' $ShardCount
@@ -100,6 +105,7 @@ if ($sharded) {
     foreach ($t in $python) { $load[0] += 1; if ($Shard -eq 0) { $mine.Add($t.Name) } }
     $weight = @{}
     foreach ($t in $slow) { $weight[$t.Name] = 150.0 }
+    foreach ($t in $rest) { if ($t.Name -match '_shard_\d+$') { $weight[$t.Name] = 30.0 } }
     foreach ($t in @($slow) + @($rest)) {
         $w = if ($weight.ContainsKey($t.Name)) { $weight[$t.Name] } else { 1.0 }
         $best = 0
@@ -114,7 +120,8 @@ if ($sharded) {
     $arguments = @('--test-dir', $TestDir, '-C', $config, '--output-on-failure') + $select +
         @('--tests-from-file', $nameFile)
 } else {
-    $arguments = @('--preset', $Preset) + $select
+    $presetName = if ($filtered) { "$Preset-case" } else { $Preset }
+    $arguments = @('--preset', $presetName) + $select
 }
 $arguments += @('--timeout', $timeout, '--no-tests=error', '-j', [string][Environment]::ProcessorCount,
                 '--output-log', $log, '--output-junit', $junit)
@@ -123,6 +130,33 @@ $code = $LASTEXITCODE
 
 $lastTest = Join-Path $TestDir 'Testing/Temporary/LastTest.log'
 if (Test-Path $lastTest) { Copy-Item $lastTest (Join-Path $LogFolder "LastTest-$suffix.log") }
+
+# Each batch writes a Catch JUnit report next to its program. The ones this run wrote go to the logs, and their
+# failed cases are listed by name with the file and line, since CTest only knows the batch.
+$caseReports = @(Get-ChildItem -Recurse -File -Filter '*_shard_*.xml' $TestDir -ErrorAction SilentlyContinue |
+    Where-Object { $_.Directory.Name -eq $config -and $_.LastWriteTime -ge $started })
+$caseTotals = @{ passed = 0; failed = 0; skipped = 0 }
+$caseProblems = @()
+if ($caseReports.Count -gt 0) {
+    $reportFolder = Join-Path $LogFolder "catch-$suffix"
+    New-Item -ItemType Directory -Force $reportFolder | Out-Null
+    foreach ($report in $caseReports) {
+        Copy-Item $report.FullName $reportFolder
+        $batch = $report.BaseName
+        try { [xml]$xml = Get-Content -Raw $report.FullName } catch {
+            $caseProblems += [pscustomobject]@{ Name = "$batch (its report is cut short, see the log)"; Status = 'no report'; Kind = 'crashed' }
+            continue
+        }
+        foreach ($case in $xml.SelectNodes('//testcase')) {
+            $failure = $case.SelectSingleNode('failure|error')
+            if ($case.SelectSingleNode('skipped')) { $caseTotals.skipped++; continue }
+            if (-not $failure) { $caseTotals.passed++; continue }
+            $caseTotals.failed++
+            $where = if ($failure.InnerText -match 'at (\S+\(\d+\))') { " at $($Matches[1])" } else { '' }
+            $caseProblems += [pscustomobject]@{ Name = "$($case.GetAttribute('name'))$where, in $batch"; Status = $failure.GetAttribute('type'); Kind = 'failed' }
+        }
+    }
+}
 
 $total = $null
 if (Test-Path $log) {
@@ -140,7 +174,11 @@ if ($total) {
 } else {
     $lines += "CTest ended with code $code before it printed a total. See the test-logs artifact."
 }
-if ($env:TEST_FILTER -or $env:TEST_LABELS) { $lines += 'Only tests matching the filter ran.' }
+if ($caseReports.Count -gt 0) {
+    $lines += "In the $($caseReports.Count) batches of Catch cases: $($caseTotals.passed) passed, $($caseTotals.failed) failed, $($caseTotals.skipped) skipped. Catch counts each section of a case."
+}
+if ($filtered) { $lines += 'Only tests matching the filter ran.' }
+$problems += $caseProblems
 if ($problems.Count -gt 0) {
     $groups = $problems | Group-Object Kind | ForEach-Object { "$($_.Count) $($_.Name)" }
     $lines += ($groups -join ', ') + '.'
