@@ -12,6 +12,7 @@ if(MSVC)
 endif()
 
 include(cmake/PlynthPch.cmake)
+include(cmake/PlynthCatchTests.cmake)
 
 option(PLYNTH_BUILD_TESTS "Build the unit tests" ON)
 # The headless Unreal test starts a real Unreal Editor, so it is only added on a PC that asks for it.
