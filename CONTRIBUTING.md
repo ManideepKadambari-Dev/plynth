@@ -33,7 +33,7 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-`ctest --preset debug` runs the core and CLI test programs in batches of cases, which is much lighter than one program start per case. A failing batch prints the failing case with its file and line, and writes a JUnit report next to the test program. To run single cases by name or tag, use the `debug-case` preset, for example `ctest --preset debug-case -R roof` or `ctest --preset debug-case -L storeys`.
+`ctest --preset debug` runs the core and CLI test programs in batches of cases instead of one program start per case. A failing batch prints the failing case with its file and line, and writes a JUnit report next to the test program. To run single cases by name or tag, use the `debug-case` preset, for example `ctest --preset debug-case -R roof` or `ctest --preset debug-case -L storeys`.
 
 The README has more on other terminals and on screenshots of the window.
 
