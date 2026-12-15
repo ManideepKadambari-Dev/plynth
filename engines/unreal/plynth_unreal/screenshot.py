@@ -330,9 +330,13 @@ def group_slot(description, group_id, names):
 # as a lamp named three_bulb does on its metal.
 def named_slots(mesh, wanted):
     keys = set(slot_key(name) for name in wanted)
+    # A library mesh SM_<Asset> names its slots <Asset>_<material>, so the mesh's own name is taken off the front.
+    own = str(mesh.get_name()) if hasattr(mesh, "get_name") else ""
+    own = slot_key((own[3:] if own.startswith("SM_") else own) + "_") if own else None
     found = []
     for index, known in enumerate(slot_name_keys(mesh)):
-        if any(name in keys or COPY_NUMBER.sub("", name) in keys for name in known):
+        names = known + [name[len(own):] for name in known if own and name.startswith(own)]
+        if any(name in keys or COPY_NUMBER.sub("", name) in keys for name in names):
             found.append(index)
     return found
 

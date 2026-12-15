@@ -430,6 +430,14 @@ class SlotLookupTests(unittest.TestCase):
 
     # The source triangles of the bulb slot are the bulbs only, though the sections list the slots in another order
     # than the mesh does.
+
+    # A library mesh SM_<Asset> names its slots <Asset>_<material>; only the slot whose own part is Bulb counts.
+    def test_named_slots_of_a_library_mesh(self):
+        mesh = chandelier()
+        mesh.get_name = lambda: "SM_LampThreeBulb"
+        for slot, name in zip(mesh.slots, ["LampThreeBulb_Metal", "LampThreeBulb_Bulb"]):
+            slot.material_slot_name = slot.imported_material_slot_name = name
+        self.assertEqual(screenshot.named_slots(mesh, ["Bulb"]), [1])
     def test_source_triangles_follow_the_sections(self):
         mesh = chandelier()
         self.assertEqual(screenshot.source_triangles(mesh, [1]), BULBS)
