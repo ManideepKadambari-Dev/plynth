@@ -1,7 +1,7 @@
 """Small made up lamp parts for the mount and bulb tests (issue 296), in plain Python so the Blender tests and the plain
-tests share them: a stem with a canopy plate, a round bulb, a long bar, a flat panel and a wall plate. Positions are in
-Blender's frame (x right, y back, z up) in metres. A mesh is written as an OBJ file for the cleanup job, or handed to
-the piece rules as faces and points.
+tests share them: a stem with a canopy plate, a round bulb, a long bar, a flat panel, a wall plate and lights hung by
+several cables. Positions are in Blender's frame (x right, y back, z up) in metres. A mesh is written as an OBJ file
+for the cleanup job, or handed to the piece rules as faces and points.
 """
 import math
 
@@ -173,6 +173,17 @@ def triple_pendant():
         mesh.stem(x, 0.0, 0.04, 0.96, 0.002, "Metal")
     return (mesh.box((-0.31, -0.02, 0.01), (0.31, 0.02, 0.04), "Metal")
             .box((-0.30, -0.015, 0.0), (0.30, 0.015, 0.01), "Bulb"))
+
+
+# A ceiling light shaped like a real one: a plain canopy bar on the ceiling, three thin cables down from it and a cup
+# at the foot of each cable with its glowing light inside.
+def canopy_pendant():
+    mesh = Mesh().box((-0.29, -0.025, 0.993), (0.29, 0.025, 1.028), "Metal")
+    for x in (-0.25, 0.0, 0.25):
+        mesh.stem(x, 0.0, 0.18, 0.993, 0.003, "Metal")
+        mesh.stem(x, 0.0, 0.0, 0.18, 0.062, "Metal")
+        mesh.stem(x, 0.0, 0.035, 0.105, 0.032, "Bulb")
+    return mesh
 
 
 # A small wall spot lying with its round base down: a shallow base open underneath as wall bases are, a short arm up

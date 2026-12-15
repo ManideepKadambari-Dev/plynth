@@ -10,7 +10,19 @@ from plynth import mounts, scene
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures"))
 import import_fixtures  # noqa: E402
+import lamp_shapes  # noqa: E402
 import mount_fixtures as fixtures  # noqa: E402
+
+
+# Adds a made up lamp mesh to the scene as one object, each face with its material, so Bulb glows by its name.
+def add_shape(name, shape):
+    obj = import_fixtures.add_mesh(name, shape.points, [ids for ids, _ in shape.faces])
+    names = shape.materials()
+    for material in names:
+        obj.data.materials.append(bpy.data.materials.new(material))
+    for polygon, (_, material) in zip(obj.data.polygons, shape.faces):
+        polygon.material_index = names.index(material)
+    return obj
 
 
 class MountRuleTests(CleanupTest):
@@ -41,6 +53,20 @@ class MountRuleTests(CleanupTest):
         self.assertEqual(found["face"], "bottom")
         sure = self.check("pendant_upside_down", "ceiling")["confidence"]
         self.assertLess(found["confidence"], sure)
+
+    # A light hung by three cables from a plain canopy bar to three glowing cups hangs by the bar, the end of the cables
+    # furthest from the glow. Stored with the bar down, as the real led_triple_pendant is, it turns half about Y.
+    def test_canopy_bar_and_glowing_cups(self):
+        for shape, face, turns in ((lamp_shapes.canopy_pendant(), "top", [0, 0, 0]),
+                                   (lamp_shapes.upside_down(lamp_shapes.canopy_pendant()), "bottom", [0, 180, 0])):
+            with self.subTest(face=face):
+                import_fixtures.reset()
+                add_shape("lamp", shape)
+                found = mounts.find(scene.scene_objects(), "ceiling")
+                self.assertEqual(found["face"], face, found["reason"])
+                self.assertEqual(found["turns"], turns)
+                if any(turns):
+                    self.assertGreaterEqual(found["confidence"], mounts.APPLY_CONFIDENCE)
 
     # A wall light is fixed by its largest flat face that does not glow, here its front, and turns about Z.
     def test_wall_light_back_plate(self):

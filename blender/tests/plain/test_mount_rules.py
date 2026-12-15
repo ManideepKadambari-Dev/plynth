@@ -48,6 +48,12 @@ class MountRuleTests(unittest.TestCase):
         self.assertGreaterEqual(result["confidence"], mount_rules.APPLY_CONFIDENCE)
         self.assert_mount(lamp_shapes.upside_down(lamp_shapes.triple_pendant()), "ceiling", "bottom", [0, 180, 0])
 
+    # A light hung by three cables from a plain canopy bar to three glowing cups hangs by the bar, the end of the cables
+    # furthest from the glow, also when it is stored with the bar down.
+    def test_canopy_bar_and_glowing_cups(self):
+        self.assert_mount(lamp_shapes.canopy_pendant(), "ceiling", "top", [0, 0, 0])
+        self.assert_mount(lamp_shapes.upside_down(lamp_shapes.canopy_pendant()), "ceiling", "bottom", [0, 180, 0])
+
     # A wall light is fixed by its back plate, also when that plate lies down.
     def test_wall_plate(self):
         self.assert_mount(lamp_shapes.wall_plate(), "wall", "back", [0, 0, 0])
