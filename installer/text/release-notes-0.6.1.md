@@ -25,7 +25,7 @@ This release is about four things. Rooms are lit the way a lighting designer wou
 - **Trim and sills.** Skirting boards, cornices, shadow gaps, door and window architraves and sloped sills are built to real sizes, and the sample styles carry them. `plynth details show` and `details set` change them.
 - **Copings and slab edges.** Flat roofs can get parapet copings, and slab edges can get edge bands. `modern` turns both on, `cottage` uses copings with a 60 mm overhang and `industrial` turns both off.
 - **Edge rounding by material.** Parts are rounded by a bevel that fits their material instead of one size for all.
-- **Rules per room type.** `details room-type` sets the skirting and cornice for a kind of room, for example a plain skirting in a kitchen and a cornice in a living room. Any detail can be swapped for a library asset, with Plynth's own as the fallback.
+- **Rules per room type.** `details room-type` sets the skirting and cornice for a kind of room. By default bathrooms, toilets, laundries, storerooms, garages and plant rooms get neither. Any detail can be swapped for a library asset, with Plynth's own as the fallback.
 - **Plan format 18.** The new details are saved in the plan as optional keys. Older plans migrate and build as before, with copings and slab edges off.
 
 ## Interior styles
@@ -36,7 +36,7 @@ This release is about four things. Rooms are lit the way a lighting designer wou
 
 ## Unreal Engine sends
 
-- **The far version no longer draws over the near building** at close range, and the far glass keeps each slot's own material instead of one material for every slot.
+- **The far version no longer draws over the near building.** It drew at every distance before; now it starts where the near parts stop, with no overlap, and casts no shadows. The far glass keeps each slot's own material instead of one material for every slot.
 - **Numbered materials keep their slot.** A material named like `Wood.001` keeps its own slot, instance and textures.
 - **A send check names mistakes.** Any slot left on the default material, or without its pictures, is named in the send report.
 - **Only changed meshes are imported.** Moving one item re-exports its mesh, not eleven. The building's glass is in its own file, so a glass change does not re-import the walls.
