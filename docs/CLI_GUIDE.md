@@ -4038,7 +4038,7 @@ plynth ies import "C:/Lamps/Cove Wash.ies"
 ```
 
 ```json
-{"ok":true,"command":"ies import","result":{"name":"cove_wash","built_in":false,"file":"C:/Users/me/Plynth Library/ies/cove_wash.ies","peak_candela":905.2,"beam_angle":60.0}}
+{"ok":true,"command":"ies import","result":{"name":"cove_wash","built_in":false,"file":"D:/Plynth Library/ies/cove_wash.ies","peak_candela":905.2,"beam_angle":60.0}}
 ```
 
 ### ies remove
