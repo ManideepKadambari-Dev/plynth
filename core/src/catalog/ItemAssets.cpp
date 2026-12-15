@@ -1,6 +1,10 @@
 #include "plynth/core/catalog/ItemAssets.h"
 
+#include "plynth/core/ProjectFiles.h"
+
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -77,6 +81,35 @@ AssetLookup assetLookupFor(const AssetCatalog& catalog)
         const std::optional<AssetRecord> record = catalog.asset(asset);
         if (!record || !filesPresent(*record)) return std::nullopt;
         return itemSizeFrom(record->size);
+    };
+}
+
+
+// An AssetMountLookup that reads info.json, through a cache keyed by file and write time.
+AssetMountLookup assetMountLookupFor(const AssetCatalog& catalog)
+{
+    return [&catalog](std::string_view asset) -> std::optional<AssetMount> {
+        struct Cached {
+            fs::file_time_type written;
+            std::optional<AssetMount> mount;
+        };
+        static std::mutex guard;
+        static std::map<std::string, Cached> cache;
+        const fs::path file = catalog.paths().assetItems / pathFromUtf8(asset) / std::string(kAssetInfoFileName);
+        std::error_code ec;
+        const fs::file_time_type written = fs::last_write_time(file, ec);
+        if (ec) return std::nullopt;
+        const std::string key = pathToUtf8(file);
+        {
+            const std::lock_guard<std::mutex> lock(guard);
+            const auto found = cache.find(key);
+            if (found != cache.end() && found->second.written == written) return found->second.mount;
+        }
+        const AssetInfoRead read = readAssetInfo(file, asset);
+        const std::optional<AssetMount> mount = read.status.ok() ? read.info.mount : std::nullopt;
+        const std::lock_guard<std::mutex> lock(guard);
+        cache[key] = Cached{written, mount};
+        return mount;
     };
 }
 

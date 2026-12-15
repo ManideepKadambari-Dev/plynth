@@ -312,14 +312,17 @@ struct UnrealResult {
 
 UnrealResult readUnrealResult(const Json& result, std::string_view jobId);
 
-// Issue 271: Unreal Engine's lighting (Lumen) lets light through walls thinner than this, in metres.
+// Issue 271: Unreal Engine's lighting (Lumen) lets light through walls thinner than this, in metres. Issue 287: and
+// through slabs thinner than this.
 inline constexpr double kUnrealMinLumenWallThickness = 0.10;
 
 // The plain sentences a send adds to the report's notes (EngineLinkReport::notes, said once per send, never warnings)
 // about the plan's walls that are thinner than kUnrealMinLumenWallThickness, one sentence for each floor that has some,
 // naming up to five wall ids and the thinnest thickness, for example "Floor 1 has 3 walls thinner than 0.10 m (w4, w7,
-// w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." Empty when
-// none is. Thickness comes from the plan as built; nothing is changed.
+// w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." After it, for
+// a floor whose slab (Floor::slabThickness, the slab above the floor) is thinner too: "Floor 1 has a slab 0.06 m thick
+// above it, thinner than 0.10 m: light may leak through it in Unreal Engine. Make it at least 0.10 m thick." Empty when
+// nothing is. Thickness comes from the plan as built; nothing is changed.
 std::vector<std::string> unrealLumenNotes(const Plan& plan);
 
 // The Unreal Editor command line programs of an install folder, for the headless test only: Plynth itself never

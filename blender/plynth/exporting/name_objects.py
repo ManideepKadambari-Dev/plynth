@@ -55,6 +55,12 @@ def rename_meshes(wanted, new_of):
             obj["plynth_collision_for"] = new_of[target]
 
 
+# Returns the name a furniture material's slot is made from: its asset's own name, number and all, so X and X.001 of
+# one asset keep two slots (issue 284), or for a build made before that was kept, the scene name without its number.
+def asset_material_name(entry, mat):
+    return entry.get("source_name") or strip_suffix(mat.name)
+
+
 # Renames the materials the meshes use. A furniture material becomes <Asset>_<name>, so two assets never share
 # a name. Every other name only has its odd characters replaced. Returns {final name: info} where info holds
 # the material, its original name and its entry of the job's materials list (or None). The copy a part slot
@@ -73,7 +79,7 @@ def name_materials(ctx, meshes):
         base = mat.get(BASE_PROPERTY)
         entry = entries.get(base if base else mat.name)
         if base is None and entry is not None and entry.get("asset"):
-            name = "%s_%s" % (pascal(entry["asset"]), sanitize(strip_suffix(mat.name)))
+            name = "%s_%s" % (pascal(entry["asset"]), sanitize(asset_material_name(entry, mat)))
         else:
             name = sanitize(mat.name)
         plan.append((mat, mat.name, entry, unique_name(name, taken)))

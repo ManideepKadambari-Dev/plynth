@@ -25,7 +25,7 @@ using Catch::Matchers::WithinAbs;
 
 namespace {
 
-const std::vector<std::string> kSampleIds{"luxury", "plain", "poor", "shack"};
+const std::vector<std::string> kSampleIds{"classic", "industrial", "luxury", "modern_minimal", "plain", "poor", "scandinavian", "shack"};
 
 // The folder of the sample interior styles.
 std::filesystem::path samplesFolder()
@@ -124,7 +124,7 @@ TEST_CASE("assets tagged with a style come first and the interior schema is vali
     CHECK_FALSE(test::schemaProblem("interior-style.schema.json", bad).empty());
 }
 
-TEST_CASE("the four sample interior styles pass the schema, read and write back the same text", "[core][interiorstyle]")
+TEST_CASE("the sample interior styles pass the schema, read and write back the same text", "[core][interiorstyle]")
 {
     for (const std::string& id : kSampleIds) {
         INFO(id);
@@ -384,7 +384,8 @@ TEST_CASE("an interior style file that breaks the format is refused with where",
     CHECK(parse("{").status.code == ErrorCode::BadFile);
     CHECK(parse("[]").status.code == ErrorCode::BadFile);
     CHECK(parse(R"({"format":"plynth-style","version":1,"id":"a","name":"A"})").status.where == "/format");
-    CHECK(parse(R"({"format":"plynth-interior","version":2,"id":"a","name":"A"})").status.where == "/version");
+    CHECK(parse(R"({"format":"plynth-interior","version":3,"id":"a","name":"A"})").status.where == "/version");
+    CHECK(parse(R"({"format":"plynth-interior","version":0,"id":"a","name":"A"})").status.where == "/version");
     CHECK(parse("{" + head + R"(,"extra":1})").status.where == "/extra");
     CHECK(parse("{" + head + R"(,"materials":{"roof":"x"}})").status.where == "/materials/roof");
     CHECK(parse("{" + head + R"(,"false_ceiling":{"drop":"low"}})").status.where == "/false_ceiling/drop");
@@ -426,14 +427,14 @@ TEST_CASE("user interior styles are saved, listed and replaced in a folder", "[c
     CHECK(saveUserInteriorStyle(user, samplesFolder(), badId).code == ErrorCode::InvalidValue);
 
     InteriorStyleList list = listInteriorStyles(samplesFolder(), user);
-    REQUIRE(list.styles.size() == 5);
-    CHECK(list.styles[4].style == mine);
-    CHECK_FALSE(list.styles[4].sample);
+    REQUIRE(list.styles.size() == kSampleIds.size() + 1);
+    CHECK(list.styles.back().style == mine);
+    CHECK_FALSE(list.styles.back().sample);
 
     std::filesystem::copy_file(user / "mine.interior.json", user / "other.interior.json");
     std::ofstream(user / "broken.interior.json") << "{";
     list = listInteriorStyles(samplesFolder(), user);
-    CHECK(list.styles.size() == 5);
+    CHECK(list.styles.size() == kSampleIds.size() + 1);
     CHECK(list.refused.size() == 2);
     CHECK(listInteriorStyles({}, dir.path() / "nowhere").styles.empty());
 }

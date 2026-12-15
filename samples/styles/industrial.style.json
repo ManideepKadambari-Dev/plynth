@@ -24,7 +24,7 @@
       "enabled": true,
       "profile": "square",
       "height": 0.12,
-      "depth": 0.012
+      "depth": 0.018
     },
     "cornice": {
       "enabled": false

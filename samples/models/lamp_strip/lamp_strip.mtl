@@ -1,0 +1,7 @@
+# Materials of the sample lamp_strip
+newmtl Metal
+Kd 0.550000 0.550000 0.570000
+
+newmtl Bulb
+Kd 1.000000 0.970000 0.900000
+Ke 1.000000 0.920000 0.800000

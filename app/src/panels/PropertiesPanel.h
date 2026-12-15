@@ -70,12 +70,15 @@ class BelowGroundGroup;
 class RuinGroup;
 class RoofShapeGroup;
 class LightingGroup;
+class LightPlanGroup;
+class LightLookGroup;
 class LookGroup;
 class SiteGroup;
 class SurfaceUvGroup;
 class InteriorGroup;
 class InteriorStyleGroup;
 struct MaterialHooks;
+class DetailsGroup;
 class TrimGroup;
 class VariationGroup;
 class Selection;
@@ -487,6 +490,8 @@ private:
     QCheckBox* stepsAtDoors_ = nullptr;
 
     TrimGroup* trimGroup_ = nullptr;
+    DetailsGroup* detailsGroup_ = nullptr;
+    PartAssetGroup* detailAssets_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
     StairCoreGroup* stairCoreGroup_ = nullptr;
@@ -557,6 +562,9 @@ private:
     PartAssetGroup* frameAssets_ = nullptr;
     PartAssetGroup* lightWellAssets_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
+    LightPlanGroup* roomLightPlan_ = nullptr;
+    LightLookGroup* lightLook_ = nullptr;
+    LightPlanGroup* buildingLightPlan_ = nullptr;
     InteriorStyleGroup* roomInteriorStyle_ = nullptr;
     InteriorStyleGroup* buildingInteriorStyle_ = nullptr;
     QLabel* dormerId_ = nullptr;

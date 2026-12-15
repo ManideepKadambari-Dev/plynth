@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Plynth VERSION 0.6.0 LANGUAGES CXX)
+project(Plynth VERSION 0.6.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,6 +12,7 @@ if(MSVC)
 endif()
 
 include(cmake/PlynthPch.cmake)
+include(cmake/PlynthCatchTests.cmake)
 
 option(PLYNTH_BUILD_TESTS "Build the unit tests" ON)
 # The headless Unreal test starts a real Unreal Editor, so it is only added on a PC that asks for it.

@@ -17,6 +17,8 @@
 #include "tools/LightStripTool.h"
 #include "panels/ItemLookGroup.h"
 #include "panels/LightingGroup.h"
+#include "panels/LightLookGroup.h"
+#include "panels/LightPlanGroup.h"
 #include "panels/LookGroup.h"
 #include "panels/RailingGroup.h"
 #include "panels/OpeningFitGroup.h"
@@ -65,6 +67,7 @@
 #include <plynth/core/Items.h>
 #include <plynth/core/LightOutput.h>
 #include <plynth/core/LightStrips.h>
+#include <plynth/core/ArchDetails.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Roofs.h>
@@ -465,6 +468,10 @@ void PropertiesPanel::buildNothingPage()
     for (QWidget* editor : lightingGroup_->editors())
         editors_.push_back(editor);
 
+    buildingLightPlan_ = new LightPlanGroup(controller_, selection_, grid, LightPlanGroup::Target::Building, this);
+    for (QWidget* editor : buildingLightPlan_->editors())
+        editors_.push_back(editor);
+
     lookGroup_ = new LookGroup(document_, controller_, grid, this);
     for (QWidget* editor : lookGroup_->editors())
         editors_.push_back(editor);
@@ -511,6 +518,9 @@ void PropertiesPanel::buildNothingPage()
                                               []() { return plynth::Id(plynth::kRoofDefaultPartId); }, this);
 
     trimGroup_ = new TrimGroup(document_, controller_, grid, this);
+    detailsGroup_ = new DetailsGroup(document_, controller_, grid, this);
+    detailAssets_ = new PartAssetGroup(document_, controller_, detailsGroup_->grid(), materialHooks(),
+                                       []() { return plynth::Id(plynth::kDetailsPartId); }, this);
     variationGroup_ = new VariationGroup(document_, controller_, grid, this);
     for (QWidget* editor : variationGroup_->editors())
         editors_.push_back(editor);
@@ -1855,6 +1865,10 @@ void PropertiesPanel::buildRoomPage()
         editors_.push_back(editor);
     connect(&controller_, &ToolController::furnishingChanged, furnishGroup_, &FurnishGroup::refresh);
 
+    roomLightPlan_ = new LightPlanGroup(controller_, selection_, grid, LightPlanGroup::Target::Room, this);
+    for (QWidget* editor : roomLightPlan_->editors())
+        editors_.push_back(editor);
+
     roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
     editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
 
@@ -2103,6 +2117,7 @@ void PropertiesPanel::refreshRoom()
     flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();
+    roomLightPlan_->refresh();
     roomInteriorStyle_->refresh();
 }
 
@@ -2855,8 +2870,11 @@ void PropertiesPanel::refreshNothing()
     fillRoofEditor(roofDefault_, document_.plan().roof);
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
+    detailsGroup_->refresh();
+    detailAssets_->refresh();
     variationGroup_->refresh();
     lightingGroup_->refresh();
+    buildingLightPlan_->refresh();
     lookGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
@@ -3370,7 +3388,7 @@ void PropertiesPanel::buildLightPage()
     lightId_ = addLabelRow(grid, tr("Light"));
     lightKind_ = addComboRow(grid, tr("Kind"),
                              tr("A ceiling light hangs below the ceiling, a wall light sits on a wall and a standing "
-                                "lamp stands on the floor. The build makes a warm white point light, with no fitting."));
+                                "lamp stands on the floor. Without a fixture the build makes a plain point light."));
     lightKind_->addItem(tr("Ceiling light"), static_cast<int>(plynth::LightKind::Ceiling));
     lightKind_->addItem(tr("Wall light"), static_cast<int>(plynth::LightKind::Wall));
     lightKind_->addItem(tr("Standing lamp"), static_cast<int>(plynth::LightKind::Standing));
@@ -3397,6 +3415,10 @@ void PropertiesPanel::buildLightPage()
         if (light != nullptr && light->asset.has_value())
             runItemCommand(std::make_unique<plynth::SetLightAssetCommand>(light->id, std::nullopt));
     });
+
+    lightLook_ = new LightLookGroup(controller_, selection_, grid, this);
+    for (QWidget* editor : lightLook_->editors())
+        editors_.push_back(editor);
 
     connect(lightKind_, &QComboBox::activated, this, [this]() { editLight(false); });
     connect(lightHeight_, &QDoubleSpinBox::valueChanged, this, [this]() { editLight(false); });
@@ -3496,6 +3518,7 @@ void PropertiesPanel::refreshLight()
     lightRoom_->setText(room);
     lightAsset_->setText(light->asset.has_value() ? fromCore(*light->asset) : tr("None"));
     lightPlain_->setVisible(light->asset.has_value());
+    lightLook_->refresh();
 }
 
 // Picks a lamp asset for the selected light marker and swaps it in. The check that the asset is in the library is the
@@ -4391,7 +4414,8 @@ void PropertiesPanel::refreshItem()
     const plynth::GeneratorItemLookup generatorLookup =
         isGenerator && host != nullptr ? plynth::generatorItemLookupFor(host->generators(), host->addonCache())
                                        : plynth::GeneratorItemLookup();
-    for (const plynth::ItemProblem& problem : plynth::checkItem(*floor, *item, lookup, generatorLookup)) {
+    const plynth::AssetMountLookup mountLookup = catalog != nullptr ? plynth::assetMountLookupFor(*catalog) : plynth::AssetMountLookup();
+    for (const plynth::ItemProblem& problem : plynth::checkItem(*floor, *item, lookup, generatorLookup, mountLookup)) {
         if (problem.kind == plynth::ItemProblemKind::GeneratorChanged)
             generatorChanged = true;
         else if (problem.kind == plynth::ItemProblemKind::MissingGenerator ||

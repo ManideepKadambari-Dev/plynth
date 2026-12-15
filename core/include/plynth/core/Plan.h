@@ -1,6 +1,8 @@
 #pragma once
 
+#include "DetailSizes.h"
 #include "FinishSettings.h"
+#include "LightRole.h"
 #include "Status.h"
 
 #include <cstddef>
@@ -559,6 +561,15 @@ struct Stair {
     bool operator==(const Stair&) const = default;
 };
 
+// A light's level in one light scene (LightPlan.h): scene names an entry of kLightScenes, level runs from 0 (off)
+// to 1 (full).
+struct SceneLevel {
+    std::string scene;
+    double level = 1.0;
+
+    bool operator==(const SceneLevel&) const = default;
+};
+
 // A light marker (plan format 7): where the build puts a point light. x and y are plan metres, z is the height
 // above the floor, from 0 to the floor's ceiling height. room is the room it stands in, kept up to date by the
 // light and room commands like an item's room. No fixture is built: a lamp is a catalog asset.
@@ -570,9 +581,20 @@ struct LightMarker {
     double y = 0.0;
     double z = 0.0;
     // Plan format 14. A lamp asset of the library that stands in for the marker: the build puts it where the marker is, its
-    // bulb (AssetLight::offset) at the marker's place, and the marker's light stays as it is (power, colour, place). Empty:
-    // the marker is only a light, as before. A missing or unusable asset leaves just the light.
+    // first bulb (AssetLight::offset) at the marker's place. A lamp that carries lights gives them in place of the
+    // marker's light (issue 291); one without keeps the marker's light (power, colour, place). Empty: the marker is only
+    // a light, as before. A missing or unusable asset leaves just the light.
     std::optional<std::string> asset;
+    // Plan format 18 (issues 297 and 299), each written only when set. LightPlan.h has the rules.
+    std::optional<std::string> fixture;   // "fixture": a fixture type (LightFixtures.h) Plynth builds round the light
+    std::optional<LightRole> role;        // "role": main, task or accent
+    double rotation = 0.0;                // "rotation": degrees on the plan, the way a wall fixture faces, like an item's
+    std::optional<double> lumens;         // "lumens": its output; empty takes markerLumens (LightOutput.h)
+    std::optional<double> kelvin;         // "kelvin": its colour temperature; empty is the warm white of older plans
+    std::optional<std::string> ies;       // "ies": the IES profile that shapes its beam (IesProfiles.h)
+    bool iesBrightness = false;           // "ies_brightness": the profile's own brightness instead of lumens
+    std::vector<SceneLevel> scenes;       // "scenes": its level in each light scene, sorted by scene, each once
+    bool planned = false;                 // "planned": made by the light plan, which clears and replaces it
 
     bool operator==(const LightMarker&) const = default;
 };
@@ -1204,6 +1226,58 @@ struct SurfaceUv {
     bool operator==(const SurfaceUv&) const = default;
 };
 
+// Architectural details (issue 298, plan format 18, ArchDetails.h): parapet copings, slab edge bands, the catalog
+// assets that replace Plynth's trim and details, and which room types get skirting and cornices. Written as the plan's
+// "details" only when it is not the default.
+
+// A coping on top of every flat roof parapet: thickness tall, overhang past each face of the parapet. Off in a plan
+// that does not say, so older plans build as before; a new project turns it on (NewProject.h).
+struct CopingDetail {
+    bool enabled = false;
+    double thickness = kCopingThickness;
+    double overhang = kCopingOverhang;
+    std::optional<std::string> material; // empty: the project's outside wall material
+
+    bool operator==(const CopingDetail&) const = default;
+};
+
+// A band round the outside walls at every floor line above the lowest floor, over the slab's edge. profile names a
+// trim profile (TrimProfiles.h).
+struct SlabEdgeDetail {
+    bool enabled = false;
+    std::string profile = "slab_edge";
+    double height = kSlabEdgeHeight;
+    double depth = kSlabEdgeDepth;
+    std::optional<std::string> material; // empty: the project's outside wall material
+
+    bool operator==(const SlabEdgeDetail&) const = default;
+};
+
+// Skirting and cornices in the rooms of one room type, over the built-in rule for that type (ArchDetails.h). Empty
+// keeps the built-in rule.
+struct RoomTypeTrim {
+    std::string roomType;
+    std::optional<bool> skirting;
+    std::optional<bool> cornice;
+
+    bool operator==(const RoomTypeTrim&) const = default;
+};
+
+struct PlanDetails {
+    CopingDetail coping;                    // "coping"
+    SlabEdgeDetail slabEdge;                // "slab_edge"
+    // "assets": the catalog asset for each detail role of the part "details" (PartAssets.h). Empty: Plynth's own.
+    std::optional<PartAsset> skirtingAsset; // "skirting", fit Run along every straight piece
+    std::optional<PartAsset> corniceAsset;  // "cornice", fit Run
+    std::optional<PartAsset> casingAsset;   // "casing", fit Box round the casing of each door face
+    std::optional<PartAsset> sillAsset;     // "sill", fit Run
+    std::optional<PartAsset> copingAsset;   // "coping", fit Run along every parapet side
+    std::optional<PartAsset> slabEdgeAsset; // "slab_edge", fit Run
+    std::vector<RoomTypeTrim> roomTypes;    // "room_types", each room type once
+
+    bool operator==(const PlanDetails&) const = default;
+};
+
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
 // roof is the default for every roof section without an entry of its own in roofSections.
 // groundFloor (plan format 8) is the floor at ground level; floors below it in plan order lie below the ground,
@@ -1225,6 +1299,11 @@ struct Plan {
     std::vector<SurfaceUv> surfaceUvs;     // "surface_uvs", sorted by slot, each slot once
     // Plan 0.4.3, written only when set.
     std::optional<std::string> interiorStyle; // "interior_style": the style last applied to the whole building
+    // Plan format 18, written only when not the default.
+    PlanDetails details;                      // "details"
+    // Plan format 18, written only when set. The light scene the build and the exports use (LightPlan.h): every
+    // light takes its level in that scene. Empty: every light at full, as before.
+    std::optional<std::string> lightScene; // "light_scene"
 
     bool operator==(const Plan&) const = default;
 };
@@ -1363,6 +1442,7 @@ bool isValidId(std::string_view id);
 // Plan format 15: the shape fields by the checks of PlanShapes.h (room level offset, wall lean and batter, jali fill,
 // decals, shells and their openings), every new PartAsset by checkPartAssetValues, and the ids of decals, shells and
 // shell openings unique across the plan. A decal whose wall is gone is allowed: the build reports it.
+// Plan format 18: the details by checkPlanDetails (ArchDetails.h).
 Status checkPlan(const Plan& plan);
 
 // Checks one part asset: id well formed, size sides finite and above 0, materials and hiddenParts by the rules of an

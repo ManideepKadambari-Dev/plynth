@@ -680,6 +680,9 @@ MaterialSettings readSettings(const Json& json, const std::string& where)
         if (!emissive->is_object()) throw where + "/emissive";
         s.emissiveColour = readNumbers<3>(*emissive, "colour", where + "/emissive", std::array<double, 3>{0.0, 0.0, 0.0});
         s.emissiveStrength = readNumber(*emissive, "strength", where + "/emissive", 0.0);
+        if (const Json* follows = member(*emissive, "follows_lights"); follows != nullptr && follows->is_boolean()) {
+            s.emissiveFollowsLights = follows->get<bool>();
+        }
     }
     return s;
 }

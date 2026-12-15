@@ -1,0 +1,539 @@
+{
+  "format": "plynth-lamp-lab",
+  "version": 1,
+  "ceiling_height": 2.8,
+  "lamps": [
+    {
+      "item": "pendant",
+      "asset": "lamp_pendant",
+      "placed": "ceiling",
+      "kind": "ceiling",
+      "stored_face": "top",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            1.5,
+            2.2,
+            2.16
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            0.06
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1.2,
+        -1
+      ]
+    },
+    {
+      "item": "pendant_upside_down",
+      "asset": "lamp_pendant_upside_down",
+      "placed": "ceiling",
+      "kind": "ceiling",
+      "stored_face": "bottom",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            3,
+            2.2,
+            2.16
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            0.06
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1.2,
+        -1
+      ]
+    },
+    {
+      "item": "three_bulb",
+      "asset": "lamp_three_bulb",
+      "placed": "ceiling",
+      "kind": "ceiling",
+      "stored_face": "top",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            4.65,
+            2.2,
+            2.38
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        },
+        {
+          "centre": [
+            4.9,
+            2.2,
+            2.38
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        },
+        {
+          "centre": [
+            5.15,
+            2.2,
+            2.38
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            -0.25,
+            0,
+            0.04
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        },
+        {
+          "centre": [
+            0,
+            0,
+            0.04
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        },
+        {
+          "centre": [
+            0.25,
+            0,
+            0.04
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1.2,
+        -0.9
+      ]
+    },
+    {
+      "item": "tube",
+      "asset": "lamp_tube",
+      "placed": "ceiling",
+      "kind": "ceiling",
+      "stored_face": "top",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "tube",
+      "bulbs": [
+        {
+          "centre": [
+            3.2,
+            3.6,
+            2.755
+          ],
+          "size": [
+            1.16,
+            0.03,
+            0.03
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            0.015
+          ],
+          "size": [
+            1.16,
+            0.03,
+            0.03
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1,
+        -0.8
+      ]
+    },
+    {
+      "item": "sconce",
+      "asset": "lamp_sconce",
+      "placed": "wall",
+      "kind": "wall",
+      "stored_face": "back",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            1.5,
+            0.72,
+            1.77
+          ],
+          "size": [
+            0.06,
+            0.06,
+            0.06
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            -0.045,
+            0.17
+          ],
+          "size": [
+            0.06,
+            0.06,
+            0.06
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1.2,
+        -0.2
+      ]
+    },
+    {
+      "item": "sconce_plate_down",
+      "asset": "lamp_sconce_plate_down",
+      "placed": "wall",
+      "kind": "wall",
+      "stored_face": "bottom",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            3,
+            0.72,
+            1.77
+          ],
+          "size": [
+            0.06,
+            0.06,
+            0.06
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            -0.045,
+            0.17
+          ],
+          "size": [
+            0.06,
+            0.06,
+            0.06
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1.2,
+        -0.2
+      ]
+    },
+    {
+      "item": "wall_spot",
+      "asset": "lamp_wall_spot",
+      "placed": "wall",
+      "kind": "wall",
+      "stored_face": "back",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "rect",
+      "bulbs": [
+        {
+          "centre": [
+            4.6,
+            0.75,
+            1.845
+          ],
+          "size": [
+            0.05,
+            0.05,
+            0.01
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            -0.06,
+            0.045
+          ],
+          "size": [
+            0.05,
+            0.05,
+            0.01
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        0.8,
+        -0.9
+      ]
+    },
+    {
+      "item": "floor_lamp",
+      "asset": "lamp_floor",
+      "placed": "stand",
+      "kind": "stand",
+      "stored_face": "bottom",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            10,
+            5,
+            1.49
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            1.49
+          ],
+          "size": [
+            0.08,
+            0.08,
+            0.08
+          ]
+        }
+      ],
+      "camera": [
+        -0.6,
+        -0.6,
+        1
+      ]
+    },
+    {
+      "item": "table_lamp",
+      "asset": "lamp_table",
+      "placed": "stand",
+      "kind": "stand",
+      "stored_face": "bottom",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "point",
+      "bulbs": [
+        {
+          "centre": [
+            8.5,
+            3,
+            1.11
+          ],
+          "size": [
+            0.06,
+            0.06,
+            0.06
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            0.36
+          ],
+          "size": [
+            0.06,
+            0.06,
+            0.06
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        0.6,
+        0.8
+      ]
+    },
+    {
+      "item": "strip",
+      "asset": "lamp_strip",
+      "placed": "ceiling",
+      "kind": "ceiling",
+      "stored_face": "top",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "rect",
+      "bulbs": [
+        {
+          "centre": [
+            8.5,
+            5.24,
+            2.7895
+          ],
+          "size": [
+            0.99,
+            0.016,
+            0.003
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            0.0015
+          ],
+          "size": [
+            0.99,
+            0.016,
+            0.003
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        -0.6,
+        -1
+      ]
+    },
+    {
+      "item": "downlight",
+      "asset": "lamp_downlight",
+      "placed": "ceiling",
+      "kind": "ceiling",
+      "stored_face": "top",
+      "bulb_slots": [
+        "Bulb"
+      ],
+      "light": "rect",
+      "bulbs": [
+        {
+          "centre": [
+            7.5,
+            1.5,
+            2.7875
+          ],
+          "size": [
+            0.1,
+            0.1,
+            0.005
+          ]
+        }
+      ],
+      "asset_bulbs": [
+        {
+          "centre": [
+            0,
+            0,
+            0.0025
+          ],
+          "size": [
+            0.1,
+            0.1,
+            0.005
+          ]
+        }
+      ],
+      "camera": [
+        0,
+        1,
+        -1.2
+      ]
+    }
+  ]
+}

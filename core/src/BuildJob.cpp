@@ -28,6 +28,8 @@
 #include "PlanRingClean.h"
 #include "catalog/MapExtras.h"
 #include "parts/RoofCuts.h"
+#include "details/TrimAssets.h"
+#include "plynth/core/ArchDetails.h"
 
 #include <algorithm>
 #include <cmath>
@@ -694,9 +696,6 @@ Json roofJson(const RoofBuild& r, const RoofMaterialIds* ids)
     return json;
 }
 
-// Watts of a light for each unit of glow strength of its bulb material (the same as the light strip glow, 2 W).
-constexpr double kWattsPerGlowStrength = 2.0;
-
 // A vector turned the way an asset is turned in the build: about its x, then y, then z (Blender Euler XYZ).
 Vec3 turnedLikeAsset(Vec3 v, double rx, double ry, double rz)
 {
@@ -725,6 +724,10 @@ SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, dou
     spot.type = light.type;
     spot.width = light.width;
     spot.height = light.height;
+    spot.radius = light.radius;
+    spot.length = light.length;
+    spot.ies = light.ies.value_or(std::string());
+    spot.iesBrightness = light.iesBrightness;
     return spot;
 }
 
@@ -842,7 +845,7 @@ Json finishLightsJson(const FloorFinish& finish)
         entry["kind"] = std::string(lightKindName(l.kind));
         entry["location"] = xyz(l.location);
         entry["power"] = l.power;
-        entry["color"] = xyz(kLightColour);
+        entry["color"] = xyz(l.colour);
         list.push_back(std::move(entry));
     }
     return list;
@@ -1783,7 +1786,7 @@ PartAssetLookup partAssetLookup(const BuildAssetSource& assets)
     return [&assets](std::string_view id) -> std::optional<PartAssetState> {
         const std::optional<BuildAssetState> state = assets(id);
         if (!state) return std::nullopt;
-        return PartAssetState{state->broken, state->problem, state->size, state->light};
+        return PartAssetState{state->broken, state->problem, state->size, state->lights};
     };
 }
 
@@ -2213,10 +2216,11 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         };
         GeneratorFloorBuild* generatorFloor = index < made.floors.size() ? &made.floors[index] : nullptr;
         std::size_t nextBuilt = 0;
-        // A light marker with a lamp asset puts the asset where the marker is, its bulb at the marker's place. The marker's
-        // own light stays, so the asset's light is not added again.
+        // A light marker with a lamp asset puts the asset where the marker is, its first bulb at the marker's place. A lamp
+        // that carries lights gives its own lights in place of the marker's (issue 291); one with none keeps the marker's.
         std::vector<Item> placedItems = floor.items;
         std::set<Id> markerItems;
+        std::set<Id> lampMarkers;
         if (assets) {
             for (const LightMarker& marker : floor.lights) {
                 if (!marker.asset) continue;
@@ -2226,12 +2230,15 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 stand.asset = *marker.asset;
                 stand.room = marker.room;
                 stand.size = lamp && lamp->size ? *lamp->size : ItemSize{0.3, 0.3, 0.3};
-                const std::array<double, 3> bulb = lamp && lamp->light ? lamp->light->offset : std::array<double, 3>{0.0, 0.0, 0.0};
+                const bool carries = lamp && !lamp->broken && !lamp->lights.empty();
+                const std::array<double, 3> bulb = carries ? lamp->lights.front().offset : std::array<double, 3>{0.0, 0.0, 0.0};
                 stand.x = marker.x - bulb[0];
                 stand.y = marker.y + bulb[1];
                 stand.z = std::max(0.0, marker.z - bulb[2]);
+                stand.rotation = marker.rotation;
                 placedItems.push_back(std::move(stand));
-                markerItems.insert(marker.id);
+                if (carries) lampMarkers.insert(marker.id);
+                else markerItems.insert(marker.id);
             }
         }
         for (const Item& item : placedItems) {
@@ -2264,7 +2271,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 plan.problems.push_back(checkProblem("asset_broken", BuildSeverity::Error, message, floor.id, item.id));
                 continue;
             }
-            used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials, state->light});
+            used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials, state->glows});
             const ItemPlacement placement = itemPlacement(item, level + levelAt(floor, {item.x, item.y}));
             ItemBuild built;
             built.id = item.id;
@@ -2277,9 +2284,11 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             built.wall = item.wall;
             addWarnings(item);
             addLook(item, floor, *state, built);
-            if (state->light && !markerItems.count(item.id)) {
-                assetLights.push_back(assetLightAt(item.id, *state->light, built.location, built.rotationX, built.rotationY,
-                                                   built.rotationZ));
+            if (!markerItems.count(item.id)) {
+                for (const AssetLight& light : state->lights) {
+                    assetLights.push_back(assetLightAt(item.id, light, built.location, built.rotationX, built.rotationY,
+                                                       built.rotationZ));
+                }
             }
             build.items.push_back(std::move(built));
         }
@@ -2353,8 +2362,27 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         {
             std::vector<WorldPolygon> atFloor = floorHoles;
             atFloor.insert(atFloor.end(), ceilingHoles.begin(), ceilingHoles.end());
-            finish.trim = trimBuild(floor, current, project.settings.trim, atFloor, ceilingHoles);
+            TrimOptions trimOptions;
+            trimOptions.details = &project.plan.details;
+            trimOptions.bevel = trimBevel(surfaceDefaultMaterial(project, Surface::Trim).material.value_or(std::string()));
+            finish.trim = trimBuild(floor, current, project.settings.trim, atFloor, ceilingHoles, trimOptions);
             dropRuinedTrim(finish.trim, ruinHere.gaps);
+            // The catalog assets the plan's details put on the trim (issue 298) join the floor's part assets.
+            {
+                PartInput input;
+                input.project = &project;
+                input.floor = &floor;
+                input.floorIndex = index;
+                input.levels = &levels;
+                input.floors = &plan.floors;
+                input.asset = partAssetLookup(assets);
+                detailassets::TrimAssetSwap swapped = detailassets::swapTrimAssets(input, project.plan.details, finish.trim);
+                for (BuildProblem& problem : swapped.problems) plan.problems.push_back(std::move(problem));
+                for (PartAssetPlacement& placement : swapped.placements) {
+                    if (!partObjects.insert(placement.object).second) continue;
+                    plan.partAssets.back().push_back(std::move(placement));
+                }
+            }
             for (const TrimBuild& t : finish.trim) {
                 if (!t.profileMissing) continue;
                 const std::string kind(trimKindName(t.kind));
@@ -2421,7 +2449,8 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             finish.openingAssets.push_back(std::move(placement));
             used.emplace(*chosen, BuildAsset{*chosen, state->blendFile, state->materials});
         }
-        finish.lights = floorLights(floor, level);
+        finish.lights = floorLights(floor, level, project.plan.lightScene);
+        std::erase_if(finish.lights, [&](const LightBuild& light) { return lampMarkers.count(light.id) > 0; });
         plan.finish.push_back(std::move(finish));
         plan.floorMaterials.push_back(floorMaterials(project, floor, current, checker, namer));
         plan.collision.push_back(floorCollision(floor, current));
@@ -2682,12 +2711,14 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
             assetMaterials.push_back(std::move(material));
         }
         asset["materials"] = std::move(assetMaterials);
-        if (a.light && !a.light->bulbSlots.empty()) {
-            Json glow = Json::object();
-            glow["slots"] = a.light->bulbSlots;
-            glow["colour"] = Json::array({a.light->colour[0], a.light->colour[1], a.light->colour[2]});
-            glow["strength"] = a.light->power / kWattsPerGlowStrength;
-            asset["glow"] = std::move(glow);
+        if (!a.glows.empty()) {
+            Json glows = Json::array();
+            for (const AssetGlowLook& look : a.glows) {
+                glows.push_back(Json{{"slot", look.slot},
+                                     {"colour", Json::array({look.colour[0], look.colour[1], look.colour[2]})},
+                                     {"strength", glowBlenderStrength(look.nits)}});
+            }
+            asset["glows"] = std::move(glows);
         }
         assetList.push_back(std::move(asset));
     }

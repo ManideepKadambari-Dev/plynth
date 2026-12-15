@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LightRole.h"
 #include "Status.h"
 
 #include <nlohmann/json.hpp>
@@ -44,11 +45,14 @@ struct PartTextureBudget {
 // Issue 252: lights. Off, lights keep today's shadows and range. On, every light casts shadows only when the
 // project default or its own choice says so, its range is fitted to its room, and a room holds at most
 // shadowLightsPerRoom lights that cast shadows (the loudest keep them, the rest are listed in the report).
+// role and realLight (issue 295) count whether the budget is on or not: they change what an Unreal Engine send makes.
 struct LightChoice {
     std::optional<bool> shadow; // empty: the project default
     std::optional<double> range; // metres; empty: fitted to the room when the project fits ranges
+    std::optional<LightRole> role; // empty: the role its kind gives (LightBudgetPlan.h defaultLightRole)
+    std::optional<bool> realLight; // empty: a real light for a main or task light, glow only for an accent light
 
-    bool isDefault() const { return !shadow && !range; }
+    bool isDefault() const { return !shadow && !range && !role && !realLight; }
     bool operator==(const LightChoice&) const = default;
 };
 

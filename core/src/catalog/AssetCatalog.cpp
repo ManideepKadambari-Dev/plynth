@@ -874,11 +874,19 @@ Status AssetCatalog::editAsset(std::string_view id, const AssetEdit& edit)
         }
         if (edit.license) info.license = *edit.license;
         if (edit.author) info.author = *edit.author;
-        if (edit.light) {
-            if (Status s = checkAssetLight(*edit.light); !s.ok()) return s;
-            info.light = *edit.light;
-        } else if (edit.clearLight) {
-            info.light.reset();
+        if (edit.clearLight) {
+            info.lights.clear();
+            info.glows.clear();
+        }
+        if (edit.lights) {
+            for (const AssetLight& light : *edit.lights) {
+                if (Status s = checkAssetLight(light); !s.ok()) return s;
+            }
+            info.lights = *edit.lights;
+        }
+        if (edit.glows) {
+            if (Status s = checkAssetGlows(*edit.glows); !s.ok()) return s;
+            info.glows = *edit.glows;
         }
 
         if (Status s = writeAssetInfo(file, info); !s.ok()) return s;

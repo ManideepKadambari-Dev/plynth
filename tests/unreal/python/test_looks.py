@@ -111,7 +111,8 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(needed, [])
 
     # Far glass: the glass component stops at the distance and an opaque twin takes over from there, with the glass
-    # keys swapped and the other slots kept; slot keys read from the mesh go on in slot order.
+    # keys swapped and the other slots left to the mesh's own material, as on the component itself; slot keys read
+    # from the mesh go on in slot order.
     def test_far_glass(self):
         specs = [bp.spec("Shell_f1_Glass", "mesh", "shell", mesh="/Game/G", materials=[]),
                  bp.spec("Shell_f1", "mesh", "shell", mesh="/Game/S", materials=[])]
@@ -123,7 +124,7 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(near["values"]["max_distance"], 8000.0)
         self.assertEqual(near["values"]["materials"], [])
         self.assertEqual(far["values"]["min_distance"], 8000.0)
-        self.assertEqual(far["values"]["materials"], ["frame", "glass_clear@far"])
+        self.assertEqual(far["values"]["materials"], ["", "glass_clear@far"])
         self.assertIn("Plynth.FarGlass", far["values"]["tags"])
         self.assertIs(far["values"]["collision"], False)
         self.assertNotIn("collision", near["values"])
@@ -143,6 +144,40 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual((twin["values"]["min_distance"], twin["values"]["max_distance"]), (8000.0, 20000.0))
         self.assertNotIn("max_distance", shed["values"])
         self.assertNotIn("min_distance", shed["values"])
+
+    # Issue 283: the twin of a library asset with many slots, which names no materials, changes only its glass slot;
+    # every other slot keeps the mesh's own material, never one key on all of them.
+    def test_far_glass_library_asset_keeps_each_slot(self):
+        car = bp.spec("Lib_car_0", "mesh", "props", mesh="/Game/Car", materials=[], tags=["Library.Asset:car"])
+        slots = ["seat", "seat", "paint", "glass_clear", "tyre"]
+        out, needed = looks.apply([car], looks.read(job_looks(far_glass={"distance": 60})), lambda item: list(slots),
+                                  lambda key: key in GLASS, lambda key: False)
+        near, twin = out
+        self.assertEqual(twin["values"]["materials"], ["", "", "", "glass_clear@far", ""])
+        self.assertNotIn("slots", twin["values"])
+        self.assertEqual(near["values"]["materials"], [])
+        self.assertEqual(twin["values"]["min_distance"], 6000.0)
+        self.assertEqual(near["values"]["max_distance"], 6000.0)
+        self.assertEqual(needed, [("glass_clear", "far")])
+
+    # A component that names its materials by slot keeps them on its twin, with only the glass swapped.
+    def test_far_glass_named_slots(self):
+        win = bp.spec("Win", "instanced", "openings", mesh="/Game/W", materials=["frame", "glass_clear"],
+                      slots=["Frame", "Glass"], instances=[bp.transform()])
+        out, _ = apply([win], looks.read(job_looks(far_glass={"distance": 50})))
+        twin = out[1]
+        self.assertEqual(twin["values"]["materials"], ["frame", "glass_clear@far"])
+        self.assertEqual(twin["values"]["slots"], ["Frame", "Glass"])
+
+    # The far version of the building never gets a far glass twin, whatever its mesh's slots show.
+    def test_far_version_gets_no_twin(self):
+        far = bp.spec(assembly.FAR_NAME, "instanced", "shell", mesh="/Game/Far", materials=[], slots=[],
+                      instances=[bp.transform()], min_draw_cm=20000.0, far=True)
+        out, needed = looks.apply([far], looks.read(job_looks(far_glass={"distance": 60})),
+                                  lambda item: ["glass_clear"], lambda key: key in GLASS, lambda key: False)
+        self.assertEqual([item["name"] for item in out], [assembly.FAR_NAME])
+        self.assertNotIn("max_distance", out[0]["values"])
+        self.assertEqual(needed, [])
 
     # Fake interiors swap the glass for the interior window and make no twin, even with far glass on.
     def test_interiors(self):
@@ -194,6 +229,49 @@ class ApplyTests(unittest.TestCase):
     def test_assembly_instance_data(self):
         self.assertEqual(assembly.instance_data([0.5, 0.5]), [0.5, 0.5, 1.0, 0.0, 0.0, 0.0])
         self.assertEqual(assembly.instance_data(None), [1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+
+
+class Material:
+    # A material asset that knows its path.
+    def __init__(self, path):
+        self.path = path
+
+    def get_path_name(self):
+        return self.path + "." + self.path.rsplit("/", 1)[-1]
+
+
+class Slot:
+    # A mesh slot with its names and the material it shows.
+    def __init__(self, name, material=None):
+        self.props = {"material_slot_name": name, "imported_material_slot_name": name, "material_interface": material}
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+
+class SlotKeyTests(unittest.TestCase):
+    # Issue 283: a slot gets the key of its exact name, from the building's materials file or a library asset's own; a
+    # shorter form of its name counts only when the slot shows that key's instance, so the slots of a library car
+    # never all take the one key a shortened name finds.
+    def test_shown_key(self):
+        from plynth_unreal.context import Context
+
+        class Ctx:
+            slot_key = Context.slot_key
+
+        ctx = Ctx()
+        seat = Material("/Game/Plynth/Library/Car/MI_Car_Seat")
+        ctx.slot_keys = {"car_seat": "Car_Seat", "wall": "Wall"}
+        ctx.instances = {"Car_Seat": seat, "Wall": Material("/Game/B/MI_Wall")}
+        ctx.library_docs = [{"doc": {"slots": [{"slot": "Car_Glass", "material": "Car_Glass"}]}}]
+        library = looks_step.library_slot_keys(ctx)
+        self.assertEqual(looks_step.shown_key(ctx, Slot("Car_Seat", seat), library), "Car_Seat")
+        self.assertEqual(looks_step.shown_key(ctx, Slot("Car_Glass", Material("/Game/L/MI_Car_Glass")), library),
+                         "Car_Glass")
+        self.assertEqual(looks_step.shown_key(ctx, Slot("Car_Seat_Back", Material("/Game/L/MI_Car_Paint")), library),
+                         "")
+        self.assertEqual(looks_step.shown_key(ctx, Slot("Car_Seat_Back", seat), library), "Car_Seat")
+        self.assertEqual(looks_step.shown_key(ctx, Slot("Tyre"), library), "")
 
 
 class PlanTests(unittest.TestCase):
@@ -369,9 +447,39 @@ class ComponentTests(unittest.TestCase):
         components.write_looks(many, {"min_distance": 6000.0}, True)
         self.assertEqual(many.props["num_custom_data_floats"], 6)
         self.assertEqual(len(many.props["data"]), 12)
-        self.assertEqual(many.props["instance_start_cull_distance"], 6000)
-        self.assertEqual(many.props["instance_end_cull_distance"], 0)
+        self.assertEqual(many.props["instance_min_draw_distance"], 6000)
+        self.assertEqual(many.props["instance_start_cull_distance"], 0)
+        self.assertEqual(many.props["instance_end_cull_distance"], components.NO_END_CM)
+        self.assertNotIn("min_draw_distance", many.props, "two instances measure from their own places")
         self.assertEqual(components.custom_data_of(many), [])
+
+    # Issue 283: an instanced far glass twin draws from its distance on, per instance, never from 0 with a fade that
+    # only starts there; one instance also takes the component's own nearest distance. Its near component stops
+    # where the twin starts, and the looks check reads both back with no problem.
+    def test_twin_instance_distances(self):
+        from plynth_unreal.checks import looks as looks_check
+        near = bp.spec("Car", "instanced", "props", mesh="/Game/Car", instances=[bp.transform()],
+                       max_distance=6000.0)
+        twin = bp.spec("Car_Far", "instanced", "props", mesh="/Game/Car", instances=[bp.transform()],
+                       min_distance=6000.0, max_distance=20000.0)
+        near_template = Template("InstancedStaticMeshComponent")
+        twin_template = Template("InstancedStaticMeshComponent")
+        twin_template.props["instance_start_cull_distance"] = 6000
+        components.write_looks(near_template, near["values"], True)
+        components.write_looks(twin_template, twin["values"], True)
+        self.assertEqual(near_template.props["instance_min_draw_distance"], 0)
+        self.assertEqual(near_template.props["instance_end_cull_distance"], 6000)
+        self.assertEqual(twin_template.props["instance_min_draw_distance"], 6000)
+        self.assertEqual(twin_template.props["instance_start_cull_distance"], 0)
+        self.assertEqual(twin_template.props["instance_end_cull_distance"], 20000)
+        self.assertEqual(twin_template.props["min_draw_distance"], 6000.0)
+
+        class Context:
+            components = [near, twin]
+            groups = ["props"]
+
+        self.assertEqual(looks_check.template_problems(Context(), {"Car": near_template, "Car_Far": twin_template}),
+                         [])
 
     # The far version, one instance, draws from its swap distance on: Nanite keeps an instance's nearest distance only
     # with an end, so the end lies past any level. The looks check reads the same range back with no problem.

@@ -40,6 +40,7 @@ using Json = nlohmann::ordered_json;
 //   export/<Stem>_assembly.json    the whole building as meshes and components with hashes (ExportAssembly.h,
 //                                  schema/export-assembly.schema.json); unreal profile only, written by core after
 //                                  the files are in place and listed as ExportReport::assemblyFile
+//   export/IES/<name>.ies          the IES profiles the assembly's lights name (IesProfiles.h); unreal profile only
 //   export/<Stem>_parts.json       with parts apart (unreal profile): the library placements and, for each distinct
 //                                  Plynth-made part written once, a record with a "model" object and its placements
 // The gameplay data file is written for the unreal profile only, when the link's options switch it on. The
@@ -80,6 +81,9 @@ struct ExportRequest {
     // by the plain profile.
     bool kit = false;
     bool gameplay = false;
+    // Issues 281 and 295: the light rules of the link (LightBudgetPlan.h). The unreal profile always plans its lights
+    // with them (unreal is then taken as true), so the job, the gameplay file and the assembly agree.
+    LightRules lightRules;
     // Issue 170: an export whose job and building.blend equal the last one keeps its files. Issue 241: any other export
     // copies the files and pictures whose hash did not change (ExportReuse). False exports everything again.
     bool reuse = true;

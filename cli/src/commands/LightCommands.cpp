@@ -2,6 +2,7 @@
 #include "../Common.h"
 
 #include <plynth/core/FinishSettings.h>
+#include <plynth/core/LightFixtures.h>
 #include <plynth/core/commands/LightCommands.h>
 
 #include <memory>
@@ -42,7 +43,8 @@ struct ListOptions {
     std::string floor;
 };
 
-// The light entry: id, floor, kind, the room it stands in (or null) and its position.
+// The light entry: id, floor, kind, the room it stands in (or null), its position, its lamp asset and its light plan
+// values (fixture, role, lumens, kelvin, IES profile and whether the light plan placed it).
 Json lightEntry(const Floor& floor, const LightMarker& light) {
     Json entry = Json::object();
     entry["id"] = light.id;
@@ -53,6 +55,12 @@ Json lightEntry(const Floor& floor, const LightMarker& light) {
     entry["y"] = light.y;
     entry["z"] = light.z;
     entry["asset"] = light.asset ? Json(*light.asset) : Json(nullptr);
+    entry["fixture"] = light.fixture ? Json(*light.fixture) : Json(nullptr);
+    entry["role"] = light.role ? Json(std::string(lightRoleName(*light.role))) : Json(nullptr);
+    entry["lumens"] = light.lumens ? Json(*light.lumens) : Json(nullptr);
+    entry["kelvin"] = light.kelvin ? Json(*light.kelvin) : Json(nullptr);
+    entry["ies"] = light.ies ? Json(*light.ies) : Json(nullptr);
+    entry["planned"] = light.planned;
     return entry;
 }
 

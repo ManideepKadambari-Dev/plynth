@@ -35,6 +35,7 @@ struct ImportOptions {
     std::string normal = "auto";
     bool allowMissingImages = false;
     bool keepOriginal = false;
+    bool keepOrientation = false;
     std::string importer;
     std::vector<std::string> optionPairs;
     bool dryRun = false;
@@ -48,6 +49,16 @@ struct OrientOptions {
     int x = 0;
     int y = 0;
     int z = 0;
+    bool updateItems = false;
+};
+
+struct MountOptions {
+    std::string library;
+    std::string project;
+    BlenderOption blender;
+    std::string id;
+    std::string kind;
+    bool apply = false;
     bool updateItems = false;
 };
 
@@ -91,6 +102,32 @@ Json warningsJson(const std::vector<BlenderWarning>& warnings) {
         list.push_back(std::move(item));
     }
     return list;
+}
+
+// The answer form of a mount: its info.json form, whether it still needs turning, whether the proposed turn is unsure
+// and the command that turns it.
+Json mountAnswer(const std::string& assetId, const AssetMount& mount) {
+    Json json = mountToJson(mount);
+    json["needs_turn"] = mountNeedsTurn(mount);
+    json["unsure"] = mountUnsure(mount);
+    json["turn_command"] = mountProposesTurn(mount) ? Json("plynth assets mount " + assetId + " --apply") : Json(nullptr);
+    return json;
+}
+
+// One plain sentence on a proposed mount turn.
+std::string mountProposalSentence(const std::string& assetId, const AssetMount& mount) {
+    const int percent = static_cast<int>(mount.confidence * 100.0 + 0.5);
+    return assetId + " looks like a " + std::string(mountKindName(mount.kind)) + " item fixed by its " +
+           std::string(mountFaceName(*mount.face)) + " (" + std::to_string(percent) +
+           "% sure), so it was not turned. Check the picture and run plynth assets mount " + assetId + " --apply to turn it.";
+}
+
+// One plain sentence on a proposed mount turn the check is not sure of.
+std::string mountUnsureSentence(const std::string& assetId, const AssetMount& mount) {
+    const int percent = static_cast<int>(mount.confidence * 100.0 + 0.5);
+    return assetId + " may be fixed by its " + std::string(mountFaceName(*mount.face)) + ", but the check is only " +
+           std::to_string(percent) + "% sure, so it was left as it is. If the picture shows it right, run plynth assets mount " +
+           assetId + " --apply.";
 }
 
 // Whether a turn is one of the four quarter turns.
@@ -156,6 +193,7 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     request.surfaceBake = !options.noSurfaceBake;
     request.normal = *normal;
     request.allowMissingImages = options.allowMissingImages;
+    request.autoMount = !options.keepOrientation;
     if (options.keepOriginal) {
         request.keepOriginal = true;
     }
@@ -207,6 +245,8 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     if (!outcome.missingImages.empty()) result["missing_images"] = outcome.missingImages;
     if (!outcome.comparePicture.empty()) result["compare_picture"] = pathToUtf8(outcome.comparePicture);
     if (outcome.sourceNotes) result["source_notes"] = sourceNotesToJson(*outcome.sourceNotes);
+    if (outcome.mount) result["mount"] = mountAnswer(outcome.assetId, *outcome.mount);
+    if (!outcome.mountPreview.empty()) result["mount_preview"] = pathToUtf8(outcome.mountPreview);
     for (const BlenderWarning& warning : outcome.warnings) {
         if (warning.code == "maybe_lying") {
             result["orient_command"] = "plynth assets orient " + outcome.assetId + " --x 90";
@@ -215,6 +255,11 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     Answer answer = success(command, std::move(result));
     for (const BlenderWarning& warning : outcome.warnings) {
         answer.warnings.push_back({warning.code, warning.message});
+    }
+    if (outcome.mount && mountNeedsTurn(*outcome.mount)) {
+        answer.warnings.push_back({"mount_not_turned", mountProposalSentence(outcome.assetId, *outcome.mount)});
+    } else if (outcome.mount && mountUnsure(*outcome.mount)) {
+        answer.warnings.push_back({"mount_unsure", mountUnsureSentence(outcome.assetId, *outcome.mount)});
     }
     return answer;
 }
@@ -322,6 +367,104 @@ Answer assetsThumbnail(const RunContext& context, const ThumbnailOptions& option
     return success(command, assetEntry(*opened.catalog->asset(options.id)));
 }
 
+// Gives the items of an asset in the project the asset's size, as one undo step, and counts those that changed.
+Answer updatePlacedSizes(const std::string& command, const RunContext& context, const std::string& project,
+                         const AssetRecord& record, std::size_t& updated) {
+    const ItemSize size{record.size.width, record.size.depth, record.size.height};
+    return editProject(command, context, project, [&](Document& document) {
+        for (const Floor& floor : document.plan().floors) {
+            for (const Item& item : floor.items) {
+                if (item.asset == record.id && !(item.size == size)) {
+                    ++updated;
+                }
+            }
+        }
+        if (auto update = updateItemSizesCommand(document.project(), record.id, size)) {
+            Answer refused;
+            if (!runCommand(command, document, std::move(update), refused)) {
+                return refused;
+            }
+        }
+        return success(command, Json::object());
+    });
+}
+
+// Finds the face an asset is fixed by and shows it; with --apply turns the asset so that face is in place, and with
+// --update-items gives its placed items the new size.
+Answer assetsMount(const RunContext& context, const MountOptions& options) {
+    const std::string command = "assets mount";
+    Answer failed;
+    if (!checkIdArgument(command, options.id, failed)) {
+        return failed;
+    }
+    if (refuseEmptyBlender(command, options.blender, failed)) {
+        return failed;
+    }
+    std::optional<MountKind> kind;
+    if (!options.kind.empty()) {
+        kind = mountKindFromName(options.kind);
+        if (!kind || *kind == MountKind::Unknown) {
+            return failure(command, fail(ErrorCode::InvalidValue, "--kind is ceiling, wall or stand."));
+        }
+    }
+    if (options.updateItems && !options.apply) {
+        return badArguments(command, "bad_arguments", "--update-items needs --apply.");
+    }
+    OpenedCatalog opened;
+    if (!openCatalog(command, context, options.library, opened, failed)) {
+        return failed;
+    }
+    if (!opened.catalog->asset(options.id)) {
+        return failure(command, fail(ErrorCode::NotFound, "There is no asset " + options.id + "."));
+    }
+    ImportContext importContext;
+    if (!makeImportContext(command, context, opened, options.blender, importContext, failed)) {
+        return failed;
+    }
+    const ImportOutcome checked = checkAssetMount(*opened.catalog, importContext, options.id, kind, {}, stopToken(context));
+    if (!checked.status.ok()) {
+        return failure(command, checked.status);
+    }
+    AssetMount mount = checked.mount.value_or(AssetMount{});
+    Json result = Json::object();
+    bool turned = false;
+    std::vector<BlenderWarning> warnings = checked.warnings;
+    if (options.apply && mountProposesTurn(mount)) {
+        const QuarterTurns turns = mount.turns;
+        const ImportOutcome outcome = reorientAsset(*opened.catalog, importContext, options.id, turns[0], turns[1], turns[2],
+                                                    {}, stopToken(context));
+        if (!outcome.status.ok()) {
+            return failure(command, outcome.status);
+        }
+        turned = true;
+        if (outcome.mount) mount = *outcome.mount;
+        warnings.insert(warnings.end(), outcome.warnings.begin(), outcome.warnings.end());
+        Json applied = Json::object();
+        applied["x"] = turns[0];
+        applied["y"] = turns[1];
+        applied["z"] = turns[2];
+        result["turns"] = std::move(applied);
+        result["thumbnail_failed"] = outcome.thumbnailFailed;
+    }
+    const auto record = opened.catalog->asset(options.id);
+    result["asset"] = record ? assetEntry(*record) : Json(nullptr);
+    result["mount"] = mountAnswer(options.id, mount);
+    result["turned"] = turned;
+    result["mount_preview"] = !turned && !checked.mountPreview.empty() ? Json(pathToUtf8(checked.mountPreview)) : Json(nullptr);
+    std::size_t updated = 0;
+    if (turned && options.updateItems && record) {
+        if (Answer edited = updatePlacedSizes(command, context, options.project, *record, updated); !edited.ok) {
+            return edited;
+        }
+    }
+    result["items_updated"] = updated;
+    Answer answer = success(command, std::move(result));
+    for (const BlenderWarning& warning : warnings) {
+        answer.warnings.push_back({warning.code, warning.message});
+    }
+    return answer;
+}
+
 // Turns an asset upright with quarter turns and, with --update-items, gives the placed items the new size.
 Answer assetsOrient(const RunContext& context, const OrientOptions& options) {
     const std::string command = "assets orient";
@@ -365,24 +508,7 @@ Answer assetsOrient(const RunContext& context, const OrientOptions& options) {
     result["thumbnail_failed"] = outcome.thumbnailFailed;
     std::size_t updated = 0;
     if (options.updateItems && record) {
-        const ItemSize size{record->size.width, record->size.depth, record->size.height};
-        const Answer edited = editProject(command, context, options.project, [&](Document& document) {
-            for (const Floor& floor : document.plan().floors) {
-                for (const Item& item : floor.items) {
-                    if (item.asset == options.id && !(item.size == size)) {
-                        ++updated;
-                    }
-                }
-            }
-            if (auto update = updateItemSizesCommand(document.project(), options.id, size)) {
-                Answer refused;
-                if (!runCommand(command, document, std::move(update), refused)) {
-                    return refused;
-                }
-            }
-            return success(command, Json::object());
-        });
-        if (!edited.ok) {
+        if (Answer edited = updatePlacedSizes(command, context, options.project, *record, updated); !edited.ok) {
             return edited;
         }
     }
@@ -600,6 +726,9 @@ std::vector<CommandSpec> importCommands() {
                      "Go on when an image a material uses cannot be found, giving it a neutral colour and a warning. "
                      "Without it the import stops and names the images.");
         sub.add_flag("--keep-original", options->keepOriginal, "Keep a zip after it was imported.");
+        sub.add_flag("--keep-orientation", options->keepOrientation,
+                     "Do not turn a ceiling, wall or standing item to its mounting face. The turn is still checked and "
+                     "proposed.");
         sub.add_option("--importer", options->importer, "Use this importer instead of the best match.")
             ->type_name("id");
         sub.add_option("--option", options->optionPairs,
@@ -626,6 +755,25 @@ std::vector<CommandSpec> importCommands() {
                      "Give the items of this asset in the project their new size, as one undo step.");
         addProjectOption(sub, options->project);
         return [options](const RunContext& context) { return assetsOrient(context, *options); };
+    };
+
+    CommandSpec mount;
+    mount.words = {"assets", "mount"};
+    mount.description = "Find the face an asset is fixed by, and optionally turn it into place.";
+    mount.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<MountOptions>();
+        addLibraryOption(sub, options->library);
+        addBlenderOption(sub, options->blender);
+        sub.add_option("id", options->id, "Id of the asset.")->type_name("id")->required();
+        sub.add_option("--kind", options->kind,
+                       "How the asset is fixed. Default: what an earlier check found, else what its name, categories and "
+                       "tags say.")
+            ->type_name("ceiling|wall|stand");
+        sub.add_flag("--apply", options->apply, "Turn the asset so its mounting face is in place.");
+        sub.add_flag("--update-items", options->updateItems,
+                     "With --apply, give the items of this asset in the project their new size, as one undo step.");
+        addProjectOption(sub, options->project);
+        return [options](const RunContext& context) { return assetsMount(context, *options); };
     };
 
     CommandSpec inbox;
@@ -714,7 +862,7 @@ std::vector<CommandSpec> importCommands() {
         return [options](const RunContext& context) { return integrationReset(context, *options); };
     };
 
-    return {import, orient, inbox, rescan, thumbnail, importers, integrations, show, set, reset};
+    return {import, orient, mount, inbox, rescan, thumbnail, importers, integrations, show, set, reset};
 }
 
 }

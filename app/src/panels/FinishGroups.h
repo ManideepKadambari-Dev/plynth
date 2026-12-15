@@ -61,6 +61,40 @@ private:
     bool refreshing_ = false;
 };
 
+// The Details group of the project page (issue 298): parapet copings with their thickness and overhang, slab edge
+// bands with their profile and size, and for one room type at a time whether its rooms get skirting and cornices.
+// Edits run SetPlanDetailsCommand and SetRoomTypeTrimCommand. grid() is the group's own rows, where the page adds the
+// asset rows of the part "details".
+class DetailsGroup : public QObject {
+    Q_OBJECT
+public:
+    DetailsGroup(plynth::Document& document, ToolController& controller, QGridLayout* grid, QObject* parent = nullptr);
+
+    // Shows the plan's details.
+    void refresh();
+    // The rows of the group.
+    QGridLayout* grid() const { return grid_; }
+
+private:
+    void editDetails();
+    void editRoomType();
+
+    plynth::Document& document_;
+    ToolController& controller_;
+    QGridLayout* grid_ = nullptr;
+    QCheckBox* coping_ = nullptr;
+    QDoubleSpinBox* copingThickness_ = nullptr;
+    QDoubleSpinBox* copingOverhang_ = nullptr;
+    QCheckBox* slabEdge_ = nullptr;
+    QComboBox* slabEdgeProfile_ = nullptr;
+    QDoubleSpinBox* slabEdgeHeight_ = nullptr;
+    QDoubleSpinBox* slabEdgeDepth_ = nullptr;
+    QComboBox* roomType_ = nullptr;
+    QComboBox* roomSkirting_ = nullptr;
+    QComboBox* roomCornice_ = nullptr;
+    bool refreshing_ = false;
+};
+
 // The Variation group of the project page: the seed, the furniture and material switches and Randomize. Every
 // edit runs SetVariationCommand. Preview lists what the seed picks without building, from core's
 // previewVariation, the same list "plynth variation preview" gives.

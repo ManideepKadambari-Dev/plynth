@@ -271,6 +271,7 @@ TEST_CASE("createNewProject saves the project and writes AGENTS.md", "[core][new
     const ProjectLoad loaded = loadProject(target);
     plynth::test::requireOk(loaded.status);
     CHECK(loaded.project.settings.name == "Cottage");
+    CHECK(loaded.project.plan.details.coping.enabled);
 
     SECTION("a second time is refused and changes nothing")
     {

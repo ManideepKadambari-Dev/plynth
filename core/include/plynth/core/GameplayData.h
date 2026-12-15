@@ -67,6 +67,7 @@ struct GameplayLight {
     Vec3 position;
     std::optional<GameplayStrip> strip;
     std::optional<GameplaySpot> spot;
+    std::optional<LightRole> role; // the role its plan marker names, if any (LightRole.h)
 
     bool operator==(const GameplayLight&) const = default;
 };
@@ -143,7 +144,8 @@ struct GameplayData {
 GameplayData gameplayData(std::string_view projectName, const Plan& plan, const std::vector<FloorBuild>& builds,
                           const std::vector<GameplayLight>& lights);
 
-// The light markers of a plan as gameplay lights, in world coordinates at their floor's level.
+// The light markers of a plan as gameplay lights, in world coordinates at their floor's level. Markers with a fixture
+// (their light is a spot light of the build) and markers off in the plan's light scene are left out.
 std::vector<GameplayLight> planLights(const Plan& plan);
 
 // The strip lights the build made (BuildPlan::stripLights, one list per floor in plan order) as gameplay lights,

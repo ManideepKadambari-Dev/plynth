@@ -1,8 +1,9 @@
 import unreal
 
 from . import blueprint_plan as bp
+from . import component_state
 from . import game_classes as gc
-from . import ue
+from . import ies_profiles, ue
 from .errors import LinkError
 
 # The engine class of each class key of blueprint_plan.
@@ -171,6 +172,34 @@ def write(ctx, template, item):
         write_near_lights(template, values.get("data") or {})
 
 
+# A value a template lacks, told apart from a value that is None.
+MISSING = object()
+
+
+# Returns the values of a template that a user may change and a send keeps (component_state.GUARDED), as name to
+# value. A value its class does not have is left out.
+def snapshot(template):
+    found = {}
+    for name in component_state.GUARDED:
+        value = ue.try_get(template, name, MISSING)
+        if value is not MISSING:
+            found[name] = value
+    return found
+
+
+# Writes a spec into its template like write, but keeps every value the user changed since Plynth last wrote it
+# (issue 289): last holds the fingerprints Plynth noted then, None for none. before, the values to compare, defaults to
+# the template's own; a component made again under another class passes the old one's. skip lists values never kept.
+# Returns (the fingerprints to note, the names of the values kept).
+def guarded_write(ctx, template, item, last, before=None, skip=()):
+    before = snapshot(template) if before is None else before
+    write(ctx, template, item)
+    kept, wrote = component_state.decide(before, snapshot(template), last, skip)
+    for name in kept:
+        ue.try_set(template, name, before[name])
+    return wrote, kept
+
+
 # Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
 # on the mesh's slots of those names, wherever they are in its list; without names they go in slot order.
 def write_mesh(ctx, template, item):
@@ -272,7 +301,7 @@ def set_collision(template, enabled):
 
 # Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
 # distances each instance draws between; no value takes an earlier distance away. The far version of the building, one
-# instance, draws only beyond its swap distance, with no shadow and no collision.
+# instance, draws only beyond its swap distance and takes no part in the lighting of the building near by.
 def write_distances(template, values, instanced):
     farthest = values.get("max_draw_cm")
     if instanced:
@@ -280,12 +309,42 @@ def write_distances(template, values, instanced):
         end = int(round(farthest)) if farthest else (NO_END_CM if nearest else 0)
         ue.try_set(template, "instance_min_draw_distance", nearest)
         ue.try_set(template, "instance_end_cull_distance", end)
+        # The component's own nearest distance too (issue 282): with it at 0 the far version drew at every distance.
+        if values.get("far"):
+            ue.try_set(template, "min_draw_distance", float(nearest))
     else:
         ue.try_set(template, "ld_max_draw_distance", float(farthest or 0.0))
         ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))
     if values.get("far"):
-        ue.try_set(template, "cast_shadow", False)
-        set_collision(template, False)
+        write_far_switches(template)
+
+
+# The switches of the far version (issue 282), as (property, value): it sits inside the building, so a shadow, a
+# distance field, Lumen's light or ray tracing from it would show as dark blocks in the rooms, whatever its distance.
+FAR_SWITCHES = (("cast_shadow", False), ("cast_hidden_shadow", False), ("affect_distance_field_lighting", False),
+                ("affect_dynamic_indirect_lighting", False), ("visible_in_ray_tracing", False))
+
+
+# Turns off on the far version everything that reaches the building near by: shadows, distance field and Lumen light,
+# ray tracing and collision. A switch this engine lacks is left as it is.
+def write_far_switches(template):
+    for name, value in FAR_SWITCHES:
+        ue.try_set(template, name, value)
+    set_collision(template, False)
+
+
+# Returns the nearest distance in centimetres a mesh template draws from: the larger of its own and its instances'.
+def nearest_of(template):
+    found = [ue.try_get(template, name, 0) for name in ("min_draw_distance", "instance_min_draw_distance")]
+    return max([float(value) for value in found if isinstance(value, (int, float))] or [0.0])
+
+
+# Returns the farthest distance in centimetres a mesh template draws to, 0 when it has no end: the nearer of its own
+# and its instances' end.
+def farthest_of(template):
+    found = [ue.try_get(template, name, 0) for name in ("ld_max_draw_distance", "instance_end_cull_distance")]
+    ends = [float(value) for value in found if isinstance(value, (int, float)) and float(value) > 0.0]
+    return min(ends) if ends else 0.0
 
 
 # Returns the slot names of a mesh in its own order.
@@ -328,11 +387,25 @@ def write_looks(template, values, instanced):
     near = float(values.get("min_distance") or 0.0)
     far = float(values.get("max_distance") or 0.0)
     if instanced:
-        ue.try_set(template, "instance_start_cull_distance", int(round(near)))
-        ue.try_set(template, "instance_end_cull_distance", int(round(far)))
+        # The start cull distance only says where the fade to the end begins, so a far glass twin set there drew up
+        # close (issue 283); the nearest distance of each instance is the instance min draw distance. One instance
+        # also takes the component's own, which measures from the same place.
+        end = int(round(far)) if far else (NO_END_CM if near else 0)
+        ue.try_set(template, "instance_start_cull_distance", 0)
+        ue.try_set(template, "instance_min_draw_distance", int(round(near)))
+        ue.try_set(template, "instance_end_cull_distance", end)
+        if instance_count(template, values) <= 1:
+            ue.try_set(template, "min_draw_distance", near)
     else:
         ue.try_set(template, "min_draw_distance", near)
         ue.try_set(template, "ld_max_draw_distance", far)
+
+
+# Returns how many instances an instanced template shows: the plan's when it gives them, else the template's own.
+def instance_count(template, values):
+    if "instances" in values:
+        return len(values["instances"] or [])
+    return int(ue.try_call(template, "get_instance_count") or 0)
 
 
 # Sets the custom primitive data of a component or template to a list of numbers. Returns True when it was set.
@@ -526,7 +599,7 @@ def write_child_data(template, data):
 
 
 # Sets a light template's brightness in lumens, reach, colour, shadows, the distance it fades out at, and its cone or
-# size. Lights move, so the building needs no light build.
+# size and the size of its bulb. Lights move, so the building needs no light build.
 def write_light(template, values):
     mobility = ue.enum_value("ComponentMobility", "MOVABLE")
     if mobility is not None:
@@ -544,12 +617,17 @@ def write_light(template, values):
         template.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
     except Exception as error:
         ue.warn("could not set the colour of a light: %s" % error)
+    if values["light"] in ("point", "spot"):
+        ue.try_set(template, "source_radius", float(values.get("source_radius") or 0.0))
+        ue.try_set(template, "soft_source_radius", float(values.get("soft_source_radius") or 0.0))
+        ue.try_set(template, "source_length", float(values.get("source_length") or 0.0))
     if values["light"] == "spot":
         ue.try_set(template, "outer_cone_angle", float(values["outer"]))
         ue.try_set(template, "inner_cone_angle", float(values["inner"]))
     elif values["light"] == "rect":
         ue.try_set(template, "source_width", float(values["width"]))
         ue.try_set(template, "source_height", float(values["height"]))
+    ies_profiles.write(template, values)
 
 
 # Sets the points of a spline template, in its own space, and whether it closes.

@@ -348,7 +348,8 @@ BuildAssetSource buildAssetSourceFor(const AssetCatalog& catalog)
             if (read.status.ok()) {
                 state.materialNames = read.info.materials;
                 state.parts = read.info.parts;
-                state.light = read.info.light;
+                state.lights = read.info.lights;
+                state.glows = assetGlowLooks(read.info.lights, read.info.glows, read.info.pieces);
             }
         }
         if (record->size.width > 0.0 && record->size.height > 0.0) {
@@ -1140,6 +1141,7 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 built.surfaceValues = holder.surface;
             }
             if (m.contains("asset")) built.asset = optionalText(m, "asset", where);
+            if (m.contains("source_name")) built.sourceName = optionalText(m, "source_name", where);
             if (m.contains("glass")) {
                 if (!m["glass"].is_boolean()) throw std::string(where + "/glass");
                 built.glass = m["glass"].get<bool>();

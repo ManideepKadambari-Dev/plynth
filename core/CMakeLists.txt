@@ -14,6 +14,8 @@ add_library(plynth_core STATIC
     src/catalog/Staging.cpp
     src/catalog/AssetImport.cpp
     src/catalog/AssetInfo.cpp
+    src/catalog/AssetLight.cpp
+    src/catalog/AssetMount.cpp
     src/catalog/SourceNotes.cpp
     src/catalog/ItemOverrides.cpp
     src/catalog/StairAssetInfo.cpp
@@ -26,6 +28,7 @@ add_library(plynth_core STATIC
     src/catalog/MaterialImport.cpp
     src/catalog/MaterialImporterRegistry.cpp
     src/catalog/ItemAssets.cpp
+    src/catalog/LampReport.cpp
     src/catalog/AssetMaterials.cpp
     src/catalog/BuiltInCatalog.cpp
     src/catalog/Database.cpp
@@ -182,8 +185,15 @@ add_library(plynth_core STATIC
     src/GameplayData.cpp
     src/LightBudgetPlan.cpp
     src/LightOutput.cpp
+    src/LightReach.cpp
+    src/ies/IesProfiles.cpp
+    src/lightplan/LightFixtures.cpp
+    src/lightplan/LightPlan.cpp
+    src/commands/LightPlanCommands.cpp
     src/OpeningAssets.cpp
     src/trim/Trim.cpp
+    src/details/ArchDetails.cpp
+    src/details/TrimAssets.cpp
     src/Variation.cpp
     src/BuildFinish.cpp
     src/commands/LightCommands.cpp
@@ -200,6 +210,7 @@ add_library(plynth_core STATIC
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
+    src/commands/DetailCommands.cpp
     src/commands/OpeningFitCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
@@ -239,6 +250,7 @@ add_library(plynth_core STATIC
     src/FalseCeilings.cpp
     src/CeilingFixtures.cpp
     src/commands/CeilingFixtureCommands.cpp
+    src/InteriorStyleLinks.cpp
     src/InteriorStyles.cpp
     src/commands/InteriorStyleCommands.cpp
     src/commands/RoofCoveringCommands.cpp
@@ -603,6 +615,26 @@ if(PLYNTH_FALSE_CEILING_STYLE_SOURCES)
     target_compile_features(plynth_false_ceiling_styles PUBLIC cxx_std_20)
     target_link_libraries(plynth_false_ceiling_styles PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_false_ceiling_styles>)
+endif()
+
+# Light fixture types (LightFixtures.h) and light plan rules (LightPlan.h) register themselves the same way: one file each in
+# src/lightplan/fixtures/ and src/lightplan/rules/.
+file(GLOB PLYNTH_LIGHT_FIXTURE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/lightplan/fixtures/*.cpp)
+if(PLYNTH_LIGHT_FIXTURE_SOURCES)
+    add_library(plynth_light_fixtures OBJECT ${PLYNTH_LIGHT_FIXTURE_SOURCES})
+    target_include_directories(plynth_light_fixtures PRIVATE include src)
+    target_compile_features(plynth_light_fixtures PUBLIC cxx_std_20)
+    target_link_libraries(plynth_light_fixtures PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_light_fixtures>)
+endif()
+
+file(GLOB PLYNTH_LIGHT_RULE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/lightplan/rules/*.cpp)
+if(PLYNTH_LIGHT_RULE_SOURCES)
+    add_library(plynth_light_rules OBJECT ${PLYNTH_LIGHT_RULE_SOURCES})
+    target_include_directories(plynth_light_rules PRIVATE include src)
+    target_compile_features(plynth_light_rules PUBLIC cxx_std_20)
+    target_link_libraries(plynth_light_rules PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_light_rules>)
 endif()
 
 # Ceiling fixture kinds (CeilingFixtures.h) register themselves the same way: one file each in src/ceilings/fixtures/.

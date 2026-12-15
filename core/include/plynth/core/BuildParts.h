@@ -126,6 +126,9 @@ struct BuildPart {
     std::vector<PartSweep> sweeps;
     std::optional<PartShell> shell; // a shell building; it has no prisms, faces or sweeps
     bool bevel = true;     // the build's bevel on its edges (DESIGN.md section 7.13a)
+    // The width of that bevel for this part's material (ArchDetails.h materialBevel), in metres; empty: the build's.
+    // Written to the job as "bevel_width" only when set.
+    std::optional<double> bevelWidth;
     PartUv uv = PartUv::World;
     // Its collision (Collision.h): pieces raised from bottom to top, and convex hulls. Empty for none (glass,
     // light housings). Named <object>_Collision_<NN> in the build.
@@ -173,6 +176,14 @@ struct SpotLight {
     std::string type = "spot";
     double width = 0.0;
     double height = 0.0;
+    // Issue 294: the bulb's radius and a tube's length along facing, in metres, from the lamp asset's light; 0 for a
+    // light from a point. The engines that know a light's size get them.
+    double radius = 0.0;
+    double length = 0.0;
+    // 0.6.1 (issue 299): the IES profile that shapes the light (IesProfiles.h), empty for none, and whether its brightness
+    // comes from the profile instead of power. Only the exports use them; the build job leaves them out.
+    std::string ies;
+    bool iesBrightness = false;
 
     bool operator==(const SpotLight&) const = default;
 };
@@ -183,7 +194,7 @@ struct PartAssetState {
     bool broken = false;
     std::string problem;
     std::optional<ItemSize> size;
-    std::optional<AssetLight> light; // the light the asset carries, which a fixture set's lights move to
+    std::vector<AssetLight> lights; // the lights the asset carries; a fixture set's lights move to the first
 };
 
 // Says what the library has for an asset id. Empty when it is not in the library.
@@ -280,7 +291,8 @@ PartSurfaceSlot partSlot(std::string_view name, std::string_view look, const std
 
 // The job form, written by makeBuildJob into each floor as "parts", "strip_lights", and once at the top level as
 // "site_parts", each left out when empty (schema/blender-job-parts.schema.json):
-//   part: {"object", "plynth_kind", "plynth_id", "bevel": true, "uv": "world" | "along" | "grain",
+//   part: {"object", "plynth_kind", "plynth_id", "bevel": true, "bevel_width": metres (only when set),
+//          "uv": "world" | "along" | "grain",
 //          "prisms": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...], "bottom", "top", "slot",
 //                      "side_slot": null or slot}],
 //          "faces": [{"outline": [[x, y, z], ...], "holes": [[[x, y, z], ...], ...], "slot"}],

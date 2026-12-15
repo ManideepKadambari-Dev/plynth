@@ -1,6 +1,7 @@
 import math
 
 import bmesh
+import bpy
 
 from . import Step, clean_faces, count, report, slot_name
 from .. import meshes
@@ -13,18 +14,30 @@ WELD = 1e-8
 FLUSH_LAYER = "plynth_flush"
 FLUSH_BOTTOM = 1
 FLUSH_TOP = 2
+# The face attribute that marks a cover face: a bottom face on the walls below or a top face under the walls above.
+COVER_LAYER = "plynth_cover"
+TOP_SIDE = 3
+LEVEL = 1e-5
+FLAT = 0.999
 
 
 # Lays the slab above every floor that has one: one object per floor with side faces on every ring, the
-# undersides that show and the ledge tops too narrow for a roof. The rest of the top is never built because a
-# floor or a roof always covers it.
+# undersides that show, the ledge tops too narrow for a roof, and cover faces under the walls of the floor and over
+# the walls of the floor above, so the band round the slab is a solid with no hollow behind it. The rest of the top
+# and bottom is never built because the rooms' floors and ceilings or a roof lie there.
 def run(ctx):
-    for floor in ctx.params["floors"]:
+    floors = ctx.params["floors"]
+    # A partial build lists only the floors it rebuilds; the floor above may be a kept one.
+    every = ctx.state.get("all_floors") or floors
+    order = [entry["id"] for entry in every]
+    for floor in floors:
         slab = floor["slab"]
         if not slab["polygons"] and not slab["undersides"] and not slab["tops"]:
             continue
+        number = order.index(floor["id"])
+        above = every[number + 1] if number + 1 < len(every) else None
         try:
-            make_slab(ctx, floor, slab)
+            make_slab(ctx, floor, slab, above)
         except Exception as error:
             report(ctx, "slab_failed", "error", "The slab of floor %s could not be built: %s" % (floor["id"], error),
                    floor["id"], floor["id"])
@@ -194,8 +207,95 @@ def slot(used, name):
     return used.index(name)
 
 
-# Builds the slab object of one floor.
-def make_slab(ctx, floor, slab):
+# Returns the walls object of a floor: the one this build made, else the one a kept floor of a partial build left in
+# the scene, else None.
+def walls_of(ctx, floor_id):
+    found = ctx.state.get("walls_objects", {}).get(floor_id)
+    if found is not None:
+        return found
+    found = bpy.data.objects.get("%s_Walls" % floor_id)
+    return found if found is not None and found.type == "MESH" else None
+
+
+# Says whether a point lies inside a ring of (x, y) points, by counting crossings.
+def inside_ring(point, ring):
+    x, y = point
+    inside = False
+    for i, p in enumerate(ring):
+        q = ring[i - 1]
+        if (p[1] > y) != (q[1] > y) and x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]:
+            inside = not inside
+    return inside
+
+
+# Says whether a point lies in one of the polygons: inside an outline and in none of its holes.
+def inside_polygons(point, polygons):
+    for polygon in polygons:
+        if inside_ring(point, polygon["outline"]) and not any(inside_ring(point, h) for h in polygon["holes"]):
+            return True
+    return False
+
+
+# Returns the flat cap faces of a walls object at height z, as lists of world points: the wall tops (looking up) or the
+# wall bottoms (looking down). Only caps whose middle lies on the slab and off the parts that have faces of their own
+# (keep_out) are returned, so a cover never lies on an underside, a ledge or a stair well.
+def wall_caps(walls, z, up, polygons, keep_out):
+    if walls is None or walls.type != "MESH":
+        return []
+    mesh = walls.data
+    matrix = walls.matrix_world
+    sides = mesh.attributes.get("plynth_side")
+    caps = []
+    for polygon in mesh.polygons:
+        if sides is not None and sides.domain == "FACE" and sides.data[polygon.index].value != TOP_SIDE:
+            continue
+        points = [matrix @ mesh.vertices[i].co for i in polygon.vertices]
+        normal = (matrix.to_3x3() @ polygon.normal).normalized()
+        if (normal.z if up else -normal.z) < FLAT:
+            continue
+        if any(abs(p.z - z) > LEVEL for p in points):
+            continue
+        middle = (sum(p.x for p in points) / len(points), sum(p.y for p in points) / len(points))
+        if not inside_polygons(middle, polygons) or inside_polygons(middle, keep_out):
+            continue
+        caps.append([(p.x, p.y) for p in points])
+    return caps
+
+
+# Adds the cover faces of a slab: under each wall top of the floor at the slab's bottom, looking down, and over each
+# wall bottom of the floor above at the slab's top, looking up, each a copy of the wall's own cap turned round, with
+# UVs in world X and Y (mirrored in Y under the slab, as on the undersides) and the slot of the slab's edge, added to
+# used when the first cover is made. The faces carry COVER_LAYER, which keeps their edges sharp (bevel.py). Returns
+# how many faces were added.
+def add_covers(ctx, bm, floor, slab, above, used, edge_name):
+    plans = [(walls_of(ctx, floor["id"]), slab["bottom"], True, slab["undersides"])]
+    if above is not None:
+        plans.append((walls_of(ctx, above["id"]), slab["top"], False, slab["tops"]))
+    found = [(z, under, cap) for walls, z, under, keep_out in plans
+             for cap in wall_caps(walls, z, under, slab["polygons"], keep_out)]
+    if not found:
+        return 0
+    marks = bm.faces.layers.int.get(COVER_LAYER) or bm.faces.layers.int.new(COVER_LAYER)
+    meshes.uv_layer(bm)
+    index = slot(used, edge_name)
+    added = 0
+    for z, under, cap in found:
+        verts = [bm.verts.new((x, y, z)) for x, y in cap[::-1]]
+        try:
+            face = bm.faces.new(verts)
+        except ValueError:
+            for vert in verts:
+                bm.verts.remove(vert)
+            continue
+        face.material_index = index
+        face[marks] = 1
+        meshes.world_uvs(bm, [face], flip_y=under)
+        added += 1
+    return added
+
+
+# Builds the slab object of one floor. above is the floor above it in the job, or None for the top floor.
+def make_slab(ctx, floor, slab, above=None):
     slots = slab["slots"]
     names = [slot_name(ctx, slots["edge"]), slot_name(ctx, slots["well"]), slot_name(ctx, slots["underside"])]
     kinds = {"edge": names[0], "well": names[1]}
@@ -230,6 +330,8 @@ def make_slab(ctx, floor, slab):
             meshes.world_uvs(bm, faces)
             for face in faces:
                 face.material_index = slot(used, names[0])
+        if bm.faces:
+            add_covers(ctx, bm, floor, slab, above, used, names[0])
         bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=WELD)
         collection = ctx.state["collections"][floor["id"]]
         obj = meshes.make_object("%s_Slab" % floor["id"], bm, collection, floor["id"], "slab")

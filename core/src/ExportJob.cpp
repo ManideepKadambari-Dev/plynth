@@ -5,6 +5,7 @@
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/MaterialSlots.h"
+#include "plynth/core/Plan.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/WallGeometry.h"
 
@@ -14,6 +15,10 @@
 namespace plynth {
 
 namespace fs = std::filesystem;
+
+// The hidden face gap stays below the thinnest slab, so the top and bottom of a slab never count as touching
+// (issue 287).
+static_assert(kHiddenFaceGap < kMinSlabThickness);
 
 namespace {
 
@@ -289,6 +294,7 @@ Json materialJson(const BuiltMaterial& m)
     json["material"] = m.material.empty() ? Json(nullptr) : Json(m.material);
     json["surface"] = m.surface.empty() ? Json(nullptr) : Json(m.surface);
     if (!m.asset.empty()) json["asset"] = m.asset;
+    if (!m.sourceName.empty()) json["source_name"] = m.sourceName;
     Json maps = Json::object();
     maps["base_color"] = absolutePath(m.baseColor);
     maps["normal"] = absolutePath(m.normal);

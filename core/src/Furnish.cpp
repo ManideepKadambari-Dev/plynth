@@ -14,6 +14,9 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace plynth {
 
@@ -55,6 +58,29 @@ using Polygon = std::vector<Vec2>;
 bool holds(const std::vector<std::string>& names, std::string_view name)
 {
     return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+// Says whether an asset is among those tried first: named first by the preference, or tagged with the style.
+bool inFirstGroup(const AssetChoice& asset, const FurnishPreference& preference, const std::string& style)
+{
+    return holds(preference.first, asset.id) || (!style.empty() && holds(asset.tags, style));
+}
+
+// Puts the assets in the order of a preference: its first ids in their order, then the ones tagged with the style as
+// they stand, then its fallback ids in their order, then the rest as they stand. Assets already come in id order with
+// the tagged ones first.
+void orderByPreference(std::vector<AssetChoice>& assets, const FurnishPreference& preference, const std::string& style)
+{
+    if (preference.first.empty() && preference.fallback.empty()) return;
+    const auto rank = [&](const AssetChoice& a) -> std::pair<int, std::size_t> {
+        const auto first = std::find(preference.first.begin(), preference.first.end(), a.id);
+        if (first != preference.first.end()) return {0, static_cast<std::size_t>(first - preference.first.begin())};
+        if (!style.empty() && holds(a.tags, style)) return {1, 0};
+        const auto fallback = std::find(preference.fallback.begin(), preference.fallback.end(), a.id);
+        if (fallback != preference.fallback.end()) return {2, static_cast<std::size_t>(fallback - preference.fallback.begin())};
+        return {3, 0};
+    };
+    std::stable_sort(assets.begin(), assets.end(), [&](const AssetChoice& a, const AssetChoice& b) { return rank(a) < rank(b); });
 }
 
 // The area two convex polygons share, by clipping one with the other.
@@ -438,7 +464,7 @@ const FurnishPreset* furnishPresetForRoomType(std::string_view roomType)
 
 // Fills the preset's slots one by one with the best fitting asset and place.
 FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPreset& preset,
-                           const std::vector<AssetChoice>& assetsIn, std::uint32_t seed)
+                           const std::vector<AssetChoice>& assetsIn, std::uint32_t seed, const FurnishPreference& preference)
 {
     FurnishPlan plan;
     if (!findRoom(floor, room.id)) {
@@ -455,6 +481,7 @@ FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPr
     // Assets tagged with the room's interior style come first, so a slot takes one of them when any fits.
     const std::string style = room.interiorStyle.value_or(std::string());
     assets = assetsForStyle(assets, style);
+    orderByPreference(assets, preference, style);
 
     Context c{floor, room, *area, {}, {}, floor, {}, {}, {}, {}, 0};
     for (const Opening& o : floor.openings) {
@@ -502,9 +529,10 @@ FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPr
         }
         for (int k = 0; k < std::max(1, slot.count); ++k) {
             std::vector<const AssetChoice*> order = fitting;
-            // Another seed picks among the style's own assets when the slot has some, so they stay first.
+            // Another seed picks among the preferred and the style's own assets when the slot has some, so they
+            // stay first.
             const auto styled = std::count_if(order.begin(), order.end(), [&](const AssetChoice* a) {
-                return !style.empty() && holds(a->tags, style);
+                return inFirstGroup(*a, preference, style);
             });
             const auto turnEnd = styled > 0 ? order.begin() + styled : order.end();
             if (seed != 0) {

@@ -29,6 +29,10 @@ inline constexpr std::string_view kCoveProfileId = "cove";
 inline constexpr std::string_view kRoundProfileId = "round";
 inline constexpr std::string_view kStringCourseProfileId = "string_course";
 inline constexpr std::string_view kCorniceProfileId = "cornice";
+inline constexpr std::string_view kShadowGapProfileId = "shadow_gap";
+inline constexpr std::string_view kShadowGapBaseProfileId = "shadow_gap_base";
+inline constexpr std::string_view kWeatheredProfileId = "weathered";
+inline constexpr std::string_view kSlabEdgeProfileId = "slab_edge";
 
 // The sort key every custom profile gets, after the built-in ones.
 inline constexpr int kCustomProfileSortKey = 1000;
@@ -42,6 +46,11 @@ inline constexpr int kCustomProfileSortKey = 1000;
 // - round (60): the ellipse touching the four sides of the box, for railings.
 // - string_course (70): a facade band: a flat face with a stepped back upper part and a chamfered top.
 // - cornice (80): a facade cornice: a lip at the wall, a concave cove up to the overhanging crown, a drip at the top.
+// Issue 298 (ArchDetails.h):
+// - shadow_gap (90): a flat lining with a dark channel along its top, for the ceiling line.
+// - shadow_gap_base (100): a flat skirting standing on a dark channel at the floor.
+// - weathered (110): an outside sill whose top falls 10 degrees from the wall, with a drip groove under its nose.
+// - slab_edge (120): a flat band with a chamfered top and a drip groove underneath, for the slab edge.
 class TrimProfile {
 public:
     virtual ~TrimProfile() = default;

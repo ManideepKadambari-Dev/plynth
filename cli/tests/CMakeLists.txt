@@ -18,6 +18,8 @@ add_executable(plynth_cli_tests
     UpdateCliTests.cpp
     AssetCliTests.cpp
     AssetOrientCliTests.cpp
+    AssetMountCliTests.cpp
+    LampCliTests.cpp
     SourceNotesCliTests.cpp
     LibraryCliTests.cpp
     DoctorCliTests.cpp
@@ -80,11 +82,13 @@ add_executable(plynth_cli_tests
     IdCliTests.cpp
     FormatCliTests.cpp
     LightCliTests.cpp
+    LightPlanCliTests.cpp
     LightStripCliTests.cpp
     LightingCliTests.cpp
     LookCliTests.cpp
     SiteCliTests.cpp
     TrimCliTests.cpp
+    DetailCliTests.cpp
     FacadeCliTests.cpp
     FinishCliTests.cpp
     VariationCliTests.cpp
@@ -123,5 +127,7 @@ target_compile_definitions(plynth_cli_tests PRIVATE
 add_dependencies(plynth_cli_tests plynth_fake_blender plynth_leaky_blender)
 
 # Release programs no longer know the source tree, so the tests name the Blender scripts folder themselves.
-catch_discover_tests(plynth_cli_tests DISCOVERY_MODE PRE_TEST
+# Fewer cases a batch than for core, since many cases here start programs and take seconds each.
+set(PLYNTH_CLI_TEST_SHARDS 16)
+plynth_add_catch_tests(plynth_cli_tests SHARDS ${PLYNTH_CLI_TEST_SHARDS}
     PROPERTIES ENVIRONMENT_MODIFICATION "PLYNTH_BLENDER_SCRIPTS=set:${PROJECT_SOURCE_DIR}/blender")

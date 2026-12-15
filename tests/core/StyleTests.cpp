@@ -121,10 +121,14 @@ TEST_CASE("applying a style changes the defaults, trim, roof, railings and windo
     CHECK(m.flatRoof == "concrete");
     CHECK(m.door == "painted_wood"); // not named by the style, so unchanged
 
-    CHECK(p.settings.trim.skirting.profile == "square");
-    CHECK_THAT(p.settings.trim.skirting.height, WithinAbs(0.08, 1e-9));
-    CHECK_FALSE(p.settings.trim.cornice.enabled);
-    CHECK(p.settings.trim.cornice.profile == "cove"); // only its switch was named
+    CHECK(p.settings.trim.skirting.profile == "shadow_gap_base");
+    CHECK_THAT(p.settings.trim.skirting.height, WithinAbs(0.12, 1e-9));
+    CHECK(p.settings.trim.cornice.enabled);
+    CHECK(p.settings.trim.cornice.profile == "shadow_gap");
+    CHECK(p.settings.trim.sill.profile == "weathered");
+    // The modern style also turns on slab edge bands and copings (ArchDetails.h styleDetails).
+    CHECK(p.plan.details.slabEdge.enabled);
+    CHECK(p.plan.details.coping.enabled);
 
     CHECK(p.plan.roof.type == "flat");
     CHECK_THAT(p.plan.roof.parapet, WithinAbs(0.3, 1e-9));

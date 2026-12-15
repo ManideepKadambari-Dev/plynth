@@ -134,12 +134,15 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
     }
 
     plynth::AssetLookup lookup;
-    if (catalog != nullptr)
+    plynth::AssetMountLookup mountLookup;
+    if (catalog != nullptr) {
         lookup = plynth::assetLookupFor(*catalog);
+        mountLookup = plynth::assetMountLookupFor(*catalog);
+    }
     plynth::GeneratorItemLookup generatorLookup;
     if (generators != nullptr)
         generatorLookup = plynth::generatorItemLookupFor(*generators, addons);
-    const std::vector<plynth::ItemProblem> itemIssues = plynth::itemProblems(floor, lookup, generatorLookup);
+    const std::vector<plynth::ItemProblem> itemIssues = plynth::itemProblems(floor, lookup, generatorLookup, mountLookup);
     for (const plynth::Item& item : floor.items) {
         if (!item.wall || *item.wall != wall.id)
             continue;

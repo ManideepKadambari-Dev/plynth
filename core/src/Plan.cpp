@@ -1,4 +1,5 @@
 #include "plynth/core/Plan.h"
+#include "plynth/core/ArchDetails.h"
 
 #include "plynth/core/Awnings.h"
 #include "plynth/core/BayWindows.h"
@@ -13,6 +14,7 @@
 #include "plynth/core/Flats.h"
 #include "plynth/core/FloorVoids.h"
 #include "plynth/core/HalfTimber.h"
+#include "plynth/core/LightPlan.h"
 #include "plynth/core/LogWalls.h"
 #include "plynth/core/Pergolas.h"
 #include "plynth/core/PlanShapes.h"
@@ -583,6 +585,7 @@ Status checkLights(const Floor& floor, const std::string& floorPath, IdSet& seen
         if (l.asset && !isValidName(*l.asset)) {
             return fail(ErrorCode::InvalidValue, "The light asset \"" + *l.asset + "\" is not a valid name.", base + "/asset");
         }
+        if (auto s = checkLightPlanFields(l, base); !s.ok()) return s;
     }
     return {};
 }
@@ -1395,6 +1398,10 @@ Status checkPlan(const Plan& plan)
     }
     if (auto s = checkSite(plan.site, seen); !s.ok()) return s;
     if (auto s = checkOptionalName(plan.interiorStyle, "interior style", "/interior_style"); !s.ok()) return s;
+    if (auto s = checkPlanDetails(plan.details, "/details"); !s.ok()) return s;
+    if (plan.lightScene && !isLightScene(*plan.lightScene)) {
+        return fail(ErrorCode::InvalidValue, "The light scene must be day, evening or night.", "/light_scene");
+    }
     return checkFoundationFields(plan.foundation);
 }
 

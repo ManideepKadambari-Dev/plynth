@@ -4,6 +4,7 @@
 
 #include <plynth/core/InteriorStyles.h>
 #include <plynth/core/Library.h>
+#include <plynth/core/catalog/BuildChoices.h>
 #include <plynth/core/commands/InteriorStyleCommands.h>
 
 #include <algorithm>
@@ -31,6 +32,9 @@ struct ApplyOptions {
     std::string library;
     std::string id;
     std::string room;
+    std::string floor;
+    bool replaceHandSet = false;
+    bool furnish = false;
 };
 
 struct SaveOptions {
@@ -141,7 +145,19 @@ Answer interiorShow(const RunContext& context, const ShowOptions& options) {
     return noSuchStyle(command, options.id);
 }
 
-// Puts an interior style on one room, or on every room and the building, as one undo step.
+// The kept values of a report as an answer list.
+Json keptJson(const std::vector<InteriorKept>& kept) {
+    Json list = Json::array();
+    for (const InteriorKept& k : kept) {
+        Json item = Json::object();
+        item["id"] = k.id;
+        item["what"] = k.what;
+        list.push_back(std::move(item));
+    }
+    return list;
+}
+
+// Puts an interior style on one room, the rooms of one floor, or every room and the building, as one undo step.
 Answer interiorApply(const RunContext& context, const ApplyOptions& options) {
     const std::string command = "interior apply";
     Folders folders;
@@ -157,25 +173,40 @@ Answer interiorApply(const RunContext& context, const ApplyOptions& options) {
     if (style == nullptr) {
         return noSuchStyle(command, options.id);
     }
-    const std::optional<Id> room = options.room.empty() ? std::nullopt : std::optional<Id>(options.room);
+    InteriorApplyOptions apply;
+    apply.room = options.room.empty() ? std::nullopt : std::optional<Id>(options.room);
+    apply.floor = options.floor.empty() ? std::nullopt : std::optional<Id>(options.floor);
+    apply.keepHandSet = !options.replaceHandSet;
+    for (const InteriorStyleEntry& entry : list.styles) {
+        apply.earlier.push_back(entry.style);
+    }
+    OpenedCatalog opened;
+    if (options.furnish) {
+        if (!openCatalog(command, context, options.library, opened, failed)) {
+            return failed;
+        }
+        apply.furnish = true;
+        apply.assets = buildChoicesFrom(opened.catalog.get(), nullptr).assets;
+        apply.plynthItems = plynthItemIds();
+    }
+    const bool building = !apply.room && !apply.floor;
     return editProject(command, context, options.project, [&](Document& document) {
+        auto made = std::make_unique<ApplyInteriorStyleCommand>(*style, apply);
+        ApplyInteriorStyleCommand* raw = made.get();
         Answer refused;
-        if (!runCommand(command, document, std::make_unique<ApplyInteriorStyleCommand>(room, *style), refused)) {
+        if (!runCommand(command, document, std::move(made), refused)) {
             return refused;
         }
+        const InteriorApplyReport& report = raw->report();
         const Plan& plan = document.project().plan;
-        Json rooms = Json::array();
         int fixtureSets = 0;
         for (const Floor& floor : plan.floors) {
-            for (const Room& r : floor.rooms) {
-                if (room && r.id != *room) continue;
-                rooms.push_back(r.id);
-                fixtureSets += static_cast<int>(std::count_if(floor.fixtures.begin(), floor.fixtures.end(),
-                                                              [&](const FixtureSet& f) { return f.room == r.id; }));
-            }
+            fixtureSets += static_cast<int>(std::count_if(floor.fixtures.begin(), floor.fixtures.end(), [&](const FixtureSet& f) {
+                return std::find(report.rooms.begin(), report.rooms.end(), f.room) != report.rooms.end();
+            }));
         }
         int windowsFilled = 0;
-        if (!room && style->windowFill && !style->windowFill->empty()) {
+        if (building && style->windowFill && !style->windowFill->empty()) {
             for (const Floor& floor : plan.floors) {
                 windowsFilled += static_cast<int>(std::count_if(floor.openings.begin(), floor.openings.end(), [&](const Opening& o) {
                     return o.type == OpeningType::Window && o.fill == *style->windowFill;
@@ -185,11 +216,16 @@ Answer interiorApply(const RunContext& context, const ApplyOptions& options) {
         Json result = Json::object();
         result["style"] = style->id;
         result["name"] = style->name;
-        result["room"] = room ? Json(*room) : Json(nullptr);
-        result["rooms"] = std::move(rooms);
+        result["room"] = apply.room ? Json(*apply.room) : Json(nullptr);
+        result["floor"] = apply.floor ? Json(*apply.floor) : Json(nullptr);
+        result["rooms"] = report.rooms;
         result["fixture_sets"] = fixtureSets;
-        result["building"] = !room;
+        result["building"] = building;
         result["windows_filled"] = windowsFilled;
+        result["kept"] = keptJson(report.kept);
+        result["lights_changed"] = report.lightsChanged;
+        result["furnished"] = report.furnished;
+        result["items_placed"] = report.itemsPlaced;
         return success(command, std::move(result));
     });
 }
@@ -234,8 +270,8 @@ Answer interiorSave(const RunContext& context, const SaveOptions& options) {
 std::vector<CommandSpec> interiorStyleCommands() {
     CommandSpec list;
     list.words = {"interior", "styles"};
-    list.description = "List the interior styles: the ones that ship with Plynth (luxury, plain, poor and shack) and the "
-                       "ones saved in the library.";
+    list.description = "List the interior styles: the ones that ship with Plynth (classic, industrial, luxury, modern_minimal, "
+                       "plain, poor, scandinavian and shack) and the ones saved in the library.";
     list.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ListOptions>();
         addLibraryOption(sub, options->library);
@@ -245,7 +281,8 @@ std::vector<CommandSpec> interiorStyleCommands() {
     CommandSpec show;
     show.words = {"interior", "show"};
     show.description = "Show one interior style: its materials, false ceiling, ceiling fixtures, trim, light level, "
-                       "weathering, ruin amount and window fill.";
+                       "weathering, ruin amount, window fill, light colour and fixture swaps, furniture, and the values it "
+                       "sets per room type.";
     show.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ShowOptions>();
         addLibraryOption(sub, options->library);
@@ -255,16 +292,25 @@ std::vector<CommandSpec> interiorStyleCommands() {
 
     CommandSpec apply;
     apply.words = {"interior", "apply"};
-    apply.description = "Change the inside look of one room, or of every room and the building, to an interior style "
-                        "in one undo step: floor, wall and ceiling materials, false ceiling and ceiling fixtures, and "
-                        "for the building also the trim, weathering, ruin amount and window fill. Furnishing then "
-                        "prefers library assets tagged with the style.";
+    apply.description = "Change the inside look of one room, the rooms of one floor, or every room and the building to "
+                        "an interior style in one undo step: floor, wall and ceiling materials by room type, false ceiling "
+                        "and ceiling fixtures, the colour and fixtures of planned lights, and for the building also the "
+                        "trim, the skirting and cornice rules per room type, weathering, ruin amount and window fill. "
+                        "Values you set by hand stay unless --replace-hand-set is given. Furnishing then prefers the "
+                        "style's furniture, library assets tagged with the style, then Plynth's own items.";
     apply.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ApplyOptions>();
         addProjectOption(sub, options->project);
         addLibraryOption(sub, options->library);
         sub.add_option("id", options->id, "Id of the interior style.")->type_name("id")->required();
         sub.add_option("--room", options->room, "Only this room. Default: every room and the building.")->type_name("id");
+        sub.add_option("--floor", options->floor, "Only the rooms of this floor. Default: every room and the building.")
+            ->type_name("id");
+        sub.add_flag("--replace-hand-set", options->replaceHandSet,
+                     "Put the style on every value, also the ones you set by hand.");
+        sub.add_flag("--furnish", options->furnish,
+                     "Also furnish every room of the scope that has no items yet, from the library, as part of the same "
+                     "undo step.");
         return [options](const RunContext& context) { return interiorApply(context, *options); };
     };
 

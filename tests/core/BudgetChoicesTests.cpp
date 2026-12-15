@@ -54,6 +54,7 @@ ExportBudget everyChoice()
     b.lightBudget.shadowLightsPerRoom = 2;
     b.lightBudget.perLight["l1"] = LightChoice{true, 8.0};
     b.lightBudget.perLight["l2"] = LightChoice{false, std::nullopt};
+    b.lightBudget.perLight["ls1"] = LightChoice{std::nullopt, std::nullopt, LightRole::Task, true};
     b.cull.enabled = true;
     b.cull.distances = {{"tiny", 5.0}, {"medium", 0.0}};
     b.farProxy.enabled = true;
@@ -226,6 +227,9 @@ TEST_CASE("the choices round trip through project.json and match the schema", "[
     CHECK(json["budget"]["light_budget"]["lights"]["l1"]["range"] == 8.0);
     CHECK(json["budget"]["light_budget"]["lights"]["l2"]["shadow"] == false);
     CHECK_FALSE(json["budget"]["light_budget"]["lights"]["l2"].contains("range"));
+    CHECK(json["budget"]["light_budget"]["lights"]["ls1"]["role"] == "task");
+    CHECK(json["budget"]["light_budget"]["lights"]["ls1"]["real_light"] == true);
+    CHECK_FALSE(json["budget"]["light_budget"]["lights"]["ls1"].contains("shadow"));
     CHECK(json["budget"]["cull"]["distances"]["medium"] == 0.0);
     CHECK(json["budget"]["far_proxy"]["texture_size"] == 2048);
     CHECK(schemaProblem("project.schema.json", plain(json)) == "");
@@ -264,6 +268,8 @@ TEST_CASE("a saved choice that is out of range or the wrong type is refused", "[
     CHECK(read([](Json& b) { b["part_textures"] = "yes"; }).status.code == ErrorCode::BadFile);
     CHECK(read([](Json& b) { b["light_budget"] = Json{{"enabled", "yes"}}; }).status.code == ErrorCode::BadFile);
     CHECK(read([](Json& b) { b["light_budget"] = Json{{"lights", Json{{"l1", Json{{"range", 0.01}}}}}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["light_budget"] = Json{{"lights", Json{{"l1", Json{{"role", "fill"}}}}}}; }).status.code == ErrorCode::BadFile);
+    CHECK(read([](Json& b) { b["light_budget"] = Json{{"lights", Json{{"l1", Json{{"real_light", "yes"}}}}}}; }).status.code == ErrorCode::BadFile);
     CHECK(read([](Json& b) { b["cull"] = Json{{"distances", Json{{"tiny", 0.2}}}}; }).status.code == ErrorCode::BadFile);
     CHECK(read([](Json& b) { b["far_proxy"] = Json{{"triangles", 10}}; }).status.code == ErrorCode::BadFile);
     CHECK(read([](Json& b) { b["far_proxy"] = Json{{"enabled", true}, {"texture_size", 4096}}; }).status.ok());
@@ -380,6 +386,119 @@ TEST_CASE("the pieces of one fixture set are one light with the widest range", "
     REQUIRE(plan.lights.size() == 1);
     CHECK(plan.lights[0].shadow);
     CHECK_THAT(*plan.lights[0].range, WithinAbs(std::sqrt(3.5 * 3.5 + 2.5 * 2.5 + 2.4 * 2.4), 1e-9));
+}
+
+TEST_CASE("light roles: strips are accents, ceiling markers and fixture sets main, the rest task", "[core][budget][lights]")
+{
+    CHECK(lightRoleName(LightRole::Main) == "main");
+    CHECK(lightRoleFromName("accent") == LightRole::Accent);
+    CHECK_FALSE(lightRoleFromName("fill").has_value());
+
+    GameplayLight ceiling = marker("l1", "r1", {1.0, 1.0, 2.4});
+    CHECK(defaultLightRole(ceiling) == LightRole::Main);
+    GameplayLight wall = ceiling;
+    wall.kind = LightKind::Wall;
+    CHECK(defaultLightRole(wall) == LightRole::Task);
+    GameplayLight strip = ceiling;
+    strip.strip = GameplayStrip{};
+    CHECK(defaultLightRole(strip) == LightRole::Accent);
+    CHECK(defaultLightRole(spot("cf1", "r1", {1.0, 1.0, 2.4}, 5.0)) == LightRole::Main);
+    CHECK(defaultLightRole(spot("i4", "r1", {1.0, 1.0, 1.0}, 5.0)) == LightRole::Task);
+}
+
+TEST_CASE("the role a plan marker names is a light's default role", "[core][budget][lights]")
+{
+    GameplayLight wall = marker("l1", "r1", {1.0, 1.0, 1.8});
+    wall.kind = LightKind::Wall;
+    wall.role = LightRole::Accent;
+    CHECK(defaultLightRole(wall) == LightRole::Accent);
+    GameplayLight ceiling = marker("l2", "r1", {1.0, 1.0, 2.4});
+    ceiling.role = LightRole::Task;
+    CHECK(defaultLightRole(ceiling) == LightRole::Task);
+}
+
+TEST_CASE("an Unreal send makes accents glow only and lets the main light of each room cast shadows", "[core][budget][lights]")
+{
+    GameplayData data;
+    data.rooms = {room("r1", 0.0), room("r2", 10.0)};
+    GameplayLight wall = marker("w1", "r1", {0.2, 1.5, 1.8});
+    wall.kind = LightKind::Wall;
+    GameplayLight strip = marker("ls1", "r1", {2.0, 0.5, 2.4});
+    strip.strip = GameplayStrip{{1.0, 0.5, 2.4}, {3.0, 0.5, 2.4}, {0.0, 0.0, 1.0}, 0.02, 45.0};
+    GameplayLight porch = marker("o2", "", {-2.0, 1.0, 2.4});
+    porch.room.reset();
+    GameplayLight sconce = marker("o1", "", {-0.2, 1.0, 1.8});
+    sconce.room.reset();
+    sconce.kind = LightKind::Wall;
+    data.lights = {marker("m1", "r1", {1.0, 1.0, 2.4}), marker("m2", "r1", {3.0, 1.0, 2.4}), wall, strip,
+                   spot("d1", "r2", {11.0, 1.0, 2.4}, 20.0), spot("d2", "r2", {12.0, 1.0, 2.4}, 1.0), porch, sconce};
+    LightRules rules;
+    rules.unreal = true;
+    const LightBudgetPlan plan = planLightBudget(data, LightBudget{}, rules);
+    REQUIRE(plan.enabled);
+    REQUIRE(plan.lights.size() == 8);
+    // The strip is an accent: glow only, no shadow, no place in the room's limit.
+    CHECK(plan.find("ls1")->role == LightRole::Accent);
+    CHECK_FALSE(plan.find("ls1")->real);
+    CHECK_FALSE(plan.find("ls1")->shadow);
+    CHECK_FALSE(plan.find("ls1")->lostShadow);
+    // One shadow in r1: the main lights come first, then by id; the second main and the wall light lose theirs.
+    CHECK(plan.find("m1")->shadow);
+    CHECK_FALSE(plan.find("m2")->shadow);
+    CHECK(plan.find("m2")->lostShadow);
+    CHECK(plan.find("w1")->real);
+    CHECK_FALSE(plan.find("w1")->shadow);
+    // r2 has no main light, so its strongest task light casts the shadow; a light below the floor never wants one.
+    CHECK(plan.find("d1")->shadow);
+    CHECK_FALSE(plan.find("d2")->shadow);
+    CHECK_FALSE(plan.find("d2")->lostShadow);
+    // Outside the rooms only main lights cast shadows.
+    CHECK(plan.find("o2")->shadow);
+    CHECK_FALSE(plan.find("o1")->shadow);
+    // The link's rules are not the project budget: no range is fitted and nothing is reported.
+    CHECK_FALSE(plan.find("m1")->range.has_value());
+
+    rules.shadowsPerRoom = 2;
+    CHECK(planLightBudget(data, LightBudget{}, rules).find("m2")->shadow);
+    rules.shadowsPerRoom = 0;
+    CHECK_FALSE(planLightBudget(data, LightBudget{}, rules).find("m1")->shadow);
+    CHECK(planLightBudget(data, LightBudget{}, rules).find("o2")->shadow);
+
+    // The old behaviour: every real light casts shadows with no limit; accents still glow only.
+    rules.allShadows = true;
+    const LightBudgetPlan all = planLightBudget(data, LightBudget{}, rules);
+    CHECK(all.find("m2")->shadow);
+    CHECK(all.find("w1")->shadow);
+    CHECK(all.find("o1")->shadow);
+    CHECK_FALSE(all.find("ls1")->real);
+
+    // A light's own choices win: the strip gets a real light, the wall light a shadow, a main light a task role.
+    rules = LightRules{true, 1, false};
+    LightBudget own;
+    own.perLight["ls1"] = LightChoice{std::nullopt, std::nullopt, std::nullopt, true};
+    own.perLight["m2"] = LightChoice{std::nullopt, 3.0, LightRole::Accent, std::nullopt};
+    own.perLight["o1"] = LightChoice{true, std::nullopt};
+    const LightBudgetPlan chosen = planLightBudget(data, own, rules);
+    CHECK(chosen.find("ls1")->real);
+    CHECK_FALSE(chosen.find("ls1")->shadow);
+    CHECK_FALSE(chosen.find("m2")->real);
+    CHECK_FALSE(chosen.find("m2")->range.has_value());
+    CHECK(chosen.find("o1")->shadow);
+
+    // With the project budget on, its default and limit decide the shadows; the roles still make accents glow only.
+    LightBudget project;
+    project.enabled = true;
+    project.shadows = true;
+    const LightBudgetPlan budgeted = planLightBudget(data, project, rules);
+    CHECK(budgeted.find("m2")->shadow);
+    CHECK(budgeted.find("o1")->shadow);
+    CHECK_FALSE(budgeted.find("ls1")->real);
+    REQUIRE(budgeted.find("m1")->range.has_value());
+
+    // Any other export keeps every light real.
+    CHECK(planLightBudget(data, project).find("ls1")->real);
+    CHECK(planLightBudget(data, project).find("ls1")->shadow);
+    CHECK_FALSE(planLightBudget(data, LightBudget{}).enabled);
 }
 
 TEST_CASE("the gameplay file carries shadow and range only with a plan", "[core][budget][lights][schema]")

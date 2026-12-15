@@ -386,7 +386,7 @@ def run(ctx):
 CLEANUP_STEPS.register("set_pivot", Step(ORDER, "Setting the pivot", run))
 ```
 
-Steps run in the order of their numbers: import_source 10, remove_extras 20, user_transform 30, apply_transforms 40, set_pivot 50, name_objects 60, collect_textures 70, measure 80, run_checks 90, save_blend 100, export_fbx 105, render_thumbnail 110. The gaps let a new step slot in between. Each step sends a progress line before it runs. Steps should be safe to run twice on an already clean asset, because `render_thumbnail` and rescan open assets that were cleaned before. The conventions every cleaned asset follows are in `core/include/plynth/core/catalog/AssetInfo.h`.
+Steps run in the order of their numbers: import_source 10, remove_extras 20, user_transform 30, apply_transforms 40, find_mount 45, set_pivot 50, name_objects 60, collect_textures 70, measure 80, run_checks 90, save_blend 100, export_fbx 105, render_thumbnail 110, mount_preview 112. The gaps let a new step slot in between. Each step sends a progress line before it runs. Steps should be safe to run twice on an already clean asset, because `render_thumbnail` and rescan open assets that were cleaned before. The conventions every cleaned asset follows are in `core/include/plynth/core/catalog/AssetInfo.h`.
 
 ### Checks
 
@@ -450,7 +450,7 @@ The order numbers. The gaps are for new steps, and the reserved ones belong to l
 | 25 | `triangulate` | Splits wall faces with more than four corners into triangles |
 | 26 | `opening_fills` | Fits a door or window into each opening |
 | 30 | `floors` | A floor and a ceiling for each room |
-| 35 | `slabs` | The slab above each floor that has one, with its edges, undersides, ledge tops and the sides of the stair wells |
+| 35 | `slabs` | The slab above each floor that has one, with its edges, undersides, ledge tops, the sides of the stair wells and covers on the walls below and under the walls above |
 | 40 | `stairs` | One solid step at a time for every stair |
 | 50 | `roofs` | A mesh for each roof section, by its type: covering, underside, edge, gables, parapets and glazing |
 | 60 | `assets` | Places every item as a copy of its asset |

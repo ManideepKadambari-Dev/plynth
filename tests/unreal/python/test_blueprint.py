@@ -386,7 +386,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(lamp["kind"], "child")
         self.assertEqual(lamp["values"]["actor_class"], "/Game/MyLights/BP_MyLamp")
         self.assertEqual(lamp["values"]["data"], {"Intensity": 800.0, "LightColor": [1.0, 0.9, 0.8, 1.0],
-                                                  "AttenuationRadius": 600.0, "Room": "r1"})
+                                                  "AttenuationRadius": 600.0, "CastShadows": True, "Room": "r1"})
         self.assertNotIn("LightSwitch", named)
 
     # A broken assembly file is refused, as is a component of a kind this version does not know.
@@ -435,6 +435,21 @@ class AssemblyTests(unittest.TestCase):
         named = dict((item["name"], item["values"]) for item in specs)
         self.assertEqual((named["Light_r"]["width"], named["Light_r"]["height"]), (60.0, 30.0))
         self.assertEqual((named["Light_s"]["inner"], named["Light_s"]["outer"]), (15.0, 30.0))
+        self.assertNotIn("source_radius", named["Light_s"])
+
+    # Issue 294: a lamp's bulb size reaches the light in centimetres; a rect light has none.
+    def test_bulb_sizes(self):
+        doc = make_assembly()
+        doc["components"] = [
+            {"name": "Light_p", "kind": "light", "light": "point", "intensity_lm": 100, "source_radius": 0.03,
+             "soft_source_radius": 0.03, "source_length": 1.2, "group": "props", "transform": {"location": [0, 0, 2]}},
+            {"name": "Light_r", "kind": "light", "light": "rect", "intensity_lm": 100, "rect_size": [0.6, 0.3],
+             "source_radius": 0.03, "group": "props", "transform": {"location": [0, 0, 2]}}]
+        specs, _ = assembly.from_assembly(self.job(), doc, "Square")
+        named = dict((item["name"], item["values"]) for item in specs)
+        self.assertEqual((named["Light_p"]["source_radius"], named["Light_p"]["soft_source_radius"],
+                          named["Light_p"]["source_length"]), (3.0, 3.0, 120.0))
+        self.assertNotIn("source_radius", named["Light_r"])
 
     # A mesh with a cull distance in the placements file, and every mesh when the building has a far version, gets a
     # farthest draw distance in centimetres; the far version is one more component that draws only beyond its distance.
@@ -647,8 +662,12 @@ class StepTests(unittest.TestCase):
         self.assertEqual(far.props["instance_min_draw_distance"], 25000)
         self.assertEqual(far.props["instance_end_cull_distance"], components.NO_END_CM)
         self.assertEqual(len(far.instances), 1)
-        self.assertNotIn("min_draw_distance", far.props)
+        self.assertEqual(far.props["min_draw_distance"], 25000.0)
         self.assertFalse(far.props["cast_shadow"])
+        self.assertFalse(far.props["cast_hidden_shadow"])
+        self.assertFalse(far.props["affect_distance_field_lighting"])
+        self.assertFalse(far.props["affect_dynamic_indirect_lighting"])
+        self.assertFalse(far.props["visible_in_ray_tracing"])
         self.assertEqual(far.props["collision"], "CollisionEnabled.NO_COLLISION")
         self.assertNotIn("collision_enabled", far.props)
         again = self.context(job=job)

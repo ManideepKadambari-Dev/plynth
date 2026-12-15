@@ -6,6 +6,7 @@
 
 #include "plynth/core/ExportJob.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/catalog/AssetLight.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 
 #include <algorithm>
@@ -105,10 +106,12 @@ const fs::path& channelSource(const BuiltMaterial& material, std::size_t channel
 }
 
 // The FBX slot name of a built material: the slot name of a built surface, or <Asset in PascalCase>_<material name>
-// for furniture.
+// for furniture. The material name is the asset's own, number and all, so X and X.001 keep two slots (issue 284);
+// a file without it gives the scene name without Blender's number.
 std::string slotNameOf(const BuiltMaterial& m)
 {
-    return m.asset.empty() ? sanitized(m.name) : pascalCase(m.asset) + "_" + sanitized(withoutBlenderNumber(m.name));
+    if (m.asset.empty()) return sanitized(m.name);
+    return pascalCase(m.asset) + "_" + sanitized(m.sourceName.empty() ? withoutBlenderNumber(m.name) : m.sourceName);
 }
 
 // A number held inside a range.
@@ -429,7 +432,8 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
             const std::array<double, 3>& colour = *m.emissionColour;
             entry.settings.emissiveColour = std::array<double, 3>{clamped(colour[0], 0.0, 1.0), clamped(colour[1], 0.0, 1.0),
                                                                   clamped(colour[2], 0.0, 1.0)};
-            entry.settings.emissiveStrength = clamped(m.emissionStrength, 0.0, 1000.0);
+            entry.settings.emissiveStrength = clamped(m.emissionStrength, 0.0, m.glowFollowsLights ? kMaxGlowNits : 1000.0);
+            entry.settings.emissiveFollowsLights = m.glowFollowsLights;
         }
 
         entry.key = uniqueKey(identity.key);
@@ -532,6 +536,7 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         const MaterialSettings& s = m.settings;
         Json emissive = nullptr;
         if (s.emissiveColour) emissive = Json{{"colour", triple(*s.emissiveColour)}, {"strength", s.emissiveStrength}};
+        if (s.emissiveColour && s.emissiveFollowsLights) emissive["follows_lights"] = true;
         Json settings = Json::object();
         settings["mapping"] = std::string(materialMappingName(s.mapping));
         settings["tiling"] = pair(s.tiling);

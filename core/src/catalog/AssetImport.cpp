@@ -318,6 +318,18 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     if (out.fbxFile.empty()) fs::remove(fresh / pathFromUtf8(kAssetFbxFileName), ec);
     if (outcome.status = swapItemFiles(folder, fresh, work.path() / "old"); !outcome.status.ok()) return outcome;
 
+    const QuarterTurns turns{rotateX, rotateY, rotateZ};
+    if (turns != QuarterTurns{0, 0, 0}) {
+        for (AssetLight& light : info.lights) light = turnedLight(light, turns, info.size.height, out.size.height);
+        // Pieces measured again by this clean are already turned; older ones turn here.
+        if (!out.pieces && info.pieces) {
+            for (AssetMaterialPieces& material : *info.pieces) {
+                for (AssetPiece& piece : material.pieces) piece = turnedPiece(piece, turns, info.size.height, out.size.height);
+            }
+        }
+        if (info.mount) info.mount = turnedMount(*info.mount, turns);
+        fs::remove(folder / pathFromUtf8(kMountPreviewName), ec);
+    }
     info.size = out.size;
     info.triangles = out.triangles;
     info.objects = out.objects;
@@ -326,6 +338,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
+    if (out.pieces) info.pieces = out.pieces;
     info.collisionHulls = out.collisionHulls;
     info.blendBytes = static_cast<long long>(fs::file_size(blend, ec));
     info.blendModified = fileTime(blend);
@@ -338,6 +351,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
     outcome.warnings = info.warnings;
+    outcome.mount = info.mount;
     outcome.missingImages = missingimages::madeNeutral(info.warnings);
     if (out.look && out.look->flagged && fs::is_regular_file(folder / pathFromUtf8(kComparePictureName), ec)) {
         outcome.comparePicture = folder / pathFromUtf8(kComparePictureName);
@@ -480,6 +494,14 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     if (!request.source.file.empty() && fs::is_directory(request.source.file, ec)) cleanup.sourceFolder = request.source.file;
     cleanup.triangleWarning = context.settings.triangleWarning;
     cleanup.thumbnail = ThumbnailSpec{};
+    {
+        const std::string wordsName = !request.name.empty() ? request.name : !plan.defaultName.empty() ? plan.defaultName : id;
+        MountRequest mount;
+        mount.kind = mountKindFromWords(plan.storeCategory, request.categories, request.tags, wordsName);
+        mount.apply = request.autoMount && request.rotateX == 0 && request.rotateY == 0;
+        mount.previewFile = itemFolder / pathFromUtf8(kMountPreviewName);
+        cleanup.mount = mount;
+    }
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
     report(ImportStage::Blender);
@@ -540,6 +562,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
+    if (out.pieces) info.pieces = out.pieces;
     info.collisionHulls = out.collisionHulls;
     const fs::path blend = itemFolder / pathFromUtf8(kAssetBlendFileName);
     if (!fs::is_regular_file(blend, ec)) {
@@ -559,6 +582,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     }
     info.blenderVersion = out.header.blenderVersion;
     info.warnings = out.header.warnings;
+    info.mount = out.mount;
 
     if (outcome.status = writeAssetInfo(itemFolder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     const fs::path target = library.assetItems / pathFromUtf8(id);
@@ -585,6 +609,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
         outcome.comparePicture = target / pathFromUtf8(kComparePictureName);
     }
     outcome.thumbnailFailed = !rendered;
+    outcome.mount = info.mount;
+    if (!out.mountPreviewFile.empty() && fs::is_regular_file(target / pathFromUtf8(kMountPreviewName), ec)) {
+        outcome.mountPreview = target / pathFromUtf8(kMountPreviewName);
+    }
     const bool keepOriginal = request.keepOriginal.value_or(context.settings.keepImportedZips);
     if (plan.originalIsZip && !keepOriginal && !request.source.file.empty()) {
         const Status removed = context.removeOriginal ? context.removeOriginal(request.source.file) : moveToRecycleBin(request.source.file);
@@ -768,6 +796,7 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         info.objects = out.objects;
         info.materials = out.materials;
         info.textures = out.textures;
+        if (out.pieces) info.pieces = out.pieces;
     }
     info.blendBytes = static_cast<long long>(fs::file_size(blend, ec));
     info.blendModified = fileTime(blend);
@@ -829,6 +858,104 @@ ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context,
         return outcome;
     }
     return recleanAsset(catalog, context, std::move(read.info), onProgress, stop, rotateX, rotateY, rotateZ, allowMissingImages);
+}
+
+
+// Runs the mount check on an asset of the catalog and keeps what it found.
+ImportOutcome checkAssetMount(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
+                              std::optional<MountKind> kind,
+                              const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+{
+    ImportOutcome outcome;
+    outcome.assetId = std::string(assetId);
+    const auto report = [&](ImportStage stage, const BlenderProgress& blender = {}) {
+        if (!onProgress) return;
+        ImportProgress p;
+        p.stage = stage;
+        p.blender = blender;
+        onProgress(p);
+    };
+    report(ImportStage::Preparing);
+    if (!catalog.asset(assetId)) {
+        outcome.status = fail(ErrorCode::NotFound, "There is no asset \"" + std::string(assetId) + "\".");
+        return outcome;
+    }
+    const fs::path folder = catalog.paths().assetItems / pathFromUtf8(assetId);
+    std::error_code ec;
+    if (!fs::is_regular_file(folder / pathFromUtf8(kAssetBlendFileName), ec)) {
+        outcome.status = fail(ErrorCode::NotFound, "The asset " + std::string(assetId) + " has no asset.blend.");
+        return outcome;
+    }
+    AssetInfoRead read = readAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), assetId);
+    if (!read.status.ok()) {
+        outcome.status = read.status;
+        return outcome;
+    }
+    AssetInfo info = std::move(read.info);
+    MountRequest mount;
+    if (kind) mount.kind = *kind;
+    else if (info.mount && info.mount->kind != MountKind::Unknown) mount.kind = info.mount->kind;
+    else mount.kind = mountKindFromWords({}, info.categories, info.tags, info.name);
+
+    const std::string jobId = newJobId(std::string(assetId));
+    WorkFolder work(catalog.paths().assetStaging / pathFromUtf8(jobId));
+    fs::create_directories(work.path(), ec);
+    if (ec) {
+        outcome.status = fail(ErrorCode::CannotWrite, "The work folder " + pathToUtf8(work.path()) + " could not be created.");
+        return outcome;
+    }
+    work.start();
+    mount.previewFile = work.path() / pathFromUtf8(kMountPreviewName);
+
+    ThumbnailJob thumb;
+    thumb.blendFile = folder / pathFromUtf8(kAssetBlendFileName);
+    thumb.outputFile = work.path() / pathFromUtf8(kAssetThumbFileName);
+    thumb.measure = false;
+    thumb.thumbnail = ThumbnailSpec{};
+    thumb.thumbnail.render = false;
+    thumb.mount = mount;
+    const Json job = makeThumbnailJob(thumb, jobId, work.path() / pathFromUtf8(kResultFileName));
+
+    report(ImportStage::Blender);
+    const BlenderJobRun run = runBlenderJob(
+        context.blender.executable, job, work.path(), assetRunOptions(context),
+        [&](const BlenderProgress& p) { report(ImportStage::Blender, p); }, stop);
+    report(ImportStage::Saving);
+    if (!run.status.ok()) {
+        const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
+        if (blenderProblem) {
+            work.keep();
+            outcome.keptWorkFolder = work.path();
+        }
+        outcome.status = blenderFailure(run.status, blenderProblem ? work.path() : fs::path());
+        return outcome;
+    }
+    const AssetJobOutput out = readThumbnailResult(run.result, jobId);
+    if (!out.header.status.ok()) {
+        work.keep();
+        outcome.keptWorkFolder = work.path();
+        outcome.status = fail(ErrorCode::BlenderFailed, out.header.status.message + "\nThe work folder was kept for the log: " + pathToUtf8(work.path()));
+        return outcome;
+    }
+    if (!out.mount) {
+        outcome.status = fail(ErrorCode::BlenderFailed, "Blender did not report the mount of " + std::string(assetId) + ".");
+        return outcome;
+    }
+    AssetMount found = *out.mount;
+    if (info.mount) found.applied = info.mount->applied;
+    info.mount = found;
+    const fs::path preview = folder / pathFromUtf8(kMountPreviewName);
+    fs::remove(preview, ec);
+    if (!out.mountPreviewFile.empty() && fs::is_regular_file(mount.previewFile, ec)) {
+        fs::copy_file(mount.previewFile, preview, fs::copy_options::overwrite_existing, ec);
+        if (!ec) outcome.mountPreview = preview;
+    }
+    if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
+    if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
+    outcome.mount = info.mount;
+    outcome.warnings = out.header.warnings;
+    report(ImportStage::Done);
+    return outcome;
 }
 
 }

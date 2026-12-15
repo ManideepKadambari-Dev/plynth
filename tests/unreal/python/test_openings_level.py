@@ -207,6 +207,18 @@ class ImportTests(Fixture):
         self.assertEqual(len(self.imports), 2)
         self.assertEqual(again.result.asset_action(again.pieces[0]["path"]), "updated")
 
+    # A send of the props alone leaves the doors and windows that are there as they are, even when their file changed
+    # (issue 285).
+    def test_props_send_leaves_the_pieces(self):
+        self.deliver()
+        with open(self.source + "/Square_Openings.fbx", "wb") as handle:
+            handle.write(b"UCX_ other")
+        ctx = self.context()
+        ctx.job["send"] = {"shell": False, "openings": False, "props": True}
+        openings.import_pieces(ctx)
+        self.assertEqual(len(self.imports), 1)
+        self.assertEqual(ctx.result.asset_action(ctx.pieces[0]["path"]), "unchanged")
+
     # A missing FBX is an import failure.
     def test_missing_fbx(self):
         os.remove(self.source + "/Square_Openings.fbx")

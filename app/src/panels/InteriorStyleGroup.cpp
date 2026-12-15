@@ -9,8 +9,10 @@
 #include <plynth/core/Document.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/Plan.h>
+#include <plynth/core/catalog/BuildChoices.h>
 #include <plynth/core/commands/InteriorStyleCommands.h>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
 #include <QInputDialog>
@@ -26,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace plynth::app {
 
@@ -96,12 +99,42 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
     grid->addWidget(style_, styleRow, 1);
     editors_.push_back(style_);
 
-    apply_ = new QPushButton(target_ == Target::Room ? tr("Apply to this room") : tr("Apply to the building"),
+    if (target_ == Target::Building) {
+        const QString scopeTip = tr("Where the style goes: every room and the building's trim and look, or only the "
+                                    "rooms of the floor shown on the plan");
+        const int scopeRow = addName(grid, tr("Apply to"), scopeTip);
+        scope_ = new QComboBox(grid->parentWidget());
+        t.setText(scope_, TextRole::Body);
+        scope_->setStyle(t.controlStyle());
+        scope_->setToolTip(scopeTip);
+        scope_->addItem(tr("Whole building"));
+        scope_->addItem(tr("Shown floor"));
+        grid->addWidget(scope_, scopeRow, 1);
+        editors_.push_back(scope_);
+    }
+
+    keep_ = new QCheckBox(tr("Keep my changes"), grid->parentWidget());
+    t.setText(keep_, TextRole::Body);
+    keep_->setStyle(t.controlStyle());
+    keep_->setChecked(true);
+    keep_->setToolTip(tr("Leave the materials, false ceilings, fixtures and lights you changed by hand as they are"));
+    grid->addWidget(keep_, grid->rowCount(), 1);
+    editors_.push_back(keep_);
+
+    furnish_ = new QCheckBox(tr("Furnish empty rooms"), grid->parentWidget());
+    t.setText(furnish_, TextRole::Body);
+    furnish_->setStyle(t.controlStyle());
+    furnish_->setToolTip(tr("Also fill the rooms that have no furniture yet from your library, choosing the style's "
+                            "furniture first and Plynth's own items when nothing else fits"));
+    grid->addWidget(furnish_, grid->rowCount(), 1);
+    editors_.push_back(furnish_);
+
+    apply_ = new QPushButton(target_ == Target::Room ? tr("Apply to this room") : tr("Apply the style"),
                              grid->parentWidget());
     apply_->setToolTip(target_ == Target::Room
                            ? tr("Change the inside of this room to the chosen style as one undo step")
-                           : tr("Change the inside of every room and the building's trim and look to the chosen style "
-                                "as one undo step"));
+                           : tr("Change the inside of every room, or of the shown floor's rooms, to the chosen style as "
+                                "one undo step"));
     grid->addWidget(apply_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(apply_);
 
@@ -139,13 +172,42 @@ void InteriorStyleGroup::apply()
     const plynth::InteriorStyle* style = chosen();
     if (refreshing_ || style == nullptr)
         return;
-    std::optional<plynth::Id> room;
+    plynth::InteriorApplyOptions options;
     if (target_ == Target::Room) {
         if (selection_.kind() != SelectionKind::Room)
             return;
-        room = selection_.id().toStdString();
+        options.room = selection_.id().toStdString();
+    } else if (scope_ != nullptr && scope_->currentIndex() == 1) {
+        const plynth::Floor* shown = controller_.floor();
+        if (shown == nullptr)
+            return;
+        options.floor = shown->id;
     }
-    controller_.run(std::make_unique<plynth::ApplyInteriorStyleCommand>(room, *style));
+    options.keepHandSet = keep_->isChecked();
+    for (const plynth::InteriorStyleEntry& entry : list_.styles)
+        options.earlier.push_back(entry.style);
+    if (furnish_->isChecked()) {
+        plynth::AssetCatalog* assets = controller_.catalog();
+        if (assets == nullptr) {
+            controller_.showMessage(tr("Open a library first. The furniture comes from its assets."));
+            return;
+        }
+        options.furnish = true;
+        options.assets = plynth::buildChoicesFrom(assets, nullptr).assets;
+        options.plynthItems = plynth::plynthItemIds();
+    }
+    auto made = std::make_unique<plynth::ApplyInteriorStyleCommand>(*style, std::move(options));
+    const plynth::ApplyInteriorStyleCommand* raw = made.get();
+    const plynth::Status status = controller_.run(std::move(made));
+    if (status.ok()) {
+        const plynth::InteriorApplyReport& report = raw->report();
+        QString text = tr("Applied %1 to %n room(s).", nullptr, static_cast<int>(report.rooms.size())).arg(fromCore(style->name));
+        if (!report.kept.empty())
+            text += QLatin1Char(' ') + tr("Kept %n value(s) you set by hand.", nullptr, static_cast<int>(report.kept.size()));
+        if (report.itemsPlaced > 0)
+            text += QLatin1Char(' ') + tr("Placed %n item(s).", nullptr, report.itemsPlaced);
+        controller_.showNotice(text);
+    }
     refresh();
 }
 

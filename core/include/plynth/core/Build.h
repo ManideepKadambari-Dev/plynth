@@ -233,6 +233,9 @@ struct BuiltMaterial {
     std::filesystem::path occlusion;  // empty when there is none
     AlphaMode alphaMode = AlphaMode::Opaque;
     std::string asset;                // the asset id for a material of furniture; empty for a built surface
+    // For a material of furniture: its name in the asset's own blend file, number suffix and all ("flowerBox.001"),
+    // which names its slot. Empty in files written before 0.6.1; then the name without its number is used.
+    std::string sourceName;
     std::optional<TileSize> tileSize; // what the build divided a catalog material's UVs by (tile_size in the file);
                                       // empty for a neutral look, for furniture and when the file has none
     // The catalog material's texture placement the build applied (uv_offset and uv_rotation in the file); empty
@@ -242,6 +245,9 @@ struct BuiltMaterial {
     // The glow of the light strip look, linear colour and Blender emission strength; empty for others.
     std::optional<std::array<double, 3>> emissionColour;
     double emissionStrength = 0.0;
+    // Issue 290: the glow of a lamp asset's bulb, whose emissionStrength is in nits and follows the light scale of the
+    // engine's level as its lights do. Only the library export sets it.
+    bool glowFollowsLights = false;
     // Issue 167: the extra channels of the material (MaterialMaps.h), absolute, from "maps" of the file, and the
     // numbers that go with them from the entry's "surface_values" ("surface" there is the neutral surface name). Empty when it has none.
     std::map<MapChannel, std::filesystem::path> extraMaps;

@@ -1,0 +1,71 @@
+{
+  "format": "plynth-interior",
+  "version": 2,
+  "id": "modern_minimal",
+  "name": "Modern minimal",
+  "description": "White walls and ceilings over a concrete floor, no mouldings: a shadow gap at the floor and at the ceiling. Recessed downlights in neutral white, tiled bathrooms, cooler light in kitchens and studies.",
+  "materials": {
+    "floor": "concrete",
+    "wall": "white_paint",
+    "ceiling": "white_paint"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "shadow_gap_base",
+      "height": 0.1,
+      "depth": 0.015
+    },
+    "cornice": {
+      "enabled": true,
+      "profile": "shadow_gap",
+      "height": 0.05,
+      "depth": 0.015
+    },
+    "casing": {
+      "enabled": false
+    }
+  },
+  "weathering": 0.0,
+  "ruin": 0.0,
+  "window_fill": null,
+  "light": {
+    "kelvin": 3000.0,
+    "swaps": {
+      "ceiling_light": "downlight"
+    }
+  },
+  "rooms": {
+    "bathroom": {
+      "materials": {
+        "floor": "grey_tile",
+        "wall": "grey_tile"
+      },
+      "details": {
+        "skirting": false,
+        "cornice": false
+      },
+      "light": {
+        "kelvin": 3000.0
+      }
+    },
+    "bedroom": {
+      "materials": {
+        "floor": "oak_planks"
+      }
+    },
+    "kitchen": {
+      "materials": {
+        "floor": "grey_tile"
+      },
+      "light": {
+        "kelvin": 4000.0
+      }
+    },
+    "office": {
+      "light": {
+        "kelvin": 4000.0
+      }
+    }
+  }
+}

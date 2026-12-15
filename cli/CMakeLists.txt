@@ -17,6 +17,7 @@ add_library(plynth_cli STATIC
     src/Registry.cpp
     src/commands/AgentGuideCommands.cpp
     src/commands/AssetCommands.cpp
+    src/commands/LampCommands.cpp
     src/commands/BlenderCommands.cpp
     src/commands/BuildCommands.cpp
     src/commands/CanopyCommands.cpp
@@ -67,9 +68,12 @@ add_library(plynth_cli STATIC
     src/commands/VersionCommand.cpp
     src/commands/WallCommands.cpp
     src/commands/LightCommands.cpp
+    src/commands/LightPlanCommands.cpp
+    src/commands/IesCommands.cpp
     src/commands/LightStripCommands.cpp
     src/commands/LightingCommands.cpp
     src/commands/TrimCommands.cpp
+    src/commands/DetailCommands.cpp
     src/commands/VariationCommands.cpp
     src/commands/RuinCommands.cpp
     src/commands/GuideCommands.cpp

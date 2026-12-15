@@ -284,7 +284,8 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
         c.openAngle = numberOf(json, "open_angle", where);
         break;
     case AssemblyComponentKind::Light: {
-        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles", "fixture", "group", "tags"}, where);
+        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles",
+                          "source_radius", "soft_source_radius", "source_length", "fixture", "ies", "ies_brightness", "group", "tags"}, where);
         c.group = groupOf(json, where, true);
         const auto light = assemblyLightKindFromName(textOf(json, "light", where));
         if (!light) throw Problem{where + "/light", "Must be point, spot or rect."};
@@ -308,7 +309,12 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
             if (v.size() != 2 || v[0] < 0.0 || v[1] > 90.0 || v[0] > v[1]) throw Problem{where + "/cone_angles", "Must be inner and outer angles from 0 to 90, inner not above outer."};
             c.coneAngles = {v[0], v[1]};
         }
+        if (json.contains("source_radius")) c.sourceRadius = distanceOf(json, "source_radius", where);
+        if (json.contains("soft_source_radius")) c.softSourceRadius = distanceOf(json, "soft_source_radius", where);
+        if (json.contains("source_length")) c.sourceLength = distanceOf(json, "source_length", where);
         c.fixture = textOrNull(json, "fixture", where);
+        if (json.contains("ies")) c.ies = nameOf(json, "ies", where);
+        if (json.contains("ies_brightness")) c.iesBrightness = flagOf(json, "ies_brightness", where);
         break;
     }
     case AssemblyComponentKind::Spline: {
@@ -376,7 +382,14 @@ Json componentToJson(const AssemblyComponent& c)
         json["cast_shadows"] = c.castShadows;
         if (c.light == AssemblyLightKind::Rect) json["rect_size"] = Json::array({rounded(c.rectSize[0]), rounded(c.rectSize[1])});
         if (c.light == AssemblyLightKind::Spot) json["cone_angles"] = Json::array({rounded(c.coneAngles[0]), rounded(c.coneAngles[1])});
+        if (c.light != AssemblyLightKind::Rect) {
+            if (c.sourceRadius > 0.0) json["source_radius"] = rounded(c.sourceRadius);
+            if (c.softSourceRadius > 0.0) json["soft_source_radius"] = rounded(c.softSourceRadius);
+            if (c.sourceLength > 0.0) json["source_length"] = rounded(c.sourceLength);
+        }
         json["fixture"] = c.fixture.empty() ? Json(nullptr) : Json(c.fixture);
+        if (!c.ies.empty()) json["ies"] = c.ies;
+        if (c.iesBrightness) json["ies_brightness"] = true;
         break;
     case AssemblyComponentKind::Spline: {
         Json points = Json::array();
@@ -530,6 +543,14 @@ Json exportAssemblyToJson(const ExportAssembly& assembly)
     } else {
         json["budgets"] = nullptr;
     }
+    if (!assembly.glow.empty()) {
+        Json glow = Json::array();
+        for (const AssemblyGlow& g : assembly.glow) {
+            glow.push_back(Json{{"light", g.light}, {"material", g.material.empty() ? Json(nullptr) : Json(g.material)}, {"nits", g.nits}});
+        }
+        json["glow"] = std::move(glow);
+    }
+    json["shadow_overlap"] = assembly.shadowOverlap;
     return json;
 }
 
@@ -538,7 +559,7 @@ ExportAssemblyRead exportAssemblyFromJson(const Json& json)
 {
     ExportAssemblyRead result;
     try {
-        onlyFields(json, {"format", "version", "building", "meshes", "materials", "textures", "components", "tags", "budgets"}, "");
+        onlyFields(json, {"format", "version", "building", "meshes", "materials", "textures", "components", "tags", "budgets", "glow", "shadow_overlap"}, "");
         if (textOf(json, "format", "") != kExportAssemblyFormat) throw Problem{"/format", "This is not an export assembly file."};
         const Json& version = member(json, "version", "");
         if (!version.is_number_integer()) throw Problem{"/version", "Must be a whole number."};
@@ -600,6 +621,25 @@ ExportAssemblyRead exportAssemblyFromJson(const Json& json)
                 *field = static_cast<int>(v.get<long long>());
             }
             assembly.budgets = b;
+        }
+        if (const auto glow = json.find("glow"); glow != json.end()) {
+            if (!glow->is_array()) throw Problem{"/glow", "Must be a list."};
+            for (std::size_t i = 0; i < glow->size(); ++i) {
+                const std::string where = "/glow/" + std::to_string(i);
+                const Json& entry = (*glow)[i];
+                onlyFields(entry, {"light", "material", "nits"}, where);
+                AssemblyGlow g;
+                g.light = nameOf(entry, "light", where);
+                g.material = textOrNull(entry, "material", where);
+                const Json& nits = member(entry, "nits", where);
+                if (!nits.is_number() || nits.get<double>() < 0.0) throw Problem{where + "/nits", "Must be a number, 0 or more."};
+                g.nits = nits.get<double>();
+                assembly.glow.push_back(std::move(g));
+            }
+        }
+        if (const auto overlap = json.find("shadow_overlap"); overlap != json.end()) {
+            if (!overlap->is_number_integer() || overlap->get<long long>() < 0) throw Problem{"/shadow_overlap", "Must be a whole number, 0 or more."};
+            assembly.shadowOverlap = static_cast<int>(overlap->get<long long>());
         }
         result.assembly = std::move(assembly);
     } catch (const Problem& problem) {

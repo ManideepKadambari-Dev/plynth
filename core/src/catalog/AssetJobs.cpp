@@ -163,6 +163,48 @@ std::vector<AssetMaterial> readMaterialMaps(const Json& list)
     return out;
 }
 
+// Three numbers at a key.
+std::array<double, 3> triple(const Json& object, const char* key, const std::string& where)
+{
+    const Json& list = field(object, key, where);
+    if (!list.is_array() || list.size() != 3) throw Problem{where + "/" + key, "Must be a list of three numbers."};
+    std::array<double, 3> out{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (!list[i].is_number()) throw Problem{where + "/" + key, "Must be a list of three numbers."};
+        out[i] = list[i].get<double>();
+    }
+    return out;
+}
+
+// Reads the measured pieces of each material of an output.
+std::vector<AssetMaterialPieces> readPieces(const Json& list)
+{
+    if (!list.is_array()) throw Problem{"/output/pieces", "Must be a list."};
+    std::vector<AssetMaterialPieces> out;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const std::string where = "/output/pieces/" + std::to_string(i);
+        const Json& name = field(list[i], "material", where);
+        if (!name.is_string()) throw Problem{where + "/material", "Must be text."};
+        AssetMaterialPieces material;
+        material.material = name.get<std::string>();
+        const Json& pieces = field(list[i], "pieces", where);
+        if (!pieces.is_array()) throw Problem{where + "/pieces", "Must be a list."};
+        for (std::size_t k = 0; k < pieces.size(); ++k) {
+            const std::string at = where + "/pieces/" + std::to_string(k);
+            AssetPiece piece;
+            piece.centre = triple(pieces[k], "centre", at);
+            piece.size = triple(pieces[k], "size", at);
+            const Json& area = field(pieces[k], "area", at);
+            if (!area.is_number()) throw Problem{at + "/area", "Must be a number."};
+            piece.area = area.get<double>();
+            material.pieces.push_back(piece);
+        }
+        out.push_back(std::move(material));
+    }
+    if (const Status s = checkAssetPieces(out); !s.ok()) throw Problem{"/output/pieces", s.message};
+    return out;
+}
+
 // Reads the parts of a cleanup output.
 std::vector<AssetPart> readParts(const Json& list)
 {
@@ -206,6 +248,31 @@ void readFbxPart(const Json& output, AssetJobOutput& out)
     out.fbxFile = fbx.is_string() ? fbx.get<std::string>() : "";
 }
 
+// The file form of a mount request.
+Json mountRequestJson(const MountRequest& request, bool withApply)
+{
+    Json json = Json::object();
+    json["kind"] = std::string(mountKindName(request.kind));
+    if (withApply) json["apply"] = request.apply;
+    if (!request.previewFile.empty()) json["preview_file"] = pathToUtf8(request.previewFile);
+    return json;
+}
+
+// Reads the mount field of an output when it is there.
+void readMountPart(const Json& output, AssetJobOutput& out)
+{
+    if (!output.contains("mount")) return;
+    Json mount = output["mount"];
+    if (!mount.is_object()) throw Problem{"/output/mount", "Must be an object."};
+    const Json preview = mount.contains("preview_file") ? mount["preview_file"] : Json(nullptr);
+    if (!preview.is_null() && !preview.is_string()) throw Problem{"/output/mount/preview_file", "Must be text or null."};
+    mount.erase("preview_file");
+    AssetMount found;
+    if (const Status s = mountFromJson(mount, "/output/mount", found); !s.ok()) throw Problem{s.where, s.message};
+    out.mount = std::move(found);
+    out.mountPreviewFile = preview.is_string() ? preview.get<std::string>() : "";
+}
+
 // Reads the measures of an output.
 void readMeasures(const Json& output, AssetJobOutput& out)
 {
@@ -217,6 +284,7 @@ void readMeasures(const Json& output, AssetJobOutput& out)
     out.objects = static_cast<int>(count(output, "objects", "/output"));
     out.materials = textList(field(output, "materials", "/output"), "/output/materials");
     out.textures = textList(field(output, "textures", "/output"), "/output/textures");
+    if (output.contains("pieces")) out.pieces = readPieces(output["pieces"]);
 }
 
 }
@@ -243,6 +311,7 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
         params["search_folders"] = std::move(folders);
     }
     if (!job.sourceFolder.empty()) params["source_folder"] = pathToUtf8(job.sourceFolder);
+    if (job.mount) params["mount"] = mountRequestJson(*job.mount, true);
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupAssetTask, jobId, resultFile, std::move(params));
 }
@@ -255,6 +324,7 @@ Json makeThumbnailJob(const ThumbnailJob& job, std::string_view jobId, const std
     params["output_file"] = pathToUtf8(job.outputFile);
     params["measure"] = job.measure;
     params["fbx_file"] = job.fbxFile.empty() ? Json(nullptr) : Json(pathToUtf8(job.fbxFile));
+    if (job.mount) params["mount"] = mountRequestJson(*job.mount, false);
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kRenderThumbnailTask, jobId, resultFile, std::move(params));
 }
@@ -307,6 +377,7 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             }
             if (!notes.empty()) out.sourceInfo = std::move(notes);
         }
+        readMountPart(output, out);
         readThumbnailPart(output, out);
     } catch (const Problem& p) {
         out.header.status = fail(ErrorCode::BadFile, "The Blender result is not valid: " + p.message, p.where);
@@ -328,6 +399,7 @@ AssetJobOutput readThumbnailResult(const Json& result, std::string_view jobId)
             readMeasures(output, out);
             out.measured = true;
         }
+        readMountPart(output, out);
         readThumbnailPart(output, out);
     } catch (const Problem& p) {
         out.header.status = fail(ErrorCode::BadFile, "The Blender result is not valid: " + p.message, p.where);

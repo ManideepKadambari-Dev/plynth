@@ -99,15 +99,42 @@ class StairFixtureTests(StoreyTest):
         self.assertLess(steps.index("slabs"), steps.index("stairs"))
         self.assertLess(steps.index("stairs"), steps.index("materials"))
 
-    # The slab stands from 3.0 to 3.2 with side faces only: no top and no bottom.
+    # The slab stands from 3.0 to 3.2 with side faces on every ring and covers on the wall band only (issue 287): a
+    # bottom on the ground walls' tops and a top under the upper walls, each 4.0 square metres, marked as covers. The
+    # rooms' ceiling and floor lie in the rest.
     def test_slab(self):
         obj = bpy.data.objects["f1_Slab"]
         self.assertEqual((obj["plynth_kind"], obj["plynth_id"]), ("slab", "f1"))
         bm = mesh_of("f1_Slab")
         self.assertEqual(sorted({round(v.co.z, 5) for v in bm.verts}), [3.0, 3.2])
-        self.assertTrue(all(abs(f.normal.z) < 1e-6 for f in bm.faces))
-        self.assertEqual(len(bm.faces), 8)
-        self.assertAlmostEqual(area_of("f1_Slab"), (2 * 10.4 + 2 * 5.32) * 0.2, places=4)
+        sides = [f for f in bm.faces if abs(f.normal.z) < 1e-6]
+        downs = [f for f in bm.faces if f.normal.z < -0.999]
+        ups = [f for f in bm.faces if f.normal.z > 0.999]
+        self.assertEqual(len(sides) + len(downs) + len(ups), len(bm.faces))
+        self.assertEqual(len(sides), 8)
+        self.assertAlmostEqual(sum(f.calc_area() for f in sides), (2 * 10.4 + 2 * 5.32) * 0.2, places=4)
+        self.assertAlmostEqual(sum(f.calc_area() for f in downs), 4.0, places=4)
+        self.assertAlmostEqual(sum(f.calc_area() for f in ups), 4.0, places=4)
+        self.assertTrue(all(abs(v.co.z - 3.0) < 1e-6 for f in downs for v in f.verts))
+        self.assertTrue(all(abs(v.co.z - 3.2) < 1e-6 for f in ups for v in f.verts))
+        cover = bm.faces.layers.int.get("plynth_cover")
+        self.assertIsNotNone(cover)
+        self.assertTrue(all(f[cover] == 1 for f in downs + ups))
+        self.assertTrue(all(f[cover] == 0 for f in sides))
+        for face in downs + ups:
+            centre = face.calc_center_median()
+            self.assertFalse(0.1 < centre.x < 5.9 and -3.9 < centre.y < -0.1, tuple(centre))
+
+    # The cover faces keep the walls' tops and bottoms: no point of the outer band's bottom edge is left without a
+    # cover beside it.
+    def test_slab_band_is_covered(self):
+        bm = mesh_of("f1_Slab")
+        outer = [e for e in bm.edges if all(abs(v.co.z - 3.0) < 1e-6 for v in e.verts)
+                 and all(abs(v.co.x + 0.1) < 1e-6 or abs(v.co.x - 6.1) < 1e-6 or abs(v.co.y - 0.1) < 1e-6
+                         or abs(v.co.y + 4.1) < 1e-6 for v in e.verts)]
+        self.assertTrue(outer)
+        for edge in outer:
+            self.assertEqual(len(edge.link_faces), 2, [tuple(v.co) for v in edge.verts])
 
     # The edge slot is on the outer ring and the well slot on the hole, each facing away from the slab.
     def test_slab_materials(self):
@@ -121,6 +148,7 @@ class StairFixtureTests(StoreyTest):
         for face in mesh_of("f1_Slab").faces:
             by_slot.setdefault(obj.data.materials[face.material_index].name, []).append(face)
         self.assertEqual(sorted(by_slot), ["edge_mat", "well_mat"])
+        by_slot["edge_mat"] = [f for f in by_slot["edge_mat"] if abs(f.normal.z) < 1e-6]
         self.assertEqual(len(by_slot["edge_mat"]), 4)
         self.assertEqual(len(by_slot["well_mat"]), 4)
         for face in by_slot["well_mat"]:
@@ -191,9 +219,14 @@ class StairFixtureTests(StoreyTest):
 
 class SlabFaceTests(StoreyTest):
     # Builds a slab of the given polygons, sides and tops at 3.0 to 3.2 with the edge and well materials told
-    # apart, and returns the result. Opens the built file.
+    # apart, and returns the result. Opens the built file. The walls end 0.1 m short of the slab on both sides, so
+    # the slab gets no covers and holds only the faces these tests give it.
     def slab_of(self, polygons, sides, tops=(), undersides=()):
         params = sharp("two_floors_stair")
+        for solid in params["floors"][0]["wall_solids"]:
+            solid["height"] -= 0.1
+        for solid in params["floors"][1]["wall_solids"]:
+            solid["bottom"] = 0.1
         slab = params["floors"][0]["slab"]
         slab["polygons"] = polygons
         slab["sides"] = sides
@@ -344,20 +377,29 @@ class SlabFaceTests(StoreyTest):
 
 
 class OverhangTests(StoreyTest):
-    # The overhang fixture has an underside strip of 1 m facing down at z 3.0 and no top face.
+    # The overhang fixture has an underside strip of 1 m facing down at z 3.0 in the Soffit slot. Its other faces at
+    # the bottom and top are the covers on the ground walls (3.2 square metres) and under the upper walls (3.6).
     def test_underside(self):
         result = self.build(sharp("overhang"))
         self.assertTrue(result["ok"], result["error"])
         self.assert_result_valid(result)
         self.open_blend()
+        obj = bpy.data.objects["f1_Slab"]
         bm = mesh_of("f1_Slab")
-        down = [f for f in bm.faces if f.normal.z < -0.99]
+        cover = bm.faces.layers.int.get("plynth_cover")
+        self.assertIsNotNone(cover)
+        down = [f for f in bm.faces if f.normal.z < -0.99 and not f[cover]]
         self.assertTrue(down)
         self.assertAlmostEqual(sum(f.calc_area() for f in down), 4.2 * 1.0, places=4)
+        self.assertEqual({obj.data.materials[f.material_index].name for f in down}, {"Soffit"})
         for face in down:
             for vert in face.verts:
                 self.assertAlmostEqual(vert.co.z, 3.0, places=5)
-        self.assertFalse([f for f in bm.faces if f.normal.z > 0.99])
+        covers_down = [f for f in bm.faces if f.normal.z < -0.99 and f[cover]]
+        self.assertAlmostEqual(sum(f.calc_area() for f in covers_down), 3.2, places=4)
+        ups = [f for f in bm.faces if f.normal.z > 0.99]
+        self.assertTrue(all(f[cover] for f in ups))
+        self.assertAlmostEqual(sum(f.calc_area() for f in ups), 3.6, places=4)
         self.assertEqual(slot_names(bpy.data.objects["f1_Slab"]), ["Exterior_Wall", "Soffit"])
         self.assertEqual(result["output"]["counts"]["slabs"], 1)
         self.assertEqual(result["output"]["counts"]["stairs"], 0)

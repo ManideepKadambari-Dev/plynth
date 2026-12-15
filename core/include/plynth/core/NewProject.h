@@ -38,7 +38,8 @@ struct NewProjectResult {
 };
 
 // Checks the folder, creates the project there (createProject) and writes AGENTS.md (writeAgentGuide, never
-// overwriting one). The project is opened by the caller only after this returns Ok.
+// overwriting one). The project is opened by the caller only after this returns Ok. The project's parapet copings
+// are turned on first (ArchDetails.h), since a new building should look finished.
 NewProjectResult createNewProject(Project& project, const std::filesystem::path& folder,
                                   const std::filesystem::path& sourceFolder, const NewProjectOptions& options = {});
 

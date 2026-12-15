@@ -3839,7 +3839,7 @@ plynth fixture kinds
 
 ### Light markers
 
-A light marker is where the build puts a point light. It builds no lamp: a lamp you want to see is a catalog asset placed with `place`. Lights go into the exported FBX with the building. The Unreal Engine link also lists them in the gameplay data (see `export gameplay`). A light keeps the room it stands in up to date, like an item.
+A light marker is where the build puts a point light. A plain marker builds no lamp: a lamp you want to see is a catalog asset placed with `place`, or a fixture the light plan gives it (see Light plan below). Lights go into the exported FBX with the building. The Unreal Engine link also lists them in the gameplay data (see `export gameplay`). A light keeps the room it stands in up to date, like an item.
 
 A light entry looks like this:
 
@@ -3878,7 +3878,7 @@ An unknown kind and a height below 0 or above the ceiling are `invalid_value`. A
 
 Moves a light, changes its kind or height, or swaps it for a lamp asset. What you leave out stays. Give at least one of `--x`, `--y`, `--z`, `--kind` and `--asset`. Changing the kind keeps the height. All changes are one step.
 
-`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its bulb (see `assets light`) at the marker's place, and the marker's light stays as it is, with its power, colour and place. Only the mesh changes. `--asset none` goes back to the plain light. An asset that is not in the library is refused with `not_found` (`--library <folder>` names another library; the default is the one in the settings). If the asset later goes missing or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
+`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its first bulb (see `assets light`) at the marker's place. A lamp that carries lights gives its own lights, of its own type, power and colour, in place of the marker's point light; a lamp that carries none keeps the marker's light as it is. `--asset none` goes back to the plain light. An asset that is not in the library is refused with `not_found` (`--library <folder>` names another library; the default is the one in the settings). If the asset later goes missing or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
 
 ```
 plynth light set l1 --x 4 --kind wall --z 2.0
@@ -3904,6 +3904,149 @@ Lists the lights of a floor, with `--floor <id>` (default: the first floor).
 
 ```json
 {"ok":true,"command":"light list","result":{"floor":"f1","lights":[{"id":"l1","floor":"f1","kind":"ceiling","room":"r1","x":3.0,"y":5.0,"z":2.9}]}}
+```
+
+### Light plan
+
+`light plan` lights a room, a floor or the whole building the way a lighting designer plans it, in three layers: main light for the whole room, task light where something is done (a table, a counter, a mirror, a bed) and accent light on walls, shelves and paths, plus the low lights that stay on at night. It places ordinary light markers, each with a fixture, a role, an output in lumens, a colour temperature, an IES profile and a level in each light scene, marked `planned`. Every one of them can be moved, changed or removed like any light, and `light clear` takes the planned ones away again. Lights you placed yourself are never touched.
+
+The rules follow residential lighting practice. Downlights are spaced at half the ceiling height (0.9 to 1.8 m apart), half a spacing from the walls, and share the room's light level by the lumen method (lux times floor area, divided by 0.5). Pendants hang with their shades 0.80 m over a table or kitchen island (a little higher under a ceiling above 2.44 m), 0.75 m apart, one for a table under 1.5 m long, two under 2.4 m and three above. Wall sconces sit at 1.65 m, mirror lights either side of a sink at 1.60 m, bedside reading lights at 1.35 m, step lights at 0.30 m, all clear of doors and windows. Outside the ground floor the plan adds entrance lights at 1.65 m beside each outer door, uplights every 3 m along the outer walls and bollards every 4.5 m along site paths.
+
+| Room type | Light level | Colour | What it gets |
+|---|---|---|---|
+| `living` | 150 lux | 2700 K | downlights (one ceiling light in a room up to 6 m²), a floor lamp by each sofa and armchair, spots on shelves and decor |
+| `kitchen` | 300 lux | 3000 K | downlights, pendants over a table or an island, a light bar over each unit against a wall |
+| `dining` | 200 lux | 2700 K | pendants over the table, softer downlights, spots on a sideboard or decor |
+| `bedroom` | 100 lux | 2700 K | one ceiling light, a reading light each side of the bed head, a spot on the wardrobe |
+| `bathroom` | 200 lux | 3000 K | downlights, a light either side of the mirror or sink, a downlight over the shower or bath |
+| `hall` | 100 lux | 2700 K | downlights and low step lights along the walls |
+| `office` | 300 lux | 4000 K | downlights, a downlight over each desk, spots on shelves |
+| `storage` | 100 lux | 4000 K | one ceiling light |
+| `utility`, `laundry`, `garage` | 300 lux | 4000 K | downlights |
+| any other | 150 lux | 3000 K | downlights |
+
+Furniture is found by the catalog categories of its assets, so the library is read when there is one. A lamp of the library in the `lamp` category, tagged with a fixture's id (for example `pendant`), stands in for Plynth's own fixture, preferring one that also has the room's interior style as a tag. Without one Plynth builds its own fixture round the light.
+
+Light scenes: each planned light has a level from 0 to 1 in the scenes `day`, `evening` and `night`. By day only the main light of a room without a window is on; in the evening the main light is at 0.6 and every task and accent light is on; at night only accent lights stay on, at 0.2. Outside lights are off by day, on in the evening and low at night. `light scene` chooses the scene the build and the exports use; the evening caps every colour temperature at 2700 K and the night at 2200 K.
+
+### light plan
+
+Plans the lights of the building, as one step. Planning a room again replaces its planned lights.
+
+| Option | Meaning |
+|---|---|
+| `--room <id>` | Only this room. |
+| `--floor <id>` | Only this floor, and its outside when it is the ground floor. |
+| `--no-outside` | Leave the outside of the ground floor unplanned. |
+| `--library <folder>` | The library whose furniture categories and lamps are used. Default: the one in the settings; without one the plan still works with Plynth's own fixtures. |
+
+```
+plynth light plan --room r1
+```
+
+```json
+{"ok":true,"command":"light plan","result":{"rooms":[{"floor":"f1","room":"r1","rule":"living","lights":[{"id":"l3k8x2m1q","floor":"f1","kind":"ceiling","room":"r1","x":1.85,"y":3.85,"z":3.0,"rotation":0.0,"fixture":"downlight","role":"main","lumens":481.3,"kelvin":2700.0,"ies":"downlight_wide","ies_brightness":false,"scenes":{"day":0.0,"evening":0.6,"night":0.0},"asset":null,"planned":true}]}],"placed":9,"replaced":0,"library":false}}
+```
+
+`placed` counts the new lights and `replaced` the planned lights they replaced. Giving both `--room` and `--floor` is `bad_arguments`; an unknown room or floor is `not_found`.
+
+### light clear
+
+Removes the planned lights of a room (`--room <id>`), a floor (`--floor <id>`) or the whole building, as one step. Lights placed by hand stay. When there are none to clear the answer is `not_found`.
+
+```
+plynth light clear --room r1
+```
+
+```json
+{"ok":true,"command":"light clear","result":{"removed":9}}
+```
+
+### light scene
+
+Chooses the light scene the build and the exports use: `day`, `evening`, `night`, or `none` for every light at full. The plan keeps it as `light_scene`.
+
+```
+plynth light scene evening
+```
+
+```json
+{"ok":true,"command":"light scene","result":{"scene":"evening"}}
+```
+
+### light look
+
+Changes how one light shines. What you leave out stays; give at least one option. The answer is the light entry with every light plan value.
+
+| Option | Meaning |
+|---|---|
+| `--fixture <type>\|none` | A fixture type (`light fixtures`). Plynth builds its body round the light unless a lamp asset stands in. The light's kind follows the fixture. |
+| `--role main\|task\|accent\|none` | The light's layer. |
+| `--rotation <degrees>` | Clockwise on the plan, the way a wall fixture faces, as an item's front. |
+| `--lumens <lumens>\|default` | The output, 0 to 100000. `default` takes the usual output of its kind and room. |
+| `--kelvin <kelvin>\|default` | Colour temperature from 1000 to 12000. `default` is Plynth's warm white. |
+| `--ies <profile>\|none` | The IES profile that shapes the beam (`ies list`). |
+| `--ies-brightness on\|off` | `on` takes the brightness from the profile instead of the lumens. |
+| `--scene <scene=level>` | The level from 0 to 1 in a scene. Repeatable. |
+
+```
+plynth light look l1 --kelvin 2200 --scene night=0.2
+```
+
+A bad value is `invalid_value`, an unknown light or profile `not_found`.
+
+### light fixtures
+
+Lists the fixture types: id, name, mount (`ceiling`, `hanging`, `wall`, `standing`), role, marker kind, beam (`down`, `up`, `forward`, `all`), light type, beam angle, lumens and IES profile. Built in: `downlight`, `accent_spot`, `wall_washer`, `ceiling_light`, `pendant`, `wall_sconce`, `bedside_light`, `mirror_light`, `cabinet_strip`, `floor_lamp`, `step_light`, `entrance_light`, `bollard`, `facade_uplight`. Needs no project.
+
+```
+plynth light fixtures
+```
+
+### light rules
+
+Lists the room lighting rules (id, name, the room types each lights, light level and colour temperature) and the light scenes. Needs no project.
+
+```
+plynth light rules
+```
+
+### IES light profiles
+
+An IES profile is the shape of a real lamp's beam, as a photometric file in the IESNA LM-63 format. A light (`light look --ies`) or a lamp asset's light (`assets light --ies`) can name one. Exports for the Unreal Engine link write each profile the lights use to `IES/<name>.ies` beside the assembly, and the link imports it into `/Game/Plynth/IES` and gives it to the light as its IES texture. The light's brightness stays its lumens unless it asks for the profile's own.
+
+Plynth makes its own profiles from simple beam shapes, so nothing from a lamp maker or a store is bundled: `downlight_narrow` (a 30 degree beam down), `downlight_wide` (60 degrees down), `wall_washer` (60 degrees tilted 30 degrees toward the wall), `sconce_up_down` (40 degree beams up and down) and `pendant` (a wide beam down with some light up through the shade). Your own `.ies` files go into the library's `ies` folder with `ies import`.
+
+### ies list
+
+Lists Plynth's own profiles and the library's, each with its name, whether it is built in, its file, its peak candela per 1000 lumens and its beam angle.
+
+```
+plynth ies list
+```
+
+```json
+{"ok":true,"command":"ies list","result":{"profiles":[{"name":"downlight_narrow","built_in":true,"file":null,"peak_candela":1213.4,"beam_angle":30.0}]}}
+```
+
+### ies import
+
+Copies a `.ies` file into the library after reading it. The profile is named after the file, in lower case with other characters as `_`, unless `--name <name>` gives one. `--replace` replaces a profile of the same name. A file that does not read is `invalid_value`, a name taken by Plynth's own profiles `invalid_value`, a name the library has without `--replace` `already_exists`, a missing file `not_found`.
+
+```
+plynth ies import "C:/Lamps/Cove Wash.ies"
+```
+
+```json
+{"ok":true,"command":"ies import","result":{"name":"cove_wash","built_in":false,"file":"C:/Users/me/Plynth Library/ies/cove_wash.ies","peak_candela":905.2,"beam_angle":60.0}}
+```
+
+### ies remove
+
+Removes an imported profile from the library. Plynth's own stay (`invalid_value`).
+
+```
+plynth ies remove cove_wash
 ```
 
 ### Light strips
@@ -4266,13 +4409,14 @@ Problems with fit and overlap never refuse. The command works and the answer has
 
 | Code | Meaning |
 |---|---|
-| `no_room` | The centre of the item is in no room. |
+| `no_room` | The centre of the item is inside the house but in no room. Items outside the house, such as planters, bollards or a parked car, need no room and get no warning. |
 | `outside_room` | Part of the footprint is outside its room. |
 | `overlaps_item` | Its box overlaps another item's box. Footprints must share more than 1 cm by 1 cm, and the heights must overlap too, so a TV above a cabinet is fine. An item and the item it stands on never overlap, and neither do a rug and a floor item over it. `other` is the item. |
 | `overlaps_wall` | The footprint overlaps a wall. A wall item's own wall is not counted. `other` is the wall. |
 | `overlaps_opening` | A wall item overlaps a door or window on its wall. `other` is the opening. |
 | `off_wall` | A wall item is more than 1 cm from the face of its wall, for example after you moved a wall point. Move it along the wall, or attach it again, to put it flat again. |
 | `off_ceiling` | A ceiling item's top is more than 1 cm from the underside of its room's ceiling, for example after you moved it into a room with another ceiling by hand. Run `item mount-ceiling` again to put it back. |
+| `wrong_mount` | A ceiling or wall item whose asset is fixed by another face than its top (ceiling) or its back (wall), as `assets mount` found it at least 60 percent sure. The message names the command that turns the asset. |
 | `too_tall` | A floor item reaches above the ceiling, or a wall item above its wall. |
 | `missing_asset` | The asset is not in the library. |
 | `size_changed` | The library's size for the asset is different from the size stored in the item. `item swap <id> <same asset>` updates it. |
@@ -4899,7 +5043,7 @@ plynth trim profiles --library D:\Plynth\Library
 {"ok":true,"command":"trim profiles","result":{"profiles":[{"id":"square","name":"Square","built_in":true},{"id":"bevel","name":"Bevel","built_in":true},{"id":"rounded","name":"Rounded","built_in":true},{"id":"classic","name":"Classic","built_in":true},{"id":"cove","name":"Cove","built_in":true},{"id":"round","name":"Round","built_in":true}]}}
 ```
 
-The built-in profiles come first, then the custom ones of the library: every `Library\shapes\<id>.profile.json` file (see [GENERATORS.md](GENERATORS.md)). Without `--library` the library in the settings is used when there is one. A `--library` folder that is not a library is `no_library`.
+The built-in profiles come first, among them `shadow_gap` (a flush lining with a dark channel under the ceiling), `shadow_gap_base` (a flush skirting on a dark channel), `weathered` (an outside sill falling 10 degrees with a drip groove) and `slab_edge`, then the custom ones of the library: every `Library\shapes\<id>.profile.json` file (see [GENERATORS.md](GENERATORS.md)). Without `--library` the library in the settings is used when there is one. A `--library` folder that is not a library is `no_library`.
 
 ### trim set
 
@@ -4922,6 +5066,64 @@ plynth trim set railing --railing-height 1.0
 
 The answer has the shape of `trim show`. An unknown kind and a size out of range are `invalid_value`, an unknown profile `not_found`. No option, both `--on` and `--off`, and `--railing-height` with another kind are `bad_arguments`. Nothing changes after a refusal. `trim set` follows the edit rules of every command that changes the project.
 
+### Architectural details
+
+Details are the small parts that make a building look finished. The trim above is one family of them. The others are copings on flat roof parapets and a band over the slab edge at every floor line. A new project has copings on. A plan from an older release has them off, so it builds as before.
+
+- Copings sit on top of each parapet. They are 50 mm thick and reach 50 mm past each face, so rain drips clear of the wall. Their corners are mitred and each is one closed solid.
+- A slab edge band runs round the outside walls at every floor line above the ground. It is a facade band lowered over the slab's edge, so its corners are mitred and it stops at openings.
+- Skirting and cornices follow rules per room type. Bathrooms, washrooms, toilets, showers, en suites, laundries, utility rooms, plant rooms, storage and garages get none, because tiles run to the floor there or the room is a service space. `details room-type` changes that for any type.
+- Edges are rounded by material. Metal and glass stay sharp (0.5 mm and 0.3 mm), timber gets 2 mm, plaster and brick 3 mm, tile 1 mm, and stone and concrete 5 mm. Trim profiles take the trim material's rounding, up to 3 mm, on their outer corners. A coping takes the full rounding of its material.
+- Every detail can be swapped for a catalog asset on the part `details`, with the roles `skirting`, `cornice`, `casing`, `sill`, `coping` and `slab_edge`. Use `part roles details`, `part asset details --role <role> --asset <id>` and `part look`. Skirting, cornices, sills, copings and slab edges repeat the asset along every straight piece. A piece shorter than half the asset's width keeps Plynth's own profile, so no copy is squashed. A casing stretches the asset round each face of each door. When the asset is missing or cannot fit, Plynth's own detail is built and the build says why.
+- The style presets set details too: `modern` turns on slab edge bands and copings, `cottage` uses copings with a 60 mm overhang, and `industrial` turns both off.
+
+### details show
+
+```
+plynth details show
+```
+
+```json
+{"ok":true,"command":"details show","result":{"coping":{"enabled":true,"thickness":0.05,"overhang":0.05,"material":null},"slab_edge":{"enabled":false,"profile":"slab_edge","profile_found":true,"height":0.25,"depth":0.025,"material":null},"part":"details","assets":{"skirting":null,"cornice":null,"casing":null,"sill":null,"coping":null,"slab_edge":null},"room_types":[{"room_type":"living","skirting":true,"cornice":true,"own":false},{"room_type":"bathroom","skirting":false,"cornice":false,"own":false}]}}
+```
+
+`room_types` lists every room type in use, then any type the plan names that is not in the list, with whether its rooms get skirting and cornices and whether the plan sets its own rule (`own`). The list is shortened here. `material` null means the project's outside wall material. `details show` only reads and is never refused by the lock.
+
+### details set
+
+Turns copings and slab edge bands on or off, or changes them. What you leave out stays.
+
+| Option | Meaning |
+|---|---|
+| `--coping on\|off` | Copings on flat roof parapets. |
+| `--coping-thickness <metres>` | From 0.02 to 0.3. |
+| `--coping-overhang <metres>` | Past each face of the parapet, from 0 to 0.3. |
+| `--coping-material <id\|none>` | A material id, or `none` for the outside wall material. |
+| `--slab-edge on\|off` | A band over the slab edge at every floor line above the ground. |
+| `--slab-edge-profile <id>` | A profile from `trim profiles`. Default `slab_edge`. |
+| `--slab-edge-height <metres>` | From 0.05 to 1. |
+| `--slab-edge-depth <metres>` | How far it stands out, from 0.005 to 0.3. |
+| `--slab-edge-material <id\|none>` | A material id, or `none` for the outside wall material. |
+| `--library <folder>` | The library whose custom profiles `--slab-edge-profile` may name. |
+
+```
+plynth details set --coping on --coping-overhang 0.06
+plynth details set --slab-edge on --slab-edge-height 0.3
+```
+
+The answer has the shape of `details show`. No option, or a switch other than `on` or `off`, is `bad_arguments`; a size out of range `invalid_value`; an unknown profile `not_found`. Nothing changes after a refusal.
+
+### details room-type
+
+Chooses whether rooms of one type get skirting and cornices. `default` goes back to the built-in rule for that kind.
+
+```
+plynth details room-type bathroom --skirting on
+plynth details room-type garage --skirting default --cornice off
+```
+
+The answer has the shape of `details show`. Neither option, or a value other than `on`, `off` or `default`, is `bad_arguments`; a room type that is not a valid name `invalid_value`.
+
 ### Style presets
 
 A style preset changes the look of the whole house with one choice: the default materials for walls, floors, ceilings, roofs and the rest, the trim profiles and sizes, the roof type and its shape, the style of every drawn railing and fence, the frames of every window, the project's weathering, decals laid by rule on every floor and the wear, dirt and random values of the Unreal link. Three ship with Plynth, `modern`, `cottage` and `industrial`, as files in `samples/styles/`. You can save the look of a project as your own style and apply it to other projects. A style is one file, `<id>.style.json`, described by `schema/style.schema.json` (version 2; version 1 files still read). Whatever a style leaves out stays as it is.
@@ -4937,7 +5139,7 @@ plynth style list
 ```
 
 ```json
-{"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.14,"depth":0.02}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
+{"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.145,"depth":0.018}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
 ```
 
 A style that has them also lists `weathering` (an object with `amount`, `dirt_height`, `streaks`, `edge_wear` and `seed`, or null when the style turns weathering off), `decals` (a list of `{"rule", "decal", "seed"}`; an empty list only removes the decals an earlier style laid) and `variation` (`wear`, `dirt` and `random`, each 0 to 1). `sample` is true for the styles that ship. `usable` is false and `problem` says why when the style names a roof type, railing style or trim profile this machine does not have. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`. `--library <folder>` names the library.
@@ -4990,16 +5192,32 @@ plynth style remove my_house
 
 ### Interior styles
 
-An interior style sets the inside look of one room, or of every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures and a light level. Put on the whole building, it also sets the trim, the weathering, the ruin amount and a window fill. Four ship with Plynth, as files in `samples/styles/interiors/`:
+An interior style sets the inside look of one room, the rooms of one floor, or every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures, a light level, the colour and fixtures of the planned lights, and the furniture it prefers. A style can set other values for each room type, so a bathroom gets tiles while the living room gets oak. Put on the whole building, it also sets the trim, skirting and cornices on or off per room type, the weathering, the ruin amount and a window fill. Eight ship with Plynth, as files in `samples/styles/interiors/`:
 
 | Id | Look |
 |---|---|
+| `modern_minimal` | White walls and ceilings over concrete, shadow gaps at the floor and ceiling instead of mouldings, recessed downlights in neutral white (3000 K, 4000 K in kitchens and studies). |
+| `scandinavian` | Light oak floors, white walls, a simple square skirting and no cornice, warm white light (2700 K) from simple ceiling lights. |
+| `industrial` | Brick walls, concrete floors and ceilings, no skirting or mouldings, surface ceiling lights with warm filament light. Bedrooms get oak and white walls. |
+| `classic` | Oak floors, painted walls, a tall moulded skirting, a cove cornice and moulded casings, warm ceiling and wall lights. |
 | `luxury` | Stone tiles, wood panelled walls, a cove ceiling with a hidden light strip, downlights, tall skirting and a deep crown moulding. |
 | `plain` | Painted plaster walls and ceiling, oak floors, simple square skirting and no cornice. |
 | `poor` | Bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in the middle of each room. |
 | `shack` | Walls of mixed boards, a bare concrete floor, rough wood boards on the ceiling, boarded up windows, rubble, heavy weathering and one bare bulb in each room. |
 
-A style is one file, `<id>.interior.json`, described by `schema/interior-style.schema.json`. Your own are saved in the library's `styles/interiors/` folder. The style writes plain values into the plan, so every material, false ceiling and fixture set it makes can be changed afterwards like any other, and the false ceilings and fixtures keep their asset swap.
+In the four new styles every bathroom gets tile floors and walls and no skirting or cornice, and studies get cooler light.
+
+A style is one file, `<id>.interior.json`, described by `schema/interior-style.schema.json`. Adding a style is adding a file; no code changes. Your own are saved in the library's `styles/interiors/` folder. The style writes plain values into the plan, so every material, false ceiling and fixture set it makes can be changed afterwards like any other, and the false ceilings and fixtures keep their asset swap.
+
+Version 2 of the file adds three keys. Version 1 files still read (`schema/interior-style.v1.schema.json`), and every file is written as version 2.
+
+| Key | Meaning |
+|---|---|
+| `light` | `kelvin`: the colour temperature of the room's planned lights. `swaps`: fixture types of the light plan turned into others, for example `{"downlight": "ceiling_light"}`. A swap is only made between fixtures that hang the same way. |
+| `furniture` | Library asset ids that furnishing tries first, in order. |
+| `rooms` | Values per room type id, over the style's own: `materials`, `details` (`skirting` and `cornice` true or false, building only), `light` and `furniture`. |
+
+Applying a style keeps what you set by hand. A value counts as the style's when it is empty, or when it is what the room's earlier style gave it. A planned light's colour counts as the style's when it is the light plan's own for the room type. Anything else is yours and stays, and the answer lists it in `kept`. Lights you placed yourself are never changed. Furnishing a styled room tries the style's furniture for the room type first, then library assets tagged with the style id, then Plynth's own items, then the rest of the library.
 
 ### interior styles
 
@@ -5027,24 +5245,29 @@ An unknown id is `not_found`.
 
 ### interior apply
 
-Puts an interior style on one room, or on every room and the building, as one undo step.
+Puts an interior style on one room, the rooms of one floor, or every room and the building, as one undo step. Values you set by hand stay.
 
 | Option | Meaning |
 |---|---|
 | `<id>` | Required. The style. |
-| `--room <id>` | Only this room. Without it, every room and the building. |
-| `--library <folder>` | The library the style is looked up in. |
+| `--room <id>` | Only this room. |
+| `--floor <id>` | Only the rooms of this floor. Without `--room` and `--floor`, every room and the building. |
+| `--replace-hand-set` | Put the style on every value, also the ones you set by hand. |
+| `--furnish` | Also furnish every room of the scope that has no items yet, from the library, in the same undo step. Needs a library. |
+| `--library <folder>` | The library the style and the furniture are looked up in. |
 
 ```
-plynth interior apply luxury
-plynth interior apply shack --room r3
+plynth interior apply scandinavian
+plynth interior apply classic --floor f2
+plynth interior apply shack --room r3 --replace-hand-set
+plynth interior apply modern_minimal --furnish
 ```
 
 ```json
-{"ok":true,"command":"interior apply","result":{"style":"luxury","name":"Luxury","room":null,"rooms":["r1","r2","r3"],"fixture_sets":3,"building":true,"windows_filled":0}}
+{"ok":true,"command":"interior apply","result":{"style":"classic","name":"Classic","room":null,"floor":"f2","rooms":["r4","r5"],"fixture_sets":0,"building":false,"windows_filled":0,"kept":[{"id":"r4","what":"wall_material"}],"lights_changed":6,"furnished":[],"items_placed":0}}
 ```
 
-`rooms` lists the rooms the style reached. `fixture_sets` counts the fixture sets those rooms have now. `windows_filled` counts the windows that have the style's window fill, for a building style that sets one: `shack` boards up every window. An unknown style or room is `not_found`, and the project is left as it was.
+`rooms` lists the rooms the style reached. `fixture_sets` counts the fixture sets those rooms have now. `windows_filled` counts the windows that have the style's window fill, for a building style that sets one: `shack` boards up every window. `kept` lists what stayed as you set it: `id` is a room, a light or a room type, and `what` is one of `floor_material`, `wall_material`, `ceiling_material`, `false_ceiling`, `fixtures`, `light` or `details`. `lights_changed` counts the planned lights that got the style's colour or fixture; plan the lighting first (`plynth light plan`) to see them. `furnished` lists the rooms that got furniture and `items_placed` counts the items. An unknown style, room or floor is `not_found`, and the project is left as it was.
 
 ### interior save
 
@@ -5619,7 +5842,7 @@ A kind that is not one of the six, a size that is not a power of two from 128 to
 
 #### budget lights
 
-The light budget of the project. Off, every light keeps today's shadows and range. On, a light casts shadows only when `--shadows on` or its own choice says so, its range is fitted to its room (the distance to the far corner of the room, at least 1 m, so a light does not shine through the whole building), and a room keeps at most `--room-shadow-limit` lights that cast shadows. Light markers keep their shadows first, then the strongest lights, then by id; the others are sent without shadows and listed in the report and in `budget show`. A light outside every room keeps the engine's range. The result reaches the export (Blender light shadow and a `plynth_range` property), the gameplay file (`shadow` and `range` on each light) and the Unreal link.
+The light budget of the project. Off, every light keeps today's shadows and range. On, a light casts shadows only when `--shadows on` or its own choice says so, its range is fitted to its room (the distance to the far corner of the room, at least 1 m, so a light does not shine through the whole building), and a room keeps at most `--room-shadow-limit` lights that cast shadows. Light markers keep their shadows first, then the strongest lights, then by id; the others are sent without shadows and listed in the report and in `budget show`. A light outside every room keeps the engine's range. The result reaches the export (Blender light shadow and a `plynth_range` property), the gameplay file (`shadow` and `range` on each light) and the Unreal link. In an Unreal Engine send with the budget on, main lights keep their shadows first, then light markers, then the strongest, and accent lights stay glow only (see `budget light`); with the budget off the link's shadows per room decide (`link unreal set --shadows-per-room`).
 
 ```
 plynth budget lights
@@ -5639,18 +5862,28 @@ plynth budget lights --reset
 
 #### budget light
 
-One light's own choice, over the project's. The id is a light marker, a light strip or an item such as a lamp or a ceiling fixture set; any other id is `not_found`. `--range` is 0.5 to 500 metres. `default` goes back to the project's choice. A choice made while the light budget is off is saved and answers with the warning `budget_off`.
+One light's own choice, over the project's. The id is a light marker, a light strip, an item such as a lamp, or a ceiling fixture set; any other id is `not_found`. `--range` is 0.5 to 500 metres. `default` goes back to the project's choice. A shadow or range choice made while the light budget is off is saved and answers with the warning `budget_off`.
+
+Every light also has a role: `main` lights the room, `task` lights a place in it, `accent` only shows. Without a choice of its own a light strip (cove, soffit, edge, step) is an accent, a ceiling marker and the downlights of a ceiling fixture set are main, and wall and standing markers and lamp items are task. In an Unreal Engine send an accent light is glow only: no light is made for it, and its strip glows at the brightness its lumens give over its area (scaled like the lights, see "How bright lights are"), so Lumen's bounce light still lights the cove. `--real-light on` gives an accent a real light, without a shadow unless `--shadow on`; `--real-light off` makes any light glow only. The role and the real light choice count whether the light budget is on or not, and only in Unreal Engine sends; other exports keep every light.
 
 ```
 plynth budget light l1
 plynth budget light l1 --shadow on --range 6.5
 plynth budget light l1 --shadow default --range default
+plynth budget light ls2 --real-light on
+plynth budget light l4 --role accent
+```
+
+```json
+{"ok":true,"command":"budget light","result":{"light":{"id":"ls2","shadow":null,"range":null,"role":null,"real_light":true},"previous":{"id":"ls2","shadow":null,"range":null,"role":null,"real_light":null},"budget_on":false}}
 ```
 
 | Option | Meaning |
 |---|---|
 | `--shadow on\|off\|default` | Whether this light casts shadows. |
 | `--range <metres>\|default` | This light's reach. |
+| `--role main\|task\|accent\|default` | What the light is for. `default`: the role its kind gives. Saved as `role`. |
+| `--real-light on\|off\|default` | Whether an Unreal Engine send makes a real light for it. `default`: on for main and task, off (glow only) for accent. Saved as `real_light`. |
 
 #### budget cull
 
@@ -5672,7 +5905,7 @@ plynth budget cull --reset
 
 #### budget far
 
-The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Only the outside is in it: the inside walls, floors and ceilings are left out. In Unreal, the door and window leaves hide beyond the swap distance, and with an HLOD layer the HLOD mesh is the far version alone. There is no option for this.
+The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Only the outside is in it: the inside walls, floors and ceilings are left out. In Unreal, the building's Blueprint holds it as the component `FarVersion`, which draws only from the swap distance on, exactly where every part of the building and the door and window leaves stop, so the two never draw at the same time. It casts no shadow and takes no part in distance field lighting, Lumen or ray tracing, so it never darkens the rooms up close. With an HLOD layer the HLOD mesh is the far version alone. There is no option for this.
 
 Without a saved choice, a send to Unreal Engine makes the far version (swapping at 200 m, with the numbers below) and a plain FBX or GLB export does not, so a plain export keeps giving the full building only. `--enabled on` makes it for every export; `--enabled off` turns it off for the Unreal sends too and is kept in the project; `--reset` clears the choice, so Unreal sends make it again. A send takes longer with it, because the build bakes the far mesh and its picture. Nothing changes up close. In a test of 500 visible buildings in the Unreal 5.8 editor it took the fixed camera from 36 to 53 frames a second, draw calls from 23,000 to 12,800 and GPU time from 8.7 to 6.75 ms.
 
@@ -6071,7 +6304,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`; `shadows_per_room` (default 1, 0 to 16) and `light_shadows` (`room` or `all`) are those of `--shadows-per-room` and `--light-shadows`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6161,6 +6394,7 @@ The example is written by hand from the code and the tests. It was not run.
 - `user_slots` lists the slots that hold the user's own material in the editor: `mesh`, `slot`, `material` and `state`, `kept` when the slot is still in the building and keeps it, `gone` when its wall or part no longer exists. Each `gone` one also adds a `user_slot_gone` warning. Without a swap it is empty, and with `--swap-probe` it holds the probe slot.
 - `log_file` holds what the editor printed while it ran the script.
 - `notes` is a list of plain sentences about limits of the engine version, such as "The master material has no displacement output on Unreal Engine 5.8." Each limit is said once for a send, and it is not a warning. The key is written only when there is a note, so a send with no limit has no `notes`. With materials packed, `notes` also has one line such as "This send uses 4 shader permutations of M_Plynth_Master over 12 material instances."
+- Since 0.6.1 `notes` also says, as one line, which components of the building's Blueprint keep values the user changed in Unreal, for example "BP_House: 1 components keep values you changed in Unreal, which the plan would have changed: Light_l1 (intensity).". A send writes a value the plan changed only while the component still holds what Plynth wrote last time; the values Plynth wrote are noted on the Blueprint asset in the metadata tag `PlynthComponentValues`. A line that starts with `Error:` names material slots that ended on Unreal's default material, or on a Plynth instance without any of the pictures its material has, for example "Error: 1 material slots are wrong: SM_Planter slot Planter_flowerBox_001 shows Unreal's default material."; the check `slot_materials` (after `--self-check`) fails on the same list. The building's glass mesh, which holds the glass of every placed library asset, is written to a file of its own (`<Building>_Glass.fbx` beside `<Building>.fbx`), so moving, turning or adding an item imports only that file again and leaves the walls, floors and ceilings as they are. A send of the props alone (`--what props`) leaves the doors and windows that are in the project as they are. `notes` says how many meshes of the building and of the parts were imported and how many were skipped as unchanged, for example "Meshes of the building: 1 imported, 9 skipped as unchanged.".
 - `shader_permutations` is how many different combinations of switches, blend, shading model and two sided setting the material instances of the send use. Unreal Engine compiles one set of shaders for each, so a lower number loads and compiles faster. It is written only when above 0, so it is missing with `--pack-materials off`. With `--self-check`, the check `shader_budget` fails when the master has a static switch, or the send keeps a master material, that is not on Plynth's agreed list with a reason. The check `master` fails when the master or a far version's material is not saved marked for static meshes, Nanite meshes, instanced components and baked lighting, naming the material and the missing uses, because a packaged game would show the engine's default material there; the far version's material is checked even with `--pack-materials off`.
 - `budget_line` is the one sentence about the link's export against the game budget, as under `export`, taken from the export report the send wrote, or `null` when that report holds no measure. Each finding of the check `budget` is also a warning with the code `over_budget`.
 
@@ -6240,7 +6474,7 @@ plynth link unreal set --building-type "Corner shop"
 `send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `split_interior` and `exterior_version` are in the settings too. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 | `--door-class <path>\|none` | Your own door Blueprint, for example `/Game/Gameplay/BP_MyDoor`. It is placed in place of Plynth's door class at each door's hinge, and gets the same values when it has variables of those names: `LeafMesh`, `OpenAngle`, `Opening`, `RoomFront`, `RoomBack`. `none` (the default): Plynth's own `BP_PlynthDoor`. |
 | `--window-class <path>\|none` | The same for windows. `none`: Plynth's own `BP_PlynthWindow`. |
-| `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens, scaled to the level's sun like Plynth's lights), `LightColor`, `AttenuationRadius` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
+| `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens, scaled to the level's sun like Plynth's lights), `LightColor`, `AttenuationRadius`, `CastShadows` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
 | `--spatially-loaded on\|off` | World Partition: on (the default), placed copies stream in and out with the grid. Off: always loaded. It only matters in a World Partition level. |
 | `--hlod-layer <path>\|none` | World Partition: the HLOD layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes the layer when it is missing. `none` (the default): no layer. |
 | `--building-type <text>\|none` | The kind of building, for example `House` or `"Corner shop"`: up to 40 letters, digits, spaces, `_` or `-`. It reaches Unreal as the actor tag `Type.Corner_shop`, next to the size, floor and style tags, so PCG rules and game code can pick buildings by it. `none` (the default): no type tag. |
@@ -6256,7 +6490,7 @@ plynth link unreal set --building-type "Corner shop"
 These shape how the building looks in Unreal without a mesh or material of its own, and all are off until you set them, except far glass, which is on at 60 m.
 
 - Variation: every placed copy of `BP_<Building>` shows the Blueprint's tint, wear and dirt, read by the one master material from each component's custom primitive data (six numbers: tint red, green, blue, wear, dirt, random). `--random` lets each copy differ by where it stands, which is how 500 copies placed by PCG stop looking the same. A copy you name with `--copy` gets its own values, kept in the level as that copy's settings; you can also change them by hand on any copy in Unreal, under Custom Primitive Data of its components.
-- Far glass: on by default at 60 m. Each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance. Up close nothing changes. `--far-glass off` turns it off and keeps see-through glass at every distance. Together with the far version of the building (also on for Unreal sends) it took a test of 500 visible buildings from 36 to 53 frames a second.
+- Far glass: on by default at 60 m. Each part of the building with glass gets a twin, `<name>_Far`, that shows from the distance on with an opaque, dark, reflective glass; the part itself stops at that distance, so the two never draw at once. Only the glass slots of the twin change: every other slot keeps the part's own material, also on a library asset with many slots. Up close nothing changes. `--far-glass off` turns it off and keeps see-through glass at every distance. Together with the far version of the building (also on for Unreal sends) it took a test of 500 visible buildings from 36 to 53 frames a second.
 - Fake interiors: the export renders a picture of each of the building's largest rooms (at most eight, seen from outside their long wall) into one atlas, `Textures/T_<Building>_Interiors.png`, with `<Building>_interiors.json` beside it. The windows show those rooms with depth that follows the view, each window cell picking a room of its own. With fake interiors on, far glass has nothing left to do for that building.
 
 ```
@@ -6310,6 +6544,28 @@ plynth link unreal set --light-scale 0.005
 plynth link unreal set --light-scale auto
 ```
 
+#### Shadows and reach of lights
+
+Virtual Shadow Maps draw at most 16 lights that cast shadows on one pixel; past that Unreal draws blocky shadow patches. So a send lets only a few lights cast shadows: in each room the main light (the strongest when there are several, the strongest task light when the room has none), at most `--shadows-per-room` of them; outside the rooms only main lights. Lights below 100 lumens never cast one, and accent lights are glow only (`budget light`). A light's own `--shadow` choice always wins, and a project light budget that is on (`budget lights --enabled on`) decides instead of the link.
+
+Every light's reach stops at the far corner of its room. A light outside every room reaches at most 4 m and no further than 0.3 m past the nearest wall face in front of it (any wall face for a light that shines every way), so a garden or gate lamp lights a patch of the wall instead of the whole wall. A wall lamp outside every room (a wall marker or a lamp's point light within 0.4 m of a wall) becomes a spot light that shines away from its wall, tilted 30 degrees down. A user light class (`--light-class`) gets the same shadow choice as its `CastShadows` variable.
+
+The send's check `light_budget` warns when more than 16 lights that cast shadows reach one place, from the assembly's `shadow_overlap`.
+
+| Option | Meaning |
+|---|---|
+| `--shadows-per-room <n>` | 0 to 16. Default 1. Saved as `links.unreal.shadows_per_room`, written only when not 1. Anything else is `bad_arguments`. |
+| `--light-shadows room\|all` | `all`: every real light casts shadows with no limit, as before 0.6.1. Default `room`. Saved as `links.unreal.light_shadows`, written only when `all`. |
+
+```
+plynth link unreal set --shadows-per-room 2
+plynth link unreal set --light-shadows all
+```
+
+```json
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"shadows_per_room":2,"light_shadows":"room","target":null}}}
+```
+
 ```json
 {"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":true,"kit":true,"light_scale":0.005,"target":null}}}
 ```
@@ -6359,7 +6615,7 @@ Other changes to what a send makes, with no option to set:
 - One glass mesh for the whole building, `SM_<Building>_Glass`, and one more for the rooms' side, `SM_<Building>_Glass_Inside`, when the inside is split off, instead of one for each floor. Since 0.6.0 the glass of every part that never moves is in it too: Plynth-made windows, doors, railings and other parts, library assets the parts file places (the library mesh is the asset without its glass) and the kit pieces a send places when the kit replaces the walls. So parts, library meshes and placed kit pieces are opaque and draw with Nanite, and the building has one or two glass components instead of one for each piece with glass. The panes of the door leaves and window sashes that swing are in it too, marked in its second UV map `Plynth_Leaf`; the leaves themselves keep their glass for the real doors near the player (see the near openings above). Plain FBX and GLB exports keep the glass in each part. The Blender job's `kit` carries `placements` (piece, floor, wall, location and `rotation_z` in radians), so the worker knows where the placed kit pieces go.
 - The shell of each floor is cut into walls, floors and ceilings: `SM_<Building>_<floor>_<Walls|Floors|Ceilings>`, with `_Inside`, `_Glass` or a number added where they apply (in the Blueprint `Shell_f1_Walls`, `Shell_f1_Floors`, `Shell_f1_Ceilings`; slabs go with floors, roofs with ceilings). The faces, UVs and materials are the same. Files written for other engines and the plain export are unchanged. The Blender job carries `glass_together` and `surfaces_apart`, written only when true.
 - Since 0.6.0 the small parts that never move are joined for each floor, unless `--merge-parts off`. Trims, bands, frames, surrounds, rails, guards, posts, rafters, beams, thresholds, slat screens, the still frames of Plynth doors and windows and every other Plynth-made part up to 4 m on its longest side become `SM_<Building>_Merged_<floor>`, with `_2`, `_3` when a floor has more than four materials, so every material keeps its own colour lane (see the shared colours below). Each floor's merged meshes are in a file of their own, `<Building>_Parts_<floor>.fbx`, so a change to one part writes and imports only that floor's file again. In the Blueprint each is one mesh component tagged `Plynth.Part` and `Part.Kind:merged`; every part keeps the simple collision it had on its own as `UCX_` meshes of the merged mesh. Props (items), stairs, gates, decals, lights, glowing parts, larger parts such as canopies, decks and site pieces, library assets you swapped in, and the door leaves and window sashes that open keep components of their own. With a kit that replaces the walls, the wall, corner, opening, floor and ceiling pieces it places join the `Walls`, `Floors` and `Ceilings` meshes of their floor with the materials each placement names, instead of one instanced component for each piece and set of materials; stairs stay placed kit pieces. The parts file marks a merged mesh with `"merged": {"floor", "parts", "kinds"}` and one placement at the building's frame. The Blender job carries `merge_parts` (written only when true) and each kit placement its build `slots`; the worker's kit result lists the joined pieces as `merged_pieces`. Plain FBX and GLB exports are unchanged.
-- The send's notes name the walls thinner than 0.10 m, floor by floor, for example "Floor 1 has 3 walls thinner than 0.10 m (w4, w7, w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." Nothing is changed. The fix is `plynth wall set <id> --thickness 0.1` or `plynth select set --thickness 0.1 ...`. The notes come back in the send answer and in `link unreal report` under `notes`.
+- The send's notes name the walls thinner than 0.10 m, floor by floor, for example "Floor 1 has 3 walls thinner than 0.10 m (w4, w7, w9, thinnest 0.06 m): light may leak through them in Unreal Engine. Make them at least 0.10 m thick." A floor whose slab is thinner than 0.10 m gets its own sentence after that, for example "Floor 1 has a slab 0.06 m thick above it, thinner than 0.10 m: light may leak through it in Unreal Engine. Make it at least 0.10 m thick." Nothing is changed. The fix is `plynth wall set <id> --thickness 0.1` or `plynth select set --thickness 0.1 ...` for walls and `plynth floor set --floor <id> --slab-thickness 0.1` for a slab. The notes come back in the send answer and in `link unreal report` under `notes`.
 - Since 0.6.0 no component is marked to skip the occlusion test: the settings 0.5.5 used (`treat_as_background_for_occlusion`, `use_as_occluder`) do not stop Unreal's occlusion queries, so the first send after updating puts them back to the engine's defaults. Each mesh without Nanite (glass, or a piece with a see-through slot) costs one hardware occlusion query each frame it is in view while the project keeps Unreal's default `r.HZBOcclusion 0`; Nanite meshes never do. In such a project the send's notes say, when the building has more than 8 of them (more than its glass meshes and their far twins give), how many of the building's mesh components draw without Nanite and that `r.HZBOcclusion=1` under `[SystemSettings]` in `Config/DefaultEngine.ini` tests them all in one pass instead, with the same picture. Plynth changes no project setting.
 - Glass no longer draws a second time in the refraction pass. Plynth glass is flat, so the look stays the same.
 - Far versions glow at night. `link unreal send` with a far version writes and imports a glow picture beside the far picture (`Name_Far_Glow.png`, imported as `T_Name_Far_Glow`) and the far material lights lit windows with `NightAmount`; no new option or report key, and none when the building has no glass.
@@ -6367,7 +6623,7 @@ Other changes to what a send makes, with no option to set:
 - A building's material instance and its textures are made once in `/Game/Plynth/Shared/Materials` (`MI_<material>_<8 characters>`) and `/Game/Plynth/Shared/Textures` and used by every building that shows the material the same way. Far glass and kit versions follow the same rule. Library materials stay in `/Game/Plynth/Library`. `send` lists the shared instances and textures in its `assets` with their path; `remove` never lists or deletes them. An instance you changed in the editor stays and is listed as changed. Materials that use the building's own room pictures stay in the building's folder. The first send after updating moves each building's instances and textures to the shared folder once and removes the old copies, except an instance you changed.
 - Materials that differ only in colour and roughness share one instance too: a slot of a component that stays out of the HLOD mesh shows `MI_<material>_Copy_<8 characters>`, whose `CopyLane` names a lane of the component's Custom Primitive Data (indices 6 to 21 after the six of the variation, four for each lane: colour red, green, blue and roughness) that holds the material's own colour and roughness, so it looks exactly as before. A material that shows the same content under another name, such as an equal trim sheet whose first trim has another name, uses the instance and textures already there. Not with `--packed-level on`, and not for far glass, interior windows, kit versions, library materials, an instance you changed or a slot that shows your own material. The send's notes say how many materials do so; the `looks` check says how many components carry them.
 
-New checks in the send's `checks` list (after `--self-check`): `pieces` (how many props stay out of Lumen's distance fields and how many tiny props have no collision; a warning when the Unreal version lacks one of these settings, never a failure), `night` (`MPC_Plynth` is there with `NightAmount` and `LitShare` and every far glass and interior window material has its night switch on), `hlod` (pass when the chain is set, the job names its own layer or no layer is used; warning when the engine lacks a setting or a layer was changed in the editor; fail when a setting Plynth just made did not hold) and `packed` (the packed level and actor are there, or the reason they are not). The send notes also include one "HLOD chain:" line.
+New checks in the send's `checks` list (after `--self-check`): `pieces` (how many props stay out of Lumen's distance fields and how many tiny props have no collision; a warning when the Unreal version lacks one of these settings, never a failure), `night` (`MPC_Plynth` is there with `NightAmount` and `LitShare` and every far glass and interior window material has its night switch on), `hlod` (pass when the chain is set, the job names its own layer or no layer is used; warning when the engine lacks a setting or a layer was changed in the editor; fail when a setting Plynth just made did not hold), `far_ranges` (since 0.6.1: fails when a part of the building still draws where the far version starts, when the far version or a far glass twin draws up close, when a part with glass still draws where its twin starts, or when the far version casts a shadow or has distance field lighting, Lumen or ray tracing on) and `packed` (the packed level and actor are there, or the reason they are not). The send notes also include one "HLOD chain:" line.
 
 ### link unreal unlink
 
@@ -7194,6 +7450,7 @@ Options:
 - `--normal <auto|opengl|directx>`: how the model's normal maps are read. `directx` flips the green channel of every normal map of the model. Use it when bumps look pushed in, which is common for an FBX made for Unreal. `opengl` leaves every map as it is. `auto`, the default, goes by each image's file name: `dx` or `directx` is flipped, `gl`, `ogl` or `opengl` is not. When the name says nothing and the material has a height map, the slopes of the height tell the convention. When nothing tells, the map is read as OpenGL, and an FBX, OBJ, `.blend` or zip gets one `normal_convention` warning for the whole model that names this option. A glTF or USD model gets none, because those formats are OpenGL by their own rules, and neither does a BlenderKit model. The maps Plynth keeps are always OpenGL, so `assets orient` and `assets thumbnail` never flip a map again. For a Fab zip the value replaces the importer's own `normal` option.
 - `--allow-missing-images`: go on when an image a material uses cannot be found. The missing image's channel gets a neutral value (mid grey base color, a flat normal, the shader's own value for every other channel) and the warning `image_missing` names the image and the material. Without it the import stops, nothing is added to the library, and the error lists every missing image, so you can find the files and import again. A model is never left with pink surfaces. The app's **Import anyway** button does the same.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
+- `--keep-orientation`: never turn the model to its mounting face. The check still runs and its proposal is in the answer (see `assets mount`).
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
 - `--option <key=value>`: an option for the importer. Repeat for several. A dotted key makes nested options, so `maps.*.base_color=<entry>` sets one texture. A value that is valid JSON is read as JSON (`max_texture_size=2048`, `formats=["gltf","fbx"]`), anything else is text. A value without `=` is `invalid_value`. Options you do not give come from the saved ones (see `library integration set`). A material name with a dot in it needs the JSON form (see "Fab zips" below).
 - `--dry-run`: show the importer, its options and its plan, and import nothing. No Blender runs and the library does not change. See "Store imports" below.
@@ -7202,7 +7459,7 @@ Options:
 {"ok":true,"command":"assets import","result":{"asset":{"id":"chair","name":"Chair","categories":["chair"],"tags":["oak"],"license":"unknown","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":0.45,"depth":0.5,"height":0.9},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair"},"importer":"local_file","thumbnail_failed":false,"original_removed":false}}
 ```
 
-The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`. `source_notes` is only there when the model's own files say where it is from (next section).
+The `asset` is an asset entry (below). `importer` is the importer that was used. `thumbnail_failed` is true when the render failed: the asset is still imported, with `thumbnail.state` `failed` and the reason in `thumbnail.error`. `original_removed` is true when a zip was moved to the Recycle Bin. `orient_command` is only there with the warning `maybe_lying`: the command that stands the model up, `plynth assets orient <id> --x 90`. `source_notes` is only there when the model's own files say where it is from (next section). `mount` is what the mount check found (see `assets mount`), and `mount_preview` the picture of a proposed turn that was not made.
 
 **License and author from the source.** Many models carry their own credit, and the import reads it:
 
@@ -7274,6 +7531,38 @@ Give at least one turn. The answer holds the asset entry, the turns that were ma
 ```
 
 Refusals: a turn that is not 0, 90, 180 or 270, or one that is missing, is `invalid_value` or `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
+
+An asset with a light (`assets set --light`) keeps it in step: the light's offset and facing turn with the model, so the bulb stays at the same place on it. A mount the import found (see `assets mount`) turns with it too.
+
+### assets mount
+
+Finds the face an asset is fixed by: the plate or canopy at the end of the cable or stem of a ceiling lamp, the flat back plate of a wall lamp, the base of a floor or table lamp. Models from a store keep the orientation of their source file, so a pendant can arrive with its ceiling rose at the bottom, or a wall light with its back plate facing the room. With `--apply` the asset is turned so the face is where Plynth fixes it: up for a ceiling item, at the back for a wall item, down for a standing one.
+
+```
+plynth assets mount lamp_rattan
+plynth assets mount wall_light --kind wall --apply --update-items --project D:\Demo\Flat
+```
+
+Options:
+
+- `<id>`: the asset.
+- `--kind <ceiling|wall|stand>`: how the asset is fixed. Default: what an earlier check found, otherwise what its name, categories and tags say (`pendant`, `chandelier` or `ceiling` for a ceiling item, `sconce` or `wall light` for a wall item, `floor lamp` or `table lamp` for a standing one).
+- `--apply`: turn the asset with the proposed quarter turns, as `assets orient` does.
+- `--update-items`: with `--apply`, give every item of this asset in the project its new size, as one undo step.
+
+The check uses plain geometry, no learning. For a ceiling item it looks along each axis for a long thin stem or cable with a plate or canopy at its far end, and takes the end that glows least. For a wall item the back is the largest flat face that does not glow. For a standing item the bottom is the largest flat face, away from the light. A model with no stem that glows is taken as a flush ceiling light fixed by the side away from its light.
+
+The answer holds the asset entry, `mount`, `turned` and `items_updated`. `mount` has `kind`, `face` (where the mounting face is now: `top`, `bottom`, `back`, `front`, `left` or `right`, as seen from the asset's front, or null when nothing marks one), `confidence` from 0 to 1, `turns` (the quarter turns about X, then Y, then Z that put the face in place, all 0 when it is right), `applied` (the turns the import made itself), `reason` (one plain sentence), `needs_turn` (a turn is proposed and the check is at least 60 percent sure), `unsure` (a turn is proposed but the check is less sure than that) and `turn_command` (the command that makes the proposed turn, null when none is proposed). `mount_preview` is a picture of the asset turned as proposed when a turn is proposed and not made, otherwise null. With `--apply`, `turns` gives the turns that were made and `thumbnail_failed` says whether the new thumbnail failed. The result is kept in the asset's `info.json` as `mount`.
+
+```json
+{"ok":true,"command":"assets mount","result":{"asset":{"id":"lamp_rattan","name":"Rattan Pendant","categories":["lamp"],"tags":[],"license":"royalty_free","source":{"kind":"blenderkit","reference":"https://www.blenderkit.com/asset-gallery-detail/0c1d4a2e-1111-2222-3333-444455556666/","imported_at":"2026-12-14T16:09:33Z"},"size":{"width":0.7,"depth":0.7,"height":0.9},"triangles":48000,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/lamp_rattan/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/lamp_rattan"},"mount":{"kind":"ceiling","face":"bottom","confidence":0.82,"turns":[0,180,0],"applied":[0,0,0],"reason":"A thin stem or cable runs from the bottom to the body of the model.","needs_turn":true,"unsure":false,"turn_command":"plynth assets mount lamp_rattan --apply"},"turned":false,"mount_preview":"D:/Demo/Library/assets/items/lamp_rattan/mount_preview.png","items_updated":0}}
+```
+
+Refusals: a `--kind` that is not `ceiling`, `wall` or `stand` is `invalid_value`, and `--update-items` without `--apply` is `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
+
+At import the same check runs on every model. When the words of the asset say how it is fixed (the store's category, such as BlenderKit's `ceiling-light`, then `--category`, `--tag` and the name) and the check is at least 60 percent sure, the import turns the model by itself and `mount.applied` says how. Otherwise nothing is turned: the answer's `mount` holds the proposal, `mount_preview` the picture of it, and the warning `mount_not_turned` names the command that turns it. A proposal the check is less than 60 percent sure of gives the warning `mount_unsure` instead, with the same command: look at the picture before turning it. `--keep-orientation` never turns, and neither does an import that gives `--rotate-x` or `--rotate-y`.
+
+An item that hangs from the ceiling or on a wall gets the warning `wrong_mount` when its asset's mounting face was found elsewhere than its top (ceiling) or its back (wall) and the check was at least 60 percent sure of it.
 
 ### Store imports
 
@@ -7457,7 +7746,7 @@ plynth assets list --category chair
 
 ### assets info
 
-Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup, the Blender version that cleaned it, and `source_notes`: what the model's own files said about its title, author, license and address, word for word, or `null` when they said nothing (see "License and author from the source" under `assets import`). `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
+Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup, the Blender version that cleaned it, and `source_notes`: what the model's own files said about its title, author, license and address, word for word, or `null` when they said nothing (see "License and author from the source" under `assets import`). `mount` is what the mount check found (see `assets mount`), or `null` for an asset that was never checked. `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
 
 ```
 plynth assets info chair_2
@@ -7492,26 +7781,44 @@ The answer is the asset entry. An unknown category or license is `not_found` and
 
 ### assets light
 
-Shows, sets or removes the real light a lamp asset carries. With no option it shows the light (`null` when there is none). Options change the light that is there, or start from the defaults. The light is stored in the asset's `info.json` and `assets info` shows it.
+Shows, sets or removes the real lights a lamp asset carries and the glow of its materials. With no option it shows them: `light` is the first light (`null` when there is none), `lights` lists every light, `glows` lists each material that glows with its colour and strength, and `measured` says whether the asset's pieces were measured (see below). Options change the lights that are there, or start from one light with the defaults. The lights are stored in the asset's `info.json` and `assets info` shows them.
 
 | Option | Meaning |
 |---|---|
 | `--type point\|spot\|rect` | The kind of light. Default point. |
 | `--colour <r,g,b>` | Red, green and blue from 0 to 1. Default 1,0.9,0.8. |
-| `--power <watts>` | LED watts, 0 to 100000, about 100 lumens each like light strips and ceiling fixtures (10 W is 1000 lm). Default 10. |
+| `--power <watts>` | LED watts, 0 to 100000, about 100 lumens each like light strips and ceiling fixtures (10 W is 1000 lm). Default 10. Without `--light` it is what the asset gives in all, shared by its lights as they share it now. |
 | `--angle <degrees>` | Spot: the full cone, above 0 up to 180. Default 60. |
 | `--size <w,h>` | Rect: width and height in metres. Default 0.2,0.2. |
-| `--offset <x,y,z>` | Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own frame: x right, y back, z up. Default 0,0,0.5. |
-| `--facing <x,y,z>` | The way a spot or rect shines, in the same frame. Default 0,0,-1 (down). |
+| `--offset <x,y,z>` | Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own frame: x right, y back, z up. Default 0,0,0.5. With several lights, give `--light` too. |
+| `--facing <x,y,z>` | The way a spot or rect shines, and the way a tube runs, in the same frame. Default 0,0,-1 (down). |
+| `--radius <metres>` | Point and spot: the bulb's radius, 0 to 10, for soft shadows and highlights of the right size. Default 0, a light from a point. |
+| `--length <metres>` | Point: the length of a tube along `--facing`, 0 to 100. Default 0. |
 | `--bulb-slot <material>` | A material of the asset that glows with the light: the bulb, tube or diffuser. Repeatable. It must be one of the asset's materials (`assets info`). |
-| `--clear-bulb-slots` | Nothing of the asset glows. |
-| `--none` | Remove the light. Not with the other options. |
+| `--clear-bulb-slots` | Nothing of the asset glows with the light. |
+| `--at-bulbs` | Put a light inside each measured piece of the bulb slots, shaped by it (see below). New bulb slots do this too unless `--offset` is given. |
+| `--light <n>` | Change only light n, counted from 1. Without it the options change every light. |
+| `--add-light` | Add a light with the defaults and the other options. |
+| `--remove-light <n>` | Remove light n. |
+| `--glow-slot <material>` | A material whose glow the next options set. Repeatable. |
+| `--glow-colour <r,g,b>` | The glow colour of the `--glow-slot` materials. Default: the colour of their light. |
+| `--glow-strength <nits>` | The glow of the `--glow-slot` materials in nits (candela per square metre), 0 to 10000000. 0 turns the glow off. Default: their light's lumens over pi times their area. |
+| `--glow-auto` | Let the `--glow-slot` materials, or every material when none is named, glow as their lights do again. |
+| `--ies <profile>\|none` | The IES profile that shapes the light in Unreal (`ies list`). |
+| `--ies-brightness on\|off` | `on` takes the brightness from the IES profile instead of `--power`. |
+| `--none` | Remove every light and glow. Not with the other options. |
 
 ```
 plynth assets light desk_lamp --type spot --power 12 --angle 50 --offset 0,0,0.4 --bulb-slot Bulb
+plynth assets light triple_pendant --power 30 --bulb-slot Bulb
+plynth assets light car --light 3 --colour 1,0,0 --glow-slot TailLens --glow-colour 1,0,0
 ```
 
-Every item of that asset then gets the light at its bulb, turned and tilted with the item, in the build, the 3D view, renders, FBX and glTF exports and the Unreal link (as a point, spot or rect light that moves with the building). The `bulb-slot` materials glow with the light's colour, in the 3D view, renders and exports, and in Unreal through the master material's `UseEmissive` switch. An unknown asset is `not_found`, a bad value `invalid_value`.
+**Lights at the bulbs.** At import, and when `assets thumbnail` measures an asset again, Blender measures the separate pieces of each material: touching islands count as one piece, so a bulb's glass and its filament are one. Naming bulb slots without `--offset` then puts one light inside each piece of those slots, the power shared evenly: a three bulb pendant gets three lights. Each light takes its shape from its piece: a rounded bulb gives a point light with the bulb's radius, a long thin part a point light with the tube's length along it, and a flat panel a rect light of its size shining out of its flat side. `--type` keeps the type you give and only the size and place follow the piece. An asset imported before 0.6.1 has no measured pieces: the light stays at its offset with the warning `not_measured`; run `assets thumbnail <id>` and then `assets light <id> --at-bulbs`.
+
+**Glow.** Each bulb slot glows with the colour of its light, as bright as the light's lumens over pi times the slot's measured area (a bulb of 3 cm radius when it was not measured), the brightness of a surface that gives out that light. `--glow-slot` with `--glow-colour` or `--glow-strength` sets a glow of its own, independent of the light, for example red tail lights beside white headlights, or a screen that glows without a light.
+
+Every item of that asset then gets its lights at their bulbs, turned and tilted with the item, in the build, the 3D view, renders, FBX and glTF exports and the Unreal link (as point, spot or rect lights that move with the building, with the bulb's radius and a tube's length as the light's source radius, soft source radius and source length). The glowing materials glow in the 3D view, renders and exports, and in Unreal on the library mesh itself, through the master material's `UseEmissive` switch, scaled with the light scale of the level as the lights are. A light marker swapped for a lamp asset (`light set --asset`) gives the asset's own lights in place of its own point light. An unknown asset is `not_found`, as is a `--light` or `--remove-light` number the asset does not have; a bad value is `invalid_value`.
 
 ### assets remove
 
@@ -7530,6 +7837,36 @@ Without `--yes` the answer is `bad_arguments` and nothing is deleted:
 ```json
 {"ok":false,"command":"assets remove","error":{"code":"bad_arguments","message":"Removing an asset deletes its folder and cannot be undone. Add --yes to confirm."}}
 ```
+
+### assets lamps
+
+Shows what Plynth found on lamp assets after their import: the face each is fixed by, its bulbs and its lights, and what is wrong with them. With ids it reports those assets, lamps or not. Without any it reports every asset in the `lamp` category or carrying a light.
+
+| Option | Meaning |
+|---|---|
+| `<id>...` | The assets to report. Optional. |
+| `--problems` | List only the lamps with a problem. |
+
+```
+plynth assets lamps
+plynth assets lamps lamp_pendant lamp_sconce --problems
+```
+
+The answer has `count`, `with_problems` and `lamps`, one entry each:
+
+| Field | Meaning |
+|---|---|
+| `asset` | The asset id. |
+| `ok` | True when nothing is wrong. |
+| `mount` | What the import's mount check found: `kind` (`ceiling`, `wall`, `stand` or `unknown`), `face` (where the mount is in the asset as stored: `top`, `bottom`, `back`, `front`, `left`, `right` or null), `confidence`, `turns` (the quarter turns about X, Y and Z that would put it right), `applied` (the turns the import made) and `reason`. Null when the check has not run. |
+| `bulbs` | The separate pieces of the lights' bulb slots, each with `centre` and `size` in metres in the asset's own frame (x right, y back, z up, from its bottom centre). Touching pieces count as one. |
+| `lights` | Each light with `shape` (`point`, `tube` for a point light with a length, `spot` or `rect`), `type`, `offset`, `facing`, `radius`, `length`, for a rect `width` and `height`, `power` and `bulb_slots`. |
+| `problems` | What is wrong, each with `code` and `message`. |
+| `notes` | What is worth a look but not wrong, in the same form. The one code is `mount_unsure`: the mount check proposes a turn but is less than 60 percent sure of it; the message names the `assets orient` command that makes it. A note does not make `ok` false. |
+
+Problem codes: `not_checked` (the mount check has not run on the asset), `no_mount` (it found no face the lamp is fixed by), `needs_turn` (the lamp is fixed by another face than its kind needs, top for a ceiling lamp, back for a wall lamp, bottom for a standing one, and the check is at least 60 percent sure; the message names the `assets orient` command that turns it), `no_light` (the lamp carries no light), `not_measured` (its lights have bulb slots but its pieces were never measured; refresh the asset), `no_bulb` (a light's bulb slots have no piece), `light_outside_bulb` (a light sits more than 1 cm outside every bulb piece of its slots), `too_few_lights` (the lamp has more bulbs than lights). An unknown id is `not_found`.
+
+The lamp lab sample project (`plynth samples open lamp_lab`) has a lamp of every kind to check this on.
 
 ### assets rescan
 
@@ -8015,7 +8352,7 @@ Codes in use:
 - The cleanup codes listed under `assets import`: `high_polycount`, `scale_suspicious`, `missing_texture`, `normal_convention`, `removed_objects`, `unsupported_object`, `fbx_failed`.
 - The material import codes listed under `materials import`: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material`, `normal_convention`.
 - The build codes listed under `build`, including `missing_material`, `material_broken`, `material_failed`, the stair and roof codes. `build` puts one warning in the list for every problem it found, whether its severity is `error` or `warning`.
-- The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
+- The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`, `wrong_mount`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
 - `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
 - `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
@@ -8038,6 +8375,12 @@ For a script on a new machine:
 4. `plynth assets import <file>` for each model. Add `--category` and `--tag` so you do not have to edit afterwards.
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
+
+## File format version 18
+
+`plan.json` is at format version 18 and `project.json` stays at version 9. The upgrade from plan 17 changes no data. Plan 18 adds the optional `details`: copings, slab edge bands, the detail assets and the room type rules (see Architectural details). Plan 18 also adds the light plan keys of a light (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the plan's `light_scene` (see the light plan commands). Each is written only when it is not the default, and a plan without them builds as before.
+
+- A file saved in plan 18 is refused by 0.6.0 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
 
 ## File format version 17
 

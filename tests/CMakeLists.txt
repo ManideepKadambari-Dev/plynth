@@ -34,6 +34,7 @@ add_executable(plynth_core_tests
     core/ImporterTests.cpp
     core/AssetImportTests.cpp
     core/AssetOrientTests.cpp
+    core/AssetMountTests.cpp
     core/LibraryTests.cpp
     core/AssetInfoTests.cpp
     core/AssetCatalogTests.cpp
@@ -164,6 +165,7 @@ add_executable(plynth_core_tests
     core/OpeningAssetsTests.cpp
     core/OpeningFitTests.cpp
     core/TrimTests.cpp
+    core/ArchDetailsTests.cpp
     core/VariationTests.cpp
     core/FinishFormatTests.cpp
     core/PlanFormat8Tests.cpp
@@ -253,6 +255,7 @@ add_executable(plynth_core_tests
     core/ExportReadyTests.cpp
     core/StyleTests.cpp
     core/FurnishTests.cpp
+    core/LightPlanTests.cpp
     core/SelectionTests.cpp
     core/BayWindowTests.cpp
     core/CornerWindowTests.cpp
@@ -277,8 +280,10 @@ add_executable(plynth_core_tests
     core/AssetLightTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp
+    core/InteriorStyleRoomTests.cpp
     core/SurfaceJoinTests.cpp
     core/ConeRoofTests.cpp
+    core/LampLabTests.cpp
     core/Contract444Tests.cpp
     core/ImportMapsTests.cpp
     core/EngineLibraryTests.cpp
@@ -355,7 +360,10 @@ if(PLYNTH_UPDATE_DRIVER)
 endif()
 
 # Release programs no longer know the source tree, so the tests name the Blender scripts folder themselves.
-catch_discover_tests(plynth_core_tests DISCOVERY_MODE PRE_TEST ADD_TAGS_AS_LABELS
+# About 120 cases a batch. The turned building sweeps take minutes each, so they run on their own.
+set(PLYNTH_CORE_TEST_SHARDS 32)
+plynth_add_catch_tests(plynth_core_tests TAGS_AS_LABELS SHARDS ${PLYNTH_CORE_TEST_SHARDS}
+    ALONE "*at every degree*"
     PROPERTIES ENVIRONMENT_MODIFICATION "PLYNTH_BLENDER_SCRIPTS=set:${PROJECT_SOURCE_DIR}/blender")
 
 add_subdirectory(guide)

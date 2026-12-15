@@ -81,6 +81,8 @@ class Context:
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
         self.budgets = None        # the assembly's light budgets as {"lights", "shadowed_lights"}, or None
+        self.shadow_overlap = 0    # the most shadowed lights whose reach holds one place, from the assembly
+        self.glow = []             # the assembly's glow only strips, {"light", "material", "nits"} each
         self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
         self.exterior_components = []  # the planned components of the outside only Blueprint, empty when there is none
         self.interior_components = []  # the planned components of the inside Blueprint, empty when the inside is not set apart
@@ -102,6 +104,13 @@ class Context:
                 return "all"
             return "shell" if shell else "parts"
         return value
+
+    # True when the job's send set carries a group (shell, openings or props). A job without the key sends everything.
+    def sends(self, group):
+        value = self.job.get("send", "all")
+        if isinstance(value, dict):
+            return bool(value.get(group, True))
+        return value == "all" or (value == "shell") == (group == "shell")
 
     # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
     def send_shell(self):

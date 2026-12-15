@@ -1,6 +1,6 @@
 import unreal
 
-from .. import instance_plan, instance_state, shared_content, ue
+from .. import accent_glow, instance_plan, instance_state, shared_content, ue
 from ..context import value_hash
 from ..errors import LinkError
 from ..master import GRAPH_VERSION, MODE_EXPRESSION, TAG_SHADING_MODE
@@ -23,6 +23,7 @@ def run(ctx):
     ctx.not_exact = {}
     for entry in ctx.doc["materials"]:
         wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, shape_wear)
+        accent_glow.apply(ctx, entry, wanted)
         ctx.instances[entry["key"]] = build(ctx, entry, wanted, parent, mode)
 
 

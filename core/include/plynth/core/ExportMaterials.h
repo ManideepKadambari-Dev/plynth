@@ -70,6 +70,9 @@ struct MaterialSettings {
     // Glow: the light strip look has it, from build/materials.json "emission"; empty for everything else.
     std::optional<std::array<double, 3>> emissiveColour; // linear
     double emissiveStrength = 0.0;                       // Blender's emission strength
+    // Issue 290: the glow of a lamp asset's bulb in a library export. emissiveStrength is then in nits and the engine
+    // scales it with its level's light scale, as it scales the lights ("follows_lights": true, written only when set).
+    bool emissiveFollowsLights = false;
     // Set by applyLookSettings for the materials that take tiling breakup; empty for everything else.
     std::optional<MaterialBreakup> breakup;
 

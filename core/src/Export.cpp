@@ -12,6 +12,7 @@
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/IesProfiles.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/PathLength.h"
 #include "plynth/core/catalog/AssetCatalog.h"
@@ -635,6 +636,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             }
             const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
             std::vector<GameplayLight> lights = planLights(built.plan);
+            // A marker whose lamp asset carries lights is given by those spot lights in place of its own (issue 291).
+            std::set<Id> lampIds;
+            for (const std::vector<SpotLight>& floor : geometry.spotLights) {
+                for (const SpotLight& spot : floor) lampIds.insert(spot.id);
+            }
+            std::erase_if(lights, [&](const GameplayLight& light) { return lampIds.count(light.id) > 0; });
             for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
             for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
             gameplayCache = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
@@ -648,7 +655,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     settings.budget = request.project.settings.budget;
     // Issue 241: what the last good export in this folder wrote, so the worker copies what did not change.
     if (request.reuse && request.settings.write) settings.reuse = exportReuseFrom(exportDir, request.settings.profile, report.format);
-    if (settings.budget.lightBudget.enabled) settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget);
+    if (unreal) {
+        LightRules rules = request.lightRules;
+        rules.unreal = true;
+        settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget, rules);
+    } else if (settings.budget.lightBudget.enabled) {
+        settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget);
+    }
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
     Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
@@ -749,7 +762,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.budget.target = request.project.settings.qualityTarget;
     for (const ExportFileOutput& file : out.files) report.reusedFiles += file.reused ? 1 : 0;
     for (const ExportTextureOutput& texture : out.textureFiles) report.reusedTextures += texture.reused ? 1 : 0;
-    report.budget.lightBudget = lightBudgetOutcome(settings.lights);
+    // The report speaks of the project's light budget only; the link's own rules are not a budget the user set.
+    if (settings.budget.lightBudget.enabled) report.budget.lightBudget = lightBudgetOutcome(settings.lights);
     std::vector<PerformanceKitPlacement> kitPlaced;
     if (kitInJob && out.kit) {
         std::map<std::string, std::string> pieceMesh;
@@ -1031,7 +1045,28 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             lampCatalog = AssetCatalog::open(*request.library, lampsOpened);
         }
         ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built,
-                                                     lampCatalog ? buildAssetSourceFor(*lampCatalog) : BuildAssetSource{});
+                                                     lampCatalog ? buildAssetSourceFor(*lampCatalog) : BuildAssetSource{},
+                                                     &settings.lights);
+        // The IES profiles the lights use go beside the assembly (IES/<name>.ies); a light whose profile cannot be found
+        // keeps its plain beam.
+        std::vector<std::string> profiles;
+        for (const AssemblyComponent& c : assembly.components) {
+            if (!c.ies.empty()) profiles.push_back(c.ies);
+        }
+        std::vector<std::string> missingProfiles;
+        const Status iesWritten = writeIesFiles(request.library ? request.library->root : fs::path(), profiles,
+                                                exportDir / std::string(kExportIesFolder), missingProfiles);
+        if (!iesWritten.ok()) {
+            report.status = iesWritten;
+            finish(true);
+            return report;
+        }
+        for (AssemblyComponent& c : assembly.components) {
+            if (std::find(missingProfiles.begin(), missingProfiles.end(), c.ies) != missingProfiles.end()) {
+                c.ies.clear();
+                c.iesBrightness = false;
+            }
+        }
         if (const Status written = writeExportAssembly(assemblyFile, assembly); !written.ok()) {
             report.status = written;
             finish(true);

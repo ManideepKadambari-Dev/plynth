@@ -2170,6 +2170,27 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
                     warning.code == "maybe_lying")
                     text += QLatin1Char('\n') + fromCore(warning.message);
             }
+        std::function<void()> turnMount;
+        QString nowPicture;
+        QString turnedPicture;
+        if (read.status.ok() && read.info.mount && plynth::mountProposesTurn(*read.info.mount)) {
+            const plynth::AssetMount& mount = *read.info.mount;
+            const int percent = static_cast<int>(mount.confidence * 100.0 + 0.5);
+            const QString sentence = plynth::mountUnsure(mount)
+                                         ? tr("It may be a %1 lamp fixed by its %2, but the check is only %3% sure, so it was left as it is.")
+                                         : tr("It looks like a %1 lamp fixed by its %2 (%3% sure), so it was not turned.");
+            text += QLatin1Char('\n') + sentence.arg(fromCore(std::string(plynth::mountKindName(mount.kind))),
+                                                      fromCore(std::string(plynth::mountFaceName(*mount.face))))
+                                             .arg(percent);
+            const plynth::QuarterTurns turns = mount.turns;
+            turnMount = [this, assetId, turns]() { emit assets_->turnUprightRequested(assetId, turns[0], turns[1], turns[2]); };
+            std::error_code pictureError;
+            const std::filesystem::path turned = record->folder / plynth::pathFromUtf8(plynth::kMountPreviewName);
+            if (!record->thumbFile.empty() && std::filesystem::is_regular_file(turned, pictureError)) {
+                nowPicture = QString::fromStdWString(record->thumbFile.wstring());
+                turnedPicture = QString::fromStdWString(turned.wstring());
+            }
+        }
         std::function<void()> compare;
         std::error_code compareError;
         const std::filesystem::path picture = record->folder / plynth::pathFromUtf8(plynth::kComparePictureName);
@@ -2184,7 +2205,8 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
                                  },
                                  compare,
                                  lying ? std::function<void()>([this, assetId]() { emit assets_->turnUprightRequested(assetId, 90, 0, 0); })
-                                       : std::function<void()>());
+                                       : std::function<void()>(),
+                                 turnMount, nowPicture, turnedPicture);
         statusBar_->showMessage(text, false);
         return;
     }
@@ -2198,6 +2220,17 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
         statusBar_->showMessage(thumbnailFailed ? tr("Imported %1. The thumbnail render failed.").arg(name)
                                                 : tr("Imported %1.").arg(name),
                                 thumbnailFailed);
+    }
+    const plynth::AssetInfoRead info =
+        plynth::readAssetInfo(record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
+    if (info.status.ok() && info.info.mount && plynth::mountNeedsTurn(*info.info.mount)) {
+        const plynth::QuarterTurns turns = info.info.mount->turns;
+        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Turn upright with X %2, Y %3, Z %4 turns it.")
+                                    .arg(name)
+                                    .arg(turns[0])
+                                    .arg(turns[1])
+                                    .arg(turns[2]),
+                                false);
     }
 }
 
@@ -3435,6 +3468,17 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
         statusBar_->showMessage(thumbnailFailed ? tr("Imported %1. The thumbnail render failed.").arg(name)
                                                 : tr("Imported %1.").arg(name),
                                 thumbnailFailed);
+    }
+    const plynth::AssetInfoRead info =
+        plynth::readAssetInfo(record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
+    if (info.status.ok() && info.info.mount && plynth::mountNeedsTurn(*info.info.mount)) {
+        const plynth::QuarterTurns turns = info.info.mount->turns;
+        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Turn upright with X %2, Y %3, Z %4 turns it.")
+                                    .arg(name)
+                                    .arg(turns[0])
+                                    .arg(turns[1])
+                                    .arg(turns[2]),
+                                false);
     }
 }
 

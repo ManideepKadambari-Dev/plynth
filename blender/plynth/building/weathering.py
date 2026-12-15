@@ -59,15 +59,19 @@ class Work:
                       if mat is not None and rules.weathers(surfaces.get(mat.name))}
         self.sides = self.bm.faces.layers.int.get("plynth_side")
         self.flush = self.bm.faces.layers.int.get(bevel.FLUSH)
+        self.cover = self.bm.faces.layers.int.get(bevel.COVER)
 
     # Returns True when a face weathers.
     def weathers(self, face):
         return face.material_index in self.slots
 
-    # Returns True when the edge lies along a floor line: the edge of a wall's top or bottom face, or a slab edge a
-    # wall face meets in one plane. A slab, a floor or the wall above covers it, so it is no corner that wears.
+    # Returns True when the edge lies along a floor line: the edge of a wall's top or bottom face, a slab edge a
+    # wall face meets in one plane, or the edge of a slab's cover on the walls. A slab, a floor or the wall above covers
+    # it, so it is no corner that wears.
     def covered(self, edge):
         if self.sides is not None and any(face[self.sides] == bevel.TOP_SIDE for face in edge.link_faces):
+            return True
+        if self.cover is not None and any(face[self.cover] for face in edge.link_faces):
             return True
         return self.flush is not None and bevel.flush_edge(edge, self.flush)
 

@@ -1,10 +1,12 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/IesProfiles.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/catalog/AssetInfo.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -59,9 +61,21 @@ struct LightOptions {
     std::optional<std::string> size;
     std::optional<std::string> offset;
     std::optional<std::string> facing;
+    std::optional<double> radius;
+    std::optional<double> length;
     std::vector<std::string> bulbSlots;
     bool clearBulbSlots = false;
+    bool atBulbs = false;
+    std::optional<int> light;
+    bool addLight = false;
+    std::optional<int> removeLight;
+    std::vector<std::string> glowSlots;
+    std::optional<std::string> glowColour;
+    std::optional<double> glowStrength;
+    bool glowAuto = false;
     bool none = false;
+    std::optional<std::string> ies;
+    std::optional<std::string> iesBrightness;
 };
 
 struct RoomAddOptions {
@@ -193,6 +207,7 @@ Answer assetsInfo(const RunContext& context, const IdOptions& options) {
     entry["warnings"] = std::move(warnings);
     entry["blender_version"] = read.info.blenderVersion;
     entry["source_notes"] = read.info.sourceNotes ? sourceNotesToJson(*read.info.sourceNotes) : Json(nullptr);
+    entry["mount"] = read.info.mount ? mountToJson(*read.info.mount) : Json(nullptr);
     return success(command, std::move(entry));
 }
 
@@ -279,18 +294,38 @@ bool parseNumbers(const std::string& text, std::size_t count, std::vector<double
     return out.size() == count;
 }
 
-// Shows, sets or clears the real light an asset carries. Options change the light that is there, or start from the
-// defaults; --none removes it. With no option the command shows the light.
+// Shows, sets or clears the real lights an asset carries and the glow of its materials. Options change the lights that
+// are there, or start from one light with the defaults; --light picks one light, --add-light adds one and --remove-light
+// removes one; --none removes them all. New bulb slots, or --at-bulbs, put a light at each measured piece of the bulb
+// slots (issue 294) unless --offset is given. With no option the command shows the lights.
 Answer assetsLight(const RunContext& context, const LightOptions& options) {
     const std::string command = "assets light";
     Answer badId;
     if (!checkIdArgument(command, options.id, badId)) {
         return badId;
     }
-    const bool change = options.type || options.colour || options.power || options.angle || options.size ||
-                        options.offset || options.facing || !options.bulbSlots.empty() || options.clearBulbSlots;
-    if (options.none && change) {
+    const bool lightChange = options.type || options.colour || options.power || options.angle || options.size ||
+                             options.offset || options.facing || options.radius || options.length ||
+                             !options.bulbSlots.empty() || options.clearBulbSlots || options.atBulbs || options.addLight ||
+                             options.ies || options.iesBrightness;
+    const bool glowChange = !options.glowSlots.empty() || options.glowColour || options.glowStrength || options.glowAuto;
+    if (options.none && (lightChange || glowChange || options.light || options.removeLight)) {
         return badArguments(command, "bad_arguments", "--none cannot be used with the other options.");
+    }
+    if (options.removeLight && (lightChange || options.light)) {
+        return badArguments(command, "bad_arguments", "--remove-light cannot be used with the options that change a light.");
+    }
+    if (options.addLight && options.light) {
+        return badArguments(command, "bad_arguments", "--add-light cannot be used with --light.");
+    }
+    if (options.light && !lightChange) {
+        return badArguments(command, "bad_arguments", "--light picks the light that the other options change; give one of them.");
+    }
+    if ((options.glowColour || options.glowStrength) && options.glowSlots.empty()) {
+        return badArguments(command, "bad_arguments", "--glow-colour and --glow-strength need --glow-slot.");
+    }
+    if (!options.glowSlots.empty() && !options.glowColour && !options.glowStrength && !options.glowAuto) {
+        return badArguments(command, "bad_arguments", "--glow-slot needs --glow-colour, --glow-strength or --glow-auto.");
     }
     OpenedCatalog opened;
     Answer failed;
@@ -305,66 +340,209 @@ Answer assetsLight(const RunContext& context, const LightOptions& options) {
     if (!read.status.ok()) {
         return failure(command, read.status);
     }
-    AssetLight light = read.info.light.value_or(AssetLight{});
-    if (change) {
-        std::vector<double> numbers;
-        if (options.type) {
-            light.type = *options.type;
+    const auto hasMaterial = [&](const std::string& name) {
+        return std::find(read.info.materials.begin(), read.info.materials.end(), name) != read.info.materials.end();
+    };
+    std::vector<AnswerWarning> warnings;
+    std::vector<AssetLight> lights = read.info.lights;
+    std::vector<AssetGlow> glows = read.info.glows;
+    AssetEdit edit;
+    if (options.removeLight) {
+        const int number = *options.removeLight;
+        if (number < 1 || number > static_cast<int>(lights.size())) {
+            return failure(command, fail(ErrorCode::NotFound, "The asset has no light " + std::to_string(number) + "."));
         }
+        lights.erase(lights.begin() + (number - 1));
+        edit.lights = lights;
+    }
+    if (lightChange) {
+        if (lights.empty() && !options.addLight) {
+            lights.push_back(AssetLight{});
+        }
+        std::vector<std::size_t> targets;
+        if (options.addLight) {
+            lights.push_back(AssetLight{});
+            targets.push_back(lights.size() - 1);
+        } else if (options.light) {
+            const int number = *options.light;
+            if (number < 1 || number > static_cast<int>(lights.size())) {
+                return failure(command, fail(ErrorCode::NotFound, "The asset has no light " + std::to_string(number) + "."));
+            }
+            targets.push_back(static_cast<std::size_t>(number - 1));
+        } else {
+            for (std::size_t i = 0; i < lights.size(); ++i) {
+                targets.push_back(i);
+            }
+        }
+        if (options.offset && targets.size() > 1) {
+            return badArguments(command, "bad_arguments", "The asset carries several lights: give --light with --offset.");
+        }
+        std::vector<double> numbers;
+        std::array<double, 3> colour{};
+        std::array<double, 2> size{};
+        std::array<double, 3> offset{};
+        std::array<double, 3> facing{};
         if (options.colour) {
             if (!parseNumbers(*options.colour, 3, numbers)) {
                 return failure(command, fail(ErrorCode::InvalidValue, "--colour must be three numbers as r,g,b."));
             }
-            light.colour = {numbers[0], numbers[1], numbers[2]};
-        }
-        if (options.power) {
-            light.power = *options.power;
-        }
-        if (options.angle) {
-            light.angle = *options.angle;
+            colour = {numbers[0], numbers[1], numbers[2]};
         }
         if (options.size) {
             if (!parseNumbers(*options.size, 2, numbers)) {
                 return failure(command, fail(ErrorCode::InvalidValue, "--size must be two numbers as width,height."));
             }
-            light.width = numbers[0];
-            light.height = numbers[1];
+            size = {numbers[0], numbers[1]};
         }
         if (options.offset) {
             if (!parseNumbers(*options.offset, 3, numbers)) {
                 return failure(command, fail(ErrorCode::InvalidValue, "--offset must be three numbers as x,y,z."));
             }
-            light.offset = {numbers[0], numbers[1], numbers[2]};
+            offset = {numbers[0], numbers[1], numbers[2]};
         }
         if (options.facing) {
             if (!parseNumbers(*options.facing, 3, numbers)) {
                 return failure(command, fail(ErrorCode::InvalidValue, "--facing must be three numbers as x,y,z."));
             }
-            light.facing = {numbers[0], numbers[1], numbers[2]};
+            facing = {numbers[0], numbers[1], numbers[2]};
         }
-        if (options.clearBulbSlots) {
-            light.bulbSlots.clear();
+        // Without --light, --power is what the asset gives in all, shared by its lights as they share it now.
+        double shared = 0.0;
+        for (const std::size_t i : targets) {
+            shared += lights[i].power;
         }
-        for (const std::string& slot : options.bulbSlots) {
-            if (std::find(light.bulbSlots.begin(), light.bulbSlots.end(), slot) == light.bulbSlots.end()) {
-                light.bulbSlots.push_back(slot);
+        for (const std::size_t i : targets) {
+            AssetLight& light = lights[i];
+            if (options.type) {
+                light.type = *options.type;
+            }
+            if (options.colour) {
+                light.colour = colour;
+            }
+            if (options.power) {
+                light.power = targets.size() == 1 ? *options.power
+                              : shared > 0.0      ? *options.power * light.power / shared
+                                                  : *options.power / static_cast<double>(targets.size());
+            }
+            if (options.angle) {
+                light.angle = *options.angle;
+            }
+            if (options.size) {
+                light.width = size[0];
+                light.height = size[1];
+            }
+            if (options.offset) {
+                light.offset = offset;
+            }
+            if (options.facing) {
+                light.facing = facing;
+            }
+            if (options.radius) {
+                light.radius = *options.radius;
+            }
+            if (options.length) {
+                light.length = *options.length;
+            }
+            if (options.clearBulbSlots) {
+                light.bulbSlots.clear();
+            }
+            for (const std::string& slot : options.bulbSlots) {
+                if (std::find(light.bulbSlots.begin(), light.bulbSlots.end(), slot) == light.bulbSlots.end()) {
+                    light.bulbSlots.push_back(slot);
+                }
+            }
+            std::sort(light.bulbSlots.begin(), light.bulbSlots.end());
+            if (options.ies) {
+                if (*options.ies == "none") {
+                    light.ies.reset();
+                } else if (!findIesProfile(opened.paths.root, *options.ies)) {
+                    return failure(command, fail(ErrorCode::NotFound, "There is no IES profile " + *options.ies +
+                                                                          ". Run 'plynth ies list' to see them."));
+                } else {
+                    light.ies = *options.ies;
+                }
+            }
+            if (options.iesBrightness) {
+                light.iesBrightness = *options.iesBrightness == "on";
+            }
+            for (const std::string& slot : light.bulbSlots) {
+                if (!hasMaterial(slot)) {
+                    return failure(command, fail(ErrorCode::InvalidValue, "The asset has no material named \"" + slot + "\"."));
+                }
             }
         }
-        std::sort(light.bulbSlots.begin(), light.bulbSlots.end());
-        for (const std::string& slot : light.bulbSlots) {
-            if (std::find(read.info.materials.begin(), read.info.materials.end(), slot) == read.info.materials.end()) {
+        // New bulb slots or --at-bulbs put a light at each measured piece of the bulb slots, shaped by it.
+        const bool place = (options.atBulbs || !options.bulbSlots.empty()) && !options.offset;
+        if (place) {
+            const AssetLight& first = lights[targets.front()];
+            if (!read.info.pieces) {
+                warnings.push_back({"not_measured", "The pieces of " + options.id + " are not measured yet, so its light stays at "
+                                                    "its offset. Run plynth assets thumbnail " + options.id +
+                                                    " to measure them, then give --at-bulbs."});
+            } else if (bulbPieces(*read.info.pieces, first.bulbSlots).empty()) {
+                warnings.push_back({"no_bulb_piece", "The bulb slots of " + options.id + " have no measured piece, so the light "
+                                                     "stays at its offset."});
+            } else {
+                AssetLight base = first;
+                base.power = 0.0;
+                for (const std::size_t i : targets) {
+                    base.power += lights[i].power;
+                }
+                const std::vector<AssetLight> placed = lightsAtBulbs(base, *read.info.pieces, !options.type);
+                std::vector<AssetLight> kept;
+                for (std::size_t i = 0; i < lights.size(); ++i) {
+                    if (std::find(targets.begin(), targets.end(), i) == targets.end()) {
+                        kept.push_back(lights[i]);
+                    } else if (i == targets.front()) {
+                        kept.insert(kept.end(), placed.begin(), placed.end());
+                    }
+                }
+                lights = std::move(kept);
+            }
+        }
+        edit.lights = lights;
+    }
+    if (glowChange) {
+        if (options.glowAuto && options.glowSlots.empty()) {
+            glows.clear();
+        }
+        std::array<double, 3> glowColour{};
+        if (options.glowColour) {
+            std::vector<double> numbers;
+            if (!parseNumbers(*options.glowColour, 3, numbers)) {
+                return failure(command, fail(ErrorCode::InvalidValue, "--glow-colour must be three numbers as r,g,b."));
+            }
+            glowColour = {numbers[0], numbers[1], numbers[2]};
+        }
+        for (const std::string& slot : options.glowSlots) {
+            if (!hasMaterial(slot)) {
                 return failure(command, fail(ErrorCode::InvalidValue, "The asset has no material named \"" + slot + "\"."));
             }
+            auto found = std::find_if(glows.begin(), glows.end(), [&](const AssetGlow& glow) { return glow.slot == slot; });
+            if (options.glowAuto) {
+                if (found != glows.end()) {
+                    glows.erase(found);
+                }
+                continue;
+            }
+            if (found == glows.end()) {
+                glows.push_back(AssetGlow{slot, std::nullopt, std::nullopt});
+                found = glows.end() - 1;
+            }
+            if (options.glowColour) {
+                found->colour = glowColour;
+            }
+            if (options.glowStrength) {
+                found->strength = *options.glowStrength;
+            }
         }
-        AssetEdit edit;
-        edit.light = light;
-        const Status status = opened.catalog->editAsset(options.id, edit);
-        if (!status.ok()) {
-            return failure(command, status);
-        }
-    } else if (options.none) {
-        AssetEdit edit;
+        std::sort(glows.begin(), glows.end(), [](const AssetGlow& a, const AssetGlow& b) { return a.slot < b.slot; });
+        edit.glows = glows;
+    }
+    if (options.none) {
         edit.clearLight = true;
+    }
+    if (edit.lights || edit.glows || edit.clearLight) {
         const Status status = opened.catalog->editAsset(options.id, edit);
         if (!status.ok()) {
             return failure(command, status);
@@ -373,8 +551,25 @@ Answer assetsLight(const RunContext& context, const LightOptions& options) {
     const AssetInfoRead after = readAssetInfo(record->folder / pathFromUtf8(kAssetInfoFileName), record->id);
     Json result = Json::object();
     result["asset"] = options.id;
-    result["light"] = after.status.ok() && after.info.light ? assetLightEntry(*after.info.light) : Json(nullptr);
-    return success(command, std::move(result));
+    const bool carries = after.status.ok() && !after.info.lights.empty();
+    result["light"] = carries ? assetLightEntry(after.info.lights.front()) : Json(nullptr);
+    result["lights"] = after.status.ok() ? assetLightsEntry(after.info.lights) : Json::array();
+    Json glowList = Json::array();
+    if (after.status.ok()) {
+        for (const AssetGlowLook& look : assetGlowLooks(after.info.lights, after.info.glows, after.info.pieces)) {
+            const bool own = std::any_of(after.info.glows.begin(), after.info.glows.end(),
+                                         [&](const AssetGlow& glow) { return glow.slot == look.slot; });
+            glowList.push_back(Json{{"slot", look.slot},
+                                    {"colour", Json::array({look.colour[0], look.colour[1], look.colour[2]})},
+                                    {"strength", look.nits},
+                                    {"own", own}});
+        }
+    }
+    result["glows"] = std::move(glowList);
+    result["measured"] = after.status.ok() && after.info.pieces.has_value();
+    Answer answer = success(command, std::move(result));
+    answer.warnings = std::move(warnings);
+    return answer;
 }
 
 // Deletes an asset's folder and index row. Needs --yes.
@@ -693,7 +888,7 @@ std::vector<CommandSpec> assetCommands() {
 
     CommandSpec lightSpec;
     lightSpec.words = {"assets", "light"};
-    lightSpec.description = "Show, set or remove the real light an asset carries (point, spot or rect), at its bulb.";
+    lightSpec.description = "Show, set or remove the real lights an asset carries (point, spot or rect) at its bulbs, and the glow of its materials.";
     lightSpec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<LightOptions>();
         addLibraryOption(sub, options->library);
@@ -716,8 +911,44 @@ std::vector<CommandSpec> assetCommands() {
         sub.add_option("--bulb-slot", options->bulbSlots,
                        "A material of the asset that glows with the light: the bulb, tube or diffuser. Repeatable.")
             ->type_name("material");
-        sub.add_flag("--clear-bulb-slots", options->clearBulbSlots, "Make no material of the asset glow.");
-        sub.add_flag("--none", options->none, "Remove the light.");
+        sub.add_flag("--clear-bulb-slots", options->clearBulbSlots, "Make no material of the asset glow with the light.");
+        sub.add_option("--radius", options->radius, "Point and spot: the bulb's radius in metres, 0 to 10, for soft "
+                                                     "shadows. Default: 0, a light from a point.")
+            ->type_name("metres");
+        sub.add_option("--length", options->length, "Point: the length of a tube along --facing in metres, 0 to 100. "
+                                                     "Default: 0.")
+            ->type_name("metres");
+        sub.add_flag("--at-bulbs", options->atBulbs,
+                     "Put a light at each measured piece of the bulb slots, shaped by it: a rounded bulb gives a point "
+                     "light with its radius, a tube a point light with its length, a flat panel a rect light. New "
+                     "bulb slots do this too unless --offset is given; --type keeps that type.");
+        sub.add_option("--light", options->light, "Change only this light, counted from 1. Without it the options "
+                                                   "change every light and --power is what they give in all.")
+            ->type_name("number");
+        sub.add_flag("--add-light", options->addLight, "Add a light with the defaults and the other options.");
+        sub.add_option("--remove-light", options->removeLight, "Remove this light, counted from 1.")->type_name("number");
+        sub.add_option("--glow-slot", options->glowSlots,
+                       "A material whose glow --glow-colour, --glow-strength or --glow-auto sets. Repeatable.")
+            ->type_name("material");
+        sub.add_option("--glow-colour", options->glowColour,
+                       "The glow colour of the --glow-slot materials, red, green and blue from 0 to 1. Default: the "
+                       "colour of their light.")
+            ->type_name("r,g,b");
+        sub.add_option("--glow-strength", options->glowStrength,
+                       "The glow of the --glow-slot materials in nits (candela per square metre), 0 to 10000000. "
+                       "Default: their light's lumens over pi times their area.")
+            ->type_name("nits");
+        sub.add_flag("--glow-auto", options->glowAuto,
+                     "Let the --glow-slot materials, or every material without --glow-slot, glow as their lights do.");
+        sub.add_option("--ies", options->ies,
+                       "The IES profile that shapes the light in Unreal: one of Plynth's own or one imported with "
+                       "'plynth ies import', or none.")
+            ->type_name("profile|none");
+        sub.add_option("--ies-brightness", options->iesBrightness,
+                       "on takes the brightness from the IES profile, off (the default) from --power.")
+            ->type_name("on|off")
+            ->check(CLI::IsMember({"on", "off"}));
+        sub.add_flag("--none", options->none, "Remove every light and glow.");
         return [options](const RunContext& context) { return assetsLight(context, *options); };
     };
 

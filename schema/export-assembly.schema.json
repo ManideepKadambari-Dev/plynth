@@ -141,7 +141,12 @@
                 "cast_shadows": { "type": "boolean" },
                 "rect_size": { "description": "Rect lights: width and height of the emitting rectangle in metres. Written only for rect lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0 } },
                 "cone_angles": { "description": "Spot lights: inner and outer cone half angles in degrees, inner not above outer. Written only for spot lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 90 } },
-                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
+                "source_radius": { "description": "Point and spot lights: the radius of the bulb in metres. Written only when above 0.", "type": "number", "minimum": 0 },
+                "soft_source_radius": { "description": "Point and spot lights: the radius that softens the shadows, in metres. Written only when above 0.", "type": "number", "minimum": 0 },
+                "source_length": { "description": "Point and spot lights: the length of a tube along the light's forward axis, in metres. Written only when above 0.", "type": "number", "minimum": 0 },
+                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+                "ies": { "description": "Optional. The IES profile that shapes the light; its file is IES/<ies>.ies beside the assembly. Written only when set.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+                "ies_brightness": { "description": "Optional. True: the light's brightness comes from the IES profile, not intensity_lm. Written only when true.", "type": "boolean" }
               }
             }
           },
@@ -186,7 +191,22 @@
           }
         }
       ]
-    }
+    },
+    "glow": {
+      "description": "Issue 295. The glow only light strips: no light component is made for them, and the material on their Light_Strip slot glows instead at nits candela per square metre of real lumens, scaled by the engine like the lights. Written only when not empty.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["light", "material", "nits"],
+        "additionalProperties": false,
+        "properties": {
+          "light": { "description": "The plan id of the strip.", "type": "string", "minLength": 1 },
+          "material": { "description": "The materials file key of the glowing material, null when the export has none.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+          "nits": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "shadow_overlap": { "description": "Issue 281. The most lights casting shadows whose reach holds one place, at worst. Virtual Shadow Maps draw at most 16 on one pixel. Read as 0 when missing.", "type": "integer", "minimum": 0 }
   },
   "definitions": {
     "sha1": { "type": "string", "pattern": "^[0-9a-f]{40}$" },

@@ -31,7 +31,8 @@ def find_supports(triangles):
         clearance = _clearance(above, lows, x0, y0, x1, y1, z)
         if clearance < MIN_CLEARANCE - 1e-9:
             continue
-        out.append({"x0": x0, "y0": y0, "x1": x1, "y1": y1, "z": max(0.0, z), "clearance": clearance})
+        # A clearance a rounding error below the least passes and is written as the least, as the schema asks.
+        out.append({"x0": x0, "y0": y0, "x1": x1, "y1": y1, "z": max(0.0, z), "clearance": max(clearance, MIN_CLEARANCE)})
         if len(out) == MOST:
             break
     out.sort(key=lambda s: (s["z"], s["x0"], s["y0"]))

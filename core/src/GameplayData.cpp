@@ -3,6 +3,7 @@
 
 #include "plynth/core/Collision.h"
 #include "plynth/core/Items.h"
+#include "plynth/core/LightPlan.h"
 #include "plynth/core/Rooms.h"
 
 #include <algorithm>
@@ -189,8 +190,12 @@ std::vector<GameplayLight> planLights(const Plan& plan)
     const std::vector<double> levels = floorElevations(plan);
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         for (const LightMarker& marker : plan.floors[i].lights) {
+            // A marker with a fixture shines through its fixture's spot light; one off in the plan's scene gives none.
+            if (marker.fixture || sceneLevelOf(plan, marker) <= 0.0) continue;
             const Vec2 world = planToWorld({marker.x, marker.y});
-            out.push_back({marker.id, plan.floors[i].id, marker.room, marker.kind, {world.x, world.y, levels[i] + marker.z}});
+            GameplayLight light{marker.id, plan.floors[i].id, marker.room, marker.kind, {world.x, world.y, levels[i] + marker.z}};
+            light.role = marker.role;
+            out.push_back(std::move(light));
         }
     }
     return out;
@@ -228,6 +233,10 @@ std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<st
             light.position = l.position;
             light.room = roomAtWorld(floor, {l.position.x, l.position.y});
             light.spot = GameplaySpot{l.facing, l.angle, l.power, l.colour, l.type, l.width, l.height};
+            // The spot light of a fixture marker takes the marker's role.
+            for (const LightMarker& marker : floor.lights) {
+                if (marker.id == l.id) light.role = marker.role;
+            }
             out.push_back(std::move(light));
         }
     }

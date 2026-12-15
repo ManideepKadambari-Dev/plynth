@@ -1,4 +1,5 @@
 from .. import cleanup as cleanup_package
+from .. import mounts
 from .. import registry
 from ..jobs import WorkerError, progress
 from ..registry import TASKS
@@ -41,6 +42,7 @@ def check_params(params):
         raise WorkerError("bad_job", "source_folder must be a folder path.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
+    mounts.check_request(params.get("mount"), True)
 
 
 # Cleans a model to the asset conventions, saves it, measures it and renders its thumbnail.
@@ -72,10 +74,14 @@ def run(ctx):
         "supports": ctx.state.get("supports", []),
         "parts": ctx.state.get("parts", []),
     }
+    if "pieces" in ctx.state:
+        ctx.output["pieces"] = ctx.state["pieces"]
     if "look" in ctx.state:
         ctx.output["look"] = ctx.state["look"]
     if ctx.state.get("collision_hulls"):
         ctx.output["collision_hulls"] = ctx.state["collision_hulls"]
+    if "mount" in ctx.state:
+        ctx.output["mount"] = ctx.state["mount"]
     if ctx.state.get("source_info"):
         ctx.output["source_info"] = ctx.state["source_info"]
 

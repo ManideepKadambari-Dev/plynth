@@ -1,4 +1,6 @@
-from .. import instance_plan, library_manifest, mesh_settings, ue
+import re
+
+from .. import instance_plan, library_manifest, light_scale, mesh_settings, ue
 from ..master import TAG_SHADING_MODE
 from ..registry import step
 from . import instances
@@ -22,20 +24,32 @@ def run(ctx):
         for material in entry["doc"]["materials"]:
             instance = make_instance(ctx, item, folder, material, entry["texture_assets"])
             keys[material["key"]] = instance
-        slots = dict((slot["slot"].lower(), slot["material"]) for slot in entry["doc"]["slots"])
-        made[(item["id"], item["variant"])] = (keys, slots)
+        slots = dict((slot_key(slot["slot"]), slot["material"]) for slot in entry["doc"]["slots"])
+        entries = dict((material["key"], material) for material in entry["doc"]["materials"])
+        made[(item["id"], item["variant"])] = (keys, slots, entries)
     waiting = getattr(ctx, "library_nanite", {})
+    ctx.library_slot_plans = {}
     for (asset_id, variant, mesh_name), path in ctx.library_meshes.items():
-        keys, slots = made.get((asset_id, variant), ({}, {}))
+        keys, slots, entries = made.get((asset_id, variant), ({}, {}, {}))
         mesh = ue.load(path)
         nanite_changed = mesh is not None and path in waiting and mesh_settings.set_nanite(mesh, waiting[path], apply=False)
         put_on_slots(ctx, mesh, keys, slots, nanite_changed)
+        ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
+
+
+# Returns the form a slot name is looked up by: lower case, with every character the engine does not keep in a slot
+# name as "_", so a file's "flowerBox.001" and the engine's "flowerBox_001" are the same slot.
+def slot_key(name):
+    return re.sub(r"[^a-z0-9_]", "_", str(name or "").lower())
 
 
 # Makes or updates one material instance of a library asset and returns it. A slot that shows a library material gets
-# that material's shared instance; any other material gets MI_<asset>_<material> in the asset's own folder.
+# that material's shared instance; any other material gets MI_<asset>_<material> in the asset's own folder. The glow of
+# a lamp's bulb follows the send's light scale (issue 290).
 def make_instance(ctx, item, folder, material, texture_assets):
-    wanted = instance_plan.plan(material, texture_assets)
+    glow = (material.get("settings") or {}).get("emissive")
+    scale = light_scale.glow_scale(ctx) if isinstance(glow, dict) and glow.get("follows_lights") else 1.0
+    wanted = instance_plan.plan(material, texture_assets, glow_scale=scale)
     parent = ctx.parents["master"]
     mode = ue.get_tag(parent, TAG_SHADING_MODE)
     return instances.build(ctx, material, wanted, parent, mode, (folder, "asset:" + item["id"]))
@@ -54,7 +68,7 @@ def put_on_slots(ctx, mesh, keys, slots, build=False):
         if current is not None and not own_or_default(current):
             continue
         for name in ue.try_get(slot, "material_slot_name", ""), ue.try_get(slot, "imported_material_slot_name", ""):
-            key = slots.get(str(name or "").lower())
+            key = slots.get(slot_key(name))
             if key is not None and key in keys:
                 if current != keys[key]:
                     changed.append((index, keys[key]))

@@ -31,11 +31,23 @@
   "testPresets": [
     {
       "name": "debug", "displayName": "Debug", "configurePreset": "msvc", "configuration": "Debug",
-      "output": { "outputOnFailure": true }
+      "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "label": "^case$" } }
     },
     {
       "name": "release", "displayName": "Release", "configurePreset": "msvc", "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "label": "^case$" } }
+    },
+    {
+      "name": "debug-case", "displayName": "Debug, one test per case", "configurePreset": "msvc",
+      "configuration": "Debug", "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "label": "^shard$" } }
+    },
+    {
+      "name": "release-case", "displayName": "Release, one test per case", "configurePreset": "msvc",
+      "configuration": "Release", "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "label": "^shard$" } }
     }
   ]
 }

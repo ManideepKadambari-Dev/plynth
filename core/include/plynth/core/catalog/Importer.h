@@ -79,6 +79,10 @@ struct ImportRequest {
     // (base colour mid grey 0.5 sRGB, normal flat, every other channel the shader input's own value) and the
     // warning image_missing names the image and the material. Inbox imports never set it.
     bool allowMissingImages = false;
+    // Issue 293. True (the default): a model whose words say it hangs from a ceiling, is fixed to a wall or stands
+    // (mountKindFromWords) is turned at import when the mount check is sure of its mounting face, unless the request
+    // turns it about X or Y itself. False ("--keep-orientation" in the CLI): it is only checked and the turn proposed.
+    bool autoMount = true;
 };
 
 // What an importer decided.
@@ -90,6 +94,7 @@ struct ImportPlan {
     std::string defaultName;     // used when the request has no name
     std::string license;         // used when the request has none; empty means kUnknownLicenseId
     std::string author;          // who made it, when the source says; empty when unknown
+    std::string storeCategory;   // the store's own category, such as "ceiling-light"; empty when it gave none
     // True when the original is a zip file to remove after a successful import (moveToRecycleBin), unless
     // the request or the settings keep it.
     bool originalIsZip = false;

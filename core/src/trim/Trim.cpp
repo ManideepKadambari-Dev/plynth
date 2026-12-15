@@ -1,5 +1,6 @@
 #include "plynth/core/Trim.h"
 
+#include "plynth/core/ArchDetails.h"
 #include "plynth/core/Facade.h"
 #include "plynth/core/SplitLevels.h"
 #include "plynth/core/TrimProfiles.h"
@@ -235,7 +236,8 @@ double polylineLength(const std::vector<Vec2>& points)
 
 // Trim along the room faces of the walls: skirting at the floor or cornice at the ceiling.
 std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const TrimSettings& settings, TrimKind kind,
-                            const std::vector<Vec2>& profile, const std::vector<WorldPolygon>& skip)
+                            const std::vector<Vec2>& profile, const std::vector<WorldPolygon>& skip,
+                            const TrimOptions& options)
 {
     const TrimStyle& style = trimStyle(settings, kind);
     const bool skirting = kind == TrimKind::Skirting;
@@ -274,6 +276,13 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
     std::vector<WallCurve> curves;
     for (const Wall& wall : floor.walls) curves.push_back(wallCurve(floor, wall));
 
+    // Whether the rooms of a type get this kind at all (issue 298).
+    const auto roomAllows = [&](const Id& room) {
+        if (!options.details) return true;
+        const Room* r = findRoom(floor, room);
+        return roomGetsTrim(*options.details, r ? r->type : std::optional<std::string>{}, kind);
+    };
+
     const bool sloped = floorHasSlopedWalls(floor);
     std::vector<Sweep> sweeps;
     for (const WallSolid& solid : build.wallSolids) {
@@ -291,7 +300,8 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
             }
             for (const Id& only : onRing) {
                 auto qualifies = [&](std::size_t i) {
-                    return !ring->edges[i].room.empty() && (only.empty() || ring->edges[i].room == only);
+                    return !ring->edges[i].room.empty() && (only.empty() || ring->edges[i].room == only)
+                        && roomAllows(ring->edges[i].room);
                 };
                 const double zHere = only.empty() ? z : roomTrimZ(only);
                 auto cut = [&](std::size_t i, Vec2 p) {
@@ -396,7 +406,8 @@ double casingRoom(const Floor& floor, const FloorBuild& build, const Wall& wall,
 
 // Casings round both faces of every door that has one: the project's setting unless the door says otherwise,
 // with the door's own profile when it names one.
-std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const TrimStyle& style, bool& profileMissing)
+std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const TrimStyle& style, bool& profileMissing,
+                              double bevel)
 {
     std::vector<Sweep> sweeps;
     for (const OpeningBuild& ob : build.openings) {
@@ -408,7 +419,7 @@ std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const
         TrimStyle used = style;
         if (opening->trim.casingProfile) used.profile = *opening->trim.casingProfile;
         bool missing = false;
-        const std::vector<Vec2> profile = styleOutline(used, missing);
+        const std::vector<Vec2> profile = bevelledOutline(styleOutline(used, missing), bevel, false, false);
         profileMissing = profileMissing || missing;
         if (profile.size() < 3) continue;
         std::vector<Vec2> swapped;
@@ -458,7 +469,9 @@ std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const
                 narrow.height = room;
                 bool ignored = false;
                 sideProfile.clear();
-                for (const Vec2& p : styleOutline(narrow, ignored)) sideProfile.push_back({p.y, p.x});
+                for (const Vec2& p : bevelledOutline(styleOutline(narrow, ignored), bevel, false, false)) {
+                    sideProfile.push_back({p.y, p.x});
+                }
             }
             const double clad = claddingAt(*wall, side, opening->offset, ob.sill + top / 2.0);
             std::vector<Vec2> ordered = uvPath;
@@ -748,7 +761,7 @@ Sweep sweepPathWithUps(const std::vector<Vec3>& path, const std::vector<Vec3>& u
 // Works out the trim of a floor.
 std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, const TrimSettings& settings,
                                  const std::vector<WorldPolygon>& skipAtFloor,
-                                 const std::vector<WorldPolygon>& skipAtCeiling)
+                                 const std::vector<WorldPolygon>& skipAtCeiling, const TrimOptions& options)
 {
     std::vector<TrimBuild> out;
     for (TrimKind kind : {TrimKind::Skirting, TrimKind::Cornice, TrimKind::Casing, TrimKind::Sill}) {
@@ -762,13 +775,14 @@ std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, co
         if (!wanted) continue;
         TrimBuild made;
         made.kind = kind;
-        const std::vector<Vec2> profile = styleOutline(style, made.profileMissing);
+        const std::vector<Vec2> profile = bevelledOutline(styleOutline(style, made.profileMissing), options.bevel,
+                                                          kind == TrimKind::Skirting, kind == TrimKind::Cornice);
         if (profile.size() < 3) continue;
         if (kind == TrimKind::Casing) made.profileMissing = false;
         switch (kind) {
-        case TrimKind::Skirting: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtFloor); break;
-        case TrimKind::Cornice: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtCeiling); break;
-        case TrimKind::Casing: made.sweeps = casingTrim(floor, build, style, made.profileMissing); break;
+        case TrimKind::Skirting: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtFloor, options); break;
+        case TrimKind::Cornice: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtCeiling, options); break;
+        case TrimKind::Casing: made.sweeps = casingTrim(floor, build, style, made.profileMissing, options.bevel); break;
         case TrimKind::Sill:
             made.sweeps = sillTrim(floor, build, style, profile);
             for (Sweep& sweep : cornerSills(floor, build, style, profile)) made.sweeps.push_back(std::move(sweep));

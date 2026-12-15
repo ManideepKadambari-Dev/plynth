@@ -59,8 +59,9 @@ NEAR_LIGHTS_VARIABLES = (("NearDistance", "real", True), ("FarDistance", "real",
                          ("Shown2", "real", False), ("Shown3", "real", False), ("Found", "bool", False),
                          ("Look", "int", False), ("Ready", "bool", False))
 NEAR_LIGHTS_CALLS = ("Check", "FindParts", "UpdateRooms", "SetRoomLights", "SetBuildingLights")
-# The variables a user's light class gets when it has them, with the light's values.
-LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "Room")
+# The variables a user's light class gets when it has them, with the light's values. CastShadows (issue 288) is the
+# shadow choice of the light budget, so a user's light keeps the same shadow budget as Plynth's own.
+LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "CastShadows", "Room")
 
 
 # Returns the asset name of Plynth's class for doors, windows, the light switch, the near openings or the near lights
@@ -98,7 +99,8 @@ def opening_data(mesh_path, open_angle, opening, tags):
 def light_data(values, tags):
     rooms = [str(tag)[len("Room:"):] for tag in tags if str(tag).startswith("Room:")]
     return {"Intensity": float(values["lumens"]), "LightColor": list(values["color"]) + [1.0],
-            "AttenuationRadius": float(values["radius"]), "Room": rooms[0] if rooms else ""}
+            "AttenuationRadius": float(values["radius"]), "CastShadows": bool(values.get("shadows", True)),
+            "Room": rooms[0] if rooms else ""}
 
 
 # Returns the child component that places a user's light class instead of a Plynth light, with the same place,
