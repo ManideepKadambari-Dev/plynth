@@ -4712,6 +4712,19 @@ In the app the same lean is set with the two tilt handles on the plan or the ins
 
 The item entry also has `"mount"`, which is `"none"`, `"wall"` or `"ceiling"`.
 
+### item set
+
+Gives an item its own size, so one imported asset can be used at another length, breadth or height in each project. `--width` is the length along the item's own left to right axis, `--depth` the breadth from its back to its front and `--height` the height, all in metres; what you leave out stays. `--scale <factor>` scales all three together from the library size of the asset, so `--scale 1` is the library size and running it twice gives the same size. `--reset-size` puts the library size back. Give at least one option; `--scale` and `--reset-size` cannot be used with the three sides or with each other. Each side must be from 0.01 to 100 metres.
+
+```
+plynth item set i7 --height 2.4
+plynth item set i7 --width 1.6 --depth 0.8 --height 0.9
+plynth item set i7 --scale 1.25
+plynth item set i7 --reset-size
+```
+
+The asset is scaled to the size along its own axes in the Blender build, the 3D view, the FBX and glTF exports and the Unreal link, and footprints, overlap and clearance checks, wall mounting, stacking, furnishing and the lights at a lamp's bulbs all use the item's size. A wall item keeps its centre height and stays flush, an item hanging from the ceiling stays under it, and what stands on the item is lifted to its new top. The answer is the item entry, with `"size"` the size the item has and `"asset_size"` the library size it was scaled from, or null when it has the library size. An item at its own size is not `size_changed`: that problem compares the library with `"asset_size"`. `plynth item swap` to another asset drops the size, and `plynth item swap` to the same asset (or the Update size button) takes the library's new size as `"asset_size"` and keeps the size you chose. A generator item gets `invalid_value` (its size comes from its values), no option is `bad_arguments`.
+
 ### item put-under
 
 `item put-under <dropped> <other>` puts the other item on the dropped one, as dropping an item "under it" does in the app. The dropped item stays where it is. The other item stands on its top and comes along with what stands on it.
@@ -8483,6 +8496,12 @@ For a script on a new machine:
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
 
+## File format version 19
+
+`plan.json` is at format version 19 and `project.json` stays at version 9. The upgrade from plan 18 changes no data. Plan 19 adds the optional `asset_size` of an item: the library size of its asset when the item was given a size of its own (`plynth item set`). The item's `size` is then the size it has, and the asset is scaled from `asset_size` to `size`. It is written only when set, so a plan without resized items has the same bytes as before apart from the version.
+
+- A file saved in plan 19 is refused by 0.6.1 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
+
 ## File format version 18
 
 `plan.json` is at format version 18 and `project.json` stays at version 9. The upgrade from plan 17 changes no data. Plan 18 adds the optional `details`: copings, slab edge bands, the detail assets and the room type rules (see Architectural details). Plan 18 also adds the light plan keys of a light (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the plan's `light_scene` (see the light plan commands). Each is written only when it is not the default, and a plan without them builds as before.
@@ -8779,6 +8798,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Quality target, Quality check | `quality targets`, `project set --quality-target`, `check` |
 | Flats: the Flats group of a floor, the Flat row of a room, Front door of on a door | `flat add`, `flat set`, `flat remove`, `flat list` |
 | Properties: furniture, swap, mount, tilt, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item mount-ceiling`, `item unmount-ceiling`, `item tilt`, `item params` |
+| Properties: Length, Breadth, Height, the lock and Reset size of an item; the same boxes for several items | `item set` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |
 | Trim | `trim set`, `trim show`, `trim profiles` |

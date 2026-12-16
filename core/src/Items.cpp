@@ -424,6 +424,14 @@ Status checkItemPlacement(const Floor& floor, const Item& item)
     if (!(size.width > 0.0) || !(size.depth > 0.0) || !(size.height > 0.0)) {
         return fail(ErrorCode::InvalidValue, "The size of the item must be above zero in every direction.");
     }
+    if (item.assetSize) {
+        const ItemSize& a = *item.assetSize;
+        if (item.generator) return fail(ErrorCode::InvalidValue, "A generator item has no asset size.");
+        if (!std::isfinite(a.width) || !std::isfinite(a.depth) || !std::isfinite(a.height) || !(a.width > 0.0)
+            || !(a.depth > 0.0) || !(a.height > 0.0)) {
+            return fail(ErrorCode::InvalidValue, "The asset size of the item must be finite numbers above zero.");
+        }
+    }
     if (item.z < 0.0) return fail(ErrorCode::InvalidValue, "The height above the floor cannot be below zero.");
     if (!std::isfinite(item.tiltX) || !std::isfinite(item.tiltY) || std::fabs(item.tiltX) > kItemTiltLimit
         || std::fabs(item.tiltY) > kItemTiltLimit) {
@@ -705,8 +713,9 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
         const std::optional<ItemSize> known = lookup(item.asset);
         if (!known) {
             add(ItemProblemKind::MissingAsset, {}, label + " uses asset " + item.asset + ", which is not in the library.");
-        } else if (std::fabs(known->width - item.size.width) > kSizeTolerance || std::fabs(known->depth - item.size.depth) > kSizeTolerance
-                   || std::fabs(known->height - item.size.height) > kSizeTolerance) {
+        } else if (const ItemSize stored = itemAssetSize(item);
+                   std::fabs(known->width - stored.width) > kSizeTolerance || std::fabs(known->depth - stored.depth) > kSizeTolerance
+                   || std::fabs(known->height - stored.height) > kSizeTolerance) {
             add(ItemProblemKind::SizeChanged, {}, label + " has another size than asset " + item.asset + " has in the library.");
         }
     }

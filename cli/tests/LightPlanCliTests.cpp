@@ -48,7 +48,7 @@ TEST_CASE("light plan lights a living room with a grid of downlights and replace
     }
 
     const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
-    CHECK(plan.at("version") == 18);
+    CHECK(plan.at("version") == 19);
     const auto& saved = plan.at("floors").at(0).at("lights");
     REQUIRE(saved.size() == 9);
     CHECK(saved.at(0).at("fixture") == "downlight");

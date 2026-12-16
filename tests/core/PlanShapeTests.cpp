@@ -109,7 +109,7 @@ TEST_CASE("a plan that uses no shape field writes none of the plan 15 keys", "[c
 {
     Project p = squareHouse();
     const nlohmann::ordered_json json = planToJson(p.plan);
-    CHECK(json["version"] == 18);
+    CHECK(json["version"] == 19);
     const std::string text = json.dump();
     for (const char* key : {"level_offset", "steps_at_doors", "\"jali\"", "\"lean\"", "\"batter\"", "\"shells\"", "\"decals\""}) {
         INFO(key);
@@ -180,7 +180,7 @@ TEST_CASE("a plan 14 file opens as plan 15 with every shape field at its default
         for (const Room& r : floor.rooms) CHECK(r.levelOffset == 0.0);
         for (const Opening& o : floor.openings) CHECK_FALSE(o.jali);
     }
-    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(withVersion(text, 14, 18)));
+    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(withVersion(text, 14, 19)));
 }
 
 TEST_CASE("the plan 15 fixture keeps its shape fields and saves with only its version changed", "[core][plan][json][shapes15]")
@@ -212,7 +212,7 @@ TEST_CASE("the plan 15 fixture keeps its shape fields and saves with only its ve
     CHECK(floor.shells[0].openings.size() == 1);
     test::requirePlanValid(read.plan);
     for (const Decal& decal : floor.decals) CHECK_FALSE(decal.style.has_value());
-    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(withVersion(text, 15, 18)));
+    CHECK(savedText(planToJson(read.plan)) == test::withoutRoomDressing(withVersion(text, 15, 19)));
 }
 
 TEST_CASE("the plan 16 fixture keeps the style of a decal and saves as plan 18 without the dressing switch", "[core][plan][json][styles16]")
@@ -227,14 +227,14 @@ TEST_CASE("the plan 16 fixture keeps the style of a decal and saves as plan 18 w
     CHECK(floor.decals[0].style == std::optional<std::string>("cottage"));
     CHECK_FALSE(floor.decals[1].style.has_value());
     test::requirePlanValid(read.plan);
-    CHECK(savedText(planToJson(read.plan)) == withVersion(fixture("plan.v17.json"), 17, 18));
+    CHECK(savedText(planToJson(read.plan)) == withVersion(fixture("plan.v17.json"), 17, 19));
     CHECK(plynth::test::schemaProblem("plan.v16.schema.json", nlohmann::json::parse(text)) == "");
     CHECK(plynth::test::schemaProblem("plan.v15.schema.json", nlohmann::json::parse(text)) != "");
     CHECK(plynth::test::schemaProblem("plan.v17.schema.json", nlohmann::json::parse(fixture("plan.v17.json"))) == "");
     CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(text)) != "");
 }
 
-TEST_CASE("the plan 17 fixture opens unchanged and saves as plan 18 with only its version changed", "[core][plan][json][lightplan18]")
+TEST_CASE("the plan 17 fixture opens unchanged and saves as plan 19 with only its version changed", "[core][plan][json][lightplan18]")
 {
     const std::string text = fixture("plan.v17.json");
     const PlanRead read = planFromJson(nlohmann::ordered_json::parse(text));
@@ -250,17 +250,17 @@ TEST_CASE("the plan 17 fixture opens unchanged and saves as plan 18 with only it
         }
     }
     CHECK_FALSE(read.plan.lightScene.has_value());
-    CHECK(savedText(planToJson(read.plan)) == withVersion(text, 17, 18));
+    CHECK(savedText(planToJson(read.plan)) == withVersion(text, 17, 19));
     CHECK(plynth::test::schemaProblem("plan.v17.schema.json", nlohmann::json::parse(text)) == "");
     CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(text)) != "");
 }
 
-TEST_CASE("the plan 18 fixture keeps the light plan fields and the details and saves byte for byte", "[core][plan][json][lightplan18]")
+TEST_CASE("the plan 18 fixture keeps the light plan fields and the details and saves with only its version changed", "[core][plan][json][lightplan18]")
 {
     const std::string text = fixture("plan.v18.json");
     const PlanRead read = planFromJson(nlohmann::ordered_json::parse(text));
     test::requireOk(read.status);
-    CHECK_FALSE(read.migrated);
+    CHECK(read.migrated);
     CHECK(read.fileVersion == 18);
     const LightMarker* light = findLight(read.plan.floors[0], "l5z2aqmt0");
     REQUIRE(light != nullptr);
@@ -279,8 +279,9 @@ TEST_CASE("the plan 18 fixture keeps the light plan fields and the details and s
     REQUIRE(read.plan.details.skirtingAsset.has_value());
     CHECK(read.plan.details.skirtingAsset->id == "oak_skirting");
     CHECK(read.plan.details.roomTypes.size() == 1);
-    CHECK(savedText(planToJson(read.plan)) == text);
-    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(text)) == "");
+    CHECK(savedText(planToJson(read.plan)) == withVersion(text, 18, 19));
+    CHECK(plynth::test::schemaProblem("plan.v18.schema.json", nlohmann::json::parse(text)) == "");
+    CHECK(plynth::test::schemaProblem("plan.schema.json", nlohmann::json::parse(text)) != "");
     CHECK(plynth::test::schemaProblem("plan.v17.schema.json", nlohmann::json::parse(text)) != "");
 }
 
@@ -434,10 +435,10 @@ TEST_CASE("every shape value out of range is refused by checkPlan with a clear m
     }
 }
 
-TEST_CASE("a plan with a newer version than 18 is refused", "[core][plan][json][shapes15]")
+TEST_CASE("a plan with a newer version than 19 is refused", "[core][plan][json][shapes15]")
 {
     nlohmann::ordered_json json = planToJson(squareHouse().plan);
-    json["version"] = 19;
+    json["version"] = 20;
     CHECK(planFromJson(json).status.code == ErrorCode::UnsupportedVersion);
 }
 

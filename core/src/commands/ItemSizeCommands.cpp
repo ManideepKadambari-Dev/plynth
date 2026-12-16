@@ -10,7 +10,7 @@ std::unique_ptr<Command> updateItemSizesCommand(const Project& project, std::str
     auto group = std::make_unique<CommandGroup>("Update sizes");
     for (const Floor& floor : project.plan.floors) {
         for (const Item& item : floor.items) {
-            if (isGeneratorItem(item) || item.asset != assetId || item.size == size) continue;
+            if (isGeneratorItem(item) || item.asset != assetId || itemAssetSize(item) == size) continue;
             group->add(std::make_unique<SwapItemAssetCommand>(item.id, item.asset, size));
         }
     }

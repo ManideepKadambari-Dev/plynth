@@ -364,6 +364,13 @@ private:
     QLabel* itemName_ = nullptr;
     QLabel* itemAsset_ = nullptr;
     QLabel* itemSize_ = nullptr;
+    QDoubleSpinBox* itemLength_ = nullptr;
+    QDoubleSpinBox* itemBreadth_ = nullptr;
+    QDoubleSpinBox* itemHeight_ = nullptr;
+    QPushButton* itemSizeLock_ = nullptr;
+    QPushButton* itemSizeReset_ = nullptr;
+    QWidget* itemSizeButtons_ = nullptr;
+    QWidget* itemSizeLabel_ = nullptr;
     QLabel* itemRoom_ = nullptr;
     QLabel* itemWall_ = nullptr;
     QLabel* itemOn_ = nullptr;

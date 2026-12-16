@@ -256,6 +256,11 @@ def item_rotation(item):
     return (item.get("rotation_x", 0.0), item.get("rotation_y", 0.0), item["rotation_z"])
 
 
+# The scale of an item along its asset's own axes, from the job. The job leaves it out for an item at its library size.
+def item_scale(item):
+    return tuple(item.get("scale", (1.0, 1.0, 1.0)))
+
+
 # Makes the instance empty of one item in the floor collection at the placement from the job.
 def place(ctx, floor, item, collection):
     empty = bpy.data.objects.new("%s_%s" % (item["asset"], item["id"]), None)
@@ -265,6 +270,7 @@ def place(ctx, floor, item, collection):
     empty.instance_collection = collection
     empty.location = tuple(item["location"])
     empty.rotation_euler = item_rotation(item)
+    empty.scale = item_scale(item)
     empty["plynth_id"] = item["id"]
     empty["plynth_kind"] = "item"
     empty["plynth_asset"] = item["asset"]
@@ -285,6 +291,7 @@ def place_copy(ctx, floor, item, collection):
                         item.get("hidden_parts", []), item.get("materials", []))
     joined.location = tuple(item["location"])
     joined.rotation_euler = item_rotation(item)
+    joined.scale = item_scale(item)
     joined["plynth_id"] = item["id"]
     joined["plynth_kind"] = "item"
     joined["plynth_asset"] = item["asset"]

@@ -51,12 +51,15 @@ using Json = nlohmann::ordered_json;
 // Version 17 of the plan (0.6.0) removes set dressing: the step from 16 drops every room's "dressing" switch.
 // Version 18 of the plan (0.6.1, issue 298) adds the optional "details" (ArchDetails.h), written only when not the
 // defaults; the step from 17 adds nothing, and an older plan reads with copings and slab edges off.
-// The plan is written as version 18 and the project as version 9 once the steps below are in; every older version
+// Version 19 of the plan (0.6.2, issue 329) adds an item's optional "asset_size", the library size of its asset when the
+// user chose another size for it, written only when set; the step from 18 adds nothing, and an older item reads at
+// its library size.
+// The plan is written as version 19 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 18;
+inline constexpr int kPlanFormatVersion = 19;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 9;
 
@@ -137,6 +140,7 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // 15 to 16: nothing is added, because a decal's "style" is optional.
 // 16 to 17: every room loses its "dressing" key, since set dressing was removed.
 // 17 to 18: nothing is added, because the plan's "details", the light plan keys of a light and the plan's "light_scene" are optional.
+// 18 to 19: nothing is added, because an item's "asset_size" is optional and reads as the item's own size.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();

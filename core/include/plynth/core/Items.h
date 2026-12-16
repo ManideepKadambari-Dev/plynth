@@ -23,6 +23,10 @@ namespace plynth {
 // rotation about Blender's z axis = -rotation (in radians). With the catalog rule that an asset's front faces
 // Blender -Y, rotation 0 then faces +y on the plan, as Plan.h says.
 
+// The smallest and largest width, depth or height the user may give an item (SetItemSizeCommand), in metres.
+inline constexpr double kItemSizeMin = 0.01;
+inline constexpr double kItemSizeMax = 100.0;
+
 // The handle on the plan snaps the rotation to this step unless the user turns freely.
 inline constexpr double kItemRotationStep = 15.0;
 

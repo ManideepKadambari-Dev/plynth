@@ -144,6 +144,50 @@ class AssetBuildTests(BuildTest):
         self.assertLess(local_top.y, 0.0)
         self.assertLess(local_top.x, 0.0)
 
+    # An item with a scale (issue 329) is the asset scaled along its own axes, then turned and placed: the instance matrix is
+    # Translation @ RotationZ @ Scale, its hull has the same matrix, and a copy with a hidden part is scaled the same way.
+    def test_scaled_item(self):
+        params = self.params()
+        item = params["floors"][0]["items"][1]
+        item["scale"] = [0.5, 2.0, 1.5]
+        result = self.run_build(params)
+        self.assertEqual(result["output"]["problems"], [])
+        bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+        bpy.context.view_layer.update()
+        empty = bpy.data.objects["%s_%s" % (item["asset"], item["id"])]
+        wanted = (Matrix.Translation(Vector(item["location"])) @ Matrix.Rotation(item["rotation_z"], 4, "Z")
+                  @ Matrix.Diagonal(Vector((0.5, 2.0, 1.5, 1.0))))
+        for row in range(4):
+            for column in range(4):
+                self.assertAlmostEqual(empty.matrix_world[row][column], wanted[row][column], delta=1e-6)
+        plain = bpy.data.objects["sofa_i1"]
+        self.assertAlmostEqual(plain.matrix_world.to_scale().x, 1.0, delta=1e-6)
+        hull = bpy.data.objects["sofa_i2_Collision_00"]
+        for row in range(4):
+            for column in range(4):
+                self.assertAlmostEqual(hull.matrix_world[row][column], empty.matrix_world[row][column], delta=1e-6)
+        scale = hull.matrix_world.to_scale()
+        self.assertAlmostEqual(scale.y, 2.0, delta=1e-6)
+        shared = bpy.data.objects["sofa_i1_Collision_00"]
+        self.assertIs(shared.data, hull.data)
+
+    # The scaled copy of an item with a hidden part is a real mesh whose box is the scaled box of the asset's shown parts.
+    def test_scaled_copy_item(self):
+        params = self.params()
+        self.run_build(params)
+        bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+        low, high = scene.world_bounds(list(bpy.data.collections["sofa"].all_objects))
+        full = high.z - low.z
+        item = params["floors"][0]["items"][0]
+        item["scale"] = [1.0, 1.0, 0.5]
+        item["materials"] = [{"slot": "none", "material": None, "build_slot": "none"}]
+        self.run_build(params)
+        bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+        copy = bpy.data.objects["sofa_i1"]
+        self.assertEqual(copy.type, "MESH")
+        self.assertAlmostEqual(copy.matrix_world.to_scale().z, 0.5, delta=1e-6)
+        self.assertAlmostEqual(copy.dimensions.z, full * 0.5, delta=1e-4)
+
     # A missing asset.blend gives asset_load_failed for each item using it and the build goes on.
     def test_missing_asset(self):
         assets = [{"id": "sofa", "blend_file": self.path("nowhere", "asset.blend"), "collection": "sofa", "materials": []},

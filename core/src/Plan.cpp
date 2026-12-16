@@ -506,6 +506,20 @@ Status checkItems(const Floor& floor, const std::string& floorPath, IdSet& seen)
         if (!positive(it.size.height)) {
             return fail(ErrorCode::InvalidValue, "The item height must be a number above zero.", base + "/size/height");
         }
+        if (it.assetSize) {
+            if (isGeneratorItem(it)) {
+                return fail(ErrorCode::InvalidValue, "A generator item has no asset size.", base + "/asset_size");
+            }
+            if (!positive(it.assetSize->width)) {
+                return fail(ErrorCode::InvalidValue, "The asset width must be a number above zero.", base + "/asset_size/width");
+            }
+            if (!positive(it.assetSize->depth)) {
+                return fail(ErrorCode::InvalidValue, "The asset depth must be a number above zero.", base + "/asset_size/depth");
+            }
+            if (!positive(it.assetSize->height)) {
+                return fail(ErrorCode::InvalidValue, "The asset height must be a number above zero.", base + "/asset_size/height");
+            }
+        }
         if (auto s = checkItemLook(it, base); !s.ok()) return s;
         if (it.on) {
             if (*it.on == it.id) {
@@ -1125,6 +1139,17 @@ const Opening* findOpening(const Floor& floor, std::string_view id) { return fin
 
 // Says whether an item runs a generator rather than placing an asset.
 bool isGeneratorItem(const Item& item) { return item.generator.has_value(); }
+
+// The library size of an item's asset.
+ItemSize itemAssetSize(const Item& item) { return item.assetSize.value_or(item.size); }
+
+// The factors that scale an asset's mesh to the item's size.
+ItemSize itemSizeScale(const Item& item)
+{
+    if (!item.assetSize) return {1.0, 1.0, 1.0};
+    const ItemSize& a = *item.assetSize;
+    return {item.size.width / a.width, item.size.depth / a.depth, item.size.height / a.height};
+}
 
 // Checks the asset of a stair.
 Status checkStairAssetValues(const Stair& stair, const std::string& base)

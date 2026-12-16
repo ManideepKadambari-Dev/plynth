@@ -146,7 +146,9 @@ private:
     std::vector<Item> stacked_; // the items on it the command changed, as they were
 };
 
-// Puts another asset in an item's place, or the same asset with its new size from the library. Position and
+// Puts another asset in an item's place, or the same asset with its new size from the library. size is the library size:
+// the item takes it and loses any size of its own (Item::assetSize), except that the same asset keeps a size the
+// user chose, with the library size remembered as the new asset size. Position and
 // rotation stay; a wall item is put flush again for the new depth and keeps its centre height (z becomes the
 // old centre minus half the new height, never below 0). Id and room stay. A generator item becomes an asset
 // item: its generator is cleared. A different asset clears the item's materials and hidden parts; the same asset
@@ -165,6 +167,34 @@ private:
     Id itemId_;
     std::string asset_;
     ItemSize size_;
+    Id floorId_;
+    Item previous_;
+    std::vector<Item> stacked_; // the items on it the command changed, as they were
+};
+
+// Sets the size of an asset item, or puts it back to the library size. A size sets the item's own width, depth and height
+// in metres (Item::size) and remembers the library size in Item::assetSize, so the asset is scaled to it in the build and
+// the size_changed check still compares the library with the library size. Choosing the library size again, or an
+// empty size, clears assetSize. A wall item keeps its centre height and is put flush again for the new depth; an item
+// hanging from the ceiling stays under it; what stands on the item is lifted to its new top, as with a swap.
+// Every size must be from kItemSizeMin to kItemSizeMax. NotFound for an unknown item, InvalidValue for a generator item
+// (its size comes from its values) or a size outside the limits, otherwise as checkItemPlacement. Changes with the same
+// non zero mergeKey and item merge into one undo step, so a drag in the inspector is one undo.
+class SetItemSizeCommand : public Command {
+public:
+    SetItemSizeCommand(Id itemId, std::optional<ItemSize> size, int mergeKey = 0);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    unsigned changes() const override;
+    Id floorId() const override;
+    bool mergeWith(const Command& next) override;
+
+private:
+    Id itemId_;
+    std::optional<ItemSize> size_;
+    int mergeKey_;
     Id floorId_;
     Item previous_;
     std::vector<Item> stacked_; // the items on it the command changed, as they were
