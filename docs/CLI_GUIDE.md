@@ -7003,14 +7003,14 @@ Without the licenses folder the answer is still ok, with `notices_file` null and
 
 ### docs list
 
-Lists the help pages, the same Markdown files the app's Help window shows. The docs folder is found beside the program, or where `PLYNTH_DOCS` points. `found` is false for a page whose file is missing. `listed` is false for the setup page, which the Help list leaves out.
+Lists the help pages, the same Markdown files the app's Help window shows. The docs folder is found beside the program, or where `PLYNTH_DOCS` points. `found` is false for a page whose file is missing. `listed` is false for the setup page, which the Help list leaves out. `section` is `Using Plynth` or `For developers`, the group the Help contents shows the page in.
 
 ```
 plynth docs list
 ```
 
 ```json
-{"ok":true,"command":"docs list","result":{"folder":"D:/Plynth/docs","pages":[{"id":"getting-started","title":"Getting started","file":"GETTING_STARTED.md","listed":true,"found":true}]}}
+{"ok":true,"command":"docs list","result":{"folder":"D:/Plynth/docs","pages":[{"id":"getting-started","title":"Getting started","file":"GETTING_STARTED.md","listed":true,"section":"Using Plynth","found":true}]}}
 ```
 
 ### docs show
