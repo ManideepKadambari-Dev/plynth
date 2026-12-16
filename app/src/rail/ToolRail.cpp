@@ -376,7 +376,7 @@ void ToolRail::build()
     addWindow(QStringLiteral("sources"), "sources", tr("Sources"), tr("Open the Sources window (Ctrl+Shift+I)"));
     column->addStretch(1);
 
-    RailButton* terminal = addButton(host, "terminal", tr("Terminal"), tr("Show or hide the terminal (Ctrl+`)"));
+    RailButton* terminal = addButton(host, "terminal", tr("Terminal"), tr("Show or hide the terminal on the right side (Ctrl+`)"));
     connect(terminal, &QAbstractButton::clicked, this, &ToolRail::terminalRequested);
     column->addWidget(terminal);
     RailButton* help = addButton(host, "help", tr("Help"), tr("Open the help pages (F1)"));

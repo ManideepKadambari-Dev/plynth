@@ -29,7 +29,7 @@ QLabel* makeLabel(QWidget* parent, TextRole role, const QString& longest = QStri
     return label;
 }
 
-// A small checkable toggle with an icon and a short name, for opening a tab of the bottom panel.
+// A small checkable toggle with an icon and a short name, for opening a panel.
 QToolButton* makeToggle(QWidget* parent, std::string_view iconName, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
@@ -81,6 +81,9 @@ StatusBar::StatusBar(QWidget* parent)
     messageLabel_->setToolTip(tr("The reason the last action was refused"));
     messageLabel_->hide();
     layout->addWidget(messageLabel_, 1);
+    // Holds the toggles at the right while the hint and the message are both hidden.
+    layout->addStretch(0);
+    fillerIndex_ = layout->count() - 1;
 
     cursorLabel_ = makeLabel(this, TextRole::Mono, QStringLiteral("x -0000.000  y -0000.000 m"));
     cursorLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -92,7 +95,7 @@ StatusBar::StatusBar(QWidget* parent)
     zoomLabel_->setToolTip(tr("Zoom level of the plan sheet"));
     layout->addWidget(zoomLabel_);
 
-    terminal_ = makeToggle(this, "terminal", tr("Terminal"), tr("Show or hide the terminal (Ctrl+`)"));
+    terminal_ = makeToggle(this, "terminal", tr("Terminal"), tr("Show or hide the terminal on the right side (Ctrl+`)"));
     connect(terminal_, &QToolButton::clicked, this, [this]() {
         // The panel tells the bar its state back, so the button only asks.
         terminal_->setChecked(!terminal_->isChecked());
@@ -111,8 +114,8 @@ StatusBar::StatusBar(QWidget* parent)
     messageTimer_->setSingleShot(true);
     messageTimer_->setInterval(4000);
     connect(messageTimer_, &QTimer::timeout, this, [this]() {
-        messageLabel_->hide();
-        hintLabel_->show();
+        messageShown_ = false;
+        applyVisibility();
     });
 }
 
@@ -174,12 +177,39 @@ void StatusBar::showMessage(const QString& text, bool refusal)
         Theme::setTone(messageLabel_, Tone::Neutral);
     messageLabel_->setText(text);
     messageLabel_->setToolTip(plainToolTip(text));
-    messageLabel_->show();
-    hintLabel_->hide();
+    messageShown_ = true;
+    applyVisibility();
     messageTimer_->start();
 }
 
-// Checks the Terminal toggle while the bottom panel shows the terminal.
+// Shows or hides the plan's items: image name and size, hint, cursor and zoom.
+void StatusBar::setPlanItemsShown(bool shown)
+{
+    planItemsShown_ = shown;
+    applyVisibility();
+}
+
+// Hides the zoom and the Problems toggle on the home screen.
+void StatusBar::setHomeMode(bool home)
+{
+    homeMode_ = home;
+    applyVisibility();
+}
+
+// Works out what shows from the page, the home mode and whether a message replaces the hint.
+void StatusBar::applyVisibility()
+{
+    nameLabel_->setVisible(planItemsShown_);
+    sizeLabel_->setVisible(planItemsShown_);
+    cursorLabel_->setVisible(planItemsShown_);
+    zoomLabel_->setVisible(planItemsShown_ && !homeMode_);
+    hintLabel_->setVisible(planItemsShown_ && !messageShown_);
+    messageLabel_->setVisible(messageShown_);
+    problems_->setVisible(!homeMode_);
+    static_cast<QHBoxLayout*>(layout())->setStretch(fillerIndex_, (planItemsShown_ || messageShown_) ? 0 : 1);
+}
+
+// Checks the Terminal toggle while the inspector shows the terminal.
 void StatusBar::setTerminalOpen(bool open)
 {
     terminal_->setChecked(open);

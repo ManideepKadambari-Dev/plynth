@@ -2,7 +2,6 @@
 
 #include "BuildLogView.h"
 #include "building/BuildPanel.h"
-#include "terminal/TerminalDock.h"
 #include "theme/Icons.h"
 #include "theme/Theme.h"
 #include "widgets/EmptyState.h"
@@ -26,8 +25,8 @@
 namespace plynth::app {
 
 // Builds the tab row with its close button and one page for each tab. It starts closed.
-BottomPanel::BottomPanel(TerminalDock* terminal, BuildPanel* problems, QWidget* parent)
-    : QWidget(parent), terminal_(terminal), problems_(problems)
+BottomPanel::BottomPanel(BuildPanel* problems, QWidget* parent)
+    : QWidget(parent), problems_(problems)
 {
     const Theme& t = Theme::instance();
     Theme::setRole(this, Role::Toolbar);
@@ -41,19 +40,17 @@ BottomPanel::BottomPanel(TerminalDock* terminal, BuildPanel* problems, QWidget* 
     header->setContentsMargins(t.gapTight(), t.unit(), t.gapTight(), t.unit());
     header->setSpacing(t.gapTight());
     tabs_ = new SegmentedTabs(this);
-    tabs_->addTab(tr("Terminal"));
     tabs_->addTab(tr("Problems"));
     tabs_->addTab(tr("Build log"));
-    tabs_->setTabToolTip(0, tr("Terminal: your shell in the project folder (Ctrl+`)"));
-    tabs_->setTabToolTip(1, tr("Problems of the last build and the last check (Ctrl+Shift+B)"));
-    tabs_->setTabToolTip(2, tr("Build log: what Blender wrote during the last build"));
+    tabs_->setTabToolTip(0, tr("Problems of the last build and the last check (Ctrl+Shift+B)"));
+    tabs_->setTabToolTip(1, tr("Build log: what Blender wrote during the last build"));
     header->addWidget(tabs_);
     header->addStretch(1);
     close_ = new QToolButton(this);
     Theme::setRole(close_, Role::IconButton);
     close_->setIcon(icon("close"));
     close_->setIconSize(QSize(t.iconSizeSmall(), t.iconSizeSmall()));
-    close_->setToolTip(tr("Close the panel. The terminal keeps running"));
+    close_->setToolTip(tr("Close the panel"));
     close_->setAccessibleName(tr("Close the panel"));
     connect(close_, &QToolButton::clicked, this, &BottomPanel::close);
     header->addWidget(close_);
@@ -62,17 +59,6 @@ BottomPanel::BottomPanel(TerminalDock* terminal, BuildPanel* problems, QWidget* 
     // The pages sit on the ground colour, a step darker than the tab row.
     stack_ = new QStackedWidget(this);
     stack_->setAutoFillBackground(true);
-    if (terminal_) {
-        stack_->addWidget(terminal_->page());
-        returnFocus_ = terminal_->area();
-        connect(terminal_, &TerminalDock::showRequested, this, [this]() { open(Tab::Terminal); });
-        connect(terminal_, &TerminalDock::hideRequested, this, [this]() {
-            if (tab_ == Tab::Terminal)
-                close();
-        });
-    } else {
-        stack_->addWidget(new EmptyState("terminal", tr("The terminal is not available in this window."), stack_));
-    }
     if (problems_) {
         stack_->addWidget(problems_);
         connect(problems_, &BuildPanel::resultsChanged, this, &BottomPanel::updateBadge);
@@ -117,8 +103,7 @@ void BottomPanel::toggle(Tab tab)
     focusPage();
 }
 
-// Hides the panel and gives the keyboard back to the plan when the panel had it. The terminal's shell keeps
-// running.
+// Hides the panel and gives the keyboard back to the plan when the panel had it.
 void BottomPanel::close()
 {
     if (!open_)
@@ -188,14 +173,14 @@ QString BottomPanel::tabKey(Tab tab)
     return QString::fromUtf8(key.data(), static_cast<qsizetype>(key.size()));
 }
 
-// The tab for a name of the settings file. An unknown name gives the Terminal tab.
+// The tab for a name of the settings file. An unknown name, such as the old "terminal", gives the Problems tab.
 BottomPanel::Tab BottomPanel::tabFromKey(const QString& key)
 {
     for (size_t i = 0; i < plynth::kBottomPanelTabs.size(); ++i) {
         if (key == tabKey(static_cast<Tab>(i)))
             return static_cast<Tab>(i);
     }
-    return Tab::Terminal;
+    return Tab::Problems;
 }
 
 // Switches the page and the tab, and says so when the tab changed.
@@ -245,7 +230,7 @@ bool BottomPanel::event(QEvent* event)
     return QWidget::event(event);
 }
 
-// Esc gives the keyboard back to the plan. The panel stays open. The terminal keeps Esc for its shell.
+// Esc gives the keyboard back to the plan. The panel stays open.
 void BottomPanel::keyPressEvent(QKeyEvent* event)
 {
     if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {

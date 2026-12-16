@@ -16,17 +16,17 @@ class TerminalView;
 
 namespace plynth::app {
 
-// The built-in terminal of the window: the page the bottom panel shows on its Terminal tab, with the shell
+// The built-in terminal of the window: the page the inspector shows on its Terminal tab, with the shell
 // session behind it. Hiding the page keeps the shell running. Ending the project ends it.
 class TerminalDock : public QObject {
     Q_OBJECT
 public:
-    // host owns the page until the bottom panel takes it. area is the widget that gets the keyboard back when
+    // host owns the page until the inspector takes it. area is the widget that gets the keyboard back when
     // the terminal closes, usually the plan.
     TerminalDock(QWidget* host, QWidget* area, QObject* parent = nullptr);
     ~TerminalDock() override;
 
-    // The page with the terminal on it. The bottom panel puts it on its Terminal tab.
+    // The page with the terminal on it. The inspector puts it on its Terminal tab.
     QWidget* page() const { return page_.data(); }
     // The widget that gets the keyboard back when the terminal closes.
     QWidget* area() const { return area_; }
@@ -53,7 +53,7 @@ public:
 
 signals:
     void openChanged(bool open);
-    // The terminal wants to be seen or hidden. The bottom panel answers by showing or closing its Terminal tab.
+    // The terminal wants to be seen or hidden. The inspector answers by showing its Terminal tab or folding.
     void showRequested();
     void hideRequested();
 
