@@ -10,6 +10,7 @@
 #include <plynth/core/PlanObjects.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/Snapping.h>
+#include <plynth/core/Stairs.h>
 #include <plynth/core/Stacking.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/ItemCommands.h>
@@ -1063,6 +1064,42 @@ void SelectTool::collectOutlines()
                 for (const plynth::Vec2& corner : plynth::itemFootprint(*item).corners)
                     outline.points.append(QPointF(corner.x, corner.y));
                 groupOutlines_.push_back(outline);
+            }
+            break;
+        case SelectionKind::Light:
+            if (const plynth::LightMarker* light = plynth::findLight(*floor, id)) {
+                GroupOutline outline;
+                outline.points.append(QPointF(light->x, light->y));
+                groupOutlines_.push_back(outline);
+            }
+            break;
+        case SelectionKind::Stair:
+            if (const plynth::Stair* stair = plynth::findStair(*floor, id)) {
+                GroupOutline outline;
+                outline.closed = true;
+                for (const plynth::Vec2& corner : plynth::stairLayout(host_.document().plan(), *floor, *stair).footprint)
+                    outline.points.append(QPointF(corner.x, corner.y));
+                if (!outline.points.isEmpty())
+                    groupOutlines_.push_back(outline);
+            }
+            break;
+        case SelectionKind::Site:
+            if (const plynth::SiteSurface* surface = plynth::findSiteSurface(host_.document().plan(), id)) {
+                GroupOutline outline;
+                outline.closed = true;
+                for (const plynth::PlanXY& p : surface->outline)
+                    outline.points.append(QPointF(p.x, p.y));
+                groupOutlines_.push_back(outline);
+            } else {
+                for (const plynth::SiteBoundary& boundary : host_.document().plan().site.boundaries) {
+                    if (boundary.id != id)
+                        continue;
+                    GroupOutline outline;
+                    outline.closed = boundary.closed;
+                    for (const plynth::PlanXY& p : boundary.points)
+                        outline.points.append(QPointF(p.x, p.y));
+                    groupOutlines_.push_back(outline);
+                }
             }
             break;
         default:
