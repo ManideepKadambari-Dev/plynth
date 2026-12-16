@@ -91,8 +91,9 @@ def list_items(ctx, empties, instanced):
     for asset, placed in sorted(by_asset.items()):
         collection = placed[0].instance_collection
         meshes = asset_meshes(collection)
-        scale = placed[0].matrix_world.to_scale()
-        size = [extent * abs(scale[axis]) for axis, extent in enumerate(asset_extent(collection, meshes))]
+        extent = asset_extent(collection, meshes)
+        # Copies of one asset may be sized differently, so the largest of them decides.
+        size = [max(abs(e.matrix_world.to_scale()[axis]) for e in placed) * side for axis, side in enumerate(extent)]
         found.append({"name": asset, "kind": "asset", "placed": len(placed), "instanced": asset in instanced,
                       "small": rules.is_small(size, small_size), "triangles": asset_triangles(meshes)})
     copies = {}
