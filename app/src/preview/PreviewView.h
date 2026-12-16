@@ -22,7 +22,6 @@ namespace plynth::app {
 class BackgroundTask;
 class EmptyState;
 class ProgressLine;
-class QPushButton;
 
 // The 3D page: the built building in a ModelView on the viewport colour, with floating groups of buttons over
 // it: the Top and Three quarter views at the top right, the selection views at the top left. While the build's

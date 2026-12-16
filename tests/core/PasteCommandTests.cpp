@@ -42,7 +42,7 @@ std::set<Id> idsBefore(const Plan& plan)
     return ids;
 }
 
-bool near(double a, double b)
+bool closeTo(double a, double b)
 {
     return std::fabs(a - b) < 1e-6;
 }
@@ -106,16 +106,16 @@ TEST_CASE("paste follows references to the new ids and moves by the offset", "[c
     const Item* lamp = findItem(f, newLamp->id);
     REQUIRE(chair);
     REQUIRE(lamp);
-    REQUIRE(near(chair->x, 2.0));
-    REQUIRE(near(chair->y, 2.5));
+    REQUIRE(closeTo(chair->x, 2.0));
+    REQUIRE(closeTo(chair->y, 2.5));
     REQUIRE(lamp->on == std::optional<Id>(chair->id));
-    REQUIRE(near(lamp->z, 0.9));
+    REQUIRE(closeTo(lamp->z, 0.9));
     REQUIRE(chair->room.has_value());
 
     // The corner p1 of the copied room is 0.5 m along and down.
     bool corner = false;
     for (const Point& pt : f.points) {
-        if (near(pt.x, 0.5) && near(pt.y, 0.5)) corner = true;
+        if (closeTo(pt.x, 0.5) && closeTo(pt.y, 0.5)) corner = true;
     }
     REQUIRE(corner);
 }
@@ -149,7 +149,7 @@ TEST_CASE("an opening on a wall that was not copied slides along it and is kept 
     REQUIRE(copy);
     REQUIRE(copy->wall == "w1");
     REQUIRE(copy->id != "o1");
-    REQUIRE(near(copy->offset, 2.0));
+    REQUIRE(closeTo(copy->offset, 2.0));
     REQUIRE(f.walls.size() == 7);
 }
 
@@ -173,7 +173,7 @@ TEST_CASE("an opening is left out on a floor that lacks its wall", "[core][paste
     REQUIRE(mixed.skipped()[0].find("Door") != std::string::npos);
     const Floor& upstairs = p.plan.floors[1];
     REQUIRE(upstairs.items.size() == 1);
-    REQUIRE(near(upstairs.items[0].x, 1.5));
+    REQUIRE(closeTo(upstairs.items[0].x, 1.5));
     REQUIRE(upstairs.openings.empty());
     mixed.undo(p);
     REQUIRE(p == before);
@@ -204,10 +204,10 @@ TEST_CASE("site objects are pasted on the ground level floor only", "[core][past
     REQUIRE(fence.id != "sb1");
     REQUIRE(fence.gates.size() == 1);
     REQUIRE(fence.gates[0].id != "g1");
-    REQUIRE(near(fence.points[0].x, 1.0));
+    REQUIRE(closeTo(fence.points[0].x, 1.0));
     const SiteSurface& lawn = p.plan.site.surfaces[1];
     REQUIRE(lawn.id != "ss1");
-    REQUIRE(near(lawn.outline[0].x, 2.0));
+    REQUIRE(closeTo(lawn.outline[0].x, 2.0));
 }
 
 TEST_CASE("a clip pastes into another project", "[core][paste]") {
@@ -245,8 +245,8 @@ TEST_CASE("duplicate copies on the same floor, moved by half a metre", "[core][p
     requirePlanValid(p.plan);
     const Floor& f = p.plan.floors[0];
     REQUIRE(f.items.size() == 4);
-    REQUIRE(near(f.items[2].x, 2.0));
-    REQUIRE(near(f.items[2].y, 2.5));
+    REQUIRE(closeTo(f.items[2].x, 2.0));
+    REQUIRE(closeTo(f.items[2].y, 2.5));
     REQUIRE(f.items[3].on == std::optional<Id>(f.items[2].id));
     build.command->undo(p);
     REQUIRE(p == before);

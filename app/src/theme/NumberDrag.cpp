@@ -33,6 +33,12 @@ NumberDrag* g_instance = nullptr;
 bool g_dragging = false;
 int g_session = 0;
 
+// The text box inside a number field. Qt keeps its own accessor protected, so it is found as a child.
+QLineEdit* editOf(const QAbstractSpinBox* spin)
+{
+    return spin->findChild<QLineEdit*>(QString(), Qt::FindDirectChildrenOnly);
+}
+
 // The number field that owns this widget, or null when the widget is neither a number field nor its text box.
 QAbstractSpinBox* spinOf(QObject* object)
 {
@@ -40,7 +46,7 @@ QAbstractSpinBox* spinOf(QObject* object)
         return qobject_cast<QSpinBox*>(spin) != nullptr || qobject_cast<QDoubleSpinBox*>(spin) != nullptr ? spin : nullptr;
     if (auto* edit = qobject_cast<QLineEdit*>(object)) {
         auto* spin = qobject_cast<QAbstractSpinBox*>(edit->parent());
-        if (spin != nullptr && spin->lineEdit() == edit)
+        if (spin != nullptr && editOf(spin) == edit)
             return qobject_cast<QSpinBox*>(spin) != nullptr || qobject_cast<QDoubleSpinBox*>(spin) != nullptr ? spin : nullptr;
     }
     return nullptr;
@@ -49,7 +55,7 @@ QAbstractSpinBox* spinOf(QObject* object)
 // True when the field is being typed in, so a drag on it would select text instead.
 bool hasFocus(const QAbstractSpinBox* spin)
 {
-    return spin->hasFocus() || (spin->lineEdit() != nullptr && spin->lineEdit()->hasFocus());
+    return spin->hasFocus() || (editOf(spin) != nullptr && editOf(spin)->hasFocus());
 }
 
 // True when dragging may start on this field.
@@ -64,12 +70,12 @@ void updateCursor(QAbstractSpinBox* spin)
     const bool drag = canDrag(spin) && !hasFocus(spin);
     if (drag) {
         spin->setCursor(Theme::instance().numberDragCursor());
-        if (spin->lineEdit() != nullptr)
-            spin->lineEdit()->setCursor(Theme::instance().numberDragCursor());
+        if (editOf(spin) != nullptr)
+            editOf(spin)->setCursor(Theme::instance().numberDragCursor());
     } else {
         spin->unsetCursor();
-        if (spin->lineEdit() != nullptr)
-            spin->lineEdit()->setCursor(Qt::IBeamCursor);
+        if (editOf(spin) != nullptr)
+            editOf(spin)->setCursor(Qt::IBeamCursor);
     }
 }
 
@@ -375,7 +381,7 @@ void NumberDrag::clickInstead(QMouseEvent* event)
         return;
     spin->releaseMouse();
     spin->setFocus(Qt::MouseFocusReason);
-    QWidget* target = spin->lineEdit() != nullptr ? static_cast<QWidget*>(spin->lineEdit()) : spin;
+    QWidget* target = editOf(spin) != nullptr ? static_cast<QWidget*>(editOf(spin)) : spin;
     const QPointF local = target->mapFromGlobal(event->globalPosition());
     replaying_ = true;
     QMouseEvent press(QEvent::MouseButtonPress, local, event->globalPosition(), Qt::LeftButton, Qt::LeftButton,

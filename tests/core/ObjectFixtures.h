@@ -4,6 +4,7 @@
 #include "TestSupport.h"
 
 #include <plynth/core/Items.h>
+#include <plynth/core/PlanObjects.h>
 #include <plynth/core/Plan.h>
 #include <plynth/core/Project.h>
 

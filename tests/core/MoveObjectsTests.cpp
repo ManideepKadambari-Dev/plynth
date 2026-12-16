@@ -12,7 +12,7 @@ using namespace plynth::test;
 
 namespace {
 
-bool near(double a, double b)
+bool closeTo(double a, double b)
 {
     return std::fabs(a - b) < 1e-6;
 }
@@ -65,38 +65,38 @@ TEST_CASE("a wall moves its points and the walls on them follow", "[core][move]"
 
     runMove(p, {"w1"}, {0.0, -1.0});
     const Floor& f = p.plan.floors[0];
-    REQUIRE(near(findPoint(f, "p1")->y, -1.0));
-    REQUIRE(near(findPoint(f, "p5")->y, -1.0));
-    REQUIRE(near(findPoint(f, "p2")->y, 0.0));
-    REQUIRE(near(findPoint(f, "p4")->y, 4.0));
+    REQUIRE(closeTo(findPoint(f, "p1")->y, -1.0));
+    REQUIRE(closeTo(findPoint(f, "p5")->y, -1.0));
+    REQUIRE(closeTo(findPoint(f, "p2")->y, 0.0));
+    REQUIRE(closeTo(findPoint(f, "p4")->y, 4.0));
     // The door stays where it is on its wall.
-    REQUIRE(near(findOpening(f, "o1")->offset, 1.5));
+    REQUIRE(closeTo(findOpening(f, "o1")->offset, 1.5));
 }
 
 TEST_CASE("a point shared by two listed walls moves once", "[core][move]") {
     Project p = objectsProject();
     runMove(p, {"w1", "w2"}, {0.0, -1.0});
     const Floor& f = p.plan.floors[0];
-    REQUIRE(near(findPoint(f, "p1")->y, -1.0));
-    REQUIRE(near(findPoint(f, "p5")->y, -1.0));
-    REQUIRE(near(findPoint(f, "p2")->y, -1.0));
-    REQUIRE(near(findPoint(f, "p3")->y, 4.0));
+    REQUIRE(closeTo(findPoint(f, "p1")->y, -1.0));
+    REQUIRE(closeTo(findPoint(f, "p5")->y, -1.0));
+    REQUIRE(closeTo(findPoint(f, "p2")->y, -1.0));
+    REQUIRE(closeTo(findPoint(f, "p3")->y, 4.0));
 }
 
 TEST_CASE("a room moves the points of its walls", "[core][move]") {
     Project p = objectsProject();
     runMove(p, {"r1"}, {10.0, 0.0});
     const Floor& f = p.plan.floors[0];
-    REQUIRE(near(findPoint(f, "p1")->x, 10.0));
-    REQUIRE(near(findPoint(f, "p4")->x, 10.0));
-    REQUIRE(near(findPoint(f, "p5")->x, 13.0));
-    REQUIRE(near(findPoint(f, "p2")->x, 6.0));
+    REQUIRE(closeTo(findPoint(f, "p1")->x, 10.0));
+    REQUIRE(closeTo(findPoint(f, "p4")->x, 10.0));
+    REQUIRE(closeTo(findPoint(f, "p5")->x, 13.0));
+    REQUIRE(closeTo(findPoint(f, "p2")->x, 6.0));
 }
 
 TEST_CASE("an opening slides along its wall when the wall stays", "[core][move]") {
     Project p = objectsProject();
     runMove(p, {"o1"}, {0.5, 0.3});
-    REQUIRE(near(findOpening(p.plan.floors[0], "o1")->offset, 2.0));
+    REQUIRE(closeTo(findOpening(p.plan.floors[0], "o1")->offset, 2.0));
 }
 
 TEST_CASE("an opening stays on its wall however far it is moved", "[core][move]") {
@@ -111,17 +111,17 @@ TEST_CASE("an opening moved with its wall keeps its place on it", "[core][move]"
     Project p = objectsProject();
     runMove(p, {"w1", "o1"}, {0.0, -1.0});
     const Floor& f = p.plan.floors[0];
-    REQUIRE(near(findOpening(f, "o1")->offset, 1.5));
-    REQUIRE(near(findPoint(f, "p1")->y, -1.0));
+    REQUIRE(closeTo(findOpening(f, "o1")->offset, 1.5));
+    REQUIRE(closeTo(findPoint(f, "p1")->y, -1.0));
 }
 
 TEST_CASE("an item moves the items that stand on it", "[core][move]") {
     Project p = objectsProject();
     runMove(p, {"i1"}, {1.0, 0.0});
     const Floor& f = p.plan.floors[0];
-    REQUIRE(near(findItem(f, "i1")->x, 2.5));
-    REQUIRE(near(findItem(f, "i2")->x, 2.5));
-    REQUIRE(near(findItem(f, "i2")->z, 0.9));
+    REQUIRE(closeTo(findItem(f, "i1")->x, 2.5));
+    REQUIRE(closeTo(findItem(f, "i2")->x, 2.5));
+    REQUIRE(closeTo(findItem(f, "i2")->z, 0.9));
     REQUIRE(findItem(f, "i2")->on == std::optional<Id>("i1"));
 }
 
@@ -138,29 +138,29 @@ TEST_CASE("an item moved off the item it stood on goes back on the floor", "[cor
     runMove(p, {"i2"}, {2.0, 0.0});
     const Item* lamp = findItem(p.plan.floors[0], "i2");
     REQUIRE_FALSE(lamp->on.has_value());
-    REQUIRE(near(lamp->z, 0.0));
-    REQUIRE(near(lamp->x, 3.5));
+    REQUIRE(closeTo(lamp->z, 0.0));
+    REQUIRE(closeTo(lamp->x, 3.5));
 
     Project q = objectsProject();
     runMove(q, {"i2"}, {0.1, 0.0});
     const Item* still = findItem(q.plan.floors[0], "i2");
     REQUIRE(still->on == std::optional<Id>("i1"));
-    REQUIRE(near(still->z, 0.9));
+    REQUIRE(closeTo(still->z, 0.9));
 }
 
 TEST_CASE("a light and a ceiling object move by the offset", "[core][move]") {
     Project p = objectsProject();
     runMove(p, {"l1"}, {-1.0, 1.0});
     const LightMarker* light = findLight(p.plan.floors[0], "l1");
-    REQUIRE(near(light->x, 3.5));
-    REQUIRE(near(light->y, 3.0));
+    REQUIRE(closeTo(light->x, 3.5));
+    REQUIRE(closeTo(light->y, 3.0));
     REQUIRE(light->room == std::optional<Id>("r2"));
 }
 
 TEST_CASE("site objects move and a gate slides along its fence", "[core][move]") {
     Project p = objectsProject();
     runMove(p, {"ss1"}, {1.0, 0.0});
-    REQUIRE(near(p.plan.site.surfaces[0].outline[0].x, 2.0));
+    REQUIRE(closeTo(p.plan.site.surfaces[0].outline[0].x, 2.0));
 
     Project q = objectsProject();
     MoveBuild site = makeMoveCommand(q.plan, std::vector<Id>{"ss1"}, {1.0, 0.0});
@@ -168,13 +168,13 @@ TEST_CASE("site objects move and a gate slides along its fence", "[core][move]")
     REQUIRE(site.command->floorId() == "f1");
 
     runMove(q, {"g1"}, {1.0, 0.5});
-    REQUIRE(near(q.plan.site.boundaries[0].gates[0].offset, 6.0));
-    REQUIRE(near(q.plan.site.boundaries[0].points[0].x, 0.0));
+    REQUIRE(closeTo(q.plan.site.boundaries[0].gates[0].offset, 6.0));
+    REQUIRE(closeTo(q.plan.site.boundaries[0].points[0].x, 0.0));
 
     Project r = objectsProject();
     runMove(r, {"sb1"}, {0.0, 1.0});
-    REQUIRE(near(r.plan.site.boundaries[0].points[0].y, 6.0));
-    REQUIRE(near(r.plan.site.boundaries[0].gates[0].offset, 5.0));
+    REQUIRE(closeTo(r.plan.site.boundaries[0].points[0].y, 6.0));
+    REQUIRE(closeTo(r.plan.site.boundaries[0].gates[0].offset, 5.0));
 }
 
 TEST_CASE("a wall item slides along a wall that stays and moves with one that moves", "[core][move]") {
@@ -183,9 +183,9 @@ TEST_CASE("a wall item slides along a wall that stays and moves with one that mo
     const Item before = *findItem(p.plan.floors[0], "i7");
     runMove(p, {"i7"}, {0.5, 0.3});
     const Item* slid = findItem(p.plan.floors[0], "i7");
-    REQUIRE(near(slid->x, before.x + 0.5));
-    REQUIRE(near(slid->y, before.y));
-    REQUIRE(near(slid->rotation, before.rotation));
+    REQUIRE(closeTo(slid->x, before.x + 0.5));
+    REQUIRE(closeTo(slid->y, before.y));
+    REQUIRE(closeTo(slid->rotation, before.rotation));
     REQUIRE(slid->wall == std::optional<Id>("w1"));
 
     Project q = objectsProject();
@@ -193,8 +193,8 @@ TEST_CASE("a wall item slides along a wall that stays and moves with one that mo
     const Item first = *findItem(q.plan.floors[0], "i7");
     runMove(q, {"w1", "i7"}, {0.0, -1.0});
     const Item* moved = findItem(q.plan.floors[0], "i7");
-    REQUIRE(near(moved->x, first.x));
-    REQUIRE(near(moved->y, first.y - 1.0));
+    REQUIRE(closeTo(moved->x, first.x));
+    REQUIRE(closeTo(moved->y, first.y - 1.0));
 }
 
 TEST_CASE("a move that breaks a rule is refused and changes nothing", "[core][move]") {

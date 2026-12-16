@@ -1102,14 +1102,14 @@ void PlanCanvas::paintRailings(QPainter* painter)
             joints << QLineF(QPointF(mapFromScene(joint.p1())), QPointF(mapFromScene(joint.p2())));
         paintRailing(*painter, line, points, posts, joints, railing.glass, railing.label, selected, railing.problem, &labels_);
     };
-    const auto isSelected = [this](const OverlayRailing& railing) {
+    const auto railingSelected = [this](const OverlayRailing& railing) {
         return isSelected(SelectionKind::Railing, railing.id);
     };
     for (const OverlayRailing& railing : overlay_.railings)
-        if (!isSelected(railing))
+        if (!railingSelected(railing))
             paintOne(railing, false);
     for (const OverlayRailing& railing : overlay_.railings)
-        if (isSelected(railing))
+        if (railingSelected(railing))
             paintOne(railing, true);
 }
 
