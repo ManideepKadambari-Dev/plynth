@@ -340,6 +340,7 @@ public:
     // Opens File > Settings. For checks it opens without waiting, so a screenshot shows it, and first writes the
     // skill file into skillsFolder when one is given, without asking about a file that is there.
     void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
+    void showSettingsFolders();
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);

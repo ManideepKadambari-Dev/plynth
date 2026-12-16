@@ -241,6 +241,12 @@ int main(int argc, char* argv[])
     plynth::app::keepLogForCrashes();
     // Fractional scales such as 125 percent are used as they are, so text and hairlines stay sharp.
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+    // The interface scale of the settings (issue 310) applies from the start. A QT_SCALE_FACTOR that is set already wins.
+    if (!qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) {
+        const plynth::SettingsLoad saved = plynth::loadSettings();
+        if (saved.status.ok() && saved.settings.interfaceScale != 100)
+            qputenv("QT_SCALE_FACTOR", QByteArray::number(saved.settings.interfaceScale / 100.0));
+    }
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("Plynth"));
     QApplication::setApplicationVersion(QString::fromUtf8(plynth::version().data(), static_cast<qsizetype>(plynth::version().size())));

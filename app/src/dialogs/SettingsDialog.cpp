@@ -1,21 +1,30 @@
 #include "SettingsDialog.h"
 
+#include "catalog/LibraryHost.h"
 #include "dialogs/DialogParts.h"
+#include "dialogs/PlainForm.h"
 #include "dialogs/Prompts.h"
+#include "theme/ElideLabel.h"
 #include "theme/Icons.h"
 #include "theme/Theme.h"
-#include "widgets/InspectorSection.h"
 
 #include <plynth/core/AgentFiles.h>
+#include <plynth/core/Library.h>
+#include <plynth/core/SettingsChecks.h>
 
+#include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QSpinBox>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <filesystem>
@@ -45,9 +54,10 @@ QString fromCore(const std::string& text)
 
 }
 
-// Builds the window: the side list of sections, the page of each and the Done button.
-SettingsDialog::SettingsDialog(QWidget* parent)
-    : DialogFrame(tr("Settings"), tr("How Plynth works on this computer. Every change is saved at once."), parent, true)
+// Builds the window: the side list of pages, the page of each and the Done button.
+SettingsDialog::SettingsDialog(LibraryHost& host, QWidget* parent)
+    : DialogFrame(tr("Settings"), tr("How Plynth works on this computer. Every change is saved at once."), parent, true),
+      host_(host)
 {
     const Theme& t = Theme::instance();
     setModal(true);
@@ -61,11 +71,23 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     sections_->setFont(t.font(TextRole::Label));
     sections_->setIconSize(QSize(t.iconSizeSmall(), t.iconSizeSmall()));
     sections_->setFixedWidth(t.helpListWidth());
-    sections_->setToolTip(tr("The sections of the settings. Up and Down move between them"));
+    sections_->setToolTip(tr("The pages of the settings. Up and Down move between them"));
     row->addWidget(sections_);
     pages_ = new QStackedWidget(this);
     row->addWidget(pages_, 1);
     content()->addLayout(row, 1);
+
+    QWidget* folders = addSection("folder", tr("Folders"), tr("The library and projects folders and the Blender to use"));
+    auto* foldersColumn = new QVBoxLayout(folders);
+    foldersColumn->setContentsMargins(0, 0, 0, 0);
+    foldersColumn->addWidget(buildFoldersPage());
+    foldersColumn->addStretch(1);
+
+    QWidget* interface = addSection("settings", tr("Interface"), tr("The size of the app and how often it saves for you"));
+    auto* interfaceColumn = new QVBoxLayout(interface);
+    interfaceColumn->setContentsMargins(0, 0, 0, 0);
+    interfaceColumn->addWidget(buildInterfacePage());
+    interfaceColumn->addStretch(1);
 
     QWidget* assistant = addSection("terminal", tr("Coding assistant"), tr("Set up a coding assistant you run yourself"));
     auto* assistantColumn = new QVBoxLayout(assistant);
@@ -75,13 +97,19 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 
     connect(sections_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
     sections_->setCurrentRow(0);
-    // The side list shows once there is more than one section to choose from.
-    const bool several = sections_->count() > 1;
-    sections_->setVisible(several);
+    refreshFolders();
 
     setMainAction(tr("Done"))->setToolTip(tr("Close the settings (Enter)"));
-    resize(width(), several ? t.rowHeight() * 13 : sizeHint().height());
+    resize(width(), t.rowHeight() * 13);
     setMinimumWidth(width());
+}
+
+// Shows one page.
+void SettingsDialog::showPage(Page page)
+{
+    sections_->setCurrentRow(static_cast<int>(page));
+    if (page == Page::Folders)
+        refreshFolders();
 }
 
 // Adds a section to the side list and returns its empty page.
@@ -94,16 +122,114 @@ QWidget* SettingsDialog::addSection(std::string_view iconName, const QString& na
     return page;
 }
 
-// The coding assistant section: what it does, its one button and the line for the result.
+// The folders page: the library folder, the projects folder and the Blender, each with its button, and a line
+// for a refusal.
+QWidget* SettingsDialog::buildFoldersPage()
+{
+    const Theme& t = Theme::instance();
+    auto* form = new PlainForm(this);
+
+    const auto folderRow = [&](ElideLabel*& shown, const QString& label, const QString& tip, const QString& buttonTip,
+                               const std::function<void()>& browse, QPushButton** extra) {
+        auto* line = new QWidget(this);
+        auto* lineRow = new QHBoxLayout(line);
+        lineRow->setContentsMargins(0, 0, 0, 0);
+        lineRow->setSpacing(t.gapTight());
+        shown = new ElideLabel(line);
+        t.setText(shown, TextRole::Mono);
+        shown->setToolTip(tip);
+        shown->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        lineRow->addWidget(shown, 1);
+        QPushButton* choose = parts::button(tr("Choose..."), Role::Secondary, buttonTip, line);
+        connect(choose, &QPushButton::clicked, this, browse);
+        lineRow->addWidget(choose);
+        if (extra) {
+            *extra = parts::button(QString(), Role::Ghost, QString(), line);
+            lineRow->addWidget(*extra);
+        }
+        form->addRow(label, line);
+    };
+
+    folderRow(library_, tr("Library"), tr("The folder that holds your assets, materials and generators"),
+              tr("Choose the folder that holds the library. A folder that is not a library can be made into one"),
+              [this]() { browseFolder(true); }, nullptr);
+    folderRow(projects_, tr("Projects"), tr("Where new projects go and where the terminal starts"),
+              tr("Choose the folder new projects go in"), [this]() { browseFolder(false); }, nullptr);
+    QPushButton* useNewest = nullptr;
+    folderRow(blender_, tr("Blender"), tr("The blender.exe Plynth builds with"),
+              tr("Pick blender.exe by hand. Blender is started once to read its version"), [this]() { browseBlender(); },
+              &useNewest);
+    useNewest->setText(tr("Use newest"));
+    useNewest->setToolTip(tr("Go back to the newest supported Blender Plynth finds on this computer"));
+    connect(useNewest, &QPushButton::clicked, this, [this]() {
+        if (applyChange([](plynth::MachineSettings& s) { s.blender.reset(); }))
+            refreshFolders();
+    });
+
+    problem_ = parts::text(QString(), TextRole::Body, this);
+    Theme::setTone(problem_, Tone::Danger);
+    problem_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight);
+    problem_->setToolTip(tr("Why the last change was refused"));
+    form->addWide(problem_);
+    return form;
+}
+
+// The interface page: the scale, which applies at the next start, and the autosave interval.
+QWidget* SettingsDialog::buildInterfacePage()
+{
+    const Theme& t = Theme::instance();
+    auto* form = new PlainForm(this);
+
+    scale_ = new QComboBox(this);
+    scale_->setStyle(t.controlStyle());
+    scale_->setToolTip(tr("The size of everything in the app. It applies after a restart"));
+    for (const int percent : plynth::kInterfaceScales)
+        scale_->addItem(tr("%1 percent").arg(percent), percent);
+    const int current = host_.settings().interfaceScale;
+    for (int i = 0; i < scale_->count(); ++i)
+        if (scale_->itemData(i).toInt() == current)
+            scale_->setCurrentIndex(i);
+    connect(scale_, &QComboBox::activated, this, [this](int index) {
+        const int percent = scale_->itemData(index).toInt();
+        applyChange([percent](plynth::MachineSettings& s) { s.interfaceScale = percent; });
+    });
+    form->addRow(tr("Interface size"), scale_);
+    form->addWide(parts::hint(tr("Applies after a restart."), TextRole::Small, this));
+
+    autosave_ = new QSpinBox(this);
+    autosave_->setStyle(t.controlStyle());
+    autosave_->setRange(plynth::kMinAutosaveSeconds, plynth::kMaxAutosaveSeconds);
+    autosave_->setSuffix(tr(" seconds"));
+    autosave_->setValue(host_.settings().autosaveSeconds);
+    autosave_->setToolTip(tr("How often the open project is saved in the background, from %1 to %2 seconds")
+                              .arg(plynth::kMinAutosaveSeconds)
+                              .arg(plynth::kMaxAutosaveSeconds));
+    autosaveTimer_ = new QTimer(this);
+    autosaveTimer_->setSingleShot(true);
+    autosaveTimer_->setInterval(500);
+    connect(autosave_, &QSpinBox::valueChanged, autosaveTimer_, qOverload<>(&QTimer::start));
+    connect(autosaveTimer_, &QTimer::timeout, this, [this]() {
+        const int seconds = autosave_->value();
+        if (applyChange([seconds](plynth::MachineSettings& s) { s.autosaveSeconds = seconds; }))
+            emit autosaveChanged();
+    });
+    form->addRow(tr("Autosave every"), autosave_);
+    return form;
+}
+
+// The coding assistant page: what it does, its one button and the line for the result.
 QWidget* SettingsDialog::buildAssistantPage()
 {
     const Theme& t = Theme::instance();
-    auto* section = new InspectorSection(tr("Coding assistant"), this);
-    section->addWide(parts::hint(tr("Give a coding assistant you run yourself the steps to make a Plynth project from a "
-                                    "plan image. Choose the skills folder that your assistant's documentation names."),
-                                 TextRole::Body, this));
+    auto* page = new QWidget(this);
+    auto* column = new QVBoxLayout(page);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(t.gapTight());
+    column->addWidget(parts::hint(tr("Give a coding assistant you run yourself the steps to make a Plynth project from a "
+                                     "plan image. Choose the skills folder that your assistant's documentation names."),
+                                  TextRole::Body, page));
 
-    auto* line = new QWidget(this);
+    auto* line = new QWidget(page);
     auto* lineRow = new QHBoxLayout(line);
     lineRow->setContentsMargins(0, t.unit(), 0, 0);
     setUp_ = parts::button(tr("Set up my coding assistant..."), Role::Secondary,
@@ -112,17 +238,121 @@ QWidget* SettingsDialog::buildAssistantPage()
     connect(setUp_, &QPushButton::clicked, this, &SettingsDialog::chooseSkillsFolder);
     lineRow->addWidget(setUp_);
     lineRow->addStretch(1);
-    section->addWide(line);
+    column->addWidget(line);
 
-    result_ = new QLabel(this);
+    result_ = new QLabel(page);
     result_->setTextFormat(Qt::RichText);
     result_->setWordWrap(true);
     t.setText(result_, TextRole::Body);
     result_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     result_->setToolTip(tr("What the last set up did, or why it could not"));
     result_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    section->addWide(result_);
-    return section;
+    column->addWidget(result_);
+    return page;
+}
+
+// Shows the folders and the Blender as they are saved now.
+void SettingsDialog::refreshFolders()
+{
+    const plynth::MachineSettings& s = host_.settings();
+    const auto show = [](ElideLabel* label, const std::optional<std::filesystem::path>& path, const QString& none) {
+        label->setText(path ? fromPath(*path) : none);
+        label->setToolTip(path ? fromPath(*path) : none);
+    };
+    show(library_, s.library, LibraryHost::noLibraryTitle());
+    show(projects_, s.projects, tr("Not chosen. Documents is used"));
+    show(blender_, s.blender, tr("The newest one found"));
+}
+
+// Saves a change at once and shows a refusal under the folders. True when it was saved.
+bool SettingsDialog::applyChange(const std::function<void(plynth::MachineSettings&)>& change)
+{
+    const plynth::Status status = host_.apply(change);
+    showProblem(status.ok() ? QString() : fromCore(status.message));
+    return status.ok();
+}
+
+// Shows why the last change was refused; empty text clears the line.
+void SettingsDialog::showProblem(const QString& text)
+{
+    problem_->setText(text);
+}
+
+// Asks for a library or projects folder and saves it.
+void SettingsDialog::browseFolder(bool library)
+{
+    const plynth::MachineSettings& s = host_.settings();
+    const std::optional<std::filesystem::path>& current = library ? s.library : s.projects;
+    const std::filesystem::path suggested = library ? plynth::defaultLibraryFolder() : plynth::defaultProjectsFolder();
+    QString start = fromPath(current ? *current : suggested);
+    while (!start.isEmpty() && !QDir(start).exists())
+        start = QFileInfo(start).absolutePath() == start ? QString() : QFileInfo(start).absolutePath();
+    const QString folder = QFileDialog::getExistingDirectory(
+        this, library ? tr("Choose the library folder") : tr("Choose the projects folder"), start);
+    if (folder.isEmpty())
+        return;
+    const std::filesystem::path chosen = std::filesystem::absolute(toPath(folder));
+    if (library)
+        chooseLibraryFolder(chosen);
+    else
+        chooseProjectsFolder(chosen);
+}
+
+// Checks a library folder as "plynth settings set library" does and saves it. A folder that is not a library can be
+// made into one after asking.
+bool SettingsDialog::chooseLibraryFolder(const std::filesystem::path& folder)
+{
+    plynth::Status status = plynth::checkLibraryChoice(folder);
+    if (status.code == plynth::ErrorCode::NoLibrary) {
+        if (!parts::confirmAction(this, tr("Choose the library folder"),
+                                  fromCore(status.message) + QLatin1Char(' ') + tr("Make a new library in this folder?"),
+                                  tr("Make library"), tr("Make the library folders and databases in this folder (Enter)"))) {
+            showProblem(fromCore(status.message));
+            return false;
+        }
+        status = plynth::initLibrary(folder);
+        if (status.ok())
+            status = plynth::checkLibraryChoice(folder);
+    }
+    if (!status.ok()) {
+        showProblem(fromCore(status.message));
+        return false;
+    }
+    const bool saved = applyChange([folder](plynth::MachineSettings& s) { s.library = folder; });
+    refreshFolders();
+    return saved;
+}
+
+// Checks a projects folder as "plynth settings set projects" does and saves it.
+bool SettingsDialog::chooseProjectsFolder(const std::filesystem::path& folder)
+{
+    const plynth::Status status = plynth::checkProjectsChoice(folder);
+    if (!status.ok()) {
+        showProblem(fromCore(status.message));
+        return false;
+    }
+    const bool saved = applyChange([folder](plynth::MachineSettings& s) { s.projects = folder; });
+    refreshFolders();
+    return saved;
+}
+
+// Asks for blender.exe, starts it once to read its version and saves it when it can be used.
+void SettingsDialog::browseBlender()
+{
+    const QString file = QFileDialog::getOpenFileName(this, tr("Choose blender.exe"), QString(),
+                                                      tr("Blender (blender.exe);;Programs (*.exe)"));
+    if (file.isEmpty())
+        return;
+    const std::filesystem::path chosen = std::filesystem::absolute(toPath(file));
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    const plynth::BlenderPickCheck check = plynth::checkBlenderChoice(chosen);
+    QApplication::restoreOverrideCursor();
+    if (!check.status.ok()) {
+        showProblem(fromCore(check.status.message));
+        return;
+    }
+    applyChange([chosen](plynth::MachineSettings& s) { s.blender = chosen; });
+    refreshFolders();
 }
 
 // Asks for the skills folder, then writes the skill file there.
