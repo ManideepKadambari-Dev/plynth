@@ -4825,7 +4825,7 @@ void PropertiesPanel::refreshGenerator(const plynth::Item& item, const plynth::G
                     const std::optional<plynth::MaterialRecord> record = materials ? materials->material(id) : std::nullopt;
                     if (!record) {
                         material->setContent(QPixmap(), fromCore(plynth::materialDisplayName(materials, id)), QString(),
-                                             materials == nullptr ? LibraryHost::noLibraryTitle() : tr("not in the library"));
+                                             materials == nullptr ? tr("No library") : tr("not in the library"));
                     } else {
                         QPixmap swatch;
                         if (record->state != plynth::MaterialState::Broken &&

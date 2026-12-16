@@ -27,7 +27,7 @@ void MaterialRow::setContent(const QPixmap& swatch, const QString& name, const Q
 // Shows that the library is missing, with the setting's own material under the message.
 void MaterialRow::setNoLibrary(const QString& materialName)
 {
-    setContent(QPixmap(), LibraryHost::noLibraryTitle(), materialName, QString());
+    setContent(QPixmap(), tr("No library"), materialName, QString());
     setToolTip(LibraryHost::noLibraryReason());
 }
 

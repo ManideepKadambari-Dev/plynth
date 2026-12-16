@@ -100,7 +100,7 @@ SettingsDialog::SettingsDialog(LibraryHost& host, QWidget* parent)
     refreshFolders();
 
     setMainAction(tr("Done"))->setToolTip(tr("Close the settings (Enter)"));
-    resize(width(), t.rowHeight() * 13);
+    resize(width() + t.unit() * 10, t.rowHeight() * 13);
     setMinimumWidth(width());
 }
 
