@@ -113,6 +113,14 @@ Below the groups are the rows that open other parts of the app: **Assets**, **Ma
 - A group remembers the tool you used last in it, and its tooltip says which.
 - The tool keys still work when the canvas has focus, and the Edit menu has an entry for every tool.
 
+**Settings** holds what belongs to this computer rather than to one project. Every change is saved at once.
+
+- **Folders**: the library folder, the projects folder and the Blender to use. A folder that is not a library can be made into one. **Use newest** goes back to the newest Blender Plynth finds.
+- **Interface**: the interface size (100, 125 or 150 percent), which applies after a restart, and how often the open project is autosaved (10 to 600 seconds, 30 by default).
+- **Coding assistant**: sets up a coding assistant you run yourself.
+
+The same values are set from the command line with `plynth settings set`. Anything that needs a library folder shows **Choose a library folder** with an **Open Settings** button.
+
 This table lists every tool and its key:
 
 | Tool | Key | What it is for |

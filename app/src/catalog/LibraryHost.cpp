@@ -291,6 +291,15 @@ QString LibraryHost::noLibraryTitle()
     return QStringLiteral("Choose a library folder");
 }
 
+// The sentence a place shows while no library is open.
+QString LibraryHost::libraryMessage() const
+{
+    if (libraryProblem_.isEmpty() || libraryProblem_.contains(QStringLiteral("plynth library")) ||
+        libraryProblem_.contains(QStringLiteral("No library folder")) || libraryProblem_.contains(QStringLiteral("not a library")))
+        return noLibraryTitle();
+    return libraryProblem_;
+}
+
 // The reason shown in the tooltip of a control that needs a library folder.
 QString LibraryHost::noLibraryReason()
 {

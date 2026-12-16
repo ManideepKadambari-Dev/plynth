@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QTextBlock>
+#include <QListWidget>
 #include <QTextBrowser>
 #include <QTextCharFormat>
 #include <QTextDocument>
@@ -165,6 +166,40 @@ TEST_CASE("Help view: every page in the help list opens", "[help-view]")
         CHECK(layOutAll(browser) > 0);
     }
     CHECK(files == 9);
+}
+
+TEST_CASE("Help view: an unknown page shows Getting started", "[help-view]")
+{
+    Window w;
+    w.window.showPage(QStringLiteral("user-guide"));
+    CHECK(w.window.currentPage() == QStringLiteral("user-guide"));
+    w.window.showPage(QStringLiteral("no-such-page"));
+    CHECK(w.window.currentPage() == QStringLiteral("getting-started"));
+    CHECK(pageView(w.window)->document()->characterCount() > 100);
+}
+
+TEST_CASE("Help view: the contents have two titled groups", "[help-view]")
+{
+    Window w;
+    QStringList rows;
+    for (QListWidget* list : w.window.findChildren<QListWidget*>()) {
+        if (list->count() == 0 || list->item(0)->text() != QStringLiteral("Using Plynth")) continue;
+        for (int i = 0; i < list->count(); ++i) {
+            rows << list->item(i)->text();
+            const bool title = list->item(i)->text() == QStringLiteral("Using Plynth") ||
+                               list->item(i)->text() == QStringLiteral("For developers");
+            CHECK((list->item(i)->flags() == Qt::NoItemFlags) == title);
+        }
+    }
+    REQUIRE_FALSE(rows.isEmpty());
+    const int developers = static_cast<int>(rows.indexOf(QStringLiteral("For developers")));
+    REQUIRE(developers > 0);
+    CHECK(rows.indexOf(QStringLiteral("Getting started")) < developers);
+    CHECK(rows.indexOf(QStringLiteral("CLI developer guide")) > developers);
+    CHECK(rows.indexOf(QStringLiteral("AI integration guide")) > developers);
+    CHECK(rows.indexOf(QStringLiteral("Writing generators")) > developers);
+    CHECK(rows.indexOf(QStringLiteral("Code signing policy")) > developers);
+    CHECK(rows.indexOf(QStringLiteral("Privacy")) < developers);
 }
 
 TEST_CASE("Help view: the CLI guide opens in time and is built only once", "[help-view]")

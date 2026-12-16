@@ -133,6 +133,8 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.settings.railPinned);
         REQUIRE(l.settings.sectionFolds == std::map<std::string, bool>{{"Advanced", false}, {"Asset", true}});
         REQUIRE(l.settings.exportInOwnWindow);
+        REQUIRE(l.settings.interfaceScale == 125);
+        REQUIRE(l.settings.autosaveSeconds == 90);
     }
     SECTION("only the required fields takes the defaults") {
         const SettingsLoad l = loadSettings(dataFile("settings-minimal.json"));
@@ -145,8 +147,8 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.status.where == "/colour");
         REQUIRE(l.exists);
     }
-    SECTION("version 8 is unsupported_version") {
-        const SettingsLoad l = loadSettings(dataFile("settings-version-8.json"));
+    SECTION("version 9 is unsupported_version") {
+        const SettingsLoad l = loadSettings(dataFile("settings-version-9.json"));
         REQUIRE(l.status.code == ErrorCode::UnsupportedVersion);
     }
     SECTION("a version 3 file may not carry the engine") {
@@ -198,8 +200,8 @@ TEST_CASE("settingsToJson validates against the schema", "[core][settings][schem
         const auto json = nlohmann::json::parse(plynth::test::readTextFile(dataFile(name)));
         REQUIRE(plynth::test::schemaProblem("settings.schema.json", json).empty());
     }
-    for (const char* name : {"settings-unknown-field.json", "settings-version-8.json", "settings-bad-engine.json",
-                                  "settings-v3-with-engine.json", "settings-v2.json", "settings-v6.json"}) {
+    for (const char* name : {"settings-unknown-field.json", "settings-version-9.json", "settings-bad-engine.json",
+                                  "settings-v3-with-engine.json", "settings-v2.json", "settings-v6.json", "settings-v7.json"}) {
         INFO(name);
         const auto json = nlohmann::json::parse(plynth::test::readTextFile(dataFile(name)));
         REQUIRE_FALSE(plynth::test::schemaProblem("settings.schema.json", json).empty());
@@ -440,7 +442,7 @@ TEST_CASE("the side panel and the window places are refused in older files and c
     CHECK(where(R"({"format": "plynth-settings", "version": 5, "windows": {"assets": 3}})") == "/windows/assets");
 }
 
-TEST_CASE("a version 6 settings file reads the panel defaults and is written as version 7", "[core][settings][migrate]") {
+TEST_CASE("a version 6 settings file reads the panel defaults and is written as the current version", "[core][settings][migrate]") {
     plynth::test::TempDir tmp("settings-v6");
     const SettingsLoad l = loadSettings(dataFile("settings-v6.json"));
     plynth::test::requireOk(l.status);
@@ -449,7 +451,9 @@ TEST_CASE("a version 6 settings file reads the panel defaults and is written as 
     CHECK(l.settings.sidePanelTab == "selection");
     CHECK_FALSE(l.settings.bottomPanelOpen);
     CHECK(l.settings.bottomPanelHeight == 0);
-    CHECK(l.settings.bottomPanelTab == "terminal");
+    CHECK(l.settings.bottomPanelTab == "problems");
+    CHECK(l.settings.interfaceScale == 100);
+    CHECK(l.settings.autosaveSeconds == 30);
     CHECK_FALSE(l.settings.railPinned);
     CHECK(l.settings.sectionFolds.empty());
     CHECK_FALSE(l.settings.exportInOwnWindow);
@@ -461,11 +465,13 @@ TEST_CASE("a version 6 settings file reads the panel defaults and is written as 
     const fs::path file = tmp.path() / "settings.json";
     plynth::test::requireOk(saveSettings(l.settings, file));
     const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
-    CHECK(saved.at("version") == 7);
+    CHECK(saved.at("version") == 8);
+    CHECK(saved.at("interface_scale") == 100);
+    CHECK(saved.at("autosave_seconds") == 30);
     CHECK(saved.at("side_panel").at("tab") == "selection");
     CHECK(saved.at("bottom_panel").at("open") == false);
     CHECK(saved.at("bottom_panel").at("height") == 0);
-    CHECK(saved.at("bottom_panel").at("tab") == "terminal");
+    CHECK(saved.at("bottom_panel").at("tab") == "problems");
     CHECK(saved.at("rail").at("pinned") == false);
     CHECK(saved.at("side_panel").at("folds").empty());
     CHECK(saved.at("export_page").at("own_window") == false);
@@ -479,7 +485,7 @@ TEST_CASE("every inspector and bottom panel tab and the rail pin survive a save 
     for (std::size_t i = 0; i < kInspectorTabs.size(); ++i) {
         MachineSettings s;
         s.sidePanelTab = std::string(kInspectorTabs[i]);
-        s.bottomPanelTab = std::string(kBottomPanelTabs[i]);
+        s.bottomPanelTab = std::string(kBottomPanelTabs[i % kBottomPanelTabs.size()]);
         s.bottomPanelOpen = i % 2 == 0;
         s.bottomPanelHeight = 120 + static_cast<int>(i) * 50;
         s.railPinned = i % 2 == 1;
@@ -522,10 +528,73 @@ TEST_CASE("bad panel tabs, heights and rail values are refused with their pointe
     CHECK(where(R"({"format": "plynth-settings", "version": 7, "export_page": true})") == "/export_page");
     CHECK(where(R"({"format": "plynth-settings", "version": 6, "export_page": {"own_window": true}})") == "/export_page");
 
-    const auto badTab = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "side_panel": {"tab": "assets"}})");
+    const auto badTab = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "side_panel": {"tab": "assets"}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badTab).empty());
-    const auto badHeight = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"height": 20000}})");
+    const auto badHeight = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "bottom_panel": {"height": 20000}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badHeight).empty());
-    const auto badFold = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "side_panel": {"folds": {"Asset": 1}}})");
+    const auto badFold = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "side_panel": {"folds": {"Asset": 1}}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badFold).empty());
+}
+
+TEST_CASE("a version 7 settings file keeps its side tab, reads a terminal bottom tab as problems and is written as version 8",
+          "[core][settings][migrate]") {
+    plynth::test::TempDir tmp("settings-v7");
+    const SettingsLoad l = loadSettings(dataFile("settings-v7.json"));
+    plynth::test::requireOk(l.status);
+    CHECK(l.settings.sidePanelTab == "project");
+    CHECK(l.settings.bottomPanelTab == "problems");
+    CHECK(l.settings.bottomPanelOpen);
+    CHECK(l.settings.bottomPanelHeight == 300);
+    CHECK(l.settings.interfaceScale == 100);
+    CHECK(l.settings.autosaveSeconds == kDefaultAutosaveSeconds);
+    CHECK(l.settings.railPinned);
+
+    const auto v7 = nlohmann::json::parse(plynth::test::readTextFile(dataFile("settings-v7.json")));
+    CHECK(plynth::test::schemaProblem("settings.v7.schema.json", v7).empty());
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", v7).empty());
+
+    const fs::path file = tmp.path() / "settings.json";
+    plynth::test::requireOk(saveSettings(l.settings, file));
+    const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
+    CHECK(saved.at("version") == 8);
+    CHECK(saved.at("bottom_panel").at("tab") == "problems");
+    CHECK(saved.at("side_panel").at("tab") == "project");
+    CHECK(saved.at("interface_scale") == 100);
+    CHECK(saved.at("autosave_seconds") == 30);
+    CHECK(plynth::test::schemaProblem("settings.schema.json", saved).empty());
+}
+
+TEST_CASE("the terminal side tab, the interface scale and the autosave interval survive a save and a load",
+          "[core][settings]") {
+    plynth::test::TempDir tmp("settings-v8");
+    const fs::path file = tmp.path() / "settings.json";
+    for (const int scale : kInterfaceScales) {
+        MachineSettings s;
+        s.sidePanelTab = "terminal";
+        s.interfaceScale = scale;
+        s.autosaveSeconds = scale == 100 ? kMinAutosaveSeconds : kMaxAutosaveSeconds;
+        plynth::test::requireOk(saveSettings(s, file));
+        const SettingsLoad l = loadSettings(file);
+        plynth::test::requireOk(l.status);
+        CHECK(l.settings == s);
+        CHECK(plynth::test::schemaProblem("settings.schema.json", nlohmann::json::parse(settingsToJson(s).dump())).empty());
+    }
+}
+
+TEST_CASE("a bad interface scale or autosave interval is refused with its pointer", "[core][settings]") {
+    MachineSettings s;
+    const auto where = [&](const char* text) { return settingsFromJson(Json::parse(text), s).where; };
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "interface_scale": 110})") == "/interface_scale");
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "interface_scale": "125"})") == "/interface_scale");
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "autosave_seconds": 9})") == "/autosave_seconds");
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "autosave_seconds": 601})") == "/autosave_seconds");
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "autosave_seconds": 30.5})") == "/autosave_seconds");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "interface_scale": 125})") == "/interface_scale");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "autosave_seconds": 30})") == "/autosave_seconds");
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "bottom_panel": {"tab": "terminal"}})") == "/bottom_panel/tab");
+
+    const auto badScale = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "interface_scale": 110})");
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badScale).empty());
+    const auto badSave = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "autosave_seconds": 5})");
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badSave).empty());
 }

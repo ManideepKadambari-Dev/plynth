@@ -88,6 +88,7 @@ add_executable(plynth WIN32
     src/dialogs/StyleDialog.h
     src/dialogs/StyleDialog.cpp
     src/dialogs/NewProjectDialog.h
+    src/dialogs/PlainForm.h
     src/dialogs/NewProjectDialog.cpp
     src/dialogs/PackDialog.h
     src/dialogs/PackDialog.cpp

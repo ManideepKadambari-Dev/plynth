@@ -12,9 +12,9 @@ The setup check only looks, with one exception. It downloads Blender when you pr
 
 ## The screen
 
-The setup check is one card for each item. A card shows the name, a state chip (the state word), the version and place that was found in the mono font, a sentence about what was found and a sentence about what to do, with one button for the fix. Optional items say "(optional)" in their title. The summary at the top says "Ready" or "2 items need you". While the check runs, a progress line says what it is looking for.
+The setup check is one card for each item. A card shows the name, a state chip (the state word), the version and place that was found in the mono font, a sentence about what was found and a sentence about what to do, with one button for the fix. Items that need you come first. Blender and its version share one card. Optional items say "(optional)" in their title. The summary at the top says "Ready" or "2 items need you". While the check runs, a progress line says what it is looking for.
 
-Press **Check again** after you change something outside Plynth, for example after installing Blender. Press **Continue** to close the screen. When everything required is found, it does not open by itself again until Plynth is updated.
+**Open settings** opens Settings, where the folders and the Blender path can also be changed. Press **Check again** after you change something outside Plynth, for example after installing Blender. Press **Continue** to close the screen. When everything required is found, it does not open by itself again until Plynth is updated.
 
 ### What the state words mean
 
@@ -119,7 +119,7 @@ Your choices are saved in one file for your Windows account:
 %APPDATA%\Plynth\settings.json
 ```
 
-`%APPDATA%` is the Roaming folder of your Windows account. Type `%APPDATA%\Plynth` in the Explorer address bar to open it. The file holds where you left the inspector (open, width and tab), the bottom panel (open, height and tab) and the tool rail (pinned or not), the library folder, the projects folder, the Blender you chose, whether to keep imported zips, the triangle warning limit and the Plynth version whose setup check last passed. You can read it in any text editor. The usual way to change it is the setup check or `plynth settings set`.
+`%APPDATA%` is the Roaming folder of your Windows account. Type `%APPDATA%\Plynth` in the Explorer address bar to open it. The file holds where you left the inspector (open, width and tab), the bottom panel (open, height and tab) and the tool rail (pinned or not), the library folder, the projects folder, the Blender you chose, whether to keep imported zips, the triangle warning limit, the interface scale, the autosave interval and the Plynth version whose setup check last passed. You can read it in any text editor. The usual way to change it is the setup check or `plynth settings set`.
 
 Settings belong to the computer, not to a project, so they are not saved in your project folders.
 

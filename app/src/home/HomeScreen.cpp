@@ -87,6 +87,29 @@ int cardPictureHeight()
     return t.thumbnailTile() + t.pagePadding();
 }
 
+// The title of a sample plan from its file name: "apartment-01" is "Apartment 1" and "house-01-ground" is
+// "House 1, ground".
+QString samplePlanTitle(const QString& fileName)
+{
+    const QStringList words = fileName.split(QLatin1Char('-'), Qt::SkipEmptyParts);
+    if (words.isEmpty())
+        return fileName;
+    QString title = words.front();
+    title[0] = title[0].toUpper();
+    qsizetype next = 1;
+    if (next < words.size()) {
+        bool number = false;
+        const int value = words[next].toInt(&number);
+        if (number) {
+            title += QLatin1Char(' ') + QString::number(value);
+            ++next;
+        }
+    }
+    if (next < words.size())
+        title += QStringLiteral(", ") + words.mid(next).join(QLatin1Char(' '));
+    return title;
+}
+
 // The size of the small picture at the left of a sample row.
 QSize rowPictureSize()
 {
@@ -502,6 +525,11 @@ QWidget* HomeScreen::buildSide()
         QDesktopServices::openUrl(QUrl::fromLocalFile(host_.projectsFolder()));
     });
     foot->addWidget(projectsLink_);
+    QPushButton* settingsLink = roleButton(tr("Settings"), Role::Link,
+                                           tr("Open Settings to change the folders, the Blender and the interface size"), side);
+    settingsLink->setCursor(Qt::PointingHandCursor);
+    connect(settingsLink, &QPushButton::clicked, this, &HomeScreen::settingsRequested);
+    foot->addWidget(settingsLink);
     foot->addSpacing(t.gapTight());
 
     versionLabel_ = roleLabel(tr("Plynth %1").arg(QString::fromUtf8(plynth::version().data(),
@@ -646,7 +674,7 @@ void HomeScreen::fillSide()
         if (!images.isEmpty())
             startSection(tr("Sample plans"));
         for (const QFileInfo& image : images) {
-            auto* row = new ThumbRow(image.completeBaseName(), tr("Plan image"), samplesBox_);
+            auto* row = new ThumbRow(samplePlanTitle(image.completeBaseName()), tr("Plan image"), samplesBox_);
             row->setToolTip(tr("Start a new project with this sample as the plan image of floor 1"));
             samplesColumn_->addWidget(row);
             sideStops_.append(row);
@@ -715,7 +743,7 @@ void HomeScreen::fillSide()
     projectsLink_->setToolTip(unreachable.isEmpty()
                                   ? tr("Open the folder where new projects go: %1").arg(folder)
                                   : tr("The projects folder %1 cannot be reached now, so new projects go to %2. "
-                                       "Unlock or connect its drive, or pick another folder in the setup check")
+                                       "Unlock or connect its drive, or pick another folder in Settings")
                                         .arg(unreachable, folder));
 }
 

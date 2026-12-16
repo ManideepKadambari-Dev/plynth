@@ -204,10 +204,10 @@ MaterialsPanel::MaterialsPanel(LibraryHost& host, QWidget* parent) : QWidget(par
     buildControls(column);
 
     pages_ = new QStackedWidget(this);
-    noLibrary_ = new EmptyState("folder", tr("No library folder is set."), pages_);
-    QPushButton* openSetup = noLibrary_->setAction(tr("Open setup check"), Role::Primary);
-    openSetup->setToolTip(tr("Open the setup check to choose or create the library folder"));
-    connect(openSetup, &QPushButton::clicked, this, &MaterialsPanel::setupRequested);
+    noLibrary_ = new EmptyState("folder", LibraryHost::noLibraryTitle(), pages_);
+    QPushButton* openSetup = noLibrary_->setAction(tr("Open Settings"), Role::Primary);
+    openSetup->setToolTip(tr("Open Settings to choose or create the library folder"));
+    connect(openSetup, &QPushButton::clicked, &host_, &LibraryHost::requestChooseLibrary);
     pages_->addWidget(noLibrary_);
     noMaterials_ = new EmptyState("materials", tr("No materials yet. Materials you add to the library show up here, with their thumbnails."),
                                   pages_);
@@ -646,7 +646,7 @@ void MaterialsPanel::refresh()
     controls_->setVisible(open);
     if (!open) {
         refreshing_ = true;
-        noLibrary_->setLine(host_.libraryProblem().isEmpty() ? tr("No library folder is set.") : host_.libraryProblem());
+        noLibrary_->setLine(host_.libraryMessage());
         pages_->setCurrentWidget(noLibrary_);
         model_->clear();
         current_.reset();

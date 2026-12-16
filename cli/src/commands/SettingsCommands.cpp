@@ -17,12 +17,16 @@ struct SetOptions {
     std::string keepZips;
     std::string updateCheck;
     long long triangleWarning = 0;
+    long long interfaceScale = 0;
+    long long autosaveSeconds = 0;
     bool hasLibrary = false;
     bool hasProjects = false;
     bool hasBlender = false;
     bool hasKeepZips = false;
     bool hasUpdateCheck = false;
     bool hasTriangleWarning = false;
+    bool hasInterfaceScale = false;
+    bool hasAutosaveSeconds = false;
 };
 
 // The settings as printed by settings show and settings set.
@@ -56,7 +60,8 @@ Answer settingsShow() {
 Answer settingsSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "settings set";
     if (!options.hasLibrary && !options.hasProjects && !options.hasBlender &&
-        !options.hasKeepZips && !options.hasUpdateCheck && !options.hasTriangleWarning) {
+        !options.hasKeepZips && !options.hasUpdateCheck && !options.hasTriangleWarning && !options.hasInterfaceScale &&
+        !options.hasAutosaveSeconds) {
         return badArguments(command, "bad_arguments", "Give at least one option to change. Run 'plynth help'.");
     }
     const SettingsLoad loaded = loadSettings();
@@ -111,6 +116,18 @@ Answer settingsSet(const RunContext& context, const SetOptions& options) {
         }
         settings.triangleWarning = options.triangleWarning;
     }
+    if (options.hasInterfaceScale) {
+        if (const Status checked = checkInterfaceScale(options.interfaceScale); !checked.ok()) {
+            return failure(command, checked);
+        }
+        settings.interfaceScale = static_cast<int>(options.interfaceScale);
+    }
+    if (options.hasAutosaveSeconds) {
+        if (const Status checked = checkAutosaveSeconds(options.autosaveSeconds); !checked.ok()) {
+            return failure(command, checked);
+        }
+        settings.autosaveSeconds = static_cast<int>(options.autosaveSeconds);
+    }
 
     const Status saved = saveSettings(settings);
     if (!saved.ok()) {
@@ -124,7 +141,7 @@ Answer settingsSet(const RunContext& context, const SetOptions& options) {
 std::vector<CommandSpec> settingsCommands() {
     CommandSpec show;
     show.words = {"settings", "show"};
-    show.description = "Show the machine settings: library, projects folder, Blender and import options.";
+    show.description = "Show the machine settings: library, projects folder, Blender, interface scale, autosave and import options.";
     show.setup = [](CLI::App&) -> Handler {
         return [](const RunContext&) { return settingsShow(); };
     };
@@ -155,6 +172,14 @@ std::vector<CommandSpec> settingsCommands() {
                        "Imports with more triangles than this get a warning.")
             ->type_name("number")
             ->each([options](const std::string&) { options->hasTriangleWarning = true; });
+        sub.add_option("--interface-scale", options->interfaceScale,
+                       "Size of everything in the app in percent: 100, 125 or 150. Applies after a restart.")
+            ->type_name("100|125|150")
+            ->each([options](const std::string&) { options->hasInterfaceScale = true; });
+        sub.add_option("--autosave-seconds", options->autosaveSeconds,
+                       "How often the open project is autosaved, 10 to 600 seconds.")
+            ->type_name("seconds")
+            ->each([options](const std::string&) { options->hasAutosaveSeconds = true; });
         return [options](const RunContext& context) { return settingsSet(context, *options); };
     };
 

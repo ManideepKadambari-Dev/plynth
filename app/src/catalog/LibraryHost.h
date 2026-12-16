@@ -67,6 +67,9 @@ public:
     // tooltip of a control that needs a library.
     static QString noLibraryTitle();  // "Choose a library folder"
     static QString noLibraryReason(); // "Needs a library folder. Choose one in Settings."
+    // The one sentence a place shows while no library is open: noLibraryTitle(), or the saved problem when it is not
+    // about a missing folder and has no command line steps in it.
+    QString libraryMessage() const;
     // Asks the window to open Settings on its folders page. Any view may call it.
     void requestChooseLibrary() { emit chooseLibraryRequested(); }
 

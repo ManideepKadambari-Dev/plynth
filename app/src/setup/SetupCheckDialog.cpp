@@ -40,6 +40,7 @@
 #include <chrono>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace plynth::app {
 
@@ -162,6 +163,49 @@ QPushButton* cardButton(Card* card, const QString& text, Role role, const QStrin
     return button;
 }
 
+
+// How far up the list a card goes: items that block first, then ones that want a look, then the rest.
+int cardRank(const plynth::SetupItem& item)
+{
+    if (item.blocks())
+        return 0;
+    if (item.state == plynth::CheckState::NeedsAttention)
+        return 1;
+    return 2;
+}
+
+// The cards of a report: the Blender and Blender version items become one card that shows the version, and
+// the cards that fail come first. Items of the same rank keep the order core gave them.
+std::vector<plynth::SetupItem> cardsToShow(const std::vector<plynth::SetupItem>& items)
+{
+    std::vector<plynth::SetupItem> cards;
+    const plynth::SetupItem* version = nullptr;
+    for (const plynth::SetupItem& item : items)
+        if (item.id == plynth::kCheckBlenderVersion)
+            version = &item;
+    for (const plynth::SetupItem& item : items) {
+        if (item.id == plynth::kCheckBlenderVersion)
+            continue;
+        cards.push_back(item);
+        if (item.id != plynth::kCheckBlender || version == nullptr)
+            continue;
+        plynth::SetupItem& merged = cards.back();
+        if (!version->version.empty())
+            merged.version = version->version;
+        if (version->state != plynth::CheckState::Found && version->state != plynth::CheckState::NotChecked) {
+            merged.state = version->state;
+            merged.detail = version->detail;
+            merged.action = version->action;
+        } else if (merged.state == plynth::CheckState::Found && version->state == plynth::CheckState::Found &&
+                   !version->detail.empty()) {
+            merged.detail = version->detail;
+        }
+    }
+    std::stable_sort(cards.begin(), cards.end(),
+                     [](const plynth::SetupItem& a, const plynth::SetupItem& b) { return cardRank(a) < cardRank(b); });
+    return cards;
+}
+
 }
 
 // Builds the summary, the scrolling list of rows and the two buttons, then starts the first check.
@@ -205,6 +249,11 @@ SetupCheckDialog::SetupCheckDialog(LibraryHost& host, QWidget* parent, UpdateCon
     summary_->setToolTip(tr("The result of the check"));
     head->addWidget(summary_);
     head->addStretch(1);
+    QPushButton* moreSettings =
+        parts::button(tr("Open settings"), Role::Ghost, tr("Open Settings to change the folders and the Blender path"), this);
+    moreSettings->setAutoDefault(false);
+    connect(moreSettings, &QPushButton::clicked, this, &SetupCheckDialog::settingsRequested);
+    head->addWidget(moreSettings);
     content()->addLayout(head);
 
     // The note and the progress of a running check share one place, so nothing moves when a check starts or ends.
@@ -342,7 +391,7 @@ void SetupCheckDialog::rebuildRows()
             w->deleteLater();
         delete item;
     }
-    for (const plynth::SetupItem& item : report_->items)
+    for (const plynth::SetupItem& item : cardsToShow(report_->items))
         addRow(item);
     addUpdateRow();
     rows_->addStretch(1);
@@ -431,14 +480,18 @@ void SetupCheckDialog::addRow(const plynth::SetupItem& item)
             combo->setToolTip(tr("Every Blender found on this computer. Pick the one Plynth should use"));
             for (std::size_t i = 0; i < report_->blenderInstalls.size(); ++i) {
                 const plynth::BlenderInstall& install = report_->blenderInstalls[i];
-                QStringList where;
-                for (plynth::BlenderSource source : install.sources)
-                    where << QString::fromUtf8(plynth::blenderSourceName(source).data());
                 const QString version = install.version ? fromCore(plynth::formatBlenderVersion(*install.version))
                                                         : tr("unknown");
-                combo->addItem(QStringLiteral("%1  (%2)%3")
-                                   .arg(version, where.join(QStringLiteral(", ")),
-                                        install.usable() ? QString() : tr("  cannot be used")),
+                QString label = version;
+                for (std::size_t other = 0; other < report_->blenderInstalls.size(); ++other) {
+                    const plynth::BlenderInstall& again = report_->blenderInstalls[other];
+                    if (other != i && again.version == install.version) {
+                        label += QStringLiteral("  (%1)").arg(
+                            QString::fromStdWString(install.executable.parent_path().filename().wstring()));
+                        break;
+                    }
+                }
+                combo->addItem(label + (install.usable() ? QString() : tr("  cannot be used")),
                                QString::fromStdWString(install.executable.wstring()));
                 combo->setItemData(static_cast<int>(i), plainToolTip(displayPath(install.executable)), Qt::ToolTipRole);
             }

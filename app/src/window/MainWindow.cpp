@@ -556,6 +556,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(home_, &HomeScreen::openSampleRequested, this, [this](const QString& file) { startNewProject(file); });
     connect(home_, &HomeScreen::setupRequested, this, &MainWindow::openSetupCheck);
+    connect(home_, &HomeScreen::settingsRequested, this, &MainWindow::showSettingsFolders);
     connect(home_, &HomeScreen::helpPageRequested, this, [this](const QString& page) { guide_->openHelp(page); });
     connect(home_, &HomeScreen::backRequested, this, &MainWindow::showWork);
     connect(canvas_, &PlanCanvas::zoomChanged, this, [this](double zoom) {
@@ -740,9 +741,10 @@ MainWindow::MainWindow(QWidget* parent)
     connect(outsideJob_, &OutsideJobWatch::changed, this, &MainWindow::updateBuildUi);
     connect(outsideJob_, &OutsideJobWatch::ended, this, &MainWindow::outsideJobEnded);
     connect(banner_, &ReadOnlyBanner::unlockRequested, this, &MainWindow::unlockNow);
+    connect(host_, &LibraryHost::chooseLibraryRequested, this, &MainWindow::showSettingsFolders);
 
     autosaveTimer_ = new QTimer(this);
-    autosaveTimer_->setInterval(plynth::kAutosaveIntervalSeconds * 1000);
+    autosaveTimer_->setInterval(host_->settings().autosaveSeconds * 1000);
     connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::runAutosave);
     autosaveTimer_->start();
 
@@ -1625,6 +1627,7 @@ void MainWindow::openSetupCheck()
     }
     setupDialog_ = new SetupCheckDialog(*host_, dialogParent(), updates_);
     setupDialog_->setAttribute(Qt::WA_DeleteOnClose);
+    connect(setupDialog_, &SetupCheckDialog::settingsRequested, this, &MainWindow::showSettingsFolders);
     setupDialog_->open();
 }
 
@@ -1873,8 +1876,10 @@ bool MainWindow::furnishRoomForCheck(const QString& roomId, const QString& prese
 void MainWindow::showSettingsDialog(bool wait, const QString& skillsFolder)
 {
     if (settingsDialog_ == nullptr) {
-        settingsDialog_ = new SettingsDialog(dialogParent());
+        settingsDialog_ = new SettingsDialog(*host_, dialogParent());
         settingsDialog_->setAttribute(Qt::WA_DeleteOnClose);
+        connect(settingsDialog_, &SettingsDialog::autosaveChanged, this,
+                [this]() { autosaveTimer_->setInterval(host_->settings().autosaveSeconds * 1000); });
     }
     if (!skillsFolder.isEmpty())
         settingsDialog_->installInto(skillsFolder, false);
@@ -1883,6 +1888,15 @@ void MainWindow::showSettingsDialog(bool wait, const QString& skillsFolder)
         return;
     }
     settingsDialog_->open();
+}
+
+// Opens Settings on its Folders page without waiting, for the places that need a library folder, Blender or the
+// projects folder.
+void MainWindow::showSettingsFolders()
+{
+    showSettingsDialog(false);
+    settingsDialog_->showPage(SettingsDialog::Page::Folders);
+    settingsDialog_->raise();
 }
 
 // For checks only: places a light as the Light tool does.

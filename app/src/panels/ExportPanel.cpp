@@ -1118,7 +1118,7 @@ void ExportPanel::addChecksLine(const plynth::ExportReport* report, const Export
     } else if (state.built) {
         makeInert(chip(Tone::Success, tr("Built"), tr("The project has a build to export")));
     } else {
-        StateChip* build = chip(Tone::Neutral, tr("Not built"), tr("Build the building first (Ctrl+B)"));
+        StateChip* build = chip(Tone::Neutral, tr("Not built yet"), tr("Build the building first (Ctrl+B)"));
         if (state.running)
             makeInert(build);
         else
