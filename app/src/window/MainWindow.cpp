@@ -84,7 +84,9 @@
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/DeckCommands.h>
+#include <plynth/core/commands/ClipboardCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/PlanClip.h>
 #include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/LightingCommands.h>
 #include <plynth/core/commands/ExportBudgetCommands.h>
@@ -134,6 +136,7 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QMimeData>
+#include <QClipboard>
 #include <QPainter>
 #include <QPixmap>
 #include <QPainterPath>
@@ -1289,6 +1292,26 @@ void MainWindow::buildMenus()
                                   tr("Delete the selected item and what depends on it (Delete)"),
                                   {QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace)});
     connect(deleteAction_, &QAction::triggered, this, &MainWindow::deleteSelection);
+    edit->addSeparator();
+    // The four clipboard shortcuts work only while the plan area has the keyboard, so a text field or the terminal keeps
+    // its own Ctrl+C, Ctrl+V and Ctrl+A.
+    copyAction_ = addMenuAction(edit, tr("&Copy"), tr("Copy the selected plan objects (Ctrl+C)"),
+                                {QKeySequence(Qt::CTRL | Qt::Key_C)});
+    connect(copyAction_, &QAction::triggered, this, &MainWindow::copySelection);
+    pasteAction_ = addMenuAction(edit, tr("&Paste"), tr("Paste the copied plan objects onto the shown floor (Ctrl+V)"),
+                                 {QKeySequence(Qt::CTRL | Qt::Key_V)});
+    connect(pasteAction_, &QAction::triggered, this, &MainWindow::pasteClipboard);
+    duplicateAction_ = addMenuAction(edit, tr("D&uplicate"), tr("Copy and paste the selected plan objects in one step (Ctrl+D)"),
+                                     {QKeySequence(Qt::CTRL | Qt::Key_D)});
+    connect(duplicateAction_, &QAction::triggered, this, &MainWindow::duplicateSelection);
+    selectAllAction_ = addMenuAction(edit, tr("Select &all"), tr("Select every object on the shown floor (Ctrl+A)"),
+                                     {QKeySequence(Qt::CTRL | Qt::Key_A)});
+    connect(selectAllAction_, &QAction::triggered, this, &MainWindow::selectAllOnFloor);
+    for (QAction* action : {copyAction_, pasteAction_, duplicateAction_, selectAllAction_}) {
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        splitter_->addAction(action);
+    }
+    connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateClipboardActions);
     updateDeleteAction();
     edit->addSeparator();
     styleAction_ = addMenuAction(edit, tr("St&yle..."),
@@ -2824,6 +2847,7 @@ void MainWindow::refreshOverlay()
 void MainWindow::refreshSelection()
 {
     canvas_->setSelection(selection_->kind(), selection_->id());
+    canvas_->setSelectionSet(selection_->entries());
     updateSelectionViewButtons();
     updateToolActions();
     updateDeleteAction();
@@ -2854,11 +2878,28 @@ void MainWindow::sizeWallView()
     splitter_->setSizes({total - below, below});
 }
 
-// Deletes the selected item with everything that depends on it, as one undo step.
+// Deletes the selected objects with everything that depends on them, as one undo step.
 void MainWindow::deleteSelection()
 {
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
+    if (selection_->isMany()) {
+        std::vector<plynth::Id> ids;
+        for (const SelectionEntry& entry : selection_->entries())
+            if (objectKindOf(entry.kind).has_value() && entry.id != QLatin1String(kGroundSelection))
+                ids.push_back(entry.id.toStdString());
+        if (ids.empty())
+            return;
+        plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), ids);
+        if (!build.status.ok()) {
+            statusBar_->showMessage(fromCore(build.status.message));
+            return;
+        }
+        const plynth::Status status = doc_.execute(std::move(build.command));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     const std::string id = selection_->id().toStdString();
     // The ground has no id in the plan, so deleting it turns it off. Every other site element goes through the
     // delete builder below.
@@ -2880,11 +2921,149 @@ void MainWindow::deleteSelection()
         statusBar_->showMessage(fromCore(status.message));
 }
 
+// The ids of the selected plan objects that copy and duplicate take, in selection order.
+static std::vector<plynth::Id> copyableIds(const Selection& selection)
+{
+    std::vector<plynth::Id> ids;
+    for (const SelectionEntry& entry : selection.entries())
+        if (objectKindOf(entry.kind).has_value() && entry.id != QLatin1String(kGroundSelection))
+            ids.push_back(entry.id.toStdString());
+    return ids;
+}
+
+// Puts the selected objects on the clipboard as a clip: the mime type application/x-plynth-clip and the same JSON as
+// plain text.
+void MainWindow::copySelection()
+{
+    const std::vector<plynth::Id> ids = copyableIds(*selection_);
+    if (ids.empty())
+        return;
+    const plynth::ClipBuild build = plynth::copyObjects(doc_.plan(), ids);
+    if (!build.status.ok()) {
+        statusBar_->showMessage(fromCore(build.status.message));
+        return;
+    }
+    const QString text = QString::fromStdString(plynth::clipToJson(build.clip).dump());
+    auto* data = new QMimeData;
+    data->setData(QStringLiteral("application/x-plynth-clip"), text.toUtf8());
+    data->setText(text);
+    QApplication::clipboard()->setMimeData(data);
+    lastClipText_ = text;
+    lastClipFolder_ = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
+    statusBar_->showMessage(tr("Copied %n object(s).", nullptr, static_cast<int>(ids.size())));
+}
+
+// Selects what a paste or duplicate added and tells what could not be pasted.
+void MainWindow::showPasted(const std::vector<plynth::ObjectRef>& pasted, const std::vector<std::string>& skipped,
+                            const QString& verb)
+{
+    QList<SelectionEntry> entries;
+    for (const plynth::ObjectRef& object : pasted) {
+        const SelectionKind kind = selectionKindOf(object.kind);
+        if (kind != SelectionKind::None)
+            entries.append(SelectionEntry{kind, QString::fromStdString(object.id)});
+    }
+    selection_->setMany(entries);
+    QString text = tr("%1 %n object(s).", nullptr, static_cast<int>(pasted.size())).arg(verb);
+    for (const std::string& sentence : skipped)
+        text += QLatin1Char(' ') + fromCore(sentence);
+    statusBar_->showMessage(text);
+}
+
+// Pastes the clip on the clipboard onto the shown floor. On the floor it was copied from, the copies move by
+// kPasteOffset so they do not sit on the originals; on another floor or project they keep their place.
+void MainWindow::pasteClipboard()
+{
+    const plynth::Floor* floor = focus_->floor();
+    if (floor == nullptr || doc_.isReadOnly())
+        return;
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    QString text;
+    if (data != nullptr && data->hasFormat(QStringLiteral("application/x-plynth-clip")))
+        text = QString::fromUtf8(data->data(QStringLiteral("application/x-plynth-clip")));
+    else if (data != nullptr)
+        text = data->text();
+    const plynth::Json json = plynth::Json::parse(text.toStdString(), nullptr, false);
+    if (json.is_discarded() || !json.is_object()) {
+        statusBar_->showMessage(tr("The clipboard holds no Plynth objects."));
+        return;
+    }
+    const plynth::ClipRead read = plynth::clipFromJson(json);
+    if (!read.status.ok()) {
+        statusBar_->showMessage(fromCore(read.status.message));
+        return;
+    }
+    const bool sameFloor = text == lastClipText_ && read.clip.fromFloor == floor->id &&
+                           lastClipFolder_ == (doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
+    const double shift = sameFloor ? plynth::kPasteOffset : 0.0;
+    auto command = std::make_unique<plynth::PasteObjectsCommand>(read.clip, floor->id, plynth::Vec2{shift, shift});
+    plynth::PasteObjectsCommand* paste = command.get();
+    const plynth::Status status = doc_.execute(std::move(command));
+    if (!status.ok()) {
+        statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
+    showPasted(paste->pasted(), paste->skipped(), tr("Pasted"));
+}
+
+// Copies the selected objects and pastes them on their own floor, moved by kPasteOffset.
+void MainWindow::duplicateSelection()
+{
+    if (doc_.isReadOnly())
+        return;
+    const std::vector<plynth::Id> ids = copyableIds(*selection_);
+    if (ids.empty())
+        return;
+    plynth::DuplicateBuild build = plynth::makeDuplicateCommand(doc_.plan(), ids);
+    if (!build.status.ok()) {
+        statusBar_->showMessage(fromCore(build.status.message));
+        return;
+    }
+    plynth::PasteObjectsCommand* paste = build.command.get();
+    const plynth::Status status = doc_.execute(std::move(build.command));
+    if (!status.ok()) {
+        statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
+    showPasted(paste->pasted(), paste->skipped(), tr("Duplicated"));
+}
+
+// Selects every object of the shown floor.
+void MainWindow::selectAllOnFloor()
+{
+    const plynth::Floor* floor = focus_->floor();
+    if (floor == nullptr)
+        return;
+    QList<SelectionEntry> entries;
+    for (const plynth::ObjectRef& object : plynth::objectsOnFloor(doc_.plan(), floor->id)) {
+        const SelectionKind kind = selectionKindOf(object.kind);
+        if (kind != SelectionKind::None)
+            entries.append(SelectionEntry{kind, QString::fromStdString(object.id)});
+    }
+    selection_->setMany(entries);
+}
+
+// Turns Copy, Paste, Duplicate and Select all on only when they can work now.
+void MainWindow::updateClipboardActions()
+{
+    if (copyAction_ == nullptr)
+        return;
+    const bool editable = !doc_.isReadOnly();
+    const bool objects = !copyableIds(*selection_).empty();
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    const bool clip = data != nullptr && (data->hasFormat(QStringLiteral("application/x-plynth-clip")) || data->hasText());
+    copyAction_->setEnabled(objects);
+    duplicateAction_->setEnabled(objects && editable);
+    pasteAction_->setEnabled(clip && editable && focus_->floor() != nullptr);
+    selectAllAction_->setEnabled(focus_->floor() != nullptr);
+}
+
 // Enables Delete only with a selection on an editable project.
 void MainWindow::updateDeleteAction()
 {
     if (deleteAction_ != nullptr)
         deleteAction_->setEnabled(!selection_->isEmpty() && selection_->kind() != SelectionKind::RoofSection && !doc_.isReadOnly());
+    updateClipboardActions();
 }
 
 // Clears the selection when its item is gone, for example after undo or a reload.
@@ -2893,6 +3072,15 @@ void MainWindow::validateSelection()
     if (selection_->isEmpty())
         return;
     const plynth::Floor* floor = focus_->floor();
+    if (selection_->isMany()) {
+        QList<SelectionEntry> keep;
+        for (const SelectionEntry& entry : selection_->entries())
+            if (floor != nullptr && selectionExists(doc_.plan(), *floor, entry.kind, entry.id.toStdString()))
+                keep.append(entry);
+        if (keep.size() != selection_->count())
+            selection_->setMany(keep);
+        return;
+    }
     const bool found = floor != nullptr && selectionExists(doc_.plan(), *floor, selection_->kind(), selection_->id().toStdString());
     if (!found)
         selection_->clear();

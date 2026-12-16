@@ -177,6 +177,8 @@ add_executable(plynth WIN32
     src/panels/FacadeTrimGroup.cpp
     src/panels/BelowGroundGroup.h
     src/panels/BelowGroundGroup.cpp
+    src/panels/MultiSelectionGroup.h
+    src/panels/MultiSelectionGroup.cpp
     src/panels/OpeningFitGroup.h
     src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h

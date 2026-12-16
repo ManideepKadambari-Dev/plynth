@@ -21,6 +21,7 @@
 #include "panels/LightPlanGroup.h"
 #include "panels/LookGroup.h"
 #include "panels/RailingGroup.h"
+#include "panels/MultiSelectionGroup.h"
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
@@ -278,6 +279,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     // Built last so the pages above keep their numbers.
     buildFloorPage();
     buildEmptyPage();
+    buildMultiPage();
     buildWallToolPage();
     buildFurnitureToolPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view. The page shows the
@@ -593,6 +595,17 @@ void PropertiesPanel::buildEmptyPage()
     connect(project, &QPushButton::clicked, this, [this]() { setView(View::Project); });
     pages_->addWidget(empty);
     emptyPage_ = pages_->count() - 1;
+}
+
+// The page of the Selection view while several objects are selected: the count, the shared values and Delete.
+void PropertiesPanel::buildMultiPage()
+{
+    multi_ = new MultiSelectionGroup(controller_, selection_, pages_);
+    connect(multi_, &MultiSelectionGroup::deleteRequested, this, &PropertiesPanel::deleteRequested);
+    for (QWidget* editor : multi_->editors())
+        editors_.push_back(editor);
+    pages_->addWidget(multi_);
+    multiPage_ = pages_->count() - 1;
 }
 
 // The page of the Selection view while the Furniture tool is in use and nothing is selected: what a click places.
@@ -2626,13 +2639,19 @@ void PropertiesPanel::refresh()
     default:
         break;
     }
+    const bool many = !detecting && !placing && selection_.isMany();
+    if (many) {
+        page = multiPage_;
+        multi_->refresh();
+    }
 
     // A new pick on the plan, or a tool with its own settings, turns the panel to the Selection view. A light well
     // has its rows on the Floor page.
     const bool wallTool = controller_.active() == ToolId::Wall && selection_.isEmpty();
     const bool furnitureTool = controller_.active() == ToolId::Furniture && selection_.isEmpty();
     const QString followKey = QString::number(static_cast<int>(selection_.kind())) + QLatin1Char(':') + selection_.id() +
-                              QLatin1Char(':') + QString::number(static_cast<int>(controller_.active()));
+                              QLatin1Char(':') + QString::number(static_cast<int>(controller_.active())) + QLatin1Char(':') +
+                              QString::number(selection_.count());
     bool viewMoved = false;
     if (followKey != followKey_) {
         followKey_ = followKey;
@@ -2674,7 +2693,7 @@ void PropertiesPanel::refresh()
     };
     fit();
     QTimer::singleShot(0, scroll_, fit);
-    deleteRow_->setVisible(view_ == View::Selection && !selection_.isEmpty() &&
+    deleteRow_->setVisible(view_ == View::Selection && !selection_.isEmpty() && !many &&
                            selection_.kind() != SelectionKind::RoofSection && !detecting && !placing);
     for (QWidget* editor : editors_)
         editor->setEnabled(!readOnly);
@@ -2707,6 +2726,8 @@ void PropertiesPanel::updateHeader(int page)
             title = fromCore(floor->name);
             id = fromCore(floor->id);
         }
+    } else if (page == multiPage_) {
+        title = tr("%1 objects selected").arg(selection_.count());
     } else if (page == furnitureToolPage_) {
         title = tr("Place furniture");
     } else if (page == wallToolPage_) {

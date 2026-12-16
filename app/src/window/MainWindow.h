@@ -11,6 +11,7 @@
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Pack.h>
+#include <plynth/core/PlanObjects.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Render.h>
@@ -28,6 +29,7 @@
 #include <QStringList>
 #include <QRectF>
 
+#include <filesystem>
 #include <functional>
 #include <list>
 #include <memory>
@@ -540,6 +542,14 @@ private:
     void showCentreView(bool scene3d);
     void refreshSelection();
     void deleteSelection();
+    void copySelection();
+    void pasteClipboard();
+    void duplicateSelection();
+    void selectAllOnFloor();
+    void updateClipboardActions();
+    // Puts the pasted objects of a finished paste or duplicate in the selection and says what was left out.
+    void showPasted(const std::vector<plynth::ObjectRef>& pasted, const std::vector<std::string>& skipped,
+                    const QString& verb);
     void updateDeleteAction();
     void updateWallView();
     void sizeWallView();
@@ -709,6 +719,14 @@ private:
     QAction* updateSizeAction_ = nullptr;
     QAction* snapGridAction_ = nullptr;
     QAction* deleteAction_ = nullptr;
+    QAction* copyAction_ = nullptr;
+    QAction* pasteAction_ = nullptr;
+    QAction* duplicateAction_ = nullptr;
+    QAction* selectAllAction_ = nullptr;
+    // The clip this window put on the clipboard last, and where it came from, so a paste on the same floor of the
+    // same project can offset the copies.
+    QString lastClipText_;
+    std::filesystem::path lastClipFolder_;
     StatusBar* statusBar_ = nullptr;
     QTimer* autosaveTimer_ = nullptr;
     ReadOnlyBanner* banner_ = nullptr;

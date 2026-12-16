@@ -43,6 +43,7 @@ class CladdingList;
 class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
+class MultiSelectionGroup;
 class OpeningFillGroup;
 class OpeningFitGroup;
 class OpeningAssetPicker;
@@ -196,6 +197,7 @@ private:
     void buildFloorSection(QGridLayout* grid);
     void buildFloorPage();
     void buildEmptyPage();
+    void buildMultiPage();
     void buildWallToolPage();
     void buildFurnitureToolPage();
     void updateHeader(int page);
@@ -296,6 +298,8 @@ private:
     QString followKey_;
     int floorPage_ = -1;
     int emptyPage_ = -1;
+    int multiPage_ = -1;
+    MultiSelectionGroup* multi_ = nullptr;
     int wallToolPage_ = -1;
     int furnitureToolPage_ = -1;
     QComboBox* furnitureMode_ = nullptr;
