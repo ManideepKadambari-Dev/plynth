@@ -285,6 +285,18 @@ QString LibraryHost::addSampleGenerators()
     return tr("Added %1 sample generators, %2 were already there.").arg(copy.copied.size()).arg(copy.skipped.size());
 }
 
+// The words shown where a library folder is missing: the message.
+QString LibraryHost::noLibraryTitle()
+{
+    return QStringLiteral("Choose a library folder");
+}
+
+// The reason shown in the tooltip of a control that needs a library folder.
+QString LibraryHost::noLibraryReason()
+{
+    return QStringLiteral("Needs a library folder. Choose one in Settings.");
+}
+
 // Copies the sample shapes into the library, registers the folder again (shapes already known are skipped
 // by core) and tells the views so the opening shape lists fill again.
 QString LibraryHost::addSampleShapes()

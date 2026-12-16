@@ -5297,6 +5297,7 @@ plynth select list --kind opening --side south
 plynth select list --kind opening --type window --floor f1
 plynth select list --kind wall --side west
 plynth select list --kind item --room r1 --asset sofa_a
+plynth select list --kind wall --floor f1 --rect 0,0,6,4
 ```
 
 | Option | Meaning |
@@ -5308,6 +5309,7 @@ plynth select list --kind item --room r1 --asset sofa_a
 | `--type <type>` | Openings: `door`, `window` or `plain`. Rooms: the room type. |
 | `--asset <id>` | Items: the asset id. Openings: the asset id of the door or window. |
 | `--id <id>` | Only these parts. Repeat it for more. |
+| `--rect <x0,y0,x1,y1>` | Only parts of the `--floor` (default: the first floor) that lie wholly inside this rectangle, in metres. Write `--rect=-1,-1,6,4` when it starts with a minus. A rectangle that holds none of the kind selects nothing; `select set` then refuses with `not_found`. `select set` takes it too. |
 
 The side of the house uses the project's north (the sun's `north` in the project's lighting settings): the plan direction `north` degrees clockwise from the top of the plan image points north, so with 0 the top of the image is north. A wall is on a side when its outward face points that way, which means the face that looks into no room, on a wall with a room on one side only. A wall between two rooms, or one that stands free, has no side. An opening is on the side of its wall. A cardinal side takes bearings within 45 degrees of it and an intercardinal side within 22.5 degrees, both ends included.
 
@@ -5342,6 +5344,87 @@ plynth select set --kind opening --side west --width 1 --dry-run
 | `--dry-run` | all | Only list what would change. Nothing is changed or saved. |
 
 Every part changes through the same rules as its own command, so a change that one part refuses, for example a window that no longer fits its wall, refuses the whole step and nothing is changed or saved. The answer is the selection of `select list` plus `changed`, with the values after the change. A change that sets nothing, or one the kind does not take, is `bad_arguments`. A rule that matches nothing is `not_found`. A material or asset that is not in the library is `not_found`, and without a library `no_library`.
+
+### objects list
+
+Lists plan objects with their `kind` (`point`, `wall`, `room`, `opening`, `item`, `stair`, `light`, `light_strip`, `canopy`, `deck`, `railing`, `dormer`, `site`, `cladding`, `slat_screen`, `column`, `pergola`, `awning`, `band`, `light_well`, `bay_window`, `floor_void`, `fixture_set` or `shell`) and a plain `label` such as `Wall`, `Door` or the room's name. It does not change the project. Every `objects` command takes the objects in one of three ways, and exactly one of them is needed:
+
+```
+plynth objects list --id w1 --id o1
+plynth objects list --floor f1 --rect 0,0,6,4
+plynth objects list --all
+```
+
+| Option | Meaning |
+|---|---|
+| `--id <id>` | The id of a plan object. Repeat it for more. |
+| `--rect <x0,y0,x1,y1>` | Every object of the floor whose whole outline lies inside this rectangle, in metres, edges included: a wall's centre line, a room's walls, an opening's span on its wall, an item's turned footprint, every point of a line or outline, a marker's place. A point is listed only when no listed wall uses it. Write `--rect=-1,-1,6,4` when it starts with a minus. |
+| `--all` | Every object of the floor. |
+| `--floor <id>` | The floor for `--rect` and `--all`. Default: the first floor. |
+
+Objects come in the order of their kind as listed above, each kind in its list order. Site objects (fences, boundary walls, gates, paths, paving, driveways and lawns) belong to the ground level floor and are listed last on it. The answer has `count` and `objects`, each with `id`, `kind`, `floor` and `label`.
+
+### objects move
+
+Moves plan objects by an offset in metres, as one undo step. A wall moves its points and a room the points of its walls; a point moves once however many listed objects use it, and other walls on a moved point follow it. An opening, slat screen, awning, bay window, cladding zone or wall item whose wall does not move slides along that wall by the part of the offset that runs along it, kept on the wall. An item standing on a moved item stays on it, and a moved item that leaves the item below it goes back on the floor. If the result breaks a rule, for example a door that no longer fits its wall, the move is refused with `invalid_value` and nothing changes.
+
+```
+plynth objects move --id w1 --offset=0,-1
+plynth objects move --floor f1 --rect 0,0,6,4 --offset 0.5,0
+```
+
+The options are those of `objects list`, and `--offset <dx,dy>` (required) is how far to move along x and along y. Write `--offset=-1,0` when it starts with a minus. The answer has `offset`, `count` and `moved`.
+
+### objects delete
+
+Deletes plan objects and everything that would be left pointing at nothing, as one undo step, by the rules of `wall remove` and the other remove commands.
+
+```
+plynth objects delete --id o1
+plynth objects delete --floor f1 --rect 0,0,6,4
+```
+
+The options are those of `objects list`. The answer has `count` and `removed`, the ids removed by group.
+
+### objects copy
+
+Copies plan objects into a clip: the objects with what they need (a wall brings its two points, a room its walls and their points). Objects that need something that is not copied, such as a door whose wall was not chosen, keep it in the clip as an anchor. It does not change the project.
+
+```
+plynth objects copy --id w1 --id w2 --out clip.json
+plynth objects copy --floor f1 --rect 0,0,6,4 --out clip.json
+plynth objects copy --id o1
+```
+
+The options are those of `objects list`, and `--out <file>` writes the clip to a file (without it the clip is in the answer as `clip`). The clip is described by `schema/clip.schema.json`. The answer has `count`, `from_floor`, `anchors` and `file` or `clip`.
+
+### objects paste
+
+Pastes a clip onto a floor, in this project or another one, as one undo step. Every pasted object gets a new id and references between them follow the new ids. An object that needs an anchor goes on the object with the same id on the target floor, or is left out and named in `skipped`. Site objects are pasted only on the ground level floor. Pasted items and lights get the room they stand in.
+
+```
+plynth objects paste --clip clip.json
+plynth objects paste --clip clip.json --floor f2 --offset 1,0
+```
+
+| Option | Meaning |
+|---|---|
+| `--clip <file>` | The clip file made by `objects copy`. Required. A clip made by a newer Plynth is refused with `unsupported_version`. |
+| `--floor <id>` | The floor to paste onto. Default: the first floor. |
+| `--offset <dx,dy>` | Move the copies by this many metres. Default: 0.5,0.5 in the project the clip came from, else 0,0 so a clip keeps its place in another project. |
+
+The answer has `offset`, `count`, `pasted` (the new objects) and `skipped` (one sentence for each object left out).
+
+### objects duplicate
+
+Copies plan objects and pastes them on the same floor in one step, 0.5 m along x and y unless `--offset` says otherwise.
+
+```
+plynth objects duplicate --id i1
+plynth objects duplicate --floor f1 --rect 0,0,6,4 --offset 1,0
+```
+
+The options are those of `objects list`, and `--offset <dx,dy>` (default 0.5,0.5). The answer is the same as for `objects paste`.
 
 ### surface list
 

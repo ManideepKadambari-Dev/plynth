@@ -11,6 +11,15 @@
 
 namespace plynth {
 
+// Issue 326: the two groups of the Help contents.
+enum class HelpSection { UsingPlynth, ForDevelopers };
+
+// "Using Plynth" or "For developers".
+inline std::string_view helpSectionTitle(HelpSection section)
+{
+    return section == HelpSection::ForDevelopers ? "For developers" : "Using Plynth";
+}
+
 // File: a Markdown file in docs/. About and SetupCheck are built into the app.
 enum class HelpPageKind { File, About, SetupCheck };
 
@@ -20,6 +29,7 @@ struct HelpPageEntry {
     std::string file; // the file name in docs/, empty for built in pages
     HelpPageKind kind = HelpPageKind::File;
     bool listed = true; // false for pages only reached through links and search
+    HelpSection section = HelpSection::UsingPlynth;
 
     bool operator==(const HelpPageEntry&) const = default;
 };

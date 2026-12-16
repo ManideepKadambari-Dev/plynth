@@ -12,7 +12,7 @@ const std::vector<CommandSpec>& allCommands() {
                              &roomCommands, &furnishCommands, &styleCommands, &selectCommands, &lightCommands, &lightPlanCommands, &iesCommands, &lightStripCommands, &lightingCommands, &siteCommands, &foundationCommands, &trimCommands, &detailCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
                              &libraryCommands, &assetCommands, &lampCommands, &doctorCommands, &blenderCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &budgetChoiceCommands, &linkCommands, &materialCommands,
                              &materialCatalogCommands, &materialImportCommands, &generatorCommands, &renderCommands, &packCommands, &guideCommands, &agentGuideCommands, &updateCommands, &lightWellCommands, &partAssetCommands, &towerCommands, &bayWindowCommands, &ruinCommands, &qualityCommands, &lookCommands, &surfaceCommands,
-                             &floorVoidCommands, &roofCoveringCommands, &roofEaveCommands, &wallFinishCommands, &interiorCommands, &interiorStyleCommands, &shapeCommands}) {
+                             &floorVoidCommands, &roofCoveringCommands, &roofEaveCommands, &wallFinishCommands, &interiorCommands, &interiorStyleCommands, &shapeCommands, &objectCommands}) {
             for (auto& spec : group()) {
                 all.push_back(std::move(spec));
             }

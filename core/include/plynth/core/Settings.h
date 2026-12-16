@@ -33,7 +33,10 @@ inline constexpr std::string_view kSettingsFormat = "plynth-settings";
 // Version 7 adds "bottom_panel", "rail" and "export_page", and "tab" and "folds" in "side_panel": how the main
 // window's panels were left.
 // A version 6 file reads with the defaults and is written back as version 7.
-inline constexpr int kSettingsFormatVersion = 7;
+// Version 8 (0.6.2) adds "interface_scale" and "autosave_seconds", and "terminal" as a "side_panel" tab: the terminal
+// moved from the bottom panel to the side panel (issue 302). A version 7 file whose "bottom_panel" tab is "terminal"
+// reads as "problems". A version 7 file reads with the defaults and is written back as version 8.
+inline constexpr int kSettingsFormatVersion = 8;
 inline constexpr std::string_view kConfigDirVariable = "PLYNTH_CONFIG_DIR";
 
 // An import with more triangles than this gets a warning. Never refused: the target is Nanite.
@@ -48,8 +51,14 @@ inline constexpr std::size_t kMaxSectionFolds = 64;
 inline constexpr std::size_t kMaxSectionTitleLength = 64;
 
 // The tabs of the inspector and of the bottom panel, as written in the settings file.
-inline constexpr std::array<std::string_view, 3> kInspectorTabs = {"selection", "project", "floor"};
-inline constexpr std::array<std::string_view, 3> kBottomPanelTabs = {"terminal", "problems", "build_log"};
+inline constexpr std::array<std::string_view, 4> kInspectorTabs = {"selection", "project", "floor", "terminal"};
+inline constexpr std::array<std::string_view, 2> kBottomPanelTabs = {"problems", "build_log"};
+
+// The interface scales the app offers, in percent (issue 310), and the autosave interval limits in seconds.
+inline constexpr std::array<int, 3> kInterfaceScales = {100, 125, 150};
+inline constexpr int kDefaultAutosaveSeconds = 30;
+inline constexpr int kMinAutosaveSeconds = 10;
+inline constexpr int kMaxAutosaveSeconds = 600;
 
 // The most recent projects kept in the settings.
 inline constexpr std::size_t kMaxRecentProjects = 30;
@@ -96,7 +105,7 @@ struct MachineSettings {
     // The bottom panel under the plan: open or closed, its height in pixels (0 means the theme height) and its tab.
     bool bottomPanelOpen = false;
     int bottomPanelHeight = 0;
-    std::string bottomPanelTab = "terminal"; // one of kBottomPanelTabs
+    std::string bottomPanelTab = "problems"; // one of kBottomPanelTabs
     // The tool rail kept open with labels.
     bool railPinned = false;
     // The Export step shown in a window of its own instead of on the main window.
@@ -106,6 +115,10 @@ struct MachineSettings {
     std::map<std::string, WindowPlace> windows;
     // Check for a newer Plynth once at each start. Asking by hand works either way.
     bool updateCheck = true;
+    // Version 8. The size of everything in the app, one of kInterfaceScales; it applies at the next start.
+    int interfaceScale = 100;
+    // Version 8. How often the open project is autosaved, kMinAutosaveSeconds to kMaxAutosaveSeconds.
+    int autosaveSeconds = kDefaultAutosaveSeconds;
 
     bool operator==(const MachineSettings&) const = default;
 };

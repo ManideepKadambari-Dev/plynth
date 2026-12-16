@@ -302,6 +302,25 @@ void PlanCanvas::setSelection(SelectionKind kind, const QString& id)
     viewport()->update();
 }
 
+// Sets which objects are drawn selected, the whole set of a many selection.
+void PlanCanvas::setSelectionSet(const QList<SelectionEntry>& entries)
+{
+    selectionSet_ = entries;
+    viewport()->update();
+}
+
+// Says whether an object is the primary selection or in the selected set.
+bool PlanCanvas::isSelected(SelectionKind kind, const QString& id) const
+{
+    if (kind == SelectionKind::None || id.isEmpty()) {
+        return false;
+    }
+    if (kind == selectionKind_ && id == selectionId_) {
+        return true;
+    }
+    return selectionSet_.contains(SelectionEntry{kind, id});
+}
+
 // Sets the grid step in scene units. 0 hides the grid.
 void PlanCanvas::setGridStep(double scenePixels)
 {

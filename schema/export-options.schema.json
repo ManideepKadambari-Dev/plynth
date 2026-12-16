@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:export-options:6",
-  "title": "Plynth export options, version 6",
-  "description": "The export-options.json file in a project folder (core/include/plynth/core/ExportGroups.h): the user's edits to the automatic export groups, the license report switch, the settings of each engine link and the plain export's file format and LOD switch. Version 1 files (export-options.v1.schema.json) had no gameplay switch and read with it off. Version 2 files (export-options.v2.schema.json) had no license switch and read with it off. Version 3 files (export-options.v3.schema.json) had the kit and gameplay switches at the top; they read as links.unreal.kit and links.unreal.gameplay. Version 4 files (export-options.v4.schema.json) had no plain export settings and read with the defaults. Version 5 files (export-options.v5.schema.json) had no send set, Unreal class paths or World Partition settings in a link and read with send all on, no classes, spatial loading on and no HLOD layer. It is only there once something was changed. Edits refer to group ids and plan ids; one that no longer applies is skipped with a note at export time.",
+  "$id": "urn:plynth:schema:export-options:7",
+  "title": "Plynth export options, version 7",
+  "description": "The export-options.json file in a project folder (core/include/plynth/core/ExportGroups.h): the user's edits to the automatic export groups, the license report switch, the settings of each engine link and the plain export's file format and LOD switch. Version 1 files (export-options.v1.schema.json) had no gameplay switch and read with it off. Version 2 files (export-options.v2.schema.json) had no license switch and read with it off. Version 3 files (export-options.v3.schema.json) had the kit and gameplay switches at the top; they read as links.unreal.kit and links.unreal.gameplay. Version 4 files (export-options.v4.schema.json) had no plain export settings and read with the defaults. Version 5 files (export-options.v5.schema.json) had no send set, Unreal class paths or World Partition settings in a link and read with send all on, no classes, spatial loading on and no HLOD layer. Version 6 files (export-options.v6.schema.json) kept the atlas, trim sheet, wear, split interior and exterior version choices under links.unreal; they read as the shared choices of version 7. It is only there once something was changed. Edits refer to group ids and plan ids; one that no longer applies is skipped with a note at export time.",
   "type": "object",
   "required": ["format", "version"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-export-options" },
-    "version": { "const": 6 },
+    "version": { "const": 7 },
     "groups": {
       "description": "Applied in this order: added, merges, moves, renames.",
       "type": "object",
@@ -89,6 +89,19 @@
       },
       "default": {}
     },
+    "shared": {
+      "description": "Issue 307. The export choices the plain export and the Unreal Engine link share. Each key is written only when true; the object is left out when all are off.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "atlas": { "description": "Put the pictures of small fittings and props on shared atlas pages in every export and send.", "const": true },
+        "trim_sheets": { "description": "Put the pictures of trims on shared trim sheets in every export and send.", "const": true },
+        "bake_wear": { "description": "Write the vertex colour layer Plynth_Shape in every export and send.", "const": true },
+        "split_interior": { "description": "Rooms as separate meshes: cut the building into the faces that look into rooms and the rest, so the engine can hide the rooms while the player is outside.", "const": true },
+        "exterior_version": { "description": "Also make an outside only version of the building with every opening closed by a back plane.", "const": true }
+      },
+      "default": {}
+    },
     "plain": {
       "description": "The plain export's file settings (Export button and plynth export). Left out when both are the defaults.",
       "type": "object",
@@ -121,17 +134,12 @@
         "kit": { "description": "Send the building as a modular kit as well. On unless the file says false; a link or file that never set it sends the kit.", "type": "boolean", "default": true },
         "gameplay": { "description": "Also send the gameplay data file (rooms, doors and lights).", "type": "boolean", "default": false },
         "starter_level": { "description": "Also make a starter level with sky, sun, fog and exposure set for buildings, once. A level that already exists is never changed.", "type": "boolean", "default": true },
-        "atlas": { "description": "Issue 122. Put the pictures of small fittings and props on shared atlas pages in every send. Written only when true.", "const": true },
-        "trim_sheets": { "description": "Issue 121. Put the pictures of trims on shared trim sheets in every send. Written only when true.", "const": true },
-        "bake_wear": { "description": "Issue 161. Write the vertex colour layer Plynth_Shape in every send. Written only when true.", "const": true },
         "send": { "description": "What a send or sync delivers: shell (walls, floors, slabs, ceilings, roofs), openings (doors and windows), props (furniture and props). Left out when all three are on.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["shell", "openings", "props"] }, "default": ["shell", "openings", "props"] },
         "door_class": { "description": "The Unreal class the building's doors use, for example /Game/Gameplay/BP_MyDoor. Left out for Plynth's own door class.", "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ], "default": null },
         "window_class": { "description": "The Unreal class the building's windows use. Left out for Plynth's own window class.", "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ], "default": null },
         "light_class": { "description": "The Unreal class the building's lights use, placed as a child actor in place of each light. Left out for Plynth's own lights and light switch.", "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ], "default": null },
         "spatially_loaded": { "description": "World Partition: the building streams in with the grid. false keeps it always loaded.", "type": "boolean", "default": true },
         "hlod_layer": { "description": "World Partition: the HLOD layer asset path the building belongs to. Plynth makes the layer when it is missing. Left out for none.", "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ], "default": null },
-        "split_interior": { "description": "Issue 123: cut the building into the faces that look into rooms and the rest, and send them as meshes of their own (SM_<Stem>_<floor>_Inside), so the engine can hide the rooms while the player is outside. Written only when true.", "type": "boolean", "default": false },
-        "exterior_version": { "description": "Issue 256: also send BP_<Building>_Exterior, the outside only version of the building with every opening closed by a back plane. Written only when true.", "type": "boolean", "default": false },
         "building_type": { "description": "The kind of building, for example House or Corner shop, sent as the actor tag Type.<type> so PCG rules and game code can pick buildings by it. Left out for no type tag.", "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$" }, { "type": "null" } ], "default": null },
         "variation": { "description": "Issue 245. The Blueprint's variation, which every placed copy shows. Written only when it is not tint 1, 1, 1 with no wear, dirt or random.", "$ref": "#/definitions/variation" },
         "copy_variations": { "description": "Issue 245. Placed copies in the open level, by label, with their own variation. Written only when not empty.", "type": "object", "propertyNames": { "minLength": 1, "maxLength": 255 }, "additionalProperties": { "$ref": "#/definitions/variation" } },

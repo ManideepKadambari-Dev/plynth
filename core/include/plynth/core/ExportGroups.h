@@ -400,7 +400,24 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // and is written as version 6. Later additions to links.unreal stay in version 6, each optional with its default when
 // missing: "nanite", "lods", "light_distance", "openings" and "openings_radius" (0.5.4), "packed_level" and
 // "cheap_small_props" (0.5.5), "light_scale" and "merge_parts" (0.6.0), "shadows_per_room" and "light_shadows" (0.6.1).
-inline constexpr int kExportOptionsVersion = 6;
+// Version 7 (0.6.2, issue 307) adds "shared" and moves atlas, trim_sheets, bake_wear, split_interior and exterior_version out
+// of links.unreal into it. A version 6 file reads them from links.unreal into shared and is written as version 7. In a
+// version 7 file those keys under links.unreal are refused as BadFile.
+inline constexpr int kExportOptionsVersion = 7;
+
+// Issue 307 (0.6.2): the export choices the plain export and the Unreal Engine link share, saved with the project.
+// File key "shared": {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}, each written only when
+// on, "shared" left out when all are off. The flags of one "plynth export" still switch a choice on for that export
+// only, and a quality target that names an extra still forces it on.
+struct SharedExportOptions {
+    bool atlas = false;
+    bool trimSheets = false;
+    bool bakeWear = false;
+    bool splitInterior = false;   // rooms as separate meshes (the _Inside meshes)
+    bool exteriorVersion = false; // also an outside only version
+
+    bool operator==(const SharedExportOptions&) const = default;
+};
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
 inline constexpr std::string_view kUnrealLinkId = "unreal";
@@ -425,6 +442,7 @@ struct ExportOptions {
     LicenseOptions licenses;
     std::map<std::string, EngineLinkOptions> links; // by link id; a link with no entry has the defaults
     PlainExportOptions plain;
+    SharedExportOptions shared; // version 7
 
     bool operator==(const ExportOptions&) const = default;
 };

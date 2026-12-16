@@ -470,6 +470,10 @@ public:
     void setOverlay(const OverlayData& overlay);
     void setProposals(const ProposalOverlay& proposals);
     void setSelection(SelectionKind kind, const QString& id);
+    // Says which objects are drawn in the selection colour: every entry of the selection (issue 304).
+    void setSelectionSet(const QList<SelectionEntry>& entries);
+    // True for the primary selection and every entry of the set.
+    bool isSelected(SelectionKind kind, const QString& id) const;
     // The id of the stair of the shown floor whose footprint holds a scene point, or an empty string.
     QString stairAt(const QPointF& scene) const;
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
@@ -650,6 +654,7 @@ private:
     bool compassShown_ = true;
     SelectionKind selectionKind_ = SelectionKind::None;
     QString selectionId_;
+    QList<SelectionEntry> selectionSet_;
     double gridStep_ = 0.0;
     QPointF imageOffset_;
     bool alignMode_ = false;
