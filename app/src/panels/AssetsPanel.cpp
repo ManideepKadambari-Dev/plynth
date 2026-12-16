@@ -197,10 +197,10 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
     buildControls(column);
 
     pages_ = new QStackedWidget(this);
-    empty_ = new EmptyState("folder", tr("No library folder is set."), pages_);
-    QPushButton* setup = empty_->setAction(tr("Open setup check"), Role::Primary);
-    setup->setToolTip(tr("Open the setup check to choose or create the library folder"));
-    connect(setup, &QPushButton::clicked, this, &AssetsPanel::setupRequested);
+    empty_ = new EmptyState("folder", LibraryHost::noLibraryTitle(), pages_);
+    QPushButton* setup = empty_->setAction(tr("Open Settings"), Role::Primary);
+    setup->setToolTip(tr("Open Settings to choose or create the library folder"));
+    connect(setup, &QPushButton::clicked, &host_, &LibraryHost::requestChooseLibrary);
     pages_->addWidget(empty_);
 
     // The grid takes the width of the window and grows with it; the details of the selected asset sit on its right.
@@ -625,7 +625,7 @@ void AssetsPanel::refresh()
     controls_->setVisible(open);
     if (!open) {
         refreshing_ = true;
-        empty_->setLine(host_.libraryProblem().isEmpty() ? tr("No library folder is set.") : host_.libraryProblem());
+        empty_->setLine(host_.libraryMessage());
         pages_->setCurrentIndex(0);
         model_->clear();
         current_.reset();

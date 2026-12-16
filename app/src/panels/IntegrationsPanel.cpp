@@ -170,6 +170,22 @@ IntegrationsPanel::IntegrationsPanel(LibraryHost& host, QWidget* parent) : QWidg
     t.setText(about, TextRole::Body);
     Theme::setRole(about, Role::Hint);
     cards_->addWidget(about);
+    noLibrary_ = new QWidget(body);
+    auto* noLibraryRow = new QHBoxLayout(noLibrary_);
+    noLibraryRow->setContentsMargins(0, 0, 0, 0);
+    noLibraryRow->setSpacing(t.gap());
+    auto* noLibraryText = new QLabel(LibraryHost::noLibraryTitle(), noLibrary_);
+    t.setText(noLibraryText, TextRole::Body);
+    Theme::setTone(noLibraryText, Tone::Warning);
+    noLibraryRow->addWidget(noLibraryText);
+    auto* chooseLibrary = new QPushButton(tr("Open Settings"), noLibrary_);
+    Theme::setRole(chooseLibrary, Role::Primary);
+    chooseLibrary->setAutoDefault(false);
+    chooseLibrary->setToolTip(tr("Open Settings to choose or create the library folder"));
+    connect(chooseLibrary, &QPushButton::clicked, &host_, &LibraryHost::requestChooseLibrary);
+    noLibraryRow->addWidget(chooseLibrary);
+    noLibraryRow->addStretch(1);
+    cards_->addWidget(noLibrary_);
     scroll->setWidget(body);
     outer->addWidget(scroll);
 
@@ -620,6 +636,7 @@ void IntegrationsPanel::refresh()
 {
     refreshing_ = true;
     const bool library = host_.hasLibrary();
+    noLibrary_->setVisible(!library);
     const plynth::IntegrationOptionsRead read = library ? plynth::readIntegrationOptions(host_.paths())
                                                          : plynth::IntegrationOptionsRead{};
     const bool readable = library && read.status.ok();
@@ -637,7 +654,7 @@ void IntegrationsPanel::refresh()
         if (card.optionNote != nullptr) {
             QString note;
             if (!library)
-                note = tr("Open a library to change these options.");
+                note = LibraryHost::noLibraryReason();
             else if (!read.status.ok())
                 note = fromCore(read.status.message);
             card.optionNote->setText(note);
@@ -656,7 +673,7 @@ void IntegrationsPanel::refresh()
 void IntegrationsPanel::updateImportButtons()
 {
     const bool ready = actions_ != nullptr && host_.hasLibrary();
-    const QString why = actions_ == nullptr ? tr("Importing arrives with the import queue") : tr("Open a library first");
+    const QString why = actions_ == nullptr ? tr("Importing arrives with the import queue") : LibraryHost::noLibraryReason();
     for (Card& card : list_) {
         const bool addressOk = card.address == nullptr || card.addressOk;
         const bool on = ready && addressOk;
