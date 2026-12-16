@@ -35,10 +35,11 @@ QString guideRowsStyleSheet(const GuideStyle& s)
                "QListWidget#guideRows::item { color: %2; padding: 0px %3px; border-radius: %1px; }"
                "QListWidget#guideRows::item:hover { background: %4; }"
                "QListWidget#guideRows::item:selected { background: %5; color: %6; }"
+               "QListWidget#guideRows::item:disabled { background: transparent; color: %8; }"
                "QTextBrowser#helpPage, QTextBrowser#guideNotices { background: %7; border: 1px solid transparent; }")
         .arg(QString::number(s.radiusControl), s.text.name(), QString::number(s.gapTight),
              s.hover.name(), s.raised.name(), s.accent.name())
-        .arg(s.canvas.name());
+        .arg(s.canvas.name(), s.muted.name());
 }
 
 }
