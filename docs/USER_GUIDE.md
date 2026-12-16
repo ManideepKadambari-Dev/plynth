@@ -11,7 +11,7 @@ The main window has the same parts on every screen. Plynth uses a dark look call
 - **Title bar** at the top: the menus (File, Edit, View, Build, Catalog, Help) on the left, the project name with its save state in the middle, and the window buttons on the right.
 - **Top bar** under it: the **Plan**, **3D** and **Export** switch on the left, and at the right the build state chip and the **Build** button. See "The top bar".
 - **Tool rail** on the left edge: the drawing tools in six groups, then Assets, Materials, Sources, Terminal, Help and Settings. See "The tools".
-- **The plan, the 3D view or the Export page** in the middle, with the floor tabs under the plan.
+- **The plan, the 3D view or the Export page** in the middle. The floor tabs sit under the plan and the 3D view, each with an eye button inside it that hides the floor in the 3D view. The Export page has no floor tabs, and the status bar shows the plan's image name, size, hint, cursor and zoom only on the Plan page. The empty 3D page has a **Build** button, and the 3D view's **Top** and **3D** buttons carry text labels.
 - **Inspector** on the right: Selection, Project and Floor tabs. See "The inspector".
 - **Bottom panel** under the middle: Terminal, Problems and Build log. See "The bottom panel".
 - **Status bar** at the very bottom: the cursor position, the zoom, a hint for the active tool, and the **Terminal** and **Problems** buttons.
@@ -109,7 +109,8 @@ A rail of buttons sits at the left edge of the plan. It holds the drawing tools 
 
 Below the groups are the rows that open other parts of the app: **Assets**, **Materials** and **Sources** (each opens its window), **Terminal**, **Help** and **Settings**.
 
-- Labels show when you point at the rail. The pin button at the bottom (**Keep open**) keeps the rail open with its labels showing. Press it again to let the rail close when the pointer leaves. Plynth remembers the choice.
+- Labels show when you point at the rail. The open rail starts below the top bar, so the Plan, 3D and Export tabs stay visible. With no library folder set, the **Furniture** group is dimmed, its tooltip says why, and a click asks you to choose a library folder.
+- The pin button at the bottom (**Keep open**) keeps the rail open with its labels showing. Press it again to let the rail close when the pointer leaves. Plynth remembers the choice.
 - A group remembers the tool you used last in it, and its tooltip says which.
 - The tool keys still work when the canvas has focus, and the Edit menu has an entry for every tool.
 
@@ -167,7 +168,7 @@ Wherever this guide says "the inspector", it means this panel. The old Propertie
 The **bottom panel** sits under the plan and has three tabs:
 
 - **Terminal**: the built-in terminal. See "The terminal".
-- **Problems**: **Check build**, the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
+- **Problems**: **Check build** (off until a build exists), the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
 - **Build log**: what Blender wrote during the last build, with **Copy** and **Open file**.
 
 Open it with Ctrl+` (Terminal), Ctrl+Shift+B (Problems), **Build > Build log**, the **Terminal** and **Problems** buttons in the status bar, or the Terminal row in the tool rail. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.

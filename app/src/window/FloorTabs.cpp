@@ -14,6 +14,9 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
+#include <QStyle>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 
 #include <algorithm>
 #include <cmath>
@@ -23,17 +26,32 @@ namespace plynth::app {
 namespace {
 
 // A floor tab that asks for the width of its whole name even while the name is cut short, so cutting the text
-// never makes the strip give the tab less room.
+// never makes the strip give the tab less room. Its eye button sits inside the tab at the right end, and the
+// text is drawn in the room left of it.
 class FloorTabButton : public QPushButton {
 public:
     using QPushButton::QPushButton;
 
-    // Remembers the width the full text needs, read once the tab has its style.
+    // Puts the eye button inside the tab. Call before keepFullWidth.
+    void setEye(QPushButton* eye, int space)
+    {
+        eye_ = eye;
+        eyeSpace_ = space;
+        eye_->setParent(this);
+        eye_->show();
+    }
+
+    // Remembers the width the full text needs plus the eye, read once the tab has its style.
     void keepFullWidth()
     {
         ensurePolished();
-        fullWidth_ = QPushButton::sizeHint().width();
+        const int base = QPushButton::sizeHint().width();
+        padding_ = base - fontMetrics().horizontalAdvance(text());
+        fullWidth_ = base + eyeSpace_;
     }
+
+    // The room the text may take at the tab's present width.
+    int textRoom() const { return std::max(0, width() - padding_ - eyeSpace_); }
 
     QSize sizeHint() const override
     {
@@ -43,7 +61,28 @@ public:
         return size;
     }
 
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QPushButton::resizeEvent(event);
+        if (eye_ != nullptr)
+            eye_->move(width() - eye_->width() - Theme::instance().gapTight(), (height() - eye_->height()) / 2);
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QStylePainter p(this);
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        p.drawControl(QStyle::CE_PushButtonBevel, option);
+        option.rect.adjust(0, 0, -eyeSpace_, 0);
+        p.drawControl(QStyle::CE_PushButtonLabel, option);
+    }
+
 private:
+    QPushButton* eye_ = nullptr;
+    int eyeSpace_ = 0;
+    int padding_ = 0;
     int fullWidth_ = 0;
 };
 
@@ -113,10 +152,6 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         row_->removeWidget(tab);
         tab->deleteLater();
     }
-    for (QPushButton* eye : eyes_) {
-        row_->removeWidget(eye);
-        eye->deleteLater();
-    }
     tabs_.clear();
     eyes_.clear();
     QSet<QString> known;
@@ -137,6 +172,17 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         const QString full = info.name + QStringLiteral("  ") + level;
         auto* tab = new FloorTabButton(full, this);
         Theme::setRole(tab, info.belowGround ? Role::PillTabBelow : Role::PillTab);
+        auto* eye = new QPushButton(tab);
+        Theme::setRole(eye, Role::IconButton);
+        eye->setFocusPolicy(Qt::NoFocus);
+        eye->setProperty("floorId", id);
+        const int eyeSide = t.iconSize() + t.gapTight() * 2;
+        eye->setFixedSize(eyeSide, eyeSide);
+        eye->setIconSize(QSize(t.iconSize(), t.iconSize()));
+        connect(eye, &QPushButton::clicked, this, [this, id]() {
+            setFloorHidden(id, !hidden_.contains(id));
+        });
+        tab->setEye(eye, eyeSide + t.gapTight() * 2);
         tab->keepFullWidth();
         tab->setCheckable(true);
         tab->setFocusPolicy(Qt::NoFocus);
@@ -153,16 +199,6 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         row_->insertWidget(at++, tab, 0, Qt::AlignVCenter);
         tabs_.append(tab);
 
-        auto* eye = new QPushButton(this);
-        Theme::setRole(eye, Role::IconButton);
-        eye->setFocusPolicy(Qt::NoFocus);
-        eye->setProperty("floorId", id);
-        eye->setFixedSize(t.controlHeight(), t.controlHeight());
-        eye->setIconSize(QSize(t.iconSize(), t.iconSize()));
-        connect(eye, &QPushButton::clicked, this, [this, id]() {
-            setFloorHidden(id, !hidden_.contains(id));
-        });
-        row_->insertWidget(at++, eye, 0, Qt::AlignVCenter);
         eyes_.append(eye);
         row_->insertSpacing(at++, t.gapTight());
     }
@@ -304,9 +340,8 @@ QMenu* FloorTabs::popupMenuForCheck(const QString& floorId)
 // Cuts the text of a tab with dots to the width the strip gave it.
 void FloorTabs::elideTab(QPushButton* tab)
 {
-    const Theme& t = Theme::instance();
     const QString full = tab->property("fullText").toString();
-    const int room = std::max(0, tab->width() - t.gap() * 2 - t.unit() * 2);
+    const int room = static_cast<FloorTabButton*>(tab)->textRoom();
     const QString shown = tab->fontMetrics().elidedText(full, Qt::ElideRight, room);
     if (tab->text() != shown)
         tab->setText(shown);
