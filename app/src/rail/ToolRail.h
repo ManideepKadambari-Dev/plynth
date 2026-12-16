@@ -15,6 +15,7 @@ class QTimer;
 
 namespace plynth::app {
 
+class LibraryHost;
 class RailButton;
 class RailSurface;
 class SideMenu;
@@ -44,6 +45,12 @@ public:
     // Keeps the rail open with its labels; it then takes room from the plan.
     void setPinned(bool pinned);
     bool pinned() const { return pinned_; }
+    // Follows the library: with no library folder set the Furniture group stays clickable, shows why in its
+    // tooltip and asks the window to choose a folder (issue 312).
+    void watchLibrary(LibraryHost* library);
+    // Starts the open rail below this widget, so it never covers the page tabs (issue 309). Floor tabs lie lower
+    // and stay under the open rail until it is pinned, which moves the page aside.
+    void setFlyoutBelow(QWidget* widget);
     // For checks: opens a group's menu ("select", "walls", "stairs", "outside", "lights", "furniture").
     void openGroupForCheck(const QString& group);
     // For checks: slides the rail open with its labels.
@@ -92,6 +99,7 @@ private:
     void setOpen(bool open);
     void attach();
     void place();
+    void updateMask();
     bool pointerInside() const;
     bool focusInside() const;
     void maybeClose();
@@ -108,6 +116,8 @@ private:
     QTimer* hoverTimer_ = nullptr;
     QPointer<SideMenu> menu_;
     std::vector<Group> groups_;
+    QPointer<LibraryHost> library_;
+    QPointer<QWidget> flyoutBelow_;
     RailButton* pin_ = nullptr;
     std::vector<QPointer<QWidget>> watched_;
 };

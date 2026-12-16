@@ -365,6 +365,7 @@ MainWindow::MainWindow(QWidget* parent)
     host_ = new LibraryHost(this);
     keepSectionFolds();
     tools_->setLibrary(host_);
+    rail_->watchLibrary(host_);
     tools_->setFocus(focus_);
     panel_ = new PropertiesPanel(doc_, *selection_, *tools_, central);
     // The catalog and tool panels get their own windows at the end of the constructor.
@@ -391,10 +392,12 @@ MainWindow::MainWindow(QWidget* parent)
     centreColumn->setSpacing(0);
     topBar_ = new TopBar(centre);
     centreColumn->addWidget(topBar_);
+    rail_->setFlyoutBelow(topBar_);
     floorTabs_ = new FloorTabs(*focus_, centre);
     centreStack_ = new QStackedWidget(centre);
     centreStack_->addWidget(splitter_);
     preview_ = new PreviewView(centreStack_);
+    connect(preview_, &PreviewView::buildRequested, this, &MainWindow::startBuild);
     connect(preview_, &PreviewView::frameSelectedRequested, this, [this]() { showSelectionIn3d(0); });
     connect(preview_, &PreviewView::showOnlyUnavailable, this, [this]() {
         statusBar_->showMessage(tr("The 3D view could not tell the items of this build apart, so it shows the whole building. Build again to refresh it"));
@@ -2367,6 +2370,7 @@ void MainWindow::showCentreView(bool scene3d)
     topBar_->setStep(scene3d ? Step::View3d : Step::Plan);
     view3dAction_->setChecked(scene3d);
     floorTabs_->show();
+    statusBar_->setPlanItemsShown(!scene3d);
     inspector_->showPageDetails(nullptr);
     updateViewActions();
 }
@@ -2389,6 +2393,7 @@ void MainWindow::showPage(Step step)
     view3dAction_->setChecked(false);
     // The floors have nothing to do with the export, and the inspector shows the export's details instead.
     floorTabs_->hide();
+    statusBar_->setPlanItemsShown(false);
     inspector_->showPageDetails(exportPage_->details());
     updateViewActions();
 }

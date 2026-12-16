@@ -254,6 +254,11 @@ void BuildPanel::rebuild()
     if (report_)
         addReport(*report_);
 
+    const bool built = report_.has_value();
+    checkButton_->setEnabled(built);
+    checkButton_->setToolTip(built ? tr("List the problems a build would have without running Blender, the same list as "
+                                        "plynth build --check gives")
+                                   : tr("Needs a build first. Build the building (Ctrl+B), then check it here"));
     if (!report_ && !check_) {
         auto* empty = new EmptyState("problems", tr("No build yet. Build to see its problems here."), body_);
         QPushButton* build = empty->setAction(tr("Build"));

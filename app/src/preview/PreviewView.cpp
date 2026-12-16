@@ -89,20 +89,24 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
 
     const int side = t.previewButton();
     views_ = floatingGroup();
-    const auto makeViewButton = [&](std::string_view iconName, const QString& tip) {
+    const auto makeViewButton = [&](std::string_view iconName, const QString& label, const QString& tip) {
         auto* button = new QToolButton(views_);
         button->setCheckable(true);
         button->setFocusPolicy(Qt::TabFocus);
-        button->setFixedSize(side, side);
+        button->setText(label);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setFixedHeight(t.controlHeight());
+        button->setMinimumWidth(t.controlHeight());
         button->setIcon(icon(iconName));
         button->setIconSize(QSize(t.iconSize(), t.iconSize()));
         button->setToolTip(tip);
-        Theme::setRole(button, Role::IconButton);
+        t.setText(button, TextRole::Label);
+        Theme::setRole(button, Role::Ghost);
         views_->layout()->addWidget(button);
         return button;
     };
-    topButton_ = makeViewButton("plan", tr("Look straight down at the building"));
-    angleButton_ = makeViewButton("view-3d", tr("Look at the building from the front right, as in the thumbnails"));
+    topButton_ = makeViewButton("plan", tr("Top"), tr("Look straight down at the building"));
+    angleButton_ = makeViewButton("view-3d", tr("3D"), tr("Look at the building from the front right, as in the thumbnails"));
     angleButton_->setChecked(true);
     connect(topButton_, &QToolButton::clicked, this, [this]() { setPreset(ModelView::Preset::Top); });
     connect(angleButton_, &QToolButton::clicked, this, [this]() { setPreset(ModelView::Preset::ThreeQuarter); });
@@ -153,6 +157,12 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     connect(frameButton_, &QToolButton::clicked, this, &PreviewView::frameSelectedRequested);
     connect(insideButton_, &QToolButton::clicked, this, &PreviewView::lookInsideRequested);
     connect(onlyButton_, &QToolButton::clicked, this, &PreviewView::showOnlyRequested);
+
+    buildButton_ = new QPushButton(tr("Build"), this);
+    Theme::setRole(buildButton_, Role::Primary);
+    buildButton_->setToolTip(tr("Build the building so it shows here (Ctrl+B)"));
+    connect(buildButton_, &QPushButton::clicked, this, &PreviewView::buildRequested);
+    buildButton_->hide();
 
     loading_ = floatingGroup();
     loading_->layout()->setContentsMargins(t.gap(), t.unit(), t.gap(), t.unit());
@@ -294,8 +304,11 @@ void PreviewView::placeButtons()
     loading_->setFixedWidth(std::max(0, std::min(t.dialogWidth(), width() - 2 * margin)));
     loading_->adjustSize();
     loading_->move((width() - loading_->width()) / 2, height() - margin - loading_->height());
+    buildButton_->adjustSize();
+    buildButton_->move((width() - buildButton_->width()) / 2, height() / 2 + t.sectionGap() * 3);
     for (QFrame* group : {choices_, views_, loading_})
         group->raise();
+    buildButton_->raise();
 }
 
 // Keeps the buttons in the corner.
@@ -423,8 +436,11 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     std::error_code ignored;
     if (fbx_.empty() || !std::filesystem::exists(fbx_, ignored)) {
         scene_->clearModel(tr("Build the plan to see it in 3D. (Ctrl+B)"));
+        buildButton_->show();
+        placeButtons();
         return;
     }
+    buildButton_->hide();
     floorIds_.clear();
     for (const plynth::Floor& floor : plan.floors)
         floorIds_.push_back(floor.id);
