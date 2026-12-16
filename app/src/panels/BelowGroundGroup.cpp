@@ -127,6 +127,7 @@ BelowGroundGroup::BelowGroundGroup(plynth::Document& document, ToolController& c
     t.setText(add_, TextRole::Body);
     add_->setToolTip(tr("Add a 2 by 2 metre light well to the right of the shown floor. The shown floor must be below ground."));
     remove_ = new QPushButton(tr("Remove light well"), grid->parentWidget());
+    Theme::setRole(remove_, Role::Danger);
     t.setText(remove_, TextRole::Body);
     const int buttons = grid->rowCount();
     grid->addWidget(add_, buttons, 0);

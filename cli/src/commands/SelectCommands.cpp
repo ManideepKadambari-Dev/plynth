@@ -1,15 +1,18 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/PlanObjects.h>
 #include <plynth/core/Selection.h>
 #include <plynth/core/SurfaceUvs.h>
 #include <plynth/core/catalog/ItemAssets.h>
 #include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/commands/SelectionCommands.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
+#include <exception>
 #include <optional>
 #include <string>
 #include <vector>
@@ -28,6 +31,7 @@ struct SelectOptions {
     std::string type;
     std::string asset;
     std::vector<std::string> ids;
+    std::string rect; // x0,y0,x1,y1: only parts wholly inside this rectangle of the floor
     // What select set changes.
     std::optional<double> thickness;
     std::optional<double> height;
@@ -81,6 +85,70 @@ bool makeFilter(const std::string& command, const SelectOptions& options, PartFi
         filter.asset = options.asset;
     }
     filter.ids = options.ids;
+    return true;
+}
+
+// Reads four numbers separated by commas. False for anything else.
+bool parseRect(const std::string& text, std::array<double, 4>& out) {
+    std::size_t start = 0;
+    for (std::size_t i = 0; i < 4; ++i) {
+        const std::size_t end = i == 3 ? text.size() : text.find(',', start);
+        if (end == std::string::npos || end == start) {
+            return false;
+        }
+        try {
+            std::size_t used = 0;
+            const std::string part = text.substr(start, end - start);
+            out[i] = std::stod(part, &used);
+            if (used != part.size() || !std::isfinite(out[i])) {
+                return false;
+            }
+        } catch (const std::exception&) {
+            return false;
+        }
+        start = end + 1;
+    }
+    return true;
+}
+
+// With --rect: limits the filter to the parts of its kind that lie wholly inside the rectangle on the floor, together
+// with any --id. None is set when nothing is left, so no part is selected (an empty id list would mean every part).
+bool applyRect(const std::string& command, const SelectOptions& options, const Plan& plan, PartFilter& filter, bool& none,
+               Answer& failed) {
+    none = false;
+    if (options.rect.empty()) {
+        return true;
+    }
+    std::array<double, 4> numbers{};
+    if (!parseRect(options.rect, numbers)) {
+        failed = badArguments(command, "bad_arguments",
+                              "The rectangle \"" + options.rect + "\" is not four numbers such as 0,0,6,4 (x0,y0,x1,y1 in metres).");
+        return false;
+    }
+    const Floor* floor = resolveFloor(command, plan, options.floor, failed);
+    if (floor == nullptr) {
+        return false;
+    }
+    ObjectKind objectKind = ObjectKind::Wall;
+    switch (filter.kind) {
+    case SelectKind::Wall: objectKind = ObjectKind::Wall; break;
+    case SelectKind::Opening: objectKind = ObjectKind::Opening; break;
+    case SelectKind::Item: objectKind = ObjectKind::Item; break;
+    case SelectKind::Room: objectKind = ObjectKind::Room; break;
+    }
+    std::vector<Id> ids;
+    for (const ObjectRef& object : objectsInRect(plan, floor->id, PlanRect{{numbers[0], numbers[1]}, {numbers[2], numbers[3]}})) {
+        if (object.kind != objectKind) {
+            continue;
+        }
+        if (!options.ids.empty() && std::find(options.ids.begin(), options.ids.end(), object.id) == options.ids.end()) {
+            continue;
+        }
+        ids.push_back(object.id);
+    }
+    filter.floor = floor->id;
+    filter.ids = ids;
+    none = ids.empty();
     return true;
 }
 
@@ -233,6 +301,13 @@ Answer selectList(const RunContext& context, const SelectOptions& options) {
     if (!openProject(command, resolveProjectFolder(context, options.project), document, failed, true)) {
         return failed;
     }
+    bool none = false;
+    if (!applyRect(command, options, document.plan(), filter, none, failed)) {
+        return failed;
+    }
+    if (none) {
+        return success(command, selectionResult(document.project(), filter.kind, {}));
+    }
     const PartSelection selection = selectParts(document.project(), filter);
     if (!selection.status.ok()) {
         return failure(command, selection.status);
@@ -315,7 +390,16 @@ Answer selectSet(const RunContext& context, const SelectOptions& options) {
         return failed;
     }
     const auto run = [&](Document& document, bool apply) {
-        const PartSelection selection = selectParts(document.project(), filter);
+        PartFilter local = filter;
+        bool none = false;
+        Answer badRect;
+        if (!applyRect(command, options, document.plan(), local, none, badRect)) {
+            return badRect;
+        }
+        if (none) {
+            return failure(command, fail(ErrorCode::NotFound, "No " + std::string(selectKindName(filter.kind)) + " matches the rule."));
+        }
+        const PartSelection selection = selectParts(document.project(), local);
         if (!selection.status.ok()) {
             return failure(command, selection.status);
         }
@@ -358,6 +442,10 @@ void addFilterOptions(CLI::App& sub, SelectOptions& options) {
     sub.add_option("--type", options.type, "Openings: door, window or plain. Rooms: the room type.")->type_name("type");
     sub.add_option("--asset", options.asset, "Items: the asset id. Openings: the asset id of the door or window.")->type_name("id");
     sub.add_option("--id", options.ids, "Only these parts. Repeat it for more.")->type_name("id");
+    sub.add_option("--rect", options.rect,
+                   "Only parts of the --floor (default: the first floor) that lie wholly inside this rectangle in metres: "
+                   "x0,y0,x1,y1 (write --rect=-1,-1,6,4 when it starts with a minus).")
+        ->type_name("x0,y0,x1,y1");
 }
 
 }

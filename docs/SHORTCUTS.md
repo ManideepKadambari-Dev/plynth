@@ -27,6 +27,10 @@ Setting the plan image can be undone. A new project from an image starts with th
 |---|---|
 | Ctrl+Z | Undo the last change |
 | Ctrl+Y or Ctrl+Shift+Z | Redo the change that was undone |
+| Ctrl+C | Copy the selected plan objects |
+| Ctrl+V | Paste the copied plan objects onto the shown floor |
+| Ctrl+D | Duplicate the selected plan objects, moved 0.5 m |
+| Ctrl+A | Select every object on the shown floor |
 
 | Shortcut | Action |
 |---|---|
@@ -73,6 +77,8 @@ These Edit menu items have no key. They work on the selected item, and are greye
 | Update item size | Take the size the library has now for the item's asset |
 
 The menu shows the name of the change, for example "Undo Set plan image". The items are greyed when there is nothing to undo or redo, and while the command line is editing the project.
+
+Ctrl+C, Ctrl+V, Ctrl+D and Ctrl+A work while the plan has the keyboard. In a box or in the terminal they keep their usual meaning there.
 
 The tool keys work when the canvas has focus. While you type in a box in the inspector, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
@@ -134,7 +140,7 @@ While the terminal or a text box has focus, the keys go there first, so click th
 |---|---|
 | Ctrl+Shift+P | Show or hide the inspector on the right (View > Inspector) |
 | Ctrl+Shift+B | Show or hide the Problems tab of the bottom panel (Build > Problems) |
-| Ctrl+` | Show or hide the Terminal tab of the bottom panel (View > Terminal) |
+| Ctrl+` | Show or hide the Terminal tab of the inspector on the right (View > Terminal) |
 | Ctrl+Shift+X | Show the Export page, or the Export window if you chose Export in own window (View > Export page) |
 | Ctrl+Shift+A | Open the Assets window (Catalog > Assets catalog) |
 | Ctrl+Shift+M | Open the Materials window (Catalog > Materials catalog) |
@@ -171,6 +177,10 @@ These keys and clicks work with the tools. The Select tool is the default.
 | Left button and drag on the round handle of a selected item | Select | Turn the item in steps of 15 degrees. Shift turns it freely. |
 | Left button and drag on the blue ring of a selected wall | Select | Bend the wall. It snaps to straight near the middle and rounds to 1 cm. |
 | Esc | Select | Clear the selection |
+| Left button and drag on empty space | Select | Draw a selection rectangle and select every object that lies fully inside it |
+| Shift and click, or Shift and drag a rectangle | Select | Add to the selection |
+| Ctrl and click, or Ctrl and drag a rectangle | Select | Take out of the selection |
+| Left button and drag on one of several selected objects | Select | Move them all. The whole drag is one undo step. Ctrl moves them freely, Shift keeps the move straight. |
 | Left click | Wall | Place a point and, after the first one, draw a wall to it. The next wall starts where the last one ended. |
 | Shift | Wall | Keep the wall exactly horizontal or vertical. Hold it while you click. |
 | Ctrl | Wall | Place freely, with no snapping and no lining up with other points. Hold it while you click. |
@@ -223,7 +233,7 @@ While a command line session is editing the project, the wall view cannot be dra
 
 ## Terminal
 
-The terminal is a normal shell in the project folder. It is the Terminal tab of the bottom panel. It opens with Ctrl+`, from the Terminal row in the tool rail, or from the Terminal button in the status bar. Hiding it keeps the shell running.
+The terminal is a normal shell in the project folder. It is the Terminal tab of the inspector on the right. It opens with Ctrl+`, from the Terminal row in the tool rail, or from the Terminal button in the status bar. Hiding it keeps the shell running.
 
 While the terminal has focus, almost every key goes to the shell. That includes Ctrl+S, Ctrl+Z and Ctrl+O, which do not save, undo or open anything in Plynth until you click outside the terminal. Ctrl+` always shows or hides the panel.
 
@@ -245,10 +255,16 @@ With the mouse, drag to select text. The wheel scrolls back through the last 500
 | Mouse wheel | Zoom in or out. The point under the cursor stays where it is. |
 | Middle button and drag | Pan the plan |
 | Hold Space, then left button and drag | Pan the plan |
+| Left button and drag on a number field | Change the value. The field shows a left and right arrow cursor while it has no focus. |
+| Shift while dragging a number field | Change it ten times finer |
+| Ctrl while dragging a number field | Change it ten times coarser |
+| Esc while dragging a number field | Put the old value back |
 | Drop an image file on the window | Set it as the plan image of the current floor |
 | Drag an asset tile from the Assets window and drop it on the plan | Place the asset there. Ctrl places it freely. |
 
 While Space is held, the cursor becomes an open hand. It closes while you drag.
+
+Dragging a number field changes the plan while you drag, and the whole drag is one undo step. The pointer is hidden and wraps at the screen edge, and comes back to where you pressed. A click without moving puts the caret in the field so you can type. The arrow keys and the mouse wheel work as before.
 
 Space needs the canvas to have keyboard focus. Moving the mouse over the canvas gives it focus.
 

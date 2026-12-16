@@ -208,9 +208,9 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                    const std::filesystem::path& resultFile);
 
 // The job's "looks" from a link's options: the Blueprint's variation, the placed copies with their own, whether the
-// meshes carry the baked shape layer (bakeWear), the far glass distance and the fake interiors. Null when none of them
-// is set.
-Json unrealLooksJson(const EngineLinkOptions& options);
+// meshes carry the baked shape layer (shared.bakeWear), the far glass distance and the fake interiors. Null when none of
+// them is set.
+Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions& shared = {});
 
 // One check the script ran (headless test only). status "pass", "warning" or "fail". Ids: "scale" (the meshes'
 // box in centimetres holds expected_bounds times 100, Y mirrored as Unreal's FBX import does, within 0.5 cm,

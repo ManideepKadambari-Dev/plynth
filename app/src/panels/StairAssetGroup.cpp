@@ -5,6 +5,7 @@
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/StairAssets.h>
 #include <plynth/core/Stairs.h>
@@ -494,7 +495,7 @@ void StairAssetGroup::refresh()
         const plynth::StairAsset& asset = *stair->asset;
         plynth::AssetCatalog* catalog = controller_.catalog();
         const std::optional<plynth::AssetRecord> record = catalog ? catalog->asset(asset.id) : std::nullopt;
-        assetButton_->setText(record ? fromCore(record->name) : tr("%1, not in the library").arg(fromCore(asset.id)));
+        assetButton_->setText(record ? fromCore(record->name) : tr("%1, not in the library").arg(fromCore(plynth::wordsFromId(asset.id))));
         assetButton_->setEnabled(!readOnly);
 
         {

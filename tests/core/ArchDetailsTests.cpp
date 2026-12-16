@@ -263,7 +263,7 @@ TEST_CASE("plan details are written only when set and read back the same", "[cor
     plan.details.roomTypes.push_back({"bathroom", true, std::nullopt});
     const Json json = planToJson(plan);
     REQUIRE(json.contains("details"));
-    CHECK(json["version"] == 18);
+    CHECK(json["version"] == 19);
     CHECK(json["details"]["coping"]["material"] == "limestone");
     CHECK(json["details"]["assets"]["cornice"].is_null());
     CHECK(test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())) == "");

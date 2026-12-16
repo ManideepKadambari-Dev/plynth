@@ -7,6 +7,7 @@
 #include "canvas/SitePaint.h"
 #include "document/Selection.h"
 #include "detection/DetectionSession.h"
+#include "theme/NumberDrag.h"
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
 #include "tools/AwningTool.h"
@@ -54,6 +55,7 @@
 #include <plynth/core/Stacking.h>
 
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QTimer>
 
@@ -126,6 +128,10 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
                                QWidget* dialogParent, QObject* parent)
     : QObject(parent), document_(document), canvas_(canvas), selection_(selection), dialogParent_(dialogParent)
 {
+    NumberDrag::setDropStepHandler([self = QPointer<ToolController>(this)]() {
+        if (self != nullptr)
+            self->document_.dropLastUndo();
+    });
     tools_[static_cast<size_t>(ToolId::Select)] = std::make_unique<SelectTool>(*this);
     tools_[static_cast<size_t>(ToolId::Scale)] = std::make_unique<ScaleTool>(*this);
     tools_[static_cast<size_t>(ToolId::Wall)] = std::make_unique<WallTool>(*this);
@@ -229,7 +235,7 @@ QString ToolController::unavailableReason(ToolId id) const
     if (id != ToolId::Scale && !pixelsPerMetre().has_value())
         return tr("Set the scale first (S)");
     if (id == ToolId::Furniture && catalog() == nullptr)
-        return tr("No library folder is set.");
+        return LibraryHost::noLibraryReason();
     if (id == ToolId::Stair) {
         const plynth::Floor* current = floor();
         if (current == nullptr || plynth::floorAbove(document_.plan(), current->id) == nullptr)
@@ -878,7 +884,7 @@ bool ToolController::placeWallAsset(const QString& assetId, const plynth::Id& wa
     if (current == nullptr)
         return false;
     if (assets == nullptr) {
-        showMessage(tr("No library folder is set."));
+        showMessage(LibraryHost::noLibraryReason());
         return false;
     }
     const plynth::Wall* wall = plynth::findWall(*current, wallId);
@@ -939,7 +945,7 @@ bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, boo
     if (current == nullptr)
         return false;
     if (assets == nullptr) {
-        showMessage(tr("No library folder is set."));
+        showMessage(LibraryHost::noLibraryReason());
         return false;
     }
     const plynth::ItemAsset asset = plynth::itemAssetFor(*assets, assetId.toStdString());
@@ -1228,7 +1234,7 @@ bool ToolController::showFurniturePicker(double x, double y, const QString& hove
 // Runs a command and shows its refusal as a message instead of a dialog.
 plynth::Status ToolController::run(std::unique_ptr<plynth::Command> command)
 {
-    const plynth::Status status = document_.execute(std::move(command));
+    const plynth::Status status = document_.execute(NumberDrag::joinDrag(std::move(command)));
     if (!status.ok())
         showMessage(fromCore(status.message));
     return status;

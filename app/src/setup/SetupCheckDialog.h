@@ -56,6 +56,10 @@ public:
     // The made up states useCannedDownload takes.
     static QStringList cannedDownloadNames();
 
+signals:
+    // The user asked for Settings, where the folders and the Blender path are changed too.
+    void settingsRequested();
+
 private:
     // The steps of "Get Blender for me".
     enum class GetStep { Idle, Looking, Question, Downloading, Failed, Stopped };

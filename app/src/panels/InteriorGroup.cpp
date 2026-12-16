@@ -3,11 +3,13 @@
 #include "document/Selection.h"
 #include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
 #include <plynth/core/CeilingFixtures.h>
 #include <plynth/core/Document.h>
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/FalseCeilings.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/LightOutput.h>
@@ -245,6 +247,7 @@ void InteriorGroup::buildFixtureRows(QGridLayout* grid)
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Ceiling fixtures"));
     setId_ = addValue(grid, tr("Id"), tr("The id of this fixture set. The build names its part after it."));
+    hideValueRow(grid, setId_);
     setRoom_ = addValue(grid, tr("Room"), tr("The room whose ceiling holds the fixtures"));
     kind_ = addCombo(grid, tr("Kind"), tr("What each fixture is"));
     for (const plynth::FixtureKind* kind : plynth::allFixtureKinds())
@@ -493,7 +496,13 @@ void InteriorGroup::refreshSet()
     if (floor == nullptr || set == nullptr)
         return;
     setId_->setText(fromCore(set->id));
-    setRoom_->setText(fromCore(set->room));
+    QString roomName = tr("A room");
+    for (const plynth::Room& room : floor->rooms)
+        if (room.id == set->room) {
+            roomName = fromCore(plynth::roomDisplayName(*floor, room));
+            setRoom_->setToolTip(tr("The room whose ceiling holds the fixtures. Its id is %1.").arg(fromCore(room.id)));
+        }
+    setRoom_->setText(roomName);
     {
         const QSignalBlocker blocker(kind_);
         int index = kind_->findData(fromCore(set->kind));

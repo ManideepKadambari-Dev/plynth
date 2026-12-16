@@ -4712,6 +4712,19 @@ In the app the same lean is set with the two tilt handles on the plan or the ins
 
 The item entry also has `"mount"`, which is `"none"`, `"wall"` or `"ceiling"`.
 
+### item set
+
+Gives an item its own size, so one imported asset can be used at another length, breadth or height in each project. `--width` is the length along the item's own left to right axis, `--depth` the breadth from its back to its front and `--height` the height, all in metres; what you leave out stays. `--scale <factor>` scales all three together from the library size of the asset, so `--scale 1` is the library size and running it twice gives the same size. `--reset-size` puts the library size back. Give at least one option; `--scale` and `--reset-size` cannot be used with the three sides or with each other. Each side must be from 0.01 to 100 metres.
+
+```
+plynth item set i7 --height 2.4
+plynth item set i7 --width 1.6 --depth 0.8 --height 0.9
+plynth item set i7 --scale 1.25
+plynth item set i7 --reset-size
+```
+
+The asset is scaled to the size along its own axes in the Blender build, the 3D view, the FBX and glTF exports and the Unreal link, and footprints, overlap and clearance checks, wall mounting, stacking, furnishing and the lights at a lamp's bulbs all use the item's size. A wall item keeps its centre height and stays flush, an item hanging from the ceiling stays under it, and what stands on the item is lifted to its new top. The answer is the item entry, with `"size"` the size the item has and `"asset_size"` the library size it was scaled from, or null when it has the library size. An item at its own size is not `size_changed`: that problem compares the library with `"asset_size"`. `plynth item swap` to another asset drops the size, and `plynth item swap` to the same asset (or the Update size button) takes the library's new size as `"asset_size"` and keeps the size you chose. A generator item gets `invalid_value` (its size comes from its values), no option is `bad_arguments`.
+
 ### item put-under
 
 `item put-under <dropped> <other>` puts the other item on the dropped one, as dropping an item "under it" does in the app. The dropped item stays where it is. The other item stands on its top and comes along with what stands on it.
@@ -5297,6 +5310,7 @@ plynth select list --kind opening --side south
 plynth select list --kind opening --type window --floor f1
 plynth select list --kind wall --side west
 plynth select list --kind item --room r1 --asset sofa_a
+plynth select list --kind wall --floor f1 --rect 0,0,6,4
 ```
 
 | Option | Meaning |
@@ -5308,6 +5322,7 @@ plynth select list --kind item --room r1 --asset sofa_a
 | `--type <type>` | Openings: `door`, `window` or `plain`. Rooms: the room type. |
 | `--asset <id>` | Items: the asset id. Openings: the asset id of the door or window. |
 | `--id <id>` | Only these parts. Repeat it for more. |
+| `--rect <x0,y0,x1,y1>` | Only parts of the `--floor` (default: the first floor) that lie wholly inside this rectangle, in metres. Write `--rect=-1,-1,6,4` when it starts with a minus. A rectangle that holds none of the kind selects nothing; `select set` then refuses with `not_found`. `select set` takes it too. |
 
 The side of the house uses the project's north (the sun's `north` in the project's lighting settings): the plan direction `north` degrees clockwise from the top of the plan image points north, so with 0 the top of the image is north. A wall is on a side when its outward face points that way, which means the face that looks into no room, on a wall with a room on one side only. A wall between two rooms, or one that stands free, has no side. An opening is on the side of its wall. A cardinal side takes bearings within 45 degrees of it and an intercardinal side within 22.5 degrees, both ends included.
 
@@ -5342,6 +5357,87 @@ plynth select set --kind opening --side west --width 1 --dry-run
 | `--dry-run` | all | Only list what would change. Nothing is changed or saved. |
 
 Every part changes through the same rules as its own command, so a change that one part refuses, for example a window that no longer fits its wall, refuses the whole step and nothing is changed or saved. The answer is the selection of `select list` plus `changed`, with the values after the change. A change that sets nothing, or one the kind does not take, is `bad_arguments`. A rule that matches nothing is `not_found`. A material or asset that is not in the library is `not_found`, and without a library `no_library`.
+
+### objects list
+
+Lists plan objects with their `kind` (`point`, `wall`, `room`, `opening`, `item`, `stair`, `light`, `light_strip`, `canopy`, `deck`, `railing`, `dormer`, `site`, `cladding`, `slat_screen`, `column`, `pergola`, `awning`, `band`, `light_well`, `bay_window`, `floor_void`, `fixture_set` or `shell`) and a plain `label` such as `Wall`, `Door` or the room's name. It does not change the project. Every `objects` command takes the objects in one of three ways, and exactly one of them is needed:
+
+```
+plynth objects list --id w1 --id o1
+plynth objects list --floor f1 --rect 0,0,6,4
+plynth objects list --all
+```
+
+| Option | Meaning |
+|---|---|
+| `--id <id>` | The id of a plan object. Repeat it for more. |
+| `--rect <x0,y0,x1,y1>` | Every object of the floor whose whole outline lies inside this rectangle, in metres, edges included: a wall's centre line, a room's walls, an opening's span on its wall, an item's turned footprint, every point of a line or outline, a marker's place. A point is listed only when no listed wall uses it. Write `--rect=-1,-1,6,4` when it starts with a minus. |
+| `--all` | Every object of the floor. |
+| `--floor <id>` | The floor for `--rect` and `--all`. Default: the first floor. |
+
+Objects come in the order of their kind as listed above, each kind in its list order. Site objects (fences, boundary walls, gates, paths, paving, driveways and lawns) belong to the ground level floor and are listed last on it. The answer has `count` and `objects`, each with `id`, `kind`, `floor` and `label`.
+
+### objects move
+
+Moves plan objects by an offset in metres, as one undo step. A wall moves its points and a room the points of its walls; a point moves once however many listed objects use it, and other walls on a moved point follow it. An opening, slat screen, awning, bay window, cladding zone or wall item whose wall does not move slides along that wall by the part of the offset that runs along it, kept on the wall. An item standing on a moved item stays on it, and a moved item that leaves the item below it goes back on the floor. If the result breaks a rule, for example a door that no longer fits its wall, the move is refused with `invalid_value` and nothing changes.
+
+```
+plynth objects move --id w1 --offset=0,-1
+plynth objects move --floor f1 --rect 0,0,6,4 --offset 0.5,0
+```
+
+The options are those of `objects list`, and `--offset <dx,dy>` (required) is how far to move along x and along y. Write `--offset=-1,0` when it starts with a minus. The answer has `offset`, `count` and `moved`.
+
+### objects delete
+
+Deletes plan objects and everything that would be left pointing at nothing, as one undo step, by the rules of `wall remove` and the other remove commands.
+
+```
+plynth objects delete --id o1
+plynth objects delete --floor f1 --rect 0,0,6,4
+```
+
+The options are those of `objects list`. The answer has `count` and `removed`, the ids removed by group.
+
+### objects copy
+
+Copies plan objects into a clip: the objects with what they need (a wall brings its two points, a room its walls and their points). Objects that need something that is not copied, such as a door whose wall was not chosen, keep it in the clip as an anchor. It does not change the project.
+
+```
+plynth objects copy --id w1 --id w2 --out clip.json
+plynth objects copy --floor f1 --rect 0,0,6,4 --out clip.json
+plynth objects copy --id o1
+```
+
+The options are those of `objects list`, and `--out <file>` writes the clip to a file (without it the clip is in the answer as `clip`). The clip is described by `schema/clip.schema.json`. The answer has `count`, `from_floor`, `anchors` and `file` or `clip`.
+
+### objects paste
+
+Pastes a clip onto a floor, in this project or another one, as one undo step. Every pasted object gets a new id and references between them follow the new ids. An object that needs an anchor goes on the object with the same id on the target floor, or is left out and named in `skipped`. Site objects are pasted only on the ground level floor. Pasted items and lights get the room they stand in.
+
+```
+plynth objects paste --clip clip.json
+plynth objects paste --clip clip.json --floor f2 --offset 1,0
+```
+
+| Option | Meaning |
+|---|---|
+| `--clip <file>` | The clip file made by `objects copy`. Required. A clip made by a newer Plynth is refused with `unsupported_version`. |
+| `--floor <id>` | The floor to paste onto. Default: the first floor. |
+| `--offset <dx,dy>` | Move the copies by this many metres. Default: 0.5,0.5 in the project the clip came from, else 0,0 so a clip keeps its place in another project. |
+
+The answer has `offset`, `count`, `pasted` (the new objects) and `skipped` (one sentence for each object left out).
+
+### objects duplicate
+
+Copies plan objects and pastes them on the same floor in one step, 0.5 m along x and y unless `--offset` says otherwise.
+
+```
+plynth objects duplicate --id i1
+plynth objects duplicate --floor f1 --rect 0,0,6,4 --offset 1,0
+```
+
+The options are those of `objects list`, and `--offset <dx,dy>` (default 0.5,0.5). The answer is the same as for `objects paste`.
 
 ### surface list
 
@@ -5622,6 +5718,8 @@ plynth export --embed-textures
 plynth export --lods off
 plynth export format
 plynth export format glb
+plynth export options show
+plynth export options set --atlas on --split-interior off
 plynth export report
 plynth export slots
 plynth export budget
@@ -5640,10 +5738,11 @@ plynth export performance
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
 | `--keep-hidden-faces` | Keep the faces nobody can see. Without it the export removes them. See "export --keep-hidden-faces". |
-| `--atlas` | Put the pictures of small fittings and props on shared atlas pages, for this export. See "export --atlas". |
-| `--trim-sheets` | Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this export. See "export --trim-sheets". |
-| `--bake-wear` | Write the vertex colour layer `Plynth_Shape` (occlusion, edge, thickness) for this export. See "export --bake-wear". |
-| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as objects of their own. See "export --split-interior". |
+| `--atlas` | Put the pictures of small fittings and props on shared atlas pages, for this export. See "export --atlas". With `export options set`, `on` or `off`. |
+| `--trim-sheets` | Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this export. See "export --trim-sheets". With `export options set`, `on` or `off`. |
+| `--bake-wear` | Write the vertex colour layer `Plynth_Shape` (occlusion, edge, thickness) for this export. See "export --bake-wear". With `export options set`, `on` or `off`. |
+| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as separate meshes. See "export --split-interior". With `export options set`, `on` or `off`. |
+| `--exterior-version on\|off` | Only for `export options set`: also make the outside only version of the building. One export uses `--exterior-only`. |
 | `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
@@ -5982,6 +6081,24 @@ plynth export format --lods off
 
 `embedded` is what the next export does: true for a GLB, and for an FBX with `embed_textures` on. The command refuses `--embed-textures on` for a format that cannot hold its textures (`invalid_value`), and an unknown format (`bad_arguments`). The edit is refused while an edit session of another tool is open, like other project changes.
 
+### export options
+
+Shows or saves the five export choices that the plain export and the Unreal Engine link share: the texture atlas, trim sheets, the wear layer, rooms as separate meshes and the outside only version. They are saved with the project as `shared` in `export-options.json` (export options version 7), written only for the choices that are on, and every `export` and every `link unreal send` uses them. The app's Export page has the same Export options block. The command does not need a build and does not run Blender.
+
+```
+plynth export options show
+plynth export options set --atlas on --trim-sheets on
+plynth export options set --split-interior off
+```
+
+```json
+{"ok":true,"command":"export options show","result":{"shared":{"atlas":true,"trim_sheets":false,"bake_wear":false,"split_interior":false,"exterior_version":false},"note":"..."}}
+```
+
+`export options set` needs at least one of `--atlas`, `--trim-sheets`, `--bake-wear`, `--split-interior` and `--exterior-version`, each `on` or `off`; any other value or none is `bad_arguments` and nothing changes. `export options show` takes none of them. One `export` can still switch a choice on for that export only with `--atlas`, `--trim-sheets`, `--bake-wear`, `--split-interior` or `--exterior-only`; `--atlas off` on a plain `export` is `bad_arguments`, because a saved choice is switched off with `export options set`. A project quality target that names an extra still forces it on. `link unreal set --atlas`, `--trim-sheets`, `--bake-wear`, `--split-interior` and `--exterior-version` are still accepted and write the same shared values; their answer says so in `note`. The edit is refused while an edit session of another tool is open, like other project changes.
+
+Behaviour change in 0.6.2: a project whose Unreal link had the atlas, trim sheets, wear, rooms or outside only version on now applies them to plain FBX and GLB exports too, because they moved from the link into the shared choices (see COMPATIBILITY).
+
 ### export --lods
 
 `plynth export --lods off` leaves the LOD groups out of one export. They are on by default. For each mesh of the plain export that is worth it, the file also holds a half and a quarter version of its triangles, so an engine that does not draw with Nanite can switch to them by distance. The full mesh is never changed and the export without LODs holds exactly the same full meshes.
@@ -6052,7 +6169,7 @@ plynth export --bake-wear
 The answer's `result.budget.sheets.bake_wear` gives the `layer`, the `objects` baked, the `neutral` ones, the `vertices` and the `rays` cast. A quality target whose extras name `bake_wear` turns it on too. A GLB keeps only the vertex colours a material reads, so use FBX for this layer.
 ### export --split-interior
 
-A game that wants to hide the rooms while the player is outside needs them as meshes of their own. `plynth export --split-interior` tells every face of the building inside or outside and cuts each mesh that has both kinds into two objects. The outside faces stay in the object under its name and the inside faces go into `<name>_Inside`. No triangle is lost: the two halves together hold exactly the triangles of an export without it. It belongs to `export` itself.
+A game that wants to hide the rooms while the player is outside needs them as separate meshes. `plynth export --split-interior` tells every face of the building inside or outside and cuts each mesh that has both kinds into two objects. The outside faces stay in the object under its name and the inside faces go into `<name>_Inside`. No triangle is lost: the two halves together hold exactly the triangles of an export without it. It belongs to `export` itself.
 
 A wall face is inside when it looks into a room, and a wall that looks into a room on both sides is inside whole. The cut faces of windows and doors, the tops of outside walls and the street side of every outside wall are outside. Furniture is inside. Floors, ceilings, slabs, roofs and stairs are told face by face by rays: a face is outside when a ray from it gets out of the building, so the top of a roof is outside and the underside of a floor is inside. Doors and windows follow the wall they stand in. The Unreal Engine link joins the two halves apart, `SM_<Name>_<floor>` and `SM_<Name>_<floor>_Inside`, and gives the assembly the component groups `shell_inside` and `shell_outside` (both are sent with `shell`).
 
@@ -6286,13 +6403,14 @@ The report describes the last build, read from `build\used-items.json`, so build
 
 ### export-options.json
 
-The file in the project folder that holds the group edits, the license report switch and the settings of the Unreal Engine link, including the kit and gameplay data switches. It only exists once you change something, and writing the default settings removes it again. It is separate from `plan.json` and `project.json`, so editing it never makes the build out of date. Its shape is in `schema/export-options.schema.json`, version 6:
+The file in the project folder that holds the group edits, the license report switch and the settings of the Unreal Engine link, including the kit and gameplay data switches. It only exists once you change something, and writing the default settings removes it again. It is separate from `plan.json` and `project.json`, so editing it never makes the build out of date. Its shape is in `schema/export-options.schema.json`, version 7:
 
 ```json
 {
   "format": "plynth-export-options",
-  "version": 6,
+  "version": 7,
   "plain": {"format": "glb", "embed_textures": false, "lods": false},
+  "shared": {"atlas": true, "split_interior": true},
   "groups": {
     "added": [{"id": "group_1", "name": "Hero"}],
     "renames": [{"group": "furniture_r1", "name": "Lounge props"}],
@@ -6304,7 +6422,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`; `shadows_per_room` (default 1, 0 to 16) and `light_shadows` (`room` or `all`) are those of `--shadows-per-room` and `--light-shadows`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+`shared` holds the five choices the plain export and every link use (`atlas`, `trim_sheets`, `bake_wear`, `split_interior`, `exterior_version`), each written only when on and the whole object left out when all are off (see "export options"). A version 6 file kept them under `links.unreal` and reads them into `shared`; a version 7 file that still has them under `links.unreal` is `bad_file`. The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`; `shadows_per_room` (default 1, 0 to 16) and `light_shadows` (`room` or `all`) are those of `--shadows-per-room` and `--light-shadows`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6450,13 +6568,13 @@ plynth link unreal set --building-type "Corner shop"
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
 | `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
-| `--split-interior on\|off` | Off by default. On: the rooms of the building are meshes of their own, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
-| `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. |
+| `--split-interior on\|off` | Off by default. On: the rooms of the building are separate meshes, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. Saved as a shared export choice of the project (see "export options"), so plain exports use it too. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
+| `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. Saved as a shared export choice of the project (see "export options"). |
 | `--sync on\|off` | The older form of `--auto-sync`, kept for one more release, with a `flag_renamed` warning. |
 | `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
-| `--atlas on\|off` | Put the pictures of small fittings and props on shared atlas pages in every send, as `export --atlas` does. Off by default. Saved as `links.unreal.atlas`, written only when on. |
-| `--trim-sheets on\|off` | Put the pictures of trims on shared trim sheets in every send, as `export --trim-sheets` does. Off by default. Saved as `links.unreal.trim_sheets`. |
-| `--bake-wear on\|off` | Write the vertex colour layer `Plynth_Shape` in every send, as `export --bake-wear` does. Off by default. Saved as `links.unreal.bake_wear`. With it on, the master material puts the variation's dirt in the real corners and its wear on the real edges. |
+| `--atlas on\|off` | Put the pictures of small fittings and props on shared atlas pages in every send, as `export --atlas` does. Off by default. Saved as a shared export choice of the project (`shared.atlas`, see "export options"), so plain exports use it too. |
+| `--trim-sheets on\|off` | Put the pictures of trims on shared trim sheets in every send, as `export --trim-sheets` does. Off by default. Saved as `shared.trim_sheets`. |
+| `--bake-wear on\|off` | Write the vertex colour layer `Plynth_Shape` in every send, as `export --bake-wear` does. Off by default. Saved as `shared.bake_wear`. With it on, the master material puts the variation's dirt in the real corners and its wear on the real edges. |
 | `--tint <r,g,b>` | The colour every placed copy of the building is multiplied by, three numbers from 0 to 4; `1,1,1` (the default) changes nothing. With `--copy`, for that placed copy only. Saved as `links.unreal.variation`. |
 | `--wear <0..1>` | Worn edges, from 0 (none, the default) to 1. With `--copy`, for that placed copy only. |
 | `--dirt <0..1>` | Dirt in corners, from 0 (none, the default) to 1. With `--copy`, for that placed copy only. |
@@ -6471,7 +6589,7 @@ plynth link unreal set --building-type "Corner shop"
 {"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"split_interior":false,"exterior_version":false,"target":null}}}
 ```
 
-`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `split_interior` and `exterior_version` are in the settings too. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
+`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `atlas`, `trim_sheets`, `bake_wear`, `split_interior` and `exterior_version` show the project's shared export choices; setting any of them adds a `note` that says so. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 | `--door-class <path>\|none` | Your own door Blueprint, for example `/Game/Gameplay/BP_MyDoor`. It is placed in place of Plynth's door class at each door's hinge, and gets the same values when it has variables of those names: `LeafMesh`, `OpenAngle`, `Opening`, `RoomFront`, `RoomBack`. `none` (the default): Plynth's own `BP_PlynthDoor`. |
 | `--window-class <path>\|none` | The same for windows. `none`: Plynth's own `BP_PlynthWindow`. |
 | `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens, scaled to the level's sun like Plynth's lights), `LightColor`, `AttenuationRadius`, `CastShadows` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
@@ -7003,14 +7121,14 @@ Without the licenses folder the answer is still ok, with `notices_file` null and
 
 ### docs list
 
-Lists the help pages, the same Markdown files the app's Help window shows. The docs folder is found beside the program, or where `PLYNTH_DOCS` points. `found` is false for a page whose file is missing. `listed` is false for the setup page, which the Help list leaves out.
+Lists the help pages, the same Markdown files the app's Help window shows. The docs folder is found beside the program, or where `PLYNTH_DOCS` points. `found` is false for a page whose file is missing. `listed` is false for the setup page, which the Help list leaves out. `section` is `Using Plynth` or `For developers`, the group the Help contents shows the page in.
 
 ```
 plynth docs list
 ```
 
 ```json
-{"ok":true,"command":"docs list","result":{"folder":"D:/Plynth/docs","pages":[{"id":"getting-started","title":"Getting started","file":"GETTING_STARTED.md","listed":true,"found":true}]}}
+{"ok":true,"command":"docs list","result":{"folder":"D:/Plynth/docs","pages":[{"id":"getting-started","title":"Getting started","file":"GETTING_STARTED.md","listed":true,"section":"Using Plynth","found":true}]}}
 ```
 
 ### docs show
@@ -7225,10 +7343,10 @@ plynth settings show
 ```
 
 ```json
-{"ok":true,"command":"settings show","result":{"file":"D:/Demo/config/settings.json","exists":true,"settings":{"library":"D:/Demo/Library","projects":"D:/Demo/Projects","blender":null,"keep_imported_zips":false,"triangle_warning":500000,"update_check":true,"setup_checked_version":null,"recent_projects":[],"side_panel":{"open":true,"width":0,"tab":"selection","folds":{}},"bottom_panel":{"open":false,"height":0,"tab":"terminal"},"rail":{"pinned":false},"export_page":{"own_window":false},"windows":{}}}}
+{"ok":true,"command":"settings show","result":{"file":"D:/Demo/config/settings.json","exists":true,"settings":{"library":"D:/Demo/Library","projects":"D:/Demo/Projects","blender":null,"keep_imported_zips":false,"triangle_warning":500000,"update_check":true,"setup_checked_version":null,"recent_projects":[],"side_panel":{"open":true,"width":0,"tab":"selection","folds":{}},"bottom_panel":{"open":false,"height":0,"tab":"problems"},"rail":{"pinned":false},"export_page":{"own_window":false},"windows":{},"interface_scale":100,"autosave_seconds":30}}}
 ```
 
-`recent_projects` is the list `project recent` prints, with its own `path`, `name` and `last_opened`. `side_panel`, `bottom_panel`, `rail`, `export_page` and `windows` are where the app left its inspector, bottom panel, tool rail, Export page and its own windows; only the app changes them. `side_panel.tab` is `selection`, `project` or `floor`, and `side_panel.folds` lists the inspector sections you opened or closed. `bottom_panel.tab` is `terminal`, `problems` or `build_log`, and a `height` of 0 means the standard height. `rail.pinned` is true when the tool rail is kept open with its labels. `export_page.own_window` is true when the Export page opens in a window of its own. `exists` is false until something has been saved, and the settings then show their defaults. `library`, `projects` and `blender` are `null` when not set. `blender` null means Plynth uses the newest supported Blender it finds.
+`recent_projects` is the list `project recent` prints, with its own `path`, `name` and `last_opened`. `side_panel`, `bottom_panel`, `rail`, `export_page` and `windows` are where the app left its inspector, bottom panel, tool rail, Export page and its own windows; only the app changes them. `side_panel.tab` is `selection`, `project`, `floor` or `terminal`, and `side_panel.folds` lists the inspector sections you opened or closed. `bottom_panel.tab` is `problems` or `build_log` (a file from before the terminal moved to the side panel reads `terminal` as `problems`), and a `height` of 0 means the standard height. `rail.pinned` is true when the tool rail is kept open with its labels. `export_page.own_window` is true when the Export page opens in a window of its own. `interface_scale` is the size of everything in the app in percent and `autosave_seconds` is how often the open project is autosaved. `exists` is false until something has been saved, and the settings then show their defaults. `library`, `projects` and `blender` are `null` when not set. `blender` null means Plynth uses the newest supported Blender it finds.
 
 ### settings set
 
@@ -7248,6 +7366,8 @@ Options (give at least one):
 - `--keep-zips <true|false>`: keep a zip after its asset was imported instead of moving it to the Recycle Bin.
 - `--update-check <true|false>`: whether the app looks for a newer Plynth when it starts. The default is true. The installer has a tick box that turns it off for the installing user; setup never turns it on, and an update leaves your choice alone. Asking by hand with `update --check` works either way.
 - `--triangle-warning <n>`: imports with more triangles than this get the `high_polycount` warning.
+- `--interface-scale <100|125|150>`: the size of everything in the app, in percent. The app applies it the next time it starts.
+- `--autosave-seconds <n>`: how often the app autosaves the open project, from 10 to 600 seconds. The default is 30.
 
 The answer is the same as `settings show`. The checks and their sentences are the ones the app's setup check and Settings use, so both refuse the same values:
 
@@ -7256,7 +7376,7 @@ The answer is the same as `settings show`. The checks and their sentences are th
 | `no_library` | "<folder> is not a Plynth library. Run plynth library init there, or pick another folder." |
 | `not_found` | "The projects folder <folder> does not exist." |
 | `blender_not_found` | "<file> is not a file.", or "<file> cannot be used: <why>" for a Blender that does not start, whose version cannot be read, or that is older than 4.2. |
-| `invalid_value` | "The triangle warning must be at least 1." |
+| `invalid_value` | "The triangle warning must be at least 1.", "The interface scale must be 100, 125 or 150.", or "The autosave interval must be 10 to 600 seconds." |
 
 There is no thumbnail engine setting any more. Thumbnails are always drawn with Eevee, and `--thumbnail-engine` is refused as an unknown option (`bad_arguments`). A settings file from an older Plynth that still has `thumbnail_engine` is read, and saved again as version 3 without it.
 
@@ -8376,6 +8496,12 @@ For a script on a new machine:
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
 
+## File format version 19
+
+`plan.json` is at format version 19 and `project.json` stays at version 9. The upgrade from plan 18 changes no data. Plan 19 adds the optional `asset_size` of an item: the library size of its asset when the item was given a size of its own (`plynth item set`). The item's `size` is then the size it has, and the asset is scaled from `asset_size` to `size`. It is written only when set, so a plan without resized items has the same bytes as before apart from the version.
+
+- A file saved in plan 19 is refused by 0.6.1 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
+
 ## File format version 18
 
 `plan.json` is at format version 18 and `project.json` stays at version 9. The upgrade from plan 17 changes no data. Plan 18 adds the optional `details`: copings, slab edge bands, the detail assets and the room type rules (see Architectural details). Plan 18 also adds the light plan keys of a light (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the plan's `light_scene` (see the light plan commands). Each is written only when it is not the default, and a plan without them builds as before.
@@ -8672,6 +8798,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Quality target, Quality check | `quality targets`, `project set --quality-target`, `check` |
 | Flats: the Flats group of a floor, the Flat row of a room, Front door of on a door | `flat add`, `flat set`, `flat remove`, `flat list` |
 | Properties: furniture, swap, mount, tilt, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item mount-ceiling`, `item unmount-ceiling`, `item tilt`, `item params` |
+| Properties: Length, Breadth, Height, the lock and Reset size of an item; the same boxes for several items | `item set` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |
 | Trim | `trim set`, `trim show`, `trim profiles` |

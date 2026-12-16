@@ -14,16 +14,15 @@ namespace plynth::app {
 class BuildLogView;
 class BuildPanel;
 class SegmentedTabs;
-class TerminalDock;
 
-// The bottom panel under the plan: Terminal, Problems, Build log. It takes height from the plan, never covers it.
+// The bottom panel under the plan: Problems and Build log. It takes height from the plan, never covers it.
 class BottomPanel : public QWidget {
     Q_OBJECT
 
 public:
-    enum class Tab { Terminal, Problems, BuildLog };
+    enum class Tab { Problems, BuildLog };
 
-    BottomPanel(TerminalDock* terminal, BuildPanel* problems, QWidget* parent);
+    BottomPanel(BuildPanel* problems, QWidget* parent);
 
     // Shows the panel on a tab.
     void open(Tab tab);
@@ -46,7 +45,7 @@ public:
     void endBuildProgress();
     // The widget that gets the keyboard on Esc and when the panel closes, usually the plan.
     void setReturnFocus(QWidget* plan);
-    // The name of a tab in the settings file ("terminal", "problems", "build_log") and the tab for a name.
+    // The name of a tab in the settings file ("problems", "build_log") and the tab for a name.
     static QString tabKey(Tab tab);
     static Tab tabFromKey(const QString& key);
 
@@ -69,14 +68,13 @@ private:
     void focusPlan();
     void updateBadge();
 
-    TerminalDock* terminal_ = nullptr;
     BuildPanel* problems_ = nullptr;
     SegmentedTabs* tabs_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     BuildLogView* log_ = nullptr;
     QToolButton* close_ = nullptr;
     QPointer<QWidget> returnFocus_;
-    Tab tab_ = Tab::Terminal;
+    Tab tab_ = Tab::Problems;
     int problemCount_ = 0;
     bool open_ = false;
     bool settingTab_ = false;

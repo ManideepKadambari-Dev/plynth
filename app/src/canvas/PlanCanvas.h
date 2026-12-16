@@ -9,6 +9,7 @@
 #include <QString>
 #include <QVector>
 
+#include "canvas/LabelPlacer.h"
 #include "document/Selection.h"
 
 class QDragEnterEvent;
@@ -70,13 +71,17 @@ struct OverlayItem {
     QPolygonF outline; // the outline seen from above when the item is tilted (itemTiltedOutline); empty when upright
     QPointF front;
     QString label;   // the asset or generator name, "Missing asset", "Missing generator" or "Needs <add-on>"
-    QString detail;  // the id of a missing asset or generator, or the name of a generator that needs an add-on, in mono
+    QString detail;  // the words of a missing asset or generator id, or the name of a generator that needs an add-on, in mono
     QString tip;     // the problem sentences, one per line
     bool wall = false;
     bool problem = false;
     bool missing = false;
     bool unavailable = false;  // a generator item whose add-on is off
     bool otherProblem = false; // a problem other than an unavailable generator
+    // Set when the asset carries lights: the item is drawn as a light fixture symbol, from the asset's own light data.
+    bool lamp = false;
+    int lampMount = 0;         // 0 standing, 1 wall, 2 ceiling
+    bool lampRect = false;     // the asset's first light is a rect light
 };
 
 // One problem of the last build, drawn as an amber triangle over its object. position is in scene units.
@@ -132,6 +137,8 @@ struct OverlayLight {
     QString id;
     QPointF position;
     int kind = 0;
+    QPointF facing{0.0, -1.0}; // the unit direction a wall light faces into the room, from its rotation
+    bool rect = false;         // its fixture's light is a long rect light
     QString tip;
 };
 
@@ -151,6 +158,7 @@ struct OverlayCanopy {
 // lights. tip is its kind, height and power for the tooltip, then its problem when it has one.
 struct OverlayLightStrip {
     QString id;
+    QString label;
     QVector<QPolygonF> pieces;
     QPolygonF points;
     bool step = false;
@@ -163,6 +171,7 @@ struct OverlayLightStrip {
 // without a roof under it) and width its width across the front. tip is its kind, id, width and problems.
 struct OverlayDormer {
     QString id;
+    QString label;
     QPolygonF footprint;
     QPointF front;
     QPointF facing;
@@ -178,6 +187,7 @@ struct OverlayDormer {
 // its style, height and what it stands on for the tooltip, then its problems.
 struct OverlayRailing {
     QString id;
+    QString label;
     QPolygonF line;
     QPolygonF points;
     QVector<QPointF> posts;
@@ -278,6 +288,7 @@ struct OverlayBayWindow {
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
     QString id;
+    QString label;
     QPolygonF outline;
     QPointF labelPoint;
     QPointF boards{1.0, 0.0};
@@ -289,6 +300,7 @@ struct OverlayDeck {
 // the edge that has its door. Drawn only, not selectable.
 struct OverlayStairCore {
     QString id;
+    QString label;
     QPolygonF outline;
     int doorEdge = 0;
 };
@@ -470,6 +482,10 @@ public:
     void setOverlay(const OverlayData& overlay);
     void setProposals(const ProposalOverlay& proposals);
     void setSelection(SelectionKind kind, const QString& id);
+    // Says which objects are drawn in the selection colour: every entry of the selection (issue 304).
+    void setSelectionSet(const QList<SelectionEntry>& entries);
+    // True for the primary selection and every entry of the set.
+    bool isSelected(SelectionKind kind, const QString& id) const;
     // The id of the stair of the shown floor whose footprint holds a scene point, or an empty string.
     QString stairAt(const QPointF& scene) const;
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
@@ -638,6 +654,8 @@ private:
     QString emptyText_;
     bool dimmed_ = false;
     OverlayData overlay_;
+    // The labels collected while the overlay is painted, placed and drawn at the end of it.
+    LabelPlacer labels_;
     ProposalOverlay proposals_;
     QVector<ProblemMarker> problems_;
     bool problemsShown_ = true;
@@ -650,6 +668,7 @@ private:
     bool compassShown_ = true;
     SelectionKind selectionKind_ = SelectionKind::None;
     QString selectionId_;
+    QList<SelectionEntry> selectionSet_;
     double gridStep_ = 0.0;
     QPointF imageOffset_;
     bool alignMode_ = false;

@@ -139,8 +139,10 @@ Json targetJson(const std::optional<EngineTarget>& target) {
     return json;
 }
 
-// A link's settings for a project: the two choices, the kit and gameplay switches, the sync and the target.
-Json settingsJson(const EngineLinkOptions& options, const Project& project) {
+// A link's settings for a project: the two choices, the kit and gameplay switches, the sync and the target. The five
+// shared export choices (atlas, trim sheets, wear, rooms and outside only version) belong to the project, not to the
+// link, and are shown here so the answer keeps the keys it always had.
+Json settingsJson(const EngineLinkOptions& options, const SharedExportOptions& shared, const Project& project) {
     Json json = Json::object();
     json["pack_materials"] = options.packMaterials;
     json["grouped"] = options.grouped ? Json(*options.grouped) : Json(nullptr);
@@ -149,13 +151,13 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["gameplay"] = options.gameplay;
     json["starter_level"] = options.starterLevel;
     json["sync_after_build"] = options.syncAfterBuild;
-    json["atlas"] = options.atlas;
-    json["trim_sheets"] = options.trimSheets;
-    json["bake_wear"] = options.bakeWear;
+    json["atlas"] = shared.atlas;
+    json["trim_sheets"] = shared.trimSheets;
+    json["bake_wear"] = shared.bakeWear;
     json["auto_sync"] = options.syncAfterBuild;
     json["send"] = engineSendSetNames(options.send);
-    json["split_interior"] = options.splitInterior;
-    json["exterior_version"] = options.exteriorVersion;
+    json["split_interior"] = shared.splitInterior;
+    json["exterior_version"] = shared.exteriorVersion;
     const auto textOrNull = [](const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); };
     json["door_class"] = textOrNull(options.doorClass);
     json["window_class"] = textOrNull(options.windowClass);
@@ -233,7 +235,7 @@ Answer linkList(const RunContext& context, const LinkArgs& args) {
         entry["name"] = std::string(link->name());
         entry["description"] = std::string(link->description());
         entry["profile"] = std::string(exportProfileName(link->profile()));
-        entry["settings"] = project ? settingsJson(engineLinkOptions(options, link->id()), *project) : Json(nullptr);
+        entry["settings"] = project ? settingsJson(engineLinkOptions(options, link->id()), options.shared, *project) : Json(nullptr);
         links.push_back(std::move(entry));
     }
     Json result = Json::object();
@@ -275,7 +277,7 @@ Answer linkStatus(const EngineLink& link, const RunContext& context, const LinkA
     Json result = Json::object();
     result["link"] = id;
     result["name"] = std::string(link.name());
-    result["settings"] = settingsJson(options, document.project());
+    result["settings"] = settingsJson(options, stored.shared, document.project());
     result["editors"] = std::move(editors);
     result["search_problem"] = search.status.ok() ? Json(nullptr) : Json(search.status.message);
     result["target_open"] = targetOpen;
@@ -607,14 +609,16 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     if (const auto value = onOff(args.sync)) {
         options.syncAfterBuild = *value;
     }
+    const bool sharedGiven = !args.atlas.empty() || !args.trimSheets.empty() || !args.bakeWear.empty() ||
+                             !args.splitInterior.empty() || !args.exteriorVersion.empty();
     if (const auto value = onOff(args.atlas)) {
-        options.atlas = *value;
+        stored.shared.atlas = *value;
     }
     if (const auto value = onOff(args.trimSheets)) {
-        options.trimSheets = *value;
+        stored.shared.trimSheets = *value;
     }
     if (const auto value = onOff(args.bakeWear)) {
-        options.bakeWear = *value;
+        stored.shared.bakeWear = *value;
     }
     if (const auto value = onOff(args.autoSync)) {
         options.syncAfterBuild = *value;
@@ -623,10 +627,10 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         options.send = *sendSet;
     }
     if (const auto value = onOff(args.splitInterior)) {
-        options.splitInterior = *value;
+        stored.shared.splitInterior = *value;
     }
     if (const auto value = onOff(args.exteriorVersion)) {
-        options.exteriorVersion = *value;
+        stored.shared.exteriorVersion = *value;
     }
     const auto chosen = [](const std::optional<std::string>& value, std::string& out) {
         if (value) out = *value == "none" ? std::string() : *value;
@@ -700,7 +704,12 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     Json result = Json::object();
     result["link"] = id;
-    result["settings"] = settingsJson(options, document.project());
+    result["settings"] = settingsJson(options, stored.shared, document.project());
+    if (sharedGiven) {
+        result["note"] = "The atlas, trim sheet, wear, rooms and outside only version choices belong to the whole project, not "
+                         "to this link. They were saved as shared export choices and apply to every export and every send. "
+                         "'export options set' changes the same choices.";
+    }
     Answer answer = success(command, std::move(result));
     if (!args.sync.empty()) {
         answer.warnings.push_back({"flag_renamed", "--sync is the older form of --auto-sync and stays for one more release."});
@@ -732,7 +741,7 @@ Answer linkUnlink(const EngineLink& link, const RunContext& context, const LinkA
     result["link"] = id;
     result["unlinked"] = before.has_value();
     result["target"] = targetJson(before);
-    result["settings"] = settingsJson(engineLinkOptions(stored, id), document.project());
+    result["settings"] = settingsJson(engineLinkOptions(stored, id), stored.shared, document.project());
     Answer answer = success(command, std::move(result));
     addNewBackups(answer, folder, kept);
     return answer;
@@ -961,11 +970,14 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: also make a starter level with sky, sun, fog and exposure, once. A level that is already there "
                    "is never changed.")
         ->check(CLI::IsMember({"on", "off"}));
-    sub.add_option("--atlas", args.atlas, "Put the pictures of small fittings and props on shared atlas pages in every send. "
-                   "No picture is made smaller.")->check(CLI::IsMember({"on", "off"}));
-    sub.add_option("--trim-sheets", args.trimSheets, "Put the pictures of trims on shared trim sheets in every send. No "
-                   "picture is made smaller.")->check(CLI::IsMember({"on", "off"}));
-    sub.add_option("--bake-wear", args.bakeWear, "Write the vertex colour layer Plynth_Shape in every send.")
+    sub.add_option("--atlas", args.atlas, "Put the pictures of small fittings and props on shared atlas pages in every send "
+                   "and every export. No picture is made smaller. Saved as a shared export choice of the project, the same "
+                   "as 'export options set --atlas'.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--trim-sheets", args.trimSheets, "Put the pictures of trims on shared trim sheets in every send and "
+                   "every export. No picture is made smaller. Saved as a shared export choice of the project.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--bake-wear", args.bakeWear, "Write the vertex colour layer Plynth_Shape in every send and every "
+                   "export. Saved as a shared export choice of the project.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--tint", args.tint,
                    "The colour every placed copy is multiplied by, red,green,blue from 0 to 4; 1,1,1 changes nothing. "
@@ -1052,12 +1064,12 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "windows) and props (furniture and everything else). Default: all three.")
         ->type_name("shell,openings,props");
     sub.add_option("--split-interior", args.splitInterior,
-                   "on: the rooms of the building are meshes of their own (SM_<Building>_<floor>_Inside) so the engine can "
-                   "hide them while the player is outside. Off by default.")
+                   "on: the rooms of the building are separate meshes (SM_<Building>_<floor>_Inside) so the engine can "
+                   "hide them while the player is outside. Off by default. Saved as a shared export choice of the project.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--exterior-version", args.exteriorVersion,
-                   "on: also send BP_<Building>_Exterior, the outside only version of the building for buildings the "
-                   "player never enters. Off by default.")
+                   "on: also make BP_<Building>_Exterior, the outside only version of the building for buildings the "
+                   "player never enters. Off by default. Saved as a shared export choice of the project.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--door-class", args.doorClass,
                    "Your own door Blueprint, placed in place of Plynth's door class with the same mesh, place and "

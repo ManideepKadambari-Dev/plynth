@@ -96,7 +96,7 @@ LightLookGroup::LightLookGroup(ToolController& controller, Selection& selection,
     fixture_ = addCombo(grid, tr("Fixture"),
                         tr("The fitting Plynth builds round the light, which also shapes how it shines. A lamp asset "
                            "swapped in takes its place"));
-    fixture_->addItem(tr("None (a plain light)"), QString());
+    fixture_->addItem(tr("Plain light"), QString());
     for (const plynth::LightFixtureType* type : plynth::allLightFixtures())
         fixture_->addItem(fromCore(type->name()), fromCore(type->id()));
 
@@ -182,7 +182,7 @@ void LightLookGroup::edit()
 void LightLookGroup::importProfile()
 {
     if (controller_.library() == nullptr || controller_.catalog() == nullptr) {
-        controller_.showMessage(tr("Open a library first. Imported IES profiles are kept in it."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     const QString file = QFileDialog::getOpenFileName(controller_.dialogParent(), tr("Pick an IES light profile"), QString(),

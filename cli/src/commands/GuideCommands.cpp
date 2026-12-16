@@ -93,7 +93,7 @@ Answer docsList(const RunContext&) {
         if (page.kind != HelpPageKind::File) continue;
         std::error_code ec;
         const bool found = std::filesystem::is_regular_file(docs / pathFromUtf8(page.file), ec);
-        pages.push_back({{"id", page.id}, {"title", page.title}, {"file", page.file}, {"listed", page.listed}, {"found", found}});
+        pages.push_back({{"id", page.id}, {"title", page.title}, {"file", page.file}, {"listed", page.listed}, {"section", helpSectionTitle(page.section)}, {"found", found}});
     }
     Json result = Json::object();
     result["folder"] = pathToUtf8(docs);

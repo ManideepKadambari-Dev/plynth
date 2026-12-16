@@ -756,9 +756,20 @@ void ExportPanel::addKeepHiddenFacesSwitch(InspectorSection* section)
     section->addWide(box);
 }
 
-// Adds the boxes for the atlas, the trim sheets and the wear bake for the next export. A quality target whose extras name
-// one shows it ticked and cannot clear it.
-void ExportPanel::addSheetSwitches(InspectorSection* section, const ExportPanelState& state)
+// Saves the shared export options through the guard and asks for a new review, which shows what is saved.
+void ExportPanel::setSharedOptions(const plynth::SharedExportOptions& shared)
+{
+    shared_ = shared;
+    const plynth::ExportEditResult result = guard_.setShared(plynth::sessionNow(), shared);
+    const bool failed = result.decision == plynth::ExportEditDecision::Allowed && !result.status.ok();
+    sharedError_ = failed ? fromCore(result.status.message) : QString();
+    afterWrite();
+}
+
+// Adds the five boxes both targets use: texture atlas, trim sheets, wear from the shape, rooms apart and the outside
+// only version. They are saved with the project. A quality target whose extras name one shows it ticked and cannot
+// clear it.
+void ExportPanel::addSharedSwitches(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
     const plynth::QualityTarget* target =
@@ -766,69 +777,51 @@ void ExportPanel::addSheetSwitches(InspectorSection* section, const ExportPanelS
     const auto byTarget = [&](const char* extra) {
         return target != nullptr && std::find(target->extras.begin(), target->extras.end(), extra) != target->extras.end();
     };
-    const auto add = [&](const QString& text, const QString& tip, const char* extra, bool& value) {
-        auto* box = new QCheckBox(text, section);
+    const bool canSave = !state.projectFolder.empty() && !state.readOnly && state.optionsProblem.isEmpty();
+    const auto add = [&](const QString& text, const QString& tip, const char* extra, bool plynth::SharedExportOptions::*member) {
+        auto* box = new QCheckBox(text, parent);
         t.setText(box, TextRole::Body);
-        const bool forced = byTarget(extra);
-        box->setChecked(forced || value);
-        box->setEnabled(!forced);
+        const bool forced = extra != nullptr && byTarget(extra);
+        box->setChecked(forced || shared_.*member);
+        box->setEnabled(canSave && !forced);
         box->setToolTip(forced ? tr("The quality target %1 switches this on in every export").arg(fromCore(target->name)) : tip);
-        connect(box, &QCheckBox::clicked, this, [&value](bool on) { value = on; });
-        section->addWide(box);
+        connect(box, &QCheckBox::clicked, this, [this, member](bool on) {
+            plynth::SharedExportOptions next = shared_;
+            next.*member = on;
+            setSharedOptions(next);
+        });
+        layout->addWidget(box);
     };
     add(tr("Texture atlas for small parts"),
-        tr("For the next export: the pictures of small fittings and props go on shared pages, so they need fewer "
-           "materials. No picture is made smaller, and a page is only made when it saves memory"),
-        "atlas", atlas_);
+        tr("The pictures of small fittings and props go on shared pages, so they need fewer materials. No picture is "
+           "made smaller, and a page is only made when it saves memory. Used by every export and every send. The same "
+           "as \"plynth export options set --atlas\""),
+        "atlas", &plynth::SharedExportOptions::atlas);
     add(tr("Trim sheets"),
-        tr("For the next export: the pictures of skirtings, sills, casings, cornices, railings and guards go on shared "
-           "sheets. No picture is made smaller"),
-        "trim_sheet", trimSheets_);
+        tr("The pictures of skirtings, sills, casings, cornices, railings and guards go on shared sheets. No picture is "
+           "made smaller. Used by every export and every send"),
+        "trim_sheet", &plynth::SharedExportOptions::trimSheets);
     add(tr("Wear from the building's shape"),
-        tr("For the next export: a vertex colour layer with occlusion, edge and thickness baked from the real shape of "
-           "the building, for materials that put dirt in corners and wear on edges"),
-        "bake_wear", bakeWear_);
-}
-
-// Ticks or clears the box that puts the rooms in objects of their own for the next export.
-void ExportPanel::setSplitInterior(bool on)
-{
-    splitInterior_ = on;
-    if (splitInteriorBox_)
-        splitInteriorBox_->setChecked(on);
-}
-
-// Ticks or clears the box that also writes the outside only version for the next export.
-void ExportPanel::setExteriorOnly(bool on)
-{
-    exteriorOnly_ = on;
-    if (exteriorOnlyBox_)
-        exteriorOnlyBox_->setChecked(on);
-}
-
-// Adds the two boxes of the next plain export that set the rooms apart: the faces that look into rooms as objects of
-// their own, and an outside only version of the building. Both are off by default, and the building's own files are
-// the same either way.
-void ExportPanel::addZoneSwitches(InspectorSection* section)
-{
-    const Theme& t = Theme::instance();
-    auto* split = new QCheckBox(tr("Rooms as objects of their own"), section);
-    splitInteriorBox_ = split;
-    t.setText(split, TextRole::Body);
-    split->setChecked(splitInterior_);
-    split->setToolTip(tr("For the next export: cut every mesh into the faces that look into rooms and the rest, and write "
-                         "them as objects of their own (the rooms end in _Inside), so a game can hide the rooms while "
-                         "the player is outside. No triangle is lost"));
-    connect(split, &QCheckBox::clicked, this, [this](bool on) { splitInterior_ = on; });
-    section->addWide(split);
-    auto* outside = new QCheckBox(tr("Also write an outside only version"), section);
-    exteriorOnlyBox_ = outside;
-    t.setText(outside, TextRole::Body);
-    outside->setChecked(exteriorOnly_);
-    outside->setToolTip(tr("For the next export: also write <name>_Exterior, the outside faces of the building as one "
-                           "mesh with every window closed by a flat back, for buildings that are never entered"));
-    connect(outside, &QCheckBox::clicked, this, [this](bool on) { exteriorOnly_ = on; });
-    section->addWide(outside);
+        tr("A vertex colour layer with occlusion, edge and thickness baked from the real shape of the building, for "
+           "materials that put dirt in corners and wear on edges. Used by every export and every send"),
+        "bake_wear", &plynth::SharedExportOptions::bakeWear);
+    add(tr("Rooms as separate meshes"),
+        tr("Cut every mesh into the faces that look into rooms and the rest, and write them as separate meshes (the "
+           "rooms end in _Inside), so a game can hide the rooms while the player is outside. No triangle is lost. "
+           "Used by every export and every send"),
+        nullptr, &plynth::SharedExportOptions::splitInterior);
+    add(tr("Also make an outside only version"),
+        tr("Also write the outside faces of the building as one mesh with every window closed by a flat back, for "
+           "buildings that are never entered. The full building is not changed. Used by every export and every send"),
+        nullptr, &plynth::SharedExportOptions::exteriorVersion);
+    if (!sharedError_.isEmpty()) {
+        auto* error = new QLabel(sharedError_, parent);
+        error->setWordWrap(true);
+        t.setText(error, TextRole::Small);
+        Theme::setTone(error, Tone::Danger);
+        error->setToolTip(tr("Why the export options were not saved"));
+        layout->addWidget(error);
+    }
 }
 
 // Adds what the last export wrote as a license report, with its warnings in the warning colour.
@@ -952,11 +945,11 @@ void ExportPanel::addGroups(InspectorSection* section, const ExportPanelState& s
         return;
     }
     if (!state.grouped) {
-        auto* line = new QLabel(tr("Single: one file for the whole building. Switch to grouped in the inspector's Project tab."), section);
+        auto* line = new QLabel(tr("Single: one file for the whole building. Switch to grouped under Export mode in Export options."), section);
         line->setWordWrap(true);
         t.setText(line, TextRole::Small);
-        line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in the inspector's "
-                            "Project tab"));
+        line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in the Export options "
+                            "block on this page"));
         section->addWide(line);
         addLockLine(section);
         return;
@@ -1030,8 +1023,6 @@ void ExportPanel::clearBody()
     licensesBox_ = nullptr;
     packOrmBox_ = nullptr;
     keepHiddenBox_ = nullptr;
-    splitInteriorBox_ = nullptr;
-    exteriorOnlyBox_ = nullptr;
     repairButton_ = nullptr;
     lockLine_ = nullptr;
 }
@@ -1066,6 +1057,7 @@ void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPane
         return;
     }
     refreshDue_ = false;
+    shared_ = state.shared;
     clearBody();
     watchFolder(state.projectFolder);
     if (projectFolder_ != state.projectFolder)
@@ -1118,7 +1110,7 @@ void ExportPanel::addChecksLine(const plynth::ExportReport* report, const Export
     } else if (state.built) {
         makeInert(chip(Tone::Success, tr("Built"), tr("The project has a build to export")));
     } else {
-        StateChip* build = chip(Tone::Neutral, tr("Not built"), tr("Build the building first (Ctrl+B)"));
+        StateChip* build = chip(Tone::Neutral, tr("Not built yet"), tr("Build the building first (Ctrl+B)"));
         if (state.running)
             makeInert(build);
         else
@@ -1206,6 +1198,7 @@ void ExportPanel::addCards(const plynth::ExportReport* report, const ExportPanel
     cardsGrid_->setContentsMargins(0, 0, 0, 0);
     cardsGrid_->setHorizontalSpacing(t.gapWide());
     cardsGrid_->setVerticalSpacing(t.gapWide());
+    column_->addWidget(makeOptionsCard(state));
     targetCards_ = {makeUnrealCard(state), makePlainCard(report, state), makePackCard(state)};
     layoutCards();
     column_->addWidget(cardsHost_);
@@ -1239,6 +1232,48 @@ void ExportPanel::layoutCards()
     cardsGrid_->setColumnStretch(0, 1);
     cardsGrid_->setColumnStretch(1, columns > 1 ? 1 : 0);
     shownColumns_ = columns;
+}
+
+// The Export options block: the choices both targets use, saved with the project. Export mode, the five shared
+// switches (texture atlas, trim sheets, wear, rooms apart, outside only version) and the game budget with its
+// choices. The Unreal Engine card and the plain export card both read them.
+Card* ExportPanel::makeOptionsCard(const ExportPanelState& state)
+{
+    auto* card = new Card(body_);
+    card->setTitle(tr("Export options"), "settings");
+    card->setToolTip(tr("Choices for every export and every send to an engine. They are saved with the project"));
+    QVBoxLayout* body = card->body();
+    addNote(body, card, tr("One set of choices for the Unreal Engine send and the plain export."), Tone::Neutral,
+            tr("What this block is for"));
+
+    auto* mode = new QComboBox(card);
+    const QString modeTip = tr("Single FBX writes one file. Grouped FBX writes one file for each group, which you "
+                               "review under Groups in the plain export card. Changing it does not make the build "
+                               "out of date.");
+    mode->setToolTip(modeTip);
+    mode->addItem(tr("Single FBX"), static_cast<int>(plynth::ExportMode::Single));
+    mode->addItem(tr("Grouped FBX"), static_cast<int>(plynth::ExportMode::Grouped));
+    mode->setCurrentIndex(mode->findData(static_cast<int>(state.exportMode)));
+    mode->setEnabled(state.project != nullptr && !state.readOnly && !state.running);
+    connect(mode, &QComboBox::activated, this, [this, mode](int index) {
+        emit exportModeEdited(static_cast<plynth::ExportMode>(mode->itemData(index).toInt()));
+    });
+    body->addWidget(fieldRow(card, tr("Export mode"), mode, modeTip));
+
+    addSharedSwitches(body, card, state);
+
+    const plynth::Project noProject;
+    const plynth::ProjectSettings& settings = (state.project != nullptr ? *state.project : noProject).settings;
+    const bool editable = state.project != nullptr && !state.readOnly;
+    budgetGroup_->setBudget(settings.budget, settings.qualityTarget, editable);
+    budgetGroup_->setParent(card);
+    body->addWidget(budgetGroup_);
+    budgetGroup_->show();
+    choicesGroup_->setBudget(settings.budget, editable);
+    choicesGroup_->setParent(card);
+    body->addWidget(choicesGroup_);
+    choicesGroup_->show();
+    return card;
 }
 
 // The Unreal Engine card: the link section with the editor's state in the header chip.
@@ -1310,15 +1345,12 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     body->addWidget(groups);
 
     auto* options = new InspectorSection(tr("File options"), card);
-    options->setToolTip(tr("The license report and texture packing of the plain export"));
+    options->setToolTip(tr("The license report, texture packing and hidden faces of the plain export"));
     addLicensesSwitch(options, state);
     addPackOrmSwitch(options, state);
     addKeepHiddenFacesSwitch(options);
-    addSheetSwitches(options, state);
-    addZoneSwitches(options);
     options->setAdvanced(true);
-    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || atlas_ || trimSheets_ || bakeWear_ || splitInterior_ || exteriorOnly_ ||
-        !licensesError_.isEmpty())
+    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || !licensesError_.isEmpty())
         options->setFolded(false);
     body->addWidget(options);
 
@@ -1433,22 +1465,12 @@ void ExportPanel::addSlotsCard(const plynth::ExportReport& report, const ExportP
     column_->addWidget(card);
 }
 
-// Fills the details: the game budget, then the last export's numbers, format, weight, budget measure, quality
+// Fills the details: the last export's numbers, format, weight, budget measure, quality
 // check, kit, gameplay and license reports, and its files with Open folder.
 void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
-    const plynth::Project noProject;
-    const plynth::ProjectSettings& settings = (state.project != nullptr ? *state.project : noProject).settings;
-    budgetGroup_->setBudget(settings.budget, settings.qualityTarget, state.project != nullptr && !state.readOnly);
-    budgetGroup_->setParent(detailsBody_);
-    detailsColumn_->addWidget(budgetGroup_);
-    budgetGroup_->show();
-    choicesGroup_->setBudget(settings.budget, state.project != nullptr && !state.readOnly);
     choicesGroup_->setReport(report != nullptr && (report->exported || report->checkedOnly) ? report->budget : plynth::ExportBudgetReport{});
-    choicesGroup_->setParent(detailsBody_);
-    detailsColumn_->addWidget(choicesGroup_);
-    choicesGroup_->show();
     if (report == nullptr) {
         detailsColumn_->addStretch(1);
         return;

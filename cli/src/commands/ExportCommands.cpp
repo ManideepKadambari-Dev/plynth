@@ -32,6 +32,14 @@ namespace plynth::cli {
 
 namespace {
 
+// A choice that is given alone (for this export) or with on or off (for 'export options set').
+struct OnOffArg {
+    std::string value;
+    CLI::Option* option = nullptr;
+
+    bool given() const { return option != nullptr && option->count() > 0; }
+};
+
 struct ExportArgs {
     std::vector<std::string> what;
     std::string project;
@@ -53,10 +61,11 @@ struct ExportArgs {
     bool reset = false;
     bool packOrm = false;
     bool keepHiddenFaces = false;
-    bool atlas = false;
-    bool trimSheets = false;
-    bool bakeWear = false;
-    bool splitInterior = false;
+    OnOffArg atlas;
+    OnOffArg trimSheets;
+    OnOffArg bakeWear;
+    OnOffArg splitInterior;
+    OnOffArg exteriorVersion;
     bool exteriorOnly = false;
     std::string embedTextures;
     CLI::Option* embedOption = nullptr;
@@ -195,6 +204,22 @@ bool parseEmbed(const std::string& command, const ExportArgs& args, std::optiona
         return true;
     }
     failed = badArguments(command, "bad_arguments", "--embed-textures takes on or off, not '" + args.embedTextures + "'.");
+    return false;
+}
+
+// Reads one of the shared choices for this export: given alone or as "on" it is true. "off" is refused because a saved
+// choice is switched off with 'export options set', not by one export.
+bool parseThisExport(const std::string& command, const char* flag, const OnOffArg& arg, bool& on, Answer& failed) {
+    if (!arg.given()) {
+        return true;
+    }
+    if (arg.value.empty() || arg.value == "on") {
+        on = true;
+        return true;
+    }
+    failed = badArguments(command, "bad_arguments",
+                          std::string(flag) + " switches a choice on for this export. To turn a saved choice off use "
+                                              "'export options set " + flag + " off'.");
     return false;
 }
 
@@ -639,10 +664,17 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     request.settings.write = !options.check;
     request.settings.shaping.packOrm = options.packOrm;
     request.settings.shaping.removeHiddenFaces = !options.keepHiddenFaces;
-    request.settings.shaping.atlas = options.atlas;
-    request.settings.shaping.trimSheet = options.trimSheets;
-    request.settings.shaping.bakeWear = options.bakeWear;
-    request.settings.shaping.splitInterior = options.splitInterior;
+    if (options.exteriorVersion.given()) {
+        return badArguments(command, "bad_arguments",
+                            "--exterior-version belongs to 'export options set'. One export uses --exterior-only.");
+    }
+    // The choices the project saved as shared are added by the export itself; these only switch more on for this export.
+    if (!parseThisExport(command, "--atlas", options.atlas, request.settings.shaping.atlas, failed) ||
+        !parseThisExport(command, "--trim-sheets", options.trimSheets, request.settings.shaping.trimSheet, failed) ||
+        !parseThisExport(command, "--bake-wear", options.bakeWear, request.settings.shaping.bakeWear, failed) ||
+        !parseThisExport(command, "--split-interior", options.splitInterior, request.settings.shaping.splitInterior, failed)) {
+        return failed;
+    }
     request.settings.shaping.exteriorOnly = options.exteriorOnly;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
@@ -1048,6 +1080,100 @@ Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args
     return answer;
 }
 
+// The shared export choices in their answer form.
+Json sharedResult(const SharedExportOptions& shared) {
+    Json json = Json::object();
+    json["atlas"] = shared.atlas;
+    json["trim_sheets"] = shared.trimSheets;
+    json["bake_wear"] = shared.bakeWear;
+    json["split_interior"] = shared.splitInterior;
+    json["exterior_version"] = shared.exteriorVersion;
+    return json;
+}
+
+// Reads the value of one of the five choices of 'export options set': on or off, nothing else.
+bool parseSharedValue(const std::string& command, const char* flag, const OnOffArg& arg, std::optional<bool>& value, Answer& failed) {
+    if (!arg.given()) {
+        return true;
+    }
+    if (arg.value == "on" || arg.value == "off") {
+        value = arg.value == "on";
+        return true;
+    }
+    failed = badArguments(command, "bad_arguments", std::string(flag) + " takes on or off with 'export options set'.");
+    return false;
+}
+
+// Shows the export choices the plain export and the Unreal Engine link share ('export options show'), or changes them
+// ('export options set --atlas on|off --trim-sheets on|off --bake-wear on|off --split-interior on|off
+// --exterior-version on|off'). They are saved with the project as "shared" in export-options.json.
+Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportArgs& args, const RunContext& context) {
+    const bool set = what.size() == 2 && what[1] == "set";
+    const bool show = what.size() == 1 || (what.size() == 2 && what[1] == "show");
+    const std::string command = set ? "export options set" : "export options show";
+    if (!set && !show) {
+        return badArguments("export options", "bad_arguments", "Use 'export options show' or 'export options set'.");
+    }
+    if (args.check || args.force || hasEditOptions(args) || !args.format.empty() || args.exteriorOnly || hasBudgetOptions(args)) {
+        return badArguments(command, "bad_arguments",
+                            "'export options' takes only --atlas, --trim-sheets, --bake-wear, --split-interior and "
+                            "--exterior-version, each on or off, and only with 'set'.");
+    }
+    const bool anyGiven = args.atlas.given() || args.trimSheets.given() || args.bakeWear.given() ||
+                          args.splitInterior.given() || args.exteriorVersion.given();
+    if (show && anyGiven) {
+        return badArguments(command, "bad_arguments", "'export options show' takes no choices. Use 'export options set'.");
+    }
+    if (set && !anyGiven) {
+        return badArguments(command, "bad_arguments",
+                            "Give at least one of --atlas, --trim-sheets, --bake-wear, --split-interior or "
+                            "--exterior-version, each on or off.");
+    }
+    Answer failed;
+    std::optional<bool> atlas;
+    std::optional<bool> trimSheets;
+    std::optional<bool> bakeWear;
+    std::optional<bool> splitInterior;
+    std::optional<bool> exteriorVersion;
+    if (!parseSharedValue(command, "--atlas", args.atlas, atlas, failed) ||
+        !parseSharedValue(command, "--trim-sheets", args.trimSheets, trimSheets, failed) ||
+        !parseSharedValue(command, "--bake-wear", args.bakeWear, bakeWear, failed) ||
+        !parseSharedValue(command, "--split-interior", args.splitInterior, splitInterior, failed) ||
+        !parseSharedValue(command, "--exterior-version", args.exteriorVersion, exteriorVersion, failed)) {
+        return failed;
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    if (!openProject(command, folder, document, failed, show)) {
+        return failed;
+    }
+    ExportOptionsRead read = readExportOptions(folder);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    const std::vector<std::filesystem::path> kept = backupFiles(folder);
+    if (set) {
+        SharedExportOptions& shared = read.options.shared;
+        shared.atlas = atlas.value_or(shared.atlas);
+        shared.trimSheets = trimSheets.value_or(shared.trimSheets);
+        shared.bakeWear = bakeWear.value_or(shared.bakeWear);
+        shared.splitInterior = splitInterior.value_or(shared.splitInterior);
+        shared.exteriorVersion = exteriorVersion.value_or(shared.exteriorVersion);
+        if (const Status written = writeExportOptions(folder, read.options); !written.ok()) {
+            return failure(command, written);
+        }
+    }
+    Json result = Json::object();
+    result["shared"] = sharedResult(read.options.shared);
+    result["note"] = "These choices are saved with the project and apply to every plain export and every send to an engine. "
+                     "One 'export' can still switch a choice on with --atlas, --trim-sheets, --bake-wear, --split-interior "
+                     "or --exterior-only, and the project's quality target can force one on. The old 'link unreal set' "
+                     "flags for the same choices write these values.";
+    Answer answer = success(command, std::move(result));
+    addNewBackups(answer, folder, kept);
+    return answer;
+}
+
 // Writes each floor as a measured plan sheet (PDF or SVG). Reads the project only, so it works while a session
 // is active, and needs neither a build nor Blender.
 Answer exportSheets(const RunContext& context, const ExportArgs& args) {
@@ -1097,13 +1223,16 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (args.keepHiddenFaces && !what.empty()) {
         return badArguments("export", "bad_arguments", "--keep-hidden-faces belongs to 'export' itself.");
     }
-    if ((args.splitInterior || args.exteriorOnly) && !what.empty()) {
+    if (!what.empty() && what[0] == "options") {
+        return exportOptionsCommand(what, args, context);
+    }
+    if ((args.splitInterior.given() || args.exteriorOnly || args.exteriorVersion.given()) && !what.empty()) {
         return badArguments("export", "bad_arguments", "--split-interior and --exterior-only belong to 'export' itself.");
     }
     if (args.packOrm && !what.empty()) {
         return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
     }
-    if ((args.atlas || args.trimSheets || args.bakeWear) && !what.empty()) {
+    if ((args.atlas.given() || args.trimSheets.given() || args.bakeWear.given()) && !what.empty()) {
         return badArguments("export", "bad_arguments", "--atlas, --trim-sheets and --bake-wear belong to 'export' itself.");
     }
     if (!what.empty() && what[0] == "format" && what.size() <= 2) {
@@ -1153,7 +1282,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export performance, export slots, export sheets, export budget, export budget set, export format, export format fbx|glb, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export performance, export slots, export sheets, export budget, export budget set, export options show, export options set, export format, export format fbx|glb, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -1185,6 +1314,10 @@ std::vector<CommandSpec> exportCommands() {
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
         "'export groups new --name <text>' and 'export groups reset' edit them. "
+        "'export options show' lists the five choices the plain export and the Unreal Engine link share (texture atlas, trim sheets, "
+        "wear from the building's shape, rooms as separate meshes and the outside only version); 'export options set "
+        "--atlas on|off --trim-sheets on|off --bake-wear on|off --split-interior on|off --exterior-version on|off' saves them "
+        "with the project, and every export and send then uses them. "
         "'export kit' shows the modular kit switch of the Unreal Engine link, which is on unless the project turned it off; "
         "'export kit on' and 'export kit off' change it. 'export gameplay' shows the gameplay data switch of the Unreal Engine link; 'export gameplay on' "
         "and 'export gameplay off' change it. Plain export writes neither. "
@@ -1193,7 +1326,7 @@ std::vector<CommandSpec> exportCommands() {
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'performance'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'format' with fbx or glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'performance'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'options' with show or set; 'format' with fbx or glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
@@ -1237,18 +1370,35 @@ std::vector<CommandSpec> exportCommands() {
                      "into one ORM image, without loss, for this export. The project's quality target may pack them too.");
         sub.add_flag("--keep-hidden-faces", options->keepHiddenFaces, "Keep the faces nobody can see (wall ends inside "
                      "walls, undersides of furniture, backs of wall items). Without it the export removes them.");
-        sub.add_flag("--atlas", options->atlas, "Put the pictures of small fittings and props on shared atlas pages, for this "
-                     "export. No picture is made smaller: a page grows or the pictures go on more pages. The project's "
-                     "quality target may turn it on too.");
-        sub.add_flag("--trim-sheets", options->trimSheets, "Put the pictures of skirtings, sills, casings, cornices, "
-                     "railings and guards on shared trim sheets, for this export. No picture is made smaller. The "
-                     "project's quality target may turn it on too.");
-        sub.add_flag("--bake-wear", options->bakeWear, "Write a vertex colour layer Plynth_Shape from the real shape of the "
-                     "building: occlusion in red, edge in green, thickness in blue. The project's quality target may "
-                     "turn it on too.");
-        sub.add_flag("--split-interior", options->splitInterior, "Cut the building into the faces that look into rooms and the "
-                     "rest, and write them as objects of their own (<name>_Inside), so a game can hide the rooms while "
-                     "the player is outside. Nothing is lost: the two halves hold every triangle.");
+        options->atlas.option = sub.add_option("--atlas", options->atlas.value, "With 'export': put the pictures of small "
+                     "fittings and props on shared atlas pages, for this export. No picture is made smaller: a page grows "
+                     "or the pictures go on more pages. The project's saved choice and quality target may turn it on too. "
+                     "With 'export options set': on or off, saved with the project.")
+                                  ->expected(0, 1)
+                                  ->type_name("on|off");
+        options->trimSheets.option = sub.add_option("--trim-sheets", options->trimSheets.value, "With 'export': put the "
+                     "pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this "
+                     "export. No picture is made smaller. The project's saved choice and quality target may turn it on "
+                     "too. With 'export options set': on or off, saved with the project.")
+                                       ->expected(0, 1)
+                                       ->type_name("on|off");
+        options->bakeWear.option = sub.add_option("--bake-wear", options->bakeWear.value, "With 'export': write a vertex "
+                     "colour layer Plynth_Shape from the real shape of the building: occlusion in red, edge in green, "
+                     "thickness in blue. The project's saved choice and quality target may turn it on too. With 'export "
+                     "options set': on or off, saved with the project.")
+                                     ->expected(0, 1)
+                                     ->type_name("on|off");
+        options->splitInterior.option = sub.add_option("--split-interior", options->splitInterior.value, "With 'export': cut "
+                     "the building into the faces that look into rooms and the rest, and write them as separate meshes "
+                     "(<name>_Inside), so a game can hide the rooms while the player is outside. Nothing is lost: the "
+                     "two halves hold every triangle. With 'export options set': on or off, saved with the project.")
+                                        ->expected(0, 1)
+                                        ->type_name("on|off");
+        options->exteriorVersion.option = sub.add_option("--exterior-version", options->exteriorVersion.value, "With "
+                     "'export options set': on or off, also make the outside only version of the building, saved with the "
+                     "project. One export uses --exterior-only.")
+                                           ->expected(0, 1)
+                                           ->type_name("on|off");
         sub.add_flag("--exterior-only", options->exteriorOnly, "Also write <Name>_Exterior, the outside faces of the "
                      "building as one mesh with every opening closed by a back plane, for buildings that are never "
                      "entered. The building's own files are the same as without it.");

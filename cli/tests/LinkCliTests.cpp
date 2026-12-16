@@ -383,15 +383,17 @@ TEST_CASE("link unreal set switches the atlas, trim sheets and wear bake and kee
     CHECK(settings.at("bake_wear") == true);
     nlohmann::json saved = flat.options();
     requireSchema("export-options.schema.json", saved);
-    CHECK(saved.at("links").at("unreal").at("atlas") == true);
-    CHECK(saved.at("links").at("unreal").at("bake_wear") == true);
-    CHECK_FALSE(saved.at("links").at("unreal").contains("trim_sheets"));
+    CHECK(saved.at("shared").at("atlas") == true);
+    CHECK(saved.at("shared").at("bake_wear") == true);
+    CHECK_FALSE(saved.at("shared").contains("trim_sheets"));
+    CHECK(saved.at("links").empty());
+    CHECK(on.answer.at("result").at("note").get<std::string>().find("shared export choices") != std::string::npos);
 
     const auto off = flat.link({"set", "--atlas", "off", "--bake-wear", "off", "--trim-sheets", "on"});
     REQUIRE(off.exitCode == kExitOk);
     nlohmann::json again = flat.options();
-    CHECK_FALSE(again.at("links").at("unreal").contains("atlas"));
-    CHECK(again.at("links").at("unreal").at("trim_sheets") == true);
+    CHECK_FALSE(again.at("shared").contains("atlas"));
+    CHECK(again.at("shared").at("trim_sheets") == true);
     CHECK(flat.link({"set", "--atlas", "maybe"}).exitCode != kExitOk);
 }
 
@@ -697,14 +699,14 @@ TEST_CASE("link unreal set stores the split and the outside only version, off by
     CHECK(set.answer.at("result").at("settings").at("exterior_version") == true);
     nlohmann::json saved = flat.options();
     requireSchema("export-options.schema.json", saved);
-    CHECK(saved.at("links").at("unreal").at("split_interior") == true);
-    CHECK(saved.at("links").at("unreal").at("exterior_version") == true);
+    CHECK(saved.at("shared").at("split_interior") == true);
+    CHECK(saved.at("shared").at("exterior_version") == true);
 
     const auto one = flat.link({"set", "--exterior-version", "off"});
     REQUIRE(one.exitCode == kExitOk);
     CHECK(one.answer.at("result").at("settings").at("split_interior") == true);
     CHECK(one.answer.at("result").at("settings").at("exterior_version") == false);
-    CHECK_FALSE(flat.options().at("links").at("unreal").contains("exterior_version"));
+    CHECK_FALSE(flat.options().at("shared").contains("exterior_version"));
 
     const std::string kept = readFile(flat.sample.folder / "export-options.json");
     CHECK(flat.link({"set", "--split-interior", "maybe"}).exitCode == kExitBadArguments);

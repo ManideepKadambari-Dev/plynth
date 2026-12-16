@@ -1,5 +1,6 @@
 #include "RailingPaint.h"
 
+#include "canvas/LabelPlacer.h"
 #include "theme/Theme.h"
 
 #include <plynth/core/Railings.h>
@@ -122,6 +123,7 @@ OverlayRailing makeOverlayRailing(const plynth::Floor& floor, const plynth::Rail
         }
     }
 
+    entry.label = railingStyleText(railing.style);
     const QStringList problems = railingProblemTexts(floor, railing);
     entry.problem = !problems.isEmpty();
     QString stands = QObject::tr("%1 m above the floor").arg(railing.base, 0, 'f', 2);
@@ -136,9 +138,10 @@ OverlayRailing makeOverlayRailing(const plynth::Floor& floor, const plynth::Rail
     return entry;
 }
 
-// Paints the line, the post marks, the glass ticks, the handles and the label chip of one railing.
+// Paints the line, the post marks, the glass ticks and the handles of one railing, and hands its label to the placer.
 void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& points, const QVector<QPointF>& posts,
-                  const QVector<QLineF>& joints, bool glass, const QString& label, bool selected, bool problem)
+                  const QVector<QLineF>& joints, bool glass, const QString& label, bool selected, bool problem,
+                  LabelPlacer* labels)
 {
     const Theme& t = Theme::instance();
     const QColor ink = selected || problem ? t.planSelection() : t.sheetInk();
@@ -184,25 +187,17 @@ void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& poi
             painter.drawRect(QRectF(point.x() - handle, point.y() - handle, handle * 2.0, handle * 2.0));
     }
 
-    if (!label.isEmpty() && line.size() >= 2) {
+    if (labels != nullptr && !label.isEmpty() && line.size() >= 2) {
         const QPointF a = line[0];
         const QPointF b = line[1];
         const double length = std::hypot(b.x() - a.x(), b.y() - a.y());
-        const QFont font = t.monoFont(t.sizeSmall());
-        const QFontMetrics metrics(font);
-        const int pad = t.unit();
-        QRectF chip(0, 0, metrics.horizontalAdvance(label) + pad * 2.0, metrics.height() + pad);
+        LabelRequest request = chipLabel(label, QPointF(), selected);
         QPointF side(0.0, -1.0);
         if (length > 1e-6)
             side = QPointF((b.y() - a.y()) / length, -(b.x() - a.x()) / length);
-        const double away = std::max(half, t.railingGlassGap() + width) + pad + chip.height() / 2.0;
-        chip.moveCenter((a + b) / 2.0 + side * away);
-        painter.setPen(QPen(selected ? t.planSelection() : t.planLine(), 1.0));
-        painter.setBrush(t.sheet());
-        painter.drawRoundedRect(chip, t.radius(), t.radius());
-        painter.setFont(font);
-        painter.setPen(t.sheetInk());
-        painter.drawText(chip, Qt::AlignCenter, label);
+        const double away = std::max(half, t.railingGlassGap() + width) + t.unit() + labelSize(request).height() / 2.0;
+        request.centre = (a + b) / 2.0 + side * away;
+        labels->add(request);
     }
     painter.restore();
 }

@@ -922,27 +922,34 @@ TEST_CASE("the gameplay switch is written like the kit switch", "[core][exportgu
     CHECK(filesOf(f.folder) == before);
 }
 
-TEST_CASE("the atlas, trim sheet and wear switches are written like the gameplay switch", "[core][exportguard][sheets]") {
-    GuardFixture f("guard-sheets");
-    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::Atlas, true));
-    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::BakeWear, true));
-    EngineLinkOptions link = engineLinkOptions(f.saved(), kUnrealLinkId);
-    CHECK(link.atlas);
-    CHECK_FALSE(link.trimSheets);
-    CHECK(link.bakeWear);
-    CHECK_FALSE(link.gameplay);
-    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::TrimSheets, true));
-    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::Atlas, false));
-    link = engineLinkOptions(f.saved(), kUnrealLinkId);
-    CHECK_FALSE(link.atlas);
-    CHECK(link.trimSheets);
-    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::TrimSheets, false));
-    requireSaved(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::BakeWear, false));
+TEST_CASE("the shared export choices are written like the gameplay switch", "[core][exportguard][sheets]") {
+    GuardFixture f("guard-shared");
+    SharedExportOptions shared;
+    shared.atlas = true;
+    shared.bakeWear = true;
+    shared.splitInterior = true;
+    requireSaved(f.guard.setShared(f.now, shared));
+    CHECK(f.saved().shared == shared);
     CHECK(f.saved().links.empty());
+    CHECK_FALSE(f.saved().shared.trimSheets);
+
+    // The same choices again write nothing new and still succeed.
+    requireSaved(f.guard.setShared(f.now, shared));
+    shared.atlas = false;
+    shared.trimSheets = true;
+    shared.exteriorVersion = true;
+    requireSaved(f.guard.setShared(f.now, shared));
+    CHECK(f.saved().shared == shared);
+    CHECK_FALSE(f.saved().shared.atlas);
+
+    // All off leaves the options as the fixture saved them, with its Hero group.
+    requireSaved(f.guard.setShared(f.now, SharedExportOptions{}));
+    CHECK(f.saved() == addedGroup("Hero"));
 
     writeText(optionsFile(f.folder), "{not json");
     const auto before = filesOf(f.folder);
-    CHECK_FALSE(f.guard.setUnrealSheet(f.now, ExportSheetSwitch::Atlas, true).status.ok());
+    shared.atlas = true;
+    CHECK_FALSE(f.guard.setShared(f.now, shared).status.ok());
     CHECK(filesOf(f.folder) == before);
 }
 

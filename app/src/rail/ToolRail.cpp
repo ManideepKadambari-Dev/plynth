@@ -1,5 +1,6 @@
 #include "ToolRail.h"
 
+#include "catalog/LibraryHost.h"
 #include "theme/Icons.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -20,6 +21,7 @@
 #include <QPainter>
 #include <QPen>
 #include <QPolygonF>
+#include <QRegion>
 #include <QScrollArea>
 #include <QShowEvent>
 #include <QHideEvent>
@@ -63,6 +65,13 @@ public:
         update();
     }
 
+    // Draws the row dimmed like a disabled one while it stays clickable.
+    void setDimmed(bool dimmed)
+    {
+        dimmed_ = dimmed;
+        update();
+    }
+
     // Says whether a click opens a menu of tools.
     void setHasMenu(bool hasMenu)
     {
@@ -83,7 +92,7 @@ protected:
         const int ring = t.focusRing();
         const QRectF face = QRectF(rect()).adjusted(t.gapTight(), ring, -t.gapTight(), -ring);
         const qreal radius = t.radiusControl();
-        const bool hovered = underMouse() && isEnabled();
+        const bool hovered = underMouse() && isEnabled() && !dimmed_;
 
         QColor fill;
         if (isDown())
@@ -107,7 +116,7 @@ protected:
         }
 
         QColor ink = t.muted();
-        if (!isEnabled())
+        if (!isEnabled() || dimmed_)
             ink = t.disabled();
         else if (marked_ || isChecked() || hovered || hasFocus())
             ink = t.text();
@@ -221,6 +230,7 @@ private:
     std::string icon_;
     bool marked_ = false;
     bool hasMenu_ = false;
+    bool dimmed_ = false;
 };
 
 // The visible rail. It lies over the plan when open and tells the rail when the pointer comes and goes.
@@ -236,6 +246,13 @@ protected:
         QPainter p(this);
         p.fillRect(rect(), t.panel());
         p.fillRect(QRect(width() - 1, 0, 1, height()), t.divider());
+    }
+
+    // The open width changes while it slides, so the part cut away below the top bar follows.
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        rail_->updateMask();
     }
 
     // The pointer came in: the rail opens after the hover delay.
@@ -376,7 +393,7 @@ void ToolRail::build()
     addWindow(QStringLiteral("sources"), "sources", tr("Sources"), tr("Open the Sources window (Ctrl+Shift+I)"));
     column->addStretch(1);
 
-    RailButton* terminal = addButton(host, "terminal", tr("Terminal"), tr("Show or hide the terminal (Ctrl+`)"));
+    RailButton* terminal = addButton(host, "terminal", tr("Terminal"), tr("Show or hide the terminal on the right side (Ctrl+`)"));
     connect(terminal, &QAbstractButton::clicked, this, &ToolRail::terminalRequested);
     column->addWidget(terminal);
     RailButton* help = addButton(host, "help", tr("Help"), tr("Open the help pages (F1)"));
@@ -417,6 +434,15 @@ void ToolRail::refresh()
         if (group.tools.size() == 1) {
             const ToolId id = group.tools.front();
             group.button->setIconName(toolIcon(id));
+            const bool needsLibrary = id == ToolId::Furniture && library_ && !library_->hasLibrary();
+            group.button->setDimmed(needsLibrary);
+            if (needsLibrary) {
+                group.button->setEnabled(true);
+                group.button->setToolTip(QStringLiteral("%1 (%2)<br>%3")
+                                             .arg(toolName(id).toHtmlEscaped(), toolKey(id),
+                                                  LibraryHost::noLibraryReason().toHtmlEscaped()));
+                continue;
+            }
             group.button->setEnabled(tools_->isAvailable(id));
             group.button->setToolTip(toolTip(id));
             continue;
@@ -434,6 +460,10 @@ void ToolRail::groupClicked(size_t index)
 {
     const Group& group = groups_[index];
     if (group.tools.size() == 1) {
+        if (group.tools.front() == ToolId::Furniture && library_ && !library_->hasLibrary()) {
+            library_->requestChooseLibrary();
+            return;
+        }
         tools_->setActive(group.tools.front());
         return;
     }
@@ -485,6 +515,7 @@ void ToolRail::setOpen(bool open)
     if (open == open_ || !surface_)
         return;
     open_ = open;
+    updateMask();
     const Theme& t = Theme::instance();
     const int to = open ? t.railOpenWidth() : t.railWidth();
     if (open) {
@@ -511,6 +542,7 @@ void ToolRail::setPinned(bool pinned)
     if (pinned == pinned_)
         return;
     pinned_ = pinned;
+    updateMask();
     const Theme& t = Theme::instance();
     if (pin_) {
         pin_->setChecked(pinned);
@@ -600,6 +632,44 @@ void ToolRail::place()
     }
     surface_->move(at);
     surface_->setFixedHeight(height());
+    updateMask();
+}
+
+// Follows the library so the Furniture group shows whether a folder is set.
+void ToolRail::watchLibrary(LibraryHost* library)
+{
+    if (library_)
+        disconnect(library_, nullptr, this, nullptr);
+    library_ = library;
+    if (library_)
+        connect(library_, &LibraryHost::libraryChanged, this, &ToolRail::refresh);
+    refresh();
+}
+
+// Remembers the bar the open rail starts below.
+void ToolRail::setFlyoutBelow(QWidget* widget)
+{
+    flyoutBelow_ = widget;
+    updateMask();
+}
+
+// While the rail floats open, cuts the part of its labels column that lies over the top bar away, so the page tabs
+// stay in view and clickable. The narrow icon column stays whole.
+void ToolRail::updateMask()
+{
+    if (!surface_)
+        return;
+    if (!open_ || pinned_ || !flyoutBelow_ || !flyoutBelow_->isVisible()) {
+        if (!surface_->mask().isEmpty())
+            surface_->clearMask();
+        return;
+    }
+    const int below = std::clamp(mapFromGlobal(flyoutBelow_->mapToGlobal(QPoint(0, flyoutBelow_->height()))).y(), 0,
+                                 surface_->height());
+    const int narrow = std::min(Theme::instance().railWidth(), surface_->width());
+    QRegion region(0, 0, narrow, surface_->height());
+    region += QRegion(0, below, surface_->width(), surface_->height() - below);
+    surface_->setMask(region);
 }
 
 // True when the pointer is over the visible rail.

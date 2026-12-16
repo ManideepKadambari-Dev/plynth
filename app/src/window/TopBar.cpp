@@ -58,7 +58,13 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
     Theme::setRole(build_, Role::Primary);
     build_->setIcon(icon("build"));
     build_->setToolTip(tr("Build the building in Blender (Ctrl+B)"));
-    connect(build_, &QPushButton::clicked, this, &TopBar::buildRequested);
+    // While a build runs the same button is Cancel.
+    connect(build_, &QPushButton::clicked, this, [this]() {
+        if (building_)
+            emit cancelRequested();
+        else
+            emit buildRequested();
+    });
     row->addWidget(build_);
 
     more_ = new QToolButton(this);
@@ -72,9 +78,6 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
             &TopBar::buildRequested);
     connect(menu_->addEntry("export", tr("Build and export")), &QAction::triggered, this, &TopBar::buildAndExportRequested);
     connect(menu_->addEntry("build-log", tr("Open build log")), &QAction::triggered, this, &TopBar::buildLogRequested);
-    cancel_ = menu_->addEntry("close", tr("Cancel"));
-    cancel_->setEnabled(false);
-    connect(cancel_, &QAction::triggered, this, &TopBar::cancelRequested);
     connect(more_, &QToolButton::clicked, this, [this]() { menu_->openBeside(more_, Qt::BottomEdge); });
 
     setBuildState(BuildState{});
@@ -94,7 +97,7 @@ void TopBar::setStepEnabled(Step step, bool on)
     steps_->setTabEnabled(static_cast<int>(step), on);
 }
 
-// Shows the build state in the chip and whether Cancel can be used.
+// Shows the build state in the chip. While building, the Build button reads Cancel and works if the build can be stopped.
 void TopBar::setBuildState(const BuildState& state)
 {
     using Kind = BuildState::Kind;
@@ -123,9 +126,13 @@ void TopBar::setBuildState(const BuildState& state)
     building_ = state.kind == Kind::Building;
     chip_->setToolTip(building_ ? tr("%1. Show the build log").arg(ProgressLine::summary(state.step, state.index, state.count, state.percent))
                                 : tr("Show the problems of the last build (Ctrl+Shift+B)"));
-    cancel_->setEnabled(state.canCancel);
-    build_->setEnabled(state.kind != Kind::Building);
-    build_->setToolTip(state.buildTip.isEmpty() ? tr("Build the building in Blender (Ctrl+B)") : state.buildTip);
+    build_->setText(building_ ? tr("Cancel") : tr("Build"));
+    build_->setIcon(icon(building_ ? "close" : "build"));
+    build_->setEnabled(building_ ? state.canCancel : true);
+    if (building_)
+        build_->setToolTip(tr("Stop the build"));
+    else
+        build_->setToolTip(state.buildTip.isEmpty() ? tr("Build the building in Blender (Ctrl+B)") : state.buildTip);
 }
 
 // Opens the Build menu, for a picture of it.

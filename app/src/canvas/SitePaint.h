@@ -18,6 +18,8 @@ class QPainter;
 
 namespace plynth::app {
 
+class LabelPlacer;
+
 // The plain name of a site surface kind, such as "Path".
 QString siteSurfaceKindText(plynth::SiteSurfaceKind kind);
 
@@ -38,15 +40,15 @@ void addOverlaySite(OverlayData& overlay, const plynth::Plan& plan, const plynth
 
 // Paints one site surface in canvas pixels: a light fill with a thin outline, hatched for a lawn, amber when
 // selected and with a dashed amber outline when it has a problem. A selected one shows a handle on each corner. The
-// label goes in a small chip in the middle.
+// label goes to the placer as a small chip in the middle.
 void paintSiteSurface(QPainter& painter, const QPolygonF& outline, int kind, const QString& label, bool selected,
-                      bool problem);
+                      bool problem, LabelPlacer* labels = nullptr);
 
 // Paints one fence or boundary wall in canvas pixels: the runs of its line between the gates, a thin line for a
 // fence and a wide hollow one for a wall, then each gate as a leaf with its swing arc or a sliding leaf with an
-// arrow. selectedGate names a gate drawn amber. The label goes in a small chip beside the first piece.
+// arrow. selectedGate names a gate drawn amber. The label goes to the placer as a small chip beside the first piece.
 void paintSiteBoundary(QPainter& painter, const QVector<QPolygonF>& runs, const QPolygonF& points,
                        const QVector<OverlayGate>& gates, bool wall, const QString& label, bool selected,
-                       const QString& selectedGate, bool problem);
+                       const QString& selectedGate, bool problem, LabelPlacer* labels = nullptr);
 
 }

@@ -477,7 +477,13 @@ struct Item {
     double z = 0.0;
     double rotation = 0.0;
     std::optional<Id> wall;
+    // The size the item has on the plan and in the build. An asset item at its library size has the size the library
+    // gave when it was placed; one the user resized (plan format 19) has the size they chose, and assetSize then
+    // holds the library size, which the asset mesh has before it is scaled to size.
     ItemSize size;
+    // Plan format 19, asset items only. The library size of the asset when size was chosen by hand. Empty: size is
+    // the library size. Written only when set. The size_changed check compares the library with this, not with size.
+    std::optional<ItemSize> assetSize;
     std::optional<GeneratorUse> generator;
     // The item of the same floor this one stands on (plan format 8), such as a sofa on a rug or a lamp on a table.
     // z is then the top of that item (its z plus its height), and the item commands keep it so when the lower item
@@ -505,6 +511,13 @@ struct Item {
 
 // Says whether an item runs a generator rather than placing an asset.
 bool isGeneratorItem(const Item& item);
+
+// The library size of an item's asset: assetSize when the user resized the item, otherwise its size.
+ItemSize itemAssetSize(const Item& item);
+
+// The factor along each of the asset's own axes that scales its mesh to the item's size: size over library size.
+// All 1 for an item at its library size and for a generator item.
+ItemSize itemSizeScale(const Item& item);
 
 // Where a floor's plan image sits, in metres (plan format 5). Image pixel (px, py) of that floor is at
 // (px / pixels_per_metre + x, py / pixels_per_metre + y), so an upper floor's image can be lined up with the

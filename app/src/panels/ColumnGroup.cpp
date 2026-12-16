@@ -2,6 +2,7 @@
 
 #include "document/Selection.h"
 #include "inspector/Sections.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -123,6 +124,7 @@ ColumnGroup::ColumnGroup(plynth::Document& document, ToolController& controller,
     const QString metres = tr(" m");
     grid = openSection(grid, tr("Column"));
     id_ = addValue(grid, tr("Id"), tr("The id of this column. The build names its part after it."));
+    hideValueRow(grid, id_);
     x_ = addSpin(grid, tr("X"), -10000.0, 10000.0, metres, tr("Place of the column across the plan."));
     y_ = addSpin(grid, tr("Y"), -10000.0, 10000.0, metres, tr("Place of the column down the plan."));
     shape_ = addCombo(grid, tr("Shape"), tr("The cross section of the shaft."));

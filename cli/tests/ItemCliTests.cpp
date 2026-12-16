@@ -449,7 +449,7 @@ TEST_CASE("the saved plan with items matches its schema", "[cli][item]") {
     validator.set_root_schema(nlohmann::json::parse(schemaFile));
     const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
     CHECK_NOTHROW(validator.validate(plan));
-    CHECK(plan.at("version") == 18);
+    CHECK(plan.at("version") == 19);
     CHECK(plan.at("floors").at(0).at("items").size() == 2);
 }
 
@@ -831,4 +831,48 @@ TEST_CASE("item tilt sets and adds to the lean of an item and refuses bad values
     CHECK(errorCode(sample.run({"item", "tilt", "i1", "--x", "1", "--by-x", "1"})) == "bad_arguments");
     CHECK(errorCode(sample.run({"item", "tilt", "i1", "--x", "200"})) == "invalid_value");
     CHECK(errorCode(sample.run({"item", "tilt", "i9", "--x", "1"})) == "not_found");
+}
+
+TEST_CASE("item set gives an item its own size, scales it from the library size and resets it", "[cli][item][size]") {
+    SettingsReset reset;
+    const Sample sample("item-set");
+    prepare(sample);
+    REQUIRE(sample.run({"place", "sofa", "--room", "hall", "--x", "3.2", "--y", "3"}).exitCode == kExitOk);
+
+    const auto height = sample.run({"item", "set", "i1", "--height", "0.5"});
+    REQUIRE(height.exitCode == kExitOk);
+    const auto& item = height.answer.at("result").at("item");
+    CHECK(item.at("size").at("width") == 2.0);
+    CHECK(item.at("size").at("height") == 0.5);
+    CHECK(item.at("asset_size").at("height") == 0.85);
+    CHECK(item.at("asset_state") == "ok");
+    CHECK_FALSE(hasWarning(height, "size_changed"));
+
+    const auto scaled = sample.run({"item", "set", "i1", "--scale", "1.5"});
+    REQUIRE(scaled.exitCode == kExitOk);
+    const auto& big = scaled.answer.at("result").at("item");
+    CHECK_THAT(big.at("size").at("width").get<double>(), WithinAbs(3.0, 1e-9));
+    CHECK_THAT(big.at("size").at("depth").get<double>(), WithinAbs(1.35, 1e-9));
+    CHECK_THAT(big.at("size").at("height").get<double>(), WithinAbs(1.275, 1e-9));
+    CHECK_THAT(sample.run({"item", "set", "i1", "--scale", "1.5"}).answer.at("result").at("item").at("size").at("width").get<double>(),
+               WithinAbs(3.0, 1e-9));
+
+    const auto shown = sample.run({"item", "show", "i1"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK_THAT(shown.answer.at("result").at("item").at("size").at("width").get<double>(), WithinAbs(3.0, 1e-9));
+
+    const auto back = sample.run({"item", "set", "i1", "--reset-size"});
+    REQUIRE(back.exitCode == kExitOk);
+    const auto& plain = back.answer.at("result").at("item");
+    CHECK(plain.at("size").at("width") == 2.0);
+    CHECK(plain.at("size").at("height") == 0.85);
+    CHECK(plain.at("asset_size").is_null());
+
+    CHECK(errorCode(sample.run({"item", "set", "i1"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"item", "set", "i1", "--scale", "2", "--width", "1"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"item", "set", "i1", "--reset-size", "--height", "1"})) == "bad_arguments");
+    CHECK(errorCode(sample.run({"item", "set", "i1", "--scale", "0"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"item", "set", "i1", "--width", "-1"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"item", "set", "i1", "--width", "500"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"item", "set", "i9", "--width", "1"})) == "not_found");
 }

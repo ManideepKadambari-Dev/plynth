@@ -108,7 +108,8 @@ bool readBool(const Json& object, const char* key, const std::string& at, bool& 
 }
 
 // Reads a tab name that must be one of the names given. False and a status when it is not.
-bool readTab(const Json& object, const std::array<std::string_view, 3>& names, const std::string& at, std::string& out,
+template <std::size_t N>
+bool readTab(const Json& object, const std::array<std::string_view, N>& names, const std::string& at, std::string& out,
              Status& status)
 {
     const auto it = object.find("tab");
@@ -182,8 +183,9 @@ bool readSidePanel(const Json& json, long long fileVersion, MachineSettings& out
 }
 
 // Reads "bottom_panel": whether the panel under the plan is open, its height and its tab. Missing means closed at
-// the theme height on the Terminal tab.
-bool readBottomPanel(const Json& json, MachineSettings& out, Status& status)
+// the theme height on the Problems tab. A file older than version 8 may name the Terminal tab, which moved to the
+// side panel; it reads as Problems.
+bool readBottomPanel(const Json& json, long long fileVersion, MachineSettings& out, Status& status)
 {
     const auto it = json.find("bottom_panel");
     if (it == json.end()) return true;
@@ -196,7 +198,34 @@ bool readBottomPanel(const Json& json, MachineSettings& out, Status& status)
     if (it->contains("height") && !readInt(*it, "height", 0, 10000, "/bottom_panel", out.bottomPanelHeight, status)) {
         return false;
     }
+    if (fileVersion < 8) {
+        const auto tab = it->find("tab");
+        if (tab != it->end() && tab->is_string() && tab->get<std::string>() == "terminal") {
+            out.bottomPanelTab = "problems";
+            return true;
+        }
+    }
     return readTab(*it, kBottomPanelTabs, "/bottom_panel", out.bottomPanelTab, status);
+}
+
+// Reads "interface_scale" and "autosave_seconds" (version 8). Missing means 100 percent and every 30 seconds.
+bool readInterfaceFields(const Json& json, MachineSettings& out, Status& status)
+{
+    if (const auto it = json.find("interface_scale"); it != json.end()) {
+        const bool valid = it->is_number_integer() &&
+                           std::find(kInterfaceScales.begin(), kInterfaceScales.end(), it->get<long long>()) !=
+                               kInterfaceScales.end();
+        if (!valid) {
+            status = fail(ErrorCode::BadFile, "\"interface_scale\" must be 100, 125 or 150.", "/interface_scale");
+            return false;
+        }
+        out.interfaceScale = static_cast<int>(it->get<long long>());
+    }
+    if (json.contains("autosave_seconds") &&
+        !readInt(json, "autosave_seconds", kMinAutosaveSeconds, kMaxAutosaveSeconds, "", out.autosaveSeconds, status)) {
+        return false;
+    }
+    return true;
 }
 
 // Reads "rail": whether the tool rail is pinned open. Missing means not pinned.
@@ -417,6 +446,8 @@ Json settingsToJson(const MachineSettings& settings)
     }
     json["windows"] = std::move(windows);
     json["update_check"] = settings.updateCheck;
+    json["interface_scale"] = settings.interfaceScale;
+    json["autosave_seconds"] = settings.autosaveSeconds;
     return json;
 }
 
@@ -446,12 +477,14 @@ Status settingsFromJson(const Json& json, MachineSettings& out)
     static const std::set<std::string> known{"format", "version", "library", "projects", "blender",
                                              "keep_imported_zips", "triangle_warning",
                                              "setup_checked_version", "recent_projects", "side_panel", "windows",
-                                             "update_check", "bottom_panel", "rail", "export_page"};
+                                             "update_check", "bottom_panel", "rail", "export_page", "interface_scale",
+                                             "autosave_seconds"};
     for (const auto& [key, value] : json.items()) {
         const bool dropped = (key == "thumbnail_engine" && fileVersion < 3) || (key == "tour_done" && fileVersion == 4);
         const bool added = ((key == "side_panel" || key == "windows") && fileVersion < 5) ||
                            (key == "update_check" && fileVersion < 6) ||
-                           ((key == "bottom_panel" || key == "rail" || key == "export_page") && fileVersion < 7);
+                           ((key == "bottom_panel" || key == "rail" || key == "export_page") && fileVersion < 7) ||
+                           ((key == "interface_scale" || key == "autosave_seconds") && fileVersion < 8);
         if ((!known.count(key) && !dropped) || added) {
             return fail(ErrorCode::BadFile, "Unknown field \"" + key + "\".", "/" + key);
         }
@@ -498,7 +531,8 @@ Status settingsFromJson(const Json& json, MachineSettings& out)
         result.updateCheck = it->get<bool>();
     }
     if (!readSidePanel(json, fileVersion, result, status)) return status;
-    if (!readBottomPanel(json, result, status)) return status;
+    if (!readBottomPanel(json, fileVersion, result, status)) return status;
+    if (!readInterfaceFields(json, result, status)) return status;
     if (!readRail(json, result, status)) return status;
     if (!readExportPage(json, result, status)) return status;
     if (!readWindowPlaces(json, result, status)) return status;

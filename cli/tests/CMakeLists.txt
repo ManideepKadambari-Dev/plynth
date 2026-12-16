@@ -98,12 +98,14 @@ add_executable(plynth_cli_tests
     BayWindowCliTests.cpp
     CornerWindowCliTests.cpp
     SurfaceCliTests.cpp
+    ObjectsCliTests.cpp
     RoofCoveringCliTests.cpp
     WallFinishCliTests.cpp
     InteriorCliTests.cpp
     InteriorStyleCliTests.cpp
     StyleCliTests.cpp
     ExportFormatCliTests.cpp
+    ExportOptionsCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp
     TestSupport.cpp

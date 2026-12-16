@@ -794,3 +794,32 @@ TEST_CASE("reload reports the format 5 content of an added floor", "[core][docum
     REQUIRE((changes & Change::Stairs) != 0);
     REQUIRE((changes & Change::FloorImage) != 0);
 }
+
+TEST_CASE("dropLastUndo forgets the last command without undoing it", "[core][document]") {
+    Document doc;
+    Recorder rec;
+    REQUIRE_FALSE(doc.dropLastUndo());
+
+    run(doc, std::make_unique<AddPointCommand>("f1", 1.0, 1.0));
+    run(doc, std::make_unique<AddPointCommand>("f1", 2.0, 2.0));
+    rec.attach(doc);
+    REQUIRE(doc.isModified());
+
+    REQUIRE(doc.dropLastUndo());
+    REQUIRE(rec.events.size() == 1);
+    REQUIRE(rec.events[0].changes == Change::History);
+    REQUIRE(doc.plan().floors.front().points.size() == 2);
+    REQUIRE(doc.canUndo());
+
+    // With a command waiting to be redone nothing is dropped.
+    doc.undo();
+    REQUIRE(doc.canRedo());
+    REQUIRE_FALSE(doc.dropLastUndo());
+    REQUIRE(doc.canRedo());
+
+    // The history is empty after the last one goes, and the document is as saved.
+    plynth::test::requireOk(doc.redo());
+    REQUIRE(doc.dropLastUndo());
+    REQUIRE_FALSE(doc.canUndo());
+    REQUIRE_FALSE(doc.isModified());
+}

@@ -12,6 +12,7 @@
 #include <QComboBox>
 #include <QGridLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 
@@ -84,6 +85,7 @@ LightPlanGroup::LightPlanGroup(ToolController& controller, Selection& selection,
 
     clear_ = new QPushButton(room ? tr("Clear this room's planned lights") : tr("Clear every planned light"), grid->parentWidget());
     clear_->setToolTip(tr("Take away the lights the light plan placed. Lights you placed yourself stay"));
+    Theme::setRole(clear_, Role::Danger);
     grid->addWidget(clear_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(clear_);
 
@@ -145,6 +147,12 @@ void LightPlanGroup::clear()
         if (selection_.kind() != SelectionKind::Room)
             return;
         scope.room = selection_.id().toStdString();
+    }
+    if (target_ == Target::Building) {
+        const auto answer = QMessageBox::question(clear_->window(), tr("Clear planned lights"),
+                                                  tr("Take away every light the light plan placed in the building? Lights you placed yourself stay. Undo brings them back."));
+        if (answer != QMessageBox::Yes)
+            return;
     }
     controller_.run(std::make_unique<plynth::ClearPlannedLightsCommand>(scope));
     refresh();

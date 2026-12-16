@@ -39,6 +39,8 @@ add_executable(plynth WIN32
     src/canvas/ZoomPill.cpp
     src/canvas/OpeningPaint.h
     src/canvas/OpeningPaint.cpp
+    src/canvas/LabelPlacer.h
+    src/canvas/LabelPlacer.cpp
     src/canvas/LightPaint.h
     src/canvas/LightPaint.cpp
     src/canvas/RailingPaint.h
@@ -88,6 +90,7 @@ add_executable(plynth WIN32
     src/dialogs/StyleDialog.h
     src/dialogs/StyleDialog.cpp
     src/dialogs/NewProjectDialog.h
+    src/dialogs/PlainForm.h
     src/dialogs/NewProjectDialog.cpp
     src/dialogs/PackDialog.h
     src/dialogs/PackDialog.cpp
@@ -177,6 +180,8 @@ add_executable(plynth WIN32
     src/panels/FacadeTrimGroup.cpp
     src/panels/BelowGroundGroup.h
     src/panels/BelowGroundGroup.cpp
+    src/panels/MultiSelectionGroup.h
+    src/panels/MultiSelectionGroup.cpp
     src/panels/OpeningFitGroup.h
     src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h
@@ -278,6 +283,8 @@ add_executable(plynth WIN32
     src/terminal/TerminalDock.cpp
     src/theme/Theme.h
     src/theme/Theme.cpp
+    src/theme/NumberDrag.h
+    src/theme/NumberDrag.cpp
     src/theme/Icons.h
     src/theme/Icons.cpp
     src/widgets/Card.h
@@ -294,6 +301,8 @@ add_executable(plynth WIN32
     src/widgets/ProgressLine.cpp
     src/widgets/SegmentedTabs.h
     src/widgets/SegmentedTabs.cpp
+    src/widgets/SideTabs.h
+    src/widgets/SideTabs.cpp
     src/widgets/SideMenu.h
     src/widgets/SideMenu.cpp
     src/widgets/StateChip.h

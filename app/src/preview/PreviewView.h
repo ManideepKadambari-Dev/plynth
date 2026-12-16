@@ -14,6 +14,7 @@
 
 class QFrame;
 class QLabel;
+class QPushButton;
 class QToolButton;
 
 namespace plynth::app {
@@ -74,6 +75,8 @@ public:
 
 signals:
     void presetChanged();
+    // The Build button of the empty page was pressed.
+    void buildRequested();
     void frameSelectedRequested();
     void lookInsideRequested();
     // on is true to show only the selected item, false to show everything again.
@@ -101,6 +104,7 @@ private:
     QLabel* choicesHint_ = nullptr;
     QFrame* loading_ = nullptr;
     ProgressLine* progress_ = nullptr;
+    QPushButton* buildButton_ = nullptr;
     QToolButton* topButton_ = nullptr;
     QToolButton* angleButton_ = nullptr;
     QToolButton* frameButton_ = nullptr;

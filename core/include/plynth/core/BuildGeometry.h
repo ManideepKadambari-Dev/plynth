@@ -276,6 +276,9 @@ struct ItemBuild {
     double rotationX = 0.0; // radians, see ItemPlacement; "rotation_x" in the job, left out at 0
     double rotationY = 0.0; // "rotation_y" in the job, left out at 0
     ItemSize size;
+    // The factor the asset's mesh is scaled by along its own x, y and z (itemSizeScale); "scale" in the job, left out
+    // when all three are 1.
+    Vec3 scale{1.0, 1.0, 1.0};
     std::optional<Id> wall;
     std::vector<ItemMaterialBuild> materials;
     std::vector<std::string> hiddenParts;

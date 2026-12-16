@@ -66,13 +66,16 @@ struct ExportPanelState {
     const plynth::ExportGroupReview* review = nullptr; // as core gave it, in every mode; null without a project folder
     std::map<std::string, std::string> slotLabels;     // part slot name to its plain label from core; a missing one is worked out from the name
     plynth::PlainExportOptions plain;                  // the saved file format of the plain export and its textures switch
+    plynth::SharedExportOptions shared;                // the saved export options both targets use (issue 307)
+    plynth::ExportMode exportMode = plynth::ExportMode::Single; // the project's export mode, one file or one for each group
 };
 
 // The content of the Export page. At the top a line of four checks (plan, build, problems, exported), then one card
 // per target: Unreal Engine, the plain FBX or GLB export with its file format, groups and switches, the modular
-// kit and the project pack; then the quality checks and material slots of the last export. Its details (game
-// budget, the numbers, weight and files of the last export, the quality check) are a separate widget the page
-// shows in the inspector, or inside this panel when it lives in its own window.
+// kit and the project pack; above them the Export options block both targets use (export mode, the shared
+// switches and the game budget); then the quality checks and material slots of the last export. Its details (the
+// numbers, weight and files of the last export, the quality check) are a separate widget the page shows in the
+// inspector, or inside this panel when it lives in its own window.
 class ExportPanel : public QWidget {
     Q_OBJECT
 public:
@@ -101,18 +104,12 @@ public:
     // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
     bool packOrm() const { return packOrm_; }
     bool keepHiddenFaces() const { return keepHiddenFaces_; }
-    // True when the next plain export puts small parts on atlas pages, trims on trim sheets, or bakes the wear layer.
-    bool atlas() const { return atlas_; }
-    bool trimSheets() const { return trimSheets_; }
-    bool bakeWear() const { return bakeWear_; }
-    // True when the next plain export puts the rooms in objects of their own, and when it also writes the outside only version.
-    bool splitInterior() const { return splitInterior_; }
-    bool exteriorOnly() const { return exteriorOnly_; }
     // Ticks or clears the box that packs occlusion, roughness and metallic for the next export.
     void setPackOrm(bool on);
     void setKeepHiddenFaces(bool on);
-    void setSplitInterior(bool on);
-    void setExteriorOnly(bool on);
+    // Saves the export options both targets share (atlas, trim sheets, wear, rooms apart, outside only version) in the
+    // project's export options, as the boxes of the Export options block do. The same choices as "plynth export options set".
+    void setSharedOptions(const plynth::SharedExportOptions& shared);
     // Saves the plain export's file format and textures switch in the project's export options, as the format row
     // does. The same keys as "plynth export --format" and "--embed-textures" and "--lods" read when they are not given.
     void setPlainOptions(const plynth::PlainExportOptions& plain);
@@ -148,6 +145,8 @@ signals:
     void refreshRequested();
     // The game budget was edited to numbers core accepts; the window runs SetExportBudgetCommand with them.
     void budgetEdited(const plynth::ExportBudget& budget);
+    // The Export mode box of the Export options block was changed; the window runs SetExportModeCommand with it.
+    void exportModeEdited(plynth::ExportMode mode);
     // A quality target was picked; the window runs SetQualityTargetCommand with its id.
     void qualityTargetPicked(const QString& id);
     // A line from the Unreal Engine link for the status bar. refusal shows it in amber.
@@ -159,6 +158,7 @@ private:
     void addNotices(const ExportPanelState& state);
     void addCards(const plynth::ExportReport* report, const ExportPanelState& state);
     Card* makeUnrealCard(const ExportPanelState& state);
+    Card* makeOptionsCard(const ExportPanelState& state);
     Card* makePlainCard(const plynth::ExportReport* report, const ExportPanelState& state);
     Card* makePackCard(const ExportPanelState& state);
     void layoutCards();
@@ -176,8 +176,7 @@ private:
     void addLicensesSwitch(InspectorSection* section, const ExportPanelState& state);
     void addPackOrmSwitch(InspectorSection* section, const ExportPanelState& state);
     void addKeepHiddenFacesSwitch(InspectorSection* section);
-    void addSheetSwitches(InspectorSection* section, const ExportPanelState& state);
-    void addZoneSwitches(InspectorSection* section);
+    void addSharedSwitches(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state);
     void addFormatRow(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state);
     void addFormatReport(const plynth::ExportReport& report);
     void addWeightReport(const plynth::ExportReport& report);
@@ -229,18 +228,13 @@ private:
     QPointer<QCheckBox> licensesBox_;
     QPointer<QCheckBox> packOrmBox_;
     QPointer<QCheckBox> keepHiddenBox_;
-    QPointer<QCheckBox> splitInteriorBox_;
-    QPointer<QCheckBox> exteriorOnlyBox_;
     QString plainError_; // why the last change of the format row was not saved; empty when it was
     bool running_ = false;      // an export or a build runs, so the folder watcher waits
     bool missedFolderEvent_ = false; // the folder changed while work ran
     bool packOrm_ = false; // for the next plain export only; not saved
     bool keepHiddenFaces_ = false; // for the next plain export only; not saved
-    bool atlas_ = false;      // the same, for the atlas, trim sheets and wear bake
-    bool trimSheets_ = false;
-    bool bakeWear_ = false;
-    bool splitInterior_ = false;   // for the next plain export only; not saved
-    bool exteriorOnly_ = false;    // for the next plain export only; not saved
+    plynth::SharedExportOptions shared_; // what the Export options block shows, kept so two quick clicks both count
+    QString sharedError_; // why the last change of the export options was not saved; empty when it was
     QPointer<QPushButton> repairButton_;
     QPointer<QLabel> lockLine_; // the guard's message where the list is not shown
     QTreeWidget* groupsTree_ = nullptr;

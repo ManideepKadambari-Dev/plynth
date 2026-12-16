@@ -133,6 +133,18 @@ struct TiltOptions {
     bool strict = false;
 };
 
+struct SetOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    std::optional<double> width;
+    std::optional<double> depth;
+    std::optional<double> height;
+    std::optional<double> scale;
+    bool resetSize = false;
+    bool strict = false;
+};
+
 struct PutUnderOptions {
     std::string project;
     std::string library;
@@ -357,6 +369,15 @@ Json itemEntry(const Floor& floor, const Item& item, const ItemLibrary& lib) {
     entry["wall_offset"] = std::move(wallOffset);
     entry["centre_height"] = itemCentreHeight(item);
     entry["size"] = std::move(size);
+    if (item.assetSize) {
+        Json library = Json::object();
+        library["width"] = item.assetSize->width;
+        library["depth"] = item.assetSize->depth;
+        library["height"] = item.assetSize->height;
+        entry["asset_size"] = std::move(library);
+    } else {
+        entry["asset_size"] = nullptr;
+    }
     entry["footprint"] = std::move(footprint);
     entry["problems"] = std::move(problemList);
     return entry;
@@ -928,6 +949,55 @@ Answer itemTilt(const RunContext& context, const TiltOptions& options) {
             return failed;
         }
         if (!runCommand(command, document, std::make_unique<SetItemTiltCommand>(options.id, tiltX, tiltY), failed)) {
+            return failed;
+        }
+        return itemAnswer(command, document, options.id, lib, options.strict);
+    });
+}
+
+// Gives an item its own width, depth and height, scales all three from the library size, or puts the library size back.
+Answer itemSet(const RunContext& context, const SetOptions& options) {
+    const std::string command = "item set";
+    const bool sides = options.width || options.depth || options.height;
+    if (!sides && !options.scale && !options.resetSize) {
+        return badArguments(command, "bad_arguments", "Give at least one of --width, --depth, --height, --scale and --reset-size.");
+    }
+    if (options.resetSize && (sides || options.scale)) {
+        return badArguments(command, "bad_arguments", "--reset-size cannot be used with --width, --depth, --height or --scale.");
+    }
+    if (options.scale && sides) {
+        return badArguments(command, "bad_arguments", "Give --scale, or --width, --depth and --height, not both.");
+    }
+    Answer invalid;
+    if (!checkFinite(command, {{"--width", options.width}, {"--depth", options.depth}, {"--height", options.height},
+                               {"--scale", options.scale}},
+                     invalid)) {
+        return invalid;
+    }
+    if (options.scale && !(*options.scale > 0.0)) {
+        return failure(command, fail(ErrorCode::InvalidValue, "--scale must be above zero."));
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        const Item* item = resolveItem(command, document.plan(), options.id, failed);
+        if (item == nullptr) {
+            return failed;
+        }
+        std::optional<ItemSize> size;
+        if (!options.resetSize) {
+            const ItemSize library = itemAssetSize(*item);
+            if (options.scale) {
+                size = ItemSize{library.width * *options.scale, library.depth * *options.scale, library.height * *options.scale};
+            } else {
+                size = ItemSize{options.width.value_or(item->size.width), options.depth.value_or(item->size.depth),
+                                options.height.value_or(item->size.height)};
+            }
+        }
+        ItemLibrary lib;
+        if (!openItemLibrary(command, context, options.library, lib, failed)) {
+            return failed;
+        }
+        if (!runCommand(command, document, std::make_unique<SetItemSizeCommand>(options.id, size), failed)) {
             return failed;
         }
         return itemAnswer(command, document, options.id, lib, options.strict);
@@ -1553,6 +1623,27 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemTilt(context, *options); };
     };
 
+    CommandSpec set;
+    set.words = {"item", "set"};
+    set.description = "Set the width, depth and height of an item, scale it from its library size, or put the library size back.";
+    set.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<SetOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        sub.add_option("--width", options->width, "New width along the item's own x, in metres. Depth and height stay.")
+            ->type_name("metres");
+        sub.add_option("--depth", options->depth, "New depth from back to front, in metres. Width and height stay.")
+            ->type_name("metres");
+        sub.add_option("--height", options->height, "New height, in metres. Width and depth stay.")->type_name("metres");
+        sub.add_option("--scale", options->scale,
+                       "Scale width, depth and height together to this factor of the library size, so 1 is the library size.")
+            ->type_name("factor");
+        sub.add_flag("--reset-size", options->resetSize, "Put the library size back.");
+        addStrictOption(sub, options->strict);
+        return [options](const RunContext& context) { return itemSet(context, *options); };
+    };
+
     CommandSpec putUnder;
     putUnder.words = {"item", "put-under"};
     putUnder.description = "Put the other item on the dropped one. If the dropped one stood on it, they change places.";
@@ -1620,7 +1711,7 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemHide(context, *options); };
     };
 
-    return {place, list, show, move, rotate, swap, params, attach, detach, mountCeiling, unmountCeiling, tilt, putUnder, remove, look, material, hide};
+    return {place, list, show, move, rotate, swap, params, attach, detach, mountCeiling, unmountCeiling, tilt, set, putUnder, remove, look, material, hide};
 }
 
 }

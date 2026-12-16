@@ -5,6 +5,7 @@
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/catalog/AssetCatalog.h>
 #include <plynth/core/catalog/AssetInfo.h>
@@ -392,7 +393,7 @@ void PartAssetGroup::refreshRole(RoleRows& rows)
     const AssetLookup found = has ? lookUp(controller_.catalog(), (*now)->id) : AssetLookup{};
     rows.asset->setText(!has ? tr("Built by Plynth: choose an asset")
                              : found.record ? fromCore(found.record->name)
-                                            : tr("%1, not in the library").arg(fromCore((*now)->id)));
+                                            : tr("%1, not in the library").arg(fromCore(plynth::wordsFromId((*now)->id))));
     rows.asset->setEnabled(!readOnly);
     rows.plynth->setEnabled(has && !readOnly);
     if (has && !found.reason.isEmpty()) {

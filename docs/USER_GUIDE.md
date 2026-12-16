@@ -11,10 +11,10 @@ The main window has the same parts on every screen. Plynth uses a dark look call
 - **Title bar** at the top: the menus (File, Edit, View, Build, Catalog, Help) on the left, the project name with its save state in the middle, and the window buttons on the right.
 - **Top bar** under it: the **Plan**, **3D** and **Export** switch on the left, and at the right the build state chip and the **Build** button. See "The top bar".
 - **Tool rail** on the left edge: the drawing tools in six groups, then Assets, Materials, Sources, Terminal, Help and Settings. See "The tools".
-- **The plan, the 3D view or the Export page** in the middle, with the floor tabs under the plan.
-- **Inspector** on the right: Selection, Project and Floor tabs. See "The inspector".
-- **Bottom panel** under the middle: Terminal, Problems and Build log. See "The bottom panel".
-- **Status bar** at the very bottom: the cursor position, the zoom, a hint for the active tool, and the **Terminal** and **Problems** buttons.
+- **The plan, the 3D view or the Export page** in the middle. The floor tabs sit under the plan and the 3D view, each with an eye button inside it that hides the floor in the 3D view. The Export page has no floor tabs. The empty 3D page has a **Build** button, and the 3D view's **Top** and **3D** buttons carry text labels.
+- **Inspector** on the right: Selection, Project, Floor and Terminal, as labelled tabs on a strip that is always shown. See "The inspector".
+- **Bottom panel** under the middle: Problems and Build log. See "The bottom panel".
+- **Status bar** at the very bottom: the plan image's name and size, a hint for the active tool, the cursor position and the zoom (only on the Plan page), and the **Terminal** and **Problems** buttons. On the home screen the zoom and Problems are hidden.
 
 Only you change the size of the window. Panels take room from the plan, never from the screen, and text that does not fit is shortened or scrolls. The smallest window is 960 by 600 pixels.
 
@@ -109,9 +109,18 @@ A rail of buttons sits at the left edge of the plan. It holds the drawing tools 
 
 Below the groups are the rows that open other parts of the app: **Assets**, **Materials** and **Sources** (each opens its window), **Terminal**, **Help** and **Settings**.
 
-- Labels show when you point at the rail. The pin button at the bottom (**Keep open**) keeps the rail open with its labels showing. Press it again to let the rail close when the pointer leaves. Plynth remembers the choice.
+- Labels show when you point at the rail. The open rail starts below the top bar, so the Plan, 3D and Export tabs stay visible. With no library folder set, the **Furniture** group is dimmed, its tooltip says why, and a click asks you to choose a library folder.
+- The pin button at the bottom (**Keep open**) keeps the rail open with its labels showing. Press it again to let the rail close when the pointer leaves. Plynth remembers the choice.
 - A group remembers the tool you used last in it, and its tooltip says which.
 - The tool keys still work when the canvas has focus, and the Edit menu has an entry for every tool.
+
+**Settings** holds what belongs to this computer rather than to one project. Every change is saved at once.
+
+- **Folders**: the library folder, the projects folder and the Blender to use. A folder that is not a library can be made into one. **Use newest** goes back to the newest Blender Plynth finds.
+- **Interface**: the interface size (100, 125 or 150 percent), which applies after a restart, and how often the open project is autosaved (10 to 600 seconds, 30 by default).
+- **Coding assistant**: connects one you run yourself to the command line, as the AI integration guide explains.
+
+The same values are set from the command line with `plynth settings set`. Anything that needs a library folder shows **Choose a library folder** with an **Open Settings** button.
 
 This table lists every tool and its key:
 
@@ -142,35 +151,39 @@ This table lists every tool and its key:
 
 The status bar at the bottom shows the position of the cursor in metres and a short hint for the active tool. If a tool cannot do what you asked, the reason shows there in amber for a few seconds instead of in a dialog.
 
-The Scale and Detect tools need a plan image. A project with no plan image needs neither: it is drawn on a blank sheet and every other tool works on it. When a plan image is set and the scale is not, those tools are greyed and their tooltips say "Set the scale first (S)", because a click on the image cannot be turned into metres without it. The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
+The Scale and Detect tools need a plan image. A project with no plan image needs neither: it is drawn on a blank sheet and every other tool works on it. When a plan image is set and the scale is not, those tools are greyed and their tooltips say "Set the scale first (S)", because a click on the image cannot be turned into metres without it. The Furniture tool also needs a library folder, and says "Needs a library folder. Choose one in Settings." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
 
 ## The inspector and the app's windows
 
 ### The inspector
 
-The **inspector** is the panel on the right of the plan. It has three tabs:
+The **inspector** is the panel on the right of the plan. A strip of labelled tabs runs down its right edge and is always shown, folded or open, on the plan, the 3D view and the Export page. It has four tabs:
 
 - **Selection** shows the properties of what is selected, or of the tool in use. With nothing selected it says what to do.
 - **Project** holds the settings of the whole project: scale, grid, export mode, sun and sky, look, roofs and materials, and the other project groups described in this guide. The advanced parts are folded.
 - **Floor** holds the settings of the floor you are looking at: its name, ceiling height, slab thickness, plan image and image offset.
+- **Terminal** is the built-in terminal. See "The terminal".
+
+On the Export page the Selection tab shows the details of that page.
 
 Each group is a folding section with a title. Click a title to open or close it. Advanced parts start closed, and Plynth remembers which sections you opened or closed. Nothing is lost when a section is folded.
 
-- **Hide** at the top of the inspector closes it, and the plan takes the space. **View > Inspector** (Ctrl+Shift+P) or the grip on the right edge opens it again.
-- Drag the edge between the plan and the inspector to make it wider or narrower.
+- Click a tab to open the inspector on it. Click the tab that is open to fold the inspector, and the plan takes the space. **View > Inspector** (Ctrl+Shift+P) folds and opens it too.
+- Drag the edge between the plan and the inspector to make it wider or narrower. On a window wider than 2200 pixels it opens wider until you drag it.
 - Plynth remembers whether the inspector was open, how wide it was and which tab was showing, and opens it the same way next time.
+
+**Number fields** can be dragged. Press on a field that has no focus and drag left or right to change its value, as in Unreal Engine or Blender. Each step of the field takes a few pixels of movement. Hold Shift for fine changes and Ctrl for coarse ones. The plan follows the drag, and the whole drag is one undo step. Esc during the drag puts the old value back. A click without moving puts the caret in the field so you can type.
 
 Wherever this guide says "the inspector", it means this panel. The old Properties button in the bar is gone.
 
 ### The bottom panel
 
-The **bottom panel** sits under the plan and has three tabs:
+The **bottom panel** sits under the plan and has two tabs:
 
-- **Terminal**: the built-in terminal. See "The terminal".
-- **Problems**: **Check build**, the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
+- **Problems**: **Check build** (off until a build exists), the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
 - **Build log**: what Blender wrote during the last build, with **Copy** and **Open file**.
 
-Open it with Ctrl+` (Terminal), Ctrl+Shift+B (Problems), **Build > Build log**, the **Terminal** and **Problems** buttons in the status bar, or the Terminal row in the tool rail. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.
+Open it with Ctrl+Shift+B (Problems), **Build > Build log**, or the **Problems** button in the status bar. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.
 
 ### The app's own windows
 
@@ -247,6 +260,9 @@ Every wall is one undo step, even when it also made new points or cut another wa
 Press V for the Select tool. It is the tool you start with.
 
 - Click a point, a wall, an opening, a piece of furniture or a room to select it. It turns amber, and the inspector on the right shows it. Click on nothing, or press Esc, to clear the selection.
+- To select several objects, drag on an empty part of the plan. A rectangle appears, and every object on the floor that lies fully inside it is selected: points that no selected wall uses, walls, rooms, openings, furniture, lights, stairs and site parts. Hold Shift to add to the selection, or Ctrl to take objects out of it, with a click or a rectangle. Press Esc or click on empty space to clear it. The plan pans with the middle button, or with Space and the left button.
+- Every selected object is drawn in amber. Delete removes them all, and dragging any one of them moves them all, as one undo step each. The inspector shows how many are selected. When they are all walls, openings or rooms it shows the values they share, and **Mixed** where they differ. Change a value and it changes in all of them, as one undo step.
+- Ctrl+C copies the selected objects, with the walls and points they need: a wall brings its two points and a room brings its walls. Ctrl+V pastes them onto the shown floor. On the floor they were copied from the copies move by 0.5 m so they do not sit on the originals. On another floor, or in another project, they keep their place. Ctrl+D duplicates in one step, moved 0.5 m. Ctrl+A selects everything on the shown floor. These keys work while the plan has the keyboard. Each paste is one undo step. An object that needs a wall, a stair or a deck that is not on the target floor is left out, and the status bar says so.
 - Drag a point to move it. The walls at the point follow. It snaps like a click of the Wall tool: onto other points and walls, lined up with nearby points (a dashed line shows it), and to the grid. Shift keeps its move straight, and Ctrl moves it freely. A whole drag is one undo step.
 - Drop a dragged point on another point or on a wall to join it there. Its walls then run to that point, or to a new point that cuts the wall in two, and take the thickness of the wall they join. If that makes a wall cut a room in two, the room is split as when drawing. The drag and the join are one undo step. A dragged point does not snap where it cannot be joined, such as the other end of its own wall, or a place where two walls would then join the same two points.
 - Right click a wall and choose **Split here** to cut it in two at that place. A new point appears there, which you can drag or draw from. Openings and rooms stay with the right piece. A place covered by an opening cannot be split, and the status bar says so.
@@ -520,6 +536,10 @@ A ceiling item follows its ceiling. Change the floor's ceiling height, or give t
 To place one straight from the plan, choose **Ceiling** in **Place on** with the Furniture tool, or hold **Alt and Shift** for one click. The item hangs from the ceiling of the room under your click. A click outside a room is refused with a message.
 
 If a ceiling item no longer touches its ceiling, for example after you edited the plan by hand, the inspector shows the warning "does not reach its ceiling" (`off_ceiling`). Press **Mount on ceiling** again to put it back.
+
+### Resizing an item
+
+Select an item and set its **Length**, **Breadth** and **Height** in the inspector, in metres. Length runs along the item's own left to right axis (its width) and breadth from its back to its front (its depth). The asset is scaled to that size in the 3D view, the build, the FBX and glTF exports and the Unreal link, so one imported asset can have another height in each project. Click the **lock** button beside the boxes to lock the proportions: changing one side then scales the other two with it. **Reset size** puts back the size the library gives the asset, and while an item has a size of its own the inspector shows that library size below. Select several items and the same boxes and lock change all of them at once (a box shows Mixed when they differ), one Undo brings every size back. Footprints, overlap and clearance warnings, wall mounting, stacking, furnishing and the lights at a lamp's bulbs all use the size the item has. A wall item keeps its centre height and stays flush on its wall, and what stands on a resized item moves up or down with its top. The warning "Size in library differs" compares the library with the asset's own size, so a size you chose never triggers it, and **Update size** keeps your size and only takes the library's new size as what it is scaled from. From the command line use `plynth item set`.
 
 ### Tilting an item
 
@@ -1391,13 +1411,13 @@ Building turns the plan into a real 3D building. Plynth starts Blender in the ba
 
 **To build**, press the **Build** button at the right of the top bar, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
 
-While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Cutting openings", with the step number, the percent, the time so far and a **Cancel** button. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
+While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Cutting openings", with the step number, the percent, the time so far and a **Cancel** button. The Build button in the top bar turns into Cancel too. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
 
 **Small edits build fast.** After a build, Plynth remembers each floor. When you change only some floors, the next build makes only those floors again and keeps the others, so a small edit shows in seconds. Plynth builds everything instead when it is not sure the shortcut is safe: the first build, a change to settings or materials, a floor added or removed, a building with library furniture, doors or windows, generators, a site or light strips, or any problem during the shortcut. The result is the same either way. **Build > Build everything** forces a full build, and so does `plynth build --full`.
 
 When a build finishes, the 3D view opens by itself and the state chip says "Built 10:42", with the number of problems when there are any. If you change the plan afterwards, the chip says "Plan changed since the build". Build again to catch up. If Blender fails, the chip says "Build failed" and the Problems tab says why. Click the chip to open the Problems tab.
 
-**The Build button and its menu.** The arrow beside **Build** opens a menu with **Build** (Ctrl+B), **Build and export**, **Open build log** and, while a build runs, **Cancel**. The state chip next to it says one of: Not built yet, Building, Built with the time, Built with the time and its problems, Build failed, or Plan changed since the build.
+**The Build button and its menu.** The arrow beside **Build** opens a menu with **Build** (Ctrl+B), **Build and export** and **Open build log**. While a build runs the **Build** button itself turns into **Cancel**, and a click stops the build. The state chip next to it says one of: Not built yet, Building, Built with the time, Built with the time and its problems, Build failed, or Plan changed since the build.
 
 **Build is blocked** when a required item of the setup check is missing, such as Blender or the graphics driver. The button then opens the setup check and the status bar says what to fix. See [Setting up Plynth](SETUP.md).
 
@@ -1617,7 +1637,7 @@ If the settings folder is changed with the `PLYNTH_CONFIG_DIR` environment varia
 
 The catalog is the list of 3D models you can use in your plans, such as chairs, tables and lamps. You bring your own model files. Plynth cleans each one up so they all behave the same way, draws a thumbnail, and keeps them in the library.
 
-Open it with **Catalog > Assets catalog** (Ctrl+Shift+A), or click **Assets** in the tool rail. It opens in a window of its own. See "The app's windows". With no library set, the Assets window says "No library folder is set." and has an **Open setup check** button.
+Open it with **Catalog > Assets catalog** (Ctrl+Shift+A), or click **Assets** in the tool rail. It opens in a window of its own. See "The app's windows". With no library set, the Assets window says "Choose a library folder" and has an **Open Settings** button.
 
 ### Finding assets
 
@@ -1763,7 +1783,7 @@ Removing a category takes it off every asset that has it. Removing a room type l
 
 The second catalog of the library holds materials: the paint, brick, wood, tile, metal and glass that walls, floors and doors are made of. You bring your own texture images or Blender materials. Plynth turns each one into the same set of image maps, draws a thumbnail, and keeps it in the library.
 
-Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the tool rail. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
+Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the tool rail. It opens in a window of its own. With no library set, the window says "Choose a library folder" and has an **Open Settings** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
 
 ### Finding materials
 
@@ -2151,7 +2171,7 @@ Export is a page, the third step of the top bar after Plan and 3D. Click **Expor
 - **Quality checks**: the result of the last check or export. Click a finding to see it on the plan.
 - **Material slots**: the slot names of the last export, each with **Copy**.
 
-A line of chips at the top of the page shows the state of the checks, such as "No problems" or "1 check failed". Details of the selected card, such as the game budget, show in the inspector. While an export or a send runs, a progress line shows its step, count, percent and time with **Cancel**.
+A line of chips at the top of the page shows the state of the checks, such as "No problems" or "1 check failed". Under the line, the **Export options** block holds the choices both targets use: Export mode, the texture and shape switches and the game budget. They are saved with the project. The numbers of the last export show in the inspector. While an export or a send runs, a progress line shows its step, count, percent and time with **Cancel**.
 
 Some people like to keep the export on a second screen. Choose **View > Export in own window** and the Export page opens in a window of its own. The page then says "Export is open in its own window." with a **Show here** button that brings it back. Ctrl+Shift+X shows whichever one you chose.
 
@@ -2231,7 +2251,7 @@ A project exports in one of two modes:
 - **Single FBX**: one file for the whole building. Import it once and everything is in place.
 - **Grouped FBX**: one file for each group of things, such as the walls, the floors, and the furniture of each room. See "Grouped export".
 
-You choose the mode when you make the project, and you can change it at any time. With nothing selected, open the **Project** tab of the inspector and set **Export mode**. It is one undo step, like the grid size. Changing it does not make the build out of date, so you do not have to build again. Your group edits stay in the project when you switch back to single, and are used again when you switch to grouped.
+You choose the mode when you make the project, and you can change it at any time. On the Export page, set **Export mode** in the **Export options** block. It is one undo step, like the grid size. Changing it does not make the build out of date, so you do not have to build again. Your group edits stay in the project when you switch back to single, and are used again when you switch to grouped.
 
 From the command line the same change is `plynth project set --export grouped` (or `single`).
 
@@ -2371,7 +2391,7 @@ The picture files you gave Plynth are never changed. Only the copies in `Texture
 
 **What the export does to hidden faces.** Both profiles remove faces nobody can see: the end of a wall that sits inside another wall, and the underside of a floor lying on a slab. The top of a wall under the next floor's slab stays, and so does the slab's face on it, so walls and slabs stay closed along the floor lines and no light shows through the seam in a game engine. Where a wall meets a slab, the export also puts a point on each edge wherever the other part has one, so the two meet exactly. Faces a camera can see are kept, including the sides of door and window openings and all glass. The building looks the same in the file and has fewer triangles. The undersides of furniture standing on a floor, the backs of items flush on a wall go too, but only when the whole face is covered and the item is a closed shape. The faces and triangles removed are in the list. Tick **Keep faces nobody can see** under File options, or run `plynth export --keep-hidden-faces`, to keep them all for one export, for example when you edit the file in another program and need closed shapes.
 
-**Rooms apart, and an outside only version.** Two switches under File options are off until you tick them, and neither changes what the export writes for the building. **Rooms as objects of their own** cuts every mesh into the faces that look into rooms and the rest, and writes them as separate objects, the rooms ending in `_Inside`, so a game can hide the rooms while the player stands outside. A wall face is inside when it looks into a room, and a wall with a room on both sides is inside whole. The street side of a wall, the faces around a window or door opening, wall tops, roofs and the outside of slabs are outside. Furniture is inside, and the faces of floors, ceilings and roofs are told by whether they can see out of the building. No triangle is lost: the two halves add up to the building. **Also write an outside only version** writes one more file, `<name>_Exterior`, for buildings that are never entered: one mesh of the outside faces with no rooms, inside walls or furniture, and every window and door opening closed by a flat back plane in its own material slot, `Window_Back`. The mesh has no collision. From the command line these are `plynth export --split-interior` and `plynth export --exterior-only`.
+**Rooms apart, and an outside only version.** Two switches in the Export options block of the Export page are off until you tick them, and neither changes what the export writes for the building. They are saved with the project and used by every export and every send to Unreal. **Rooms as separate meshes** cuts every mesh into the faces that look into rooms and the rest, and writes them as separate objects, the rooms ending in `_Inside`, so a game can hide the rooms while the player stands outside. A wall face is inside when it looks into a room, and a wall with a room on both sides is inside whole. The street side of a wall, the faces around a window or door opening, wall tops, roofs and the outside of slabs are outside. Furniture is inside, and the faces of floors, ceilings and roofs are told by whether they can see out of the building. No triangle is lost: the two halves add up to the building. **Also make an outside only version** writes one more file, `<name>_Exterior`, for buildings that are never entered: one mesh of the outside faces with no rooms, inside walls or furniture, and every window and door opening closed by a flat back plane in its own material slot, `Window_Back`. The mesh has no collision. From the command line these are `plynth export options set --split-interior on` and `--exterior-version on`, or `plynth export --split-interior` and `plynth export --exterior-only` for one export.
 
 **What the Unreal Engine link adds.** The plain FBX stays as it is. When you send to Unreal, the link also:
 
@@ -2392,7 +2412,7 @@ The **Quality target** menu at the top of the game budget says what the exports 
 
 ### Atlas, trim sheets and wear from the shape
 
-Three optional switches make an export lighter or richer without making any texture smaller. **Texture atlas** puts the pictures of small fittings and props on shared pages, so they need fewer materials and draw calls. **Trim sheets** puts the pictures of skirtings, sills, casings, cornices, railings and guards on shared sheets, each cut to the rows it uses. A page or sheet grows, or the pictures go on more pages; every picture keeps its own pixels. **Wear from the shape** writes a vertex colour layer, `Plynth_Shape`, with occlusion in red, edges in green and thickness in blue, baked from the real shape of the building, so an engine material can put dirt in real corners and wear on real edges. All three are off in Full quality and the originals stay for editing. An atlas page is only made when it uses no more memory than the separate pictures, so pictures that already fill a power of two size stay as they are, and the report says why. In the app they are three boxes under **File options** on the Export page for the plain export, and under **Send options** of the Unreal Engine section for every send to Unreal. On the command line they are `plynth export --atlas`, `plynth export --trim-sheets` and `plynth export --bake-wear`, with `plynth link unreal set --atlas on`, `--trim-sheets on` and `--bake-wear on` for the Unreal link, and the answer lists what was merged and what was left alone.
+Three optional switches make an export lighter or richer without making any texture smaller. **Texture atlas** puts the pictures of small fittings and props on shared pages, so they need fewer materials and draw calls. **Trim sheets** puts the pictures of skirtings, sills, casings, cornices, railings and guards on shared sheets, each cut to the rows it uses. A page or sheet grows, or the pictures go on more pages; every picture keeps its own pixels. **Wear from the shape** writes a vertex colour layer, `Plynth_Shape`, with occlusion in red, edges in green and thickness in blue, baked from the real shape of the building, so an engine material can put dirt in real corners and wear on real edges. All three are off in Full quality and the originals stay for editing. An atlas page is only made when it uses no more memory than the separate pictures, so pictures that already fill a power of two size stay as they are, and the report says why. In the app they are three boxes in the **Export options** block of the Export page, saved with the project and used by the plain export and by every send to Unreal alike. On the command line they are `plynth export options set --atlas on`, `--trim-sheets on` and `--bake-wear on`; `plynth export --atlas`, `--trim-sheets` and `--bake-wear` switch one on for a single export, and `plynth link unreal set` takes the same flags. The answer lists what was merged and what was left alone.
 
 ### Quality check
 
@@ -2443,7 +2463,7 @@ Another level that still holds old actors of the building keeps them, and their 
 
 ### Choosing what to send
 
-Under **Send options** in the Unreal Engine card are, besides the three send boxes, **Rooms as meshes of their own** and **Also send an outside only version**, both off by default. The first cuts each floor into the faces that look into rooms and the rest and sends them as separate meshes (`SM_<Building>_<floor>` and `SM_<Building>_<floor>_Inside`), which the Blueprint holds as separate components so a game can hide the rooms while the player is outside. The inside of the building then sits in its own Blueprint, `BP_<Building>_Interior`: the inside walls, floors, ceilings, the doors and windows in inside walls, and the furniture that was not made for the outside. Each copy of the building in the open level has an interior copy named like it plus `_Interior`, at the same place; they are not attached to each other. In a World Partition level the interior copies are on the data layer `/Game/Plynth/DataLayers/DL_Plynth_Interiors`, so insides can load and unload on their own. Without World Partition the split still happens and no data layer is used. Lights stay in the building Blueprint. When you move a copy of the building, the next send moves its interior copy to match; that is the only time a send moves a placed copy. The second makes `BP_<Building>_Exterior` next to `BP_<Building>`: one mesh of the outside faces with every window closed by a flat back plane, the doors and windows that face outside, the parts made for the outside, the footprint line and the front door marker. It uses the same kit pieces, materials and door and window Blueprints as the full building, is never placed in the level, and is meant for PCG to scatter on buildings the player never enters. The window back plane has its own slot, `Window_Back`, which is left free for a fake interior material. The full building is not changed, and switching the second box off removes the exterior Blueprint and its mesh at the next send. The command line is `plynth link unreal set --split-interior on --exterior-version on`. The three send boxes are **Shell** (walls, floors, slabs, ceilings and roofs), **Doors and windows**, and **Furniture and props** (items and the other parts). They are saved with the project and used by **Send to Unreal**, **Sync** and **Auto sync**. Uncheck some to send a big building in steps. A box that is off leaves its components of the building's Blueprint as they are. At least one box stays on. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. The command line is `plynth link unreal send --what shell,openings,props` for one run, and `plynth link unreal set --send shell,openings,props` to store the choice. The older `--part shell|parts|all` still works for one more release.
+In the **Export options** block of the Export page are **Rooms as separate meshes** and **Also make an outside only version**, both off by default and used by the plain export too. Under **Send options** in the Unreal Engine card are the three send boxes. The first cuts each floor into the faces that look into rooms and the rest and sends them as separate meshes (`SM_<Building>_<floor>` and `SM_<Building>_<floor>_Inside`), which the Blueprint holds as separate components so a game can hide the rooms while the player is outside. The inside of the building then sits in its own Blueprint, `BP_<Building>_Interior`: the inside walls, floors, ceilings, the doors and windows in inside walls, and the furniture that was not made for the outside. Each copy of the building in the open level has an interior copy named like it plus `_Interior`, at the same place; they are not attached to each other. In a World Partition level the interior copies are on the data layer `/Game/Plynth/DataLayers/DL_Plynth_Interiors`, so insides can load and unload on their own. Without World Partition the split still happens and no data layer is used. Lights stay in the building Blueprint. When you move a copy of the building, the next send moves its interior copy to match; that is the only time a send moves a placed copy. The second makes `BP_<Building>_Exterior` next to `BP_<Building>`: one mesh of the outside faces with every window closed by a flat back plane, the doors and windows that face outside, the parts made for the outside, the footprint line and the front door marker. It uses the same kit pieces, materials and door and window Blueprints as the full building, is never placed in the level, and is meant for PCG to scatter on buildings the player never enters. The window back plane has its own slot, `Window_Back`, which is left free for a fake interior material. The full building is not changed, and switching the second box off removes the exterior Blueprint and its mesh at the next send. The command line is `plynth export options set --split-interior on --exterior-version on`, and `plynth link unreal set` takes the same flags. The three send boxes are **Shell** (walls, floors, slabs, ceilings and roofs), **Doors and windows**, and **Furniture and props** (items and the other parts). They are saved with the project and used by **Send to Unreal**, **Sync** and **Auto sync**. Uncheck some to send a big building in steps. A box that is off leaves its components of the building's Blueprint as they are. At least one box stays on. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. The command line is `plynth link unreal send --what shell,openings,props` for one run, and `plynth link unreal set --send shell,openings,props` to store the choice. The older `--part shell|parts|all` still works for one more release.
 
 A part whose place is gone from the plan loses its component. When a mesh is placed more than once, for example ten of the same chair, the places are instances of one component, so ten chairs cost one.
 
@@ -2530,7 +2550,7 @@ A small PCG graph that scatters Plynth buildings without overlap:
 
 Your graph or game code can read the actor tags of the spawned copies (Actor Has Tag) to treat small houses, shops or styles differently.
 
-**World Partition.** In **Game settings**, **Stream with World Partition** (on by default) lets placed copies load and unload with the grid, and **HLOD layer** names the layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes that layer when it is missing, as a mesh approximation layer. Both settings are on the Blueprint, so every copy follows them. They only do something in a World Partition level (File > New Level > Open World, or a level with World Partition turned on); the HLODs are made by Build > Build HLODs. Interiors are put on their own data layer by **Rooms as meshes of their own** (see "Choosing what to send"). A building with a far version (see the game budget) whose copies stream and that has no **HLOD layer** goes into Plynth's own layer, `/Game/Plynth/Classes/HLOD_Plynth_Far`, which shows each far version as it is beyond the loading range.
+**World Partition.** In **Game settings**, **Stream with World Partition** (on by default) lets placed copies load and unload with the grid, and **HLOD layer** names the layer that merges far copies into one cheap mesh, for example `/Game/Plynth/HLOD_Plynth_Buildings`. Plynth makes that layer when it is missing, as a mesh approximation layer. Both settings are on the Blueprint, so every copy follows them. They only do something in a World Partition level (File > New Level > Open World, or a level with World Partition turned on); the HLODs are made by Build > Build HLODs. Interiors are put on their own data layer by **Rooms as separate meshes** in the Export options block (see "Choosing what to send"). A building with a far version (see the game budget) whose copies stream and that has no **HLOD layer** goes into Plynth's own layer, `/Game/Plynth/Classes/HLOD_Plynth_Far`, which shows each far version as it is beyond the loading range.
 
 **Many copies in one level.** A test city of 500 copies of three buildings cost about 145 draw calls for each copy, most of them the visibility test Unreal runs for every ordinary mesh. A send now keeps that low and the building looks the same up close. Three settings in **Game settings** control it:
 
@@ -2947,12 +2967,12 @@ The commands and the exact rules are in the [Command line guide](CLI_GUIDE.md).
 
 Plynth has a terminal built in, so you can run commands without leaving the window.
 
-- It is the **Terminal** tab of the bottom panel. Open it with Ctrl+`, **View > Terminal**, the Terminal row in the tool rail or the **Terminal** button in the status bar. The same key hides it. Hiding keeps the shell running with its history.
+- It is the **Terminal** tab of the inspector on the right. Open it with Ctrl+`, **View > Terminal**, the Terminal row in the tool rail or the **Terminal** button in the status bar. The same key hides it. Hiding keeps the shell running with its history.
 - It starts your shell in the project folder. With no project open it starts in your projects folder from the setup check, or in your Documents folder when none is set. It uses PowerShell 7 if installed, else Windows PowerShell, else the Command Prompt.
 - `plynth` works there without a path, so you can run `plynth project info` or `plynth session begin` straight away.
-- Drag the top edge of the bottom panel to make it taller.
+- Drag the left edge of the inspector to make the terminal wider.
 - Closing or switching the project ends the shell. If a program is still running, Plynth asks first: "A program is still running in the terminal. Closing the project will stop it."
-- If the shell exits by itself, the panel says "The shell ended. Press Enter to start a new one."
+- If the shell exits by itself, the terminal says "The shell ended. Press Enter to start a new one."
 
 While the terminal has focus, nearly every key goes to the shell, including Ctrl+S, Ctrl+Z and Ctrl+O. They do not save, undo or open anything in Plynth until you click outside the terminal. Ctrl+C copies when text is selected and otherwise stops the running program. Ctrl+V pastes, and Shift+PageUp and Shift+PageDown scroll back. The full list is in the [shortcuts](SHORTCUTS.md).
 

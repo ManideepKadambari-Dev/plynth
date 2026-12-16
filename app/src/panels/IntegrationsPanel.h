@@ -131,6 +131,7 @@ private:
     LibraryHost& host_;
     IntegrationActions* actions_ = nullptr;
     QVBoxLayout* cards_ = nullptr;
+    QWidget* noLibrary_ = nullptr;
     std::vector<Card> list_;
     std::optional<plynth::SetupReport> report_;
     bool checking_ = false;

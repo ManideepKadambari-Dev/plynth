@@ -4,6 +4,7 @@
 #include "dialogs/DialogParts.h"
 #include "theme/Theme.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/OpeningShapes.h>
 #include <plynth/core/RoomTypes.h>
@@ -112,7 +113,7 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
     floor_ = addCombo(tr("Floor"), tr("Only parts of this floor"), nullptr);
     floor_->addItem(tr("Any floor"), QString());
     for (const plynth::Floor& floor : document_.project().plan.floors)
-        floor_->addItem(fromCore(floor.name.empty() ? floor.id : floor.name), fromCore(floor.id));
+        floor_->addItem(fromCore(plynth::floorDisplayName(document_.project().plan, floor)), fromCore(floor.id));
 
     room_ = addCombo(tr("Room"), tr("Walls and openings on a wall of this room, items standing in it, or that room"), nullptr);
 
@@ -420,8 +421,11 @@ void ChangeManyDialog::fillRooms()
         if (!floorId.isEmpty() && fromCore(floor.id) != floorId)
             continue;
         for (const plynth::Room& room : floor.rooms) {
-            const QString name = fromCore(plynth::roomTypeName(room.type));
-            room_->addItem(QStringLiteral("%1 (%2)").arg(name, fromCore(room.id)), fromCore(room.id));
+            QString name = fromCore(plynth::roomDisplayName(floor, room));
+            if (floorId.isEmpty())
+                name = tr("%1, %2").arg(name, fromCore(plynth::floorDisplayName(document_.project().plan, floor)));
+            room_->addItem(name, fromCore(room.id));
+            room_->setItemData(room_->count() - 1, tr("The id is %1").arg(fromCore(room.id)), Qt::ToolTipRole);
         }
     }
     const int index = room_->findData(keep);
@@ -568,7 +572,7 @@ void ChangeManyDialog::apply()
     if (kind() == plynth::SelectKind::Item && wanted.asset.has_value() && !wanted.asset->empty()) {
         plynth::AssetCatalog* catalog = host_.catalog();
         if (catalog == nullptr) {
-            say(tr("Open a library first. The new size comes from the asset."), true);
+            say(LibraryHost::noLibraryReason(), true);
             return;
         }
         const plynth::ItemAsset asset = plynth::itemAssetFor(*catalog, *wanted.asset);

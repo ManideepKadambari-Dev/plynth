@@ -1,6 +1,7 @@
 #include "NewProjectDialog.h"
 
 #include "dialogs/DialogParts.h"
+#include "dialogs/PlainForm.h"
 #include "theme/ElideLabel.h"
 #include "theme/Theme.h"
 
@@ -41,7 +42,7 @@ NewProjectDialog::NewProjectDialog(const QString& location, const QString& sugge
     const Theme& t = Theme::instance();
     setModal(true);
 
-    auto* section = new InspectorSection(tr("Name and location"), this);
+    auto* section = new PlainForm(this);
     name_ = new QLineEdit(suggestedName, this);
     name_->setToolTip(tr("The name of the project. It is also the name of its folder"));
     section->addRow(tr("Name"), name_);

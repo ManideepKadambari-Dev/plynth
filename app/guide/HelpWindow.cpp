@@ -196,15 +196,24 @@ HelpWindow::HelpWindow(const GuideStyle& style, const std::filesystem::path& doc
     pages_->setUniformItemSizes(true);
     pages_->viewport()->setMouseTracking(true);
     const QSize rowSize(0, style.rowHeight);
-    for (const plynth::HelpPageEntry& entry : plynth::helpPages()) {
-        if (!entry.listed) continue;
-        if (entry.kind == plynth::HelpPageKind::File) {
-            std::error_code ec;
-            if (docs_.empty() || !std::filesystem::is_regular_file(docs_ / plynth::pathFromUtf8(entry.file), ec)) continue;
+    for (const plynth::HelpSection section : {plynth::HelpSection::UsingPlynth, plynth::HelpSection::ForDevelopers}) {
+        QListWidgetItem* groupTitle = nullptr;
+        for (const plynth::HelpPageEntry& entry : plynth::helpPages()) {
+            if (!entry.listed || entry.section != section) continue;
+            if (entry.kind == plynth::HelpPageKind::File) {
+                std::error_code ec;
+                if (docs_.empty() || !std::filesystem::is_regular_file(docs_ / plynth::pathFromUtf8(entry.file), ec)) continue;
+            }
+            if (!groupTitle) {
+                groupTitle = new QListWidgetItem(fromCore(std::string(plynth::helpSectionTitle(section))), pages_);
+                groupTitle->setFlags(Qt::NoItemFlags);
+                groupTitle->setFont(style.caption);
+                groupTitle->setSizeHint(rowSize);
+            }
+            auto* item = new QListWidgetItem(fromCore(entry.title), pages_);
+            item->setData(Qt::UserRole, fromCore(entry.id));
+            item->setSizeHint(rowSize);
         }
-        auto* item = new QListWidgetItem(fromCore(entry.title), pages_);
-        item->setData(Qt::UserRole, fromCore(entry.id));
-        item->setSizeHint(rowSize);
     }
     leftColumn->addWidget(pages_, 1);
     root->addWidget(left);
@@ -372,7 +381,10 @@ HelpWindow::~HelpWindow()
 void HelpWindow::showPage(const QString& id, const QString& anchor)
 {
     const plynth::HelpPageEntry* entry = plynth::helpPage(toCore(id));
-    if (!entry) return;
+    if (!entry) {
+        if (id != QStringLiteral("getting-started")) showPage(QStringLiteral("getting-started"));
+        return;
+    }
     if (entry->kind == plynth::HelpPageKind::SetupCheck) {
         emit setupCheckRequested();
         return;

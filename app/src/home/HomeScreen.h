@@ -44,6 +44,7 @@ signals:
     void openSampleRequested(const QString& imageFile);
     void openSampleProjectRequested(const QString& id);
     void setupRequested();
+    void settingsRequested();
     void helpPageRequested(const QString& page);
     void backRequested();
 

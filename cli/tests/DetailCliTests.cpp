@@ -59,7 +59,7 @@ TEST_CASE("details set changes copings and slab edges and saves them in the plan
     CHECK_THAT(result.at("slab_edge").at("height").get<double>(), WithinAbs(0.3, 1e-9));
     CHECK_THAT(result.at("coping").at("overhang").get<double>(), WithinAbs(0.06, 1e-9));
     const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
-    CHECK(plan.at("version") == 18);
+    CHECK(plan.at("version") == 19);
     CHECK(plan.at("details").at("slab_edge").at("enabled") == true);
 
     const std::string before = readFile(sample.folder / "plan.json");

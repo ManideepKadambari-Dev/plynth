@@ -299,6 +299,15 @@ void Document::undo()
     notify(event);
 }
 
+// Forgets the last command without undoing it and tells listeners.
+bool Document::dropLastUndo()
+{
+    if (readOnly_ || !history_.dropLast()) return false;
+    ++editCount_;
+    notify({Change::History, {}});
+    return true;
+}
+
 // Applies the next undone command again and tells listeners.
 Status Document::redo()
 {

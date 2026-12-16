@@ -3,6 +3,7 @@
 #include "document/Selection.h"
 #include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -186,6 +187,7 @@ ShellGroup::ShellGroup(plynth::Document& document, ToolController& controller, S
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Shell"));
     id_ = addValue(grid, tr("Id"), tr("The id of this shell. The build names its part after it."));
+    hideValueRow(grid, id_);
     type_ = addCombo(grid, tr("Type"), tr("The shape of the shell: a dome, a cone or a geodesic dome."));
     for (const plynth::ShellType* type : plynth::allShellTypes()) {
         type_->addItem(fromCoreView(type->name()), fromCoreView(type->id()));

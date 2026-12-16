@@ -5,6 +5,7 @@
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/RoundTowers.h>
 
 #include <QAction>
@@ -139,7 +140,7 @@ void TowerTool::chooseRange(const QPoint& global)
     for (const plynth::Floor* above = plynth::floorAbove(plan, here); above != nullptr;
          above = plynth::floorAbove(plan, above->id)) {
         const plynth::Id to = above->id;
-        const QString name = QString::fromStdString(above->name.empty() ? above->id : above->name);
+        const QString name = QString::fromStdString(plynth::floorDisplayName(plan, *above));
         QAction* action = menu.addAction(QObject::tr("Up to %1").arg(name));
         QObject::connect(action, &QAction::triggered, &menu, [this, centre, radius, to]() { place(centre, radius, to); });
     }

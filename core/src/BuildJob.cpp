@@ -708,9 +708,11 @@ Vec3 turnedLikeAsset(Vec3 v, double rx, double ry, double rz)
 
 // The light of an asset at a place: its bulb is where the asset's offset lands once the asset is placed, and a spot or rect
 // shines the way the asset's facing turns to. The light belongs to the item.
-SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, double rotationX, double rotationY, double rotationZ)
+SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, double rotationX, double rotationY, double rotationZ,
+                       Vec3 scale)
 {
-    const Vec3 offset = turnedLikeAsset({light.offset[0], light.offset[1], light.offset[2]}, rotationX, rotationY, rotationZ);
+    const Vec3 offset = turnedLikeAsset({light.offset[0] * scale.x, light.offset[1] * scale.y, light.offset[2] * scale.z},
+                                        rotationX, rotationY, rotationZ);
     Vec3 facing = turnedLikeAsset({light.facing[0], light.facing[1], light.facing[2]}, rotationX, rotationY, rotationZ);
     const double length = std::sqrt(facing.x * facing.x + facing.y * facing.y + facing.z * facing.z);
     if (length > 0.0) facing = {facing.x / length, facing.y / length, facing.z / length};
@@ -746,6 +748,7 @@ Json itemJson(const ItemBuild& i)
     if (i.rotationX != 0.0) json["rotation_x"] = i.rotationX;
     if (i.rotationY != 0.0) json["rotation_y"] = i.rotationY;
     json["size"] = std::move(size);
+    if (i.scale.x != 1.0 || i.scale.y != 1.0 || i.scale.z != 1.0) json["scale"] = xyz(i.scale);
     json["wall"] = i.wall ? Json(*i.wall) : Json(nullptr);
     if (!i.materials.empty()) {
         Json list = Json::array();
@@ -2281,13 +2284,17 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             built.rotationX = placement.rotationX;
             built.rotationY = placement.rotationY;
             built.size = item.size;
+            {
+                const ItemSize factor = itemSizeScale(item);
+                built.scale = {factor.width, factor.depth, factor.height};
+            }
             built.wall = item.wall;
             addWarnings(item);
             addLook(item, floor, *state, built);
             if (!markerItems.count(item.id)) {
                 for (const AssetLight& light : state->lights) {
                     assetLights.push_back(assetLightAt(item.id, light, built.location, built.rotationX, built.rotationY,
-                                                       built.rotationZ));
+                                                       built.rotationZ, built.scale));
                 }
             }
             build.items.push_back(std::move(built));

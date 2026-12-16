@@ -274,7 +274,7 @@ void LibraryHost::checkAddons()
 QString LibraryHost::addSampleGenerators()
 {
     if (!catalog_)
-        return tr("Open a library first.");
+        return noLibraryReason();
     const std::filesystem::path from = plynth::sampleGeneratorsFolder();
     if (from.empty())
         return tr("The sample generators folder was not found next to the program.");
@@ -285,12 +285,33 @@ QString LibraryHost::addSampleGenerators()
     return tr("Added %1 sample generators, %2 were already there.").arg(copy.copied.size()).arg(copy.skipped.size());
 }
 
+// The words shown where a library folder is missing: the message.
+QString LibraryHost::noLibraryTitle()
+{
+    return QStringLiteral("Choose a library folder");
+}
+
+// The sentence a place shows while no library is open.
+QString LibraryHost::libraryMessage() const
+{
+    if (libraryProblem_.isEmpty() || libraryProblem_.contains(QStringLiteral("plynth library")) ||
+        libraryProblem_.contains(QStringLiteral("No library folder")) || libraryProblem_.contains(QStringLiteral("not a library")))
+        return noLibraryTitle();
+    return libraryProblem_;
+}
+
+// The reason shown in the tooltip of a control that needs a library folder.
+QString LibraryHost::noLibraryReason()
+{
+    return QStringLiteral("Needs a library folder. Choose one in Settings.");
+}
+
 // Copies the sample shapes into the library, registers the folder again (shapes already known are skipped
 // by core) and tells the views so the opening shape lists fill again.
 QString LibraryHost::addSampleShapes()
 {
     if (!hasLibrary())
-        return QObject::tr("Open a library first.");
+        return noLibraryReason();
     const std::filesystem::path from = plynth::sampleShapesFolder();
     if (from.empty())
         return QObject::tr("The sample shapes folder was not found next to the program.");

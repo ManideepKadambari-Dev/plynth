@@ -6,10 +6,12 @@
 #include "inspector/Sections.h"
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
 #include <plynth/core/BuildJob.h>
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Geometry.h>
@@ -86,6 +88,7 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Canopy"));
     id_ = addValue(grid, tr("Canopy"), tr("The id of this canopy, as the command line names it"));
+    hideValueRow(grid, id_);
     area_ = addValue(grid, tr("Area"), tr("The plan area inside the outline as drawn"));
     corners_ = addValue(grid, tr("Corners"), tr("How many corners the outline has. Drag a corner on the plan to move it."));
     height_ = addSpin(grid, tr("Height"), 1.0, 20.0, 0.05, tr("Height of the underside of the canopy above the floor"));
@@ -276,8 +279,13 @@ void CanopyGroup::showMaterial(MaterialRow* row, const std::optional<std::string
     const Theme& t = Theme::instance();
     plynth::MaterialCatalog* catalog = controller_.library() ? controller_.library()->materialCatalog() : nullptr;
     const std::optional<plynth::MaterialRecord> record = catalog ? catalog->material(*material) : std::nullopt;
+    if (catalog == nullptr) {
+        row->setNoLibrary(fromCore(plynth::wordsFromId(*material)));
+        return;
+    }
     if (!record) {
-        row->setContent(QPixmap(), fromCore(*material), QString(), tr("not in the library"));
+        row->setContent(QPixmap(), fromCore(plynth::wordsFromId(*material)), QString(), tr("not in the library"));
+        row->setToolTip(tr("The id is %1.").arg(fromCore(*material)));
         return;
     }
     QPixmap swatch;
@@ -297,7 +305,7 @@ void CanopyGroup::openPicker(Slot slot, MaterialRow* row)
     if (host == nullptr || canopy == nullptr)
         return;
     if (!host->materialCatalog()) {
-        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     if (picker_ == nullptr) {

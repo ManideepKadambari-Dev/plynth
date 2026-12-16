@@ -4,6 +4,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
 #include "inspector/Sections.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/RailingTool.h"
 #include "tools/ToolController.h"
@@ -115,6 +116,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Railing"));
     id_ = addValue(grid, tr("Id"), tr("The id of this railing. The build names its part after it."));
+    hideValueRow(grid, id_);
     style_ = addCombo(grid, tr("Style"),
                       tr("How the railing is made: posts and rails, spindles, flat bars, glass panels, cables or a half "
                          "wall. The height must suit the style."));

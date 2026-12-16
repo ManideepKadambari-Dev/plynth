@@ -43,6 +43,7 @@ class CladdingList;
 class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
+class MultiSelectionGroup;
 class OpeningFillGroup;
 class OpeningFitGroup;
 class OpeningAssetPicker;
@@ -196,6 +197,7 @@ private:
     void buildFloorSection(QGridLayout* grid);
     void buildFloorPage();
     void buildEmptyPage();
+    void buildMultiPage();
     void buildWallToolPage();
     void buildFurnitureToolPage();
     void updateHeader(int page);
@@ -296,6 +298,8 @@ private:
     QString followKey_;
     int floorPage_ = -1;
     int emptyPage_ = -1;
+    int multiPage_ = -1;
+    MultiSelectionGroup* multi_ = nullptr;
     int wallToolPage_ = -1;
     int furnitureToolPage_ = -1;
     QComboBox* furnitureMode_ = nullptr;
@@ -307,7 +311,6 @@ private:
     QLabel* scaleValue_ = nullptr;
     QLabel* scaleHint_ = nullptr;
     QDoubleSpinBox* gridSpin_ = nullptr;
-    QComboBox* exportModeCombo_ = nullptr;
     QLabel* pointCount_ = nullptr;
     QLabel* wallCount_ = nullptr;
     QLabel* roomCount_ = nullptr;
@@ -361,6 +364,13 @@ private:
     QLabel* itemName_ = nullptr;
     QLabel* itemAsset_ = nullptr;
     QLabel* itemSize_ = nullptr;
+    QDoubleSpinBox* itemLength_ = nullptr;
+    QDoubleSpinBox* itemBreadth_ = nullptr;
+    QDoubleSpinBox* itemHeight_ = nullptr;
+    QPushButton* itemSizeLock_ = nullptr;
+    QPushButton* itemSizeReset_ = nullptr;
+    QWidget* itemSizeButtons_ = nullptr;
+    QWidget* itemSizeLabel_ = nullptr;
     QLabel* itemRoom_ = nullptr;
     QLabel* itemWall_ = nullptr;
     QLabel* itemOn_ = nullptr;
@@ -519,7 +529,6 @@ private:
     QDoubleSpinBox* lightY_ = nullptr;
 
     CanopyGroup* canopyGroup_ = nullptr;
-    QLabel* stripId_ = nullptr;
     QComboBox* stripKind_ = nullptr;
     QLabel* stripHeightLabel_ = nullptr;
     QDoubleSpinBox* stripHeight_ = nullptr;

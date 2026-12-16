@@ -36,6 +36,11 @@ public:
     // Applies the next undone command again. If it fails the redo list is dropped and its error returned.
     Status redo(Project& project);
 
+    // Forgets the last applied command without undoing it. For a command whose changes later commands in the same
+    // step already took back, so it would only leave an empty undo step. Does nothing and returns false when there
+    // is no command or an undone one waits to be redone.
+    bool dropLast();
+
     // Forgets all commands. The current state becomes the saved state.
     void clear();
 

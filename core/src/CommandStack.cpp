@@ -79,6 +79,16 @@ Status CommandStack::redo(Project& project)
     return {};
 }
 
+// Forgets the last applied command without undoing it.
+bool CommandStack::dropLast()
+{
+    if (position_ == 0 || position_ != commands_.size()) return false;
+    commands_.pop_back();
+    --position_;
+    if (saved_ && *saved_ > position_) saved_.reset();
+    return true;
+}
+
 // Forgets all commands and takes the current state as the saved one.
 void CommandStack::clear()
 {

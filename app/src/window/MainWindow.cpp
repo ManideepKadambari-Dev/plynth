@@ -63,11 +63,13 @@
 #include "document/ProjectWatcher.h"
 #include "terminal/TerminalDock.h"
 #include "wallview/WallView.h"
+#include "theme/NumberDrag.h"
 #include "theme/Theme.h"
 #include "guide/GuideHost.h"
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/PlanView.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
@@ -84,10 +86,13 @@
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/DeckCommands.h>
+#include <plynth/core/commands/ClipboardCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/PlanClip.h>
 #include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/LightingCommands.h>
 #include <plynth/core/commands/ExportBudgetCommands.h>
+#include <plynth/core/commands/SettingsCommands.h>
 #include <plynth/core/QualityTargets.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
@@ -134,6 +139,7 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QMimeData>
+#include <QClipboard>
 #include <QPainter>
 #include <QPixmap>
 #include <QPainterPath>
@@ -175,6 +181,8 @@ Inspector::Tab inspectorTabFromName(const std::string& name)
         return Inspector::Tab::Project;
     if (name == "floor")
         return Inspector::Tab::Floor;
+    if (name == "terminal")
+        return Inspector::Tab::Terminal;
     return Inspector::Tab::Selection;
 }
 
@@ -184,6 +192,7 @@ std::string inspectorTabName(Inspector::Tab tab)
     switch (tab) {
     case Inspector::Tab::Project: return "project";
     case Inspector::Tab::Floor: return "floor";
+    case Inspector::Tab::Terminal: return "terminal";
     case Inspector::Tab::Selection: break;
     }
     return "selection";
@@ -291,25 +300,22 @@ constexpr SelectionKind kSelectableKinds[] = {
     SelectionKind::Band,      SelectionKind::LightWell, SelectionKind::BayWindow, SelectionKind::Site,
     SelectionKind::Cladding,  SelectionKind::FloorVoid, SelectionKind::FixtureSet, SelectionKind::Shell};
 
-// The bottom panel tab a settings name stands for; an unknown name is the Terminal tab.
+// The bottom panel tab a settings name stands for; an unknown name, such as the old "terminal", is the Problems tab.
 BottomPanel::Tab bottomTabFromName(const std::string& name)
 {
-    if (name == "problems")
-        return BottomPanel::Tab::Problems;
     if (name == "build_log")
         return BottomPanel::Tab::BuildLog;
-    return BottomPanel::Tab::Terminal;
+    return BottomPanel::Tab::Problems;
 }
 
 // The settings name of a bottom panel tab.
 std::string bottomTabName(BottomPanel::Tab tab)
 {
     switch (tab) {
-    case BottomPanel::Tab::Problems: return "problems";
     case BottomPanel::Tab::BuildLog: return "build_log";
-    case BottomPanel::Tab::Terminal: break;
+    case BottomPanel::Tab::Problems: break;
     }
-    return "terminal";
+    return "problems";
 }
 
 // The most memory the kept plan images may use. The image on screen is kept even when it is larger.
@@ -363,6 +369,7 @@ MainWindow::MainWindow(QWidget* parent)
     host_ = new LibraryHost(this);
     keepSectionFolds();
     tools_->setLibrary(host_);
+    rail_->watchLibrary(host_);
     tools_->setFocus(focus_);
     panel_ = new PropertiesPanel(doc_, *selection_, *tools_, central);
     // The catalog and tool panels get their own windows at the end of the constructor.
@@ -389,10 +396,12 @@ MainWindow::MainWindow(QWidget* parent)
     centreColumn->setSpacing(0);
     topBar_ = new TopBar(centre);
     centreColumn->addWidget(topBar_);
+    rail_->setFlyoutBelow(topBar_);
     floorTabs_ = new FloorTabs(*focus_, centre);
     centreStack_ = new QStackedWidget(centre);
     centreStack_->addWidget(splitter_);
     preview_ = new PreviewView(centreStack_);
+    connect(preview_, &PreviewView::buildRequested, this, &MainWindow::startBuild);
     connect(preview_, &PreviewView::frameSelectedRequested, this, [this]() { showSelectionIn3d(0); });
     connect(preview_, &PreviewView::showOnlyUnavailable, this, [this]() {
         statusBar_->showMessage(tr("The 3D view could not tell the items of this build apart, so it shows the whole building. Build again to refresh it"));
@@ -466,7 +475,13 @@ MainWindow::MainWindow(QWidget* parent)
     setAcceptDrops(true);
     terminal_ = new TerminalDock(work, centreStack_, this);
     terminal_->setWorkingFolder(host_->projectsFolder());
-    bottomPanel_ = new BottomPanel(terminal_, buildPanel_, bottomSplitter_);
+    inspector_->setTerminalPage(terminal_->page());
+    connect(terminal_, &TerminalDock::showRequested, this, [this]() { inspector_->openTab(Inspector::Tab::Terminal); });
+    connect(terminal_, &TerminalDock::hideRequested, this, [this]() {
+        if (inspector_->tab() == Inspector::Tab::Terminal)
+            inspector_->setOpen(false);
+    });
+    bottomPanel_ = new BottomPanel(buildPanel_, bottomSplitter_);
     bottomSplitter_->addWidget(bottomPanel_);
     bottomSplitter_->setStretchFactor(0, 1);
     bottomSplitter_->setStretchFactor(1, 0);
@@ -533,7 +548,16 @@ MainWindow::MainWindow(QWidget* parent)
     connect(exportPanel_, &ExportPanel::buildRequested, this, &MainWindow::startBuild);
     connect(exportPanel_, &ExportPanel::openFolderRequested, this, &MainWindow::openExportFolder);
     connect(exportPanel_, &ExportPanel::budgetEdited, this, [this](const plynth::ExportBudget& budget) {
-        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportBudgetCommand>(budget));
+        const plynth::Status status = doc_.execute(NumberDrag::joinDrag(std::make_unique<plynth::SetExportBudgetCommand>(budget)));
+        if (!status.ok()) {
+            statusBar_->showMessage(fromCore(status.message));
+            updateExportUi();
+        }
+    });
+    connect(exportPanel_, &ExportPanel::exportModeEdited, this, [this](plynth::ExportMode mode) {
+        if (mode == doc_.project().settings.exportMode)
+            return;
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportModeCommand>(mode));
         if (!status.ok()) {
             statusBar_->showMessage(fromCore(status.message));
             updateExportUi();
@@ -556,6 +580,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(home_, &HomeScreen::openSampleRequested, this, [this](const QString& file) { startNewProject(file); });
     connect(home_, &HomeScreen::setupRequested, this, &MainWindow::openSetupCheck);
+    connect(home_, &HomeScreen::settingsRequested, this, &MainWindow::showSettingsFolders);
     connect(home_, &HomeScreen::helpPageRequested, this, [this](const QString& page) { guide_->openHelp(page); });
     connect(home_, &HomeScreen::backRequested, this, &MainWindow::showWork);
     connect(canvas_, &PlanCanvas::zoomChanged, this, [this](double zoom) {
@@ -565,7 +590,7 @@ MainWindow::MainWindow(QWidget* parent)
             statusBar_->clearZoom();
     });
 
-    connect(statusBar_, &StatusBar::terminalToggled, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(statusBar_, &StatusBar::terminalToggled, this, [this]() { toggleTerminal(); });
     connect(statusBar_, &StatusBar::problemsToggled, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Problems); });
     connect(canvas_, &PlanCanvas::cursorMoved, this, [this](const QPointF& scene) { updateCursorText(&scene); });
     connect(canvas_, &PlanCanvas::cursorLeft, this, [this]() { updateCursorText(nullptr); });
@@ -740,9 +765,10 @@ MainWindow::MainWindow(QWidget* parent)
     connect(outsideJob_, &OutsideJobWatch::changed, this, &MainWindow::updateBuildUi);
     connect(outsideJob_, &OutsideJobWatch::ended, this, &MainWindow::outsideJobEnded);
     connect(banner_, &ReadOnlyBanner::unlockRequested, this, &MainWindow::unlockNow);
+    connect(host_, &LibraryHost::chooseLibraryRequested, this, &MainWindow::showSettingsFolders);
 
     autosaveTimer_ = new QTimer(this);
-    autosaveTimer_->setInterval(plynth::kAutosaveIntervalSeconds * 1000);
+    autosaveTimer_->setInterval(host_->settings().autosaveSeconds * 1000);
     connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::runAutosave);
     autosaveTimer_->start();
 
@@ -756,7 +782,7 @@ MainWindow::MainWindow(QWidget* parent)
         host_->applyLayout([pinned](plynth::MachineSettings& settings) { settings.railPinned = pinned; });
     });
     connect(rail_, &ToolRail::windowRequested, this, [this](const QString& name) { openToolWindow(name); });
-    connect(rail_, &ToolRail::terminalRequested, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(rail_, &ToolRail::terminalRequested, this, [this]() { toggleTerminal(); });
     connect(rail_, &ToolRail::helpRequested, this, [this]() { guide_->openHelp(); });
     connect(rail_, &ToolRail::settingsRequested, this, [this]() { showSettingsDialog(true); });
 
@@ -1002,16 +1028,30 @@ void MainWindow::makeSidePanelToggle()
     });
     inspector_->setTab(inspectorTabFromName(host_->settings().sidePanelTab));
     inspector_->setOpenWidth(host_->settings().sidePanelWidth);
-    connect(inspector_, &Inspector::tabChanged, this, [this]() { saveSidePanel(); });
+    connect(inspector_, &Inspector::tabChanged, this, [this]() {
+        inspector_->setFitting(true);
+        applySidePanelWidth();
+        inspector_->setFitting(false);
+        saveSidePanel();
+    });
     panelWidthTimer_ = new QTimer(this);
     panelWidthTimer_->setSingleShot(true);
     panelWidthTimer_->setInterval(400);
     connect(panelWidthTimer_, &QTimer::timeout, this, &MainWindow::saveSidePanel);
     connect(inspector_, &Inspector::widthChanged, this, [this]() { panelWidthTimer_->start(); });
     connect(sideSplitter_, &QSplitter::splitterMoved, this, [this]() {
-        if (inspector_->isOpen())
-            panelWidthTimer_->start();
+        if (!inspector_->isOpen())
+            return;
+        inspector_->markWidthChosen();
+        panelWidthTimer_->start();
     });
+    // The status bar's Terminal toggle shows whether the inspector is open on its Terminal tab.
+    const auto syncTerminalToggle = [this]() {
+        statusBar_->setTerminalOpen(inspector_->isOpen() && inspector_->tab() == Inspector::Tab::Terminal);
+    };
+    connect(inspector_, &Inspector::openChanged, this, syncTerminalToggle);
+    connect(inspector_, &Inspector::tabChanged, this, syncTerminalToggle);
+    syncTerminalToggle();
     for (ToolWindow* window : std::as_const(toolWindows_))
         window->addAction(panelAction_);
     showSidePanel(host_->settings().sidePanelOpen, false);
@@ -1034,6 +1074,17 @@ bool MainWindow::sidePanelOpen() const
     return inspector_->isOpen();
 }
 
+// Shows the terminal on the right side, or folds the inspector when the terminal is what it shows.
+void MainWindow::toggleTerminal()
+{
+    if (inspector_->isOpen() && inspector_->tab() == Inspector::Tab::Terminal) {
+        inspector_->setOpen(false);
+        canvas_->setFocus();
+        return;
+    }
+    terminal_->open();
+}
+
 // Gives the inspector the width it opens at, within its limits.
 void MainWindow::applySidePanelWidth()
 {
@@ -1050,7 +1101,7 @@ void MainWindow::saveSidePanel()
     if (screenshotMode_)
         return;
     const bool open = sidePanelOpen();
-    const int width = inspector_->openWidth();
+    const int width = inspector_->chosenWidth();
     const std::string tab = inspectorTabName(inspector_->tab());
     host_->applyLayout([open, width, tab](plynth::MachineSettings& settings) {
         settings.sidePanelOpen = open;
@@ -1090,7 +1141,6 @@ void MainWindow::makeBottomPanel()
     // The status bar's toggles show which tab of the panel is open.
     const auto syncToggles = [this]() {
         const bool open = bottomPanel_->isOpen();
-        statusBar_->setTerminalOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Terminal);
         statusBar_->setProblemsOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Problems);
     };
     connect(bottomPanel_, &BottomPanel::openChanged, this, syncToggles);
@@ -1289,6 +1339,26 @@ void MainWindow::buildMenus()
                                   tr("Delete the selected item and what depends on it (Delete)"),
                                   {QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace)});
     connect(deleteAction_, &QAction::triggered, this, &MainWindow::deleteSelection);
+    edit->addSeparator();
+    // The four clipboard shortcuts work only while the plan area has the keyboard, so a text field or the terminal keeps
+    // its own Ctrl+C, Ctrl+V and Ctrl+A.
+    copyAction_ = addMenuAction(edit, tr("&Copy"), tr("Copy the selected plan objects (Ctrl+C)"),
+                                {QKeySequence(Qt::CTRL | Qt::Key_C)});
+    connect(copyAction_, &QAction::triggered, this, &MainWindow::copySelection);
+    pasteAction_ = addMenuAction(edit, tr("&Paste"), tr("Paste the copied plan objects onto the shown floor (Ctrl+V)"),
+                                 {QKeySequence(Qt::CTRL | Qt::Key_V)});
+    connect(pasteAction_, &QAction::triggered, this, &MainWindow::pasteClipboard);
+    duplicateAction_ = addMenuAction(edit, tr("D&uplicate"), tr("Copy and paste the selected plan objects in one step (Ctrl+D)"),
+                                     {QKeySequence(Qt::CTRL | Qt::Key_D)});
+    connect(duplicateAction_, &QAction::triggered, this, &MainWindow::duplicateSelection);
+    selectAllAction_ = addMenuAction(edit, tr("Select &all"), tr("Select every object on the shown floor (Ctrl+A)"),
+                                     {QKeySequence(Qt::CTRL | Qt::Key_A)});
+    connect(selectAllAction_, &QAction::triggered, this, &MainWindow::selectAllOnFloor);
+    for (QAction* action : {copyAction_, pasteAction_, duplicateAction_, selectAllAction_}) {
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        splitter_->addAction(action);
+    }
+    connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateClipboardActions);
     updateDeleteAction();
     edit->addSeparator();
     styleAction_ = addMenuAction(edit, tr("St&yle..."),
@@ -1430,9 +1500,9 @@ void MainWindow::buildMenus()
     connect(flipWallViewAction_, &QAction::triggered, wallView_, &WallView::flip);
     titleBar_->viewMenu()->addSeparator();
     terminalAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Terminal"),
-                                            tr("Show or hide the terminal in the bottom panel (Ctrl+`)"),
+                                            tr("Show or hide the terminal on the right side (Ctrl+`)"),
                                             {QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)});
-    connect(terminalAction_, &QAction::triggered, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(terminalAction_, &QAction::triggered, this, [this]() { toggleTerminal(); });
 
     QMenu* build = titleBar_->buildMenu();
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
@@ -1608,7 +1678,7 @@ void MainWindow::buildCatalogMenu()
 void MainWindow::openGeneratorsFolder()
 {
     if (!host_->hasLibrary()) {
-        showError(tr("Open generators folder"), tr("No library folder is set."));
+        showError(tr("Open generators folder"), LibraryHost::noLibraryReason());
         return;
     }
     std::error_code ignored;
@@ -1625,6 +1695,7 @@ void MainWindow::openSetupCheck()
     }
     setupDialog_ = new SetupCheckDialog(*host_, dialogParent(), updates_);
     setupDialog_->setAttribute(Qt::WA_DeleteOnClose);
+    connect(setupDialog_, &SetupCheckDialog::settingsRequested, this, &MainWindow::showSettingsFolders);
     setupDialog_->open();
 }
 
@@ -1873,8 +1944,10 @@ bool MainWindow::furnishRoomForCheck(const QString& roomId, const QString& prese
 void MainWindow::showSettingsDialog(bool wait, const QString& skillsFolder)
 {
     if (settingsDialog_ == nullptr) {
-        settingsDialog_ = new SettingsDialog(dialogParent());
+        settingsDialog_ = new SettingsDialog(*host_, dialogParent());
         settingsDialog_->setAttribute(Qt::WA_DeleteOnClose);
+        connect(settingsDialog_, &SettingsDialog::autosaveChanged, this,
+                [this]() { autosaveTimer_->setInterval(host_->settings().autosaveSeconds * 1000); });
     }
     if (!skillsFolder.isEmpty())
         settingsDialog_->installInto(skillsFolder, false);
@@ -1883,6 +1956,15 @@ void MainWindow::showSettingsDialog(bool wait, const QString& skillsFolder)
         return;
     }
     settingsDialog_->open();
+}
+
+// Opens Settings on its Folders page without waiting, for the places that need a library folder, Blender or the
+// projects folder.
+void MainWindow::showSettingsFolders()
+{
+    showSettingsDialog(false);
+    settingsDialog_->showPage(SettingsDialog::Page::Folders);
+    settingsDialog_->raise();
 }
 
 // For checks only: places a light as the Light tool does.
@@ -2238,7 +2320,7 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
 void MainWindow::editRoomTypes()
 {
     if (!host_->hasLibrary()) {
-        showError(tr("Room types and categories"), tr("No library folder is set."));
+        showError(tr("Room types and categories"), LibraryHost::noLibraryReason());
         return;
     }
     RoomTypesDialog dialog(*host_, dialogParent());
@@ -2249,7 +2331,7 @@ void MainWindow::editRoomTypes()
 void MainWindow::openLibraryFolder()
 {
     if (!host_->hasLibrary()) {
-        showError(tr("Open library folder"), tr("No library folder is set."));
+        showError(tr("Open library folder"), LibraryHost::noLibraryReason());
         return;
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(host_->paths().root.wstring())));
@@ -2317,6 +2399,7 @@ void MainWindow::showCentreView(bool scene3d)
     topBar_->setStep(scene3d ? Step::View3d : Step::Plan);
     view3dAction_->setChecked(scene3d);
     floorTabs_->show();
+    statusBar_->setPlanItemsShown(!scene3d);
     inspector_->showPageDetails(nullptr);
     updateViewActions();
 }
@@ -2339,6 +2422,7 @@ void MainWindow::showPage(Step step)
     view3dAction_->setChecked(false);
     // The floors have nothing to do with the export, and the inspector shows the export's details instead.
     floorTabs_->hide();
+    statusBar_->setPlanItemsShown(false);
     inspector_->showPageDetails(exportPage_->details());
     updateViewActions();
 }
@@ -2548,6 +2632,7 @@ bool MainWindow::hasOpenProject() const
 // their shortcuts off with them. The terminal stays. Back at work they come back as they were.
 void MainWindow::applyHomeMenus(bool home)
 {
+    statusBar_->setHomeMode(home);
     if (!home) {
         for (const QPointer<QAction>& action : std::as_const(homeHidden_))
             if (action)
@@ -2824,6 +2909,7 @@ void MainWindow::refreshOverlay()
 void MainWindow::refreshSelection()
 {
     canvas_->setSelection(selection_->kind(), selection_->id());
+    canvas_->setSelectionSet(selection_->entries());
     updateSelectionViewButtons();
     updateToolActions();
     updateDeleteAction();
@@ -2854,11 +2940,28 @@ void MainWindow::sizeWallView()
     splitter_->setSizes({total - below, below});
 }
 
-// Deletes the selected item with everything that depends on it, as one undo step.
+// Deletes the selected objects with everything that depends on them, as one undo step.
 void MainWindow::deleteSelection()
 {
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
+    if (selection_->isMany()) {
+        std::vector<plynth::Id> ids;
+        for (const SelectionEntry& entry : selection_->entries())
+            if (objectKindOf(entry.kind).has_value() && entry.id != QLatin1String(kGroundSelection))
+                ids.push_back(entry.id.toStdString());
+        if (ids.empty())
+            return;
+        plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), ids);
+        if (!build.status.ok()) {
+            statusBar_->showMessage(fromCore(build.status.message));
+            return;
+        }
+        const plynth::Status status = doc_.execute(std::move(build.command));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     const std::string id = selection_->id().toStdString();
     // The ground has no id in the plan, so deleting it turns it off. Every other site element goes through the
     // delete builder below.
@@ -2880,11 +2983,150 @@ void MainWindow::deleteSelection()
         statusBar_->showMessage(fromCore(status.message));
 }
 
+// The ids of the selected plan objects that copy and duplicate take, in selection order.
+static std::vector<plynth::Id> copyableIds(const Selection& selection)
+{
+    std::vector<plynth::Id> ids;
+    for (const SelectionEntry& entry : selection.entries())
+        if (objectKindOf(entry.kind).has_value() && entry.id != QLatin1String(kGroundSelection))
+            ids.push_back(entry.id.toStdString());
+    return ids;
+}
+
+// Puts the selected objects on the clipboard as a clip: the mime type application/x-plynth-clip and the same JSON as
+// plain text.
+void MainWindow::copySelection()
+{
+    const std::vector<plynth::Id> ids = copyableIds(*selection_);
+    if (ids.empty())
+        return;
+    const plynth::ClipBuild build = plynth::copyObjects(doc_.plan(), ids);
+    if (!build.status.ok()) {
+        statusBar_->showMessage(fromCore(build.status.message));
+        return;
+    }
+    const QString text = QString::fromStdString(plynth::clipToJson(build.clip).dump());
+    auto* data = new QMimeData;
+    data->setData(QStringLiteral("application/x-plynth-clip"), text.toUtf8());
+    data->setText(text);
+    QApplication::clipboard()->setMimeData(data);
+    lastClipText_ = text;
+    lastClipFolder_ = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
+    statusBar_->showMessage(tr("Copied %n object(s).", nullptr, static_cast<int>(ids.size())));
+}
+
+// Selects what a paste or duplicate added and tells what could not be pasted.
+void MainWindow::showPasted(const std::vector<plynth::ObjectRef>& pasted, const std::vector<std::string>& skipped,
+                            const QString& verb)
+{
+    QList<SelectionEntry> entries;
+    for (const plynth::ObjectRef& object : pasted) {
+        const SelectionKind kind = selectionKindOf(object.kind);
+        if (kind != SelectionKind::None)
+            entries.append(SelectionEntry{kind, QString::fromStdString(object.id)});
+    }
+    selection_->setMany(entries);
+    QString text = tr("%1 %n object(s).", nullptr, static_cast<int>(pasted.size())).arg(verb);
+    for (const std::string& sentence : skipped)
+        text += QLatin1Char(' ') + fromCore(sentence);
+    statusBar_->showMessage(text);
+}
+
+// Pastes the clip on the clipboard onto the shown floor. On the floor it was copied from, the copies move by
+// kPasteOffset so they do not sit on the originals; on another floor or project they keep their place.
+void MainWindow::pasteClipboard()
+{
+    const plynth::Floor* floor = focus_->floor();
+    if (floor == nullptr || doc_.isReadOnly())
+        return;
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    QString text;
+    if (data != nullptr && data->hasFormat(QStringLiteral("application/x-plynth-clip")))
+        text = QString::fromUtf8(data->data(QStringLiteral("application/x-plynth-clip")));
+    else if (data != nullptr)
+        text = data->text();
+    const plynth::Json json = plynth::Json::parse(text.toStdString(), nullptr, false);
+    if (json.is_discarded() || !json.is_object()) {
+        statusBar_->showMessage(tr("The clipboard holds no Plynth objects."));
+        return;
+    }
+    const plynth::ClipRead read = plynth::clipFromJson(json);
+    if (!read.status.ok()) {
+        statusBar_->showMessage(fromCore(read.status.message));
+        return;
+    }
+    const bool sameFloor = text == lastClipText_ && read.clip.fromFloor == floor->id &&
+                           lastClipFolder_ == (doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
+    const double shift = sameFloor ? plynth::kPasteOffset : 0.0;
+    auto command = std::make_unique<plynth::PasteObjectsCommand>(read.clip, floor->id, plynth::Vec2{shift, shift});
+    // The history keeps the command after execute (a paste never merges into another), so paste stays valid.
+    plynth::PasteObjectsCommand* paste = command.get();
+    const plynth::Status status = doc_.execute(std::move(command));
+    if (!status.ok()) {
+        statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
+    showPasted(paste->pasted(), paste->skipped(), tr("Pasted"));
+}
+
+// Copies the selected objects and pastes them on their own floor, moved by kPasteOffset.
+void MainWindow::duplicateSelection()
+{
+    if (doc_.isReadOnly())
+        return;
+    const std::vector<plynth::Id> ids = copyableIds(*selection_);
+    if (ids.empty())
+        return;
+    plynth::DuplicateBuild build = plynth::makeDuplicateCommand(doc_.plan(), ids);
+    if (!build.status.ok()) {
+        statusBar_->showMessage(fromCore(build.status.message));
+        return;
+    }
+    plynth::PasteObjectsCommand* paste = build.command.get();
+    const plynth::Status status = doc_.execute(std::move(build.command));
+    if (!status.ok()) {
+        statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
+    showPasted(paste->pasted(), paste->skipped(), tr("Duplicated"));
+}
+
+// Selects every object of the shown floor.
+void MainWindow::selectAllOnFloor()
+{
+    const plynth::Floor* floor = focus_->floor();
+    if (floor == nullptr)
+        return;
+    QList<SelectionEntry> entries;
+    for (const plynth::ObjectRef& object : plynth::objectsOnFloor(doc_.plan(), floor->id)) {
+        const SelectionKind kind = selectionKindOf(object.kind);
+        if (kind != SelectionKind::None)
+            entries.append(SelectionEntry{kind, QString::fromStdString(object.id)});
+    }
+    selection_->setMany(entries);
+}
+
+// Turns Copy, Paste, Duplicate and Select all on only when they can work now.
+void MainWindow::updateClipboardActions()
+{
+    if (copyAction_ == nullptr)
+        return;
+    const bool editable = !doc_.isReadOnly();
+    const bool objects = !copyableIds(*selection_).empty();
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    const bool clip = data != nullptr && (data->hasFormat(QStringLiteral("application/x-plynth-clip")) || data->hasText());
+    copyAction_->setEnabled(objects);
+    duplicateAction_->setEnabled(objects && editable);
+    pasteAction_->setEnabled(clip && editable && focus_->floor() != nullptr);
+    selectAllAction_->setEnabled(focus_->floor() != nullptr);
+}
+
 // Enables Delete only with a selection on an editable project.
 void MainWindow::updateDeleteAction()
 {
     if (deleteAction_ != nullptr)
         deleteAction_->setEnabled(!selection_->isEmpty() && selection_->kind() != SelectionKind::RoofSection && !doc_.isReadOnly());
+    updateClipboardActions();
 }
 
 // Clears the selection when its item is gone, for example after undo or a reload.
@@ -2893,6 +3135,15 @@ void MainWindow::validateSelection()
     if (selection_->isEmpty())
         return;
     const plynth::Floor* floor = focus_->floor();
+    if (selection_->isMany()) {
+        QList<SelectionEntry> keep;
+        for (const SelectionEntry& entry : selection_->entries())
+            if (floor != nullptr && selectionExists(doc_.plan(), *floor, entry.kind, entry.id.toStdString()))
+                keep.append(entry);
+        if (keep.size() != selection_->count())
+            selection_->setMany(keep);
+        return;
+    }
     const bool found = floor != nullptr && selectionExists(doc_.plan(), *floor, selection_->kind(), selection_->id().toStdString());
     if (!found)
         selection_->clear();
@@ -3054,7 +3305,7 @@ void MainWindow::refreshFloorTabs()
         const plynth::Floor& floor = plan.floors[i];
         FloorTabInfo info;
         info.id = fromCore(floor.id);
-        info.name = floor.name.empty() ? info.id : fromCore(floor.name);
+        info.name = fromCore(plynth::floorDisplayName(plan, floor));
         info.level = i < levels.size() ? levels[i] : 0.0;
         info.ground = floor.id == ground;
         info.belowGround = !info.ground && info.level < 0.0;

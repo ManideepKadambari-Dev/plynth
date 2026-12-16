@@ -1,5 +1,6 @@
 #include "MaterialRow.h"
 
+#include "catalog/LibraryHost.h"
 #include "theme/Theme.h"
 
 #include <QPainter>
@@ -21,6 +22,13 @@ void MaterialRow::setContent(const QPixmap& swatch, const QString& name, const Q
     warning_ = warning;
     updateGeometry();
     update();
+}
+
+// Shows that the library is missing, with the setting's own material under the message.
+void MaterialRow::setNoLibrary(const QString& materialName)
+{
+    setContent(QPixmap(), tr("No library"), materialName, QString());
+    setToolTip(LibraryHost::noLibraryReason());
 }
 
 // One line tall without a note, two lines with one.

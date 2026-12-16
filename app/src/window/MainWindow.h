@@ -11,6 +11,7 @@
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Pack.h>
+#include <plynth/core/PlanObjects.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Render.h>
@@ -28,6 +29,7 @@
 #include <QStringList>
 #include <QRectF>
 
+#include <filesystem>
 #include <functional>
 #include <list>
 #include <memory>
@@ -224,6 +226,8 @@ public:
     // Opens or closes the inspector. With remember, the settings keep the new state.
     void showSidePanel(bool open, bool remember);
     bool sidePanelOpen() const;
+    // Shows the Terminal tab of the inspector, or folds the inspector when that tab is already open.
+    void toggleTerminal();
     // For checks only: the picture is of the window with this name instead of the main window.
     void setPictureWindow(const QString& name);
 
@@ -340,6 +344,7 @@ public:
     // Opens File > Settings. For checks it opens without waiting, so a screenshot shows it, and first writes the
     // skill file into skillsFolder when one is given, without asking about a file that is there.
     void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
+    void showSettingsFolders();
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);
@@ -540,6 +545,14 @@ private:
     void showCentreView(bool scene3d);
     void refreshSelection();
     void deleteSelection();
+    void copySelection();
+    void pasteClipboard();
+    void duplicateSelection();
+    void selectAllOnFloor();
+    void updateClipboardActions();
+    // Puts the pasted objects of a finished paste or duplicate in the selection and says what was left out.
+    void showPasted(const std::vector<plynth::ObjectRef>& pasted, const std::vector<std::string>& skipped,
+                    const QString& verb);
     void updateDeleteAction();
     void updateWallView();
     void sizeWallView();
@@ -709,6 +722,14 @@ private:
     QAction* updateSizeAction_ = nullptr;
     QAction* snapGridAction_ = nullptr;
     QAction* deleteAction_ = nullptr;
+    QAction* copyAction_ = nullptr;
+    QAction* pasteAction_ = nullptr;
+    QAction* duplicateAction_ = nullptr;
+    QAction* selectAllAction_ = nullptr;
+    // The clip this window put on the clipboard last, and where it came from, so a paste on the same floor of the
+    // same project can offset the copies.
+    QString lastClipText_;
+    std::filesystem::path lastClipFolder_;
     StatusBar* statusBar_ = nullptr;
     QTimer* autosaveTimer_ = nullptr;
     ReadOnlyBanner* banner_ = nullptr;

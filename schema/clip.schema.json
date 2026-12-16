@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:clip:1",
+  "title": "Plynth clip, version 1",
+  "description": "Plan objects copied from a floor (issue 306), for Paste and Duplicate in the app and \"plynth objects copy\" and \"plynth objects paste\" in the command line. plan holds one floor with the copied objects and, in its site, the copied site objects, in the form of plan.json. anchors are ids in plan that were not copied but that copied objects need, such as the wall of a copied opening: paste never adds them and puts the objects that need them on the object with the same id on the target floor, or leaves those objects out. from_floor is the floor the objects were copied from. The app puts the same text on the clipboard.",
+  "type": "object",
+  "required": ["format", "version", "from_floor", "anchors", "plan"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-clip" },
+    "version": { "const": 1 },
+    "from_floor": { "description": "The id of the floor the objects were copied from.", "type": "string", "minLength": 1 },
+    "anchors": {
+      "description": "Ids in plan that were not copied but that copied objects need.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "plan": { "description": "The copied objects, in the form of plan.json.", "$ref": "urn:plynth:schema:plan:18" }
+  }
+}

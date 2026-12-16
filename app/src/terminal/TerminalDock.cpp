@@ -74,18 +74,18 @@ void TerminalDock::toggle()
         open();
 }
 
-// Asks the bottom panel for the Terminal tab and gives the terminal the keyboard. Showing the page starts the
+// Asks the inspector for the Terminal tab and gives the terminal the keyboard. Showing the page starts the
 // shell the first time.
 void TerminalDock::open()
 {
     ensureCreated();
     if (!isOpen())
         emit showRequested();
-    if (isOpen())
+    if (view_ != nullptr)
         view_->setFocus();
 }
 
-// Asks the bottom panel to close and gives the keyboard back to the plan. The shell keeps running.
+// Asks the inspector to fold and gives the keyboard back to the plan. The shell keeps running.
 void TerminalDock::close()
 {
     if (!isOpen())
