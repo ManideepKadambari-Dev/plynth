@@ -260,7 +260,7 @@ void StyleDialog::showChosen()
     remove_->setEnabled(haveStyle && !chosenEntry().sample && host_.hasLibrary());
     save_->setEnabled(host_.hasLibrary());
     if (!host_.hasLibrary())
-        save_->setToolTip(tr("Open a library first. Your own styles are saved in it."));
+        save_->setToolTip(LibraryHost::noLibraryReason());
 }
 
 // Applies the chosen style to the project through the runner and says what happened.

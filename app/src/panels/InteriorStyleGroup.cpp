@@ -189,7 +189,7 @@ void InteriorStyleGroup::apply()
     if (furnish_->isChecked()) {
         plynth::AssetCatalog* assets = controller_.catalog();
         if (assets == nullptr) {
-            controller_.showMessage(tr("Open a library first. The furniture comes from its assets."));
+            controller_.showMessage(LibraryHost::noLibraryReason());
             return;
         }
         options.furnish = true;
@@ -217,7 +217,7 @@ void InteriorStyleGroup::save()
 {
     const LibraryHost* library = controller_.library();
     if (library == nullptr || !library->hasLibrary()) {
-        controller_.showMessage(tr("There is no library to save the style in. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     std::optional<plynth::Id> room;

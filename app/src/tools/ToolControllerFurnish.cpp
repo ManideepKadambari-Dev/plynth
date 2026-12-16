@@ -58,7 +58,7 @@ bool ToolController::furnishRoom(const plynth::Id& roomId, const std::string& pr
     }
     plynth::AssetCatalog* assets = catalog();
     if (assets == nullptr) {
-        showMessage(tr("Open a library first. The furniture comes from its assets."));
+        showMessage(LibraryHost::noLibraryReason());
         return false;
     }
     const plynth::FurnishPreset* preset = nullptr;

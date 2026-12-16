@@ -1672,7 +1672,7 @@ void MainWindow::buildCatalogMenu()
 void MainWindow::openGeneratorsFolder()
 {
     if (!host_->hasLibrary()) {
-        showError(tr("Open generators folder"), tr("No library folder is set."));
+        showError(tr("Open generators folder"), LibraryHost::noLibraryReason());
         return;
     }
     std::error_code ignored;
@@ -2314,7 +2314,7 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
 void MainWindow::editRoomTypes()
 {
     if (!host_->hasLibrary()) {
-        showError(tr("Room types and categories"), tr("No library folder is set."));
+        showError(tr("Room types and categories"), LibraryHost::noLibraryReason());
         return;
     }
     RoomTypesDialog dialog(*host_, dialogParent());
@@ -2325,7 +2325,7 @@ void MainWindow::editRoomTypes()
 void MainWindow::openLibraryFolder()
 {
     if (!host_->hasLibrary()) {
-        showError(tr("Open library folder"), tr("No library folder is set."));
+        showError(tr("Open library folder"), LibraryHost::noLibraryReason());
         return;
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(host_->paths().root.wstring())));

@@ -568,7 +568,7 @@ void ChangeManyDialog::apply()
     if (kind() == plynth::SelectKind::Item && wanted.asset.has_value() && !wanted.asset->empty()) {
         plynth::AssetCatalog* catalog = host_.catalog();
         if (catalog == nullptr) {
-            say(tr("Open a library first. The new size comes from the asset."), true);
+            say(LibraryHost::noLibraryReason(), true);
             return;
         }
         const plynth::ItemAsset asset = plynth::itemAssetFor(*catalog, *wanted.asset);

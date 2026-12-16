@@ -2264,7 +2264,7 @@ void PropertiesPanel::pickOwnMaterial(QWidget* row, const std::optional<std::str
     if (host == nullptr)
         return;
     if (!host->materialCatalog()) {
-        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     pickGeneratorParam_.clear();
@@ -2333,7 +2333,7 @@ void PropertiesPanel::openPicker(size_t slotIndex, const QString& hoverMaterial)
     if (host == nullptr || slotIndex >= materialSlots_.size())
         return;
     if (!host->materialCatalog()) {
-        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     const MaterialSlot& slot = materialSlots_[slotIndex];
@@ -4023,7 +4023,7 @@ void PropertiesPanel::openDormerPicker(bool roof)
     if (host == nullptr || dormer == nullptr || selection_.kind() != SelectionKind::Dormer)
         return;
     if (!host->materialCatalog()) {
-        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     pickGeneratorParam_.clear();
@@ -4647,7 +4647,7 @@ void PropertiesPanel::buildGeneratorBody(const plynth::Item& item, const plynth:
                 connect(row, &QAbstractButton::clicked, this, [this, id, row]() {
                     LibraryHost* library = controller_.library();
                     if (library == nullptr || !library->materialCatalog()) {
-                        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+                        controller_.showMessage(LibraryHost::noLibraryReason());
                         return;
                     }
                     const plynth::Floor* floor = controller_.floor();

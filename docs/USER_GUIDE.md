@@ -151,7 +151,7 @@ This table lists every tool and its key:
 
 The status bar at the bottom shows the position of the cursor in metres and a short hint for the active tool. If a tool cannot do what you asked, the reason shows there in amber for a few seconds instead of in a dialog.
 
-The Scale and Detect tools need a plan image. A project with no plan image needs neither: it is drawn on a blank sheet and every other tool works on it. When a plan image is set and the scale is not, those tools are greyed and their tooltips say "Set the scale first (S)", because a click on the image cannot be turned into metres without it. The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
+The Scale and Detect tools need a plan image. A project with no plan image needs neither: it is drawn on a blank sheet and every other tool works on it. When a plan image is set and the scale is not, those tools are greyed and their tooltips say "Set the scale first (S)", because a click on the image cannot be turned into metres without it. The Furniture tool also needs a library folder, and says "Needs a library folder. Choose one in Settings." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
 
 ## The inspector and the app's windows
 
@@ -1633,7 +1633,7 @@ If the settings folder is changed with the `PLYNTH_CONFIG_DIR` environment varia
 
 The catalog is the list of 3D models you can use in your plans, such as chairs, tables and lamps. You bring your own model files. Plynth cleans each one up so they all behave the same way, draws a thumbnail, and keeps them in the library.
 
-Open it with **Catalog > Assets catalog** (Ctrl+Shift+A), or click **Assets** in the tool rail. It opens in a window of its own. See "The app's windows". With no library set, the Assets window says "No library folder is set." and has an **Open setup check** button.
+Open it with **Catalog > Assets catalog** (Ctrl+Shift+A), or click **Assets** in the tool rail. It opens in a window of its own. See "The app's windows". With no library set, the Assets window says "Choose a library folder" and has an **Open Settings** button.
 
 ### Finding assets
 
@@ -1779,7 +1779,7 @@ Removing a category takes it off every asset that has it. Removing a room type l
 
 The second catalog of the library holds materials: the paint, brick, wood, tile, metal and glass that walls, floors and doors are made of. You bring your own texture images or Blender materials. Plynth turns each one into the same set of image maps, draws a thumbnail, and keeps it in the library.
 
-Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the tool rail. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
+Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the tool rail. It opens in a window of its own. With no library set, the window says "Choose a library folder" and has an **Open Settings** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
 
 ### Finding materials
 

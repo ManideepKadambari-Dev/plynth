@@ -230,7 +230,7 @@ QString ToolController::unavailableReason(ToolId id) const
     if (id != ToolId::Scale && !pixelsPerMetre().has_value())
         return tr("Set the scale first (S)");
     if (id == ToolId::Furniture && catalog() == nullptr)
-        return tr("No library folder is set.");
+        return LibraryHost::noLibraryReason();
     if (id == ToolId::Stair) {
         const plynth::Floor* current = floor();
         if (current == nullptr || plynth::floorAbove(document_.plan(), current->id) == nullptr)
@@ -879,7 +879,7 @@ bool ToolController::placeWallAsset(const QString& assetId, const plynth::Id& wa
     if (current == nullptr)
         return false;
     if (assets == nullptr) {
-        showMessage(tr("No library folder is set."));
+        showMessage(LibraryHost::noLibraryReason());
         return false;
     }
     const plynth::Wall* wall = plynth::findWall(*current, wallId);
@@ -940,7 +940,7 @@ bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, boo
     if (current == nullptr)
         return false;
     if (assets == nullptr) {
-        showMessage(tr("No library folder is set."));
+        showMessage(LibraryHost::noLibraryReason());
         return false;
     }
     const plynth::ItemAsset asset = plynth::itemAssetFor(*assets, assetId.toStdString());

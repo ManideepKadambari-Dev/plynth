@@ -303,7 +303,7 @@ void CanopyGroup::openPicker(Slot slot, MaterialRow* row)
     if (host == nullptr || canopy == nullptr)
         return;
     if (!host->materialCatalog()) {
-        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     if (picker_ == nullptr) {

@@ -182,7 +182,7 @@ void LightLookGroup::edit()
 void LightLookGroup::importProfile()
 {
     if (controller_.library() == nullptr || controller_.catalog() == nullptr) {
-        controller_.showMessage(tr("Open a library first. Imported IES profiles are kept in it."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     const QString file = QFileDialog::getOpenFileName(controller_.dialogParent(), tr("Pick an IES light profile"), QString(),

@@ -274,7 +274,7 @@ void LibraryHost::checkAddons()
 QString LibraryHost::addSampleGenerators()
 {
     if (!catalog_)
-        return tr("Open a library first.");
+        return noLibraryReason();
     const std::filesystem::path from = plynth::sampleGeneratorsFolder();
     if (from.empty())
         return tr("The sample generators folder was not found next to the program.");
@@ -311,7 +311,7 @@ QString LibraryHost::noLibraryReason()
 QString LibraryHost::addSampleShapes()
 {
     if (!hasLibrary())
-        return QObject::tr("Open a library first.");
+        return noLibraryReason();
     const std::filesystem::path from = plynth::sampleShapesFolder();
     if (from.empty())
         return QObject::tr("The sample shapes folder was not found next to the program.");

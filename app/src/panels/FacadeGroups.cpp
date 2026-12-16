@@ -376,7 +376,7 @@ void CladdingPage::openPicker()
     if (host == nullptr || current == nullptr)
         return;
     if (host->materialCatalog() == nullptr) {
-        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        controller_.showMessage(LibraryHost::noLibraryReason());
         return;
     }
     QWidget* top = material_->window();
