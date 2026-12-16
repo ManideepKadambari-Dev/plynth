@@ -2,14 +2,17 @@
 
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
+#include "theme/Icons.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
 #include <plynth/core/DisplayNames.h>
+#include <plynth/core/Items.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/BuildChoices.h>
+#include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/SelectionCommands.h>
 
 #include <QComboBox>
@@ -152,6 +155,41 @@ MultiSelectionGroup::MultiSelectionGroup(ToolController& controller, Selection& 
     combo = addCombo(tr("Ceiling"), tr("The ceiling material of every selected room"), &roomCeiling_);
     connectCombo(combo, SelectKind::Room, [](PartChange& change, const QString& id) { change.ceilingMaterial = id.toStdString(); });
 
+    spin = addSpin(tr("Length"), kItemSizeMin, kItemSizeMax, 0.05, tr("Length of every selected item along its own left to right axis (its width)"),
+                   &itemLength_);
+    connectItemSize(spin, 0);
+    spin = addSpin(tr("Breadth"), kItemSizeMin, kItemSizeMax, 0.05, tr("Breadth of every selected item from its back to its front (its depth)"),
+                   &itemBreadth_);
+    connectItemSize(spin, 1);
+    spin = addSpin(tr("Height"), kItemSizeMin, kItemSizeMax, 0.05, tr("Height of every selected item. Each asset is scaled to it"),
+                   &itemHeight_);
+    connectItemSize(spin, 2);
+    itemButtons_ = new QWidget(rowsHost);
+    {
+        auto* box = new QHBoxLayout(itemButtons_);
+        box->setContentsMargins(0, 0, 0, 0);
+        box->setSpacing(t.unit() * 2);
+        itemLock_ = new QPushButton(itemButtons_);
+        itemLock_->setCheckable(true);
+        itemLock_->setIcon(icon("unlock"));
+        itemLock_->setToolTip(tr("Lock the proportions: changing one side scales the other two of each item with it"));
+        itemReset_ = new QPushButton(tr("Reset sizes"), itemButtons_);
+        itemReset_->setToolTip(tr("Put back the size the library gives each selected asset"));
+        box->addWidget(itemLock_);
+        box->addWidget(itemReset_);
+        box->addStretch(1);
+        grid_->addWidget(itemButtons_, grid_->rowCount(), 0, 1, 2);
+        connect(itemLock_, &QPushButton::toggled, this, [this](bool locked) {
+            itemLock_->setIcon(icon(locked ? "lock" : "unlock"));
+            itemLock_->setToolTip(locked ? tr("Proportions locked: changing one side scales the other two of each item with it. Click to unlock")
+                                         : tr("Lock the proportions: changing one side scales the other two of each item with it"));
+        });
+        connect(itemReset_, &QPushButton::clicked, this, [this]() {
+            if (!refreshing_)
+                applyItemSizes(std::nullopt, 0.0, true);
+        });
+    }
+
     auto* deleteRow = new QWidget(this);
     auto* deleteLayout = new QHBoxLayout(deleteRow);
     deleteLayout->setContentsMargins(0, 0, 0, 0);
@@ -267,10 +305,63 @@ void MultiSelectionGroup::fillMaterials(QComboBox* combo)
     }
 }
 
+// Sends the value of a size box to every selected asset item once the user is done editing it.
+void MultiSelectionGroup::connectItemSize(QDoubleSpinBox* spin, int axis)
+{
+    connect(spin, &QDoubleSpinBox::editingFinished, this, [this, spin, axis]() {
+        if (refreshing_)
+            return;
+        const double value = spin->value();
+        if (value < realMinimum(spin) - 1e-9)
+            return;
+        if (spin->property("shown").isValid() && std::abs(spin->property("shown").toDouble() - value) < 1e-9)
+            return;
+        applyItemSizes(axis, value, false);
+    });
+}
+
+// Gives every selected asset item the value on one axis (0 length, 1 breadth, 2 height), or with the lock on scales each
+// item by the same factor on all three, or puts every library size back. One undo step.
+void MultiSelectionGroup::applyItemSizes(std::optional<int> axis, double value, bool reset)
+{
+    const Floor* floor = controller_.floor();
+    if (floor == nullptr)
+        return;
+    auto group = std::make_unique<CommandGroup>(reset ? "Reset item sizes" : "Set item sizes");
+    for (const SelectionEntry& entry : selection_.entries()) {
+        const Item* item = findItem(*floor, entry.id.toStdString());
+        if (item == nullptr || isGeneratorItem(*item))
+            continue;
+        if (reset) {
+            if (item->assetSize)
+                group->add(std::make_unique<SetItemSizeCommand>(item->id, std::nullopt));
+            continue;
+        }
+        ItemSize size = item->size;
+        double* sides[3] = {&size.width, &size.depth, &size.height};
+        const double factor = *sides[*axis] > 0.0 ? value / *sides[*axis] : 1.0;
+        if (itemLock_->isChecked()) {
+            for (double* side : sides)
+                *side = std::clamp(*side * factor, kItemSizeMin, kItemSizeMax);
+        }
+        *sides[*axis] = value;
+        group->add(std::make_unique<SetItemSizeCommand>(item->id, size));
+    }
+    if (group->empty())
+        return;
+    if (!controller_.run(std::move(group)).ok())
+        refresh();
+}
+
 // Shows the rows of one kind and hides the others.
-void MultiSelectionGroup::showRows(std::optional<SelectKind> kind)
+void MultiSelectionGroup::showRows(std::optional<SelectKind> kind, bool items)
 {
     shown_ = kind;
+    for (Row* row : {&itemLength_, &itemBreadth_, &itemHeight_}) {
+        row->label->setVisible(items);
+        row->field->setVisible(items);
+    }
+    itemButtons_->setVisible(items);
     const auto show = [&](std::initializer_list<Row*> rows, SelectKind of) {
         for (Row* row : rows) {
             row->label->setVisible(kind && *kind == of);
@@ -355,7 +446,27 @@ void MultiSelectionGroup::refresh()
         default: break;
         }
     }
-    showRows(only);
+    std::vector<const Item*> assetItems;
+    if (counts.size() == 1 && floor != nullptr && counts.begin()->first == ObjectKind::Item) {
+        for (const SelectionEntry& entry : selection_.entries())
+            if (const Item* item = findItem(*floor, entry.id.toStdString()); item != nullptr && !isGeneratorItem(*item))
+                assetItems.push_back(item);
+    }
+    showRows(only, !assetItems.empty());
+    if (!assetItems.empty()) {
+        std::vector<double> length, breadth, height;
+        bool anyResized = false;
+        for (const Item* item : assetItems) {
+            length.push_back(item->size.width);
+            breadth.push_back(item->size.depth);
+            height.push_back(item->size.height);
+            anyResized = anyResized || item->assetSize.has_value();
+        }
+        showMixed(static_cast<QDoubleSpinBox*>(itemLength_.field), shared(length));
+        showMixed(static_cast<QDoubleSpinBox*>(itemBreadth_.field), shared(breadth));
+        showMixed(static_cast<QDoubleSpinBox*>(itemHeight_.field), shared(height));
+        itemReset_->setEnabled(anyResized && !controller_.document().isReadOnly());
+    }
     if (only && *only == SelectKind::Wall) {
         std::vector<double> thickness, height;
         std::vector<QString> inside, outside;

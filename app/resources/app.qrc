@@ -42,6 +42,7 @@
         <file>icons/home.svg</file>
         <file>icons/info.svg</file>
         <file>icons/light.svg</file>
+        <file>icons/lock.svg</file>
         <file>icons/light-strip.svg</file>
         <file>icons/materials.svg</file>
         <file>icons/minus.svg</file>
@@ -64,6 +65,7 @@
         <file>icons/stair.svg</file>
         <file>icons/terminal.svg</file>
         <file>icons/tower.svg</file>
+        <file>icons/unlock.svg</file>
         <file>icons/view-3d.svg</file>
         <file>icons/wall.svg</file>
         <file>icons/warning.svg</file>

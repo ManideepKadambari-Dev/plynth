@@ -49,6 +49,7 @@
 #include "document/Selection.h"
 #include "inspector/Sections.h"
 #include "theme/ElideLabel.h"
+#include "theme/Icons.h"
 #include "theme/PaneFit.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -90,6 +91,7 @@
 #include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/GroundCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
+#include <plynth/core/Items.h>
 #include <plynth/core/commands/LightCommands.h>
 #include <plynth/core/commands/LightStripCommands.h>
 #include <plynth/core/commands/MaterialCommands.h>
@@ -4116,9 +4118,33 @@ void PropertiesPanel::buildItemPage()
     itemAsset_ = addLabelRow(grid, tr("Asset"));
     hideHeaderRow(grid, itemAsset_);
     itemAsset_->setToolTip(tr("The id of the asset in the library"));
-    itemSize_ = addLabelRow(grid, tr("Size"));
+    itemLength_ = addKeyedSpinRow(grid, tr("Length"), plynth::kItemSizeMin, plynth::kItemSizeMax, 0.05,
+                                  tr("Length of the item along its own left to right axis (its width)"));
+    itemBreadth_ = addKeyedSpinRow(grid, tr("Breadth"), plynth::kItemSizeMin, plynth::kItemSizeMax, 0.05,
+                                   tr("Breadth of the item from its back to its front (its depth)"));
+    itemHeight_ = addKeyedSpinRow(grid, tr("Height"), plynth::kItemSizeMin, plynth::kItemSizeMax, 0.05,
+                                  tr("Height of the item. The asset is scaled to this size"));
+    {
+        auto* buttons = new QWidget(page);
+        auto* box = new QHBoxLayout(buttons);
+        box->setContentsMargins(0, 0, 0, 0);
+        box->setSpacing(t.unit() * 2);
+        itemSizeLock_ = new QPushButton(buttons);
+        itemSizeLock_->setCheckable(true);
+        itemSizeLock_->setIcon(icon("unlock"));
+        itemSizeLock_->setToolTip(tr("Lock the proportions: changing one side scales the other two with it"));
+        itemSizeReset_ = new QPushButton(tr("Reset size"), buttons);
+        itemSizeReset_->setToolTip(tr("Put back the size the library gives this asset"));
+        box->addWidget(itemSizeLock_);
+        box->addWidget(itemSizeReset_);
+        box->addStretch(1);
+        grid->addWidget(buttons, grid->rowCount(), 0, 1, 2);
+        editors_.push_back(itemSizeReset_);
+        itemSizeButtons_ = buttons;
+    }
+    itemSize_ = addLabelRow(grid, tr("Library size"));
     t.setText(itemSize_, TextRole::Mono);
-    itemSize_->setToolTip(tr("Width, depth and height of the item"));
+    itemSize_->setToolTip(tr("Width, depth and height the library gives this asset"));
 
     itemState_ = new QLabel(page);
     itemState_->setTextFormat(Qt::PlainText);
@@ -4234,7 +4260,9 @@ void PropertiesPanel::buildItemPage()
         QLayoutItem* label = grid->itemAtPosition(row, 0);
         return label != nullptr && label->widget() != widget ? label->widget() : nullptr;
     };
-    assetOnly_ = {itemThumb_, itemSwap_, itemSize_, labelOf(itemSize_)};
+    assetOnly_ = {itemThumb_, itemSwap_, itemLength_, labelOf(itemLength_), itemBreadth_, labelOf(itemBreadth_),
+                  itemHeight_, labelOf(itemHeight_), itemSizeButtons_};
+    itemSizeLabel_ = labelOf(itemSize_);
     floorOnly_.push_back(itemX_);
     floorOnly_.push_back(itemY_);
     floorOnly_.push_back(itemRotation_);
@@ -4274,6 +4302,35 @@ void PropertiesPanel::buildItemPage()
             return;
         runItemCommand(std::make_unique<plynth::SetItemHeightCommand>(
             item->id, std::max(0.0, value - item->size.height / 2.0), focusKey_));
+    });
+    // Sets the size of the selected item from one box. With the lock on the other two sides follow with the same factor.
+    const auto sizeEdited = [this, currentItem](int axis, double value) {
+        const plynth::Item* item = currentItem();
+        if (refreshing_ || item == nullptr || plynth::isGeneratorItem(*item))
+            return;
+        plynth::ItemSize size = item->size;
+        double* sides[3] = {&size.width, &size.depth, &size.height};
+        const double factor = *sides[axis] > 0.0 ? value / *sides[axis] : 1.0;
+        if (itemSizeLock_->isChecked()) {
+            for (double* side : sides)
+                *side = std::clamp(*side * factor, plynth::kItemSizeMin, plynth::kItemSizeMax);
+        }
+        *sides[axis] = value;
+        runItemCommand(std::make_unique<plynth::SetItemSizeCommand>(item->id, size, focusKey_));
+    };
+    connect(itemLength_, &QDoubleSpinBox::valueChanged, this, [sizeEdited](double value) { sizeEdited(0, value); });
+    connect(itemBreadth_, &QDoubleSpinBox::valueChanged, this, [sizeEdited](double value) { sizeEdited(1, value); });
+    connect(itemHeight_, &QDoubleSpinBox::valueChanged, this, [sizeEdited](double value) { sizeEdited(2, value); });
+    connect(itemSizeLock_, &QPushButton::toggled, this, [this](bool locked) {
+        itemSizeLock_->setIcon(icon(locked ? "lock" : "unlock"));
+        itemSizeLock_->setToolTip(locked ? tr("Proportions locked: changing one side scales the other two with it. Click to unlock")
+                                         : tr("Lock the proportions: changing one side scales the other two with it"));
+    });
+    connect(itemSizeReset_, &QPushButton::clicked, this, [this, currentItem]() {
+        const plynth::Item* item = currentItem();
+        if (item == nullptr || plynth::isGeneratorItem(*item) || !item->assetSize.has_value())
+            return;
+        runItemCommand(std::make_unique<plynth::SetItemSizeCommand>(item->id, std::nullopt));
     });
     connect(itemTurnLeft_, &QPushButton::clicked, this, [this]() { controller_.turnSelectedItem(-plynth::kItemQuarterTurn); });
     connect(itemTurnRight_, &QPushButton::clicked, this, [this]() { controller_.turnSelectedItem(plynth::kItemQuarterTurn); });
@@ -4438,7 +4495,18 @@ void PropertiesPanel::refreshItem()
     itemName_->setText(item->wall.has_value() ? tr("%1 on a wall").arg(name) : name);
     itemAsset_->setText(fromCore(item->asset));
     itemName_->setToolTip(isGenerator ? name : tr("%1. The asset id is %2.").arg(name, fromCore(item->asset)));
-    itemSize_->setText(AssetPreview::sizeText(plynth::AssetSize{item->size.width, item->size.depth, item->size.height}));
+    {
+        const plynth::ItemSize library = plynth::itemAssetSize(*item);
+        itemSize_->setText(AssetPreview::sizeText(plynth::AssetSize{library.width, library.depth, library.height}));
+        const bool resized = item->assetSize.has_value() && !isGenerator;
+        itemSize_->setVisible(resized);
+        if (itemSizeLabel_ != nullptr)
+            itemSizeLabel_->setVisible(resized);
+        setSpin(itemLength_, item->size.width);
+        setSpin(itemBreadth_, item->size.depth);
+        setSpin(itemHeight_, item->size.height);
+        itemSizeReset_->setEnabled(resized);
+    }
 
     QPixmap pixmap;
     if (!isGenerator && record && record->state != plynth::AssetState::Broken && record->thumbnail == plynth::ThumbnailState::Ok)
