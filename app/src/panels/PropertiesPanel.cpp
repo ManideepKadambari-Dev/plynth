@@ -2779,6 +2779,7 @@ void PropertiesPanel::refreshUnusedRoofEntries()
         rowLayout->addWidget(text, 1);
         auto* remove = new QPushButton(tr("Remove"), row);
         remove->setToolTip(tr("Remove this unused roof entry. Undo brings it back."));
+        Theme::setRole(remove, Role::Danger);
         remove->setEnabled(!document_.isReadOnly());
         rowLayout->addWidget(remove);
         connect(remove, &QPushButton::clicked, this, [this, id]() {

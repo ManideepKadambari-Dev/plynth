@@ -1,4 +1,5 @@
 #include "panels/ExportPanel.h"
+#include "theme/NumberDrag.h"
 #include "theme/Theme.h"
 #include "catalog/LibraryHost.h"
 #include "window/MainWindow.h"
@@ -146,6 +147,51 @@ bool parsePoints(const QString& text, std::vector<plynth::Vec2>& out)
     return true;
 }
 
+// The interface scale in percent that --interface-scale asks for, or 0 when the flag is not given or its value is not
+// a number. Read from the raw arguments because Qt's scale factor must be set before the application is made.
+int interfaceScaleFromArguments(int argc, char* argv[])
+{
+    constexpr std::string_view flag = "--interface-scale";
+    for (int i = 1; i < argc; ++i) {
+        std::string_view arg = argv[i];
+        std::string_view value;
+        if (arg == flag && i + 1 < argc)
+            value = argv[i + 1];
+        else if (arg.size() > flag.size() + 1 && arg.substr(0, flag.size()) == flag && arg[flag.size()] == '=')
+            value = arg.substr(flag.size() + 1);
+        else
+            continue;
+        int percent = 0;
+        for (char c : value) {
+            if (c < '0' || c > '9')
+                return 0;
+            percent = percent * 10 + (c - '0');
+            if (percent > 1000)
+                return 0;
+        }
+        return percent;
+    }
+    return 0;
+}
+
+// Sets Qt's scale factor from the saved interface scale, or from --interface-scale when it is given, so every size in
+// the app grows together (issue 310). A QT_SCALE_FACTOR already in the environment is kept unless the flag is used.
+// Returns the percent that applies.
+int applyInterfaceScale(int argc, char* argv[])
+{
+    int percent = interfaceScaleFromArguments(argc, argv);
+    if (percent <= 0) {
+        if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR"))
+            return 100;
+        percent = plynth::loadSettings().settings.interfaceScale;
+    }
+    if (percent < 100 || percent > 300)
+        percent = 100;
+    if (percent != 100)
+        qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
+    return percent;
+}
+
 // Saves a picture of the window at its own size. When a size was asked for and the window has another size, it
 // says so and fails instead of scaling, so a check never looks at a squeezed picture (issue 196).
 bool saveScreenshot(plynth::app::MainWindow& window, const QString& file, const QSize& size)
@@ -241,6 +287,7 @@ int main(int argc, char* argv[])
     plynth::app::keepLogForCrashes();
     // Fractional scales such as 125 percent are used as they are, so text and hairlines stay sharp.
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+    const int interfaceScale = applyInterfaceScale(argc, argv);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("Plynth"));
     QApplication::setApplicationVersion(QString::fromUtf8(plynth::version().data(), static_cast<qsizetype>(plynth::version().size())));
@@ -255,6 +302,9 @@ int main(int argc, char* argv[])
     QCommandLineOption sizeOption(QStringLiteral("size"),
                                   QStringLiteral("Window size in pixels, for example 1280x720."),
                                   QStringLiteral("WxH"));
+    QCommandLineOption interfaceScaleOption(QStringLiteral("interface-scale"),
+                                            QStringLiteral("Interface scale in percent for this run, for example 125. For checks only."),
+                                            QStringLiteral("percent"));
     QCommandLineOption imageOption(QStringLiteral("image"),
                                    QStringLiteral("Plan image to open."),
                                    QStringLiteral("file"));
@@ -737,6 +787,7 @@ int main(int argc, char* argv[])
     parser.addOption(crashForCheckOption);
 #endif
     parser.addOption(sizeOption);
+    parser.addOption(interfaceScaleOption);
     if (!parser.parse(QApplication::arguments()))
         return kExitBadArguments;
 
@@ -1118,7 +1169,9 @@ int main(int argc, char* argv[])
     plynth::app::Theme& theme = plynth::app::Theme::instance();
     theme.load(QStringLiteral(":/themes/ink-and-slate.json"));
     theme.loadBundledFonts();
+    theme.setInterfaceScale(interfaceScale);
     theme.apply();
+    plynth::app::NumberDrag::install();
     // After apply, so motion, progress bars and clocks hold still in every picture.
     theme.setScreenshotMode(quiet);
 

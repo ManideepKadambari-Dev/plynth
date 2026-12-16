@@ -278,6 +278,8 @@ add_executable(plynth WIN32
     src/terminal/TerminalDock.cpp
     src/theme/Theme.h
     src/theme/Theme.cpp
+    src/theme/NumberDrag.h
+    src/theme/NumberDrag.cpp
     src/theme/Icons.h
     src/theme/Icons.cpp
     src/widgets/Card.h

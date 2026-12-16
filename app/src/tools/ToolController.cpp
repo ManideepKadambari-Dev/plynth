@@ -7,6 +7,7 @@
 #include "canvas/SitePaint.h"
 #include "document/Selection.h"
 #include "detection/DetectionSession.h"
+#include "theme/NumberDrag.h"
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
 #include "tools/AwningTool.h"
@@ -1228,7 +1229,7 @@ bool ToolController::showFurniturePicker(double x, double y, const QString& hove
 // Runs a command and shows its refusal as a message instead of a dialog.
 plynth::Status ToolController::run(std::unique_ptr<plynth::Command> command)
 {
-    const plynth::Status status = document_.execute(std::move(command));
+    const plynth::Status status = document_.execute(NumberDrag::joinDrag(std::move(command)));
     if (!status.ok())
         showMessage(fromCore(status.message));
     return status;

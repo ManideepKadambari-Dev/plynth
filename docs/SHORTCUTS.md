@@ -245,10 +245,16 @@ With the mouse, drag to select text. The wheel scrolls back through the last 500
 | Mouse wheel | Zoom in or out. The point under the cursor stays where it is. |
 | Middle button and drag | Pan the plan |
 | Hold Space, then left button and drag | Pan the plan |
+| Left button and drag on a number field | Change the value. The field shows a left and right arrow cursor while it has no focus. |
+| Shift while dragging a number field | Change it ten times finer |
+| Ctrl while dragging a number field | Change it ten times coarser |
+| Esc while dragging a number field | Put the old value back |
 | Drop an image file on the window | Set it as the plan image of the current floor |
 | Drag an asset tile from the Assets window and drop it on the plan | Place the asset there. Ctrl places it freely. |
 
 While Space is held, the cursor becomes an open hand. It closes while you drag.
+
+Dragging a number field changes the plan while you drag, and the whole drag is one undo step. The pointer is hidden and wraps at the screen edge, and comes back to where you pressed. A click without moving puts the caret in the field so you can type. The arrow keys and the mouse wheel work as before.
 
 Space needs the canvas to have keyboard focus. Moving the mouse over the canvas gives it focus.
 

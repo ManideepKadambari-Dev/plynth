@@ -135,6 +135,7 @@ void FlatsGroup::buildFloorSection(QGridLayout* grid)
     newButton_ = new QPushButton(tr("New flat"), buttons);
     newButton_->setToolTip(tr("Add an empty flat to this floor"));
     removeButton_ = new QPushButton(tr("Remove flat"), buttons);
+    Theme::setRole(removeButton_, Role::Danger);
     removeButton_->setToolTip(tr("Remove the flat. Its rooms and door stay"));
     buttonLayout->addWidget(newButton_);
     buttonLayout->addWidget(removeButton_);
