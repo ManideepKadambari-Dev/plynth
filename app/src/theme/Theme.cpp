@@ -290,6 +290,10 @@ bool Theme::load(const QString& resourcePath)
     inspectorMinWidth_ = spacing["inspectorMinWidth"].toInt(inspectorMinWidth_);
     inspectorMaxWidth_ = spacing["inspectorMaxWidth"].toInt(inspectorMaxWidth_);
     inspectorGrip_ = spacing["inspectorGrip"].toInt(inspectorGrip_);
+    inspectorWideWidth_ = spacing["inspectorWideWidth"].toInt(inspectorWideWidth_);
+    wideScreenWidth_ = spacing["wideScreenWidth"].toInt(wideScreenWidth_);
+    sideTabWidth_ = spacing["sideTabWidth"].toInt(sideTabWidth_);
+    dragPixelsPerStep_ = std::max(1, spacing["dragPixelsPerStep"].toInt(dragPixelsPerStep_));
     bottomPanelHeight_ = spacing["bottomPanelHeight"].toInt(bottomPanelHeight_);
     bottomPanelMinHeight_ = spacing["bottomPanelMinHeight"].toInt(bottomPanelMinHeight_);
     dialogWidth_ = spacing["dialogWidth"].toInt(dialogWidth_);
