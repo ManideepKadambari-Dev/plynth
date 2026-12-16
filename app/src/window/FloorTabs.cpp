@@ -26,13 +26,13 @@ namespace plynth::app {
 namespace {
 
 // A floor tab that asks for the width of its whole name even while the name is cut short, so cutting the text
-// never makes the strip give the tab less room. Its eye button sits inside the tab at the right end, and the
-// text is drawn in the room left of it.
+// never makes the strip give the tab less room. The width is worked out when asked, after the style is applied.
+// Its eye button sits inside the tab at the right end, and the text is drawn in the room left of it.
 class FloorTabButton : public QPushButton {
 public:
     using QPushButton::QPushButton;
 
-    // Puts the eye button inside the tab. Call before keepFullWidth.
+    // Puts the eye button inside the tab.
     void setEye(QPushButton* eye, int space)
     {
         eye_ = eye;
@@ -41,23 +41,28 @@ public:
         eye_->show();
     }
 
-    // Remembers the width the full text needs plus the eye, read once the tab has its style.
-    void keepFullWidth()
+    // Remembers the whole text, so the width asked for stays the same while the shown text is cut short.
+    void keepFullText(const QString& full)
     {
-        ensurePolished();
-        const int base = QPushButton::sizeHint().width();
-        padding_ = base - fontMetrics().horizontalAdvance(text());
-        fullWidth_ = base + eyeSpace_;
+        full_ = full;
+        updateGeometry();
     }
 
     // The room the text may take at the tab's present width.
-    int textRoom() const { return std::max(0, width() - padding_ - eyeSpace_); }
+    int textRoom() const { return std::max(0, width() - extraWidth() - eyeSpace_); }
+
+    // The width of everything but the text: the style's padding and border.
+    int extraWidth() const
+    {
+        ensurePolished();
+        return QPushButton::sizeHint().width() - fontMetrics().horizontalAdvance(text());
+    }
 
     QSize sizeHint() const override
     {
         QSize size = QPushButton::sizeHint();
-        if (fullWidth_ > 0)
-            size.setWidth(fullWidth_);
+        if (!full_.isEmpty())
+            size.setWidth(extraWidth() + fontMetrics().horizontalAdvance(full_) + eyeSpace_);
         return size;
     }
 
@@ -75,15 +80,16 @@ protected:
         QStyleOptionButton option;
         initStyleOption(&option);
         p.drawControl(QStyle::CE_PushButtonBevel, option);
-        option.rect.adjust(0, 0, -eyeSpace_, 0);
+        // The style cuts a text that fills its room to the pixel, so it gets a few pixels more than the text needs.
+        const int slack = Theme::instance().gapTight();
+        option.rect.adjust(-slack, 0, slack - eyeSpace_, 0);
         p.drawControl(QStyle::CE_PushButtonLabel, option);
     }
 
 private:
     QPushButton* eye_ = nullptr;
     int eyeSpace_ = 0;
-    int padding_ = 0;
-    int fullWidth_ = 0;
+    QString full_;
 };
 
 // A floor level as text in metres, with a minus sign below ground.
@@ -183,7 +189,7 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
             setFloorHidden(id, !hidden_.contains(id));
         });
         tab->setEye(eye, eyeSide + t.gapTight() * 2);
-        tab->keepFullWidth();
+        tab->keepFullText(full);
         tab->setCheckable(true);
         tab->setFocusPolicy(Qt::NoFocus);
         tab->setMinimumWidth(t.controlHeight() * 2);
@@ -342,7 +348,9 @@ void FloorTabs::elideTab(QPushButton* tab)
 {
     const QString full = tab->property("fullText").toString();
     const int room = static_cast<FloorTabButton*>(tab)->textRoom();
-    const QString shown = tab->fontMetrics().elidedText(full, Qt::ElideRight, room);
+    // The style's padding is measured to the pixel, so a name that misses by a pixel or two still shows whole.
+    const int needed = tab->fontMetrics().horizontalAdvance(full);
+    const QString shown = needed <= room + 2 ? full : tab->fontMetrics().elidedText(full, Qt::ElideRight, room);
     if (tab->text() != shown)
         tab->setText(shown);
 }
