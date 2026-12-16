@@ -80,7 +80,6 @@ public:
     void setKitEnabled(bool enabled);
     void setGameplayEnabled(bool enabled);
     void setStarterLevelEnabled(bool enabled);
-    void setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled);
     // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
     void setAutoSyncEnabled(bool enabled);
     void setSendSet(const plynth::EngineSendSet& set);

@@ -128,6 +128,7 @@ struct EngineDelivery {
     std::filesystem::path projectFolder;
     Project project;
     EngineLinkOptions options;
+    SharedExportOptions shared;      // the project's shared export choices (issue 307)
     bool grouped = false;            // linkGrouped of the options and the project
     EngineEditor editor;
     const ExportReport* exported = nullptr; // the prepare step's report: files, textures, kit, gameplay

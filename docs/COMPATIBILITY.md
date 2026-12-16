@@ -18,6 +18,10 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.6.2
+
+- **Export options 7.** `export-options.json` gets the optional `shared` object, the five export choices the plain export and the Unreal Engine link now share: `atlas`, `trim_sheets`, `bake_wear`, `split_interior` and `exterior_version`, each written only when on. They move out of `links.unreal`. A version 6 file reads them from `links.unreal` into `shared` and is written as version 7 the next time it changes, with the old copy kept in `backup/` as `export-options.v6.json`. Plain FBX and GLB exports now use the shared choices too, so a project whose Unreal link had the atlas, trim sheets, wear, rooms or outside only version on now applies them to plain exports as well; switch one off with `plynth export options set --atlas off` and the like. `plynth link unreal set` still takes the same five flags and writes `shared`. A file saved as version 7 is refused by 0.6.1 and older with `unsupported_version`. To go back, restore the copy in `backup/`. `schema/export-options.v6.schema.json` keeps the old form.
+
 ## Plynth 0.6.1
 
 - **Plan 18.** The plan gets the optional key `details` (parapet copings, slab edge bands, the assets that replace Plynth's details and the skirting and cornice rules per room type), the optional light plan keys of a light marker (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the optional `light_scene`. Each is written only when it is not the defaults, and the step from plan 17 adds nothing, so an older project builds as before with copings and slab edges off and every light at full. A plan saved by 0.6.1 is refused by 0.6.0 and older with `unsupported_version`.

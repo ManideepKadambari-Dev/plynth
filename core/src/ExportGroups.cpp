@@ -603,20 +603,60 @@ Status readContentPath(const Json& json, const char* key, const std::string& whe
     return {};
 }
 
-// Reads the options of one engine link.
-Status readEngineLink(const Json& json, const std::string& where, EngineLinkOptions& out)
+// The five shared export choices as the file keeps them.
+struct SharedKey {
+    const char* key;
+    bool SharedExportOptions::*member;
+};
+constexpr SharedKey kSharedKeys[] = {{"atlas", &SharedExportOptions::atlas},
+                                     {"trim_sheets", &SharedExportOptions::trimSheets},
+                                     {"bake_wear", &SharedExportOptions::bakeWear},
+                                     {"split_interior", &SharedExportOptions::splitInterior},
+                                     {"exterior_version", &SharedExportOptions::exteriorVersion}};
+
+// Reads the five shared choices from an object (the version 7 "shared" object, or links.unreal of a version 6 file).
+Status readSharedFlags(const Json& json, const std::string& where, SharedExportOptions& out)
+{
+    for (const SharedKey& entry : kSharedKeys) {
+        if (Status s = readFlag(json, entry.key, where, out.*entry.member); !s.ok()) return s;
+    }
+    return {};
+}
+
+// Reads the version 7 "shared" object.
+Status readShared(const Json& json, SharedExportOptions& out)
+{
+    const std::string where = "/shared";
+    if (!json.is_object()) return fail(ErrorCode::BadFile, "\"shared\" must be an object.", where);
+    if (Status s = checkFields(json, {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}, where); !s.ok()) return s;
+    SharedExportOptions shared;
+    if (Status s = readSharedFlags(json, where, shared); !s.ok()) return s;
+    out = shared;
+    return {};
+}
+
+// Reads the options of one engine link. A version 6 file still keeps the shared choices in the link; pass legacyShared
+// to read them into it. Without it those keys are unknown fields.
+Status readEngineLink(const Json& json, const std::string& where, EngineLinkOptions& out, SharedExportOptions* legacyShared = nullptr)
 {
     if (!json.is_object()) return fail(ErrorCode::BadFile, "The options of a link must be an object.", where);
-    if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "atlas", "trim_sheets", "bake_wear", "target",
-                                  "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer",
-                                  "split_interior", "exterior_version", "building_type",
-                                  "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
-                                  "nanite", "lods", "light_distance", "openings", "openings_radius",
-                                  "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room",
-                                  "light_shadows"},
-                    where);
-        !s.ok()) {
-        return s;
+    if (legacyShared) {
+        if (Status s = readSharedFlags(json, where, *legacyShared); !s.ok()) return s;
+    }
+    const auto known = [&](const char* key) {
+        return legacyShared && std::any_of(std::begin(kSharedKeys), std::end(kSharedKeys), [&](const SharedKey& k) { return std::string_view(k.key) == key; });
+    };
+    for (const auto& item : json.items()) {
+        if (known(item.key().c_str())) continue;
+        static constexpr const char* kLinkKeys[] = {
+            "pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "target",
+            "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer", "building_type",
+            "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
+            "nanite", "lods", "light_distance", "openings", "openings_radius",
+            "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room", "light_shadows"};
+        if (std::none_of(std::begin(kLinkKeys), std::end(kLinkKeys), [&](const char* k) { return item.key() == k; })) {
+            return fail(ErrorCode::BadFile, "Unknown field \"" + item.key() + "\".", where + "/" + item.key());
+        }
     }
     EngineLinkOptions link;
     if (Status s = readFlag(json, "pack_materials", where, link.packMaterials); !s.ok()) return s;
@@ -644,8 +684,6 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readContentPath(json, "light_class", where, link.lightClass); !s.ok()) return s;
     if (Status s = readFlag(json, "spatially_loaded", where, link.spatiallyLoaded); !s.ok()) return s;
     if (Status s = readContentPath(json, "hlod_layer", where, link.hlodLayer); !s.ok()) return s;
-    if (Status s = readFlag(json, "split_interior", where, link.splitInterior); !s.ok()) return s;
-    if (Status s = readFlag(json, "exterior_version", where, link.exteriorVersion); !s.ok()) return s;
     if (const auto type = json.find("building_type"); type != json.end() && !type->is_null()) {
         if (!type->is_string() || (!type->get<std::string>().empty() && !isBuildingType(type->get<std::string>()))) {
             return fail(ErrorCode::BadFile, "\"building_type\" must be up to 40 letters, digits, spaces, \"_\" or \"-\", or null.",
@@ -653,9 +691,6 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
         }
         link.buildingType = type->get<std::string>();
     }
-    if (Status s = readFlag(json, "atlas", where, link.atlas); !s.ok()) return s;
-    if (Status s = readFlag(json, "trim_sheets", where, link.trimSheets); !s.ok()) return s;
-    if (Status s = readFlag(json, "bake_wear", where, link.bakeWear); !s.ok()) return s;
     if (const auto variation = json.find("variation"); variation != json.end()) {
         if (Status s = engineVariationFromJson(*variation, where + "/variation", link.variation); !s.ok()) return s;
     }
@@ -767,12 +802,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.lightClass.empty()) json["light_class"] = link.lightClass;
     if (!link.spatiallyLoaded) json["spatially_loaded"] = false;
     if (!link.hlodLayer.empty()) json["hlod_layer"] = link.hlodLayer;
-    if (link.splitInterior) json["split_interior"] = true;
-    if (link.exteriorVersion) json["exterior_version"] = true;
     if (!link.buildingType.empty()) json["building_type"] = link.buildingType;
-    if (link.atlas) json["atlas"] = true;
-    if (link.trimSheets) json["trim_sheets"] = true;
-    if (link.bakeWear) json["bake_wear"] = true;
     if (link.variation != EngineVariation{}) json["variation"] = engineVariationToJson(link.variation);
     if (!link.copyVariations.empty()) {
         Json copies = Json::object();
@@ -813,6 +843,7 @@ ExportOptions storedOptions(const ExportOptions& options)
     stored.groups = options.groups;
     stored.licenses = options.licenses;
     stored.plain = options.plain;
+    stored.shared = options.shared;
     for (const auto& [id, link] : options.links) {
         if (link != EngineLinkOptions{}) stored.links.emplace(id, link);
     }
@@ -917,6 +948,16 @@ EngineLinkOptions engineLinkOptions(const ExportOptions& options, std::string_vi
     return it == options.links.end() ? EngineLinkOptions{} : it->second;
 }
 
+// Switches on in the shaping every choice the project saved as shared.
+void applySharedExportOptions(ExportShaping& shaping, const SharedExportOptions& shared)
+{
+    shaping.atlas = shaping.atlas || shared.atlas;
+    shaping.trimSheet = shaping.trimSheet || shared.trimSheets;
+    shaping.bakeWear = shaping.bakeWear || shared.bakeWear;
+    shaping.splitInterior = shaping.splitInterior || shared.splitInterior;
+    shaping.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
+}
+
 // Whether a link sends the grouped export.
 bool linkGrouped(const EngineLinkOptions& options, const Project& project)
 {
@@ -959,6 +1000,13 @@ Json exportOptionsToJson(const ExportOptions& options)
         if (link != EngineLinkOptions{}) links[id] = engineLinkToJson(link);
     }
     json["links"] = std::move(links);
+    if (options.shared != SharedExportOptions{}) {
+        Json shared = Json::object();
+        for (const SharedKey& entry : kSharedKeys) {
+            if (options.shared.*entry.member) shared[entry.key] = true;
+        }
+        json["shared"] = std::move(shared);
+    }
     if (options.plain != PlainExportOptions{}) {
         const PlainExportOptions defaults;
         Json plain = Json::object();
@@ -1003,7 +1051,9 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
         if (Status s = checkFields(json, {"format", "version", "groups", "kit", "gameplay", "licenses"}, ""); !s.ok()) return bad(s);
     } else if (fileVersion == 4) {
         if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links"}, ""); !s.ok()) return bad(s);
-    } else if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links", "plain"}, ""); !s.ok()) {
+    } else if (fileVersion <= 6) {
+        if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links", "plain"}, ""); !s.ok()) return bad(s);
+    } else if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links", "plain", "shared"}, ""); !s.ok()) {
         return bad(s);
     }
 
@@ -1082,9 +1132,15 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
         if (Status s = checkFields(*links, {"unreal"}, "/links"); !s.ok()) return bad(s);
         for (const auto& item : links->items()) {
             EngineLinkOptions link;
-            if (Status s = readEngineLink(item.value(), "/links/" + item.key(), link); !s.ok()) return bad(s);
+            // A version 6 file keeps the shared choices in its link; they become the shared choices of version 7.
+            if (Status s = readEngineLink(item.value(), "/links/" + item.key(), link, fileVersion <= 6 ? &options.shared : nullptr); !s.ok()) {
+                return bad(s);
+            }
             if (link != EngineLinkOptions{}) options.links[item.key()] = std::move(link);
         }
+    }
+    if (const auto shared = json.find("shared"); shared != json.end()) {
+        if (Status s = readShared(*shared, options.shared); !s.ok()) return bad(s);
     }
     if (const auto plain = json.find("plain"); plain != json.end()) {
         if (Status s = readPlainOptions(*plain, options.plain); !s.ok()) return bad(s);
@@ -1174,8 +1230,15 @@ ExportOptionsRepair repairExportOptions(const fs::path& projectFolder)
         if (links != json.end() && links->is_object()) {
             const auto saved = links->find(std::string(kUnrealLinkId));
             EngineLinkOptions link;
-            if (saved != links->end() && readEngineLink(*saved, "/links/unreal", link).ok()) unreal = link;
+            SharedExportOptions legacy;
+            if (saved != links->end() && readEngineLink(*saved, "/links/unreal", link, &legacy).ok()) {
+                unreal = link;
+                fresh.shared = legacy;
+            }
         }
+        const auto shared = json.find("shared");
+        SharedExportOptions savedShared;
+        if (shared != json.end() && readShared(*shared, savedShared).ok()) fresh.shared = savedShared;
         if (unreal != EngineLinkOptions{}) fresh.links[std::string(kUnrealLinkId)] = unreal;
         const auto licenses = json.find("licenses");
         if (licenses != json.end() && licenses->is_object()) {

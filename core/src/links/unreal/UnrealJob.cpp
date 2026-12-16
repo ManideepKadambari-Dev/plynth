@@ -270,11 +270,11 @@ Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<s
 // The job's "looks" (issues 245, 253 and 257) from the link's options, or null when every one of them is at its
 // default. Far glass is on by default, so a normal send carries looks with only the far glass distance; a link that
 // turned far glass off and set nothing else sends none.
-Json unrealLooksJson(const EngineLinkOptions& options)
+Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions& shared)
 {
     const bool varied = options.variation != EngineVariation{};
     const bool farGlass = options.farGlassDistance > 0.0;
-    if (!varied && options.copyVariations.empty() && !options.bakeWear && !farGlass && !options.fakeInteriors) return nullptr;
+    if (!varied && options.copyVariations.empty() && !shared.bakeWear && !farGlass && !options.fakeInteriors) return nullptr;
     Json copies = Json::array();
     for (const auto& [label, variation] : options.copyVariations) {
         Json entry = Json::object();
@@ -286,7 +286,7 @@ Json unrealLooksJson(const EngineLinkOptions& options)
     Json looks = Json::object();
     looks["variation"] = varied ? engineVariationToJson(options.variation) : Json(nullptr);
     looks["copies"] = std::move(copies);
-    looks["shape_wear"] = options.bakeWear;
+    looks["shape_wear"] = shared.bakeWear;
     looks["far_glass"] = farGlass ? Json{{"distance", options.farGlassDistance}} : Json(nullptr);
     looks["fake_interiors"] = options.fakeInteriors;
     return looks;
@@ -417,7 +417,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         choices["cull_classes"] = std::move(list);
     }
     if (!choices.empty()) job["export_choices"] = std::move(choices);
-    if (Json looks = unrealLooksJson(delivery.options); !looks.is_null()) job["looks"] = std::move(looks);
+    if (Json looks = unrealLooksJson(delivery.options, delivery.shared); !looks.is_null()) job["looks"] = std::move(looks);
     if (!delivery.reuse) job["reuse"] = false;
     // The draw cost switches of the link, each written only when it is not the default.
     if (!delivery.options.nanite) job["nanite"] = false;

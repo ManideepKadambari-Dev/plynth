@@ -16,7 +16,7 @@ class QSpinBox;
 
 namespace plynth::app {
 
-// The "Game budget" section of the Export details: the project's quality target and the numbers of its budget, five that always apply and four limits that are off until set.
+// The "Game budget" section of the Export options block on the Export page: the project's quality target and the numbers of its budget, five that always apply and four limits that are off until set.
 // A change that core accepts is announced with budgetEdited, a target picked with qualityTargetPicked; the window
 // runs it as a command and shows the project's budget again.
 class ExportBudgetGroup : public QWidget {

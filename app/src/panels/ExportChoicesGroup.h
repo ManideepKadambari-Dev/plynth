@@ -19,7 +19,7 @@ class QSpinBox;
 
 namespace plynth::app {
 
-// The "Lighter exports" section of the Export details: four choices that are all off until the user turns them
+// The "Lighter exports" section of the Export options block on the Export page: four choices that are all off until the user turns them
 // on (BudgetChoices.h). Smaller textures for the textures of one kind of part, a light budget, a cull distance for
 // small props and a far version of the building. Nothing is lowered unless a choice here is on. A change that core
 // accepts is announced with budgetEdited; the window runs it as a command and shows the project's budget again.

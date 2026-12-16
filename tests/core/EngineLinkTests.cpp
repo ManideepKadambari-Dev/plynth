@@ -838,8 +838,8 @@ TEST_CASE("the link's split and outside only switches reach the export and its j
 
     ExportOptionsRead read = readExportOptions(f.projectFolder);
     requireOk(read.status);
-    read.options.links[std::string(kUnrealLinkId)].splitInterior = true;
-    read.options.links[std::string(kUnrealLinkId)].exteriorVersion = true;
+    read.options.shared.splitInterior = true;
+    read.options.shared.exteriorVersion = true;
     requireOk(writeExportOptions(f.projectFolder, read.options));
     const EngineLinkReport report = runEngineLink(f.request);
     requireOk(report.status);
