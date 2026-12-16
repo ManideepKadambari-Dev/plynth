@@ -556,6 +556,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(home_, &HomeScreen::openSampleRequested, this, [this](const QString& file) { startNewProject(file); });
     connect(home_, &HomeScreen::setupRequested, this, &MainWindow::openSetupCheck);
+    connect(home_, &HomeScreen::settingsRequested, this, &MainWindow::showSettingsFolders);
     connect(home_, &HomeScreen::helpPageRequested, this, [this](const QString& page) { guide_->openHelp(page); });
     connect(home_, &HomeScreen::backRequested, this, &MainWindow::showWork);
     connect(canvas_, &PlanCanvas::zoomChanged, this, [this](double zoom) {
