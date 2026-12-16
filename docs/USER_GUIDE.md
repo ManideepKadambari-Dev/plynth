@@ -118,7 +118,7 @@ Below the groups are the rows that open other parts of the app: **Assets**, **Ma
 
 - **Folders**: the library folder, the projects folder and the Blender to use. A folder that is not a library can be made into one. **Use newest** goes back to the newest Blender Plynth finds.
 - **Interface**: the interface size (100, 125 or 150 percent), which applies after a restart, and how often the open project is autosaved (10 to 600 seconds, 30 by default).
-- **Coding assistant**: sets up a coding assistant you run yourself.
+- **Coding assistant**: connects one you run yourself to the command line, as the AI integration guide explains.
 
 The same values are set from the command line with `plynth settings set`. Anything that needs a library folder shows **Choose a library folder** with an **Open Settings** button.
 
