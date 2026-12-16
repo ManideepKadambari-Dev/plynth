@@ -1762,6 +1762,7 @@
                   "height": { "type": "number", "exclusiveMinimum": 0 }
                 }
               },
+              "scale": { "description": "Issue 329. The factor the asset's mesh is scaled by along its own x, y and z (size over the asset's library size), applied before the turns. Left out when the item has its library size.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } },
               "wall": { "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
               "materials": {
                 "type": "array",

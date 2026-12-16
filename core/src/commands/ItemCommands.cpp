@@ -444,9 +444,20 @@ Status SwapItemAssetCommand::apply(Project& project)
         swapped.materials.clear();
         swapped.hiddenParts.clear();
     }
+    const bool sameAsset = swapped.asset == asset_ && !found.item->generator;
     swapped.asset = asset_;
     swapped.generator.reset();
-    swapped.size = size_;
+    if (sameAsset && swapped.assetSize) {
+        // The user's own size stays; the library's new size becomes what it is scaled from.
+        if (size_ == swapped.size) {
+            swapped.assetSize.reset();
+        } else {
+            swapped.assetSize = size_;
+        }
+    } else {
+        swapped.assetSize.reset();
+        swapped.size = size_;
+    }
     Item plain = swapped;
     plain.wall.reset();
     if (const Status s = checkItemPlacement(*found.floor, plain); !s.ok()) return s;
@@ -455,7 +466,7 @@ Status SwapItemAssetCommand::apply(Project& project)
     }
     if (swapped.wall) {
         const double centre = itemCentreHeight(*found.item);
-        swapped.z = std::max(0.0, centre - size_.height / 2.0);
+        swapped.z = std::max(0.0, centre - swapped.size.height / 2.0);
         if (const Status s = checkItemPlacement(*found.floor, swapped); !s.ok()) return s;
         if (const Status s = poseOnWall(*found.floor, swapped); !s.ok()) return s;
         setRoomFromPosition(*found.floor, swapped);
@@ -479,6 +490,84 @@ unsigned SwapItemAssetCommand::changes() const
 Id SwapItemAssetCommand::floorId() const
 {
     return floorId_;
+}
+
+SetItemSizeCommand::SetItemSizeCommand(Id itemId, std::optional<ItemSize> size, int mergeKey)
+    : itemId_(std::move(itemId)), size_(size), mergeKey_(mergeKey)
+{
+}
+
+std::string SetItemSizeCommand::name() const
+{
+    return size_ ? "Set item size" : "Reset item size";
+}
+
+// Gives the item its own size, or the library size back. A wall item keeps its centre height and is put flush again.
+Status SetItemSizeCommand::apply(Project& project)
+{
+    const Located found = locate(project, itemId_);
+    if (!found.item) return noItem(itemId_);
+    if (isGeneratorItem(*found.item)) {
+        return fail(ErrorCode::InvalidValue, "The size of the generator item " + itemId_ + " comes from its values.");
+    }
+    if (size_) {
+        const double sides[] = {size_->width, size_->depth, size_->height};
+        for (const double side : sides) {
+            if (!std::isfinite(side) || side < kItemSizeMin || side > kItemSizeMax) {
+                return fail(ErrorCode::InvalidValue, "Each side of an item must be from 0.01 m to 100 m.");
+            }
+        }
+    }
+    Item swapped = *found.item;
+    const ItemSize library = itemAssetSize(swapped);
+    swapped.size = size_.value_or(library);
+    if (swapped.size == library) {
+        swapped.assetSize.reset();
+    } else {
+        swapped.assetSize = library;
+    }
+    Item plain = swapped;
+    plain.wall.reset();
+    if (const Status s = checkItemPlacement(*found.floor, plain); !s.ok()) return s;
+    if (swapped.onCeiling) {
+        if (const Status s = hangFromCeiling(*found.floor, swapped); !s.ok()) return s;
+    }
+    if (swapped.wall) {
+        const double centre = itemCentreHeight(*found.item);
+        swapped.z = std::max(0.0, centre - swapped.size.height / 2.0);
+        if (const Status s = checkItemPlacement(*found.floor, swapped); !s.ok()) return s;
+        if (const Status s = poseOnWall(*found.floor, swapped); !s.ok()) return s;
+        setRoomFromPosition(*found.floor, swapped);
+    }
+    floorId_ = found.floor->id;
+    previous_ = *found.item;
+    replaceKeepingStack(*found.floor, *found.item, std::move(swapped), stacked_);
+    return {};
+}
+
+void SetItemSizeCommand::undo(Project& project)
+{
+    restore(project, floorId_, previous_, stacked_);
+}
+
+unsigned SetItemSizeCommand::changes() const
+{
+    return Change::Items;
+}
+
+Id SetItemSizeCommand::floorId() const
+{
+    return floorId_;
+}
+
+// Folds a later size of the same item with the same key into this one.
+bool SetItemSizeCommand::mergeWith(const Command& next)
+{
+    const auto* other = dynamic_cast<const SetItemSizeCommand*>(&next);
+    if (!other || mergeKey_ == 0 || other->mergeKey_ != mergeKey_ || other->itemId_ != itemId_) return false;
+    size_ = other->size_;
+    detail::mergeSaved(stacked_, other->stacked_);
+    return true;
 }
 
 SetItemWallCommand::SetItemWallCommand(Id itemId, std::optional<Id> wallId) : itemId_(std::move(itemId)), wallId_(std::move(wallId)) {}

@@ -39,6 +39,7 @@ std::optional<Item> swapped(const Floor& floor, const Item& item, const AssetCho
 {
     Item out = item;
     out.asset = to.id;
+    out.assetSize.reset();
     out.size = to.size;
     if (item.wall) {
         const WallItemSpot spot = wallItemSpot(floor, item);

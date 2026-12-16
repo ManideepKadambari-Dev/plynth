@@ -527,7 +527,7 @@ Json partAssetToJson(const PartAsset& asset)
 Item readItem(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "asset", "room", "x", "y", "z", "rotation", "wall", "size", "generator", "on", "materials",
-                            "hidden_parts", "tilt_x", "tilt_y", "on_ceiling"});
+                            "hidden_parts", "tilt_x", "tilt_y", "on_ceiling", "asset_size"});
     Item it;
     it.id = getString(j, "id", where);
     if (!j.contains("asset")) refuse("The field \"asset\" is missing.", child(where, "asset"));
@@ -548,6 +548,15 @@ Item readItem(const Json& j, const std::string& where)
     it.size.width = getNumber(*sit, "width", at);
     it.size.depth = getNumber(*sit, "depth", at);
     it.size.height = getNumber(*sit, "height", at);
+    if (auto ait = j.find("asset_size"); ait != j.end() && !ait->is_null()) {
+        const std::string aat = child(where, "asset_size");
+        expectObject(*ait, aat, {"width", "depth", "height"});
+        ItemSize library;
+        library.width = getNumber(*ait, "width", aat);
+        library.depth = getNumber(*ait, "depth", aat);
+        library.height = getNumber(*ait, "height", aat);
+        it.assetSize = library;
+    }
     it.on = getOptionalString(j, "on", where);
     it.tiltX = getNumberOr(j, "tilt_x", where, 0.0);
     it.tiltY = getNumberOr(j, "tilt_y", where, 0.0);
@@ -2251,6 +2260,13 @@ Json planToJson(const Plan& plan)
             size["depth"] = it.size.depth;
             size["height"] = it.size.height;
             ji["size"] = std::move(size);
+            if (it.assetSize) {
+                Json library = Json::object();
+                library["width"] = it.assetSize->width;
+                library["depth"] = it.assetSize->depth;
+                library["height"] = it.assetSize->height;
+                ji["asset_size"] = std::move(library);
+            }
             ji["generator"] = it.generator ? generatorUseToJson(*it.generator) : Json(nullptr);
             ji["on"] = optString(it.on);
             if (it.tiltX != 0.0) ji["tilt_x"] = it.tiltX;
@@ -3112,6 +3128,13 @@ Status migratePlan17To18(Json&)
     return {};
 }
 
+// Version 18 to 19: nothing is added, because an item's "asset_size" (issue 329) is optional and an older item reads
+// as one at its library size.
+Status migratePlan18To19(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -3197,7 +3220,7 @@ std::span<const Migration> planMigrations()
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
                                                   {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12},
                                                   {12, migratePlan12To13}, {13, migratePlan13To14}, {14, migratePlan14To15}, {15, migratePlan15To16},
-                                                  {16, migratePlan16To17}, {17, migratePlan17To18}};
+                                                  {16, migratePlan16To17}, {17, migratePlan17To18}, {18, migratePlan18To19}};
     return steps;
 }
 
