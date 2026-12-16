@@ -2,7 +2,9 @@
 
 #include "plynth/core/Library.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/Settings.h"
 
+#include <algorithm>
 #include <string>
 #include <system_error>
 
@@ -58,6 +60,21 @@ Status checkTriangleWarning(long long triangles)
 {
     if (triangles >= 1) return {};
     return fail(ErrorCode::InvalidValue, "The triangle warning must be at least 1.");
+}
+
+// Refuses an interface scale the app does not offer.
+Status checkInterfaceScale(long long percent)
+{
+    if (std::find(kInterfaceScales.begin(), kInterfaceScales.end(), percent) != kInterfaceScales.end()) return {};
+    return fail(ErrorCode::InvalidValue, "The interface scale must be 100, 125 or 150.");
+}
+
+// Refuses an autosave interval outside the allowed range.
+Status checkAutosaveSeconds(long long seconds)
+{
+    if (seconds >= kMinAutosaveSeconds && seconds <= kMaxAutosaveSeconds) return {};
+    return fail(ErrorCode::InvalidValue, "The autosave interval must be " + std::to_string(kMinAutosaveSeconds) +
+                                             " to " + std::to_string(kMaxAutosaveSeconds) + " seconds.");
 }
 
 }

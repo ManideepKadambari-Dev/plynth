@@ -33,4 +33,10 @@ BlenderPickCheck checkBlenderChoice(const std::filesystem::path& file, std::stop
 // InvalidValue "The triangle warning must be at least 1." below 1.
 Status checkTriangleWarning(long long triangles);
 
+// InvalidValue "The interface scale must be 100, 125 or 150." for any other percent.
+Status checkInterfaceScale(long long percent);
+
+// InvalidValue "The autosave interval must be 10 to 600 seconds." outside the range.
+Status checkAutosaveSeconds(long long seconds);
+
 }

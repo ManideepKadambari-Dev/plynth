@@ -95,6 +95,28 @@ TEST_CASE("settings set refuses bad values", "[cli][settings]") {
     CHECK_FALSE(std::filesystem::exists(plynth::settingsFile()));
 }
 
+TEST_CASE("settings set saves the interface scale and the autosave interval", "[cli][settings]") {
+    clearSettings();
+    const auto shown = runChecked({"settings", "show"});
+    CHECK(shown.answer.at("result").at("settings").at("interface_scale") == 100);
+    CHECK(shown.answer.at("result").at("settings").at("autosave_seconds") == 30);
+
+    const auto set = runChecked({"settings", "set", "--interface-scale", "125", "--autosave-seconds", "90"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(set.answer.at("result").at("settings").at("interface_scale") == 125);
+    const auto saved = nlohmann::json::parse(readFile(plynth::settingsFile()));
+    CHECK(saved.at("interface_scale") == 125);
+    CHECK(saved.at("autosave_seconds") == 90);
+
+    const auto badScale = runChecked({"settings", "set", "--interface-scale", "110"});
+    CHECK(errorCode(badScale) == "invalid_value");
+    CHECK(badScale.answer.at("error").at("message") == "The interface scale must be 100, 125 or 150.");
+    CHECK(errorCode(runChecked({"settings", "set", "--autosave-seconds", "5"})) == "invalid_value");
+    CHECK(errorCode(runChecked({"settings", "set", "--autosave-seconds", "601"})) == "invalid_value");
+    CHECK(nlohmann::json::parse(readFile(plynth::settingsFile())).at("interface_scale") == 125);
+    clearSettings();
+}
+
 TEST_CASE("settings set refuses with the sentences of the app's setup check", "[cli][settings]") {
     clearSettings();
     TempFolder temp("settings-sentences");

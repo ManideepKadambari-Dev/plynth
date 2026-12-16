@@ -7225,10 +7225,10 @@ plynth settings show
 ```
 
 ```json
-{"ok":true,"command":"settings show","result":{"file":"D:/Demo/config/settings.json","exists":true,"settings":{"library":"D:/Demo/Library","projects":"D:/Demo/Projects","blender":null,"keep_imported_zips":false,"triangle_warning":500000,"update_check":true,"setup_checked_version":null,"recent_projects":[],"side_panel":{"open":true,"width":0,"tab":"selection","folds":{}},"bottom_panel":{"open":false,"height":0,"tab":"terminal"},"rail":{"pinned":false},"export_page":{"own_window":false},"windows":{}}}}
+{"ok":true,"command":"settings show","result":{"file":"D:/Demo/config/settings.json","exists":true,"settings":{"library":"D:/Demo/Library","projects":"D:/Demo/Projects","blender":null,"keep_imported_zips":false,"triangle_warning":500000,"update_check":true,"setup_checked_version":null,"recent_projects":[],"side_panel":{"open":true,"width":0,"tab":"selection","folds":{}},"bottom_panel":{"open":false,"height":0,"tab":"problems"},"rail":{"pinned":false},"export_page":{"own_window":false},"windows":{},"interface_scale":100,"autosave_seconds":30}}}
 ```
 
-`recent_projects` is the list `project recent` prints, with its own `path`, `name` and `last_opened`. `side_panel`, `bottom_panel`, `rail`, `export_page` and `windows` are where the app left its inspector, bottom panel, tool rail, Export page and its own windows; only the app changes them. `side_panel.tab` is `selection`, `project` or `floor`, and `side_panel.folds` lists the inspector sections you opened or closed. `bottom_panel.tab` is `terminal`, `problems` or `build_log`, and a `height` of 0 means the standard height. `rail.pinned` is true when the tool rail is kept open with its labels. `export_page.own_window` is true when the Export page opens in a window of its own. `exists` is false until something has been saved, and the settings then show their defaults. `library`, `projects` and `blender` are `null` when not set. `blender` null means Plynth uses the newest supported Blender it finds.
+`recent_projects` is the list `project recent` prints, with its own `path`, `name` and `last_opened`. `side_panel`, `bottom_panel`, `rail`, `export_page` and `windows` are where the app left its inspector, bottom panel, tool rail, Export page and its own windows; only the app changes them. `side_panel.tab` is `selection`, `project`, `floor` or `terminal`, and `side_panel.folds` lists the inspector sections you opened or closed. `bottom_panel.tab` is `problems` or `build_log` (a file from before the terminal moved to the side panel reads `terminal` as `problems`), and a `height` of 0 means the standard height. `rail.pinned` is true when the tool rail is kept open with its labels. `export_page.own_window` is true when the Export page opens in a window of its own. `interface_scale` is the size of everything in the app in percent and `autosave_seconds` is how often the open project is autosaved. `exists` is false until something has been saved, and the settings then show their defaults. `library`, `projects` and `blender` are `null` when not set. `blender` null means Plynth uses the newest supported Blender it finds.
 
 ### settings set
 
@@ -7248,6 +7248,8 @@ Options (give at least one):
 - `--keep-zips <true|false>`: keep a zip after its asset was imported instead of moving it to the Recycle Bin.
 - `--update-check <true|false>`: whether the app looks for a newer Plynth when it starts. The default is true. The installer has a tick box that turns it off for the installing user; setup never turns it on, and an update leaves your choice alone. Asking by hand with `update --check` works either way.
 - `--triangle-warning <n>`: imports with more triangles than this get the `high_polycount` warning.
+- `--interface-scale <100|125|150>`: the size of everything in the app, in percent. The app applies it the next time it starts.
+- `--autosave-seconds <n>`: how often the app autosaves the open project, from 10 to 600 seconds. The default is 30.
 
 The answer is the same as `settings show`. The checks and their sentences are the ones the app's setup check and Settings use, so both refuse the same values:
 
@@ -7256,7 +7258,7 @@ The answer is the same as `settings show`. The checks and their sentences are th
 | `no_library` | "<folder> is not a Plynth library. Run plynth library init there, or pick another folder." |
 | `not_found` | "The projects folder <folder> does not exist." |
 | `blender_not_found` | "<file> is not a file.", or "<file> cannot be used: <why>" for a Blender that does not start, whose version cannot be read, or that is older than 4.2. |
-| `invalid_value` | "The triangle warning must be at least 1." |
+| `invalid_value` | "The triangle warning must be at least 1.", "The interface scale must be 100, 125 or 150.", or "The autosave interval must be 10 to 600 seconds." |
 
 There is no thumbnail engine setting any more. Thumbnails are always drawn with Eevee, and `--thumbnail-engine` is refused as an unknown option (`bad_arguments`). A settings file from an older Plynth that still has `thumbnail_engine` is read, and saved again as version 3 without it.
 

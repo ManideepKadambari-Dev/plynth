@@ -18,6 +18,10 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.6.2
+
+- **Settings file, version 8.** Version 8 adds `interface_scale` (100, 125 or 150 percent) and `autosave_seconds` (10 to 600), and a `terminal` tab in `side_panel`: the terminal moved from the bottom panel to the side panel. A version 7 file reads with a scale of 100 percent and an autosave every 30 seconds, and a bottom panel left on the Terminal tab opens on Problems. It is written as version 8 the next time Plynth saves its settings. A file saved as version 8 is refused by 0.6.1 and older. To go back, delete the new keys and set `"version": 7`, or delete the file and let the setup check make a new one. Your projects and library are not affected either way.
+
 ## Plynth 0.6.1
 
 - **Plan 18.** The plan gets the optional key `details` (parapet copings, slab edge bands, the assets that replace Plynth's details and the skirting and cornice rules per room type), the optional light plan keys of a light marker (`fixture`, `role`, `rotation`, `lumens`, `kelvin`, `ies`, `ies_brightness`, `scenes`, `planned`) and the optional `light_scene`. Each is written only when it is not the defaults, and the step from plan 17 adds nothing, so an older project builds as before with copings and slab edges off and every light at full. A plan saved by 0.6.1 is refused by 0.6.0 and older with `unsupported_version`.
