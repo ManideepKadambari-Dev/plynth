@@ -10,6 +10,7 @@
 #include "tools/ToolController.h"
 
 #include <plynth/core/BuildJob.h>
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Geometry.h>
@@ -276,8 +277,13 @@ void CanopyGroup::showMaterial(MaterialRow* row, const std::optional<std::string
     const Theme& t = Theme::instance();
     plynth::MaterialCatalog* catalog = controller_.library() ? controller_.library()->materialCatalog() : nullptr;
     const std::optional<plynth::MaterialRecord> record = catalog ? catalog->material(*material) : std::nullopt;
+    if (catalog == nullptr) {
+        row->setNoLibrary(fromCore(plynth::wordsFromId(*material)));
+        return;
+    }
     if (!record) {
-        row->setContent(QPixmap(), fromCore(*material), QString(), tr("not in the library"));
+        row->setContent(QPixmap(), fromCore(plynth::wordsFromId(*material)), QString(), tr("not in the library"));
+        row->setToolTip(tr("The id is %1.").arg(fromCore(*material)));
         return;
     }
     QPixmap swatch;

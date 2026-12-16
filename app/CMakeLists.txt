@@ -39,6 +39,8 @@ add_executable(plynth WIN32
     src/canvas/ZoomPill.cpp
     src/canvas/OpeningPaint.h
     src/canvas/OpeningPaint.cpp
+    src/canvas/LabelPlacer.h
+    src/canvas/LabelPlacer.cpp
     src/canvas/LightPaint.h
     src/canvas/LightPaint.cpp
     src/canvas/RailingPaint.h

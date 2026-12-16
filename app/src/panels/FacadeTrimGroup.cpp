@@ -7,6 +7,7 @@
 #include "widgets/EmptyState.h"
 
 #include <plynth/core/Document.h>
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/FacadeTrim.h>
 #include <plynth/core/TrimProfiles.h>
 #include <plynth/core/WallGeometry.h>
@@ -367,7 +368,7 @@ void FacadeTrimGroup::refreshPlanFrames()
             const QSignalBlocker blocker(combo);
             combo->clear();
             for (const plynth::Floor& floor : plan.floors)
-                combo->addItem(fromCore(floor.name.empty() ? floor.id : floor.name), fromCore(floor.id));
+                combo->addItem(fromCore(plynth::floorDisplayName(plan, floor)), fromCore(floor.id));
         }
         setCombo(pfFrom_, fromCore(picked->fromFloor));
         setCombo(pfTo_, fromCore(picked->toFloor));

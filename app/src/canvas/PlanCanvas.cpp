@@ -28,6 +28,7 @@
 #include <QToolTip>
 #include <QPixmap>
 #include <QFontMetrics>
+#include <QFontMetricsF>
 #include <QPolygonF>
 #include <QScrollBar>
 #include <QWheelEvent>
@@ -536,6 +537,7 @@ void PlanCanvas::drawForeground(QPainter* painter, const QRectF& rect)
 void PlanCanvas::paintOverlay(QPainter* painter)
 {
     const Theme& t = Theme::instance();
+    labels_.clear();
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
 
@@ -579,7 +581,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     painter->setPen(Qt::NoPen);
     painter->setBrush(roomFill);
     for (const OverlayRoom& room : overlay_.rooms)
-        if (!(selectionKind_ == SelectionKind::Room && room.id == selectionId_))
+        if (!(isSelected(SelectionKind::Room, room.id)))
             painter->drawPath(room.floor);
 
     QColor blue = t.planLine();
@@ -598,14 +600,14 @@ void PlanCanvas::paintOverlay(QPainter* painter)
         painter->setPen(Qt::NoPen);
     }
 
-    if (selectionKind_ == SelectionKind::Room) {
+    {
         QColor amberFill = t.planSelection();
         amberFill.setAlpha(t.roomFillAlpha());
         QPen outline(t.planSelection());
         outline.setCosmetic(true);
         outline.setWidth(2);
         for (const OverlayRoom& room : overlay_.rooms) {
-            if (room.id != selectionId_)
+            if (!isSelected(SelectionKind::Room, room.id))
                 continue;
             painter->setPen(Qt::NoPen);
             painter->setBrush(amberFill);
@@ -615,13 +617,13 @@ void PlanCanvas::paintOverlay(QPainter* painter)
             painter->drawPath(room.floor);
         }
     }
-    if (selectionKind_ == SelectionKind::Wall) {
+    {
         QColor amber = t.planSelection();
         amber.setAlpha(230);
         painter->setPen(Qt::NoPen);
         painter->setBrush(amber);
         for (const OverlayWall& wall : overlay_.walls)
-            if (wall.id == selectionId_)
+            if (isSelected(SelectionKind::Wall, wall.id))
                 painter->drawPath(wall.outline);
     }
     paintOverhang(painter);
@@ -634,10 +636,10 @@ void PlanCanvas::paintOverlay(QPainter* painter)
         for (const OverlayStair& stair : overlay_.arriving)
             paintArrivingStair(*painter, stair, view);
         for (const OverlayStair& stair : overlay_.stairs)
-            if (!(selectionKind_ == SelectionKind::Stair && stair.id == selectionId_))
+            if (!(isSelected(SelectionKind::Stair, stair.id)))
                 paintStair(*painter, stair, view, StairLook::Normal);
         for (const OverlayStair& stair : overlay_.stairs)
-            if (selectionKind_ == SelectionKind::Stair && stair.id == selectionId_)
+            if (isSelected(SelectionKind::Stair, stair.id))
                 paintStair(*painter, stair, view, StairLook::Selected);
     }
     paintItems(painter);
@@ -647,7 +649,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
         style.gap = false;
         style.outlineColor = t.planSelection();
         for (const OverlayOpening& opening : overlay_.openings) {
-            const bool selected = selectionKind_ == SelectionKind::Opening && opening.id == selectionId_;
+            const bool selected = isSelected(SelectionKind::Opening, opening.id);
             style.line = selected ? t.planSelection() : t.planLine();
             style.dashedFootprint = opening.problem;
             paintOpening(*painter, opening, view, style);
@@ -675,19 +677,18 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintLabels(painter);
     paintRoofLabels(painter);
     paintCanopyMarks(painter);
+    labels_.paint(*painter, QRectF(viewport()->rect()));
 
-    if (selectionKind_ == SelectionKind::Point) {
-        for (const OverlayPoint& point : overlay_.points) {
-            if (point.id != selectionId_)
-                continue;
-            const QPointF at = mapFromScene(point.position);
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(t.planSelection());
-            painter->drawEllipse(at, radius, radius);
-            painter->setPen(QPen(t.planSelection(), 2));
-            painter->setBrush(Qt::NoBrush);
-            painter->drawEllipse(at, radius + 4, radius + 4);
-        }
+    for (const OverlayPoint& point : overlay_.points) {
+        if (!isSelected(SelectionKind::Point, point.id))
+            continue;
+        const QPointF at = mapFromScene(point.position);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(t.planSelection());
+        painter->drawEllipse(at, radius, radius);
+        painter->setPen(QPen(t.planSelection(), 2));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawEllipse(at, radius + 4, radius + 4);
     }
 
     paintProposals(painter);
@@ -771,7 +772,7 @@ void PlanCanvas::paintRoofHatch(QPainter* painter)
     painter->save();
     painter->resetTransform();
     for (const OverlayRoof& roof : overlay_.roofs) {
-        const bool selected = selectionKind_ == SelectionKind::RoofSection && roof.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::RoofSection, roof.id);
         const QColor accent = selected ? t.planSelection() : t.planLine();
         const QPainterPath area = view.map(roof.area);
         QColor fill = accent;
@@ -801,12 +802,10 @@ void PlanCanvas::paintRoofLabels(QPainter* painter)
     if (!roofsVisible())
         return;
     const Theme& t = Theme::instance();
-    const QFont font = t.monoFont(t.sizeSmall());
-    const QFontMetrics metrics(font);
     QVector<QPainterPath> walls;
     bool wallsBuilt = false;
     for (const OverlayRoof& roof : overlay_.roofs) {
-        const bool selected = selectionKind_ == SelectionKind::RoofSection && roof.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::RoofSection, roof.id);
         const QColor accent = selected ? t.planSelection() : t.planLine();
         if (roof.arrow) {
             const QPointF from = mapFromScene(roof.arrowFrom);
@@ -833,11 +832,9 @@ void PlanCanvas::paintRoofLabels(QPainter* painter)
         }
         if (roof.label.isEmpty())
             continue;
-        const int pad = t.unit();
-        QRectF pill(0, 0, metrics.horizontalAdvance(roof.label) + pad * 2.0, metrics.height() + pad);
-        pill.moveCenter(mapFromScene(roof.labelPoint));
-        if (!QRectF(viewport()->rect().adjusted(-200, -200, 200, 200)).intersects(pill))
-            continue;
+        LabelRequest request = chipLabel(roof.label, mapFromScene(roof.labelPoint), selected);
+        QRectF pill(QPointF(0.0, 0.0), labelSize(request));
+        pill.moveCenter(request.centre);
         if (!wallsBuilt) {
             for (const OverlayWall& wall : overlay_.walls)
                 walls.append(mapFromScene(wall.band));
@@ -845,15 +842,8 @@ void PlanCanvas::paintRoofLabels(QPainter* painter)
         }
         QRectF clear;
         if (findFreeSpot(pill, mapFromScene(roof.area), walls, &clear))
-            pill = clear;
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter->setPen(QPen(accent, 1.0));
-        painter->setBrush(backing);
-        painter->drawRoundedRect(pill, t.radius(), t.radius());
-        painter->setFont(font);
-        painter->setPen(t.sheetInk());
-        painter->drawText(pill, Qt::AlignCenter, roof.label);
+            request.centre = clear.center();
+        labels_.add(request);
     }
 }
 
@@ -875,8 +865,14 @@ void PlanCanvas::paintLights(QPainter* painter)
 {
     const Theme& t = Theme::instance();
     for (const OverlayLight& light : overlay_.lights) {
-        const bool selected = selectionKind_ == SelectionKind::Light && light.id == selectionId_;
-        paintLightMarker(*painter, QPointF(mapFromScene(light.position)), light.kind,
+        const bool selected = isSelected(SelectionKind::Light, light.id);
+        LightSymbol symbol;
+        symbol.mount = light.kind == 1 ? LightSymbol::Mount::Wall
+                       : light.kind == 2 ? LightSymbol::Mount::Standing
+                                         : LightSymbol::Mount::Ceiling;
+        symbol.shape = light.rect ? LightSymbol::Shape::Rect : LightSymbol::Shape::Point;
+        symbol.facing = light.facing;
+        paintLightSymbol(*painter, QPointF(mapFromScene(light.position)), symbol,
                          selected ? t.planSelection() : t.planLine(), t.sheet(), selected);
     }
 }
@@ -925,13 +921,13 @@ void PlanCanvas::paintLightStrips(QPainter* painter)
         QPolygonF points;
         for (const QPointF& point : strip.points)
             points << QPointF(mapFromScene(point));
-        paintLightStrip(*painter, pieces, points, strip.id, selected, strip.problem);
+        paintLightStrip(*painter, pieces, points, strip.label, selected, strip.problem, &labels_);
     };
     for (const OverlayLightStrip& strip : overlay_.lightStrips)
-        if (!(selectionKind_ == SelectionKind::LightStrip && strip.id == selectionId_))
+        if (!(isSelected(SelectionKind::LightStrip, strip.id)))
             paintOne(strip, false);
     for (const OverlayLightStrip& strip : overlay_.lightStrips)
-        if (selectionKind_ == SelectionKind::LightStrip && strip.id == selectionId_)
+        if (isSelected(SelectionKind::LightStrip, strip.id))
             paintOne(strip, true);
 }
 
@@ -975,9 +971,9 @@ void PlanCanvas::paintStairCores(QPainter* painter)
             painter->setPen(QPen(t.planLine(), 1.0, Qt::DashLine));
             painter->drawLine(outline[core.doorEdge], outline[(core.doorEdge + 1) % outline.size()]);
         }
-        painter->setPen(t.planLine());
-        painter->setFont(t.uiFont(t.sizeSmall()));
-        painter->drawText(outline.boundingRect().center() - QPointF(8.0, 0.0), core.id);
+        LabelRequest request = chipLabel(core.label, outline.boundingRect().center(), false);
+        request.within = outline;
+        labels_.add(request);
     }
     painter->restore();
 }
@@ -994,7 +990,7 @@ void PlanCanvas::paintDecks(QPainter* painter)
     painter->save();
     painter->resetTransform();
     for (const OverlayDeck& deck : overlay_.decks) {
-        const bool selected = selectionKind_ == SelectionKind::Deck && deck.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Deck, deck.id);
         const QColor accent = selected ? t.planSelection() : t.planLine();
         const QPolygonF outline = view.map(deck.outline);
         QPainterPath area;
@@ -1035,28 +1031,15 @@ void PlanCanvas::paintDecks(QPainter* painter)
     painter->restore();
 }
 
-// Paints the id of every deck in a small chip inside it, in canvas pixels.
+// Hands the name of every deck to the placer as a small chip inside it, in canvas pixels.
 void PlanCanvas::paintDeckLabels(QPainter* painter)
 {
-    const Theme& t = Theme::instance();
-    const QFont font = t.monoFont(t.sizeSmall());
-    const QFontMetrics metrics(font);
-    const int pad = t.unit();
+    Q_UNUSED(painter);
+    const QTransform view = viewportTransform();
     for (const OverlayDeck& deck : overlay_.decks) {
-        const bool selected = selectionKind_ == SelectionKind::Deck && deck.id == selectionId_;
-        QRectF pill(0, 0, metrics.horizontalAdvance(deck.id) + pad * 2.0, metrics.height() + pad);
-        pill.moveCenter(mapFromScene(deck.labelPoint));
-        const QRectF shown = mapFromScene(deck.outline).boundingRect();
-        if (pill.width() > shown.width() || pill.height() > shown.height())
-            continue;
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter->setPen(QPen(selected ? t.planSelection() : t.planLine(), 1.0));
-        painter->setBrush(backing);
-        painter->drawRoundedRect(pill, t.radius(), t.radius());
-        painter->setFont(font);
-        painter->setPen(t.sheetInk());
-        painter->drawText(pill, Qt::AlignCenter, deck.id);
+        LabelRequest request = chipLabel(deck.label, view.map(deck.labelPoint), isSelected(SelectionKind::Deck, deck.id));
+        request.within = view.map(deck.outline);
+        labels_.add(request);
     }
 }
 
@@ -1117,10 +1100,10 @@ void PlanCanvas::paintRailings(QPainter* painter)
         QVector<QLineF> joints;
         for (const QLineF& joint : railing.joints)
             joints << QLineF(QPointF(mapFromScene(joint.p1())), QPointF(mapFromScene(joint.p2())));
-        paintRailing(*painter, line, points, posts, joints, railing.glass, railing.id, selected, railing.problem);
+        paintRailing(*painter, line, points, posts, joints, railing.glass, railing.label, selected, railing.problem, &labels_);
     };
     const auto isSelected = [this](const OverlayRailing& railing) {
-        return selectionKind_ == SelectionKind::Railing && railing.id == selectionId_;
+        return isSelected(SelectionKind::Railing, railing.id);
     };
     for (const OverlayRailing& railing : overlay_.railings)
         if (!isSelected(railing))
@@ -1276,7 +1259,7 @@ void PlanCanvas::paintPergolas(QPainter* painter)
     const QTransform view = viewportTransform();
     const qreal dash = t.proposalDash();
     for (const OverlayPergola& entry : overlay_.pergolas) {
-        const bool selected = selectionKind_ == SelectionKind::Pergola && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Pergola, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QPen thin(accent, 0.75);
         painter->setPen(thin);
@@ -1304,7 +1287,7 @@ void PlanCanvas::paintColumns(QPainter* painter)
     const QTransform view = viewportTransform();
     const qreal dash = t.proposalDash();
     for (const OverlayColumn& entry : overlay_.columns) {
-        const bool selected = selectionKind_ == SelectionKind::Column && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Column, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
@@ -1329,7 +1312,7 @@ void PlanCanvas::paintBands(QPainter* painter)
     const QTransform view = viewportTransform();
     const qreal dash = t.proposalDash();
     for (const OverlayBand& entry : overlay_.bands) {
-        const bool selected = selectionKind_ == SelectionKind::Band && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Band, entry.id);
         QPen pen(selected ? t.planSelection() : t.planLine(), selected ? 2.5 : 2.0);
         if (entry.cornice)
             pen.setDashPattern({dash, dash});
@@ -1349,7 +1332,7 @@ void PlanCanvas::paintSlatScreens(QPainter* painter)
     const QTransform view = viewportTransform();
     const qreal dash = t.proposalDash();
     for (const OverlaySlatScreen& entry : overlay_.slatScreens) {
-        const bool selected = selectionKind_ == SelectionKind::SlatScreen && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::SlatScreen, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
@@ -1400,7 +1383,7 @@ void PlanCanvas::paintShells(QPainter* painter)
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     for (const OverlayShell& entry : overlay_.shells) {
-        const bool selected = selectionKind_ == SelectionKind::Shell && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Shell, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 2 : 1));
@@ -1468,7 +1451,7 @@ void PlanCanvas::paintAwnings(QPainter* painter)
     const QTransform view = viewportTransform();
     const qreal dash = t.proposalDash();
     for (const OverlayAwning& entry : overlay_.awnings) {
-        const bool selected = selectionKind_ == SelectionKind::Awning && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Awning, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
@@ -1493,7 +1476,7 @@ const OverlayDormer* PlanCanvas::dormer(const QString& id) const
 }
 
 // Paints every dormer of the shown floor over the roof: its cut, a thick line on its front, the ridge of a gable
-// one, and its id in a chip. The selected one is amber, one with a problem has a dashed amber outline, and one on
+// one, and its name in a chip. The selected one is amber, one with a problem has a dashed amber outline, and one on
 // no roof is a dashed ring at its front.
 void PlanCanvas::paintDormers(QPainter* painter)
 {
@@ -1501,12 +1484,10 @@ void PlanCanvas::paintDormers(QPainter* painter)
         return;
     const Theme& t = Theme::instance();
     const QTransform view = viewportTransform();
-    const QFont font = t.monoFont(t.sizeSmall());
-    const QFontMetrics metrics(font);
-    const int pad = t.unit();
+    const QFontMetrics metrics(t.monoFont(t.sizeSmall()));
     const qreal dash = t.proposalDash();
     for (const OverlayDormer& entry : overlay_.dormers) {
-        const bool selected = selectionKind_ == SelectionKind::Dormer && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Dormer, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QPen outline(accent, selected ? 2.0 : 1.5);
         if (entry.problem && !selected)
@@ -1540,16 +1521,7 @@ void PlanCanvas::paintDormers(QPainter* painter)
             painter->drawEllipse(front, radius, radius);
             centre = front + QPointF(0.0, -(radius + metrics.height()));
         }
-        QRectF pill(0, 0, metrics.horizontalAdvance(entry.id) + pad * 2.0, metrics.height() + pad);
-        pill.moveCenter(centre);
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter->setPen(QPen(accent, 1.0));
-        painter->setBrush(backing);
-        painter->drawRoundedRect(pill, t.radius(), t.radius());
-        painter->setFont(font);
-        painter->setPen(t.sheetInk());
-        painter->drawText(pill, Qt::AlignCenter, entry.id);
+        labels_.add(chipLabel(entry.label, centre, selected));
     }
 }
 
@@ -1622,7 +1594,7 @@ void PlanCanvas::paintCanopies(QPainter* painter)
     painter->save();
     painter->resetTransform();
     for (const OverlayCanopy& canopy : overlay_.canopies) {
-        const bool selected = selectionKind_ == SelectionKind::Canopy && canopy.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Canopy, canopy.id);
         const QColor accent = selected ? t.planSelection() : t.planLine();
         const QPainterPath area = view.map(canopy.area);
         QColor fill = accent;
@@ -1646,17 +1618,15 @@ void PlanCanvas::paintCanopies(QPainter* painter)
     painter->restore();
 }
 
-// Paints the posts of every canopy as a ring with a cross over the item, then the canopy's id in a chip. The
+// Paints the posts of every canopy as a ring with a cross over the item, then the canopy name in a chip. The
 // painter works in canvas pixels here.
 void PlanCanvas::paintCanopyMarks(QPainter* painter)
 {
     if (overlay_.canopies.isEmpty())
         return;
     const Theme& t = Theme::instance();
-    const QFont font = t.monoFont(t.sizeSmall());
-    const QFontMetrics metrics(font);
     for (const OverlayCanopy& canopy : overlay_.canopies) {
-        const bool selected = selectionKind_ == SelectionKind::Canopy && canopy.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Canopy, canopy.id);
         const QColor accent = selected ? t.planSelection() : t.planLine();
         for (const QPolygonF& post : canopy.posts) {
             const QPolygonF shown = mapFromScene(post);
@@ -1672,22 +1642,13 @@ void PlanCanvas::paintCanopyMarks(QPainter* painter)
         }
         if (canopy.label.isEmpty())
             continue;
-        const int pad = t.unit();
-        QRectF pill(0, 0, metrics.horizontalAdvance(canopy.label) + pad * 2.0, metrics.height() + pad);
-        pill.moveCenter(mapFromScene(canopy.labelPoint));
-        if (!QRectF(viewport()->rect().adjusted(-200, -200, 200, 200)).intersects(pill))
-            continue;
+        LabelRequest request = chipLabel(canopy.label, mapFromScene(canopy.labelPoint), selected);
+        QRectF pill(QPointF(0.0, 0.0), labelSize(request));
+        pill.moveCenter(request.centre);
         QRectF clear;
         if (findFreeSpot(pill, mapFromScene(canopy.area), {}, &clear))
-            pill = clear;
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter->setPen(QPen(accent, 1.0));
-        painter->setBrush(backing);
-        painter->drawRoundedRect(pill, t.radius(), t.radius());
-        painter->setFont(font);
-        painter->setPen(t.sheetInk());
-        painter->drawText(pill, Qt::AlignCenter, canopy.label);
+            request.centre = clear.center();
+        labels_.add(request);
     }
 }
 
@@ -1792,8 +1753,10 @@ bool PlanCanvas::event(QEvent* event)
 
 // Paints every placed item as its footprint at true size: paper fill, ink outline, a tick on the front
 // edge, a line on the back of a wall item, and the name when it fits. The selected one is amber, one with a
-// problem has a dashed amber outline, and a missing asset reads "Missing asset" with its id in mono. A
-// generator that needs an add-on has a solid amber outline and reads "Needs" and the add-on.
+// problem has a dashed amber outline, and a missing asset reads "Missing asset" with its name in mono. A
+// generator that needs an add-on has a solid amber outline and reads "Needs" and the add-on. An item whose
+// asset carries lights is drawn as a light fixture symbol, not as a square, and shows its footprint only while
+// it is selected or has a problem. The names go to the label placer.
 void PlanCanvas::paintItems(QPainter* painter)
 {
     if (overlay_.items.isEmpty())
@@ -1803,16 +1766,52 @@ void PlanCanvas::paintItems(QPainter* painter)
     fill.setAlpha(t.itemFillAlpha());
     const QFont nameFont = t.uiFont(t.sizeNormal());
     const QFont idFont = t.monoFont(t.sizeSmall());
-    const QVector<RoomChip> chips = roomChips();
-    const QFontMetrics nameMetrics(nameFont);
-    const QFontMetrics idMetrics(idFont);
     for (const OverlayItem& item : overlay_.items) {
         if (item.footprint.size() != 4)
             continue;
-        const bool selected = selectionKind_ == SelectionKind::Item && item.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::Item, item.id);
         QPolygonF shape;
         for (const QPointF& corner : item.footprint)
             shape << mapFromScene(corner);
+        const QPointF frontMid = (shape[2] + shape[3]) / 2.0;
+        const QPointF centre = (shape[0] + shape[2]) / 2.0;
+        const QPointF toFront = frontMid - centre;
+        const double reach = std::hypot(toFront.x(), toFront.y());
+
+        if (item.lamp) {
+            if (selected || item.problem) {
+                QPen faint(selected ? t.planSelection() : t.sheetInk(), 1.0, Qt::DashLine);
+                painter->setPen(faint);
+                painter->setBrush(Qt::NoBrush);
+                painter->drawPolygon(shape);
+            }
+            LightSymbol symbol;
+            symbol.mount = item.lampMount == 1   ? LightSymbol::Mount::Wall
+                           : item.lampMount == 2 ? LightSymbol::Mount::Ceiling
+                                                 : LightSymbol::Mount::Standing;
+            symbol.shape = item.lampRect ? LightSymbol::Shape::Rect : LightSymbol::Shape::Point;
+            if (reach > 1e-6)
+                symbol.facing = toFront / reach;
+            QPointF at = centre;
+            if (item.lampMount == 1 && reach > 1e-6)
+                at = (shape[0] + shape[1]) / 2.0 + symbol.facing * (t.lightMarker() / 2.0);
+            paintLightSymbol(*painter, at, symbol, selected || item.problem ? t.planSelection() : t.planLine(),
+                             t.sheet(), selected);
+            if (!item.label.isEmpty()) {
+                LabelRequest request;
+                request.text = item.label;
+                request.font = nameFont;
+                request.ink = t.sheetInk();
+                request.backing = t.sheet();
+                request.backing.setAlpha(230);
+                request.centre = at + QPointF(0.0, t.lightMarker() / 2.0 + QFontMetricsF(nameFont).height());
+                request.priority = kItemLabelPriority;
+                request.selected = selected;
+                labels_.add(request);
+            }
+            continue;
+        }
+
         painter->setBrush(fill);
         QPen outline(selected ? t.planSelection() : item.problem ? t.planSelection() : t.sheetInk(), selected ? 2.0 : 1.5);
         if (item.problem && !selected && (!item.unavailable || item.otherProblem))
@@ -1833,10 +1832,6 @@ void PlanCanvas::paintItems(QPainter* painter)
             painter->drawPolygon(shape);
         }
 
-        const QPointF frontMid = (shape[2] + shape[3]) / 2.0;
-        const QPointF centre = (shape[0] + shape[2]) / 2.0;
-        const QPointF toFront = frontMid - centre;
-        const double reach = std::hypot(toFront.x(), toFront.y());
         if (reach > 1.0) {
             const QPointF direction = toFront / reach;
             const double tick = std::min(reach / 3.0, double(t.unit() * 3));
@@ -1851,47 +1846,20 @@ void PlanCanvas::paintItems(QPainter* painter)
         const QRectF box = shape.boundingRect();
         if (std::min(box.width(), box.height()) < t.itemLabelMinPixels())
             continue;
-        const int lineHeight = nameMetrics.height();
-        const int textWidth = std::max(nameMetrics.horizontalAdvance(item.label),
-                                       item.detail.isEmpty() ? 0 : idMetrics.horizontalAdvance(item.detail));
-        const int textHeight = item.detail.isEmpty() ? lineHeight : lineHeight + idMetrics.height();
-        // The label goes in the middle, or just above or below it when a room chip is there. It is hidden
-        // when it fits nowhere inside the footprint, like a room label in a small room.
-        const double steps[] = {0.0, -1.0, 1.0, -2.0, 2.0};
-        bool placed = false;
-        QRectF text;
-        QRectF padded;
-        for (const double step : steps) {
-            text = QRectF(centre.x() - textWidth / 2.0, centre.y() - textHeight / 2.0 + step * (textHeight + t.unit() * 2),
-                          textWidth, textHeight);
-            padded = text.adjusted(-t.unit(), -t.unit() / 2.0, t.unit(), t.unit() / 2.0);
-            const QPointF corners[4] = {padded.topLeft(), padded.topRight(), padded.bottomRight(), padded.bottomLeft()};
-            bool fits = true;
-            for (const QPointF& corner : corners)
-                fits = fits && shape.containsPoint(corner, Qt::OddEvenFill);
-            for (const RoomChip& chip : chips)
-                fits = fits && !chip.pill.intersects(padded);
-            if (fits) {
-                placed = true;
-                break;
-            }
-        }
-        if (!placed)
-            continue;
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(backing);
-        painter->drawRoundedRect(padded, t.radius(), t.radius());
-        painter->setFont(nameFont);
-        painter->setPen(t.sheetInk());
-        painter->drawText(QRectF(text.left(), text.top(), text.width(), lineHeight), Qt::AlignCenter, item.label);
-        if (!item.detail.isEmpty()) {
-            painter->setFont(idFont);
-            painter->setPen(t.planLine());
-            painter->drawText(QRectF(text.left(), text.top() + lineHeight, text.width(), idMetrics.height()),
-                              Qt::AlignCenter, item.detail);
-        }
+        LabelRequest request;
+        request.text = item.label;
+        request.detail = item.detail;
+        request.font = nameFont;
+        request.detailFont = idFont;
+        request.ink = t.sheetInk();
+        request.detailInk = t.planLine();
+        request.backing = t.sheet();
+        request.backing.setAlpha(230);
+        request.centre = centre;
+        request.within = shape;
+        request.priority = kItemLabelPriority;
+        request.selected = selected;
+        labels_.add(request);
     }
 }
 
@@ -2067,24 +2035,27 @@ QVector<PlanCanvas::RoomChip> PlanCanvas::roomChips() const
     return chips;
 }
 
-// Paints each room's name and area at constant screen size, unless the room is too small for them.
+// Hands each room's name and area to the placer at constant screen size, unless the room is too small for them.
 void PlanCanvas::paintLabels(QPainter* painter)
 {
+    Q_UNUSED(painter);
     const Theme& t = Theme::instance();
     const QFont nameFont = t.uiFont(t.sizeNormal());
     const QFont areaFont = t.monoFont(t.sizeSmall());
     for (const RoomChip& chip : roomChips()) {
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(backing);
-        painter->drawRoundedRect(chip.pill, t.radius(), t.radius());
-        painter->setFont(nameFont);
-        painter->setPen(t.sheetInk());
-        painter->drawText(chip.nameBox, Qt::AlignCenter, chip.room->name);
-        painter->setFont(areaFont);
-        painter->setPen(t.planLine());
-        painter->drawText(chip.areaBox, Qt::AlignCenter, chip.room->area);
+        LabelRequest request;
+        request.text = chip.room->name;
+        request.detail = chip.room->area;
+        request.font = nameFont;
+        request.detailFont = areaFont;
+        request.ink = t.sheetInk();
+        request.detailInk = t.planLine();
+        request.backing = t.sheet();
+        request.backing.setAlpha(230);
+        request.centre = chip.pill.center();
+        request.priority = kRoomLabelPriority;
+        request.selected = isSelected(SelectionKind::Room, chip.room->id);
+        labels_.add(request);
     }
 }
 
@@ -2424,7 +2395,7 @@ void PlanCanvas::paintBayWindows(QPainter* painter)
     const QTransform view = viewportTransform();
     const qreal dash = t.proposalDash();
     for (const OverlayBayWindow& entry : overlay_.bayWindows) {
-        const bool selected = selectionKind_ == SelectionKind::BayWindow && entry.id == selectionId_;
+        const bool selected = isSelected(SelectionKind::BayWindow, entry.id);
         const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
         QColor fill = accent;
         fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));

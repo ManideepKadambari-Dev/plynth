@@ -143,6 +143,8 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         tab->setMinimumWidth(t.controlHeight() * 2);
         tab->setProperty("floorId", id);
         tab->setProperty("fullText", full);
+        // What the style adds round the text (padding and border), so cutting the text uses the width the tab has.
+        tab->setProperty("chrome", std::max(0, tab->sizeHint().width() - tab->fontMetrics().horizontalAdvance(full)));
         tab->setChecked(id == shown_);
         tab->setToolTip(tr("Show floor %1 (%2), %3. Double click to rename it, right click for more").arg(info.name, id, where));
         tab->installEventFilter(this);
@@ -306,7 +308,8 @@ void FloorTabs::elideTab(QPushButton* tab)
 {
     const Theme& t = Theme::instance();
     const QString full = tab->property("fullText").toString();
-    const int room = std::max(0, tab->width() - t.gap() * 2 - t.unit() * 2);
+    const QVariant chrome = tab->property("chrome");
+    const int room = std::max(0, tab->width() - (chrome.isValid() ? chrome.toInt() : t.gap() * 2 + t.unit() * 2));
     const QString shown = tab->fontMetrics().elidedText(full, Qt::ElideRight, room);
     if (tab->text() != shown)
         tab->setText(shown);

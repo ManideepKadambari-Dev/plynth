@@ -97,15 +97,18 @@ void PlanCanvas::paintSiteSurfaces(QPainter* painter)
     painter->save();
     painter->resetTransform();
     const QTransform view = viewportTransform();
-    const auto isSelected = [this](const OverlaySiteSurface& surface) {
-        return selectionKind_ == SelectionKind::Site && surface.id == selectionId_;
+    const auto chosen = [this](const OverlaySiteSurface& surface) { return isSelected(SelectionKind::Site, surface.id); };
+    const auto nameOf = [](const OverlaySiteSurface& surface) {
+        return siteSurfaceKindText(static_cast<plynth::SiteSurfaceKind>(surface.kind));
     };
     for (const OverlaySiteSurface& surface : overlay_.siteSurfaces)
-        if (!isSelected(surface))
-            paintSiteSurface(*painter, mapped(view, surface.outline), surface.kind, surface.id, false, surface.problem);
+        if (!chosen(surface))
+            paintSiteSurface(*painter, mapped(view, surface.outline), surface.kind, nameOf(surface), false, surface.problem,
+                             &labels_);
     for (const OverlaySiteSurface& surface : overlay_.siteSurfaces)
-        if (isSelected(surface))
-            paintSiteSurface(*painter, mapped(view, surface.outline), surface.kind, surface.id, true, surface.problem);
+        if (chosen(surface))
+            paintSiteSurface(*painter, mapped(view, surface.outline), surface.kind, nameOf(surface), true, surface.problem,
+                             &labels_);
     painter->restore();
 }
 
@@ -115,6 +118,7 @@ void PlanCanvas::paintSiteLines(QPainter* painter)
 {
     const QTransform view = viewportTransform();
     const QString selected = selectionKind_ == SelectionKind::Site ? selectionId_ : QString();
+    const auto chosen = [this](const OverlaySiteBoundary& boundary) { return isSelected(SelectionKind::Site, boundary.id); };
     const auto paintOne = [&](const OverlaySiteBoundary& boundary) {
         QVector<QPolygonF> runs;
         for (const QPolygonF& run : boundary.runs)
@@ -124,14 +128,15 @@ void PlanCanvas::paintSiteLines(QPainter* painter)
             gate.from = view.map(gate.from);
             gate.to = view.map(gate.to);
         }
-        paintSiteBoundary(*painter, runs, mapped(view, boundary.points), gates, boundary.wall, boundary.id,
-                          boundary.id == selected, selected, boundary.problem);
+        paintSiteBoundary(*painter, runs, mapped(view, boundary.points), gates, boundary.wall,
+                          boundaryKindText(boundary.wall ? plynth::BoundaryKind::Wall : plynth::BoundaryKind::Fence),
+                          chosen(boundary), selected, boundary.problem, &labels_);
     };
     for (const OverlaySiteBoundary& boundary : overlay_.siteBoundaries)
-        if (boundary.id != selected)
+        if (!chosen(boundary))
             paintOne(boundary);
     for (const OverlaySiteBoundary& boundary : overlay_.siteBoundaries)
-        if (boundary.id == selected)
+        if (chosen(boundary))
             paintOne(boundary);
 }
 

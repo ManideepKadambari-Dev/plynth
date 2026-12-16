@@ -519,7 +519,6 @@ private:
     QDoubleSpinBox* lightY_ = nullptr;
 
     CanopyGroup* canopyGroup_ = nullptr;
-    QLabel* stripId_ = nullptr;
     QComboBox* stripKind_ = nullptr;
     QLabel* stripHeightLabel_ = nullptr;
     QDoubleSpinBox* stripHeight_ = nullptr;

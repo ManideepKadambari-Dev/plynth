@@ -431,14 +431,9 @@ void SetupCheckDialog::addRow(const plynth::SetupItem& item)
             combo->setToolTip(tr("Every Blender found on this computer. Pick the one Plynth should use"));
             for (std::size_t i = 0; i < report_->blenderInstalls.size(); ++i) {
                 const plynth::BlenderInstall& install = report_->blenderInstalls[i];
-                QStringList where;
-                for (plynth::BlenderSource source : install.sources)
-                    where << QString::fromUtf8(plynth::blenderSourceName(source).data());
                 const QString version = install.version ? fromCore(plynth::formatBlenderVersion(*install.version))
                                                         : tr("unknown");
-                combo->addItem(QStringLiteral("%1  (%2)%3")
-                                   .arg(version, where.join(QStringLiteral(", ")),
-                                        install.usable() ? QString() : tr("  cannot be used")),
+                combo->addItem(install.usable() ? version : tr("%1  cannot be used").arg(version),
                                QString::fromStdWString(install.executable.wstring()));
                 combo->setItemData(static_cast<int>(i), plainToolTip(displayPath(install.executable)), Qt::ToolTipRole);
             }

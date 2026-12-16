@@ -11,10 +11,12 @@
 #include <plynth/core/LightOutput.h>
 #include <plynth/core/Columns.h>
 #include <plynth/core/Decks.h>
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/DoubleHeight.h>
 #include <plynth/core/StairCores.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/LightFixtures.h>
 #include <plynth/core/LightStrips.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Storeys.h>
@@ -27,6 +29,7 @@
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/WallSlope.h>
 #include <plynth/core/catalog/ItemAssets.h>
+#include <plynth/core/catalog/AssetInfo.h>
 
 #include <QObject>
 #include <QPolygonF>
@@ -34,6 +37,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <map>
+#include <mutex>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -58,6 +64,43 @@ QPolygonF toPolygon(const std::vector<plynth::Vec2>& ring, double ppm)
     return polygon;
 }
 
+// What an asset's own light data says about how to draw it on the plan.
+struct LampInfo {
+    bool lit = false;  // the asset carries at least one light
+    bool rect = false; // its first light is a rect light
+};
+
+// Reads the lights of an asset from its info.json. The answer is kept until the file's write time changes, so
+// drawing the plan reads each file once.
+LampInfo assetLampInfo(const plynth::AssetCatalog* catalog, const std::string& assetId)
+{
+    if (catalog == nullptr || assetId.empty())
+        return {};
+    const std::optional<plynth::AssetRecord> record = catalog->asset(assetId);
+    if (!record)
+        return {};
+    const std::filesystem::path file = record->folder / "info.json";
+    std::error_code error;
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
+    if (error)
+        return {};
+    static std::mutex lock;
+    static std::map<std::string, std::pair<std::filesystem::file_time_type, LampInfo>> known;
+    const std::string key = file.string();
+    const std::lock_guard<std::mutex> guard(lock);
+    const auto found = known.find(key);
+    if (found != known.end() && found->second.first == written)
+        return found->second.second;
+    LampInfo info;
+    const plynth::AssetInfoRead read = plynth::readAssetInfo(file, record->id);
+    if (read.status.ok() && !read.info.lights.empty()) {
+        info.lit = true;
+        info.rect = read.info.lights.front().type == "rect";
+    }
+    known[key] = {written, info};
+    return info;
+}
+
 // Turns a light strip into the lines the canvas draws, with its tooltip and whether it has a problem.
 OverlayLightStrip makeOverlayLightStrip(const plynth::Plan& plan, const plynth::Floor& floor,
                                         const plynth::LightStrip& strip, double ppm)
@@ -65,6 +108,7 @@ OverlayLightStrip makeOverlayLightStrip(const plynth::Plan& plan, const plynth::
     OverlayLightStrip entry;
     entry.id = fromCore(strip.id);
     entry.step = strip.kind == plynth::LightStripKind::Step;
+    entry.label = lightStripKindText(strip.kind);
     const QString problem = lightStripProblem(plan, floor, strip);
     if (entry.step) {
         const plynth::Stair* stair = strip.stair ? plynth::findStair(floor, *strip.stair) : nullptr;
@@ -224,7 +268,7 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
         entry.area.addPolygon(polygon);
         entry.area.closeSubpath();
         entry.labelPoint = polygon.boundingRect().center();
-        entry.label = entry.id;
+        entry.label = QObject::tr("Canopy");
         const plynth::RoofType* type = plynth::findRoofType(canopy.roof.type);
         const QString roof = type != nullptr ? fromCore(std::string(type->name()))
                                              : QObject::tr("%1 (unknown type)").arg(fromCore(canopy.roof.type));
@@ -565,6 +609,7 @@ OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& f
     const QString kind = dormer.type == plynth::kGableRoofId ? QObject::tr("Gable dormer")
                          : out.shed                          ? QObject::tr("Shed dormer")
                                                              : QObject::tr("Dormer");
+    out.label = kind;
     out.tip = out.id.isEmpty() ? kind : QObject::tr("%1 %2").arg(kind, out.id);
     out.tip += QObject::tr(", %1 m wide").arg(dormer.width, 0, 'f', 2);
     if (out.problem)
@@ -660,7 +705,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         }
         if (const plynth::Floor* above = plynth::floorAbove(plan, floorId))
             overlay.overhangTip = QObject::tr("%1 reaches past this floor here. The build closes its underside with a soffit.")
-                                      .arg(fromCore(above->name.empty() ? above->id : above->name));
+                                      .arg(fromCore(plynth::floorDisplayName(plan, *above)));
     }
 
     // The openings double height rooms below make in this floor.
@@ -692,6 +737,17 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         entry.id = fromCore(light.id);
         entry.position = QPointF(light.x * ppm, light.y * ppm);
         entry.kind = light.kind == plynth::LightKind::Wall ? 1 : light.kind == plynth::LightKind::Standing ? 2 : 0;
+        if (light.fixture)
+            if (const plynth::LightFixtureType* type = plynth::findLightFixture(*light.fixture)) {
+                entry.kind = type->mount() == plynth::FixtureMount::Wall       ? 1
+                             : type->mount() == plynth::FixtureMount::Standing ? 2
+                                                                               : 0;
+                entry.rect = type->lightType() == "rect";
+            }
+        plynth::Item turned;
+        turned.rotation = light.rotation;
+        const plynth::Vec2 facing = plynth::itemFront(turned);
+        entry.facing = QPointF(facing.x, facing.y);
         const QString kind = entry.kind == 1 ? QObject::tr("Wall light")
                              : entry.kind == 2 ? QObject::tr("Standing lamp")
                                                : QObject::tr("Ceiling light");
@@ -709,6 +765,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
             continue;
         OverlayDeck entry;
         entry.id = fromCore(deck.id);
+        entry.label = QObject::tr("Deck");
         QPointF sum;
         double longest = -1.0;
         for (std::size_t i = 0; i < deck.outline.size(); ++i) {
@@ -742,6 +799,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
             continue;
         OverlayStairCore entry;
         entry.id = fromCore(core.id);
+        entry.label = QObject::tr("Stairs");
         for (const plynth::PlanXY& p : core.outline)
             entry.outline << QPointF(p.x * ppm, p.y * ppm);
         entry.doorEdge = core.doorEdge;
@@ -822,7 +880,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
             entry.floor.closeSubpath();
         }
         entry.label = QPointF(shape.labelPoint.x * ppm, shape.labelPoint.y * ppm);
-        entry.name = fromCore(plynth::roomTypeName(room.type));
+        entry.name = fromCore(plynth::roomDisplayName(floor, room));
         entry.area = QStringLiteral("%1 m²").arg(shape.area, 0, 'f', 2);
         // The level badge: a room that stands above or below its floor's level says by how much.
         if (room.levelOffset != 0.0)
@@ -852,9 +910,9 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         for (const plynth::Vec2& corner : plynth::itemTiltedOutline(item))
             entry.outline << QPointF(corner.x * ppm, corner.y * ppm);
         entry.wall = item.wall.has_value();
-        entry.label = fromCore(item.asset);
+        entry.label = fromCore(plynth::assetDisplayName(catalog, item.asset));
         if (item.generator.has_value()) {
-            entry.label = fromCore(item.generator->name);
+            entry.label = fromCore(plynth::wordsFromId(item.generator->name));
             if (generators != nullptr)
                 if (const plynth::GeneratorInfo* info = generators->find(item.generator->name))
                     entry.label = fromCore(info->name);
@@ -875,12 +933,12 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
             if (problem.kind == plynth::ItemProblemKind::MissingAsset) {
                 entry.missing = true;
                 entry.label = QObject::tr("Missing asset");
-                entry.detail = fromCore(item.asset);
+                entry.detail = fromCore(plynth::wordsFromId(item.asset));
             }
             if (problem.kind == plynth::ItemProblemKind::MissingGenerator && item.generator.has_value()) {
                 entry.missing = true;
                 entry.label = QObject::tr("Missing generator");
-                entry.detail = fromCore(item.generator->name);
+                entry.detail = fromCore(plynth::wordsFromId(item.generator->name));
             }
             if (problem.kind == plynth::ItemProblemKind::GeneratorUnavailable && item.generator.has_value() &&
                 generators != nullptr) {
@@ -899,6 +957,12 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
             }
         }
         entry.tip = sentences.join(QLatin1Char('\n'));
+        if (!item.generator.has_value() && !entry.missing) {
+            const LampInfo lamp = assetLampInfo(catalog, item.asset);
+            entry.lamp = lamp.lit;
+            entry.lampRect = lamp.rect;
+            entry.lampMount = item.wall.has_value() ? 1 : item.onCeiling ? 2 : 0;
+        }
         overlay.items.append(entry);
     }
     return overlay;
