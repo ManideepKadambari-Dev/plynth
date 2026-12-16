@@ -77,6 +77,11 @@ public:
     void undo();
     Status redo();
 
+    // Forgets the last command without undoing it, for a command whose changes were already taken back by the
+    // commands merged into it, such as a cancelled number drag. Listeners get History. Does nothing and returns
+    // false when read only, when there is no command or when an undone command waits to be redone.
+    bool dropLastUndo();
+
     // Says whether there are changes that are not saved to the project folder.
     bool isModified() const;
 

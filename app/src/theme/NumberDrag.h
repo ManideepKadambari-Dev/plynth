@@ -6,6 +6,7 @@
 #include <QPoint>
 #include <QPointer>
 
+#include <functional>
 #include <memory>
 
 class QAbstractSpinBox;
@@ -35,6 +36,10 @@ public:
     // Wraps a command so that every command given to it during one drag undoes as one step. Outside a drag the
     // command is returned as it is.
     static std::unique_ptr<plynth::Command> joinDrag(std::unique_ptr<plynth::Command> command);
+
+    // Sets the call that removes the last undo step. A drag cancelled with Esc puts the old value back through the same
+    // joined step, so the step ends up empty, and this call removes it.
+    static void setDropStepHandler(std::function<void()> handler);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

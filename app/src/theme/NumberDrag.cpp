@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -32,6 +33,8 @@ constexpr int kEdgeMargin = 2;
 NumberDrag* g_instance = nullptr;
 bool g_dragging = false;
 int g_session = 0;
+bool g_stepMade = false;
+std::function<void()> g_dropStep;
 
 // The text box inside a number field. Qt keeps its own accessor protected, so it is found as a child.
 QLineEdit* editOf(const QAbstractSpinBox* spin)
@@ -210,7 +213,14 @@ std::unique_ptr<plynth::Command> NumberDrag::joinDrag(std::unique_ptr<plynth::Co
 {
     if (!g_dragging || command == nullptr)
         return command;
+    g_stepMade = true;
     return std::make_unique<DragStep>(g_session, std::move(command));
+}
+
+// Sets what removes the last undo step, which a cancelled drag calls once its commands have taken each other back.
+void NumberDrag::setDropStepHandler(std::function<void()> handler)
+{
+    g_dropStep = std::move(handler);
 }
 
 bool NumberDrag::eventFilter(QObject* watched, QEvent* event)
@@ -303,6 +313,7 @@ void NumberDrag::beginDrag()
     dragging_ = true;
     g_dragging = true;
     ++g_session;
+    g_stepMade = false;
     QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
 }
 
@@ -350,13 +361,16 @@ bool NumberDrag::handleRelease(QMouseEvent* event)
 }
 
 // Ends a drag. A finished drag sends editingFinished once, inside the step, so a field that saves when editing
-// finishes is saved as part of it. A cancelled one puts the first value back.
+// finishes is saved as part of it. A cancelled one puts the first value back and then drops its undo step, which
+// has nothing left in it.
 void NumberDrag::endDrag(bool cancelled)
 {
     QAbstractSpinBox* spin = spin_.data();
     if (spin != nullptr) {
         if (cancelled) {
             setValueOf(spin, startValue_);
+            if (g_stepMade && g_dropStep)
+                g_dropStep();
         } else {
             QMetaObject::invokeMethod(spin, "editingFinished", Qt::DirectConnection);
         }

@@ -55,6 +55,7 @@
 #include <plynth/core/Stacking.h>
 
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QTimer>
 
@@ -127,6 +128,10 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
                                QWidget* dialogParent, QObject* parent)
     : QObject(parent), document_(document), canvas_(canvas), selection_(selection), dialogParent_(dialogParent)
 {
+    NumberDrag::setDropStepHandler([self = QPointer<ToolController>(this)]() {
+        if (self != nullptr)
+            self->document_.dropLastUndo();
+    });
     tools_[static_cast<size_t>(ToolId::Select)] = std::make_unique<SelectTool>(*this);
     tools_[static_cast<size_t>(ToolId::Scale)] = std::make_unique<ScaleTool>(*this);
     tools_[static_cast<size_t>(ToolId::Wall)] = std::make_unique<WallTool>(*this);
