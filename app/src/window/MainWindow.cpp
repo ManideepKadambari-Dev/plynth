@@ -69,6 +69,7 @@
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/PlanView.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
@@ -3299,7 +3300,7 @@ void MainWindow::refreshFloorTabs()
         const plynth::Floor& floor = plan.floors[i];
         FloorTabInfo info;
         info.id = fromCore(floor.id);
-        info.name = floor.name.empty() ? info.id : fromCore(floor.name);
+        info.name = fromCore(plynth::floorDisplayName(plan, floor));
         info.level = i < levels.size() ? levels[i] : 0.0;
         info.ground = floor.id == ground;
         info.belowGround = !info.ground && info.level < 0.0;

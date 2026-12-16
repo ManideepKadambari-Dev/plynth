@@ -3,6 +3,7 @@
 #include "canvas/OverlayBuilder.h"
 #include "document/Selection.h"
 #include "inspector/Sections.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -123,6 +124,7 @@ SlatScreenGroup::SlatScreenGroup(plynth::Document& document, ToolController& con
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Slat screen"));
     id_ = addValue(grid, tr("Id"), tr("The id of this screen. The build names its part after it."));
+    hideValueRow(grid, id_);
     wall_ = addValue(grid, tr("Wall"), tr("The wall the screen stands in front of."));
     side_ = addCombo(grid, tr("Side"),
                      tr("The face of the wall the screen stands on, seen from the wall's first point toward its second."));

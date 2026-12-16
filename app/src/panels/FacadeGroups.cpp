@@ -6,6 +6,7 @@
 #include "inspector/Sections.h"
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 #include "wallview/WallViewData.h"
@@ -215,6 +216,7 @@ CladdingPage::CladdingPage(plynth::Document& document, Selection& selection, Too
 {
     const Theme& t = Theme::instance();
     id_ = addValueRow(grid, tr("Cladding"), tr("The id of this cladding zone"));
+    hideValueRow(grid, id_);
     wall_ = addValueRow(grid, tr("Wall"), tr("The wall that holds this cladding zone"));
 
     const QString sideTip = tr("The face of the wall the cladding covers, looking from the wall's first point to its second");

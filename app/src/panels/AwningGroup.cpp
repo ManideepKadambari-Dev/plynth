@@ -3,6 +3,7 @@
 #include "canvas/OverlayBuilder.h"
 #include "document/Selection.h"
 #include "inspector/Sections.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -124,6 +125,7 @@ AwningGroup::AwningGroup(plynth::Document& document, ToolController& controller,
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Awning"));
     id_ = addValue(grid, tr("Id"), tr("The id of this awning. The build names its part after it."));
+    hideValueRow(grid, id_);
     wall_ = addValue(grid, tr("Wall"), tr("The wall the awning is fixed to."));
     side_ = addCombo(grid, tr("Side"),
                      tr("The face of the wall the awning stands on, seen from the wall's first point toward its second."));

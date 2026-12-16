@@ -2,9 +2,11 @@
 
 #include "document/Selection.h"
 #include "inspector/Sections.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/BayWindows.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Roofs.h>
@@ -117,6 +119,7 @@ BayWindowGroup::BayWindowGroup(plynth::Document& document, ToolController& contr
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Bay window"));
     id_ = addValue(grid, tr("Id"), tr("The id of this bay window. The build names its part after it."));
+    hideValueRow(grid, id_);
     wall_ = addValue(grid, tr("Wall"), tr("The wall the bay window stands out from."));
     side_ = addCombo(grid, tr("Side"),
                      tr("The face of the wall the bay stands on, seen from the wall's first point toward its second. "
@@ -253,7 +256,7 @@ void BayWindowGroup::fillFloors(const plynth::Plan& plan, const plynth::Floor& f
     if (index.has_value()) {
         for (std::size_t i = *index; i < plan.floors.size(); ++i) {
             const plynth::Floor& above = plan.floors[i];
-            const QString name = above.name.empty() ? fromCore(above.id) : fromCore(above.name);
+            const QString name = fromCore(plynth::floorDisplayName(plan, above));
             toFloor_->addItem(name, fromCore(above.id));
         }
     }

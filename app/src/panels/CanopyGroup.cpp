@@ -6,6 +6,7 @@
 #include "inspector/Sections.h"
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -87,6 +88,7 @@ CanopyGroup::CanopyGroup(plynth::Document& document, ToolController& controller,
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Canopy"));
     id_ = addValue(grid, tr("Canopy"), tr("The id of this canopy, as the command line names it"));
+    hideValueRow(grid, id_);
     area_ = addValue(grid, tr("Area"), tr("The plan area inside the outline as drawn"));
     corners_ = addValue(grid, tr("Corners"), tr("How many corners the outline has. Drag a corner on the plan to move it."));
     height_ = addSpin(grid, tr("Height"), 1.0, 20.0, 0.05, tr("Height of the underside of the canopy above the floor"));

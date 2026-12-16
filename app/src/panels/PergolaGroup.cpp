@@ -3,6 +3,7 @@
 #include "canvas/OverlayBuilder.h"
 #include "document/Selection.h"
 #include "inspector/Sections.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -125,6 +126,7 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     const QString metres = tr(" m");
     grid = openSection(grid, tr("Pergola"));
     id_ = addValue(grid, tr("Id"), tr("The id of this pergola. The build names its part after it."));
+    hideValueRow(grid, id_);
     height_ = addSpin(grid, tr("Height"), plynth::kMinPergolaHeight, plynth::kMaxPergolaHeight, metres,
                       tr("Height of the underside of the beams above the floor."));
     autoDirection_ = addCheck(grid, tr("Automatic direction"), tr("Run the rafters across the longest edge, so they span the short way."));

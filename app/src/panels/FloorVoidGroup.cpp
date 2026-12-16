@@ -3,9 +3,11 @@
 #include "document/Selection.h"
 #include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
+#include "panels/HideRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/FloorVoids.h>
 #include <plynth/core/Geometry.h>
@@ -126,6 +128,7 @@ FloorVoidGroup::FloorVoidGroup(plynth::Document& document, ToolController& contr
     const Theme& t = Theme::instance();
     grid = openSection(grid, tr("Floor void"));
     id_ = addValue(grid, tr("Id"), tr("The id of this void. The build names its rail after it."));
+    hideValueRow(grid, id_);
     area_ = addValue(grid, tr("Area"), tr("The area of the hole, seen from above."));
     toFloor_ = addCombo(grid, tr("Runs up to"),
                         tr("The highest floor the void opens. A double height room opens this floor only; an atrium "
@@ -255,7 +258,7 @@ void FloorVoidGroup::fillFloors(const plynth::Plan& plan, const plynth::Floor& f
     if (index.has_value()) {
         for (std::size_t i = *index + 1; i < plan.floors.size(); ++i) {
             const plynth::Floor& above = plan.floors[i];
-            const QString name = above.name.empty() ? fromCore(above.id) : fromCore(above.name);
+            const QString name = fromCore(plynth::floorDisplayName(plan, above));
             toFloor_->addItem(name, fromCore(above.id));
         }
     }

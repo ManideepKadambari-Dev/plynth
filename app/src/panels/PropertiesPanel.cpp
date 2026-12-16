@@ -152,6 +152,32 @@ void hideHeaderRow(QGridLayout* grid, QWidget* value)
     value->hide();
 }
 
+// An asset's name for the inspector: the library's name, or words made from its id. Never the bare id.
+QString assetNiceName(const plynth::AssetCatalog* catalog, const std::string& id)
+{
+    std::string name = plynth::assetDisplayName(catalog, id);
+    if (name == id)
+        name = plynth::wordsFromId(id);
+    return QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
+}
+
+// A point as its place on the plan in metres.
+QString pointText(const plynth::Floor& floor, const plynth::Id& id)
+{
+    if (const plynth::Point* point = plynth::findPoint(floor, id))
+        return QObject::tr("%1, %2 m").arg(point->x, 0, 'f', 2).arg(point->y, 0, 'f', 2);
+    return QObject::tr("A point");
+}
+
+// A wall as its length in metres.
+QString wallText(const plynth::Floor& floor, const plynth::Id& id)
+{
+    for (const plynth::Wall& wall : floor.walls)
+        if (wall.id == id)
+            return QObject::tr("%1 m long").arg(plynth::wallLength(floor, wall), 0, 'f', 2);
+    return QObject::tr("A wall");
+}
+
 // The roof settings the plain roof rows give, with the covering, eave lift and rafters of the settings shown kept,
 // since the roof shape group edits those.
 plynth::RoofSettings keepRoofShape(plynth::RoofSettings values, const plynth::RoofSettings& shown)
@@ -2924,7 +2950,9 @@ void PropertiesPanel::refreshPoint()
     for (const plynth::Wall& wall : floor->walls)
         if (wall.from == point->id || wall.to == point->id)
             walls << fromCore(wall.id);
-    pointWalls_->setText(walls.isEmpty() ? tr("None") : walls.join(QStringLiteral(", ")));
+    pointWalls_->setText(walls.isEmpty() ? tr("None") : QString::number(walls.size()));
+    pointWalls_->setToolTip(walls.isEmpty() ? tr("The walls that end at this point")
+                                            : tr("The walls that end at this point: %1").arg(walls.join(QStringLiteral(", "))));
     setSpin(cornerRadius_, point->cornerRadius);
     const plynth::CornerRounding rounding = plynth::cornerRounding(*floor, *point);
     QString note;
@@ -2949,8 +2977,10 @@ void PropertiesPanel::refreshWall()
     if (wall == nullptr)
         return;
     wallId_->setText(fromCore(wall->id));
-    wallFrom_->setText(fromCore(wall->from));
-    wallTo_->setText(fromCore(wall->to));
+    wallFrom_->setText(pointText(*floor, wall->from));
+    wallFrom_->setToolTip(tr("The point the wall starts at. Its id is %1.").arg(fromCore(wall->from)));
+    wallTo_->setText(pointText(*floor, wall->to));
+    wallTo_->setToolTip(tr("The point the wall ends at. Its id is %1.").arg(fromCore(wall->to)));
     wallLength_->setText(tr("%1 m").arg(plynth::wallLength(*floor, *wall), 0, 'f', 3));
     setSpin(wallThickness_, wall->thickness);
     setSpin(wallBend_, wall->bulge);
@@ -3274,7 +3304,8 @@ void PropertiesPanel::refreshOpening()
     if (opening == nullptr)
         return;
     openingId_->setText(fromCore(opening->id));
-    openingWall_->setText(fromCore(opening->wall));
+    openingWall_->setText(wallText(*floor, opening->wall));
+    openingWall_->setToolTip(tr("The wall this opening is cut in. Its id is %1.").arg(fromCore(opening->wall)));
     openingType_->setCurrentIndex(std::max(0, openingType_->findData(static_cast<int>(opening->type))));
     fillShapeCombo(openingShape_, opening->shape);
     openingHinge_->setCurrentIndex(std::max(0, openingHinge_->findData(static_cast<int>(opening->hinge))));
@@ -3407,6 +3438,7 @@ void PropertiesPanel::buildLightPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     lightId_ = addLabelRow(grid, tr("Light"));
+    hideHeaderRow(grid, lightId_);
     lightKind_ = addComboRow(grid, tr("Kind"),
                              tr("A ceiling light hangs below the ceiling, a wall light sits on a wall and a standing "
                                 "lamp stands on the floor. Without a fixture the build makes a plain point light."));
@@ -3529,15 +3561,20 @@ void PropertiesPanel::refreshLight()
     setSpin(lightX_, light->x);
     setSpin(lightY_, light->y);
     QString room = tr("None");
+    QString roomTip = tr("The room the light is in. A light outside every room still builds.");
     if (light->room.has_value()) {
-        room = fromCore(*light->room);
+        room = tr("A room");
         for (const plynth::Room& candidate : floor->rooms)
-            if (candidate.id == *light->room && candidate.type.has_value())
-                if (const plynth::RoomType* type = plynth::findRoomType(*candidate.type))
-                    room += QStringLiteral(" (%1)").arg(QString::fromUtf8(type->name.data(), static_cast<qsizetype>(type->name.size())));
+            if (candidate.id == *light->room) {
+                room = fromCore(plynth::roomDisplayName(*floor, candidate));
+                roomTip = tr("The room the light is in. Its id is %1.").arg(fromCore(candidate.id));
+            }
     }
     lightRoom_->setText(room);
-    lightAsset_->setText(light->asset.has_value() ? fromCore(*light->asset) : tr("None"));
+    lightRoom_->setToolTip(roomTip);
+    lightAsset_->setText(light->asset.has_value() ? assetNiceName(controller_.catalog(), *light->asset) : tr("None"));
+    lightAsset_->setToolTip(light->asset.has_value() ? tr("The lamp asset that stands in for this marker. Its id is %1.").arg(fromCore(*light->asset))
+                                                      : tr("The lamp asset that stands in for this marker"));
     lightPlain_->setVisible(light->asset.has_value());
     lightLook_->refresh();
 }
@@ -3852,6 +3889,7 @@ void PropertiesPanel::buildDormerPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     dormerId_ = addLabelRow(grid, tr("Dormer"));
+    hideHeaderRow(grid, dormerId_);
     dormerRoof_ = addLabelRow(grid, tr("Roof"));
     dormerRoof_->setToolTip(tr("The roof section of this floor the dormer stands on, and its type"));
     dormerType_ = addComboRow(grid, tr("Kind"),
@@ -4076,6 +4114,7 @@ void PropertiesPanel::buildItemPage()
     grid->addWidget(itemName_, grid->rowCount(), 0, 1, 2);
 
     itemAsset_ = addLabelRow(grid, tr("Asset"));
+    hideHeaderRow(grid, itemAsset_);
     itemAsset_->setToolTip(tr("The id of the asset in the library"));
     itemSize_ = addLabelRow(grid, tr("Size"));
     t.setText(itemSize_, TextRole::Mono);
@@ -4195,7 +4234,7 @@ void PropertiesPanel::buildItemPage()
         QLayoutItem* label = grid->itemAtPosition(row, 0);
         return label != nullptr && label->widget() != widget ? label->widget() : nullptr;
     };
-    assetOnly_ = {itemThumb_, itemAsset_, labelOf(itemAsset_), itemSwap_, itemSize_, labelOf(itemSize_)};
+    assetOnly_ = {itemThumb_, itemSwap_, itemSize_, labelOf(itemSize_)};
     floorOnly_.push_back(itemX_);
     floorOnly_.push_back(itemY_);
     floorOnly_.push_back(itemRotation_);
@@ -4393,13 +4432,12 @@ void PropertiesPanel::refreshItem()
     if (catalog != nullptr && !isGenerator)
         record = catalog->asset(item->asset);
 
-    QString name = fromCore(item->asset);
-    if (record)
-        name = fromCore(record->name);
+    QString name = assetNiceName(catalog, item->asset);
     if (isGenerator)
         name = fromCore(generatorInfo != nullptr ? generatorInfo->name : item->generator->name);
     itemName_->setText(item->wall.has_value() ? tr("%1 on a wall").arg(name) : name);
     itemAsset_->setText(fromCore(item->asset));
+    itemName_->setToolTip(isGenerator ? name : tr("%1. The asset id is %2.").arg(name, fromCore(item->asset)));
     itemSize_->setText(AssetPreview::sizeText(plynth::AssetSize{item->size.width, item->size.depth, item->size.height}));
 
     QPixmap pixmap;
