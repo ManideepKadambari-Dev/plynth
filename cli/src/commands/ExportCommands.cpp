@@ -1389,8 +1389,8 @@ std::vector<CommandSpec> exportCommands() {
                                      ->expected(0, 1)
                                      ->type_name("on|off");
         options->splitInterior.option = sub.add_option("--split-interior", options->splitInterior.value, "With 'export': cut "
-                     "the building into the faces that look into rooms and the rest, and write them as objects of their "
-                     "own (<name>_Inside), so a game can hide the rooms while the player is outside. Nothing is lost: the "
+                     "the building into the faces that look into rooms and the rest, and write them as separate meshes "
+                     "(<name>_Inside), so a game can hide the rooms while the player is outside. Nothing is lost: the "
                      "two halves hold every triangle. With 'export options set': on or off, saved with the project.")
                                         ->expected(0, 1)
                                         ->type_name("on|off");

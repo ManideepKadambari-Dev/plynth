@@ -5728,7 +5728,7 @@ plynth export performance
 | `--atlas` | Put the pictures of small fittings and props on shared atlas pages, for this export. See "export --atlas". With `export options set`, `on` or `off`. |
 | `--trim-sheets` | Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this export. See "export --trim-sheets". With `export options set`, `on` or `off`. |
 | `--bake-wear` | Write the vertex colour layer `Plynth_Shape` (occlusion, edge, thickness) for this export. See "export --bake-wear". With `export options set`, `on` or `off`. |
-| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as objects of their own. See "export --split-interior". With `export options set`, `on` or `off`. |
+| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as separate meshes. See "export --split-interior". With `export options set`, `on` or `off`. |
 | `--exterior-version on\|off` | Only for `export options set`: also make the outside only version of the building. One export uses `--exterior-only`. |
 | `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
