@@ -61,6 +61,8 @@ To take the building out of Unreal again, only when the user asks: `plynth link 
 
 To tidy the shared materials, only when the user asks: `plynth link unreal clean` deletes nothing and lists the shared material instances and textures in `Content/Plynth/Shared` that no building or other asset uses (`assets` entries with the action `would_remove`). Show the list to the user, and only after they agree run `plynth link unreal clean --yes --only <the listed paths, separated by commas>`, which deletes just what they saw and cannot be undone. Without `--only` a new look decides what goes. Never run it while a send is running.
 
+Several objects at once, only when the user asks: `plynth objects list --floor f1 --rect 0,0,6,4` lists the objects of a floor that lie wholly inside a rectangle in metres (or `--all` for the whole floor, or `--id` repeated), with their kind and a plain label. `plynth objects move --id w1 --offset=0,-1` moves them (openings slide along their wall, items keep what stands on them), `plynth objects delete` deletes them, `plynth objects duplicate` copies them 0.5 m along x and y, and `plynth objects copy --out clip.json` with `plynth objects paste --clip clip.json --floor f2` copies them to another floor or another project (a pasted object gets a new id; objects that need a wall that is not on the target floor are listed in `skipped`). Each is one undo step. `plynth select list --kind wall --rect 0,0,6,4` and `plynth select set` take a rectangle too.
+
 ## Check before you place
 
 - Read the size of an asset from `plynth assets search` or `plynth assets info <asset>` and compare it with the room before you place it.
