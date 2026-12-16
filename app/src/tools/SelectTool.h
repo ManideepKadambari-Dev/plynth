@@ -1,5 +1,6 @@
 #pragma once
 
+#include "document/Selection.h"
 #include "tools/CanopyTool.h"
 #include "tools/LightStripTool.h"
 #include "tools/DeckTool.h"
@@ -13,9 +14,12 @@
 #include <plynth/core/Plan.h>
 #include <plynth/core/Snapping.h>
 
+#include <QList>
 #include <QPointF>
+#include <QPolygonF>
 
 #include <optional>
+#include <vector>
 
 namespace plynth::app {
 
@@ -23,7 +27,9 @@ namespace plynth::app {
 // elements and canopies by clicking. Drags points, items, openings, stairs, decks, deck corners, light markers,
 // light strips, railings and their points, dormers and their width handles, site elements, and the corners of the
 // selected canopy, drags the bend handle of the selected wall, and turns the selected item with its rotation
-// handle.
+// handle. A left drag on empty space draws a selection rectangle: Shift adds what is inside it, Ctrl takes it out
+// of the selection. Shift and Ctrl clicks add and remove one object. With several objects selected, dragging any of
+// them moves them all as one undo step (issue 304).
 class SelectTool : public Tool {
 public:
     explicit SelectTool(ToolController& host)
@@ -46,6 +52,24 @@ public:
     void paint(QPainter& painter) override;
 
 private:
+    enum class MarqueeMode { Replace, Add, Remove };
+    // The outlines of the selected objects in metres, kept for the preview of a group move.
+    struct GroupOutline {
+        QPolygonF points;
+        bool closed = false;
+    };
+
+    void pressObject(const ToolMouse& mouse);
+    void cancelDrags();
+    void startMarquee(const ToolMouse& mouse, MarqueeMode mode);
+    void finishMarquee(const ToolMouse& mouse);
+    bool startGroupDrag(const ToolMouse& mouse);
+    void moveGroup(const ToolMouse& mouse);
+    void finishGroup();
+    void collectOutlines();
+    QList<SelectionEntry> hitEntries(plynth::Vec2 at) const;
+    void paintMarquee(QPainter& painter);
+    void paintGroup(QPainter& painter);
     void dragTo(const ToolMouse& mouse);
     bool showWallMenu(const ToolMouse& mouse);
     bool showRoomMenu(const ToolMouse& mouse);
@@ -90,6 +114,19 @@ private:
     QPointF itemGrab_;
     bool itemMoved_ = false; // a move of the dragged item ran in this drag
     bool handleHover_ = false;
+    bool marquee_ = false;
+    MarqueeMode marqueeMode_ = MarqueeMode::Replace;
+    QPointF marqueeStart_; // scene
+    QPointF marqueeNow_;   // scene
+    QPoint marqueeStartView_;
+    QPoint marqueeNowView_;
+    bool group_ = false;
+    bool groupMoved_ = false;
+    SelectionEntry groupPressed_;
+    std::vector<plynth::Id> groupIds_;
+    plynth::Vec2 groupStart_;
+    plynth::Vec2 groupOffset_;
+    std::vector<GroupOutline> groupOutlines_;
     StairEditor stairs_;
     LightEditor lights_;
     LightStripEditor strips_;

@@ -27,6 +27,10 @@ Setting the plan image can be undone. A new project from an image starts with th
 |---|---|
 | Ctrl+Z | Undo the last change |
 | Ctrl+Y or Ctrl+Shift+Z | Redo the change that was undone |
+| Ctrl+C | Copy the selected plan objects |
+| Ctrl+V | Paste the copied plan objects onto the shown floor |
+| Ctrl+D | Duplicate the selected plan objects, moved 0.5 m |
+| Ctrl+A | Select every object on the shown floor |
 
 | Shortcut | Action |
 |---|---|
@@ -73,6 +77,8 @@ These Edit menu items have no key. They work on the selected item, and are greye
 | Update item size | Take the size the library has now for the item's asset |
 
 The menu shows the name of the change, for example "Undo Set plan image". The items are greyed when there is nothing to undo or redo, and while the command line is editing the project.
+
+Ctrl+C, Ctrl+V, Ctrl+D and Ctrl+A work while the plan has the keyboard. In a box or in the terminal they keep their usual meaning there.
 
 The tool keys work when the canvas has focus. While you type in a box in the inspector, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
@@ -171,6 +177,10 @@ These keys and clicks work with the tools. The Select tool is the default.
 | Left button and drag on the round handle of a selected item | Select | Turn the item in steps of 15 degrees. Shift turns it freely. |
 | Left button and drag on the blue ring of a selected wall | Select | Bend the wall. It snaps to straight near the middle and rounds to 1 cm. |
 | Esc | Select | Clear the selection |
+| Left button and drag on empty space | Select | Draw a selection rectangle and select every object that lies fully inside it |
+| Shift and click, or Shift and drag a rectangle | Select | Add to the selection |
+| Ctrl and click, or Ctrl and drag a rectangle | Select | Take out of the selection |
+| Left button and drag on one of several selected objects | Select | Move them all. The whole drag is one undo step. Ctrl moves them freely, Shift keeps the move straight. |
 | Left click | Wall | Place a point and, after the first one, draw a wall to it. The next wall starts where the last one ended. |
 | Shift | Wall | Keep the wall exactly horizontal or vertical. Hold it while you click. |
 | Ctrl | Wall | Place freely, with no snapping and no lining up with other points. Hold it while you click. |

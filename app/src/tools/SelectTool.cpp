@@ -7,11 +7,13 @@
 #include "tools/ToolController.h"
 
 #include <plynth/core/Items.h>
+#include <plynth/core/PlanObjects.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/Snapping.h>
 #include <plynth/core/Stacking.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/ItemCommands.h>
+#include <plynth/core/commands/MoveObjectsCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/PointCommands.h>
 #include <plynth/core/commands/WallCommands.h>
@@ -19,6 +21,7 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
+#include <QPolygonF>
 
 #include <algorithm>
 #include <cmath>
@@ -38,13 +41,14 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
-    return QObject::tr("Click to select, drag to move.");
+    return QObject::tr("Click to select, drag to move. Drag on empty space to select several.");
 }
 
 // The longer help shown in the tool's tooltip.
 QString SelectTool::tooltip() const
 {
-    return QObject::tr("Click to select, drag to move, right click for more. Esc clears.");
+    return QObject::tr("Click to select, drag to move, right click for more. Drag on empty space to select several: "
+                       "Shift adds, Ctrl takes out. Esc clears.");
 }
 
 // Forgets a drag that was in progress.
@@ -60,6 +64,9 @@ void SelectTool::deactivate()
     bendWall_.clear();
     handleHover_ = false;
     dragging_ = false;
+    marquee_ = false;
+    group_ = false;
+    groupOutlines_.clear();
     stairs_.reset();
     lights_.reset();
     strips_.reset();
@@ -70,7 +77,31 @@ void SelectTool::deactivate()
     site_.reset();
 }
 
-// Selects what is under the click, or clears the selection. A point may start a drag, and so may the bend handle.
+// Drops every drag the editors may have started on a press, for a click that only changes the selection.
+void SelectTool::cancelDrags()
+{
+    dragPoint_.clear();
+    dragSnap_.reset();
+    dragOpening_.clear();
+    dragItem_.clear();
+    itemMoved_ = false;
+    rotateItem_.clear();
+    tiltItem_.clear();
+    bendWall_.clear();
+    dragging_ = false;
+    stairs_.reset();
+    lights_.reset();
+    strips_.reset();
+    canopies_.reset();
+    decks_.reset();
+    railings_.reset();
+    dormers_.reset();
+    site_.reset();
+}
+
+// Handles a press. Right opens a menu. Left on one of several selected objects starts moving them all. Shift adds
+// the object under the click to the selection and Ctrl takes it out. Left on empty space clears the selection and
+// starts a selection rectangle.
 void SelectTool::mousePressed(const ToolMouse& mouse)
 {
     if (mouse.button == Qt::RightButton) {
@@ -80,6 +111,38 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
     }
     if (mouse.button != Qt::LeftButton)
         return;
+    marquee_ = false;
+    group_ = false;
+    const bool add = mouse.modifiers & Qt::ShiftModifier;
+    const bool remove = !add && (mouse.modifiers & Qt::ControlModifier);
+    if (!add && !remove && startGroupDrag(mouse))
+        return;
+    const QList<SelectionEntry> before = host_.selection().entries();
+    pressObject(mouse);
+    if (add || remove) {
+        cancelDrags();
+        if (host_.selection().isEmpty()) {
+            host_.selection().setMany(before);
+            if (host_.floor() != nullptr && host_.pixelsPerMetre().has_value())
+                startMarquee(mouse, add ? MarqueeMode::Add : MarqueeMode::Remove);
+        } else {
+            const SelectionEntry clicked{host_.selection().kind(), host_.selection().id()};
+            QList<SelectionEntry> next = before;
+            next.removeAll(clicked);
+            if (add)
+                next.append(clicked);
+            host_.selection().setMany(next);
+        }
+        host_.canvas().viewport()->update();
+        return;
+    }
+    if (host_.selection().isEmpty() && host_.floor() != nullptr && host_.pixelsPerMetre().has_value())
+        startMarquee(mouse, MarqueeMode::Replace);
+}
+
+// Selects what is under the click, or clears the selection. A point may start a drag, and so may the bend handle.
+void SelectTool::pressObject(const ToolMouse& mouse)
+{
     dragPoint_.clear();
     dragSnap_.reset();
     dragOpening_.clear();
@@ -220,6 +283,21 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
 // Moves the pressed point once the mouse has travelled a few pixels, or bends the wall while its handle is held.
 void SelectTool::mouseMoved(const ToolMouse& mouse)
 {
+    if (marquee_) {
+        if (mouse.buttons & Qt::LeftButton) {
+            marqueeNow_ = mouse.scene;
+            marqueeNowView_ = mouse.view;
+        } else {
+            marquee_ = false;
+        }
+        host_.canvas().viewport()->update();
+        return;
+    }
+    if (group_) {
+        if (mouse.buttons & Qt::LeftButton)
+            moveGroup(mouse);
+        return;
+    }
     if (stairs_.busy()) {
         if (mouse.buttons & Qt::LeftButton)
             stairs_.moved(mouse);
@@ -297,6 +375,14 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
 {
     if (mouse.button != Qt::LeftButton)
         return;
+    if (marquee_) {
+        finishMarquee(mouse);
+        return;
+    }
+    if (group_) {
+        finishGroup();
+        return;
+    }
     if (dragging_ && !dragPoint_.empty() && dragSnap_.has_value() &&
         (dragSnap_->kind == plynth::SnapKind::Point || dragSnap_->kind == plynth::SnapKind::Wall)) {
         const plynth::WallEnd target = plynth::wallEndFromSnap(*dragSnap_);
@@ -339,6 +425,10 @@ void SelectTool::mouseLeft()
 bool SelectTool::keyPressed(QKeyEvent* event)
 {
     if (event->key() == Qt::Key_Escape) {
+        marquee_ = false;
+        group_ = false;
+        groupOutlines_.clear();
+        host_.canvas().viewport()->update();
         host_.selection().clear();
         return true;
     }
@@ -755,6 +845,8 @@ bool SelectTool::showItemMenu(const ToolMouse& mouse)
 // dragged, it also draws the snap guides.
 void SelectTool::paint(QPainter& painter)
 {
+    paintMarquee(painter);
+    paintGroup(painter);
     if (host_.document().isReadOnly())
         return;
     if (dragging_ && !dragPoint_.empty() && dragSnap_.has_value())
@@ -807,6 +899,276 @@ void SelectTool::paint(QPainter& painter)
     painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
     painter.setBrush(t.sheet());
     painter.drawEllipse(*at, t.bendHandle() / 2.0, t.bendHandle() / 2.0);
+}
+
+
+// Starts a selection rectangle at the press.
+void SelectTool::startMarquee(const ToolMouse& mouse, MarqueeMode mode)
+{
+    marquee_ = true;
+    marqueeMode_ = mode;
+    marqueeStart_ = mouse.scene;
+    marqueeNow_ = mouse.scene;
+    marqueeStartView_ = mouse.view;
+    marqueeNowView_ = mouse.view;
+}
+
+// Ends the rectangle and selects, adds or takes out every object inside it. A press that did not move only clears.
+void SelectTool::finishMarquee(const ToolMouse& mouse)
+{
+    marquee_ = false;
+    host_.canvas().viewport()->update();
+    const plynth::Floor* floor = host_.floor();
+    const std::optional<double> ppm = host_.pixelsPerMetre();
+    if (floor == nullptr || !ppm.has_value())
+        return;
+    const QPoint d = mouse.view - marqueeStartView_;
+    if (std::abs(d.x()) + std::abs(d.y()) < kDragStartPixels)
+        return;
+    const plynth::PlanRect rect{{marqueeStart_.x() / *ppm, marqueeStart_.y() / *ppm},
+                                {mouse.scene.x() / *ppm, mouse.scene.y() / *ppm}};
+    QList<SelectionEntry> found;
+    for (const plynth::ObjectRef& object : plynth::objectsInRect(host_.document().plan(), floor->id, rect)) {
+        const SelectionKind kind = selectionKindOf(object.kind);
+        if (kind != SelectionKind::None)
+            found.append(SelectionEntry{kind, QString::fromStdString(object.id)});
+    }
+    switch (marqueeMode_) {
+    case MarqueeMode::Replace:
+        host_.selection().setMany(found);
+        break;
+    case MarqueeMode::Add:
+        host_.selection().add(found);
+        break;
+    case MarqueeMode::Remove:
+        host_.selection().remove(found);
+        break;
+    }
+}
+
+// The selectable objects under a place: what pickAt finds and the small objects within the snap radius.
+QList<SelectionEntry> SelectTool::hitEntries(plynth::Vec2 at) const
+{
+    QList<SelectionEntry> hits;
+    const plynth::Floor* floor = host_.floor();
+    if (floor == nullptr)
+        return hits;
+    const double radius = host_.snapRadiusMetres();
+    const plynth::Pick pick = plynth::pickAt(*floor, at, radius);
+    const auto add = [&hits](SelectionKind kind, const plynth::Id& id) {
+        hits.append(SelectionEntry{kind, QString::fromStdString(id)});
+    };
+    switch (pick.kind) {
+    case plynth::PickKind::Point: add(SelectionKind::Point, pick.id); break;
+    case plynth::PickKind::Wall: add(SelectionKind::Wall, pick.id); break;
+    case plynth::PickKind::Room: add(SelectionKind::Room, pick.id); break;
+    case plynth::PickKind::Opening: add(SelectionKind::Opening, pick.id); break;
+    case plynth::PickKind::Item: add(SelectionKind::Item, pick.id); break;
+    case plynth::PickKind::None: break;
+    }
+    const plynth::PlanRect around{{at.x - radius, at.y - radius}, {at.x + radius, at.y + radius}};
+    for (const plynth::ObjectRef& object : plynth::objectsInRect(host_.document().plan(), floor->id, around)) {
+        const SelectionKind kind = selectionKindOf(object.kind);
+        if (kind != SelectionKind::None)
+            hits.append(SelectionEntry{kind, QString::fromStdString(object.id)});
+    }
+    return hits;
+}
+
+// Starts moving all selected objects when the press is on one of them. False when it is not.
+bool SelectTool::startGroupDrag(const ToolMouse& mouse)
+{
+    if (!host_.selection().isMany() || host_.document().isReadOnly())
+        return false;
+    const plynth::Floor* floor = host_.floor();
+    const std::optional<double> ppm = host_.pixelsPerMetre();
+    if (floor == nullptr || !ppm.has_value())
+        return false;
+    const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
+    std::optional<SelectionEntry> pressed;
+    for (const SelectionEntry& hit : hitEntries(at)) {
+        if (host_.selection().contains(hit.kind, hit.id)) {
+            pressed = hit;
+            break;
+        }
+    }
+    if (!pressed.has_value())
+        return false;
+    groupIds_.clear();
+    for (const SelectionEntry& entry : host_.selection().entries())
+        if (objectKindOf(entry.kind).has_value())
+            groupIds_.push_back(entry.id.toStdString());
+    if (groupIds_.empty())
+        return false;
+    group_ = true;
+    groupMoved_ = false;
+    groupPressed_ = *pressed;
+    groupStart_ = at;
+    groupOffset_ = plynth::Vec2{0.0, 0.0};
+    pressView_ = mouse.view;
+    collectOutlines();
+    return true;
+}
+
+// Works out the outline of each selected object, in metres, for the preview of the move.
+void SelectTool::collectOutlines()
+{
+    groupOutlines_.clear();
+    const plynth::Floor* floor = host_.floor();
+    if (floor == nullptr)
+        return;
+    const auto wallPath = [&](const plynth::Wall& wall, double from, double to) {
+        const plynth::WallCurve curve = plynth::wallCurve(*floor, wall);
+        GroupOutline outline;
+        if (!curve.valid)
+            return;
+        for (const plynth::Vec2& p : plynth::curvePoints(curve, std::max(0.0, from), std::min(curve.length, to)))
+            outline.points.append(QPointF(p.x, p.y));
+        groupOutlines_.push_back(outline);
+    };
+    for (const SelectionEntry& entry : host_.selection().entries()) {
+        const std::string id = entry.id.toStdString();
+        switch (entry.kind) {
+        case SelectionKind::Point:
+            if (const plynth::Point* point = plynth::findPoint(*floor, id)) {
+                GroupOutline outline;
+                outline.points.append(QPointF(point->x, point->y));
+                groupOutlines_.push_back(outline);
+            }
+            break;
+        case SelectionKind::Wall:
+            for (const plynth::Wall& wall : floor->walls)
+                if (wall.id == id)
+                    wallPath(wall, 0.0, plynth::wallCurve(*floor, wall).length);
+            break;
+        case SelectionKind::Room:
+            for (const plynth::Room& room : floor->rooms) {
+                if (room.id != id)
+                    continue;
+                for (const plynth::Id& wallId : room.walls)
+                    for (const plynth::Wall& wall : floor->walls)
+                        if (wall.id == wallId)
+                            wallPath(wall, 0.0, plynth::wallCurve(*floor, wall).length);
+            }
+            break;
+        case SelectionKind::Opening:
+            if (const plynth::Opening* opening = plynth::findOpening(*floor, id))
+                if (const plynth::Wall* wall = plynth::findWall(*floor, opening->wall))
+                    wallPath(*wall, opening->offset, opening->offset + opening->width);
+            break;
+        case SelectionKind::Item:
+            if (const plynth::Item* item = plynth::findItem(*floor, id)) {
+                GroupOutline outline;
+                outline.closed = true;
+                for (const plynth::Vec2& corner : plynth::itemFootprint(*item).corners)
+                    outline.points.append(QPointF(corner.x, corner.y));
+                groupOutlines_.push_back(outline);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// Follows the cursor once it has travelled a few pixels. The offset snaps to the grid unless Ctrl is held, and Shift
+// keeps to the longer direction.
+void SelectTool::moveGroup(const ToolMouse& mouse)
+{
+    const std::optional<double> ppm = host_.pixelsPerMetre();
+    if (!ppm.has_value())
+        return;
+    if (!groupMoved_) {
+        const QPoint d = mouse.view - pressView_;
+        if (std::abs(d.x()) + std::abs(d.y()) < kDragStartPixels)
+            return;
+        groupMoved_ = true;
+    }
+    plynth::Vec2 offset{mouse.scene.x() / *ppm - groupStart_.x, mouse.scene.y() / *ppm - groupStart_.y};
+    const double grid = host_.document().project().settings.gridSize;
+    if (!(mouse.modifiers & Qt::ControlModifier) && host_.snapToGrid() && grid > 0.0) {
+        offset.x = std::round(offset.x / grid) * grid;
+        offset.y = std::round(offset.y / grid) * grid;
+    }
+    if (mouse.modifiers & Qt::ShiftModifier) {
+        if (std::abs(offset.x) >= std::abs(offset.y))
+            offset.y = 0.0;
+        else
+            offset.x = 0.0;
+    }
+    groupOffset_ = offset;
+    host_.canvas().viewport()->update();
+}
+
+// Ends the group move: one command moves every selected object. A press that did not move picks the pressed object
+// alone.
+void SelectTool::finishGroup()
+{
+    group_ = false;
+    const std::vector<plynth::Id> ids = groupIds_;
+    const plynth::Vec2 offset = groupOffset_;
+    const bool moved = groupMoved_ && (offset.x != 0.0 || offset.y != 0.0);
+    const SelectionEntry pressed = groupPressed_;
+    groupIds_.clear();
+    groupOutlines_.clear();
+    groupMoved_ = false;
+    host_.canvas().viewport()->update();
+    if (!moved) {
+        host_.selection().set(pressed.kind, pressed.id);
+        return;
+    }
+    plynth::MoveBuild build = plynth::makeMoveCommand(host_.document().plan(), ids, offset);
+    if (!build.status.ok()) {
+        host_.showMessage(QString::fromUtf8(build.status.message.data(), static_cast<qsizetype>(build.status.message.size())));
+        return;
+    }
+    host_.run(std::move(build.command));
+}
+
+// Draws the selection rectangle while it is dragged.
+void SelectTool::paintMarquee(QPainter& painter)
+{
+    if (!marquee_)
+        return;
+    const QPoint d = marqueeNowView_ - marqueeStartView_;
+    if (std::abs(d.x()) + std::abs(d.y()) < kDragStartPixels)
+        return;
+    const Theme& t = Theme::instance();
+    QColor fill = t.planSelection();
+    fill.setAlpha(t.overlayAlpha() / 4);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.setPen(QPen(t.planSelection(), 1.0, marqueeMode_ == MarqueeMode::Remove ? Qt::DashLine : Qt::SolidLine));
+    painter.setBrush(fill);
+    painter.drawRect(QRectF(marqueeStartView_, marqueeNowView_).normalized());
+}
+
+// Draws the outlines of the selected objects moved by the drag, so the result shows before the mouse is released.
+void SelectTool::paintGroup(QPainter& painter)
+{
+    if (!group_ || !groupMoved_)
+        return;
+    const std::optional<double> ppm = host_.pixelsPerMetre();
+    if (!ppm.has_value())
+        return;
+    const Theme& t = Theme::instance();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(t.planSelection(), 2.0, Qt::DashLine));
+    painter.setBrush(Qt::NoBrush);
+    const auto toView = [&](const QPointF& metres) {
+        return host_.canvas().sceneToView(
+            QPointF((metres.x() + groupOffset_.x) * *ppm, (metres.y() + groupOffset_.y) * *ppm));
+    };
+    for (const GroupOutline& outline : groupOutlines_) {
+        QPolygonF view;
+        for (const QPointF& p : outline.points)
+            view.append(toView(p));
+        if (view.size() == 1)
+            painter.drawEllipse(view.first(), 3.0, 3.0);
+        else if (outline.closed)
+            painter.drawPolygon(view);
+        else
+            painter.drawPolyline(view);
+    }
 }
 
 }
