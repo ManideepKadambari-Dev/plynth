@@ -123,6 +123,8 @@ public:
     ExportEditResult setLicenses(SessionTime now, bool enabled);
     // The same for the atlas, trim sheet or wear bake switch of the Unreal link (issues 121, 122 and 161).
     ExportEditResult setUnrealSheet(SessionTime now, ExportSheetSwitch which, bool enabled);
+    // Writes the shared export choices (issue 307) the same way as setKit.
+    ExportEditResult setShared(SessionTime now, const SharedExportOptions& shared);
     // The same for the file format and embedded textures of a plain export.
     ExportEditResult setPlain(SessionTime now, const PlainExportOptions& plain);
 

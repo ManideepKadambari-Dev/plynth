@@ -1,5 +1,8 @@
 #pragma once
 
+#include <plynth/core/PlanObjects.h>
+
+#include <QList>
 #include <QObject>
 #include <QPointF>
 #include <QString>
@@ -20,7 +23,21 @@ enum class SelectionKind { None, Point, Wall, Room, Opening, Item, Stair, RoofSe
 // The id Selection holds for the ground plane, which has no id of its own in the plan.
 inline constexpr const char* kGroundSelection = "ground";
 
-// The one item the user has selected on the plan. It is app state, not plan data, and holds an id only.
+// One selected object.
+struct SelectionEntry {
+    SelectionKind kind = SelectionKind::None;
+    QString id;
+
+    bool operator==(const SelectionEntry&) const = default;
+};
+
+// The core kind of an app selection kind, empty for None, RoofSection and the ground; and back.
+std::optional<plynth::ObjectKind> objectKindOf(SelectionKind kind);
+SelectionKind selectionKindOf(plynth::ObjectKind kind);
+
+// What the user has selected on the plan: one object or several (issue 304). It is app state, not plan data, and
+// holds ids only. kind() and id() are the primary object, the last one picked, which the inspector groups and the
+// wall view follow.
 class Selection : public QObject {
     Q_OBJECT
 public:
@@ -30,7 +47,19 @@ public:
     const QString& id() const { return id_; }
     bool isEmpty() const { return kind_ == SelectionKind::None; }
 
+    // Every selected object, the primary last. One entry for a single pick, none when empty.
+    const QList<SelectionEntry>& entries() const { return entries_; }
+    int count() const { return static_cast<int>(entries_.size()); }
+    bool isMany() const { return entries_.size() > 1; }
+    bool contains(SelectionKind kind, const QString& id) const;
+
+    // Selects one object only, as before.
     void set(SelectionKind kind, const QString& id);
+    // Selects these objects; the last becomes the primary. An empty list clears.
+    void setMany(const QList<SelectionEntry>& entries);
+    // Shift adds, Ctrl takes out. The last entry left becomes the primary.
+    void add(const QList<SelectionEntry>& entries);
+    void remove(const QList<SelectionEntry>& entries);
     void clear();
 
     // Where on the plan, in metres, the click was that picked the item. The wall view uses it to choose
@@ -44,6 +73,7 @@ signals:
 private:
     SelectionKind kind_ = SelectionKind::None;
     QString id_;
+    QList<SelectionEntry> entries_;
     std::optional<QPointF> clickAt_;
 };
 

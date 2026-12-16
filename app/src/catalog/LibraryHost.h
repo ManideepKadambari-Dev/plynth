@@ -63,6 +63,13 @@ public:
     const std::optional<plynth::AddonCache>& addonCache() const { return addonCache_; }
     // True while the add-on check runs in the background.
     bool checkingAddons() const { return probeRunning_; }
+    // Issue 312: the words every place shows when no library folder is set: the message, and the reason in the
+    // tooltip of a control that needs a library.
+    static QString noLibraryTitle();  // "Choose a library folder"
+    static QString noLibraryReason(); // "Needs a library folder. Choose one in Settings."
+    // Asks the window to open Settings on its folders page. Any view may call it.
+    void requestChooseLibrary() { emit chooseLibraryRequested(); }
+
     // Reads the generators folder again and tells the views. Returns what was found.
     void reloadGenerators();
     // Asks Blender which add-ons are enabled, on a worker thread, and writes the cache. Asked for while a check
@@ -101,6 +108,7 @@ public:
     void noteRescan(bool materials, bool running) { emit rescanRunning(materials, running); }
 
 signals:
+    void chooseLibraryRequested();
     void libraryChanged();
     // A rescan of the assets, or of the materials, that the user asked for started or ended.
     void rescanRunning(bool materials, bool running);
