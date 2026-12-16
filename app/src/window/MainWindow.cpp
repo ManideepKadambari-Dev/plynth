@@ -3053,6 +3053,7 @@ void MainWindow::pasteClipboard()
                            lastClipFolder_ == (doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
     const double shift = sameFloor ? plynth::kPasteOffset : 0.0;
     auto command = std::make_unique<plynth::PasteObjectsCommand>(read.clip, floor->id, plynth::Vec2{shift, shift});
+    // The history keeps the command after execute (a paste never merges into another), so paste stays valid.
     plynth::PasteObjectsCommand* paste = command.get();
     const plynth::Status status = doc_.execute(std::move(command));
     if (!status.ok()) {
