@@ -105,6 +105,7 @@ add_executable(plynth_cli_tests
     InteriorStyleCliTests.cpp
     StyleCliTests.cpp
     ExportFormatCliTests.cpp
+    ExportOptionsCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp
     TestSupport.cpp

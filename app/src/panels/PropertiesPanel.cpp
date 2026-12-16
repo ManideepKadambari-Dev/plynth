@@ -419,7 +419,7 @@ QLabel* PropertiesPanel::addNote(QGridLayout* grid)
     return note;
 }
 
-// The Project page: scale, grid, export mode, sun, look, the building's groups, the roof default and the
+// The Project page: scale, grid, sun, look, the building's groups, the roof default and the
 // default materials.
 void PropertiesPanel::buildNothingPage()
 {
@@ -440,17 +440,6 @@ void PropertiesPanel::buildNothingPage()
             return;
         gridEdited_ = false;
         controller_.run(std::make_unique<plynth::SetGridSizeCommand>(gridSpin_->value()));
-    });
-
-    exportModeCombo_ = addComboRow(grid, tr("Export mode"),
-                                   tr("Single FBX writes one file. Grouped FBX writes one file for each group, which you "
-                                      "review in the Export window. Changing it does not make the build out of date."));
-    exportModeCombo_->addItem(tr("Single FBX"), static_cast<int>(plynth::ExportMode::Single));
-    exportModeCombo_->addItem(tr("Grouped FBX"), static_cast<int>(plynth::ExportMode::Grouped));
-    connect(exportModeCombo_, &QComboBox::activated, this, [this](int index) {
-        const auto mode = static_cast<plynth::ExportMode>(exportModeCombo_->itemData(index).toInt());
-        if (!refreshing_ && mode != document_.project().settings.exportMode)
-            controller_.run(std::make_unique<plynth::SetExportModeCommand>(mode));
     });
 
     wallCentreSpin_ = addKeyedSpinRow(grid, tr("Wall item centre"), 0.05, 100.0, 0.05,
@@ -2806,11 +2795,6 @@ void PropertiesPanel::refreshNothing()
     }
     scaleHint_->setVisible(!scaleHint_->text().isEmpty());
     setSpin(gridSpin_, document_.project().settings.gridSize);
-    {
-        const int index = exportModeCombo_->findData(static_cast<int>(document_.project().settings.exportMode));
-        const QSignalBlocker blocker(exportModeCombo_);
-        exportModeCombo_->setCurrentIndex(index);
-    }
     const plynth::Floor* floor = controller_.floor();
     const bool otherFloor = floor != nullptr && floor->id != shownFloorId_;
     if (floor != nullptr)

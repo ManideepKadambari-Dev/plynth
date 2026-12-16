@@ -877,14 +877,14 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     JobFixture off;
     off.delivery.options.farGlassDistance = 0.0;
     CHECK_FALSE(off.job().contains("looks"));
-    CHECK(unrealLooksJson(off.delivery.options).is_null());
+    CHECK(unrealLooksJson(off.delivery.options, off.delivery.shared).is_null());
 
     f.delivery.options.variation.tint = {0.9, 0.85, 0.8};
     f.delivery.options.variation.random = 0.5;
     f.delivery.options.copyVariations["My_Flat2"] = EngineVariation{{1.0, 1.0, 1.0}, 0.6, 0.0, 0.0};
     f.delivery.options.farGlassDistance = 45.0;
     f.delivery.options.fakeInteriors = true;
-    f.delivery.options.bakeWear = true;
+    f.delivery.shared.bakeWear = true;
     const nlohmann::json job = f.job();
     REQUIRE(job.contains("looks"));
     const nlohmann::json& looks = job["looks"];
@@ -899,7 +899,7 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
 
     // The wear bake alone still sends looks, so the master reads the shape layer; the variation stays null.
     JobFixture shape;
-    shape.delivery.options.bakeWear = true;
+    shape.delivery.shared.bakeWear = true;
     const nlohmann::json shaped = shape.job();
     CHECK(shaped["looks"]["variation"].is_null());
     CHECK(shaped["looks"]["far_glass"]["distance"] == kDefaultFarGlassDistance);

@@ -662,6 +662,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     } else if (settings.budget.lightBudget.enabled) {
         settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget);
     }
+    if (!unreal) applySharedExportOptions(settings.shaping, review.options.shared);
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
     Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,

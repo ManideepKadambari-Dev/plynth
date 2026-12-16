@@ -339,8 +339,8 @@ ExportEditResult ExportEditGuard::setStarterLevel(SessionTime now, bool enabled)
     return {ExportEditDecision::Allowed, writeExportOptions(d.folder, read.options)};
 }
 
-// Writes the atlas, trim sheet or wear bake switch of the Unreal link into the fresh options, refused only by a session.
-ExportEditResult ExportEditGuard::setUnrealSheet(SessionTime now, ExportSheetSwitch which, bool enabled)
+// Writes the shared export choices into the fresh options, refused only by a session.
+ExportEditResult ExportEditGuard::setShared(SessionTime now, const SharedExportOptions& shared)
 {
     State& d = *d_;
     if (d.folder.empty()) return d.refuse(ExportEditDecision::ChangedOutside, kNoProjectText);
@@ -349,11 +349,8 @@ ExportEditResult ExportEditGuard::setUnrealSheet(SessionTime now, ExportSheetSwi
 
     ExportOptionsRead read = readExportOptions(d.folder);
     if (!read.status.ok()) return {ExportEditDecision::Allowed, read.status};
-    EngineLinkOptions link = engineLinkOptions(read.options, kUnrealLinkId);
-    bool& flag = which == ExportSheetSwitch::Atlas ? link.atlas : which == ExportSheetSwitch::TrimSheets ? link.trimSheets : link.bakeWear;
-    if (flag == enabled) return {};
-    flag = enabled;
-    read.options.links[std::string(kUnrealLinkId)] = link;
+    if (read.options.shared == shared) return {};
+    read.options.shared = shared;
     if (d.lookForSession(now)) return d.refuseLocked();
     return {ExportEditDecision::Allowed, writeExportOptions(d.folder, read.options)};
 }

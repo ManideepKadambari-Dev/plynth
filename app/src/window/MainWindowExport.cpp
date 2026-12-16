@@ -132,11 +132,6 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.force = force;
     request.settings.shaping.packOrm = exportPanel_->packOrm();
     request.settings.shaping.removeHiddenFaces = !exportPanel_->keepHiddenFaces();
-    request.settings.shaping.atlas = exportPanel_->atlas();
-    request.settings.shaping.trimSheet = exportPanel_->trimSheets();
-    request.settings.shaping.bakeWear = exportPanel_->bakeWear();
-    request.settings.shaping.splitInterior = exportPanel_->splitInterior();
-    request.settings.shaping.exteriorOnly = exportPanel_->exteriorOnly();
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
@@ -223,6 +218,7 @@ void MainWindow::updateExportUi()
     sheetsPdfAction_->setEnabled(doc_.hasFolder());
     sheetsSvgAction_->setEnabled(doc_.hasFolder());
     state.grouped = doc_.project().settings.exportMode == plynth::ExportMode::Grouped;
+    state.exportMode = doc_.project().settings.exportMode;
     state.built = doc_.hasFolder() &&
                   std::filesystem::exists(plynth::buildFolder(doc_.folder()) / "building.blend", ignored);
     state.reportOutOfDate = exportReport_ && exportReport_->status.ok() && doc_.hasFolder() &&
@@ -232,8 +228,10 @@ void MainWindow::updateExportUi()
     if (doc_.hasFolder()) {
         const plynth::ExportOptionsRead options = readExportOptionsNow();
         state.licensesEnabled = options.status.ok() && options.options.licenses.enabled;
-        if (options.status.ok())
+        if (options.status.ok()) {
             state.plain = options.options.plain;
+            state.shared = options.options.shared;
+        }
         const std::string stem = plynth::exportFileStem(doc_.project().settings.name);
         state.licensesFile = QString::fromStdWString(
             (plynth::exportFolder(doc_.folder()) / (stem + std::string(plynth::kLicensesJsonSuffix))).make_preferred().wstring());

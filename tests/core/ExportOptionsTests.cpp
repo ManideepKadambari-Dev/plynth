@@ -559,12 +559,11 @@ TEST_CASE("the send set has names and round trips through its list", "[core][exp
 }
 
 TEST_CASE("the version 6 link settings round trip, validate and are left out at their defaults", "[core][exportoptions][send]") {
-    CHECK(kExportOptionsVersion == 6);
+    CHECK(kExportOptionsVersion == 7);
     CHECK(EngineLinkOptions{}.send == EngineSendSet{});
     CHECK(EngineLinkOptions{}.spatiallyLoaded);
     CHECK(EngineLinkOptions{}.doorClass.empty());
-    CHECK_FALSE(EngineLinkOptions{}.splitInterior);
-    CHECK_FALSE(EngineLinkOptions{}.exteriorVersion);
+    CHECK(SharedExportOptions{} == SharedExportOptions{false, false, false, false, false});
 
     ExportOptions options;
     EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
@@ -574,17 +573,19 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     link.lightClass = "/Game/Gameplay/BP_MyLight";
     link.spatiallyLoaded = false;
     link.hlodLayer = "/Game/Plynth/HLOD_Plynth_Buildings";
-    link.splitInterior = true;
-    link.exteriorVersion = true;
+    options.shared.splitInterior = true;
+    options.shared.exteriorVersion = true;
     link.buildingType = "Corner shop";
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == 7);
     CHECK(json["links"]["unreal"]["send"] == Json::array({"shell", "props"}));
     CHECK(json["links"]["unreal"]["door_class"] == "/Game/Gameplay/BP_MyDoor");
     CHECK(json["links"]["unreal"]["spatially_loaded"] == false);
     CHECK(json["links"]["unreal"]["hlod_layer"] == "/Game/Plynth/HLOD_Plynth_Buildings");
-    CHECK(json["links"]["unreal"]["split_interior"] == true);
-    CHECK(json["links"]["unreal"]["exterior_version"] == true);
+    CHECK(json["shared"]["split_interior"] == true);
+    CHECK(json["shared"]["exterior_version"] == true);
+    CHECK_FALSE(json["links"]["unreal"].contains("split_interior"));
+    CHECK_FALSE(json["links"]["unreal"].contains("exterior_version"));
     CHECK(json["links"]["unreal"]["building_type"] == "Corner shop");
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);
@@ -644,7 +645,7 @@ TEST_CASE("the Nanite, distance version and light distance settings stay in vers
     link.lods = false;
     link.lightDistance = 0.0;
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(json["links"]["unreal"]["nanite"] == false);
     CHECK(json["links"]["unreal"]["lods"] == false);
     CHECK(json["links"]["unreal"]["light_distance"] == 0.0);
@@ -678,7 +679,7 @@ TEST_CASE("the small props switch stays in version 6 and is written only when of
     ExportOptions options;
     options.links[std::string(kUnrealLinkId)].cheapSmallProps = false;
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(json["links"]["unreal"]["cheap_small_props"] == false);
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);
@@ -699,7 +700,7 @@ TEST_CASE("the merge parts switch stays in version 6 and is written only when of
     ExportOptions options;
     options.links[std::string(kUnrealLinkId)].mergeParts = false;
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(json["links"]["unreal"]["merge_parts"] == false);
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);
@@ -725,7 +726,7 @@ TEST_CASE("the openings settings stay in version 6 and are written only when cha
     link.openingsNear = false;
     link.openingsRadius = 12.5;
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(json["links"]["unreal"]["openings"] == "always");
     CHECK(json["links"]["unreal"]["openings_radius"] == 12.5);
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
@@ -769,13 +770,12 @@ TEST_CASE("a version 5 options file reads with send all on and no classes and is
     CHECK(link.lightClass.empty());
     CHECK(link.spatiallyLoaded);
     CHECK(link.hlodLayer.empty());
-    CHECK_FALSE(link.splitInterior);
-    CHECK_FALSE(link.exteriorVersion);
+    CHECK(old.options.shared == SharedExportOptions{});
     CHECK(link.buildingType.empty());
     CHECK_FALSE(link.packMaterials);
     CHECK_FALSE(link.kit);
     const Json written = exportOptionsToJson(old.options);
-    CHECK(written["version"] == 6);
+    CHECK(written["version"] == 7);
     CHECK(exportOptionsFromJson(written).options == old.options);
 
     // A project folder keeps the old file in backup when the options are written again.
@@ -787,7 +787,7 @@ TEST_CASE("a version 5 options file reads with send all on and no classes and is
     CHECK(unrealOf(read.options).send == EngineSendSet{});
     plynth::test::requireOk(writeExportOptions(dir.path(), read.options));
     const Json saved = Json::parse(readTextFile(dir.path() / "export-options.json"));
-    CHECK(saved["version"] == 6);
+    CHECK(saved["version"] == 7);
     CHECK(schemaProblem("export-options.schema.json", plain(saved)).empty());
 }
 
@@ -804,24 +804,103 @@ TEST_CASE("building types and Unreal content paths are checked as the link optio
     CHECK_FALSE(isUnrealContentPath("/Game/My Door"));
 }
 
-TEST_CASE("the link's atlas, trim sheet and wear switches round trip and are written only when on", "[core][export][sheets]") {
+TEST_CASE("the shared atlas, trim sheet and wear switches round trip and are written only when on", "[core][export][sheets]") {
     ExportOptions options;
     CHECK(exportOptionsToJson(options).at("links").empty());
+    CHECK_FALSE(exportOptionsToJson(options).contains("shared"));
 
-    EngineLinkOptions link;
-    link.atlas = true;
-    link.bakeWear = true;
-    options.links[std::string(kUnrealLinkId)] = link;
+    options.shared.atlas = true;
+    options.shared.bakeWear = true;
     const nlohmann::ordered_json json = exportOptionsToJson(options);
-    const auto& stored = json.at("links").at("unreal");
+    const auto& stored = json.at("shared");
     CHECK(stored.at("atlas") == true);
     CHECK(stored.at("bake_wear") == true);
     CHECK_FALSE(stored.contains("trim_sheets"));
+    CHECK(json.at("links").empty());
     CHECK(schemaProblem("export-options.schema.json", nlohmann::json::parse(json.dump())).empty());
 
     const ExportOptionsRead back = exportOptionsFromJson(json);
     CHECK(back.status.ok());
-    CHECK(engineLinkOptions(back.options, kUnrealLinkId) == link);
+    CHECK(back.options.shared == options.shared);
+}
+
+TEST_CASE("a version 6 file reads the shared choices from links.unreal and is written as version 7", "[core][exportoptions][shared]") {
+    const ExportOptionsRead old = exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"atlas": true, "trim_sheets": true,
+            "bake_wear": true, "split_interior": true, "exterior_version": true, "kit": false}}})"));
+    REQUIRE(old.status.ok());
+    CHECK(old.options.shared == SharedExportOptions{true, true, true, true, true});
+    CHECK_FALSE(unrealOf(old.options).kit);
+    const Json written = exportOptionsToJson(old.options);
+    CHECK(written["version"] == 7);
+    CHECK(written["shared"].size() == 5);
+    CHECK_FALSE(written["links"]["unreal"].contains("atlas"));
+    CHECK_FALSE(written["links"]["unreal"].contains("split_interior"));
+    CHECK(schemaProblem("export-options.schema.json", plain(written)).empty());
+    CHECK(exportOptionsFromJson(written).options == old.options);
+
+    // Only the keys that were on move; a link left with defaults after the move is dropped.
+    const ExportOptionsRead partial = exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"atlas": true}}})"));
+    REQUIRE(partial.status.ok());
+    CHECK(partial.options.shared.atlas);
+    CHECK_FALSE(partial.options.shared.trimSheets);
+    CHECK(partial.options.links.empty());
+
+    // A file that never had them reads with none on.
+    const ExportOptionsRead none = exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"gameplay": true}}})"));
+    REQUIRE(none.status.ok());
+    CHECK(none.options.shared == SharedExportOptions{});
+
+    // A version 6 file must not carry the version 7 key.
+    CHECK_FALSE(exportOptionsFromJson(Json::parse(R"({"format": "plynth-export-options", "version": 6, "shared": {"atlas": true}})")).status.ok());
+}
+
+TEST_CASE("a version 7 file refuses the shared keys under links.unreal and bad shared values", "[core][exportoptions][shared]") {
+    for (const char* key : {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}) {
+        INFO(key);
+        const Json file = Json{{"format", "plynth-export-options"}, {"version", 7}, {"links", {{"unreal", {{key, true}}}}}};
+        const ExportOptionsRead read = exportOptionsFromJson(file);
+        CHECK_FALSE(read.status.ok());
+        CHECK(read.status.code == ErrorCode::BadFile);
+    }
+    const auto readShared = [](const char* sharedJson) {
+        return exportOptionsFromJson(Json::parse(std::string(R"({"format": "plynth-export-options", "version": 7, "shared": )") + sharedJson + "}"));
+    };
+    CHECK(readShared(R"({"atlas": true, "bake_wear": true})").options.shared == SharedExportOptions{true, false, true, false, false});
+    CHECK(readShared("{}").status.ok());
+    CHECK_FALSE(readShared(R"({"atlas": "yes"})").status.ok());
+    CHECK_FALSE(readShared(R"({"unknown": true})").status.ok());
+    CHECK_FALSE(readShared("[true]").status.ok());
+}
+
+TEST_CASE("shared choices only in the options make the file, and all off removes it", "[core][exportoptions][shared]") {
+    const TempDir dir("options-shared-file");
+    ExportOptions options;
+    options.shared.trimSheets = true;
+    plynth::test::requireOk(writeExportOptions(dir.path(), options));
+    REQUIRE(std::filesystem::exists(dir.path() / "export-options.json"));
+    const ExportOptionsRead read = readExportOptions(dir.path());
+    REQUIRE(read.status.ok());
+    CHECK(read.options.shared.trimSheets);
+
+    plynth::test::requireOk(writeExportOptions(dir.path(), ExportOptions{}));
+    CHECK_FALSE(std::filesystem::exists(dir.path() / "export-options.json"));
+}
+
+TEST_CASE("saved shared choices switch on the export shaping and never switch one off", "[core][exportoptions][shared]") {
+    ExportShaping shaping;
+    shaping.bakeWear = true;
+    SharedExportOptions shared;
+    shared.atlas = true;
+    shared.splitInterior = true;
+    applySharedExportOptions(shaping, shared);
+    CHECK(shaping.atlas);
+    CHECK(shaping.bakeWear);
+    CHECK(shaping.splitInterior);
+    CHECK_FALSE(shaping.trimSheet);
+    CHECK_FALSE(shaping.exteriorOnly);
 }
 
 TEST_CASE("the variation, copy variations, far glass and fake interiors round trip and are left out at their defaults", "[core][exportoptions][looks]") {
@@ -906,7 +985,7 @@ TEST_CASE("the packed level switch stays in version 6, is written only when on a
     ExportOptions options;
     options.links[std::string(kUnrealLinkId)].packedLevel = true;
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(json["links"]["unreal"]["packed_level"] == true);
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);
@@ -928,7 +1007,7 @@ TEST_CASE("the light scale stays in version 6, is written only when set and must
     ExportOptions options;
     options.links[std::string(kUnrealLinkId)].lightScale = 0.005;
     const Json json = exportOptionsToJson(options);
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(json["links"]["unreal"]["light_scale"] == 0.005);
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);

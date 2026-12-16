@@ -149,7 +149,7 @@ TEST_CASE("an export weight round trips and a bad field is a bad file", "[core][
 }
 
 TEST_CASE("the plain export options round trip in a version 5 or newer file and a version 4 file reads with the defaults", "[core][contract050][exportoptions]") {
-    CHECK(kExportOptionsVersion == 6);
+    CHECK(kExportOptionsVersion == 7);
     ExportOptions options;
     CHECK_FALSE(exportOptionsToJson(options).contains("plain"));
 
@@ -170,7 +170,7 @@ TEST_CASE("the plain export options round trip in a version 5 or newer file and 
     options.plain.lods = false;
     json = exportOptionsToJson(options);
     CHECK(json["plain"] == Json{{"lods", false}});
-    CHECK(json["version"] == 6);
+    CHECK(json["version"] == kExportOptionsVersion);
     CHECK(schemaProblem("export-options.schema.json", loose(json)).empty());
     CHECK(exportOptionsFromJson(json).options == options);
     CHECK(PlainExportOptions{}.lods);
@@ -181,7 +181,7 @@ TEST_CASE("the plain export options round trip in a version 5 or newer file and 
     const ExportOptionsRead old = readExportOptions(dir.path());
     requireOk(old.status);
     CHECK(old.options.plain == PlainExportOptions{});
-    CHECK(exportOptionsToJson(old.options)["version"] == 6);
+    CHECK(exportOptionsToJson(old.options)["version"] == kExportOptionsVersion);
 
     CHECK(exportOptionsFromJson(Json::parse(R"({"format": "plynth-export-options", "version": 4, "plain": {"format": "glb"}})"))
               .status.code == ErrorCode::BadFile);

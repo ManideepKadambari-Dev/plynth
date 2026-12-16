@@ -573,11 +573,11 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.settings.profile = link->profile();
     prepare.settings.shaping = link->shaping();
     prepare.settings.shaping.mergeParts = prepare.settings.shaping.mergeParts && options.mergeParts;
-    prepare.settings.shaping.atlas = options.atlas;
-    prepare.settings.shaping.trimSheet = options.trimSheets;
-    prepare.settings.shaping.bakeWear = options.bakeWear;
-    prepare.settings.shaping.splitInterior = options.splitInterior;
-    prepare.settings.shaping.exteriorOnly = options.exteriorVersion;
+    prepare.settings.shaping.atlas = read.options.shared.atlas;
+    prepare.settings.shaping.trimSheet = read.options.shared.trimSheets;
+    prepare.settings.shaping.bakeWear = read.options.shared.bakeWear;
+    prepare.settings.shaping.splitInterior = read.options.shared.splitInterior;
+    prepare.settings.shaping.exteriorOnly = read.options.shared.exteriorVersion;
     prepare.settings.shaping.fakeInteriors = options.fakeInteriors;
     prepare.settings.shaping.fakeInteriorsFolder = options.interiorsFolder;
     prepare.settings.shaping.fakeInteriorsCell = kInteriorPictureSize;
@@ -618,6 +618,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.projectFolder = request.projectFolder;
     delivery.project = project;
     delivery.options = options;
+    delivery.shared = read.options.shared;
     delivery.grouped = report.grouped;
     delivery.editor = *chosen;
     delivery.exported = &report.exported;

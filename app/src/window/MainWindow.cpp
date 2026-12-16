@@ -88,6 +88,7 @@
 #include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/LightingCommands.h>
 #include <plynth/core/commands/ExportBudgetCommands.h>
+#include <plynth/core/commands/SettingsCommands.h>
 #include <plynth/core/QualityTargets.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
@@ -534,6 +535,15 @@ MainWindow::MainWindow(QWidget* parent)
     connect(exportPanel_, &ExportPanel::openFolderRequested, this, &MainWindow::openExportFolder);
     connect(exportPanel_, &ExportPanel::budgetEdited, this, [this](const plynth::ExportBudget& budget) {
         const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportBudgetCommand>(budget));
+        if (!status.ok()) {
+            statusBar_->showMessage(fromCore(status.message));
+            updateExportUi();
+        }
+    });
+    connect(exportPanel_, &ExportPanel::exportModeEdited, this, [this](plynth::ExportMode mode) {
+        if (mode == doc_.project().settings.exportMode)
+            return;
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportModeCommand>(mode));
         if (!status.ok()) {
             statusBar_->showMessage(fromCore(status.message));
             updateExportUi();

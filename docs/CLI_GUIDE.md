@@ -5705,6 +5705,8 @@ plynth export --embed-textures
 plynth export --lods off
 plynth export format
 plynth export format glb
+plynth export options show
+plynth export options set --atlas on --split-interior off
 plynth export report
 plynth export slots
 plynth export budget
@@ -5723,10 +5725,11 @@ plynth export performance
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
 | `--keep-hidden-faces` | Keep the faces nobody can see. Without it the export removes them. See "export --keep-hidden-faces". |
-| `--atlas` | Put the pictures of small fittings and props on shared atlas pages, for this export. See "export --atlas". |
-| `--trim-sheets` | Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this export. See "export --trim-sheets". |
-| `--bake-wear` | Write the vertex colour layer `Plynth_Shape` (occlusion, edge, thickness) for this export. See "export --bake-wear". |
-| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as objects of their own. See "export --split-interior". |
+| `--atlas` | Put the pictures of small fittings and props on shared atlas pages, for this export. See "export --atlas". With `export options set`, `on` or `off`. |
+| `--trim-sheets` | Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this export. See "export --trim-sheets". With `export options set`, `on` or `off`. |
+| `--bake-wear` | Write the vertex colour layer `Plynth_Shape` (occlusion, edge, thickness) for this export. See "export --bake-wear". With `export options set`, `on` or `off`. |
+| `--split-interior` | Cut the building into the faces that look into rooms and the rest, as objects of their own. See "export --split-interior". With `export options set`, `on` or `off`. |
+| `--exterior-version on\|off` | Only for `export options set`: also make the outside only version of the building. One export uses `--exterior-only`. |
 | `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
@@ -6065,6 +6068,24 @@ plynth export format --lods off
 
 `embedded` is what the next export does: true for a GLB, and for an FBX with `embed_textures` on. The command refuses `--embed-textures on` for a format that cannot hold its textures (`invalid_value`), and an unknown format (`bad_arguments`). The edit is refused while an edit session of another tool is open, like other project changes.
 
+### export options
+
+Shows or saves the five export choices that the plain export and the Unreal Engine link share: the texture atlas, trim sheets, the wear layer, rooms as meshes of their own and the outside only version. They are saved with the project as `shared` in `export-options.json` (export options version 7), written only for the choices that are on, and every `export` and every `link unreal send` uses them. The app's Export page has the same Export options block. The command does not need a build and does not run Blender.
+
+```
+plynth export options show
+plynth export options set --atlas on --trim-sheets on
+plynth export options set --split-interior off
+```
+
+```json
+{"ok":true,"command":"export options show","result":{"shared":{"atlas":true,"trim_sheets":false,"bake_wear":false,"split_interior":false,"exterior_version":false},"note":"..."}}
+```
+
+`export options set` needs at least one of `--atlas`, `--trim-sheets`, `--bake-wear`, `--split-interior` and `--exterior-version`, each `on` or `off`; any other value or none is `bad_arguments` and nothing changes. `export options show` takes none of them. One `export` can still switch a choice on for that export only with `--atlas`, `--trim-sheets`, `--bake-wear`, `--split-interior` or `--exterior-only`; `--atlas off` on a plain `export` is `bad_arguments`, because a saved choice is switched off with `export options set`. A project quality target that names an extra still forces it on. `link unreal set --atlas`, `--trim-sheets`, `--bake-wear`, `--split-interior` and `--exterior-version` are still accepted and write the same shared values; their answer says so in `note`. The edit is refused while an edit session of another tool is open, like other project changes.
+
+Behaviour change in 0.6.2: a project whose Unreal link had the atlas, trim sheets, wear, rooms or outside only version on now applies them to plain FBX and GLB exports too, because they moved from the link into the shared choices (see COMPATIBILITY).
+
 ### export --lods
 
 `plynth export --lods off` leaves the LOD groups out of one export. They are on by default. For each mesh of the plain export that is worth it, the file also holds a half and a quarter version of its triangles, so an engine that does not draw with Nanite can switch to them by distance. The full mesh is never changed and the export without LODs holds exactly the same full meshes.
@@ -6369,13 +6390,14 @@ The report describes the last build, read from `build\used-items.json`, so build
 
 ### export-options.json
 
-The file in the project folder that holds the group edits, the license report switch and the settings of the Unreal Engine link, including the kit and gameplay data switches. It only exists once you change something, and writing the default settings removes it again. It is separate from `plan.json` and `project.json`, so editing it never makes the build out of date. Its shape is in `schema/export-options.schema.json`, version 6:
+The file in the project folder that holds the group edits, the license report switch and the settings of the Unreal Engine link, including the kit and gameplay data switches. It only exists once you change something, and writing the default settings removes it again. It is separate from `plan.json` and `project.json`, so editing it never makes the build out of date. Its shape is in `schema/export-options.schema.json`, version 7:
 
 ```json
 {
   "format": "plynth-export-options",
-  "version": 6,
+  "version": 7,
   "plain": {"format": "glb", "embed_textures": false, "lods": false},
+  "shared": {"atlas": true, "split_interior": true},
   "groups": {
     "added": [{"id": "group_1", "name": "Hero"}],
     "renames": [{"group": "furniture_r1", "name": "Lounge props"}],
@@ -6387,7 +6409,7 @@ The file in the project folder that holds the group edits, the license report sw
 }
 ```
 
-The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`; `shadows_per_room` (default 1, 0 to 16) and `light_shadows` (`room` or `all`) are those of `--shadows-per-room` and `--light-shadows`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
+`shared` holds the five choices the plain export and every link use (`atlas`, `trim_sheets`, `bake_wear`, `split_interior`, `exterior_version`), each written only when on and the whole object left out when all are off (see "export options"). A version 6 file kept them under `links.unreal` and reads them into `shared`; a version 7 file that still has them under `links.unreal` is `bad_file`. The Unreal link settings added in version 6 are written only when they are not the default. `send` lists what a send or sync delivers, from `shell` (walls, floors, slabs, ceilings, roofs), `openings` (doors and windows) and `props` (furniture and props), at least one; the default is all three. `door_class`, `window_class` and `light_class` are Unreal class paths such as `/Game/Gameplay/BP_MyDoor` for the doors, windows and lights of the building; left out, Plynth's own classes are used. `spatially_loaded` (default `true`) and `hlod_layer` (default none, an asset path) are the World Partition settings of the building. `nanite` (default `true`), `lods` (default `true`) and `light_distance` (default 40 metres, 0 for never) are the draw cost settings of `link unreal set --nanite`, `--lods` and `--light-distance`; `openings` (default `near`, or `always`) and `openings_radius` (default 30 metres) are those of `--openings` and `--openings-radius`. `light_scale` (default `auto`, else a number above 0 and up to 100) is that of `--light-scale`; `shadows_per_room` (default 1, 0 to 16) and `light_shadows` (`room` or `all`) are those of `--shadows-per-room` and `--light-shadows`. They stay in version 6 and are written only when changed. Command line options for these arrive with the Unreal sync commands; until then they are set by editing the file. `grouped` is still read and kept, but the Unreal link ignores it from this version on.
 
 A version 1 file, written before the gameplay switch, reads with that switch off. A version 1 or 2 file, written before the license report, reads with it off. A version 3 file had the kit and gameplay switches at the top, and they read as `links.unreal.kit` and `links.unreal.gameplay`. A version 3 or older file that has no kit switch, and a version 4 or 5 file with no `links.unreal.kit`, read with the kit on. An explicit `false` stays off. A version 4 file, written before the file format, reads with the format `fbx` and the textures beside the file. `plain` is written only when it is not the default (`fbx`, textures not inside). A version 5 file, written before the send set, the class paths and the World Partition settings, reads with all three parts sent, Plynth's own classes, spatial loading on and no HLOD layer. Any of them is written as version 6 the next time it changes, and the old copy stays in `backup\` as `export-options.v5.json` (or the version it had).
 
@@ -6533,13 +6555,13 @@ plynth link unreal set --building-type "Corner shop"
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
 | `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
-| `--split-interior on\|off` | Off by default. On: the rooms of the building are meshes of their own, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
-| `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. |
+| `--split-interior on\|off` | Off by default. On: the rooms of the building are meshes of their own, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. Saved as a shared export choice of the project (see "export options"), so plain exports use it too. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
+| `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. Saved as a shared export choice of the project (see "export options"). |
 | `--sync on\|off` | The older form of `--auto-sync`, kept for one more release, with a `flag_renamed` warning. |
 | `--grouped` | Unreal Engine keeps the building's groups as parts of one Blueprint, so this switch is refused with `invalid_value` for the Unreal link. |
-| `--atlas on\|off` | Put the pictures of small fittings and props on shared atlas pages in every send, as `export --atlas` does. Off by default. Saved as `links.unreal.atlas`, written only when on. |
-| `--trim-sheets on\|off` | Put the pictures of trims on shared trim sheets in every send, as `export --trim-sheets` does. Off by default. Saved as `links.unreal.trim_sheets`. |
-| `--bake-wear on\|off` | Write the vertex colour layer `Plynth_Shape` in every send, as `export --bake-wear` does. Off by default. Saved as `links.unreal.bake_wear`. With it on, the master material puts the variation's dirt in the real corners and its wear on the real edges. |
+| `--atlas on\|off` | Put the pictures of small fittings and props on shared atlas pages in every send, as `export --atlas` does. Off by default. Saved as a shared export choice of the project (`shared.atlas`, see "export options"), so plain exports use it too. |
+| `--trim-sheets on\|off` | Put the pictures of trims on shared trim sheets in every send, as `export --trim-sheets` does. Off by default. Saved as `shared.trim_sheets`. |
+| `--bake-wear on\|off` | Write the vertex colour layer `Plynth_Shape` in every send, as `export --bake-wear` does. Off by default. Saved as `shared.bake_wear`. With it on, the master material puts the variation's dirt in the real corners and its wear on the real edges. |
 | `--tint <r,g,b>` | The colour every placed copy of the building is multiplied by, three numbers from 0 to 4; `1,1,1` (the default) changes nothing. With `--copy`, for that placed copy only. Saved as `links.unreal.variation`. |
 | `--wear <0..1>` | Worn edges, from 0 (none, the default) to 1. With `--copy`, for that placed copy only. |
 | `--dirt <0..1>` | Dirt in corners, from 0 (none, the default) to 1. With `--copy`, for that placed copy only. |
@@ -6554,7 +6576,7 @@ plynth link unreal set --building-type "Corner shop"
 {"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"split_interior":false,"exterior_version":false,"target":null}}}
 ```
 
-`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `split_interior` and `exterior_version` are in the settings too. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
+`send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `atlas`, `trim_sheets`, `bake_wear`, `split_interior` and `exterior_version` show the project's shared export choices; setting any of them adds a `note` that says so. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
 | `--door-class <path>\|none` | Your own door Blueprint, for example `/Game/Gameplay/BP_MyDoor`. It is placed in place of Plynth's door class at each door's hinge, and gets the same values when it has variables of those names: `LeafMesh`, `OpenAngle`, `Opening`, `RoomFront`, `RoomBack`. `none` (the default): Plynth's own `BP_PlynthDoor`. |
 | `--window-class <path>\|none` | The same for windows. `none`: Plynth's own `BP_PlynthWindow`. |
 | `--light-class <path>\|none` | Your own light Blueprint, placed in place of each light with `Intensity` (lumens, scaled to the level's sun like Plynth's lights), `LightColor`, `AttenuationRadius`, `CastShadows` and `Room` when it has those variables. `none`: Plynth's light components and the building's light switch. |
