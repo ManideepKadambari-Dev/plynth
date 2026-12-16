@@ -63,6 +63,7 @@
 #include "document/ProjectWatcher.h"
 #include "terminal/TerminalDock.h"
 #include "wallview/WallView.h"
+#include "theme/NumberDrag.h"
 #include "theme/Theme.h"
 #include "guide/GuideHost.h"
 #include "canvas/SitePaint.h"
@@ -534,7 +535,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(exportPanel_, &ExportPanel::buildRequested, this, &MainWindow::startBuild);
     connect(exportPanel_, &ExportPanel::openFolderRequested, this, &MainWindow::openExportFolder);
     connect(exportPanel_, &ExportPanel::budgetEdited, this, [this](const plynth::ExportBudget& budget) {
-        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportBudgetCommand>(budget));
+        const plynth::Status status = doc_.execute(NumberDrag::joinDrag(std::make_unique<plynth::SetExportBudgetCommand>(budget)));
         if (!status.ok()) {
             statusBar_->showMessage(fromCore(status.message));
             updateExportUi();

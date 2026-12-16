@@ -150,6 +150,7 @@ StairCoreGroup::StairCoreGroup(plynth::Document& document, ToolController& contr
     t.setText(add_, TextRole::Body);
     add_->setToolTip(tr("Add a 3 by 3 metre core in the middle of the shown floor, from this floor to the top floor."));
     remove_ = new QPushButton(tr("Remove core"), grid->parentWidget());
+    Theme::setRole(remove_, Role::Danger);
     t.setText(remove_, TextRole::Body);
     const int buttons = grid->rowCount();
     grid->addWidget(add_, buttons, 0);

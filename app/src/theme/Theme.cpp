@@ -4,6 +4,7 @@
 #include "widgets/FocusRing.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFontDatabase>
@@ -17,6 +18,7 @@
 #include <QProxyStyle>
 #include <QRegularExpression>
 #include <QStyle>
+#include <QStandardPaths>
 #include <QStyleFactory>
 #include <QToolTip>
 #include <QWidget>
@@ -290,6 +292,10 @@ bool Theme::load(const QString& resourcePath)
     inspectorMinWidth_ = spacing["inspectorMinWidth"].toInt(inspectorMinWidth_);
     inspectorMaxWidth_ = spacing["inspectorMaxWidth"].toInt(inspectorMaxWidth_);
     inspectorGrip_ = spacing["inspectorGrip"].toInt(inspectorGrip_);
+    inspectorWideWidth_ = spacing["inspectorWideWidth"].toInt(inspectorWideWidth_);
+    wideScreenWidth_ = spacing["wideScreenWidth"].toInt(wideScreenWidth_);
+    sideTabWidth_ = spacing["sideTabWidth"].toInt(sideTabWidth_);
+    dragPixelsPerStep_ = std::max(1, spacing["dragPixelsPerStep"].toInt(dragPixelsPerStep_));
     bottomPanelHeight_ = spacing["bottomPanelHeight"].toInt(bottomPanelHeight_);
     bottomPanelMinHeight_ = spacing["bottomPanelMinHeight"].toInt(bottomPanelMinHeight_);
     dialogWidth_ = spacing["dialogWidth"].toInt(dialogWidth_);
@@ -408,6 +414,29 @@ static QString fillSheet(QString sheet, const QMap<QString, QString>& values)
     return sheet;
 }
 
+// A copy of a theme icon with its colour filled in, as a file the style sheet can point at, because a style sheet
+// draws an svg with the default colour. Falls back to the plain icon when the copy cannot be written.
+static QString tintedIconUrl(const QString& name, const QColor& colour)
+{
+    const QString plain = QStringLiteral(":/icons/%1.svg").arg(name);
+    QFile source(plain);
+    if (!source.open(QIODevice::ReadOnly))
+        return plain;
+    QString text = QString::fromUtf8(source.readAll());
+    text.replace(QStringLiteral("currentColor"), colour.name());
+    const QDir folder(QStandardPaths::writableLocation(QStandardPaths::TempLocation) + QStringLiteral("/plynth-theme"));
+    if (!folder.mkpath(QStringLiteral(".")))
+        return plain;
+    const QString path = folder.filePath(QStringLiteral("%1-%2.svg").arg(name, colour.name().mid(1)));
+    if (!QFile::exists(path)) {
+        QFile out(path);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return plain;
+        out.write(text.toUtf8());
+    }
+    return path;
+}
+
 // The theme values a style sheet can name, as text.
 static QMap<QString, QString> sheetValues(const Theme& t)
 {
@@ -465,6 +494,8 @@ static QMap<QString, QString> sheetValues(const Theme& t)
     v["indicator"] = px(t.iconSizeSmall() - 2);
     v["indicatorRound"] = px((t.iconSizeSmall() - 2) / 2);
     v["hairline"] = px(t.hairline());
+    v["chevronDown"] = tintedIconUrl(QStringLiteral("chevron-down"), t.muted());
+    v["chevronSize"] = px(t.iconSizeSmall());
     return v;
 }
 
@@ -519,7 +550,10 @@ QString Theme::styleSheet() const
         QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QComboBox:on { border-color: {focus}; }
         QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled { color: {disabled}; border-color: {divider}; background: {panel}; }
         QLineEdit[readOnly="true"] { background: {panel}; border-color: {divider}; }
-        QComboBox::drop-down { border: none; width: {gapWide}; }
+        QComboBox::drop-down { border: none; width: {gapWide}; subcontrol-origin: padding; subcontrol-position: center right; }
+        QComboBox::down-arrow { image: url("{chevronDown}"); width: {chevronSize}; height: {chevronSize}; }
+        QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 0px; height: 0px; border: none; background: transparent; }
+        QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow { width: 0px; height: 0px; image: none; }
         QComboBox QAbstractItemView {
             background: {overlay}; color: {text}; border: 1px solid {divider};
             selection-background-color: {overlayHover}; selection-color: {text}; outline: 0px;

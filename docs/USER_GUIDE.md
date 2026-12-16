@@ -168,6 +168,8 @@ Each group is a folding section with a title. Click a title to open or close it.
 - Drag the edge between the plan and the inspector to make it wider or narrower.
 - Plynth remembers whether the inspector was open, how wide it was and which tab was showing, and opens it the same way next time.
 
+**Number fields** can be dragged. Press on a field that has no focus and drag left or right to change its value, as in Unreal Engine or Blender. Each step of the field takes a few pixels of movement. Hold Shift for fine changes and Ctrl for coarse ones. The plan follows the drag, and the whole drag is one undo step. Esc during the drag puts the old value back. A click without moving puts the caret in the field so you can type.
+
 Wherever this guide says "the inspector", it means this panel. The old Properties button in the bar is gone.
 
 ### The bottom panel

@@ -132,6 +132,17 @@ public:
     int inspectorMinWidth() const { return inspectorMinWidth_; }
     int inspectorMaxWidth() const { return inspectorMaxWidth_; }
     int inspectorGrip() const { return inspectorGrip_; }
+    // The inspector width on screens wider than wideScreenWidth(), the width of the side tab strip, the mouse
+    // pixels that change a number field by one step while dragging, and the interface scale in percent.
+    int inspectorWideWidth() const { return inspectorWideWidth_; }
+    int wideScreenWidth() const { return wideScreenWidth_; }
+    int sideTabWidth() const { return sideTabWidth_; }
+    int dragPixelsPerStep() const { return dragPixelsPerStep_; }
+    int interfaceScale() const { return interfaceScale_; }
+    // Sets the scale in percent. It only records the value, the size of everything changes at the next start.
+    void setInterfaceScale(int percent) { interfaceScale_ = percent; }
+    // The pointer shape over a number field that can be dragged.
+    Qt::CursorShape numberDragCursor() const { return Qt::SizeHorCursor; }
     int bottomPanelHeight() const { return bottomPanelHeight_; }
     int bottomPanelMinHeight() const { return bottomPanelMinHeight_; }
     int dialogWidth() const { return dialogWidth_; }
@@ -290,6 +301,7 @@ private:
     int radiusControl_ = 6, radiusCard_ = 10, radiusDialog_ = 12, radiusPill_ = 14;
     int topBarHeight_ = 48, statusBarHeight_ = 26, floorTabsHeight_ = 38, railWidth_ = 52, railOpenWidth_ = 212;
     int inspectorWidth_ = 340, inspectorMinWidth_ = 280, inspectorMaxWidth_ = 640, inspectorGrip_ = 12;
+    int inspectorWideWidth_ = 440, wideScreenWidth_ = 2200, sideTabWidth_ = 30, dragPixelsPerStep_ = 4, interfaceScale_ = 100;
     int bottomPanelHeight_ = 268, bottomPanelMinHeight_ = 120;
     int dialogWidth_ = 560, dialogWideWidth_ = 760, cardMinWidth_ = 260;
     int hoverMs_ = 120, pressMs_ = 80, panelMs_ = 180, pageMs_ = 160, railDelayMs_ = 300, tooltipDelayMs_ = 300;
