@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 namespace plynth {
@@ -23,6 +24,7 @@ struct Pasting {
     std::vector<ObjectRef>& pasted;
     std::vector<std::string>& skipped;
     std::set<Id> anchors;
+    std::map<std::string, unsigned> counters;
 
     Pasting(Plan& p, Floor& f, const PlanClip& c, Vec2 o, std::vector<std::pair<Id, Id>>& ids, std::vector<ObjectRef>& made,
             std::vector<std::string>& left)
@@ -39,11 +41,22 @@ struct Pasting {
         for (const auto& [from, to] : newIds) {
             if (from == old) return to;
         }
-        Id fresh = newId(plan, prefix);
         const auto taken = [&](const Id& candidate) {
-            return std::any_of(newIds.begin(), newIds.end(), [&](const auto& pair) { return pair.second == candidate; });
+            return idInUse(plan, candidate) ||
+                   std::any_of(newIds.begin(), newIds.end(), [&](const auto& pair) { return pair.second == candidate; });
         };
-        while (taken(fresh)) fresh = newId(plan, prefix);
+        Id fresh = newId(plan, prefix);
+        for (int attempt = 0; attempt < 8 && taken(fresh); ++attempt) fresh = newId(plan, prefix);
+        if (taken(fresh)) {
+            // A source that counts gives the same id again until the object is in the plan, so count on from here.
+            unsigned& next = counters[std::string(prefix)];
+            if (next == 0) next = 1;
+            Id candidate;
+            do {
+                candidate = std::string(prefix) + std::to_string(next++);
+            } while (taken(candidate));
+            fresh = candidate;
+        }
         newIds.emplace_back(old, fresh);
         return fresh;
     }

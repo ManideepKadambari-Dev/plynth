@@ -53,7 +53,7 @@ struct Closure {
 };
 
 // Works out the closure of the copied ids on a floor.
-void close(Closure& c)
+void completeClosure(Closure& c)
 {
     for (const Room& room : c.source.rooms) {
         if (!c.isCopied(room.id)) continue;
@@ -236,7 +236,7 @@ ClipBuild copyObjects(const Plan& plan, std::span<const Id> ids)
             siteIds.insert(ref.id);
         }
     }
-    close(closure);
+    completeClosure(closure);
 
     PlanClip clip;
     clip.fromFloor = floorId;

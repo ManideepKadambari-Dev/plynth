@@ -108,6 +108,7 @@ std::vector<CommandSpec> wallFinishCommands();
 std::vector<CommandSpec> interiorCommands();
 std::vector<CommandSpec> interiorStyleCommands();
 std::vector<CommandSpec> shapeCommands();
+std::vector<CommandSpec> objectCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

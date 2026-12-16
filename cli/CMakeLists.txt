@@ -58,6 +58,7 @@ add_library(plynth_cli STATIC
     src/commands/FurnishCommands.cpp
     src/commands/StyleCommands.cpp
     src/commands/SelectCommands.cpp
+    src/commands/ObjectCommands.cpp
     src/commands/ScaleCommands.cpp
     src/commands/SessionCommands.cpp
     src/commands/SettingsCommands.cpp
