@@ -98,6 +98,11 @@ void Inspector::setTab(Tab tab)
         properties_->setView(static_cast<PropertiesPanel::View>(tab));
     tabs_->setCurrent(open_ ? static_cast<int>(tab_) : -1);
     showStackPage();
+    if (changed && open_ && !sliding_) {
+        fitting_ = true;
+        applyLimits();
+        fitting_ = false;
+    }
     if (changed)
         emit tabChanged(tab_);
 }
@@ -143,14 +148,18 @@ int Inspector::minimumOpenWidth() const
 // maximised window is never pushed off the screen.
 int Inspector::maximumOpenWidth() const
 {
-    return std::max(minimumOpenWidth(), std::min(Theme::instance().inspectorMaxWidth(), paneWidthLimit(this)));
+    const Theme& t = Theme::instance();
+    const int limit = tab_ == Tab::Terminal ? std::max(t.inspectorMaxWidth(), t.inspectorTerminalWidth()) : t.inspectorMaxWidth();
+    return std::max(minimumOpenWidth(), std::min(limit, paneWidthLimit(this)));
 }
 
-// The width the inspector opens at: the user's, else the wide one on a window wider than the theme's wide screen,
-// else the normal one.
+// The width the inspector opens at: on the Terminal tab the terminal's, otherwise the user's, else the wide one on a
+// window wider than the theme's wide screen, else the normal one.
 int Inspector::openWidth() const
 {
     const Theme& t = Theme::instance();
+    if (tab_ == Tab::Terminal)
+        return std::clamp(terminalWidth_ > 0 ? terminalWidth_ : t.inspectorTerminalWidth(), minimumOpenWidth(), maximumOpenWidth());
     int width = openWidth_;
     if (!chosen_)
         width = window()->width() > t.wideScreenWidth() ? t.inspectorWideWidth() : t.inspectorWidth();
@@ -167,6 +176,12 @@ void Inspector::setOpenWidth(int width)
 // Takes the width on screen as the user's choice.
 void Inspector::markWidthChosen()
 {
+    if (tab_ == Tab::Terminal) {
+        if (open_ && !sliding_)
+            terminalWidth_ = std::clamp(width(), minimumOpenWidth(), maximumOpenWidth());
+        terminalChosen_ = true;
+        return;
+    }
     if (open_ && !sliding_)
         openWidth_ = std::clamp(width(), minimumOpenWidth(), maximumOpenWidth());
     chosen_ = true;
@@ -192,7 +207,7 @@ void Inspector::setOpen(bool open)
     if (open == open_ && !sliding_)
         return;
     const bool changed = open != open_;
-    if (!open && open_ && chosen_ && width() > foldedWidth())
+    if (!open && open_ && chosen_ && tab_ != Tab::Terminal && width() > foldedWidth())
         openWidth_ = std::clamp(width(), minimumOpenWidth(), maximumOpenWidth());
     open_ = open;
     sliding_ = true;
@@ -247,7 +262,12 @@ void Inspector::paintEvent(QPaintEvent* event)
 void Inspector::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    if (open_ && !sliding_ && chosen_ && event->size().width() != event->oldSize().width()) {
+    if (!open_ || sliding_ || fitting_ || event->size().width() == event->oldSize().width())
+        return;
+    if (tab_ == Tab::Terminal) {
+        if (terminalChosen_)
+            terminalWidth_ = event->size().width();
+    } else if (chosen_) {
         openWidth_ = event->size().width();
         emit widthChanged(event->size().width());
     }

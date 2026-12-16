@@ -184,6 +184,7 @@
     "inspectorMaxWidth": 640,
     "inspectorGrip": 12,
     "inspectorWideWidth": 440,
+    "inspectorTerminalWidth": 680,
     "wideScreenWidth": 2200,
     "sideTabWidth": 30,
     "dragPixelsPerStep": 4,

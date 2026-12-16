@@ -32,8 +32,11 @@ public:
     // Shows a page's details in place of the Selection page; null goes back to the Selection page.
     void showPageDetails(QWidget* details);
     // The width the inspector opens at, kept while it is folded. Until the user drags the edge it is the theme's
-    // default for the window's width.
+    // default for the window's width. On the Terminal tab it is the terminal's own width.
     int openWidth() const;
+    // Tells the inspector that the window is moving its edge to fit the tab, so the new width is not taken as the
+    // user's choice.
+    void setFitting(bool fitting) { fitting_ = fitting; }
     // The width the user chose, or 0 while none was chosen. This is the width to save.
     int chosenWidth() const { return chosen_ ? openWidth_ : 0; }
     // A saved width goes in here at start; 0 means none was chosen.
@@ -71,7 +74,10 @@ private:
     bool open_ = true;
     bool sliding_ = false;
     bool chosen_ = false;
+    bool terminalChosen_ = false;
+    bool fitting_ = false;
     int openWidth_ = 0;
+    int terminalWidth_ = 0;
 };
 
 }

@@ -1028,7 +1028,12 @@ void MainWindow::makeSidePanelToggle()
     });
     inspector_->setTab(inspectorTabFromName(host_->settings().sidePanelTab));
     inspector_->setOpenWidth(host_->settings().sidePanelWidth);
-    connect(inspector_, &Inspector::tabChanged, this, [this]() { saveSidePanel(); });
+    connect(inspector_, &Inspector::tabChanged, this, [this]() {
+        inspector_->setFitting(true);
+        applySidePanelWidth();
+        inspector_->setFitting(false);
+        saveSidePanel();
+    });
     panelWidthTimer_ = new QTimer(this);
     panelWidthTimer_->setSingleShot(true);
     panelWidthTimer_->setInterval(400);
