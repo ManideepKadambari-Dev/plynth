@@ -942,8 +942,9 @@ TEST_CASE("the shared export choices are written like the gameplay switch", "[co
     CHECK(f.saved().shared == shared);
     CHECK_FALSE(f.saved().shared.atlas);
 
+    // All off leaves the options as the fixture saved them, with its Hero group.
     requireSaved(f.guard.setShared(f.now, SharedExportOptions{}));
-    CHECK(f.saved() == ExportOptions{});
+    CHECK(f.saved() == addedGroup("Hero"));
 
     writeText(optionsFile(f.folder), "{not json");
     const auto before = filesOf(f.folder);

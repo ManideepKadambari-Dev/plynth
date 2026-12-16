@@ -43,7 +43,7 @@ TEST_CASE("the update check switch off survives every save", "[update][settings]
 
     const Json json = settingsToJson(again.settings);
     CHECK(json.at("update_check") == false);
-    CHECK(json.at("version") == 7);
+    CHECK(json.at("version") == 8);
     CHECK(plynth::test::schemaProblem("settings.schema.json", nlohmann::json::parse(json.dump())).empty());
 }
 
