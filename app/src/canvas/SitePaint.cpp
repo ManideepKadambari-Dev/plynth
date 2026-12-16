@@ -1,5 +1,6 @@
 #include "SitePaint.h"
 
+#include "canvas/LabelPlacer.h"
 #include "theme/Theme.h"
 
 #include <plynth/core/Railings.h>
@@ -50,21 +51,11 @@ double lengthOf(const QPointF& d)
     return std::hypot(d.x(), d.y());
 }
 
-// Draws a small chip with a label centred on a place.
-void paintChip(QPainter& painter, const QPointF& centre, const QString& label, bool selected)
+// Hands a small chip with a label to the placer, centred on a place. Without a placer there is no label.
+void addChip(LabelPlacer* labels, const QPointF& centre, const QString& label, bool selected)
 {
-    const Theme& t = Theme::instance();
-    const QFont font = t.monoFont(t.sizeSmall());
-    const QFontMetrics metrics(font);
-    const int pad = t.unit();
-    QRectF chip(0, 0, metrics.horizontalAdvance(label) + pad * 2.0, metrics.height() + pad);
-    chip.moveCenter(centre);
-    painter.setPen(QPen(selected ? t.planSelection() : t.planLine(), 1.0));
-    painter.setBrush(t.sheet());
-    painter.drawRoundedRect(chip, t.radius(), t.radius());
-    painter.setFont(font);
-    painter.setPen(t.sheetInk());
-    painter.drawText(chip, Qt::AlignCenter, label);
+    if (labels != nullptr)
+        labels->add(chipLabel(label, centre, selected));
 }
 
 // Draws square handles on points.
@@ -195,9 +186,9 @@ void addOverlaySite(OverlayData& overlay, const plynth::Plan& plan, const plynth
     }
 }
 
-// Fills the outline, hatches a lawn, draws the outline, the handles and the label chip.
+// Fills the outline, hatches a lawn, draws the outline and the handles, and hands the label chip to the placer.
 void paintSiteSurface(QPainter& painter, const QPolygonF& outline, int kind, const QString& label, bool selected,
-                      bool problem)
+                      bool problem, LabelPlacer* labels)
 {
     if (outline.size() < 3)
         return;
@@ -222,14 +213,14 @@ void paintSiteSurface(QPainter& painter, const QPolygonF& outline, int kind, con
     if (selected)
         paintHandles(painter, outline);
     if (!label.isEmpty())
-        paintChip(painter, outline.boundingRect().center(), label, selected);
+        addChip(labels, outline.boundingRect().center(), label, selected);
     painter.restore();
 }
 
-// Draws the runs, then the gates over the gaps, then the handles and the label.
+// Draws the runs, then the gates over the gaps, then the handles, and hands the label to the placer.
 void paintSiteBoundary(QPainter& painter, const QVector<QPolygonF>& runs, const QPolygonF& points,
                        const QVector<OverlayGate>& gates, bool wall, const QString& label, bool selected,
-                       const QString& selectedGate, bool problem)
+                       const QString& selectedGate, bool problem, LabelPlacer* labels)
 {
     const Theme& t = Theme::instance();
     const QColor ink = selected || problem ? t.planSelection() : t.sheetInk();
@@ -295,7 +286,7 @@ void paintSiteBoundary(QPainter& painter, const QVector<QPolygonF>& runs, const 
             side = QPointF((b.y() - a.y()) / length, -(b.x() - a.x()) / length);
         const QFontMetrics metrics(t.monoFont(t.sizeSmall()));
         const double away = reach + t.unit() * 2.0 + metrics.height() / 2.0;
-        paintChip(painter, (a + b) / 2.0 + side * away, label, selected);
+        addChip(labels, (a + b) / 2.0 + side * away, label, selected);
     }
     painter.restore();
 }

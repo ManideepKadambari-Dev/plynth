@@ -1,18 +1,19 @@
 #include "LightPaint.h"
 
+#include "canvas/LabelPlacer.h"
 #include "theme/Theme.h"
 
-#include <QFontMetrics>
 #include <QPainter>
 #include <QPen>
 
 #include <cmath>
+#include <numbers>
 
 namespace plynth::app {
 
-// Paints the marker of one light in the size the theme gives.
-void paintLightMarker(QPainter& painter, const QPointF& centre, int kind, const QColor& ink, const QColor& fill,
-                      bool selected)
+// Paints the symbol of one light fixture centred on a point in canvas pixels, in the size the theme gives.
+void paintLightSymbol(QPainter& painter, const QPointF& centre, const LightSymbol& symbol, const QColor& ink,
+                      const QColor& fill, bool selected)
 {
     const Theme& t = Theme::instance();
     const double r = t.lightMarker() / 2.0;
@@ -21,23 +22,33 @@ void paintLightMarker(QPainter& painter, const QPointF& centre, int kind, const 
     QPen pen(ink, t.markStroke() + 0.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     painter.setPen(pen);
     painter.setBrush(fill);
-    if (kind == 1) {
-        QRectF box(centre.x() - r, centre.y() - r, 2 * r, 2 * r);
+    painter.save();
+    painter.translate(centre);
+    const double degrees = std::atan2(symbol.facing.x(), -symbol.facing.y()) * 180.0 / std::numbers::pi;
+    if (symbol.mount == LightSymbol::Mount::Wall || symbol.shape == LightSymbol::Shape::Rect)
+        painter.rotate(degrees);
+
+    if (symbol.mount == LightSymbol::Mount::Wall) {
+        const QRectF box(-r, -r, 2 * r, 2 * r);
         painter.drawChord(box, 0, 180 * 16);
-        painter.drawLine(QPointF(centre.x() - r, centre.y()), QPointF(centre.x() + r, centre.y()));
-        painter.drawLine(QPointF(centre.x(), centre.y()), QPointF(centre.x(), centre.y() - r));
+        painter.drawLine(QPointF(-r, 0.0), QPointF(r, 0.0));
+        painter.drawLine(QPointF(0.0, 0.0), QPointF(0.0, -r));
     } else {
-        painter.drawEllipse(centre, r, r);
-        if (kind == 2) {
+        if (symbol.shape == LightSymbol::Shape::Rect)
+            painter.drawRoundedRect(QRectF(-r * 1.6, -r * 0.8, r * 3.2, r * 1.6), r * 0.4, r * 0.4);
+        else
+            painter.drawEllipse(QPointF(0.0, 0.0), r, r);
+        if (symbol.mount == LightSymbol::Mount::Standing) {
             painter.setPen(Qt::NoPen);
             painter.setBrush(ink);
-            painter.drawEllipse(centre, r * 0.35, r * 0.35);
+            painter.drawEllipse(QPointF(0.0, 0.0), r * 0.35, r * 0.35);
         } else {
             const double d = r / std::sqrt(2.0);
-            painter.drawLine(centre + QPointF(-d, -d), centre + QPointF(d, d));
-            painter.drawLine(centre + QPointF(-d, d), centre + QPointF(d, -d));
+            painter.drawLine(QPointF(-d, -d), QPointF(d, d));
+            painter.drawLine(QPointF(-d, d), QPointF(d, -d));
         }
     }
+    painter.restore();
     if (selected) {
         painter.setPen(QPen(ink, 2));
         painter.setBrush(Qt::NoBrush);
@@ -46,9 +57,21 @@ void paintLightMarker(QPainter& painter, const QPointF& centre, int kind, const 
     painter.restore();
 }
 
-// Paints the glow, the line, the point handles and the label chip of one light strip.
+// Paints the marker of one light in the size the theme gives.
+void paintLightMarker(QPainter& painter, const QPointF& centre, int kind, const QColor& ink, const QColor& fill,
+                      bool selected, const QPointF& facing)
+{
+    LightSymbol symbol;
+    symbol.mount = kind == 1 ? LightSymbol::Mount::Wall
+                   : kind == 2 ? LightSymbol::Mount::Standing
+                               : LightSymbol::Mount::Ceiling;
+    symbol.facing = facing;
+    paintLightSymbol(painter, centre, symbol, ink, fill, selected);
+}
+
+// Paints the glow, the line and the point handles of one light strip, and hands its label to the placer.
 void paintLightStrip(QPainter& painter, const QVector<QPolygonF>& pieces, const QPolygonF& points, const QString& label,
-                     bool selected, bool problem)
+                     bool selected, bool problem, LabelPlacer* labels)
 {
     const Theme& t = Theme::instance();
     const QColor accent = selected ? t.planSelection() : t.planLine();
@@ -73,27 +96,18 @@ void paintLightStrip(QPainter& painter, const QVector<QPolygonF>& pieces, const 
             painter.drawRect(QRectF(point.x() - half, point.y() - half, half * 2.0, half * 2.0));
     }
 
-    if (!label.isEmpty() && !pieces.isEmpty() && pieces.first().size() >= 2) {
+    if (labels != nullptr && !label.isEmpty() && !pieces.isEmpty() && pieces.first().size() >= 2) {
         const QPointF a = pieces.first()[0];
         const QPointF b = pieces.first()[1];
         const double length = std::hypot(b.x() - a.x(), b.y() - a.y());
-        const QFont font = t.monoFont(t.sizeSmall());
-        const QFontMetrics metrics(font);
-        const int pad = t.unit();
-        QRectF chip(0, 0, metrics.horizontalAdvance(label) + pad * 2.0, metrics.height() + pad);
+        LabelRequest request = chipLabel(label, QPointF(), selected);
+        const QSizeF size = labelSize(request);
         QPointF side(0.0, -1.0);
         if (length > 1e-6)
             side = QPointF(-(b.y() - a.y()) / length, (b.x() - a.x()) / length);
-        const double away = t.stripGlow() / 2.0 + pad + chip.height() / 2.0;
-        chip.moveCenter((a + b) / 2.0 + side * away);
-        QColor backing = t.sheet();
-        backing.setAlpha(230);
-        painter.setPen(QPen(accent, 1.0));
-        painter.setBrush(backing);
-        painter.drawRoundedRect(chip, t.radius(), t.radius());
-        painter.setFont(font);
-        painter.setPen(t.sheetInk());
-        painter.drawText(chip, Qt::AlignCenter, label);
+        const double away = t.stripGlow() / 2.0 + t.unit() + size.height() / 2.0;
+        request.centre = (a + b) / 2.0 + side * away;
+        labels->add(request);
     }
     painter.restore();
 }

@@ -6,6 +6,7 @@
 #include "theme/Theme.h"
 
 #include <plynth/core/Document.h>
+#include <plynth/core/DisplayNames.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Library.h>
@@ -58,29 +59,30 @@ std::string idFromName(const QString& name)
 }
 
 // One plain line for each part of a style, saying what it sets.
-QString describeSets(const plynth::Style& style)
+QString describeSets(const plynth::Style& style, const plynth::MaterialCatalog* materials)
 {
     QStringList lines;
     if (!style.materials.empty()) {
         QStringList parts;
         for (const plynth::StyleMaterial& material : style.materials)
-            parts << QStringLiteral("%1: %2").arg(fromCore(plynth::surfaceName(material.surface)), fromCore(material.material));
+            parts << QStringLiteral("%1: %2").arg(fromCore(plynth::wordsFromId(plynth::surfaceName(material.surface))),
+                                                  fromCore(plynth::materialDisplayName(materials, material.material)));
         lines << QObject::tr("Materials: %1").arg(parts.join(QStringLiteral(", ")));
     }
     if (!style.trim.empty()) {
         QStringList parts;
         for (const plynth::StyleTrimEntry& entry : style.trim)
-            parts << fromCore(plynth::trimKindName(entry.kind));
+            parts << fromCore(plynth::wordsFromId(plynth::trimKindName(entry.kind)));
         lines << QObject::tr("Trim: %1").arg(parts.join(QStringLiteral(", ")));
     }
     if (style.roof.has_value()) {
-        QString roof = fromCore(style.roof->type);
+        QString roof = fromCore(plynth::wordsFromId(style.roof->type));
         if (style.roof->pitch.has_value())
             roof += QObject::tr(", pitch %1 degrees").arg(*style.roof->pitch, 0, 'f', 0);
         lines << QObject::tr("Roof: %1").arg(roof);
     }
     if (style.railingStyle.has_value())
-        lines << QObject::tr("Railings: %1").arg(fromCore(*style.railingStyle));
+        lines << QObject::tr("Railings: %1").arg(fromCore(plynth::wordsFromId(*style.railingStyle)));
     if (style.windows.has_value())
         lines << QObject::tr("Window frames, casings and sills");
     if (style.weathering.has_value()) {
@@ -97,7 +99,7 @@ QString describeSets(const plynth::Style& style)
         } else {
             QStringList parts;
             for (const plynth::StyleDecalRule& rule : *style.decals)
-                parts << fromCore(rule.rule);
+                parts << fromCore(plynth::wordsFromId(rule.rule));
             lines << QObject::tr("Decals: %1").arg(parts.join(QStringLiteral(", ")));
         }
     }
@@ -145,7 +147,7 @@ StyleDialog::StyleDialog(LibraryHost& host, plynth::Document& document, Runner r
     description_ = parts::text(QString(), TextRole::Body, about);
     description_->setToolTip(tr("What the chosen style is for"));
     aboutColumn->addWidget(description_);
-    sets_ = parts::hint(QString(), TextRole::Mono, about);
+    sets_ = parts::hint(QString(), TextRole::Body, about);
     sets_->setToolTip(tr("What the chosen style puts on the project"));
     aboutColumn->addWidget(sets_);
     aboutColumn->addStretch(1);
@@ -247,7 +249,7 @@ void StyleDialog::showChosen()
     const plynth::Style* style = chosen();
     const bool haveStyle = style != nullptr;
     description_->setText(haveStyle ? fromCore(style->description) : tr("No styles were found."));
-    sets_->setText(haveStyle ? describeSets(*style) : QString());
+    sets_->setText(haveStyle ? describeSets(*style, host_.materialCatalog()) : QString());
     bool usable = false;
     if (haveStyle) {
         const plynth::Status references = plynth::checkStyleReferences(*style);

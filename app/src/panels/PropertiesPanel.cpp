@@ -56,6 +56,8 @@
 #include "tools/ToolController.h"
 #include "widgets/EmptyState.h"
 
+#include <plynth/core/DisplayNames.h>
+#include <plynth/core/PlanObjects.h>
 #include <plynth/core/PlanView.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/BuildGeometry.h>
@@ -242,9 +244,9 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     t.setText(title_, TextRole::Heading);
     headRow->addWidget(title_, 0, Qt::AlignBaseline);
     titleId_ = new ElideLabel(header_);
-    t.setText(titleId_, TextRole::Mono);
+    t.setText(titleId_, TextRole::Label);
     Theme::setRole(titleId_, Role::Hint);
-    titleId_->setToolTip(tr("The id of what is selected. The build and the command line use it."));
+    titleId_->setToolTip(tr("The name of what is selected. Hover the heading for its id."));
     headRow->addWidget(titleId_, 1, Qt::AlignBaseline);
     column->addWidget(header_);
 
@@ -735,7 +737,7 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
     moveMarks_->setStyle(t.controlStyle());
     moveMarks_->setChecked(true);
     moveMarks_->setToolTip(tr("When on, the walls, rooms, openings, items and stairs of this floor move with the image. When off, only the image moves."));
-    grid->addWidget(moveMarks_, grid->rowCount(), 1);
+    grid->addWidget(moveMarks_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(moveMarks_);
     connect(offsetX_, &QDoubleSpinBox::valueChanged, this, [this]() { editImageOffset(true); });
     connect(offsetY_, &QDoubleSpinBox::valueChanged, this, [this]() { editImageOffset(false); });
@@ -966,7 +968,7 @@ void PropertiesPanel::refreshStair()
     for (std::size_t i = 0; i + 1 < document_.plan().floors.size(); ++i)
         if (document_.plan().floors[i].id == floor->id)
             upper = &document_.plan().floors[i + 1];
-    const auto floorName = [](const plynth::Floor& f) { return f.name.empty() ? fromCore(f.id) : fromCore(f.name); };
+    const auto floorName = [this](const plynth::Floor& f) { return fromCore(plynth::floorDisplayName(document_.plan(), f)); };
     const plynth::Floor* lower = plynth::floorBelow(document_.plan(), floor->id);
     if (stair->down)
         stairFloors_->setText(lower != nullptr ? tr("%1 down to %2").arg(floorName(*floor), floorName(*lower))
@@ -1095,7 +1097,7 @@ void PropertiesPanel::buildDeckPage()
     t.setText(deckSkirt_, TextRole::Body);
     deckSkirt_->setStyle(t.controlStyle());
     deckSkirt_->setToolTip(tr("Close the sides from the deck down to the ground, a little inside its edge"));
-    grid->addWidget(deckSkirt_, grid->rowCount(), 1);
+    grid->addWidget(deckSkirt_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(deckSkirt_);
 
     grid = addSection(grid, tr("Materials"));
@@ -1457,7 +1459,7 @@ void PropertiesPanel::refreshRoof()
         return;
     const plynth::Floor* floor = plynth::findFloor(document_.plan(), area->floor);
     roofFloor_->setText(floor == nullptr ? fromCore(area->floor)
-                                         : fromCore(floor->name.empty() ? floor->id : floor->name));
+                                         : fromCore(plynth::floorDisplayName(document_.plan(), *floor)));
     roofArea_->setText(QStringLiteral("%1 m²").arg(plynth::planAreaSize(area->area), 0, 'f', 2));
     roofEntry_->setText(area->section.empty() ? tr("Roof default") : fromCore(area->section));
     fillRoofEditor(roofSection_, area->settings);
@@ -1805,7 +1807,7 @@ void PropertiesPanel::buildRoomPage()
                                    "ceiling height, up to the ceiling of the floor above, the room is double height and the "
                                    "floor above is cut away over it. Without a floor above, a ceiling stops at the floor's "
                                    "ceiling height."));
-    grid->addWidget(roomOwnCeiling_, grid->rowCount(), 1);
+    grid->addWidget(roomOwnCeiling_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(roomOwnCeiling_);
     roomCeiling_ = addSpinRow(grid, tr("Ceiling"), 0.5, 100.0, 0.05,
                               tr("Height from this room's floor to its ceiling"));
@@ -2217,9 +2219,14 @@ void PropertiesPanel::setRowMaterial(MaterialRow* row, const std::optional<std::
         return;
     }
     const std::optional<plynth::MaterialRecord> record = catalog ? catalog->material(*material) : std::nullopt;
-    const QString id = fromCore(*material);
+    const QString name = fromCore(plynth::materialDisplayName(catalog, *material));
+    if (catalog == nullptr) {
+        row->setNoLibrary(name);
+        return;
+    }
     if (!record) {
-        row->setContent(QPixmap(), id, QString(), tr("not in the library"));
+        row->setContent(QPixmap(), name, QString(), tr("not in the library"));
+        row->setToolTip(tr("The id is %1.").arg(fromCore(*material)));
         return;
     }
     QPixmap swatch;
@@ -2704,15 +2711,16 @@ void PropertiesPanel::setView(View view)
     emit viewChanged(view_);
 }
 
-// Names what the shown page is about above it: the kind of what is selected with its id, the tool in use or the
-// shown floor. The Project view and the empty page need no title.
+// Names what the shown page is about above it: the kind of what is selected with its name, the tool in use or the
+// shown floor. The id is only in the tooltip. The Project view and the empty page need no title.
 void PropertiesPanel::updateHeader(int page)
 {
     QString title;
+    QString name;
     QString id;
     if (page == floorPage_) {
         if (const plynth::Floor* floor = controller_.floor()) {
-            title = fromCore(floor->name);
+            title = fromCore(plynth::floorDisplayName(document_.plan(), *floor));
             id = fromCore(floor->id);
         }
     } else if (page == multiPage_) {
@@ -2740,11 +2748,18 @@ void PropertiesPanel::updateHeader(int page)
             if (index == page)
                 title = tr(name);
         id = selection_.id();
+        if (!id.isEmpty())
+            if (const std::optional<plynth::ObjectRef> found = plynth::findObject(document_.plan(), id.toStdString()))
+                name = fromCore(plynth::objectLabel(document_.plan(), *found));
+        if (name == title)
+            name.clear();
     }
+    const QString idTip = id.isEmpty() ? QString() : tr("The id is %1. The build and the command line use it.").arg(id);
     title_->setText(title);
-    title_->setToolTip(title);
-    titleId_->setText(id);
-    titleId_->setVisible(!id.isEmpty());
+    title_->setToolTip(idTip.isEmpty() ? title : tr("%1. %2").arg(title, idTip));
+    titleId_->setText(name);
+    titleId_->setToolTip(idTip);
+    titleId_->setVisible(!name.isEmpty());
     header_->setVisible(!title.isEmpty());
 }
 
@@ -3559,8 +3574,6 @@ void PropertiesPanel::buildLightStripPage()
     const auto rowLabel = [grid]() {
         return static_cast<QLabel*>(grid->itemAtPosition(grid->rowCount() - 1, 0)->widget());
     };
-    stripId_ = addLabelRow(grid, tr("Light strip"));
-    stripId_->setToolTip(tr("The id of the light strip. The build and the gameplay data use it."));
     stripKind_ = addComboRow(grid, tr("Kind"),
                              tr("Where the strip goes and which way it shines. Step lights follow a stair and cannot "
                                 "become a line, and a line cannot become step lights."));
@@ -3583,7 +3596,8 @@ void PropertiesPanel::buildLightStripPage()
                                "gives no more than the most of its kind, however many watts it has"));
     stripTotal_ = addLabelRow(grid, tr("Total"));
     stripTotalLabel_ = rowLabel();
-    stripTotal_->setToolTip(tr("The power of the whole strip: watts per metre times its length"));
+    stripTotal_->setToolTip(tr("The power and the light of the whole strip: watts per metre and lumens per metre, each "
+                               "times its length"));
     stripLine_ = addLabelRow(grid, tr("Line"));
     stripLineLabel_ = rowLabel();
     stripLine_->setToolTip(tr("How many points the line has and how long it is. Drag a point on the plan to move it."));
@@ -3648,7 +3662,6 @@ void PropertiesPanel::refreshLightStrip()
     if (strip == nullptr)
         return;
     const bool step = strip->kind == plynth::LightStripKind::Step;
-    stripId_->setText(fromCore(strip->id));
     if (auto* model = qobject_cast<QStandardItemModel*>(stripKind_->model()))
         for (int row = 0; row < model->rowCount(); ++row) {
             const bool stepRow = static_cast<plynth::LightStripKind>(stripKind_->itemData(row).toInt()) ==
@@ -3680,21 +3693,27 @@ void PropertiesPanel::refreshLightStrip()
     for (std::size_t i = 1; i < strip->points.size(); ++i)
         length += std::hypot(strip->points[i].x - strip->points[i - 1].x, strip->points[i].y - strip->points[i - 1].y);
     stripLine_->setText(tr("%1 points, %2 m").arg(strip->points.size()).arg(length, 0, 'f', 2));
-    stripTotal_->setText(tr("%1 W").arg(strip->power * length, 0, 'f', 1));
     const double lumensPerMetre = plynth::stripLumensPerMetre(strip->kind, strip->power);
     const bool atMost = strip->power > plynth::stripMaxWattsPerMetre(strip->kind);
-    stripLight_->setText((atMost ? tr("%1 lm a metre, the most of this kind, %2 lm in all")
-                                 : tr("%1 lm a metre, %2 lm in all"))
-                             .arg(lumensPerMetre, 0, 'f', 0)
-                             .arg(lumensPerMetre * length, 0, 'f', 0));
+    stripTotal_->setText(tr("%1 W, %2 lm").arg(strip->power * length, 0, 'f', 1).arg(lumensPerMetre * length, 0, 'f', 0));
+    stripLight_->setText((atMost ? tr("%1 lm a metre, the most") : tr("%1 lm a metre")).arg(lumensPerMetre, 0, 'f', 0));
     for (QWidget* row : {static_cast<QWidget*>(stripLine_), static_cast<QWidget*>(stripLineLabel_),
                          static_cast<QWidget*>(stripTotal_), static_cast<QWidget*>(stripTotalLabel_),
                          static_cast<QWidget*>(stripLight_), static_cast<QWidget*>(stripLightLabel_)})
         row->setVisible(!step);
 
-    QString stair = strip->stair ? fromCore(*strip->stair) : tr("None");
-    if (strip->stair && plynth::findStair(*floor, *strip->stair) == nullptr)
-        stair = tr("%1, not on this floor").arg(stair);
+    QString stair = tr("None");
+    QString stairTip = tr("The stair whose steps these lights sit under. Removing the stair removes them.");
+    if (strip->stair) {
+        const plynth::ObjectRef ref{plynth::ObjectKind::Stair, *strip->stair, floor->id};
+        stair = fromCore(plynth::objectLabel(document_.plan(), ref));
+        if (stair.isEmpty())
+            stair = tr("Stair");
+        stairTip += QLatin1Char(' ') + tr("Its id is %1.").arg(fromCore(*strip->stair));
+        if (plynth::findStair(*floor, *strip->stair) == nullptr)
+            stair = tr("%1, not on this floor").arg(stair);
+    }
+    stripStair_->setToolTip(stairTip);
     stripStair_->setText(stair);
     stripStair_->setVisible(step);
     stripStairLabel_->setVisible(step);
@@ -4454,20 +4473,26 @@ void PropertiesPanel::refreshItem()
     itemCentre_->setReadOnly(item->onCeiling);
 
     QString roomText = tr("None");
+    QString roomTip = tr("The room the item stands in");
     if (item->room.has_value()) {
-        roomText = fromCore(*item->room);
+        roomText = tr("A room");
         for (const plynth::Room& room : floor->rooms)
-            if (room.id == *item->room)
-                roomText = fromCore(plynth::roomTypeName(room.type)) + QStringLiteral(" ") + fromCore(room.id);
+            if (room.id == *item->room) {
+                roomText = fromCore(plynth::roomDisplayName(*floor, room));
+                roomTip = tr("The room this item stands in. Its id is %1.").arg(fromCore(room.id));
+            }
     }
     itemRoom_->setText(roomText);
+    itemRoom_->setToolTip(roomTip);
     const bool onWall = item->wall.has_value();
-    itemWall_->setText(onWall ? fromCore(*item->wall) : QString());
+    itemWall_->setText(onWall ? tr("Wall") : QString());
+    itemWall_->setToolTip(onWall ? tr("The wall this item hangs on. Its id is %1.").arg(fromCore(*item->wall))
+                                  : tr("The wall the item hangs on"));
     QString onText = tr("Floor");
     if (item->on.has_value()) {
-        onText = fromCore(*item->on);
+        onText = tr("An item");
         if (const plynth::Item* lower = plynth::findItem(*floor, *item->on))
-            onText = controller_.itemName(*lower) + QStringLiteral(" ") + fromCore(lower->id);
+            onText = controller_.itemName(*lower);
     }
     itemOn_->setText(onText);
     for (QWidget* widget : floorOnly_)
@@ -4761,7 +4786,8 @@ void PropertiesPanel::refreshGenerator(const plynth::Item& item, const plynth::G
                 } else {
                     const std::optional<plynth::MaterialRecord> record = materials ? materials->material(id) : std::nullopt;
                     if (!record) {
-                        material->setContent(QPixmap(), fromCore(id), QString(), tr("not in the library"));
+                        material->setContent(QPixmap(), fromCore(plynth::materialDisplayName(materials, id)), QString(),
+                                             materials == nullptr ? LibraryHost::noLibraryTitle() : tr("not in the library"));
                     } else {
                         QPixmap swatch;
                         if (record->state != plynth::MaterialState::Broken &&

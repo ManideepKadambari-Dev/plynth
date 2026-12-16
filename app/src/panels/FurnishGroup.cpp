@@ -1,5 +1,6 @@
 #include "FurnishGroup.h"
 
+#include "catalog/LibraryHost.h"
 #include "document/Selection.h"
 #include "inspector/Sections.h"
 #include "theme/Theme.h"
@@ -58,6 +59,8 @@ FurnishGroup::FurnishGroup(ToolController& controller, Selection& selection, QGr
     t.setText(preset_, TextRole::Body);
     preset_->setStyle(t.controlStyle());
     preset_->setToolTip(presetTip);
+    preset_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    preset_->setMinimumContentsLength(10);
     grid->addWidget(preset_, presetRow, 1);
     editors_.push_back(preset_);
 
@@ -132,9 +135,11 @@ void FurnishGroup::refresh()
     {
         const QSignalBlocker blocker(preset_);
         preset_->clear();
-        preset_->addItem(suited != nullptr ? tr("Suits the room (%1)").arg(fromCore(suited->name()))
-                                           : tr("Suits the room (none yet)"),
-                         QString());
+        preset_->addItem(tr("Suits the room"), QString());
+        preset_->setItemData(0,
+                             suited != nullptr ? tr("The set that suits this room: %1").arg(fromCore(suited->name()))
+                                               : tr("No set suits this room yet. Give it a type, or choose a preset."),
+                             Qt::ToolTipRole);
         for (const plynth::FurnishPreset* preset : plynth::allFurnishPresets())
             preset_->addItem(fromCore(preset->name()), fromCore(preset->id()));
         const int index = preset_->findData(keep);
@@ -144,11 +149,19 @@ void FurnishGroup::refresh()
     const bool haveRoom = room != nullptr;
     const bool canChoose = chosenPreset().empty() ? suited != nullptr : true;
     furnish_->setEnabled(haveLibrary && haveRoom && canChoose && !controller_.document().isReadOnly());
-    another_->setEnabled(haveRoom && controller_.canTryAnotherFurnishing(room->id));
+    another_->setEnabled(haveLibrary && haveRoom && controller_.canTryAnotherFurnishing(room->id));
+    furnish_->setToolTip(haveLibrary ? tr("Fill the room with furniture from the library, clear of its doors and windows, "
+                                         "as one undo step. Each item can be changed afterwards")
+                                     : LibraryHost::noLibraryReason());
+    another_->setToolTip(haveLibrary ? tr("Take back the furnishing just made and place other assets of the same kind, "
+                                         "with the next seed")
+                                     : LibraryHost::noLibraryReason());
     if (!haveLibrary)
-        note_->setText(tr("Open a library first. The furniture comes from its assets."));
+        note_->setText(LibraryHost::noLibraryTitle());
     else if (!canChoose)
         note_->setText(tr("Give the room a type, or choose a preset, to furnish it."));
+    else if (suited != nullptr && chosenPreset().empty())
+        note_->setText(tr("This room takes the %1 set.").arg(fromCore(suited->name())));
     else
         note_->clear();
     refreshing_ = false;
