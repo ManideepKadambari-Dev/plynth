@@ -237,7 +237,7 @@ class InstanceStepTests(helpers.TempFolderTest):
 class InstanceExportTests(helpers.TempFolderTest):
     # Builds the scene of three chairs, two windows (one mirrored) and a cup used once, saves it and returns its
     # path.
-    def make_blend(self):
+    def make_blend(self, chair_scales=None):
         sh.start_scene()
         sh.add_asset("chair")
         sh.add_asset("window")
@@ -245,7 +245,8 @@ class InstanceExportTests(helpers.TempFolderTest):
         # The seat and leg materials look different, so the export keeps both slots (equal ones are merged).
         sh.material("Wood").diffuse_color = (0.4, 0.25, 0.1, 1.0)
         for number, x in enumerate((1.0, 3.0, 5.0), start=1):
-            sh.add_collision(sh.place("chair_i%d" % number, "chair", "item", "i%d" % number, (x, 2.0, 0.0)))
+            scale = (chair_scales or {}).get(number, (1.0, 1.0, 1.0))
+            sh.add_collision(sh.place("chair_i%d" % number, "chair", "item", "i%d" % number, (x, 2.0, 0.0), 0.0, scale))
         sh.place("window_o1", "window", "window", "o1", (1.0, 0.0, 1.0))
         sh.place("window_o2", "window", "window", "o2", (4.0, 0.0, 1.0), 0.0, (-1, 1, 1))
         sh.place("cup_i9", "cup", "item", "i9", (2.0, 2.0, 0.8))
@@ -254,9 +255,9 @@ class InstanceExportTests(helpers.TempFolderTest):
         return path
 
     # Returns the job params for the scene with the shaping words, writing into a staging folder of this test.
-    def job(self, profile, **words):
+    def job(self, profile, chair_scales=None, **words):
         params = job_params(write=True, force=True, profile=profile)
-        params["blend_file"] = self.make_blend()
+        params["blend_file"] = self.make_blend(chair_scales)
         params["output_folder"] = self.path("export", ".staging")
         params["shaping"] = sh.shaping(**words)
         params["texture_budget"] = dict(sh.TEXTURE_BUDGET)
@@ -300,6 +301,23 @@ class InstanceExportTests(helpers.TempFolderTest):
         self.assertEqual(checks["instances_file"]["status"], "pass", checks["instances_file"])
         self.assertEqual(checks["naming"]["status"], "pass", checks["naming"])
         self.assertEqual(checks["transforms"]["status"], "pass", checks["transforms"])
+
+    # Chairs sized differently (issue 329) still share the one chair mesh in the instances file, each placement keeping its
+    # own scale, and the size of the asset is the size of its largest copy.
+    def test_scaled_copies_share_a_mesh(self):
+        params = self.job("unreal", chair_scales={2: (2.0, 1.0, 0.5), 3: (1.0, 1.5, 1.5)}, instances=True,
+                          instances_file=FILE)
+        result = self.run_task("export", params, job_id="export-1")
+        self.assertTrue(result["ok"], result["error"])
+        made = result["output"]["instances"]
+        self.assertEqual([m["name"] for m in made["meshes"]], ["SM_Chair", "SM_Window", "SM_Window_Mirrored"])
+        chair = {m["name"]: m for m in made["meshes"]}["SM_Chair"]
+        self.assertEqual(len(chair["placements"]), 3)
+        scales = sorted(tuple(round(matrix_of(p["matrix"]).to_scale()[axis], 4) for axis in range(3))
+                        for p in chair["placements"])
+        self.assertEqual(scales, [(1.0, 1.0, 1.0), (1.0, 1.5, 1.5), (2.0, 1.0, 0.5)])
+        checks = {c["id"]: c for c in result["output"]["checks"]}
+        self.assertEqual(checks["instances_file"]["status"], "pass", checks["instances_file"])
 
     # The building's counts leave the instance meshes out, and the world collision of the chairs is gone.
     def test_building_counts(self):
