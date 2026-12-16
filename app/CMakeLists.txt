@@ -294,6 +294,8 @@ add_executable(plynth WIN32
     src/widgets/ProgressLine.cpp
     src/widgets/SegmentedTabs.h
     src/widgets/SegmentedTabs.cpp
+    src/widgets/SideTabs.h
+    src/widgets/SideTabs.cpp
     src/widgets/SideMenu.h
     src/widgets/SideMenu.cpp
     src/widgets/StateChip.h

@@ -12,9 +12,9 @@ The main window has the same parts on every screen. Plynth uses a dark look call
 - **Top bar** under it: the **Plan**, **3D** and **Export** switch on the left, and at the right the build state chip and the **Build** button. See "The top bar".
 - **Tool rail** on the left edge: the drawing tools in six groups, then Assets, Materials, Sources, Terminal, Help and Settings. See "The tools".
 - **The plan, the 3D view or the Export page** in the middle, with the floor tabs under the plan.
-- **Inspector** on the right: Selection, Project and Floor tabs. See "The inspector".
-- **Bottom panel** under the middle: Terminal, Problems and Build log. See "The bottom panel".
-- **Status bar** at the very bottom: the cursor position, the zoom, a hint for the active tool, and the **Terminal** and **Problems** buttons.
+- **Inspector** on the right: Selection, Project, Floor and Terminal, as labelled tabs on a strip that is always shown. See "The inspector".
+- **Bottom panel** under the middle: Problems and Build log. See "The bottom panel".
+- **Status bar** at the very bottom: the plan image, a hint for the active tool, the cursor position and the zoom (only with the plan), and the **Terminal** and **Problems** buttons. On the home screen the zoom and Problems are hidden.
 
 Only you change the size of the window. Panels take room from the plan, never from the screen, and text that does not fit is shortened or scrolls. The smallest window is 960 by 600 pixels.
 
@@ -148,29 +148,31 @@ The Scale and Detect tools need a plan image. A project with no plan image needs
 
 ### The inspector
 
-The **inspector** is the panel on the right of the plan. It has three tabs:
+The **inspector** is the panel on the right of the plan. A strip of labelled tabs runs down its right edge and is always shown, folded or open, on the plan, the 3D view and the Export page. It has four tabs:
 
 - **Selection** shows the properties of what is selected, or of the tool in use. With nothing selected it says what to do.
 - **Project** holds the settings of the whole project: scale, grid, export mode, sun and sky, look, roofs and materials, and the other project groups described in this guide. The advanced parts are folded.
 - **Floor** holds the settings of the floor you are looking at: its name, ceiling height, slab thickness, plan image and image offset.
+- **Terminal** is the built-in terminal. See "The terminal".
+
+On the Export page the Selection tab shows the details of that page.
 
 Each group is a folding section with a title. Click a title to open or close it. Advanced parts start closed, and Plynth remembers which sections you opened or closed. Nothing is lost when a section is folded.
 
-- **Hide** at the top of the inspector closes it, and the plan takes the space. **View > Inspector** (Ctrl+Shift+P) or the grip on the right edge opens it again.
-- Drag the edge between the plan and the inspector to make it wider or narrower.
+- Click a tab to open the inspector on it. Click the tab that is open to fold the inspector, and the plan takes the space. **View > Inspector** (Ctrl+Shift+P) folds and opens it too.
+- Drag the edge between the plan and the inspector to make it wider or narrower. On a window wider than 2200 pixels it opens wider until you drag it.
 - Plynth remembers whether the inspector was open, how wide it was and which tab was showing, and opens it the same way next time.
 
 Wherever this guide says "the inspector", it means this panel. The old Properties button in the bar is gone.
 
 ### The bottom panel
 
-The **bottom panel** sits under the plan and has three tabs:
+The **bottom panel** sits under the plan and has two tabs:
 
-- **Terminal**: the built-in terminal. See "The terminal".
 - **Problems**: **Check build**, the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
 - **Build log**: what Blender wrote during the last build, with **Copy** and **Open file**.
 
-Open it with Ctrl+` (Terminal), Ctrl+Shift+B (Problems), **Build > Build log**, the **Terminal** and **Problems** buttons in the status bar, or the Terminal row in the tool rail. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.
+Open it with Ctrl+Shift+B (Problems), **Build > Build log**, or the **Problems** button in the status bar. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.
 
 ### The app's own windows
 
@@ -1391,13 +1393,13 @@ Building turns the plan into a real 3D building. Plynth starts Blender in the ba
 
 **To build**, press the **Build** button at the right of the top bar, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
 
-While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Cutting openings", with the step number, the percent, the time so far and a **Cancel** button. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
+While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Cutting openings", with the step number, the percent, the time so far and a **Cancel** button. The Build button in the top bar turns into Cancel too. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
 
 **Small edits build fast.** After a build, Plynth remembers each floor. When you change only some floors, the next build makes only those floors again and keeps the others, so a small edit shows in seconds. Plynth builds everything instead when it is not sure the shortcut is safe: the first build, a change to settings or materials, a floor added or removed, a building with library furniture, doors or windows, generators, a site or light strips, or any problem during the shortcut. The result is the same either way. **Build > Build everything** forces a full build, and so does `plynth build --full`.
 
 When a build finishes, the 3D view opens by itself and the state chip says "Built 10:42", with the number of problems when there are any. If you change the plan afterwards, the chip says "Plan changed since the build". Build again to catch up. If Blender fails, the chip says "Build failed" and the Problems tab says why. Click the chip to open the Problems tab.
 
-**The Build button and its menu.** The arrow beside **Build** opens a menu with **Build** (Ctrl+B), **Build and export**, **Open build log** and, while a build runs, **Cancel**. The state chip next to it says one of: Not built yet, Building, Built with the time, Built with the time and its problems, Build failed, or Plan changed since the build.
+**The Build button and its menu.** The arrow beside **Build** opens a menu with **Build** (Ctrl+B), **Build and export** and **Open build log**. While a build runs the **Build** button itself turns into **Cancel**, and a click stops the build. The state chip next to it says one of: Not built yet, Building, Built with the time, Built with the time and its problems, Build failed, or Plan changed since the build.
 
 **Build is blocked** when a required item of the setup check is missing, such as Blender or the graphics driver. The button then opens the setup check and the status bar says what to fix. See [Setting up Plynth](SETUP.md).
 
@@ -2947,12 +2949,12 @@ The commands and the exact rules are in the [Command line guide](CLI_GUIDE.md).
 
 Plynth has a terminal built in, so you can run commands without leaving the window.
 
-- It is the **Terminal** tab of the bottom panel. Open it with Ctrl+`, **View > Terminal**, the Terminal row in the tool rail or the **Terminal** button in the status bar. The same key hides it. Hiding keeps the shell running with its history.
+- It is the **Terminal** tab of the inspector on the right. Open it with Ctrl+`, **View > Terminal**, the Terminal row in the tool rail or the **Terminal** button in the status bar. The same key hides it. Hiding keeps the shell running with its history.
 - It starts your shell in the project folder. With no project open it starts in your projects folder from the setup check, or in your Documents folder when none is set. It uses PowerShell 7 if installed, else Windows PowerShell, else the Command Prompt.
 - `plynth` works there without a path, so you can run `plynth project info` or `plynth session begin` straight away.
-- Drag the top edge of the bottom panel to make it taller.
+- Drag the left edge of the inspector to make the terminal wider.
 - Closing or switching the project ends the shell. If a program is still running, Plynth asks first: "A program is still running in the terminal. Closing the project will stop it."
-- If the shell exits by itself, the panel says "The shell ended. Press Enter to start a new one."
+- If the shell exits by itself, the terminal says "The shell ended. Press Enter to start a new one."
 
 While the terminal has focus, nearly every key goes to the shell, including Ctrl+S, Ctrl+Z and Ctrl+O. They do not save, undo or open anything in Plynth until you click outside the terminal. Ctrl+C copies when text is selected and otherwise stops the running program. Ctrl+V pastes, and Shift+PageUp and Shift+PageDown scroll back. The full list is in the [shortcuts](SHORTCUTS.md).
 

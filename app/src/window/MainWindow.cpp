@@ -175,6 +175,8 @@ Inspector::Tab inspectorTabFromName(const std::string& name)
         return Inspector::Tab::Project;
     if (name == "floor")
         return Inspector::Tab::Floor;
+    if (name == "terminal")
+        return Inspector::Tab::Terminal;
     return Inspector::Tab::Selection;
 }
 
@@ -184,6 +186,7 @@ std::string inspectorTabName(Inspector::Tab tab)
     switch (tab) {
     case Inspector::Tab::Project: return "project";
     case Inspector::Tab::Floor: return "floor";
+    case Inspector::Tab::Terminal: return "terminal";
     case Inspector::Tab::Selection: break;
     }
     return "selection";
@@ -291,25 +294,22 @@ constexpr SelectionKind kSelectableKinds[] = {
     SelectionKind::Band,      SelectionKind::LightWell, SelectionKind::BayWindow, SelectionKind::Site,
     SelectionKind::Cladding,  SelectionKind::FloorVoid, SelectionKind::FixtureSet, SelectionKind::Shell};
 
-// The bottom panel tab a settings name stands for; an unknown name is the Terminal tab.
+// The bottom panel tab a settings name stands for; an unknown name, such as the old "terminal", is the Problems tab.
 BottomPanel::Tab bottomTabFromName(const std::string& name)
 {
-    if (name == "problems")
-        return BottomPanel::Tab::Problems;
     if (name == "build_log")
         return BottomPanel::Tab::BuildLog;
-    return BottomPanel::Tab::Terminal;
+    return BottomPanel::Tab::Problems;
 }
 
 // The settings name of a bottom panel tab.
 std::string bottomTabName(BottomPanel::Tab tab)
 {
     switch (tab) {
-    case BottomPanel::Tab::Problems: return "problems";
     case BottomPanel::Tab::BuildLog: return "build_log";
-    case BottomPanel::Tab::Terminal: break;
+    case BottomPanel::Tab::Problems: break;
     }
-    return "terminal";
+    return "problems";
 }
 
 // The most memory the kept plan images may use. The image on screen is kept even when it is larger.
@@ -466,7 +466,13 @@ MainWindow::MainWindow(QWidget* parent)
     setAcceptDrops(true);
     terminal_ = new TerminalDock(work, centreStack_, this);
     terminal_->setWorkingFolder(host_->projectsFolder());
-    bottomPanel_ = new BottomPanel(terminal_, buildPanel_, bottomSplitter_);
+    inspector_->setTerminalPage(terminal_->page());
+    connect(terminal_, &TerminalDock::showRequested, this, [this]() { inspector_->openTab(Inspector::Tab::Terminal); });
+    connect(terminal_, &TerminalDock::hideRequested, this, [this]() {
+        if (inspector_->tab() == Inspector::Tab::Terminal)
+            inspector_->setOpen(false);
+    });
+    bottomPanel_ = new BottomPanel(buildPanel_, bottomSplitter_);
     bottomSplitter_->addWidget(bottomPanel_);
     bottomSplitter_->setStretchFactor(0, 1);
     bottomSplitter_->setStretchFactor(1, 0);
@@ -565,7 +571,7 @@ MainWindow::MainWindow(QWidget* parent)
             statusBar_->clearZoom();
     });
 
-    connect(statusBar_, &StatusBar::terminalToggled, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(statusBar_, &StatusBar::terminalToggled, this, [this]() { toggleTerminal(); });
     connect(statusBar_, &StatusBar::problemsToggled, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Problems); });
     connect(canvas_, &PlanCanvas::cursorMoved, this, [this](const QPointF& scene) { updateCursorText(&scene); });
     connect(canvas_, &PlanCanvas::cursorLeft, this, [this]() { updateCursorText(nullptr); });
@@ -756,7 +762,7 @@ MainWindow::MainWindow(QWidget* parent)
         host_->applyLayout([pinned](plynth::MachineSettings& settings) { settings.railPinned = pinned; });
     });
     connect(rail_, &ToolRail::windowRequested, this, [this](const QString& name) { openToolWindow(name); });
-    connect(rail_, &ToolRail::terminalRequested, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(rail_, &ToolRail::terminalRequested, this, [this]() { toggleTerminal(); });
     connect(rail_, &ToolRail::helpRequested, this, [this]() { guide_->openHelp(); });
     connect(rail_, &ToolRail::settingsRequested, this, [this]() { showSettingsDialog(true); });
 
@@ -1009,9 +1015,18 @@ void MainWindow::makeSidePanelToggle()
     connect(panelWidthTimer_, &QTimer::timeout, this, &MainWindow::saveSidePanel);
     connect(inspector_, &Inspector::widthChanged, this, [this]() { panelWidthTimer_->start(); });
     connect(sideSplitter_, &QSplitter::splitterMoved, this, [this]() {
-        if (inspector_->isOpen())
-            panelWidthTimer_->start();
+        if (!inspector_->isOpen())
+            return;
+        inspector_->markWidthChosen();
+        panelWidthTimer_->start();
     });
+    // The status bar's Terminal toggle shows whether the inspector is open on its Terminal tab.
+    const auto syncTerminalToggle = [this]() {
+        statusBar_->setTerminalOpen(inspector_->isOpen() && inspector_->tab() == Inspector::Tab::Terminal);
+    };
+    connect(inspector_, &Inspector::openChanged, this, syncTerminalToggle);
+    connect(inspector_, &Inspector::tabChanged, this, syncTerminalToggle);
+    syncTerminalToggle();
     for (ToolWindow* window : std::as_const(toolWindows_))
         window->addAction(panelAction_);
     showSidePanel(host_->settings().sidePanelOpen, false);
@@ -1034,6 +1049,17 @@ bool MainWindow::sidePanelOpen() const
     return inspector_->isOpen();
 }
 
+// Shows the terminal on the right side, or folds the inspector when the terminal is what it shows.
+void MainWindow::toggleTerminal()
+{
+    if (inspector_->isOpen() && inspector_->tab() == Inspector::Tab::Terminal) {
+        inspector_->setOpen(false);
+        canvas_->setFocus();
+        return;
+    }
+    terminal_->open();
+}
+
 // Gives the inspector the width it opens at, within its limits.
 void MainWindow::applySidePanelWidth()
 {
@@ -1050,7 +1076,7 @@ void MainWindow::saveSidePanel()
     if (screenshotMode_)
         return;
     const bool open = sidePanelOpen();
-    const int width = inspector_->openWidth();
+    const int width = inspector_->chosenWidth();
     const std::string tab = inspectorTabName(inspector_->tab());
     host_->applyLayout([open, width, tab](plynth::MachineSettings& settings) {
         settings.sidePanelOpen = open;
@@ -1090,7 +1116,6 @@ void MainWindow::makeBottomPanel()
     // The status bar's toggles show which tab of the panel is open.
     const auto syncToggles = [this]() {
         const bool open = bottomPanel_->isOpen();
-        statusBar_->setTerminalOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Terminal);
         statusBar_->setProblemsOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Problems);
     };
     connect(bottomPanel_, &BottomPanel::openChanged, this, syncToggles);
@@ -1430,9 +1455,9 @@ void MainWindow::buildMenus()
     connect(flipWallViewAction_, &QAction::triggered, wallView_, &WallView::flip);
     titleBar_->viewMenu()->addSeparator();
     terminalAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Terminal"),
-                                            tr("Show or hide the terminal in the bottom panel (Ctrl+`)"),
+                                            tr("Show or hide the terminal on the right side (Ctrl+`)"),
                                             {QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)});
-    connect(terminalAction_, &QAction::triggered, this, [this]() { bottomPanel_->toggle(BottomPanel::Tab::Terminal); });
+    connect(terminalAction_, &QAction::triggered, this, [this]() { toggleTerminal(); });
 
     QMenu* build = titleBar_->buildMenu();
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
@@ -2548,6 +2573,7 @@ bool MainWindow::hasOpenProject() const
 // their shortcuts off with them. The terminal stays. Back at work they come back as they were.
 void MainWindow::applyHomeMenus(bool home)
 {
+    statusBar_->setHomeMode(home);
     if (!home) {
         for (const QPointer<QAction>& action : std::as_const(homeHidden_))
             if (action)

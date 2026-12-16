@@ -703,10 +703,10 @@ int main(int argc, char* argv[])
     QCommandLineOption pageOption(QStringLiteral("page"),
                                   QStringLiteral("Show a step of the work: plan, 3d or export. For checks only."), QStringLiteral("name"));
     QCommandLineOption bottomPanelOption(QStringLiteral("bottom-panel"),
-                                         QStringLiteral("Open the bottom panel on a tab: terminal, problems or build-log. For checks only."),
+                                         QStringLiteral("Open the bottom panel on a tab: problems or build-log; terminal opens the Terminal tab of the inspector. For checks only."),
                                          QStringLiteral("tab"));
     QCommandLineOption inspectorTabOption(QStringLiteral("inspector-tab"),
-                                          QStringLiteral("Show an inspector tab: selection, project or floor. For checks only."),
+                                          QStringLiteral("Show an inspector tab: selection, project, floor or terminal. For checks only."),
                                           QStringLiteral("tab"));
     QCommandLineOption inspectorOption(QStringLiteral("inspector"),
                                        QStringLiteral("Open or close the inspector, without saving it: open or closed. For checks only."),
@@ -770,7 +770,7 @@ int main(int argc, char* argv[])
     };
     if (!oneOf(pageOption, {QStringLiteral("plan"), QStringLiteral("3d"), QStringLiteral("export")}) ||
         !oneOf(bottomPanelOption, {QStringLiteral("terminal"), QStringLiteral("problems"), QStringLiteral("build-log")}) ||
-        !oneOf(inspectorTabOption, {QStringLiteral("selection"), QStringLiteral("project"), QStringLiteral("floor")}) ||
+        !oneOf(inspectorTabOption, {QStringLiteral("selection"), QStringLiteral("project"), QStringLiteral("floor"), QStringLiteral("terminal")}) ||
         !oneOf(inspectorOption, {QStringLiteral("open"), QStringLiteral("closed")}) ||
         !oneOf(railOption, {QStringLiteral("open"), QStringLiteral("pinned")}) ||
         !oneOf(railGroupOption, {QStringLiteral("select"), QStringLiteral("walls"), QStringLiteral("stairs"),
@@ -1389,15 +1389,18 @@ int main(int argc, char* argv[])
     }
     if (parser.isSet(bottomPanelOption)) {
         const QString tab = parser.value(bottomPanelOption).toLower();
-        window.bottomPanel()->open(tab == QStringLiteral("problems")    ? plynth::app::BottomPanel::Tab::Problems
-                                   : tab == QStringLiteral("build-log") ? plynth::app::BottomPanel::Tab::BuildLog
-                                                                        : plynth::app::BottomPanel::Tab::Terminal);
+        if (tab == QStringLiteral("terminal"))
+            window.inspector()->openTab(plynth::app::Inspector::Tab::Terminal);
+        else
+            window.bottomPanel()->open(tab == QStringLiteral("build-log") ? plynth::app::BottomPanel::Tab::BuildLog
+                                                                          : plynth::app::BottomPanel::Tab::Problems);
     }
     if (parser.isSet(inspectorTabOption)) {
         const QString tab = parser.value(inspectorTabOption).toLower();
-        window.inspector()->setTab(tab == QStringLiteral("project") ? plynth::app::Inspector::Tab::Project
-                                   : tab == QStringLiteral("floor") ? plynth::app::Inspector::Tab::Floor
-                                                                    : plynth::app::Inspector::Tab::Selection);
+        window.inspector()->setTab(tab == QStringLiteral("project")    ? plynth::app::Inspector::Tab::Project
+                                   : tab == QStringLiteral("floor")    ? plynth::app::Inspector::Tab::Floor
+                                   : tab == QStringLiteral("terminal") ? plynth::app::Inspector::Tab::Terminal
+                                                                       : plynth::app::Inspector::Tab::Selection);
     }
     if (parser.isSet(railOption)) {
         if (parser.value(railOption).toLower() == QStringLiteral("pinned"))

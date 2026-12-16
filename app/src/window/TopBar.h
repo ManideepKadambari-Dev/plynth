@@ -16,6 +16,7 @@ class StateChip;
 enum class Step { Plan, View3d, Export };
 
 // The top bar: the Plan, 3D, Export switch and, at the right, the build state chip and the Build button with its menu.
+// While a build runs the Build button turns into Cancel.
 // It only shows state and sends requests.
 class TopBar : public QWidget {
     Q_OBJECT
@@ -59,7 +60,6 @@ private:
     QPushButton* build_ = nullptr;
     QToolButton* more_ = nullptr;
     SideMenu* menu_ = nullptr;
-    QAction* cancel_ = nullptr;
     bool settingStep_ = false;
     bool building_ = false;
 };

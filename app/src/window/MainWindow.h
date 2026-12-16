@@ -224,6 +224,8 @@ public:
     // Opens or closes the inspector. With remember, the settings keep the new state.
     void showSidePanel(bool open, bool remember);
     bool sidePanelOpen() const;
+    // Shows the Terminal tab of the inspector, or folds the inspector when that tab is already open.
+    void toggleTerminal();
     // For checks only: the picture is of the window with this name instead of the main window.
     void setPictureWindow(const QString& name);
 

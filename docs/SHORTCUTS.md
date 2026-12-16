@@ -134,7 +134,7 @@ While the terminal or a text box has focus, the keys go there first, so click th
 |---|---|
 | Ctrl+Shift+P | Show or hide the inspector on the right (View > Inspector) |
 | Ctrl+Shift+B | Show or hide the Problems tab of the bottom panel (Build > Problems) |
-| Ctrl+` | Show or hide the Terminal tab of the bottom panel (View > Terminal) |
+| Ctrl+` | Show or hide the Terminal tab of the inspector on the right (View > Terminal) |
 | Ctrl+Shift+X | Show the Export page, or the Export window if you chose Export in own window (View > Export page) |
 | Ctrl+Shift+A | Open the Assets window (Catalog > Assets catalog) |
 | Ctrl+Shift+M | Open the Materials window (Catalog > Materials catalog) |
@@ -223,7 +223,7 @@ While a command line session is editing the project, the wall view cannot be dra
 
 ## Terminal
 
-The terminal is a normal shell in the project folder. It is the Terminal tab of the bottom panel. It opens with Ctrl+`, from the Terminal row in the tool rail, or from the Terminal button in the status bar. Hiding it keeps the shell running.
+The terminal is a normal shell in the project folder. It is the Terminal tab of the inspector on the right. It opens with Ctrl+`, from the Terminal row in the tool rail, or from the Terminal button in the status bar. Hiding it keeps the shell running.
 
 While the terminal has focus, almost every key goes to the shell. That includes Ctrl+S, Ctrl+Z and Ctrl+O, which do not save, undo or open anything in Plynth until you click outside the terminal. Ctrl+` always shows or hides the panel.
 
