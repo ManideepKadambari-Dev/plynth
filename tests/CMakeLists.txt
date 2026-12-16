@@ -147,6 +147,11 @@ add_executable(plynth_core_tests
     core/RoomsTests.cpp
     core/RoomCommandTests.cpp
     core/DeleteCommandTests.cpp
+    core/PlanObjectsTests.cpp
+    core/PlanClipTests.cpp
+    core/PasteCommandTests.cpp
+    core/MoveObjectsTests.cpp
+    core/DisplayNamesTests.cpp
     core/FakeDetector.cpp
     core/DetectionModelTests.cpp
     core/DetectionCommandTests.cpp

@@ -153,6 +153,11 @@ add_library(plynth_core STATIC
     src/commands/FurnishCommands.cpp
     src/Selection.cpp
     src/commands/SelectionCommands.cpp
+    src/PlanObjects.cpp
+    src/PlanClip.cpp
+    src/DisplayNames.cpp
+    src/commands/ClipboardCommands.cpp
+    src/commands/MoveObjectsCommands.cpp
     src/detection/Detection.cpp
     src/detection/PlanSymbols.cpp
     src/detection/SymbolDetect.cpp
