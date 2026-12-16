@@ -1315,7 +1315,7 @@ std::vector<CommandSpec> exportCommands() {
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
         "'export groups new --name <text>' and 'export groups reset' edit them. "
         "'export options show' lists the five choices the plain export and the Unreal Engine link share (texture atlas, trim sheets, "
-        "wear from the building's shape, rooms as meshes of their own and the outside only version); 'export options set "
+        "wear from the building's shape, rooms as separate meshes and the outside only version); 'export options set "
         "--atlas on|off --trim-sheets on|off --bake-wear on|off --split-interior on|off --exterior-version on|off' saves them "
         "with the project, and every export and send then uses them. "
         "'export kit' shows the modular kit switch of the Unreal Engine link, which is on unless the project turned it off; "

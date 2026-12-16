@@ -1064,11 +1064,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "windows) and props (furniture and everything else). Default: all three.")
         ->type_name("shell,openings,props");
     sub.add_option("--split-interior", args.splitInterior,
-                   "on: the rooms of the building are meshes of their own (SM_<Building>_<floor>_Inside) so the engine can "
+                   "on: the rooms of the building are separate meshes (SM_<Building>_<floor>_Inside) so the engine can "
                    "hide them while the player is outside. Off by default. Saved as a shared export choice of the project.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--exterior-version", args.exteriorVersion,
-                   "on: also send BP_<Building>_Exterior, the outside only version of the building for buildings the "
+                   "on: also make BP_<Building>_Exterior, the outside only version of the building for buildings the "
                    "player never enters. Off by default. Saved as a shared export choice of the project.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--door-class", args.doorClass,
