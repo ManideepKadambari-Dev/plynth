@@ -3,6 +3,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+
 namespace plynth {
 
 using Catch::Approx;
@@ -97,6 +99,50 @@ TEST_CASE("the along mode runs u along the longest level edge and the grain mode
             highU = std::max(highU, uv.x);
         }
         CHECK((highU - lowU) * 2.0f >= 7.9f);
+    }
+}
+
+TEST_CASE("a surface placement moves the texture of the faces its part slot takes") {
+    Project project = makeNewProject();
+    Floor floor;
+    floor.id = "f1";
+    Room room;
+    room.id = "r1";
+    floor.rooms.push_back(room);
+    project.plan.floors = {floor};
+    SurfaceUv placement;
+    placement.slot = "Floor_r1";
+    placement.offsetU = 0.5;
+    project.plan.surfaceUvs = {placement};
+
+    BuildPlan plan = brickPlan();
+    NativeBuildInput input;
+    input.plan = &plan;
+    input.project = &project;
+    input.projectFolder = std::filesystem::temp_directory_path() / "plynth-surface-uv-none";
+    NativeBuildContext context;
+    context.input = &input;
+    NativeWorkObject placed;
+    placed.object = "f1_r1_Floor";
+    placed.kind = "floor";
+    placed.mesh = test::boxMesh({0, 0, 0}, {2, 2, 0.1}, "Wall");
+    NativeWorkObject other = placed;
+    other.object = "f1_r2_Floor";
+    context.objects = {placed, other};
+    REQUIRE(test::runStep("uvs", context).ok());
+    const NativeMesh& moved = context.objects[0].mesh;
+    const NativeMesh& still = context.objects[1].mesh;
+    REQUIRE(moved.uvs[0].size() == moved.positions.size());
+    bool checked = false;
+    for (std::size_t i = 0; i < moved.positions.size(); ++i) {
+        if (moved.normals[i].z > 0.9f) {
+            CHECK(moved.uvs[0][i].x == Approx((moved.positions[i].x - 0.5f) / 2.0f));
+            checked = true;
+        }
+    }
+    CHECK(checked);
+    for (std::size_t i = 0; i < still.positions.size(); ++i) {
+        if (still.normals[i].z > 0.9f) CHECK(still.uvs[0][i].x == Approx(still.positions[i].x / 2.0f));
     }
 }
 

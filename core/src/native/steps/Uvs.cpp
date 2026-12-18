@@ -1,4 +1,5 @@
 #include "StepKit.h"
+#include "SurfacePlacement.h"
 #include "Topology.h"
 #include "UvProject.h"
 
@@ -6,6 +7,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 
 namespace plynth {
@@ -199,6 +201,10 @@ public:
     Status run(NativeBuildContext& context) const override {
         const BuildPlan& plan = *context.input->plan;
         nativekit::SlotLooks looks(plan);
+        std::optional<nativekit::SurfacePlacements> placements;
+        if (context.input->project != nullptr && !context.input->project->plan.surfaceUvs.empty()) {
+            placements.emplace(plan, *context.input->project, context.input->projectFolder);
+        }
         for (NativeWorkObject& object : context.objects) {
             if (nativekit::stopped(context)) {
                 return fail(ErrorCode::Cancelled, "The build was cancelled.");
@@ -210,6 +216,10 @@ public:
             const bool has = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
             if (!has) {
                 makeUvs(plan, object);
+            }
+            if (placements && placements->has(object.object)) {
+                unshare(mesh);
+                placements->apply(object, looks);
             }
             scaleToTiles(mesh, looks);
         }
