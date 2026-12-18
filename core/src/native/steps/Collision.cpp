@@ -90,8 +90,7 @@ private:
         std::set<std::size_t> done;
         std::vector<std::size_t> boxed;
         for (const NativeInstance& instance : scene.instances) {
-            const bool moving = instance.group == "openings" || instance.opening || instance.kind == "door" || instance.kind == "window" ||
-                                instance.kind == "far";
+            const bool moving = instance.kind == "door" || instance.kind == "window" || instance.kind == "far";
             if (moving) {
                 continue;
             }
@@ -99,10 +98,10 @@ private:
                 continue;
             }
             NativeMesh& mesh = scene.meshes[instance.mesh];
-            if (mesh.collision != AssemblyCollision::None || !mesh.hulls.empty() || mesh.positions.empty()) {
+            if (mesh.collision != AssemblyCollision::None || mesh.positions.empty()) {
                 continue;
             }
-            mesh.collision = AssemblyCollision::Box;
+            mesh.collision = mesh.hulls.empty() ? AssemblyCollision::Box : AssemblyCollision::Convex;
             boxed.push_back(instance.mesh);
         }
         // The hash covers the collision kind, so each changed mesh is hashed again, all of them side by side.
