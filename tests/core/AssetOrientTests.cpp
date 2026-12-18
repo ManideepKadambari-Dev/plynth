@@ -148,7 +148,13 @@ TEST_CASE("the cleanup job carries the turns and the surface bake and validates"
     CHECK(plain["params"]["rotate_x"] == 0);
     CHECK(plain["params"]["rotate_y"] == 0);
     CHECK(plain["params"]["surface_bake"] == true);
+    CHECK_FALSE(plain["params"].contains("convert_glb"));
     CHECK(schemaProblemOf("blender-job.schema.json", plain).empty());
+    cleanup.convertGlb = true;
+    const Json withGlb = makeCleanupJob(cleanup, "bed-1a2b3c4d", result);
+    CHECK(withGlb["params"]["convert_glb"] == true);
+    CHECK(schemaProblemOf("blender-job.schema.json", withGlb).empty());
+    cleanup.convertGlb = false;
 
     cleanup.rotateX = 270;
     cleanup.rotateY = 90;

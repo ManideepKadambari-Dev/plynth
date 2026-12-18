@@ -5,6 +5,7 @@
 #include <plynth/core/Blender.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/catalog/AssetImport.h>
+#include <plynth/core/native/LibraryGlb.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -136,6 +137,10 @@ TEST_CASE("an import lands in items with asset.blend, thumb.png and info.json", 
     REQUIRE(info.info.thumbnail.rendered);
     REQUIRE(info.info.thumbnail.engine == "eevee");
     REQUIRE(fs::exists(folder / "asset.fbx"));
+    // The same Blender run wrote the GLB, and core wrote its manifest, so the asset is ready for the native build.
+    REQUIRE(fs::is_regular_file(folder / "asset.glb"));
+    REQUIRE(fs::is_regular_file(folder / "asset-glb.json"));
+    REQUIRE(assetGlbState(f.lib.paths, "chair") == AssetGlbState::Current);
     REQUIRE(info.info.blendBytes == 9);
     REQUIRE(info.info.blenderVersion == "5.2.0");
 
@@ -149,6 +154,19 @@ TEST_CASE("an import lands in items with asset.blend, thumb.png and info.json", 
     REQUIRE(f.lib.catalog->search(query).size() == 1);
     REQUIRE(f.stagingEntries() == 0);
     REQUIRE(fs::exists(f.request("chair.obj").source.file));
+}
+
+TEST_CASE("an import whose GLB step fails still succeeds with the glb_failed warning", "[core][import]") {
+    ImportFixture f("import-noglb", "no_glb");
+    const ImportOutcome outcome = importAsset(*f.lib.catalog, f.context, f.request("chair.obj"));
+    plynth::test::requireOk(outcome.status);
+    REQUIRE(outcome.assetId == "chair");
+    REQUIRE(outcome.warnings.size() == 1);
+    REQUIRE(outcome.warnings[0].code == "glb_failed");
+    const fs::path folder = f.lib.paths.assetItems / "chair";
+    REQUIRE(fs::exists(folder / "asset.blend"));
+    REQUIRE_FALSE(fs::exists(folder / "asset.glb"));
+    REQUIRE(assetGlbState(f.lib.paths, "chair") == AssetGlbState::Missing);
 }
 
 TEST_CASE("an import without an fbx still succeeds with the fbx_failed warning", "[core][import]") {
