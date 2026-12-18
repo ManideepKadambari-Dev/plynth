@@ -54,6 +54,16 @@ struct SweepFace {
     std::vector<Vec2> uvs;
 };
 
+// A swept profile as an indexed mesh: points, faces as point indices and one UV per face corner.
+struct SweepMeshData {
+    std::vector<Vec3> vertices;
+    std::vector<std::vector<std::size_t>> faces;
+    std::vector<std::vector<Vec2>> uvs;
+};
+
+// The mesh of a sweep as sweep_mesh.py makes it. False when the sweep is not usable.
+bool sweepMesh(const Sweep& sweep, SweepMeshData& out);
+
 // Works out the quads and end caps of a sweep, the way the Blender build makes them (slivers cut into shorter pieces,
 // faces pointing outward, u along the path and v round the profile). False when the sweep is not usable (fewer than
 // two sections, fewer than three points, unequal sections or numbers that are not finite).
