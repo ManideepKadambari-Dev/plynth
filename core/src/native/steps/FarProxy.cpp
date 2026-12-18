@@ -1,15 +1,26 @@
+#include "plynth/core/native/NativeFarBake.h"
 #include "plynth/core/native/NativeLods.h"
 
+#include "ExportState.h"
+#include "FarBake.h"
 #include "FillKit.h"
+#include "Sha1.h"
 #include "StepKit.h"
 
+#include "plynth/core/BlenderDownload.h"
+#include "plynth/core/ProjectFiles.h"
+
 #include <meshoptimizer.h>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <oneapi/tbb/parallel_invoke.h>
 
 #include <map>
 #include <tuple>
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <set>
 
 namespace plynth {
@@ -40,6 +51,7 @@ struct FarRun {
     std::vector<Float3> normals;
     std::vector<Float2> uvs;
     std::vector<std::uint32_t> indices; // index into the run's own vertices
+    std::vector<std::int32_t> materials; // per triangle: the bake's material, -1 when none is wanted
 };
 
 struct FarMesh {
@@ -52,7 +64,7 @@ struct FarMesh {
                 return r;
             }
         }
-        runs.push_back(FarRun{slot, {}, {}, {}, {}});
+        runs.push_back(FarRun{slot, {}, {}, {}, {}, {}});
         return runs.back();
     }
 };
@@ -81,7 +93,7 @@ void addCorner(FarRun& run, Vec3 p, Vec3 n, Float2 uv, bool hasUv) {
 
 // A flat plane for every opening, so a window shows a flat back where the room was. Double sided, in the opening's
 // own box at the middle of the wall.
-void addBackPlanes(FarMesh& far, const BuildPlan& plan) {
+void addBackPlanes(FarMesh& far, const BuildPlan& plan, std::int32_t backMaterial) {
     for (const FloorBuild& floor : plan.floors) {
         for (const OpeningBuild& o : floor.openings) {
             if (o.uncut || o.ruined || o.outline.size() < 3) {
@@ -113,6 +125,7 @@ void addBackPlanes(FarMesh& far, const BuildPlan& plan) {
                     for (const Vec3& q : p) {
                         addCorner(run, q, nn, Float2{}, far.hasUv);
                     }
+                    run.materials.push_back(backMaterial);
                 }
             }
         }
@@ -121,8 +134,172 @@ void addBackPlanes(FarMesh& far, const BuildPlan& plan) {
 
 }
 
+namespace {
+
+bool hasGlassWord(const std::string& text) {
+    std::string lower = text;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower.find("glass") != std::string::npos;
+}
+
+// The materials the bake reads: the scene's own, then the dark back of an opening and a neutral grey.
+struct BakeMaterials {
+    std::vector<nativefar::BakeMaterial> list;
+    std::vector<char> glass;
+    std::map<std::string, std::int32_t> byKey;
+    std::map<std::string, std::int32_t> bySlot;
+    std::int32_t back = 0;
+    std::int32_t neutral = 0;
+
+    explicit BakeMaterials(const NativeScene& scene) {
+        for (const NativeMaterial& m : scene.materials) {
+            nativefar::BakeMaterial b;
+            b.colour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
+            for (const LibraryTexture& t : m.textures) {
+                if (t.role == "base_color" && !t.file.empty()) b.texture = t.file;
+            }
+            const auto index = static_cast<std::int32_t>(list.size());
+            list.push_back(std::move(b));
+            glass.push_back(hasGlassWord(m.slot) || hasGlassWord(m.key) || hasGlassWord(m.library) ? 1 : 0);
+            byKey.emplace(m.key, index);
+            bySlot.emplace(m.slot, index);
+        }
+        const auto found = bySlot.find(std::string(kBackSlot));
+        if (found != bySlot.end()) {
+            back = found->second;
+        } else {
+            nativefar::BakeMaterial b;
+            b.colour = {0.03f, 0.03f, 0.035f};
+            back = static_cast<std::int32_t>(list.size());
+            list.push_back(std::move(b));
+            glass.push_back(0);
+        }
+        neutral = static_cast<std::int32_t>(list.size());
+        list.push_back(nativefar::BakeMaterial{});
+        glass.push_back(0);
+    }
+
+    // The material of a submesh of an instance: the instance's own pick, else the one the slot names.
+    std::int32_t of(const NativeInstance& instance, std::size_t submesh, const std::string& slot) const {
+        if (submesh < instance.materials.size() && !instance.materials[submesh].empty()) {
+            const auto found = byKey.find(instance.materials[submesh]);
+            if (found != byKey.end()) return found->second;
+        }
+        const auto found = bySlot.find(slot);
+        if (found != bySlot.end()) return found->second;
+        return slot == kBackSlot ? back : neutral;
+    }
+};
+
+// The rooms of the building for the window glow: the floors of the scene, in world space.
+nativefar::RoomTable roomsOf(const NativeScene& scene) {
+    std::vector<nativefar::Room> rooms;
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.kind != "floor" || instance.id.empty() || instance.mesh >= scene.meshes.size()) continue;
+        const NativeMesh& mesh = scene.meshes[instance.mesh];
+        nativefar::Room room;
+        room.id = instance.id;
+        room.z = 1e300;
+        std::vector<Vec3> world(mesh.positions.size());
+        for (std::size_t i = 0; i < world.size(); ++i) {
+            world[i] = apply(instance.transform, nativekit::toVec(mesh.positions[i]));
+            room.z = std::min(room.z, world[i].z);
+        }
+        if (world.empty()) continue;
+        for (std::size_t k = 0; k + 2 < mesh.indices.size(); k += 3) {
+            std::array<std::array<double, 2>, 3> t{};
+            for (std::size_t c = 0; c < 3; ++c) {
+                const Vec3& p = world[mesh.indices[k + c]];
+                t[c] = {p.x, p.y};
+            }
+            room.triangles.push_back(t);
+        }
+        rooms.push_back(std::move(room));
+    }
+    return nativefar::makeRoomTable(std::move(rooms));
+}
+
+// Gathers what the bake reads from the runs of the far sources (after the underside went): every triangle with its
+// material and, for window glass, the mark of its window. Returns the largest side of the sources.
+double gatherSources(const FarMesh& far, const NativeScene& scene, const BakeMaterials& materials, bool hasUv,
+                     std::vector<nativefar::SourceTri>& sources, std::vector<nativefar::WindowMark>& marks) {
+    Vec3 low{1e300, 1e300, 1e300};
+    Vec3 high{-1e300, -1e300, -1e300};
+    std::vector<std::size_t> glassFaces;
+    for (const FarRun& run : far.runs) {
+        for (std::size_t k = 0; k + 2 < run.positions.size(); k += 3) {
+            nativefar::SourceTri t;
+            for (std::size_t c = 0; c < 3; ++c) {
+                t.p[c] = run.positions[k + c];
+                t.uv[c] = hasUv && run.uvs.size() == run.positions.size() ? run.uvs[k + c] : Float2{};
+                low = {std::min(low.x, static_cast<double>(t.p[c].x)), std::min(low.y, static_cast<double>(t.p[c].y)),
+                       std::min(low.z, static_cast<double>(t.p[c].z))};
+                high = {std::max(high.x, static_cast<double>(t.p[c].x)), std::max(high.y, static_cast<double>(t.p[c].y)),
+                        std::max(high.z, static_cast<double>(t.p[c].z))};
+            }
+            const std::size_t triangle = k / 3;
+            t.material = triangle < run.materials.size() && run.materials[triangle] >= 0 ? run.materials[triangle] : materials.neutral;
+            if (materials.glass[static_cast<std::size_t>(t.material)]) glassFaces.push_back(sources.size());
+            sources.push_back(t);
+        }
+    }
+    if (sources.empty()) return 0.0;
+    // The faces of window glass that touch are one pane; panes that stand together are one window.
+    std::map<std::tuple<float, float, float>, std::uint32_t> places;
+    std::vector<std::array<std::uint32_t, 3>> corners;
+    for (const std::size_t f : glassFaces) {
+        std::array<std::uint32_t, 3> c{};
+        for (std::size_t j = 0; j < 3; ++j) {
+            const Float3& p = sources[f].p[j];
+            c[j] = places.emplace(std::make_tuple(p.x, p.y, p.z), static_cast<std::uint32_t>(places.size())).first->second;
+        }
+        corners.push_back(c);
+    }
+    const std::vector<std::vector<std::size_t>> groups = nativefar::faceGroups(corners);
+    std::vector<nativefar::Pane> panes;
+    for (const std::vector<std::size_t>& group : groups) {
+        nativefar::Pane pane;
+        double biggest = -1.0;
+        for (const std::size_t g : group) {
+            const nativefar::SourceTri& s = sources[glassFaces[g]];
+            const Vec3 a = nativekit::toVec(s.p[0]);
+            const Vec3 n = nativekit::cross(nativekit::toVec(s.p[1]) - a, nativekit::toVec(s.p[2]) - a);
+            const double area = nativekit::length(n);
+            if (area > biggest) {
+                biggest = area;
+                const Vec3 unit = nativekit::normalized(n);
+                pane.normal = {unit.x, unit.y, unit.z};
+            }
+            for (const Float3& p : s.p) pane.points.push_back({p.x, p.y, p.z});
+        }
+        panes.push_back(std::move(pane));
+    }
+    const nativefar::RoomTable rooms = roomsOf(scene);
+    const nativefar::P3 middle{(low.x + high.x) / 2.0, (low.y + high.y) / 2.0, (low.z + high.z) / 2.0};
+    const std::vector<nativefar::WindowMark> paneMarks = nativefar::windowMarks(panes, middle, &rooms);
+    for (std::size_t p = 0; p < groups.size(); ++p) {
+        for (const std::size_t g : groups[p]) {
+            sources[glassFaces[g]].mark = static_cast<std::int32_t>(marks.size());
+            marks.push_back(paneMarks[p]);
+        }
+    }
+    return std::max({high.x - low.x, high.y - low.y, high.z - low.z});
+}
+
+}
+
+std::string farColourFileName(const std::string& stem) { return stem + "_Far_BaseColor.png"; }
+
+std::string farGlowFileName(const std::string& stem) { return stem + "_Far_Glow.png"; }
+
 long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const NativeExportShaping& shaping) {
+    return makeNativeFarMesh(scene, plan, shaping, nullptr);
+}
+
+long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const NativeExportShaping& shaping, NativeFarBake* bake) {
     FarMesh far;
+    std::optional<BakeMaterials> bakeMaterials;
+    if (bake != nullptr) bakeMaterials.emplace(scene);
     for (const NativeMesh& m : scene.meshes) {
         if (!m.uvs.empty() && m.uvs[0].size() == m.positions.size()) {
             far.hasUv = true;
@@ -137,8 +314,10 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         const NativeMesh& mesh = scene.meshes[instance.mesh];
         const bool flip = determinant(instance.transform) < 0.0;
         const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
-        for (const NativeSubmesh& sub : mesh.submeshes) {
+        for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
+            const NativeSubmesh& sub = mesh.submeshes[submesh];
             FarRun& run = far.run(sub.slot);
+            const std::int32_t material = bakeMaterials ? bakeMaterials->of(instance, submesh, sub.slot) : -1;
             for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
                 std::uint32_t order[3] = {k, k + 1, k + 2};
                 if (flip) {
@@ -154,11 +333,12 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                     const std::uint32_t source = mesh.indices[order[c]];
                     addCorner(run, p[c], n, hasUv ? mesh.uvs[0][source] : Float2{}, far.hasUv);
                 }
+                run.materials.push_back(material);
             }
         }
     }
     if (plan != nullptr) {
-        addBackPlanes(far, *plan);
+        addBackPlanes(far, *plan, bakeMaterials ? bakeMaterials->back : -1);
     }
     // The underside, which nobody sees from far away, goes.
     std::size_t total = 0;
@@ -182,6 +362,7 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                     kept.uvs.push_back(run.uvs[k + c2]);
                 }
             }
+            kept.materials.push_back(k / 3 < run.materials.size() ? run.materials[k / 3] : -1);
         }
         run = std::move(kept);
         total += run.indices.size() / 3;
@@ -240,8 +421,48 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         mesh = std::move(welded);
     }
     const std::size_t wanted = static_cast<std::size_t>(std::max(shaping.farBudget.triangles, 1));
-    double ratio = total <= wanted ? 1.0 : std::max(static_cast<double>(wanted) / static_cast<double>(total), 0.001);
     std::vector<std::vector<std::uint32_t>> best = runIndices;
+    // With a baked picture there is one material, so the whole far mesh is simplified at once: corners that share a place
+    // are one point whatever their UV, which leaves far fewer locked borders than a run at a time.
+    std::vector<Float3> joinedPoints;
+    std::vector<std::uint32_t> joinedIndices;
+    if (bake != nullptr) {
+        std::map<std::tuple<float, float, float>, std::uint32_t> places;
+        for (const auto& idx : runIndices) {
+            for (const std::uint32_t i : idx) {
+                const Float3 p = mesh.positions[i];
+                const auto found = places.emplace(std::make_tuple(p.x, p.y, p.z), static_cast<std::uint32_t>(joinedPoints.size()));
+                if (found.second) joinedPoints.push_back(p);
+                joinedIndices.push_back(found.first->second);
+            }
+        }
+        const std::size_t count = joinedIndices.size() / 3;
+        if (count > wanted) {
+            std::vector<std::uint32_t> kept = joinedIndices;
+            // Each way is gentler on the shape than the next: locked borders, free borders, then edges that may join
+            // across separate pieces, then small separate pieces dropped.
+            for (const unsigned int options : {static_cast<unsigned int>(meshopt_SimplifyLockBorder), 0u,
+                                               static_cast<unsigned int>(meshopt_SimplifyPermissive),
+                                               static_cast<unsigned int>(meshopt_SimplifyPermissive | meshopt_SimplifyPrune)}) {
+                double ratio = std::max(static_cast<double>(wanted) / static_cast<double>(count), 0.001);
+                for (int attempt = 0; attempt < kMaxTries; ++attempt) {
+                    std::vector<unsigned int> dst(joinedIndices.size());
+                    const std::size_t target = std::max<std::size_t>(3, static_cast<std::size_t>(std::llround(count * ratio)) * 3);
+                    float error = 0.0f;
+                    const std::size_t n = meshopt_simplify(dst.data(), joinedIndices.data(), joinedIndices.size(), &joinedPoints[0].x,
+                                                           joinedPoints.size(), sizeof(Float3), target, 0.2f, options, &error);
+                    kept.assign(dst.begin(), dst.begin() + static_cast<std::ptrdiff_t>(n));
+                    const std::size_t produced = n / 3;
+                    if (produced <= wanted || ratio <= 0.001) break;
+                    ratio = std::max(ratio * (static_cast<double>(wanted) / static_cast<double>(produced)) * 0.95, 0.001);
+                }
+                if (kept.size() / 3 <= wanted) break;
+            }
+            joinedIndices = std::move(kept);
+        }
+    }
+    const auto simplifyPerRun = [&]() {
+    double ratio = total <= wanted ? 1.0 : std::max(static_cast<double>(wanted) / static_cast<double>(total), 0.001);
     for (int attempt = 0; attempt < kMaxTries && ratio < 1.0; ++attempt) {
         std::vector<std::vector<std::uint32_t>> made;
         std::size_t produced = 0;
@@ -265,16 +486,57 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         }
         ratio = std::max(ratio * (static_cast<double>(wanted) / static_cast<double>(produced)) * 0.95, 0.001);
     }
-    for (std::size_t r = 0; r < far.runs.size(); ++r) {
-        if (best[r].empty()) {
-            continue;
+    };
+    if (bake == nullptr) simplifyPerRun();
+    bool unwrapped = false;
+    if (bake != nullptr) {
+        *bake = NativeFarBake{};
+        bake->material = shaping.stem + "_Far";
+        nativefar::BakeRequest request;
+        std::vector<nativefar::SourceTri> sources;
+        const double largest = gatherSources(far, scene, *bakeMaterials, far.hasUv, sources, request.marks);
+        request.sources = &sources;
+        request.materials = bakeMaterials->list;
+        request.wantGlow = !request.marks.empty();
+        request.positions = std::move(joinedPoints);
+        request.indices = std::move(joinedIndices);
+        request.size = std::max(shaping.farBudget.textureSize, 16);
+        request.reach = std::min(std::max(largest * 0.02, 0.1), 3.0);
+        nativefar::BakeResult baked = nativefar::bakeFar(request);
+        if (baked.ok) {
+            mesh.positions = std::move(baked.positions);
+            mesh.normals = std::move(baked.normals);
+            mesh.uvs.assign(1, std::move(baked.uvs));
+            mesh.indices = std::move(baked.indices);
+            NativeSubmesh sub;
+            sub.slot = bake->material;
+            sub.firstIndex = 0;
+            sub.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
+            mesh.submeshes.push_back(std::move(sub));
+            bake->done = true;
+            bake->colour = std::move(baked.colour);
+            bake->glow = std::move(baked.glow);
+            bake->hasGlow = baked.hasGlow;
+            bake->unwrapMs = baked.unwrapMs;
+            bake->bakeMs = baked.bakeMs;
+            unwrapped = true;
+        } else {
+            bake->warning = baked.warning;
+            simplifyPerRun();
         }
-        NativeSubmesh sub;
-        sub.slot = far.runs[r].slot;
-        sub.firstIndex = static_cast<std::uint32_t>(mesh.indices.size());
-        mesh.indices.insert(mesh.indices.end(), best[r].begin(), best[r].end());
-        sub.indexCount = static_cast<std::uint32_t>(best[r].size());
-        mesh.submeshes.push_back(std::move(sub));
+    }
+    if (!unwrapped) {
+        for (std::size_t r = 0; r < far.runs.size(); ++r) {
+            if (best[r].empty()) {
+                continue;
+            }
+            NativeSubmesh sub;
+            sub.slot = far.runs[r].slot;
+            sub.firstIndex = static_cast<std::uint32_t>(mesh.indices.size());
+            mesh.indices.insert(mesh.indices.end(), best[r].begin(), best[r].end());
+            sub.indexCount = static_cast<std::uint32_t>(best[r].size());
+            mesh.submeshes.push_back(std::move(sub));
+        }
     }
     nativekit::computeBounds(mesh);
     setMeshHash(mesh);
@@ -291,6 +553,36 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
 
 namespace {
 
+// Saves a picture as a PNG with its three channels as they are.
+Status writePng(const std::filesystem::path& file, const NativeFarImage& image) {
+    cv::Mat rgb(image.size, image.size, CV_8UC3, const_cast<std::uint8_t*>(image.rgb.data()));
+    cv::Mat bgr;
+    cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
+    std::vector<std::uint8_t> bytes;
+    if (!cv::imencode(".png", bgr, bytes, {cv::IMWRITE_PNG_COMPRESSION, 1})) {
+        return fail(ErrorCode::CannotWrite, "The far picture " + pathToUtf8(file) + " could not be made.");
+    }
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if (!out) return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
+    return {};
+}
+
+LibraryTexture textureOf(const std::filesystem::path& staged, const std::filesystem::path& final, const std::string& role,
+                         const std::string& colourSpace, int size) {
+    LibraryTexture t;
+    t.file = final;
+    t.role = role;
+    t.colourSpace = colourSpace;
+    t.bits = 8;
+    t.width = size;
+    t.height = size;
+    const FileHash hash = sha256OfFile(staged);
+    if (hash.status.ok() && hash.sha256.size() >= 16) t.hash = hash.sha256.substr(0, 16);
+    return t;
+}
+
 class FarProxyStep final : public NativeStep {
 public:
     std::string_view id() const override { return "far_proxy"; }
@@ -302,7 +594,66 @@ public:
         if (!shaping.farMesh || !shaping.farBudget.enabled) {
             return {};
         }
-        makeNativeFarMesh(context.scene, context.input != nullptr ? context.input->plan : nullptr, shaping);
+        const BuildPlan* plan = context.input != nullptr ? context.input->plan : nullptr;
+        nativeexport::State* state = nativeexport::g_state;
+        if (state == nullptr || !state->link || state->staging.empty()) {
+            makeNativeFarMesh(context.scene, plan, shaping);
+            return {};
+        }
+        // A send to an engine gets the baked picture and the window glow with the far mesh, written into the bundle's
+        // Textures folder and listed as the far material's textures.
+        NativeFarBake bake;
+        makeNativeFarMesh(context.scene, plan, shaping, &bake);
+        if (!bake.done) {
+            if (!bake.warning.empty()) {
+                nativekit::report(context, "far_proxy", "far_bake_failed", BuildSeverity::Warning,
+                                  "The far version has no baked picture: " + bake.warning + ".", {}, {});
+            }
+            return {};
+        }
+        namespace fs = std::filesystem;
+        const std::string colourName = farColourFileName(shaping.stem);
+        const std::string glowName = farGlowFileName(shaping.stem);
+        const fs::path folder = state->staging / "Textures";
+        std::error_code ec;
+        fs::create_directories(folder, ec);
+        Status colourStatus;
+        Status glowStatus;
+        tbb::parallel_invoke([&] { colourStatus = writePng(folder / pathFromUtf8(colourName), bake.colour); },
+                             [&] {
+                                 if (bake.hasGlow) glowStatus = writePng(folder / pathFromUtf8(glowName), bake.glow);
+                             });
+        if (!colourStatus.ok()) return colourStatus;
+        if (!glowStatus.ok()) return glowStatus;
+        const fs::path finalFolder = state->outputRoot / "Textures";
+        NativeMaterial material;
+        material.key = bake.material;
+        material.slot = bake.material;
+        material.roughness = 0.9f;
+        material.metallic = 0.0f;
+        material.textures.push_back(textureOf(folder / pathFromUtf8(colourName), finalFolder / pathFromUtf8(colourName), "base_color", "srgb",
+                                              bake.colour.size));
+        state->textureFile[material.textures.back().hash] = "Textures/" + colourName;
+        if (bake.hasGlow) {
+            material.textures.push_back(textureOf(folder / pathFromUtf8(glowName), finalFolder / pathFromUtf8(glowName), "far_glow", "linear",
+                                                  bake.glow.size));
+            state->textureFile[material.textures.back().hash] = "Textures/" + glowName;
+        }
+        Sha1 sha;
+        sha.add(material.key);
+        for (const LibraryTexture& t : material.textures) {
+            sha.add(t.role);
+            sha.add(t.hash);
+        }
+        material.hash = sha.finish();
+        bool replaced = false;
+        for (NativeMaterial& m : context.scene.materials) {
+            if (m.key == material.key) {
+                m = material;
+                replaced = true;
+            }
+        }
+        if (!replaced) context.scene.materials.push_back(std::move(material));
         return {};
     }
 };

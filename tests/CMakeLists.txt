@@ -355,8 +355,9 @@ find_package(meshoptimizer CONFIG REQUIRED)
 find_package(tinyobjloader CONFIG REQUIRED)
 file(GLOB PLYNTH_NATIVE_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/core/native/*.cpp)
 target_sources(plynth_core_tests PRIVATE ${PLYNTH_NATIVE_TEST_SOURCES})
+find_package(OpenCV CONFIG REQUIRED COMPONENTS opencv_core opencv_imgproc opencv_imgcodecs)
 target_link_libraries(plynth_core_tests PRIVATE manifold::manifold fastgltf::fastgltf meshoptimizer::meshoptimizer
-    tinyobjloader::tinyobjloader plynth::xatlas plynth::ufbx)
+    tinyobjloader::tinyobjloader plynth::xatlas plynth::ufbx opencv_core opencv_imgproc opencv_imgcodecs)
 
 # A fake PlynthSetup.exe with a version resource of 0.2.0, and a program that starts it from inside a job.
 add_executable(plynth_fake_installer tools/fake_installer/main.cpp tools/fake_installer/version.rc)
