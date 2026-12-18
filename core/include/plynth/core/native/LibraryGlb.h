@@ -43,7 +43,7 @@ using Json = nlohmann::ordered_json;
 //   "blend" and "usd"  the Blender task "convert_asset_glb" (blender/; realizes geometry nodes and particles and
 //                      bakes procedural materials first, as the import does today)
 //   "fbx"              ufbx (vendored, MIT)
-//   "glb", "gltf"      fastgltf
+//   "glb", "gltf"      Plynth's own GLB reader (GlbReader.h)
 //   "obj"              tinyobjloader
 
 inline constexpr std::string_view kAssetGlbFileName = "asset.glb";
