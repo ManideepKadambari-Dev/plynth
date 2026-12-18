@@ -183,11 +183,13 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     }
     const bool native = *engine == BuildEngine::Native;
     BlenderChoice choice;
-    if (!native) {
-        choice = chooseBlender(blenderOptionPath(context, options.blender), opened.settings);
-        if (!choice.status.ok()) {
-            return failure(command, choice.status);
-        }
+    choice = chooseBlender(blenderOptionPath(context, options.blender), opened.settings);
+    // The native engine only uses Blender to convert library assets once, so a missing Blender is not an error.
+    if (!native && !choice.status.ok()) {
+        return failure(command, choice.status);
+    }
+    if (native && !choice.status.ok()) {
+        choice = BlenderChoice{};
     }
 
     BuildRequest request;
