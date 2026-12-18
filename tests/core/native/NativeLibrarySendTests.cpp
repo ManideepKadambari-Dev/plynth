@@ -177,6 +177,18 @@ TEST_CASE("a native link export with a library writes the manifest and counts th
     CHECK(report.libraryManifestFile.filename() == "Sample_library.json");
     CHECK(fs::is_regular_file(report.libraryManifestFile));
 
+    // The materials file of a link names files that exist beside it, as hard links of the library's own files.
+    const nlohmann::json materials = readJson(report.materialsFile);
+    bool named = false;
+    for (const nlohmann::json& material : materials.at("materials")) {
+        const nlohmann::json& file = material.at("textures").at("base_color");
+        if (file.is_string()) {
+            named = true;
+            CHECK(fs::is_regular_file(r.outputFolder / pathFromUtf8(file.get<std::string>())));
+        }
+    }
+    CHECK(named);
+
     const ExportReport again = runExport(r);
     requireOk(again.status);
     CHECK(again.libraryMade == 0);

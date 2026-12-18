@@ -12,8 +12,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Copies each texture of the scene into the export's Textures folder as it is, once by content hash. A link keeps
-// pointing at the library's own files instead.
+// Copies each texture of the scene into the export's Textures folder as it is, once by content hash. A link's output
+// folder belongs to Plynth, so there the textures are hard linked (copied when that fails) and the scene keeps pointing
+// at the library's own files; the materials file then names files that exist beside it.
 class TexturesStep : public NativeStep {
 public:
     std::string_view id() const override { return "textures"; }
@@ -23,7 +24,8 @@ public:
     Status run(NativeBuildContext& context) const override
     {
         nativeexport::State* state = nativeexport::g_state;
-        if (!state || state->link) return {};
+        if (!state) return {};
+        const bool link = state->link;
         const fs::path folder = state->staging / "Textures";
         std::error_code ec;
         std::map<std::string, std::string> nameOfHash;
@@ -34,7 +36,7 @@ public:
                 if (t.file.empty()) continue;
                 const auto found = nameOfHash.find(t.hash);
                 if (found != nameOfHash.end() && !t.hash.empty()) {
-                    t.file = folder / pathFromUtf8(found->second);
+                    if (!link) t.file = folder / pathFromUtf8(found->second);
                     continue;
                 }
                 if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
@@ -47,7 +49,7 @@ public:
                 copies.push_back({t.file, target});
                 state->textureFile[t.hash] = "Textures/" + name;
                 nameOfHash[t.hash] = name;
-                t.file = target;
+                if (!link) t.file = target;
                 ++state->textureCount;
             }
         }
@@ -59,8 +61,16 @@ public:
         std::vector<std::string> failed(groups.size());
         tbb::parallel_for(std::size_t(0), groups.size(), [&](std::size_t g) {
             for (const std::size_t i : *groups[g]) {
-                // Always a real copy: the export folder belongs to the user.
+                // A user's export folder always gets a real copy; only a link's own folder gets hard links.
                 std::error_code copyError;
+                if (link) {
+                    std::error_code same;
+                    if (fs::equivalent(copies[i].first, copies[i].second, same) && !same) continue;
+                    fs::remove(copies[i].second, same);
+                    fs::create_hard_link(copies[i].first, copies[i].second, copyError);
+                    if (!copyError) continue;
+                    copyError.clear();
+                }
                 fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
                 if (copyError) {
                     failed[g] = pathToUtf8(copies[i].first);
@@ -72,9 +82,11 @@ public:
             if (!file.empty()) return fail(ErrorCode::CannotWrite, "The texture " + file + " could not be copied.");
         }
         // Every texture of every material now has its file in the export.
-        for (const NativeMaterial& m : context.scene.materials) {
-            for (const LibraryTexture& t : m.textures) {
-                if (state->textureFile.count(t.hash) == 0 && !t.file.empty()) state->textureFile[t.hash] = "Textures/" + pathToUtf8(t.file.filename());
+        if (!link) {
+            for (const NativeMaterial& m : context.scene.materials) {
+                for (const LibraryTexture& t : m.textures) {
+                    if (state->textureFile.count(t.hash) == 0 && !t.file.empty()) state->textureFile[t.hash] = "Textures/" + pathToUtf8(t.file.filename());
+                }
             }
         }
         return {};
