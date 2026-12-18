@@ -3,6 +3,7 @@
 #include "native/steps/ExportState.h"
 #include "native/steps/FarBake.h"
 
+#include <plynth/core/Blender.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Export.h>
 #include <plynth/core/Library.h>
@@ -518,10 +519,18 @@ TEST_CASE("far bake of a project sent with the native engine", "[.far_send]") {
     request.projectFolder = project;
     request.project = document.project();
     request.engine = BuildEngine::Native;
+    const bool viaBlender = std::getenv("PLYNTH_FAR_PERF_ENGINE") != nullptr && std::string(std::getenv("PLYNTH_FAR_PERF_ENGINE")) == "blender";
+    if (viaBlender) {
+        request.engine = BuildEngine::Blender;
+        const BlenderChoice choice = chooseBlender(fs::path("C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"), settings.settings);
+        INFO(choice.status.message);
+        REQUIRE(choice.status.ok());
+        request.blender = choice.install;
+    }
     request.settings.profile = ExportProfile::Unreal;
     request.settings.force = true;
     request.reuse = false;
-    request.outputFolder = out / "send";
+    request.outputFolder = out / (viaBlender ? "send_blender" : "send");
     if (settings.settings.library) request.library = libraryPaths(*settings.settings.library);
     std::error_code ec;
     fs::remove_all(request.outputFolder, ec);
@@ -531,6 +540,7 @@ TEST_CASE("far bake of a project sent with the native engine", "[.far_send]") {
               << report.status.message << "\n";
     for (const BuildStepTime& step : report.steps) std::cout << "  " << step.step << " " << step.ms << " ms\n";
     REQUIRE(report.status.ok());
+    if (viaBlender) return;
     // The far mesh, from the bundle.
     Json bundle;
     {
