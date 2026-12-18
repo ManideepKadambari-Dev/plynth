@@ -135,6 +135,18 @@ std::string materialKey(const NativeInstance& instance, std::size_t index, const
     return it != slotKey.end() ? it->second : std::string();
 }
 
+// A piece of the modular kit that stands where a wall did (its id starts with its kind), so the scale check measures the
+// walls whether the shell holds them or the kit does.
+bool isWallKitPiece(const NativeInstance& instance) {
+    if (instance.kind != "kit")
+        return false;
+    for (const char* prefix : {"Wall_", "Corner_", "Opening_", "Curved_", "Sloped_"}) {
+        if (instance.id.rfind(prefix, 0) == 0)
+            return true;
+    }
+    return false;
+}
+
 bool needsCollision(const std::string& kind) {
     static const std::set<std::string> kinds = {"walls", "floor", "slab", "stair", "roof", "item", "kit", "generator", "railing", "guard"};
     return kinds.count(kind) != 0;
@@ -417,7 +429,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
         bool any = false;
         double lo[3] = {1e300, 1e300, 1e300}, hi[3] = {-1e300, -1e300, -1e300};
         for (const auto& instance : scene.instances) {
-            if (instance.kind != "walls" || instance.mesh >= scene.meshes.size())
+            if ((instance.kind != "walls" && !isWallKitPiece(instance)) || instance.mesh >= scene.meshes.size())
                 continue;
             const NativeMesh& mesh = scene.meshes[instance.mesh];
             for (int corner = 0; corner < 8; ++corner) {

@@ -286,9 +286,10 @@
           "properties": {
             "content_path": { "const": "/Game/Plynth/Kit" },
             "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
-            "pieces": { "type": "array", "items": { "$ref": "#/definitions/assetName" } }
+            "pieces": { "type": "array", "items": { "$ref": "#/definitions/assetName" } },
+            "bundle": { "description": "0.7.0. A native send: the pieces are meshes of the link bundle that the Plynth Link plugin builds, and the kit file named in file is not written; the layout file still lists them.", "type": "boolean" }
           },
-          "dependencies": { "file": ["pieces"], "pieces": ["file"] }
+          "dependencies": { "file": ["pieces"], "pieces": ["file"], "bundle": ["file"] }
         }
       ]
     },

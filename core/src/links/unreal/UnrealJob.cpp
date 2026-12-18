@@ -349,6 +349,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         if (!file.empty()) {
             kit["file"] = file;
             kit["pieces"] = kitPieces(exported.kit.layoutFile);
+            if (exported.kit.bundle) kit["bundle"] = true;
         }
     }
     job["kit"] = std::move(kit);

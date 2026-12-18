@@ -1,6 +1,6 @@
 import os
 
-from .. import assembly, components, importing, kit_shared, mesh_settings, ue
+from .. import assembly, components, importing, kit_shared, link_bundle, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -13,12 +13,14 @@ from ..registry import step
 # piece another building uses stays whatever this building holds, and "link unreal clean" removes the older pieces
 # once no building uses them. Every piece then gets Nanite, unless the
 # link or the quality target turns it off or a component of this building shows a translucent material on a slot the
-# piece has.
+# piece has. A native send (the job's kit says bundle) has no kit file: each piece is a mesh of the link bundle, which the
+# Plynth Link plugin builds, and only the pieces that are missing are built.
 @step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
 def run(ctx):
     layout = ctx.read_kit_layout()
+    bundled = ctx.job["kit"].get("bundle") is True
     filename = ctx.source(ctx.job["kit"]["file"])
-    if not os.path.isfile(filename):
+    if not bundled and not os.path.isfile(filename):
         raise LinkError("import_failed", "The kit file %s is missing." % filename)
     if not layout["pieces"]:
         return
@@ -35,7 +37,9 @@ def run(ctx):
         if action == kit_shared.ACTION_CONFLICT:
             raise LinkError("import_failed", kit_shared.conflict_message(piece, path, existing[path]))
     missing = [(piece, path) for piece, path, action in planned if action == kit_shared.ACTION_IMPORT]
-    if missing:
+    if missing and bundled:
+        build_missing(ctx, missing)
+    elif missing:
         import_missing(ctx, filename, kit_shared.mesh_names(layout), missing)
     created = set(path for _, path in missing)
     for piece, path, _ in planned:
@@ -53,6 +57,46 @@ def run(ctx):
             ctx.touched(asset, path)
         wanted = mesh_settings.wants_nanite(ctx, asset, False, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT)
         mesh_settings.apply_nanite(ctx, asset, path, wanted)
+
+
+# Has the plugin build the missing pieces from the link bundle and moves each from where the plugin made it, in this
+# building's folder, to its place in the shared kit folder.
+def build_missing(ctx, missing):
+    path = link_bundle.bundle_path(ctx)
+    if path is None or not link_bundle.plugin_ready():
+        raise LinkError("import_failed", "The kit pieces are meshes of the link bundle, so the Plynth Link plugin must be loaded in the editor to make them.")
+    bundle = link_bundle.read_json(path)
+    if bundle is None or bundle.get("format") != link_bundle.BUNDLE_FORMAT or bundle.get("version") != link_bundle.PROTOCOL_VERSION:
+        raise LinkError("import_failed", "The link bundle %s is not a version %d bundle." % (path, link_bundle.PROTOCOL_VERSION))
+    entries = {}
+    for mesh in bundle.get("meshes", []):
+        if str(mesh.get("folder", "")).startswith("Kit/") and "library" not in mesh:
+            entries[mesh.get("asset")] = mesh
+    for piece, _ in missing:
+        if piece["mesh"] not in entries:
+            raise LinkError("import_failed", "The link bundle has no mesh for the kit piece %s." % piece["mesh"])
+    import unreal
+    ok, result_path = unreal.PlynthLinkLibrary.run_bundle(path, [entries[piece["mesh"]]["id"] for piece, _ in missing], False)
+    result = link_bundle.read_json(result_path)
+    if result is None or result.get("format") != link_bundle.RESULT_FORMAT:
+        raise LinkError("import_failed", "The Plynth Link plugin wrote no result for the kit pieces.")
+    for item in result.get("meshes", []):
+        if item.get("state") == "failed":
+            raise LinkError("import_failed", "The Plynth Link plugin could not build the kit piece %s: %s" % (
+                item.get("id"), item.get("message", "no reason given")))
+    for step_result in result.get("steps", []):
+        ctx.result.step("link_" + step_result["step"], int(step_result["ms"]))
+    roots = [ctx.content_path, str((bundle.get("settings") or {}).get("content_root", "")).rstrip("/")]
+    for piece, target in missing:
+        entry = entries[piece["mesh"]]
+        folder = str(entry.get("folder", "")).strip("/")
+        built = next((root + "/" + folder + "/" + entry["asset"] for root in roots
+                      if root and ue.load(root + "/" + folder + "/" + entry["asset"]) is not None), None)
+        if built is None:
+            raise LinkError("import_failed", "The kit piece %s was not built from the link bundle." % piece["mesh"])
+        ue.make_folder(target.rsplit("/", 1)[0])
+        if not ue.rename(built, target):
+            raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (piece["mesh"], target))
 
 
 # Imports the whole kit file into a staging folder inside the kit folder, moves the pieces that were missing to their

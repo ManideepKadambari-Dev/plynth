@@ -12,6 +12,7 @@
 #include "plynth/core/QualityTargets.h"
 #include "plynth/core/catalog/BuildChoices.h"
 #include "plynth/core/native/NativeChecks.h"
+#include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportMaterials.h"
@@ -298,6 +299,22 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     state.outputRoot = exportDir;
     state.library = request.library;
 
+    // The modular kit of an Unreal send, when the link's options ask for it.
+    report.kit.asked = link && request.kit;
+    if (report.kit.asked && request.settings.write) {
+        Project boundsSource = request.project;
+        if (builtPlan) boundsSource.plan = builtPlan->plan;
+        NativeKitPlan planned = planNativeKit(boundsSource, request.library);
+        report.kit.skipped = planned.skipped;
+        if (planned.kit) {
+            const BuildSettings kitBuild;
+            state.kit = std::move(planned.kit);
+            state.kitOptions.bevelWidth = request.project.settings.look.bevel.value_or(kitBuild.bevelWidth);
+            state.kitOptions.bevelSegments = kitBuild.bevelSegments;
+            state.projectName = request.project.settings.name;
+        }
+    }
+
     GlbReadOptions readOptions;
     readOptions.imageFolder = build / "export_work" / "images";
     GlbRead read = readGlb(glbFile, readOptions);
@@ -462,6 +479,16 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;
+    if (state.kitWritten) {
+        report.kit.written = true;
+        report.kit.bundle = true;
+        report.kit.file = exportDir / pathFromUtf8(state.kitFile);
+        report.kit.layoutFile = exportDir / pathFromUtf8(state.kitLayoutName);
+        report.kit.pieces = state.kitPieces;
+        report.kit.placements = state.kitPlacements;
+        report.kit.triangles = state.kitTriangles;
+        report.kit.replacesWalls = true;
+    }
     if (!state.libraryManifestName.empty()) report.libraryManifestFile = exportDir / pathFromUtf8(state.libraryManifestName);
     report.libraryMade = state.libraryMade;
     report.libraryReused = state.libraryReused;

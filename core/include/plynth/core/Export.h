@@ -114,6 +114,8 @@ struct ExportKitReport {
     // The shell files no longer hold the walls the kit covers, so the assembly places the kit pieces (ExportAssembly.h).
     // False for every export until the shell is made without those walls.
     bool replacesWalls = false;
+    // 0.7.0: the pieces are meshes of the link bundle, built by the plugin; the kit file named in file is not written.
+    bool bundle = false;
     // The pieces whose placements are in the shell's own meshes (ExportShaping mergeParts), by id: the assembly lists
     // them but places none of them.
     std::vector<std::string> mergedPieces;

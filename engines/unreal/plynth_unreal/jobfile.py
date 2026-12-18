@@ -538,7 +538,11 @@ def validate_kit(kit):
     if not isinstance(kit, dict):
         fail("kit", "is not an object")
     names = ("content_path", "file", "pieces") if "file" in kit or "pieces" in kit else ("content_path",)
+    if "bundle" in kit:
+        names += ("bundle",)
     keys(kit, "kit", names)
+    if "bundle" in kit:
+        boolean(kit["bundle"], "kit.bundle")
     if kit["content_path"] != KIT_PATH:
         fail("kit.content_path", "is not %s" % KIT_PATH)
     if "file" in kit:
