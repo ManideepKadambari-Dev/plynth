@@ -1,6 +1,7 @@
 {
   "format": "plynth-settings",
-  "version": 8,
+  "version": 9,
+  "build_engine": "native",
   "library": "D:/Lib",
   "projects": null,
   "blender": "C:/Blender/blender.exe",
