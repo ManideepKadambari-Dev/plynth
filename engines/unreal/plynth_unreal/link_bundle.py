@@ -29,6 +29,16 @@ def plugin_ready():
         return False
 
 
+# Returns the plugin's function library when it is loaded and reads this protocol, else None. The memory helpers of the
+# texture imports come from it.
+def plugin_library():
+    if not plugin_ready():
+        return None
+    import unreal
+    library = unreal.PlynthLinkLibrary
+    return library if hasattr(library, "wait_for_memory") and hasattr(library, "finish_texture_batch") else None
+
+
 # Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
 # plugin builds every mesh of the entry from the bundle.
 def is_bundle_file(name):

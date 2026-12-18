@@ -20,4 +20,16 @@ public:
 	// textures, then writes <Stem>_link_result.json beside the bundle. Returns true when nothing failed.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool RunBundle(const FString& BundlePath, const TArray<FString>& MeshIds, bool bTextures, FString& ResultPath);
+
+	// Makes room for work that needs about EstimateBytes: when the editor's available memory minus the estimate would
+	// fall under the free floor (6 GB), it finishes every pending compile, collects garbage and looks again. Returns
+	// false when the work still would not fit, so the caller stops with a plain message instead of starting it.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool WaitForMemory(int64 EstimateBytes);
+
+	// Ends a batch of texture imports: finishes the texture and mesh compiles, saves the packages, unloads them and
+	// collects garbage, so the next batch starts from a small editor. Returns one line for the send's notes: the
+	// packages, the editor's used memory in megabytes before and after, its peak and the time in ms.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static FString FinishTextureBatch(const TArray<FString>& PackagePaths);
 };

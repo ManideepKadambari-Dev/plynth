@@ -1,6 +1,13 @@
 #include "PlynthLinkLibrary.h"
 
 #include "Dom/JsonObject.h"
+#include "Engine/Texture.h"
+#include "FileHelpers.h"
+#include "PackageTools.h"
+#include "StaticMeshCompiler.h"
+#include "TextureCompiler.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 #include "LinkBundle.h"
@@ -129,4 +136,56 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
 	bOk &= WriteResult(ResultPath, bOk, Steps, Meshes, Stats.PeakUsedPhysical, Batches);
 	return bOk;
+}
+
+namespace
+{
+	// Finishes the background compiles of textures and meshes, which hold their source data until they are done.
+	void FinishCompiles()
+	{
+		FTextureCompilingManager::Get().FinishAllCompilation();
+		FStaticMeshCompilingManager::Get().FinishAllCompilation();
+	}
+}
+
+bool UPlynthLinkLibrary::WaitForMemory(int64 EstimateBytes)
+{
+	const uint64 Need = kLinkFreeFloorBytes + static_cast<uint64>(FMath::Max<int64>(EstimateBytes, 0));
+	for (int32 Attempt = 0; Attempt < 3; ++Attempt)
+	{
+		if (FPlatformMemory::GetStats().AvailablePhysical >= Need)
+		{
+			return true;
+		}
+		FinishCompiles();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+	return FPlatformMemory::GetStats().AvailablePhysical >= Need;
+}
+
+FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePaths)
+{
+	const double Start = FPlatformTime::Seconds();
+	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
+	FinishCompiles();
+	TArray<UPackage*> Packages;
+	for (const FString& Path : PackagePaths)
+	{
+		if (UPackage* Package = FindPackage(nullptr, *Path))
+		{
+			Packages.Add(Package);
+		}
+	}
+	if (!Packages.IsEmpty())
+	{
+		UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		FText Problem;
+		UPackageTools::UnloadPackages(Packages, Problem);
+	}
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	const FPlatformMemoryStats After = FPlatformMemory::GetStats();
+	const uint64 Mb = 1024 * 1024;
+	return FString::Printf(TEXT("%d textures, memory used %llu MB before and %llu MB after, peak %llu MB, %d ms"), Packages.Num(),
+						   Before / Mb, After.UsedPhysical / Mb, After.PeakUsedPhysical / Mb,
+						   static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0));
 }
