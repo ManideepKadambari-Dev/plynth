@@ -258,6 +258,7 @@ Add `--screenshot-window <name>` to save a picture of one of the app's own windo
 ## License
 
 - The code is free software under the GNU General Public License, version 3 or later. See [LICENSE](LICENSE).
+- The Unreal Engine plugin in `engines/unreal/PlynthLink/` and the Python link in `engines/unreal/plynth_unreal/` are under the MIT license, each with its own `LICENSE` file, so they can sit in an Unreal project beside Epic's code. They hold no GPL code and know Plynth only through the files it writes.
 - The sample plans, models, materials and projects in `samples/` are CC0 1.0. See [samples/LICENSE](samples/LICENSE).
 - The logo and the program icon are not CC0 and are not part of the samples.
 - The libraries Plynth uses and their licenses are listed in [THIRD_PARTY_NOTICES.md](licenses/THIRD_PARTY_NOTICES.md).
