@@ -573,6 +573,16 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		if (!Packages.IsEmpty())
 		{
 			UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+			// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees its data.
+			for (UPackage* Package : Packages)
+			{
+				TArray<UObject*> Inside;
+				GetObjectsWithOuter(Package, Inside, false);
+				for (UObject* Object : Inside)
+				{
+					Object->ClearFlags(RF_Standalone);
+				}
+			}
 			FText Problem;
 			UPackageTools::UnloadPackages(Packages, Problem);
 		}

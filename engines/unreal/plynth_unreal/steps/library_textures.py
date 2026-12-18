@@ -1,3 +1,4 @@
+import gc
 import os
 
 from .. import importing, library_manifest, link_bundle, materials_file, texture_settings, ue
@@ -48,7 +49,8 @@ def run(ctx):
 def finish(ctx, plan):
     wanted = [entry for entry in plan if entry["import"]]
     plugin = link_bundle.plugin_library()
-    for number, batch in enumerate(split_batches(wanted), start=1):
+    batches = split_batches(wanted)
+    for number, batch in enumerate(batches, start=1):
         if plugin is not None and not plugin.wait_for_memory(sum(entry["bytes"] for entry in batch)):
             raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
                             "programs and send again; textures already imported are kept." %
@@ -59,9 +61,13 @@ def finish(ctx, plan):
             ue.set_tag(asset, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + entry["content"])
             ue.set_tag(asset, ue.TAG_SOURCE, entry["source"])
             entry["kind"] = ue.kind_of(asset)
+        # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
+        textures = asset = None
+        gc.collect()
         if plugin is not None:
             summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
             ctx.result.note("Library texture batch %d: %s" % (number, summary))
+            ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
     for entry in plan:
         ctx.result.asset(entry["path"], entry["kind"], entry["action"])
 

@@ -31,7 +31,7 @@ def run(job_path):
 
 # Runs every delivery step in order, then the self checks and the picture when the job asks for them.
 def deliver(job, result, result_file, started):
-    from . import checks, steps, ue
+    from . import checks, link_bundle, steps, ue
     from .context import Context
     from .registry import CHECKS, STEPS, discover
 
@@ -40,6 +40,24 @@ def deliver(job, result, result_file, started):
     discover(steps)
     discover(checks)
     ctx = Context(job, result)
+    # The editor's own check of the saved assets (data validation) loads every one of them again, which for a whole
+    # building and its library fills the memory the send worked to keep free, and Plynth runs its own checks. The plugin
+    # switches it off while the job runs; it is put back after.
+    plugin = link_bundle.plugin_library()
+    switch = getattr(plugin, "set_data_validation", None) if plugin is not None else None
+    was_on = bool(switch(False)) if switch is not None else False
+    ue.log("data validation was %s" % ("on, switched off for this send" if was_on else "off or not available"))
+    try:
+        return deliver_steps(ctx, job, result, result_file, started)
+    finally:
+        if was_on:
+            switch(True)
+
+
+# Runs the job's action: the delivery steps in order, or the remove and clean up jobs.
+def deliver_steps(ctx, job, result, result_file, started):
+    from . import checks, steps, ue
+    from .registry import CHECKS, STEPS
     if job["action"] == "remove":
         return take_out(ctx, result, result_file, started)
     if job["action"] == "clean_shared":

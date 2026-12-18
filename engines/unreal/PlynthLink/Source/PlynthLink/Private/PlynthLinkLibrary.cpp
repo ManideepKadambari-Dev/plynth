@@ -1,5 +1,6 @@
 #include "PlynthLinkLibrary.h"
 
+#include "DataValidationSettings.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
@@ -7,6 +8,7 @@
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
 #include "UObject/Package.h"
+#include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
@@ -176,16 +178,122 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 			Packages.Add(Package);
 		}
 	}
+	TArray<TWeakObjectPtr<UTexture>> Watched;
+	for (UPackage* Package : Packages)
+	{
+		TArray<UObject*> Inside;
+		GetObjectsWithOuter(Package, Inside, false);
+		for (UObject* Object : Inside)
+		{
+			if (UTexture* Texture = Cast<UTexture>(Object))
+			{
+				Watched.Add(Texture);
+			}
+		}
+	}
+	// Build each texture's compressed data now, one at a time, so it is in the derived data cache when a material needs it.
+	// Left for later, the first material to load them starts every compile at once and the editor runs out of memory.
+	int32 Compiled = 0;
+	for (const TWeakObjectPtr<UTexture>& Weak : Watched)
+	{
+		UTexture* Texture = Weak.Get();
+		if (!Texture)
+		{
+			continue;
+		}
+		const int64 Estimate = static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
+		if (!WaitForMemory(Estimate))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Plynth Link: not enough free memory to compress %s now; left for later."), *Texture->GetPathName());
+			continue;
+		}
+		Texture->BeginCachePlatformData();
+		Texture->FinishCachePlatformData();
+		++Compiled;
+	}
 	if (!Packages.IsEmpty())
 	{
-		UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees its source data.
+		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
+		{
+			if (UTexture* Texture = Weak.Get())
+			{
+				Texture->ClearFlags(RF_Standalone);
+			}
+		}
 		FText Problem;
-		UPackageTools::UnloadPackages(Packages, Problem);
+		const bool bUnloaded = UPackageTools::UnloadPackages(Packages, Problem);
+		UE_LOG(LogTemp, Display, TEXT("Plynth Link: saved %d, unloaded %d, problem: %s"), bSaved ? 1 : 0, bUnloaded ? 1 : 0, *Problem.ToString());
 	}
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	{
+		static int32 Explained = 0;
+		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
+		{
+			if (UTexture* Alive = Weak.Get())
+			{
+				if (Explained++ < 2)
+				{
+					UE_LOG(LogTemp, Display, TEXT("Plynth Link: %s is still alive after the unload; who holds it:"), *Alive->GetPathName());
+					FReferenceChainSearch Search(Alive, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintAllResults);
+				}
+				break;
+			}
+		}
+	}
+	{
+		static int32 Reports = 0;
+		if (Reports++ < 3)
+		{
+			TMap<FString, int32> Counts;
+			int64 SourceBytes = 0;
+			int32 Textures = 0;
+			for (FThreadSafeObjectIterator It; It; ++It)
+			{
+				Counts.FindOrAdd(It->GetClass()->GetName())++;
+				if (UTexture* Texture = Cast<UTexture>(*It))
+				{
+					++Textures;
+					SourceBytes += Texture->Source.GetSizeOnDisk();
+				}
+			}
+			Counts.ValueSort([](int32 A, int32 B) { return A > B; });
+			FString Top;
+			int32 Shown = 0;
+			for (const TPair<FString, int32>& Pair : Counts)
+			{
+				Top += FString::Printf(TEXT("%s=%d "), *Pair.Key, Pair.Value);
+				if (++Shown >= 14) break;
+			}
+			UE_LOG(LogTemp, Display, TEXT("Plynth Link: %d textures alive, source %lld MB. Top classes: %s"), Textures, SourceBytes / (1024 * 1024), *Top);
+		}
+	}
+	int32 Still = 0;
+	for (const FString& Path : PackagePaths)
+	{
+		if (FindPackage(nullptr, *Path))
+		{
+			++Still;
+		}
+	}
 	const FPlatformMemoryStats After = FPlatformMemory::GetStats();
 	const uint64 Mb = 1024 * 1024;
-	return FString::Printf(TEXT("%d textures, memory used %llu MB before and %llu MB after, peak %llu MB, %d ms"), Packages.Num(),
-						   Before / Mb, After.UsedPhysical / Mb, After.PeakUsedPhysical / Mb,
+	UE_LOG(LogTemp, Display, TEXT("Plynth Link: compressed %d textures in this batch."), Compiled);
+	return FString::Printf(TEXT("%d textures (%d still loaded), memory used %llu MB before and %llu MB after, peak %llu MB, %d ms"),
+						   Packages.Num(), Still, Before / Mb, After.UsedPhysical / Mb, After.PeakUsedPhysical / Mb,
 						   static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0));
+}
+
+bool UPlynthLinkLibrary::SetDataValidation(bool bEnabled)
+{
+	UDataValidationSettings* Settings = GetMutableDefault<UDataValidationSettings>();
+	if (!Settings)
+	{
+		return false;
+	}
+	const bool bWasOn = Settings->bValidateOnSave || Settings->bLoadAssetsWhenValidatingChangelists;
+	Settings->bValidateOnSave = bEnabled;
+	Settings->bLoadAssetsWhenValidatingChangelists = bEnabled;
+	return bWasOn;
 }

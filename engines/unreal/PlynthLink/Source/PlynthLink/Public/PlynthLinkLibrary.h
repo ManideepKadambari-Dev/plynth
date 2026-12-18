@@ -32,4 +32,10 @@ public:
 	// packages, the editor's used memory in megabytes before and after, its peak and the time in ms.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static FString FinishTextureBatch(const TArray<FString>& PackagePaths);
+
+	// Switches the editor's data validation of saved assets and of changelists on or off, and returns whether it was on.
+	// That check loads every saved asset again, which for a whole building and its library fills the memory a send
+	// worked to keep free. Plynth turns it off for the length of a send and puts it back after.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool SetDataValidation(bool bEnabled);
 };

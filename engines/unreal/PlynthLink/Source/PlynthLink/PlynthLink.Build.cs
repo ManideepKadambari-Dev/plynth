@@ -21,7 +21,8 @@ public class PlynthLink : ModuleRules
 			"PhysicsCore",
 			"UnrealEd",
 			"AssetTools",
-			"AssetRegistry"
+			"AssetRegistry",
+			"DataValidation"
 		});
 	}
 }
