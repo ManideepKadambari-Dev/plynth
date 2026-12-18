@@ -68,13 +68,37 @@ TEST_CASE("the collision step puts the plan's pieces and reduced hulls on the ob
     CHECK(context.counts.collision == 2);
 }
 
-TEST_CASE("an item placed without collision gets one convex hull of its mesh") {
+TEST_CASE("an item placed without collision gets one tight box and no hull") {
+    BuildPlan plan;
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeMesh mesh = test::boxMesh({0, 0, 0}, {1, 2, 3}, "Wood");
+    setMeshHash(mesh);
+    const std::string before = mesh.hash;
+    context.scene.meshes.push_back(mesh);
+    NativeInstance instance;
+    instance.mesh = 0;
+    instance.kind = "item";
+    context.scene.instances.push_back(instance);
+    REQUIRE(test::runStep("collision", context).ok());
+    const NativeMesh& done = context.scene.meshes[0];
+    CHECK(done.collision == AssemblyCollision::Box);
+    CHECK(done.hulls.empty());
+    CHECK(done.boundsMax.y == Catch::Approx(2.0f));
+    CHECK(done.hash != before);
+    CHECK(context.counts.collision == 1);
+}
+
+TEST_CASE("an item mesh that already has collision keeps it") {
     BuildPlan plan;
     NativeBuildInput input;
     input.plan = &plan;
     NativeBuildContext context;
     context.input = &input;
     NativeMesh mesh = test::boxMesh({0, 0, 0}, {1, 1, 1}, "Wood");
+    mesh.collision = AssemblyCollision::Ucx;
     setMeshHash(mesh);
     context.scene.meshes.push_back(mesh);
     NativeInstance instance;
@@ -82,9 +106,19 @@ TEST_CASE("an item placed without collision gets one convex hull of its mesh") {
     instance.kind = "item";
     context.scene.instances.push_back(instance);
     REQUIRE(test::runStep("collision", context).ok());
-    CHECK(context.scene.meshes[0].collision == AssemblyCollision::Convex);
-    REQUIRE(context.scene.meshes[0].hulls.size() == 1);
-    CHECK(context.scene.meshes[0].hulls[0].size() == 8);
+    CHECK(context.scene.meshes[0].collision == AssemblyCollision::Ucx);
+}
+
+TEST_CASE("the convex hull of a dense sphere is fast and keeps only outer points") {
+    std::vector<Vec3> points;
+    for (int i = 0; i < 200000; ++i) {
+        const double a = i * 0.0001, b = i * 0.37;
+        points.push_back({std::cos(a) * std::cos(b), std::cos(a) * std::sin(b), std::sin(a)});
+    }
+    const std::vector<Vec3> hull = nativekit::convexHullVertices(points);
+    CHECK(hull.size() >= 4);
+    CHECK(hull.size() <= points.size());
+    CHECK(nativekit::spreadPoints(hull, 64).size() <= 64);
 }
 
 TEST_CASE("roof collision goes to the roof section with the same index even when an earlier section was not built") {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <map>
+#include <oneapi/tbb/parallel_for.h>
 #include <set>
 
 namespace plynth {
@@ -52,7 +53,7 @@ public:
                 context.counts.collision += static_cast<int>(shape.pieces.size() + shape.hulls.size());
             }
         }
-        hullItems(context);
+        boxItems(context);
         return {};
     }
 
@@ -80,10 +81,12 @@ private:
         return at == 1 ? last : nullptr;
     }
 
-    // One convex hull for each placed library item that came without collision of its own.
-    static void hullItems(NativeBuildContext& context) {
+    // One tight box for each placed library item mesh that came without collision of its own. The box is the mesh
+    // bounds, which Unreal turns into simple box collision; no hull is worked out.
+    static void boxItems(NativeBuildContext& context) {
         NativeScene& scene = context.scene;
         std::set<std::size_t> done;
+        std::vector<std::size_t> boxed;
         for (const NativeInstance& instance : scene.instances) {
             if (instance.kind != "item" && instance.kind != "generator") {
                 continue;
@@ -92,27 +95,15 @@ private:
                 continue;
             }
             NativeMesh& mesh = scene.meshes[instance.mesh];
-            if (mesh.collision != AssemblyCollision::None || !mesh.hulls.empty() || mesh.positions.size() < 4) {
+            if (mesh.collision != AssemblyCollision::None || !mesh.hulls.empty() || mesh.positions.empty()) {
                 continue;
             }
-            std::vector<Vec3> points;
-            points.reserve(mesh.positions.size());
-            for (const Float3& p : mesh.positions) {
-                points.push_back(nativekit::toVec(p));
-            }
-            const std::vector<Vec3> hull = reducedHull(points);
-            if (hull.size() < 4) {
-                continue;
-            }
-            std::vector<Float3> converted;
-            for (const Vec3& p : hull) {
-                converted.push_back(nativekit::toFloat(p));
-            }
-            mesh.collision = AssemblyCollision::Convex;
-            mesh.hulls.push_back(std::move(converted));
-            setMeshHash(mesh);
-            ++context.counts.collision;
+            mesh.collision = AssemblyCollision::Box;
+            boxed.push_back(instance.mesh);
         }
+        // The hash covers the collision kind, so each changed mesh is hashed again, all of them side by side.
+        tbb::parallel_for(std::size_t(0), boxed.size(), [&](std::size_t i) { setMeshHash(scene.meshes[boxed[i]]); });
+        context.counts.collision += static_cast<int>(boxed.size());
     }
 };
 
