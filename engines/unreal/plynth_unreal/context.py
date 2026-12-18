@@ -171,7 +171,7 @@ class Context:
     # when the file is missing or is not a layout this version reads.
     def read_kit_layout(self):
         kit = self.job.get("kit")
-        if kit is None or "file" not in kit:
+        if kit is None or ("file" not in kit and not kit.get("bundle")):
             return None
         if self.kit_layout is None:
             name = kit_shared.layout_name(self.job["data_files"])

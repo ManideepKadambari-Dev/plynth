@@ -119,7 +119,12 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
         AssemblyMesh entry;
         const std::string plain = withoutPrefix(mesh.name);
         const std::string shortHash = mesh.hash.substr(0, 6);
-        if (first.group == "exterior") {
+        if (first.kind == "kit") {
+            // A kit piece of the shared kit folder: "Wall_300x300x20_a1b2c3d4e5f6" is a Wall piece.
+            entry.role = AssemblyMeshRole::Kit;
+            entry.id = "kit:" + first.id;
+            entry.folder = "Kit/" + first.id.substr(0, first.id.find('_'));
+        } else if (first.group == "exterior") {
             entry.role = AssemblyMeshRole::Exterior;
             entry.id = "exterior_" + plain;
             entry.folder = "Meshes/Shell";
@@ -177,14 +182,18 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
     };
 
     // Door and window instances first as their own components; the other instances of a mesh share one component.
-    std::map<std::size_t, std::vector<std::size_t>> placed;
+    // The placements of a kit piece with the same materials share a component, as the Blender export makes one for each
+    // set of materials.
+    std::map<std::pair<std::size_t, std::vector<std::string>>, std::vector<std::size_t>> placed;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         const NativeInstance& instance = scene.instances[i];
         if (instance.mesh >= scene.meshes.size()) continue;
         if (instance.opening) continue;
-        placed[instance.mesh].push_back(i);
+        placed[{instance.mesh, instance.kind == "kit" ? instance.materials : std::vector<std::string>{}}].push_back(i);
     }
-    for (const auto& [m, list] : placed) {
+    std::map<std::string, int> kitSets;
+    for (const auto& [key, list] : placed) {
+        const std::size_t m = key.first;
         const NativeInstance& first = scene.instances[list.front()];
         const AssemblyMesh* entry = nullptr;
         for (const AssemblyMesh& e : out.meshes) {
@@ -192,7 +201,8 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
         }
         if (!entry) continue;
         AssemblyComponent component;
-        component.name = uniqueName(componentName(*entry, first));
+        component.name = uniqueName(entry->role == AssemblyMeshRole::Kit ? "Kit_" + first.id + "_" + std::to_string(kitSets[first.id]++)
+                                                                          : componentName(*entry, first));
         component.group = first.group;
         component.tags = first.tags;
         component.mesh = entry->id;

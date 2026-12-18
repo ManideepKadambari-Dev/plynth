@@ -1,3 +1,4 @@
+#include "KitCut.h"
 #include "StepKit.h"
 #include "UvProject.h"
 
@@ -658,6 +659,40 @@ private:
 
 const NativeStepRegistrar kOpeningsRegistrar(std::make_unique<OpeningsStep>());
 
+}
+
+bool nativekit::cutKitSolid(const NativeMesh& solid, const std::vector<KitCutOpening>& openings, NativeMesh& out, std::vector<Id>& failed) {
+    std::vector<Cutter> cutters;
+    const std::uint32_t total = static_cast<std::uint32_t>(openings.size());
+    const std::uint32_t firstId = total > 0 ? Manifold::ReserveIDs(total) : 0u;
+    std::uint32_t next = firstId;
+    for (const KitCutOpening& item : openings) {
+        const OpeningBuild& o = *item.opening;
+        Cutter c;
+        c.id = o.id;
+        c.wall = o.wall;
+        c.slot = item.slot;
+        c.partial = true;
+        c.runId = next++;
+        c.expected = polygonArea(o.outline) * o.thickness;
+        if (o.cutter.right.size() >= 3 && o.cutter.right.size() == o.cutter.left.size()) {
+            const std::vector<Vec2> flat = flatOf(o.cutter.right, o.centre, o.tangent);
+            c.solid = Manifold(cutterGl(o.cutter.right, o.cutter.left, flat, o.tangent, c.runId));
+        }
+        cutters.push_back(std::move(c));
+    }
+    NativeBuildContext context;
+    CutOutcome outcome = cutWalls(solid, cutters, context, {}, {});
+    if (!outcome.ok) {
+        return false;
+    }
+    out = std::move(outcome.mesh);
+    for (const Cutter& c : cutters) {
+        if (c.failed) {
+            failed.push_back(c.id);
+        }
+    }
+    return true;
 }
 
 }

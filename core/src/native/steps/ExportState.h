@@ -3,7 +3,9 @@
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/ExportGroups.h"
 #include "plynth/core/ExportJob.h"
+#include "plynth/core/Kit.h"
 #include "plynth/core/Library.h"
+#include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/LinkBundle.h"
 
 #include <filesystem>
@@ -27,6 +29,9 @@ struct State {
     std::vector<std::string> sentHashes;    // link: what the last good send held
     LinkBundleSettings bundleSettings;
     std::vector<BuildStepTime> steps;       // the steps done so far, for the link bundle
+    std::optional<ModularKit> kit;          // link: the kit to put in the scene (NativeKit.h); empty for none
+    NativeKitOptions kitOptions;
+    std::string projectName;
 
     // Results.
     std::vector<ExportFileOutput> files;
@@ -41,6 +46,13 @@ struct State {
     int libraryReused = 0;                  // library assets whose cache folder was already right
     int meshesWritten = 0;
     int meshesKept = 0;
+    bool kitWritten = false;                // the kit is in the scene and its layout is in staging
+    std::vector<std::string> kitMerged;     // pieces whose placements joined the shell's meshes
+    std::string kitFile;                    // <Stem>_Kit.fbx, the name the layout gives the kit; no such file is written
+    std::string kitLayoutName;
+    int kitPieces = 0;
+    int kitPlacements = 0;
+    long long kitTriangles = 0;
     long long objects = 0;
     long long triangles = 0;
 };
