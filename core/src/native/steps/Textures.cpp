@@ -4,6 +4,7 @@
 #include "plynth/core/native/NativeBuild.h"
 
 #include <algorithm>
+#include <oneapi/tbb/parallel_for.h>
 
 namespace plynth {
 
@@ -27,6 +28,7 @@ public:
         std::error_code ec;
         std::map<std::string, std::string> nameOfHash;
         std::map<std::string, int> used;
+        std::vector<std::pair<fs::path, fs::path>> copies;
         for (NativeMaterial& m : context.scene.materials) {
             for (LibraryTexture& t : m.textures) {
                 if (t.file.empty()) continue;
@@ -42,13 +44,32 @@ public:
                 std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (used[lower]++ > 0) name = t.hash + "_" + name;
                 const fs::path target = folder / pathFromUtf8(name);
-                fs::copy_file(t.file, target, fs::copy_options::overwrite_existing, ec);
-                if (ec) return fail(ErrorCode::CannotWrite, "The texture " + pathToUtf8(t.file) + " could not be copied.");
+                copies.push_back({t.file, target});
                 state->textureFile[t.hash] = "Textures/" + name;
                 nameOfHash[t.hash] = name;
                 t.file = target;
                 ++state->textureCount;
             }
+        }
+        // The files are copied side by side. Copies that share a target name go one after the other, in order, as before.
+        std::map<std::string, std::vector<std::size_t>> byTarget;
+        for (std::size_t i = 0; i < copies.size(); ++i) byTarget[pathToUtf8(copies[i].second)].push_back(i);
+        std::vector<const std::vector<std::size_t>*> groups;
+        for (const auto& entry : byTarget) groups.push_back(&entry.second);
+        std::vector<std::string> failed(groups.size());
+        tbb::parallel_for(std::size_t(0), groups.size(), [&](std::size_t g) {
+            for (const std::size_t i : *groups[g]) {
+                // Always a real copy: the export folder belongs to the user.
+                std::error_code copyError;
+                fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
+                if (copyError) {
+                    failed[g] = pathToUtf8(copies[i].first);
+                    return;
+                }
+            }
+        });
+        for (const std::string& file : failed) {
+            if (!file.empty()) return fail(ErrorCode::CannotWrite, "The texture " + file + " could not be copied.");
         }
         // Every texture of every material now has its file in the export.
         for (const NativeMaterial& m : context.scene.materials) {

@@ -323,6 +323,12 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     NativeBuildContext context;
     context.input = &input;
     context.scene = std::move(read.scene);
+    // A plain export carries no engine prefix on its mesh names.
+    if (!link) {
+        for (NativeMesh& mesh : context.scene.meshes) {
+            if (mesh.name.rfind("SM_", 0) == 0) mesh.name.erase(0, 3);
+        }
+    }
     context.stop = stop;
 
     // What the export asks of the LOD and far version steps: the project's quality target and budget, as the Blender

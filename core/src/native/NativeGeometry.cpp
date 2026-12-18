@@ -404,8 +404,8 @@ bool finiteSweep(const Sweep& sweep)
 
 }
 
-// The faces of a swept profile with their UVs.
-bool sweepFaces(const Sweep& sweep, std::vector<SweepFace>& out)
+// The indexed mesh of a swept profile with its UVs.
+bool sweepMesh(const Sweep& sweep, SweepMeshData& out)
 {
     if (!finiteSweep(sweep)) return false;
     const std::vector<std::vector<Vec3>> rings = fairRings(sweep.sections, sweep.closed);
@@ -459,10 +459,21 @@ bool sweepFaces(const Sweep& sweep, std::vector<SweepFace>& out)
         for (auto& face : faces) std::reverse(face.begin(), face.end());
         for (auto& corner : uvs) std::reverse(corner.begin(), corner.end());
     }
-    for (std::size_t f = 0; f < faces.size(); ++f) {
+    out.vertices = std::move(vertices);
+    out.faces = std::move(faces);
+    out.uvs = std::move(uvs);
+    return true;
+}
+
+// The faces of a swept profile with their UVs.
+bool sweepFaces(const Sweep& sweep, std::vector<SweepFace>& out)
+{
+    SweepMeshData mesh;
+    if (!sweepMesh(sweep, mesh)) return false;
+    for (std::size_t f = 0; f < mesh.faces.size(); ++f) {
         SweepFace face;
-        for (const std::size_t i : faces[f]) face.ring.push_back(vertices[i]);
-        face.uvs = uvs[f];
+        for (const std::size_t i : mesh.faces[f]) face.ring.push_back(mesh.vertices[i]);
+        face.uvs = mesh.uvs[f];
         out.push_back(std::move(face));
     }
     return true;

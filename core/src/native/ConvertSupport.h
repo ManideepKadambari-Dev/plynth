@@ -14,6 +14,10 @@ namespace plynth::convert {
 // BadFile or NoGeometry style failures come back as a status.
 Status describeOutput(const std::filesystem::path& outputFolder, AssetGlbManifest& manifest);
 
+// Repairs the UVs of outputFolder/asset.glb as the Blender export does (UvFix.h) and writes the file again when
+// anything changed.
+Status repairUvs(const std::filesystem::path& outputFolder);
+
 // The content key: 16 hex digits over asset.glb and every file under textures/ of an asset folder.
 std::string contentKey(const std::filesystem::path& assetFolder);
 

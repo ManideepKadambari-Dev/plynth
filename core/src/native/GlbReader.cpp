@@ -10,6 +10,8 @@
 #include <nlohmann/json.hpp>
 
 #include <cstring>
+#include <oneapi/tbb/parallel_for.h>
+#include <optional>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -40,6 +42,7 @@ struct Doc {
     fs::path base;
     fs::path imageFolder;
     std::map<int, fs::path> imageFiles;
+    const std::map<std::string, std::string>* textureHashes = nullptr;
 };
 
 // Reads 4 bytes as a number.
@@ -340,14 +343,19 @@ fs::path imageFile(Doc& doc, int image)
 }
 
 // A library texture for a file. The hash is the first 16 digits of the file's SHA-256.
-LibraryTexture textureOfFile(const fs::path& file, const std::string& role, const std::string& colourSpace)
+LibraryTexture textureOfFile(const Doc& doc, const fs::path& file, const std::string& role, const std::string& colourSpace)
 {
     LibraryTexture t;
     t.file = file;
     t.role = role;
     t.colourSpace = colourSpace;
-    const FileHash hash = sha256OfFile(file);
-    if (hash.status.ok() && hash.sha256.size() >= 16) t.hash = hash.sha256.substr(0, 16);
+    const auto known = doc.textureHashes ? doc.textureHashes->find(file.lexically_normal().generic_string()) : std::map<std::string, std::string>::const_iterator{};
+    if (doc.textureHashes && known != doc.textureHashes->end()) {
+        t.hash = known->second;
+    } else {
+        const FileHash hash = sha256OfFile(file);
+        if (hash.status.ok() && hash.sha256.size() >= 16) t.hash = hash.sha256.substr(0, 16);
+    }
     const glbi::ImageFacts facts = glbi::imageFactsOf(file);
     t.width = facts.width;
     t.height = facts.height;
@@ -431,7 +439,7 @@ MaterialRead readMaterials(Doc& doc)
                 const int image = imageOfTextureRef(doc, ref);
                 if (image < 0) return;
                 const fs::path file = imageFile(doc, image);
-                if (!file.empty()) mat.textures.push_back(textureOfFile(file, role, space));
+                if (!file.empty()) mat.textures.push_back(textureOfFile(doc, file, role, space));
             };
             if (pbr.contains("baseColorTexture")) add(pbr["baseColorTexture"], "base_color", "srgb");
             if (m.contains("normalTexture")) add(m["normalTexture"], "normal", "linear");
@@ -762,15 +770,21 @@ GlbRead readDoc(Doc& doc, std::vector<std::byte>& bin, const GlbReadOptions& opt
 
         std::vector<std::size_t> meshIndex;
         if (doc.json.contains("meshes") && doc.json["meshes"].is_array()) {
-            std::size_t number = 0;
-            for (const Json& gm : doc.json["meshes"]) {
-                NativeMesh mesh;
-                if (readMesh(doc, gm, number, materials.slotOf, options, mesh)) {
-                    meshIndex.push_back(addSceneMesh(scene, std::move(mesh)));
-                } else {
-                    meshIndex.push_back(kNone);
+            // The meshes are read side by side (each is independent), then added in file order so the result is the same.
+            const Json& list = doc.json["meshes"];
+            std::vector<NativeMesh> read(list.size());
+            std::vector<char> usable(list.size(), 0);
+            std::vector<std::optional<Bad>> problems(list.size());
+            tbb::parallel_for(std::size_t(0), list.size(), [&](std::size_t number) {
+                try {
+                    usable[number] = readMesh(doc, list[number], number, materials.slotOf, options, read[number]) ? 1 : 0;
+                } catch (const Bad& bad) {
+                    problems[number] = bad;
                 }
-                ++number;
+            });
+            for (std::size_t number = 0; number < list.size(); ++number) {
+                if (problems[number]) throw *problems[number];
+                meshIndex.push_back(usable[number] ? addSceneMesh(scene, std::move(read[number])) : kNone);
             }
         }
 
@@ -863,6 +877,7 @@ GlbRead readBytes(std::span<const std::byte> bytes, const fs::path& base, const 
     Doc doc;
     doc.base = base;
     doc.imageFolder = options.imageFolder;
+    doc.textureHashes = options.textureHashes;
     std::vector<std::byte> bin;
     try {
         parseContainer(bytes, doc, bin);
@@ -898,9 +913,15 @@ GlbRead readGlb(const fs::path& file, const GlbReadOptions& options)
         result.status = fail(ErrorCode::CannotRead, "The file " + pathToUtf8(file) + " could not be read.");
         return result;
     }
-    const std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    std::vector<std::byte> bytes(raw.size());
-    if (!raw.empty()) std::memcpy(bytes.data(), raw.data(), raw.size());
+    in.seekg(0, std::ios::end);
+    const std::streamsize size = in.tellg();
+    in.seekg(0, std::ios::beg);
+    std::vector<std::byte> bytes(size > 0 ? static_cast<std::size_t>(size) : 0);
+    if (!bytes.empty()) in.read(reinterpret_cast<char*>(bytes.data()), size);
+    if (!in && !bytes.empty()) {
+        result.status = fail(ErrorCode::CannotRead, "The file " + pathToUtf8(file) + " could not be read.");
+        return result;
+    }
     return readBytes(bytes, file.parent_path(), options, pathToUtf8(file.stem()));
 }
 

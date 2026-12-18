@@ -1,8 +1,13 @@
 #include "StepSupport.h"
 
+#include "../ConvertSupport.h"
+#include "../UvFix.h"
 #include "plynth/core/native/LibraryGlb.h"
 
+#include <cctype>
 #include <map>
+#include <set>
+#include <oneapi/tbb/parallel_for.h>
 
 namespace plynth {
 
@@ -75,6 +80,12 @@ std::string mergeMaterial(NativeScene& scene, const NativeMaterial& material, co
     }
     NativeMaterial copy = material;
     copy.key = key;
+    // Slot names follow the naming rules: letters, digits and underscore only.
+    std::string slot = material.slot.empty() ? material.key : material.slot;
+    for (char& c : slot) {
+        if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+    }
+    copy.slot = slot.empty() ? "Material" : slot;
     scene.materials.push_back(std::move(copy));
     return key;
 }
@@ -109,11 +120,49 @@ public:
             cache_[key] = std::nullopt;
             return nullptr;
         }
+        hashMeshes(read.scene);
         cache_[key] = std::move(read.scene);
         return &*cache_[key];
     }
 
+    // Reads every distinct asset and variant of the placements at once, on all cores, before they are placed one by
+    // one. An asset that fails here is read again later, so its problem is reported in order as before.
+    void prefetch(const std::vector<Placement>& placements)
+    {
+        struct Job {
+            std::string key;
+            std::string asset;
+            LibraryAssetVariant variant;
+            GlbRead read;
+        };
+        std::vector<Job> jobs;
+        std::set<std::string> seen;
+        for (const Placement& p : placements) {
+            LibraryAssetVariant variant = variantOf(p);
+            std::string key = p.asset + "|" + libraryVariantName(variant);
+            if (cache_.count(key) == 0 && seen.insert(key).second) jobs.push_back({std::move(key), p.asset, std::move(variant), {}});
+        }
+        const LibraryPaths& library = *context_.input->library;
+        tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t i) {
+            jobs[i].read = readLibraryAsset(library, jobs[i].asset, jobs[i].variant);
+            if (jobs[i].read.status.ok()) hashMeshes(jobs[i].read.scene);
+        });
+        for (Job& job : jobs) {
+            if (job.read.status.ok()) cache_[job.key] = std::move(job.read.scene);
+        }
+    }
+
 private:
+    // Works out each mesh's hash once, so placing an asset again never hashes it again.
+    static void hashMeshes(NativeScene& scene)
+    {
+        tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t i) {
+            // An asset converted before UVs were repaired at conversion is repaired here.
+            if (nativeuv::fixMeshUvs(scene.meshes[i]) > 0) scene.meshes[i].hash.clear();
+            if (scene.meshes[i].hash.empty()) setMeshHash(scene.meshes[i]);
+        });
+    }
+
     NativeBuildContext& context_;
     std::map<std::string, std::optional<NativeScene>> cache_;
 };
@@ -129,10 +178,19 @@ bool place(NativeBuildContext& context, AssetCache& cache, const Placement& plac
         const NativeInstance& node = asset->instances[n];
         if (node.mesh >= asset->meshes.size()) continue;
         const NativeMesh& source = asset->meshes[node.mesh];
-        NativeMesh mesh = source;
-        if (mesh.hash.empty()) setMeshHash(mesh);
+        const std::string partLabel = node.object.empty() ? std::to_string(n + 1) : node.object;
+        const std::string meshName = "SM_" + convert::partName(placement.asset + "_" + partLabel);
+        std::size_t meshIndex = 0;
+        if (const auto found = source.hash.empty() ? std::nullopt : findSceneMesh(context.scene, source.hash)) {
+            meshIndex = *found;
+        } else {
+            NativeMesh mesh = source;
+            mesh.name = meshName;
+            if (mesh.hash.empty()) setMeshHash(mesh);
+            meshIndex = addSceneMesh(context.scene, std::move(mesh));
+        }
         NativeInstance instance;
-        instance.mesh = addSceneMesh(context.scene, std::move(mesh));
+        instance.mesh = meshIndex;
         instance.transform = multiply(placement.matrix, node.transform);
         instance.object = asset->instances.size() == 1 ? placement.object : placement.object + "_" + (node.object.empty() ? std::to_string(n + 1) : node.object);
         instance.kind = placement.kind;
@@ -175,6 +233,19 @@ public:
                          std::any_of(plan.partAssets.begin(), plan.partAssets.end(), [](const auto& v) { return !v.empty(); });
         if (!any || !context.input->library) return {};
         AssetCache cache(context);
+        // Pass 0 lists the placements so their assets can be read together; pass 1 places them in plan order.
+        std::vector<Placement> listed;
+        for (int pass = 0; pass < 2; ++pass) {
+        const auto visit = [&](const Placement& p, int counter) {
+            if (pass == 0) {
+                listed.push_back(p);
+                return;
+            }
+            const bool placed = place(context, cache, p);
+            if (placed && counter == 1) ++context.counts.items;
+            if (placed && counter == 2) ++context.counts.stairs;
+        };
+        if (pass == 1) cache.prefetch(listed);
         for (std::size_t f = 0; f < plan.floors.size(); ++f) {
             const FloorBuild& floor = plan.floors[f];
             for (const ItemBuild& item : floor.items) {
@@ -188,7 +259,7 @@ public:
                 p.kind = "item";
                 p.id = item.id;
                 p.floor = floor.id;
-                if (place(context, cache, p)) ++context.counts.items;
+                visit(p, 1);
             }
             for (const StairBuild& stair : floor.stairs) {
                 if (!stair.asset) continue;
@@ -204,7 +275,7 @@ public:
                 p.floor = floor.id;
                 p.group = "shell";
                 p.interior = false;
-                if (place(context, cache, p)) ++context.counts.stairs;
+                visit(p, 2);
             }
             if (f < plan.railingAssets.size()) {
                 for (const RailingAssetPlacement& r : plan.railingAssets[f]) {
@@ -217,7 +288,7 @@ public:
                     p.floor = floor.id;
                     p.group = "shell";
                     p.interior = false;
-                    place(context, cache, p);
+                    visit(p, 0);
                 }
             }
             if (f < plan.partAssets.size()) {
@@ -233,9 +304,10 @@ public:
                     p.floor = floor.id;
                     p.group = "shell";
                     p.interior = false;
-                    place(context, cache, p);
+                    visit(p, 0);
                 }
             }
+        }
         }
         return {};
     }

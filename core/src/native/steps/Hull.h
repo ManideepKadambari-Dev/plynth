@@ -4,7 +4,7 @@
 
 namespace plynth::nativekit {
 
-// The corner points of the convex hull of a point set. Fewer than four points, or points on one plane, come back as
+// The corner points of the convex hull of a point set (Manifold QuickHull). Fewer than four points, or points on one plane, come back as
 // they are (flat sets reduced to their outline corners are not worked out).
 std::vector<Vec3> convexHullVertices(const std::vector<Vec3>& points);
 

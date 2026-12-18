@@ -5,6 +5,7 @@
 #include "plynth/core/native/NativeBuild.h"
 
 #include <algorithm>
+#include <oneapi/tbb/parallel_for.h>
 #include <map>
 
 namespace plynth {
@@ -53,16 +54,20 @@ NativeScene subScene(const NativeScene& scene, const std::vector<std::size_t>& i
     out.floors = scene.floors;
     out.tags = scene.tags;
     std::map<std::size_t, std::size_t> remap;
+    std::vector<std::size_t> sources;
     for (const std::size_t i : instances) {
         NativeInstance inst = scene.instances[i];
         const auto found = remap.find(inst.mesh);
         if (found == remap.end()) {
-            remap[inst.mesh] = out.meshes.size();
-            out.meshes.push_back(scene.meshes[inst.mesh]);
+            remap[inst.mesh] = sources.size();
+            sources.push_back(inst.mesh);
         }
         inst.mesh = remap[inst.mesh];
         out.instances.push_back(std::move(inst));
     }
+    // Meshes are big, so they are copied side by side.
+    out.meshes.resize(sources.size());
+    tbb::parallel_for(std::size_t(0), sources.size(), [&](std::size_t k) { out.meshes[k] = scene.meshes[sources[k]]; });
     return out;
 }
 
