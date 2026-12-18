@@ -187,8 +187,12 @@ TEST_CASE("a sweep of a square along a line is a closed box", "[core][native][me
 TEST_CASE("a closed sweep has no caps", "[core][native][mesh]") {
     Sweep sweep;
     sweep.closed = true;
+    // Each profile stands across the path (along the line out from the middle of the square), so no face is flat.
     const auto ring = [](double x, double y) {
-        return std::vector<Vec3>{{x - 0.1, y, 0.0}, {x + 0.1, y, 0.0}, {x + 0.1, y, 0.2}, {x - 0.1, y, 0.2}};
+        const double length = std::hypot(x - 2.0, y - 2.0);
+        const double dx = 0.1 * (x - 2.0) / length;
+        const double dy = 0.1 * (y - 2.0) / length;
+        return std::vector<Vec3>{{x - dx, y - dy, 0.0}, {x + dx, y + dy, 0.0}, {x + dx, y + dy, 0.2}, {x - dx, y - dy, 0.2}};
     };
     sweep.sections = {ring(0, 0), ring(4, 0), ring(4, 4), ring(0, 4)};
     MeshBuilder b;
