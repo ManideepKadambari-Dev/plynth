@@ -34,6 +34,9 @@ struct State {
     std::map<std::string, std::string> textureFile; // texture hash to its file inside the export folder, "Textures/x.png"
     int textureCount = 0;
     std::filesystem::path linkBundleFile;   // final place of <Stem>_link.json
+    std::string libraryManifestName;        // <Stem>_library.json when the building uses library assets, else empty
+    int libraryMade = 0;                    // library assets whose cache folder this send wrote
+    int libraryReused = 0;                  // library assets whose cache folder was already right
     int meshesWritten = 0;
     int meshesKept = 0;
     long long objects = 0;

@@ -3,6 +3,7 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LinkBundle.h"
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/NativeLibrarySend.h"
 
 #include <set>
 
@@ -53,6 +54,15 @@ public:
         const std::string name = scene.building + std::string(kLinkBundleSuffix);
         if (const Status written = writeLinkBundle(state->staging / pathFromUtf8(name), made.bundle); !written.ok()) return written;
         state->linkBundleFile = state->outputRoot / pathFromUtf8(name);
+
+        // The library manifest of the building's library assets, from the scene, with no Blender.
+        if (library) {
+            const NativeLibraryOutcome sent = writeNativeLibrary(scene, made.bundle, *library, state->staging, scene.building);
+            if (!sent.status.ok()) return sent.status;
+            state->libraryManifestName = sent.manifestName;
+            state->libraryMade = sent.made;
+            state->libraryReused = sent.reused;
+        }
         return {};
     }
 };

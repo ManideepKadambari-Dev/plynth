@@ -1,0 +1,182 @@
+#include "NativeTestScene.h"
+#include "../SchemaSupport.h"
+
+#include <plynth/core/Build.h>
+#include <plynth/core/Export.h>
+#include <plynth/core/Project.h>
+#include <plynth/core/ProjectFiles.h>
+#include <plynth/core/native/LinkBundle.h>
+#include <plynth/core/native/NativeExport.h>
+#include <plynth/core/native/NativeLibrarySend.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <fstream>
+
+using namespace plynth;
+using namespace plynth::test;
+namespace fs = std::filesystem;
+
+namespace {
+
+nlohmann::json plain(const Json& json)
+{
+    return nlohmann::json::parse(json.dump());
+}
+
+nlohmann::json readJson(const fs::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    return nlohmann::json::parse(in);
+}
+
+// The sample scene with its library placement, its bundle, and a library folder, with no Blender anywhere.
+struct Fixture {
+    explicit Fixture(const std::string& tag) : dir(tag), library(libraryPaths(dir.path() / "lib")), scene(sampleScene(dir.path()))
+    {
+        out = dir.path() / "out";
+        fs::create_directories(out);
+        made = makeLinkBundle(scene, out, &library, {}, LinkBundleSettings{});
+        requireOk(made.status);
+    }
+
+    TempDir dir;
+    LibraryPaths library;
+    NativeScene scene;
+    fs::path out;
+    LinkBundleMade made;
+};
+
+}
+
+TEST_CASE("a native library send writes the manifest from the scene", "[core][native][library]") {
+    Fixture f("nlib-manifest");
+    const NativeLibraryOutcome sent = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    requireOk(sent.status);
+    CHECK(sent.manifestName == "Sample_library.json");
+    CHECK(sent.made == 1);
+    CHECK(sent.reused == 0);
+
+    const nlohmann::json manifest = readJson(f.out / "Sample_library.json");
+    INFO(schemaProblem("library-manifest.schema.json", manifest));
+    CHECK(schemaProblem("library-manifest.schema.json", manifest).empty());
+    REQUIRE(manifest.at("assets").size() == 1);
+    const nlohmann::json& asset = manifest.at("assets")[0];
+    CHECK(asset.at("id") == "chair_oak");
+    CHECK(asset.at("key") == "0123456789abcdef");
+    CHECK(asset.at("variant") == "ab12cd");
+    CHECK(asset.at("mesh_file") == "ChairOak.fbx");
+    CHECK(asset.at("materials_file") == "ChairOak_materials.json");
+    CHECK(manifest.at("materials").empty());
+
+    // The mesh names are the names the bundle gives the plugin, so the Python link finds each mesh by them.
+    const LinkBundleMesh* library = nullptr;
+    for (const LinkBundleMesh& mesh : f.made.bundle.meshes) {
+        if (mesh.library) library = &mesh;
+    }
+    REQUIRE(library != nullptr);
+    REQUIRE(asset.at("meshes").size() == 1);
+    CHECK(asset.at("meshes")[0].at("name") == library->asset);
+    CHECK(asset.at("meshes")[0].at("triangles") == library->triangles);
+
+    const fs::path folder = pathFromUtf8(asset.at("folder").get<std::string>());
+    CHECK(fs::is_regular_file(folder / "ChairOak.fbx"));
+    CHECK(fs::is_regular_file(folder / "Textures" / "wall.png"));
+    CHECK(fs::file_size(folder / "Textures" / "wall.png") == fs::file_size(f.scene.materials[0].textures[0].file));
+    CHECK(fs::exists(f.library.root / "cache" / "glb"));
+}
+
+TEST_CASE("the materials file of a native library asset names its slots and textures", "[core][native][library]") {
+    Fixture f("nlib-materials");
+    const NativeLibraryOutcome sent = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    requireOk(sent.status);
+    REQUIRE(sent.exports.size() == 1);
+    const nlohmann::json materials = readJson(sent.exports[0].folder / sent.exports[0].materialsFile);
+    INFO(schemaProblem("export-materials.schema.json", materials));
+    CHECK(schemaProblem("export-materials.schema.json", materials).empty());
+    CHECK(materials.at("materials").size() == 2);
+    CHECK(materials.at("slots").size() == 2);
+    bool wallSlot = false;
+    for (const nlohmann::json& slot : materials.at("slots")) {
+        if (slot.at("slot") == "wall") {
+            wallSlot = true;
+            CHECK(slot.at("material") == "brick_red");
+        }
+    }
+    CHECK(wallSlot);
+    for (const nlohmann::json& material : materials.at("materials")) {
+        if (material.at("key") == "brick_red") CHECK(material.at("textures").at("base_color") == "Textures/wall.png");
+    }
+
+    // Every texture once by content hash, with the file inside the asset's folder.
+    REQUIRE(sent.textures.size() == 1);
+    CHECK(sent.textures[0].hash == "0123456789abcdef");
+    CHECK(sent.textures[0].file.filename() == "wall.png");
+    CHECK(sent.textures[0].role == "base_color");
+}
+
+TEST_CASE("a second native library send reuses the asset folder and sends each asset once", "[core][native][library]") {
+    Fixture f("nlib-reuse");
+    // The same asset placed twice makes one entry.
+    NativeInstance again = f.scene.instances[2];
+    again.object = "f1_o2_Door";
+    again.id = "o2";
+    f.scene.instances.push_back(again);
+    const NativeLibraryOutcome first = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    requireOk(first.status);
+    CHECK(first.exports.size() == 1);
+    CHECK(first.made == 1);
+    const NativeLibraryOutcome second = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    requireOk(second.status);
+    CHECK(second.made == 0);
+    CHECK(second.reused == 1);
+    CHECK(second.exports == first.exports);
+}
+
+TEST_CASE("a building with no library asset gets no manifest", "[core][native][library]") {
+    Fixture f("nlib-none");
+    f.scene.instances[2].library.reset();
+    LinkBundleMade plainBundle = makeLinkBundle(f.scene, f.out, &f.library, {}, LinkBundleSettings{});
+    requireOk(plainBundle.status);
+    const NativeLibraryOutcome sent = writeNativeLibrary(f.scene, plainBundle.bundle, f.library, f.out, "Sample");
+    requireOk(sent.status);
+    CHECK(sent.manifestName.empty());
+    CHECK_FALSE(fs::exists(f.out / "Sample_library.json"));
+}
+
+TEST_CASE("a missing library texture is a plain error", "[core][native][library]") {
+    Fixture f("nlib-missing");
+    fs::remove(f.scene.materials[0].textures[0].file);
+    const NativeLibraryOutcome sent = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    CHECK(sent.status.code == ErrorCode::NotFound);
+    CHECK(sent.manifestName.empty());
+}
+
+TEST_CASE("a native link export with a library writes the manifest and counts the assets", "[core][native][library]") {
+    TempDir dir("nlib-export");
+    Project project = makeNewProject();
+    project.settings.name = "Sample";
+    NativeScene scene = sampleScene(dir.path());
+    fs::create_directories(buildFolder(dir.path()));
+    requireOk(writeGlb(scene, buildFolder(dir.path()) / std::string(kBuildGlbFileName)));
+    ExportRequest r;
+    r.projectFolder = dir.path();
+    r.project = project;
+    r.engine = BuildEngine::Native;
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.library = libraryPaths(dir.path() / "lib");
+    r.outputFolder = buildFolder(dir.path()) / "links" / "unreal" / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    CHECK(report.libraryMade == 1);
+    CHECK(report.libraryReused == 0);
+    REQUIRE_FALSE(report.libraryManifestFile.empty());
+    CHECK(report.libraryManifestFile.filename() == "Sample_library.json");
+    CHECK(fs::is_regular_file(report.libraryManifestFile));
+
+    const ExportReport again = runExport(r);
+    requireOk(again.status);
+    CHECK(again.libraryMade == 0);
+    CHECK(again.libraryReused == 1);
+}

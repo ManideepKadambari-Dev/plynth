@@ -1,10 +1,14 @@
 #pragma once
 
 #include "../Export.h"
+#include "../ExportMaterials.h"
 #include "NativeBuild.h"
+#include "NativeScene.h"
 
 #include <functional>
+#include <map>
 #include <stop_token>
+#include <string>
 
 namespace plynth {
 
@@ -19,6 +23,10 @@ namespace plynth {
 // The same lock, staging folder, quality checks (QualityCheck.h, run in core), reuse by hash and report as a
 // Blender export. steps holds "prepare" from core first, then each export step, then "write_glb" and, for a link,
 // "link_bundle". The report has engine Native, format "glb", and linkBundleFile for a link. Needs no Blender.
+// One scene material as an export materials entry. Texture files come from textureFile by content hash (the path
+// inside the export folder); a hash it lacks keeps the library file's own path.
+ExportMaterial nativeExportMaterial(const NativeMaterial& material, const std::map<std::string, std::string>& textureFile);
+
 ExportReport runNativeExport(const ExportRequest& request,
                              const std::function<void(const ExportProgress&)>& onProgress = {},
                              std::stop_token stop = {});

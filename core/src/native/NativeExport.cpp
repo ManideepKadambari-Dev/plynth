@@ -89,37 +89,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
 {
     ExportMaterialSet set;
     for (const NativeMaterial& m : scene.materials) {
-        ExportMaterial e;
-        e.key = m.key;
-        e.material = m.library;
-        e.name = m.key;
-        e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
-        e.twoSided = m.doubleSided;
-        if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
-        for (const LibraryTexture& t : m.textures) {
-            const auto file = textureFile.find(t.hash);
-            const std::string path = file != textureFile.end() ? file->second : pathToUtf8(t.file);
-            if (t.role == "base_color") e.textures[0] = path;
-            else if (t.role == "normal") e.textures[1] = path;
-            else if (t.role == "roughness") e.textures[2] = path;
-            else if (t.role == "metallic") e.textures[3] = path;
-            else if (t.role == "opacity") e.textures[4] = path;
-            else if (t.role == "occlusion") e.textures[5] = path;
-            else if (t.role == "orm") e.ormTexture = path;
-            else if (const auto channel = extraChannel(t.role)) e.extraTextures[*channel] = path;
-            else continue;
-            e.textureHashes[t.role] = t.hash;
-        }
-        e.baseColour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
-        e.roughness = m.roughness;
-        e.metallic = m.metallic;
-        e.opacity = m.baseColour[3];
-        e.settings.worldTileSize = {m.tileSize, m.tileSize};
-        if (m.emissionStrength > 0.0f) {
-            e.settings.emissiveColour = std::array<double, 3>{m.emission[0], m.emission[1], m.emission[2]};
-            e.settings.emissiveStrength = m.emissionStrength;
-        }
-        set.materials.push_back(std::move(e));
+        set.materials.push_back(nativeExportMaterial(m, textureFile));
         ExportSlot slot;
         slot.slot = m.slot;
         slot.material = m.key;
@@ -197,6 +167,41 @@ const char* stageMessage(ExportStage stage)
     return "";
 }
 
+}
+
+ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std::string, std::string>& textureFile)
+{
+    ExportMaterial e;
+    e.key = m.key;
+    e.material = m.library;
+    e.name = m.key;
+    e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
+    e.twoSided = m.doubleSided;
+    if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
+    for (const LibraryTexture& t : m.textures) {
+        const auto file = textureFile.find(t.hash);
+        const std::string path = file != textureFile.end() ? file->second : pathToUtf8(t.file);
+        if (t.role == "base_color") e.textures[0] = path;
+        else if (t.role == "normal") e.textures[1] = path;
+        else if (t.role == "roughness") e.textures[2] = path;
+        else if (t.role == "metallic") e.textures[3] = path;
+        else if (t.role == "opacity") e.textures[4] = path;
+        else if (t.role == "occlusion") e.textures[5] = path;
+        else if (t.role == "orm") e.ormTexture = path;
+        else if (const auto channel = extraChannel(t.role)) e.extraTextures[*channel] = path;
+        else continue;
+        e.textureHashes[t.role] = t.hash;
+    }
+    e.baseColour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
+    e.roughness = m.roughness;
+    e.metallic = m.metallic;
+    e.opacity = m.baseColour[3];
+    e.settings.worldTileSize = {m.tileSize, m.tileSize};
+    if (m.emissionStrength > 0.0f) {
+        e.settings.emissiveColour = std::array<double, 3>{m.emission[0], m.emission[1], m.emission[2]};
+        e.settings.emissiveStrength = m.emissionStrength;
+    }
+    return e;
 }
 
 ExportReport runNativeExport(const ExportRequest& request, const std::function<void(const ExportProgress&)>& onProgress, std::stop_token stop)
@@ -469,6 +474,9 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;
+    if (!state.libraryManifestName.empty()) report.libraryManifestFile = exportDir / pathFromUtf8(state.libraryManifestName);
+    report.libraryMade = state.libraryMade;
+    report.libraryReused = state.libraryReused;
     report.exported = true;
     finish(true);
     progress(ExportStage::Done);
