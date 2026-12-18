@@ -1,0 +1,238 @@
+#include "StepSupport.h"
+
+#include "Sha1.h"
+#include "plynth/core/Exporter.h"
+#include "plynth/core/ProjectFiles.h"
+
+#include <filesystem>
+#include <map>
+
+namespace plynth {
+
+namespace {
+
+using namespace nativegeo;
+using namespace nativesteps;
+
+struct Look {
+    std::array<float, 3> colour;
+    float roughness;
+    float metallic;
+    float alpha;
+};
+
+// The neutral looks of the surfaces a slot shows when it has no library material (blender/plynth/surfaces.py LOOKS and
+// the looks of the part surfaces in building/parts.py). sRGB colours.
+const std::map<std::string, Look>& neutralLooks()
+{
+    static const std::map<std::string, Look> looks{
+        {"Wall_Inside", {{0.82f, 0.80f, 0.77f}, 0.9f, 0.0f, 1.0f}},
+        {"Wall_Outside", {{0.70f, 0.68f, 0.65f}, 0.9f, 0.0f, 1.0f}},
+        {"Wall_Top", {{0.60f, 0.59f, 0.57f}, 0.9f, 0.0f, 1.0f}},
+        {"Reveal", {{0.82f, 0.80f, 0.77f}, 0.9f, 0.0f, 1.0f}},
+        {"Threshold", {{0.55f, 0.50f, 0.44f}, 0.7f, 0.0f, 1.0f}},
+        {"Floor", {{0.55f, 0.50f, 0.44f}, 0.7f, 0.0f, 1.0f}},
+        {"Ceiling", {{0.93f, 0.93f, 0.92f}, 0.95f, 0.0f, 1.0f}},
+        {"Door", {{0.62f, 0.52f, 0.42f}, 0.6f, 0.0f, 1.0f}},
+        {"Frame", {{0.88f, 0.88f, 0.87f}, 0.5f, 0.0f, 1.0f}},
+        {"Glass", {{0.80f, 0.88f, 0.92f}, 0.05f, 0.0f, 0.25f}},
+        {"Handle", {{0.70f, 0.70f, 0.72f}, 0.3f, 1.0f, 1.0f}},
+        {"Stair", {{0.60f, 0.46f, 0.32f}, 0.65f, 0.0f, 1.0f}},
+        {"Roof", {{0.52f, 0.28f, 0.22f}, 0.85f, 0.0f, 1.0f}},
+        {"Flat_Roof", {{0.45f, 0.45f, 0.44f}, 0.9f, 0.0f, 1.0f}},
+        {"Soffit", {{0.90f, 0.90f, 0.89f}, 0.95f, 0.0f, 1.0f}},
+        {"Fascia", {{0.40f, 0.38f, 0.36f}, 0.8f, 0.0f, 1.0f}},
+        {"Generated", {{0.75f, 0.75f, 0.74f}, 0.6f, 0.0f, 1.0f}},
+        {"Light_Strip", {{0.94f, 0.94f, 0.92f}, 0.35f, 0.0f, 1.0f}},
+        {"Light_Bulb", {{1.0f, 0.94f, 0.82f}, 0.3f, 0.0f, 1.0f}},
+        {"Deck", {{0.56f, 0.42f, 0.30f}, 0.75f, 0.0f, 1.0f}},
+        {"Awning", {{0.62f, 0.14f, 0.12f}, 0.85f, 0.0f, 1.0f}},
+        {"Foundation", {{0.55f, 0.55f, 0.54f}, 0.9f, 0.0f, 1.0f}},
+        {"Ground", {{0.30f, 0.42f, 0.22f}, 0.95f, 0.0f, 1.0f}},
+        {"Paving", {{0.62f, 0.61f, 0.58f}, 0.85f, 0.0f, 1.0f}},
+        {"Fence", {{0.50f, 0.40f, 0.30f}, 0.8f, 0.0f, 1.0f}},
+        {"Boundary_Wall", {{0.66f, 0.64f, 0.60f}, 0.9f, 0.0f, 1.0f}},
+        {"Thatch", {{0.72f, 0.60f, 0.36f}, 0.95f, 0.0f, 1.0f}},
+    };
+    return looks;
+}
+
+// An sRGB value from 0 to 1 as linear.
+float toLinear(float v)
+{
+    return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+}
+
+// The look of a slot with no library material: the neutral look of its surface, or of its own name.
+Look lookOf(const BuildSlot& slot)
+{
+    const auto& looks = neutralLooks();
+    if (const auto it = looks.find(slot.surface); it != looks.end()) return it->second;
+    if (const auto it = looks.find(slot.name); it != looks.end()) return it->second;
+    return looks.at("Generated");
+}
+
+// The size and write time of a file, as text, so a material's hash changes when a texture file does.
+std::string fileStamp(const std::filesystem::path& file)
+{
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    const auto time = std::filesystem::last_write_time(file, ec);
+    return pathToUtf8(file) + "|" + std::to_string(ec ? 0 : size) + "|" + std::to_string(ec ? 0 : time.time_since_epoch().count());
+}
+
+void addTexture(NativeMaterial& material, const std::filesystem::path& file, std::string_view role, bool srgb)
+{
+    if (file.empty()) return;
+    LibraryTexture texture;
+    texture.file = file;
+    texture.role = std::string(role);
+    texture.colourSpace = srgb ? "srgb" : "linear";
+    material.textures.push_back(std::move(texture));
+}
+
+// The material of a slot: a library material's textures, or the neutral look of its surface.
+NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
+{
+    NativeMaterial m;
+    m.key = slot.name;
+    m.slot = slot.name;
+    const BuildMaterial* library = nullptr;
+    if (!slot.material.empty()) {
+        for (const BuildMaterial& candidate : plan.materials) {
+            if (candidate.id == slot.material) library = &candidate;
+        }
+    }
+    const Look look = lookOf(slot);
+    if (library) {
+        m.library = library->id;
+        m.baseColour = {1.0f, 1.0f, 1.0f, 1.0f};
+        m.roughness = 1.0f;
+        m.metallic = 0.0f;
+        m.tileSize = library->tileSize.width;
+        addTexture(m, library->baseColor, "base_color", true);
+        addTexture(m, library->normal, "normal", false);
+        addTexture(m, library->roughness, "roughness", false);
+        addTexture(m, library->metallic, "metallic", false);
+        addTexture(m, library->opacity, "opacity", false);
+        addTexture(m, library->occlusion, "occlusion", false);
+        for (const auto& [channel, file] : library->extraMaps) {
+            const bool colour = channel == MapChannel::Emission || channel == MapChannel::SpecularTint || channel == MapChannel::SheenTint;
+            addTexture(m, file, mapChannelName(channel), colour);
+        }
+        if (!library->opacity.empty()) m.alpha = NativeAlpha::Blend;
+        m.emissionStrength = static_cast<float>(library->surface.emissionStrength);
+    } else {
+        m.baseColour = {toLinear(look.colour[0]), toLinear(look.colour[1]), toLinear(look.colour[2]), look.alpha};
+        m.roughness = look.roughness;
+        m.metallic = look.metallic;
+        if (look.alpha < 1.0f) m.alpha = NativeAlpha::Blend;
+    }
+    Sha1 sha;
+    sha.add(m.key);
+    sha.add(m.library);
+    sha.add(m.baseColour.data(), sizeof(float) * 4);
+    sha.add(&m.metallic, sizeof(float));
+    sha.add(&m.roughness, sizeof(float));
+    sha.add(&m.emissionStrength, sizeof(float));
+    sha.add(&m.tileSize, sizeof(double));
+    const unsigned char alpha = static_cast<unsigned char>(m.alpha);
+    sha.add(&alpha, 1);
+    for (const LibraryTexture& t : m.textures) {
+        sha.add(t.role);
+        sha.add(fileStamp(t.file));
+    }
+    m.hash = sha.finish();
+    return m;
+}
+
+class AssembleStep final : public NativeStep {
+public:
+    std::string_view id() const override { return "assemble"; }
+    NativePhase phase() const override { return NativePhase::Build; }
+    int order() const override { return 900; }
+
+    // Turns the work objects into the scene: every unique mesh once, a material for every slot and an instance for every
+    // object, each mesh moved to its own pivot.
+    Status run(NativeBuildContext& context) const override
+    {
+        const BuildPlan& plan = *context.input->plan;
+        const Project& project = *context.input->project;
+        NativeScene& scene = context.scene;
+        scene.building = exportFileStem(project.settings.name);
+        if (std::find(scene.tags.begin(), scene.tags.end(), "Plynth.Building") == scene.tags.end()) scene.tags.push_back("Plynth.Building");
+
+        for (const FloorBuild& floor : plan.floors) {
+            NativeFloor f;
+            f.id = floor.id;
+            f.elevation = floor.elevation;
+            f.top = floor.elevation + floor.ceilingHeight;
+            for (const Floor& planFloor : project.plan.floors) {
+                if (planFloor.id == floor.id) f.name = planFloor.name;
+            }
+            scene.floors.push_back(std::move(f));
+        }
+
+        std::map<std::string, const BuildSlot*> slots;
+        for (const BuildSlot& slot : plan.materialSlots) slots[slot.name] = &slot;
+        const auto materialFor = [&](const std::string& slotName) {
+            if (std::any_of(scene.materials.begin(), scene.materials.end(), [&](const NativeMaterial& m) { return m.key == slotName; })) return;
+            BuildSlot slot;
+            if (const auto it = slots.find(slotName); it != slots.end()) {
+                slot = *it->second;
+            } else {
+                slot.name = slotName;
+                slot.surface = slotName;
+            }
+            scene.materials.push_back(makeMaterial(slot, plan));
+        };
+
+        for (NativeWorkObject& object : context.objects) {
+            if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
+            NativeMesh& mesh = object.mesh;
+            if (mesh.indices.empty()) continue;
+            double lowX = 1e300, lowY = 1e300, lowZ = 1e300, highX = -1e300, highY = -1e300;
+            for (const Float3& p : mesh.positions) {
+                lowX = std::min<double>(lowX, p.x);
+                lowY = std::min<double>(lowY, p.y);
+                lowZ = std::min<double>(lowZ, p.z);
+                highX = std::max<double>(highX, p.x);
+                highY = std::max<double>(highY, p.y);
+            }
+            for (const NativeSubmesh& s : mesh.submeshes) {
+                materialFor(s.slot);
+                for (const NativeMaterial& m : scene.materials) {
+                    if (m.key == s.slot && m.alpha != NativeAlpha::Opaque) mesh.translucent = true;
+                }
+            }
+            mesh.name = "SM_" + scene.building + "_" + object.object;
+            const NativeMatrix matrix = moveMeshToPivot(mesh, {std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0});
+            setMeshHash(mesh);
+            NativeInstance instance;
+            instance.mesh = addSceneMesh(scene, std::move(mesh));
+            instance.transform = matrix;
+            instance.object = object.object;
+            instance.kind = object.kind;
+            instance.id = object.id;
+            instance.floor = object.floor;
+            instance.group = object.group;
+            instance.interior = object.interior;
+            if (object.kind == "walls" || object.kind == "slab" || object.kind == "floor" || object.kind == "ceiling" ||
+                object.kind == "roof" || object.kind == "stair")
+                instance.tags = {};
+            else
+                instance.tags = {"Plynth.Part", "Part.Kind:" + object.kind};
+            scene.instances.push_back(std::move(instance));
+        }
+        context.objects.clear();
+        context.objects.shrink_to_fit();
+        context.counts.materials = static_cast<int>(scene.materials.size());
+        return {};
+    }
+};
+
+const NativeStepRegistrar registrar(std::make_unique<AssembleStep>());
+
+}
+
+}

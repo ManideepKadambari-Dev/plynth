@@ -6,6 +6,7 @@
 #include "NativeMesh.h"
 #include "NativeScene.h"
 
+#include <deque>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,9 @@ public:
     // Adds ready triangles (three points each) under slot.
     void addTriangles(const std::vector<Vec3>& points, std::string_view slot);
 
+    // The same with a UV for every point.
+    void addTrianglesUv(const std::vector<Vec3>& points, const std::vector<Vec2>& uvs, std::string_view slot);
+
     // True when nothing was added.
     bool empty() const;
 
@@ -45,12 +49,20 @@ public:
     // builder is empty afterwards.
     NativeMesh take(std::string name);
 
+    // The same, but when only some points were given UVs the others keep NaN in uvs[0] for the caller to fill. With no
+    // UV given at all uvs stays empty.
+    NativeMesh takeKeepingUvGaps(std::string name);
+
 private:
     struct Slot {
         std::string name;
         std::vector<Vec3> points; // three per triangle
+        std::vector<Vec2> uvs;    // empty, or one per point once any point has one (NaN for those without)
     };
-    std::vector<Slot> slots_;
+
+    Slot& slot(std::string_view name);
+    NativeMesh build(std::string name, bool keepGaps);
+    std::deque<Slot> slots_; // a deque so a slot reference stays valid while another slot is added
 };
 
 // Moves a world mesh so its pivot is at origin: the positions become relative to it and the matrix that puts it

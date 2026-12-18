@@ -25,6 +25,8 @@
 #include "plynth/core/catalog/AssetInfo.h"
 #include "plynth/core/catalog/BuildChoices.h"
 #include "plynth/core/catalog/MaterialInfo.h"
+#include "plynth/core/native/GlbWriter.h"
+#include "plynth/core/native/NativeBuild.h"
 
 #include <nlohmann/json.hpp>
 
@@ -588,6 +590,7 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         return report;
     }
     if (report.status = checkBuildable(request.project.plan); !report.status.ok()) return report;
+    if (request.engine == BuildEngine::Native) return runNativeBuild(request, onProgress, stop);
     if (!request.blender.usable()) {
         report.status = fail(ErrorCode::BlenderNotFound, "There is no usable Blender to build with.");
         return report;
@@ -876,6 +879,161 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     return report;
 }
 
+// The native form of runBuild: the same checks, lock and report, with the meshes made in memory and written as GLB.
+BuildReport runNativeBuild(const BuildRequest& request, const std::function<void(const BuildProgress&)>& onProgress,
+                           std::stop_token stop)
+{
+    const auto started = std::chrono::steady_clock::now();
+    BuildReport report;
+    report.engine = BuildEngine::Native;
+    JobProgressFile* progressFile = nullptr;
+    const auto progress = [&](BuildStage stage, const BlenderProgress& step = {}) {
+        if (progressFile) {
+            progressFile->update(buildStageName(stage), step,
+                                 stage == BuildStage::Blender && !step.step.empty() ? "Building: " + step.step : std::string(buildStageMessage(stage)));
+        }
+        if (!onProgress) return;
+        BuildProgress p;
+        p.stage = stage;
+        p.blender = step;
+        onProgress(p);
+    };
+    progress(BuildStage::Preparing);
+
+    std::error_code ec;
+    if (!fs::is_directory(request.projectFolder, ec)) {
+        report.status = fail(ErrorCode::NotFound, "The project folder " + pathToUtf8(request.projectFolder) + " does not exist.");
+        return report;
+    }
+    if (report.status = checkBuildable(request.project.plan); !report.status.ok()) return report;
+    if (report.status = checkBuildPaths(request.projectFolder); !report.status.ok()) return report;
+
+    const fs::path folder = buildFolder(request.projectFolder);
+    fs::create_directories(folder, ec);
+    if (ec) {
+        report.status = fail(ErrorCode::CannotWrite, "The folder " + pathToUtf8(folder) + " could not be created.");
+        return report;
+    }
+    BuildLock lock;
+    if (!lock.take(folder / pathFromUtf8(kBuildLockFileName))) {
+        report.status = fail(ErrorCode::InUse, "Another build of this project is running.");
+        return report;
+    }
+    const lockfile::CancelWatch cancelWatch(folder, stop);
+    stop = cancelWatch.token();
+
+    report.jobId = newJobId("build");
+    report.startedAt = sessionNow();
+    JobProgressFile shownProgress(folder, "build", report.jobId, report.startedAt);
+    shownProgress.update(buildStageName(BuildStage::Preparing), {}, buildStageMessage(BuildStage::Preparing));
+    progressFile = &shownProgress;
+    report.planFingerprint = planFingerprint(request.project);
+
+    std::unique_ptr<AssetCatalog> catalog;
+    std::unique_ptr<MaterialCatalog> materialCatalog;
+    BuildAssetSource source;
+    BuildMaterialSource materialSource;
+    std::optional<GeneratorLibrary> generators;
+    if (request.library) {
+        Status opened;
+        catalog = AssetCatalog::open(*request.library, opened);
+        if (catalog) source = buildAssetSourceFor(*catalog);
+        materialCatalog = MaterialCatalog::open(*request.library, opened);
+        if (materialCatalog) materialSource = buildMaterialSourceFor(*materialCatalog);
+        generators = loadGeneratorFolder(request.library->generators);
+    }
+    const GeneratorLibrary none{};
+    const GeneratorLibrary* library = source ? (generators ? &*generators : &none) : nullptr;
+
+    // A Blender build that was kept or partial must not be mistaken for this one.
+    removeBuildPrints(folder);
+
+    const auto checkStart = std::chrono::steady_clock::now();
+    const BuildChoices choices = buildChoicesFrom(catalog.get(), materialCatalog.get());
+    const ResolvedBuild resolved = resolveBuild(request.project, choices);
+    const BuildPlan plan = makeBuildPlan(resolved.project, source, materialSource, library, std::nullopt, &choices);
+    report.steps.push_back({std::string(kCheckStep), since(checkStart)});
+    report.problems = plan.problems;
+    for (const GeneratorFloorBuild& floor : plan.generators.floors) {
+        if (floor.items.empty()) continue;
+        BuildProblem problem;
+        problem.code = std::string(kGeneratorUnavailableProblem);
+        problem.severity = BuildSeverity::Warning;
+        problem.message = "Generator items are built by Blender, so the native engine left them out.";
+        problem.floor = floor.floor;
+        problem.step = std::string(kCheckStep);
+        report.problems.push_back(std::move(problem));
+    }
+
+    NativeBuildInput input;
+    input.project = &resolved.project;
+    input.plan = &plan;
+    input.settings = request.settings;
+    input.library = request.library;
+    if (request.blender.usable()) input.blender = request.blender;
+    input.onStep = [&](std::string_view step, int index, int count) {
+        BlenderProgress p;
+        p.step = std::string(step);
+        p.index = index;
+        p.count = count;
+        p.message = "Building: " + p.step;
+        progress(BuildStage::Blender, p);
+    };
+    progress(BuildStage::Blender);
+    NativeBuildOutcome outcome = buildNativeScene(input, stop);
+    report.steps.insert(report.steps.end(), outcome.steps.begin(), outcome.steps.end());
+    report.problems.insert(report.problems.end(), outcome.problems.begin(), outcome.problems.end());
+    report.objects = outcome.objects;
+    report.triangles = outcome.triangles;
+    report.counts = outcome.counts;
+    progress(BuildStage::Finishing);
+    if (!outcome.status.ok()) {
+        report.status = outcome.status;
+        report.elapsedMs = since(started);
+        if (outcome.status.code == ErrorCode::Cancelled && stop.stop_requested()) return report;
+        writeReport(folder, report);
+        return report;
+    }
+
+    const auto writeStart = std::chrono::steady_clock::now();
+    GlbWriteOptions options;
+    options.embedTextures = false;
+    options.extras = true;
+    const fs::path glb = folder / pathFromUtf8(kBuildGlbFileName);
+    if (Status written = writeGlb(outcome.scene, glb, options); !written.ok()) {
+        report.status = written;
+        report.elapsedMs = since(started);
+        writeReport(folder, report);
+        return report;
+    }
+    report.steps.push_back({"write_glb", since(writeStart)});
+    report.glbFile = glb;
+    report.elapsedMs = since(started);
+
+    Json built = Json::object();
+    built["plan_fingerprint"] = report.planFingerprint;
+    built["plan"] = planToJson(resolved.project.plan);
+    const std::string planText = built.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+    if (Status written = fileio::writeAtomic(folder / pathFromUtf8(kBuiltPlanFileName), planText); !written.ok()) {
+        report.status = written;
+        return report;
+    }
+    UsedItems used;
+    used.planFingerprint = report.planFingerprint;
+    for (const BuildAsset& asset : plan.assets) used.assets.push_back(asset.id);
+    for (const BuildMaterial& material : plan.materials) used.materials.push_back(material.id);
+    if (Status written = writeUsedItems(folder / pathFromUtf8(kUsedItemsFileName), used); !written.ok()) {
+        report.status = written;
+        return report;
+    }
+    if (Status written = writeReport(folder, report); !written.ok()) {
+        report.status = written;
+        return report;
+    }
+    progress(BuildStage::Done);
+    return report;
+}
+
 // Writes the cancel marker when a build or an export holds a live lock.
 bool requestCancel(const fs::path& projectFolder)
 {
@@ -912,7 +1070,9 @@ Json buildReportToJson(const BuildReport& report)
     outputs["fbx_file"] = pathOrNull(report.fbxFile);
     outputs["materials_file"] = pathOrNull(report.materialsFile);
     outputs["log_file"] = pathOrNull(report.logFile);
+    if (report.engine == BuildEngine::Native) outputs["glb_file"] = pathOrNull(report.glbFile);
     json["outputs"] = std::move(outputs);
+    if (report.engine == BuildEngine::Native) json["engine"] = std::string(buildEngineName(report.engine));
     json["objects"] = report.objects;
     json["triangles"] = report.triangles;
     Json counts = Json::object();
@@ -1014,6 +1174,12 @@ BuildReportRead readBuildReport(const fs::path& projectFolder)
         report.fbxFile = path(json["outputs"], "fbx_file", "/outputs");
         if (json["outputs"].contains("materials_file")) report.materialsFile = path(json["outputs"], "materials_file", "/outputs");
         report.logFile = path(json["outputs"], "log_file", "/outputs");
+        if (json["outputs"].contains("glb_file")) report.glbFile = path(json["outputs"], "glb_file", "/outputs");
+        if (json.contains("engine")) {
+            const std::optional<BuildEngine> engine = json["engine"].is_string() ? buildEngineFromName(json["engine"].get<std::string>()) : std::nullopt;
+            if (!engine) throw std::string("/engine");
+            report.engine = *engine;
+        }
         report.objects = whole(json, "objects", "");
         report.triangles = whole(json, "triangles", "");
         if (!json.contains("counts") || !json["counts"].is_object()) throw std::string("/counts");

@@ -228,6 +228,20 @@ bool readInterfaceFields(const Json& json, MachineSettings& out, Status& status)
     return true;
 }
 
+// Reads "build_engine" (version 9). Missing means Blender.
+bool readBuildEngine(const Json& json, MachineSettings& out, Status& status)
+{
+    const auto it = json.find("build_engine");
+    if (it == json.end()) return true;
+    const std::optional<BuildEngine> engine = it->is_string() ? buildEngineFromName(it->get<std::string>()) : std::nullopt;
+    if (!engine) {
+        status = fail(ErrorCode::BadFile, "\"build_engine\" must be \"blender\" or \"native\".", "/build_engine");
+        return false;
+    }
+    out.buildEngine = *engine;
+    return true;
+}
+
 // Reads "rail": whether the tool rail is pinned open. Missing means not pinned.
 bool readRail(const Json& json, MachineSettings& out, Status& status)
 {
@@ -448,6 +462,7 @@ Json settingsToJson(const MachineSettings& settings)
     json["update_check"] = settings.updateCheck;
     json["interface_scale"] = settings.interfaceScale;
     json["autosave_seconds"] = settings.autosaveSeconds;
+    json["build_engine"] = std::string(buildEngineName(settings.buildEngine));
     return json;
 }
 
@@ -478,13 +493,14 @@ Status settingsFromJson(const Json& json, MachineSettings& out)
                                              "keep_imported_zips", "triangle_warning",
                                              "setup_checked_version", "recent_projects", "side_panel", "windows",
                                              "update_check", "bottom_panel", "rail", "export_page", "interface_scale",
-                                             "autosave_seconds"};
+                                             "autosave_seconds", "build_engine"};
     for (const auto& [key, value] : json.items()) {
         const bool dropped = (key == "thumbnail_engine" && fileVersion < 3) || (key == "tour_done" && fileVersion == 4);
         const bool added = ((key == "side_panel" || key == "windows") && fileVersion < 5) ||
                            (key == "update_check" && fileVersion < 6) ||
                            ((key == "bottom_panel" || key == "rail" || key == "export_page") && fileVersion < 7) ||
-                           ((key == "interface_scale" || key == "autosave_seconds") && fileVersion < 8);
+                           ((key == "interface_scale" || key == "autosave_seconds") && fileVersion < 8) ||
+                           (key == "build_engine" && fileVersion < 9);
         if ((!known.count(key) && !dropped) || added) {
             return fail(ErrorCode::BadFile, "Unknown field \"" + key + "\".", "/" + key);
         }
@@ -533,6 +549,7 @@ Status settingsFromJson(const Json& json, MachineSettings& out)
     if (!readSidePanel(json, fileVersion, result, status)) return status;
     if (!readBottomPanel(json, fileVersion, result, status)) return status;
     if (!readInterfaceFields(json, result, status)) return status;
+    if (!readBuildEngine(json, result, status)) return status;
     if (!readRail(json, result, status)) return status;
     if (!readExportPage(json, result, status)) return status;
     if (!readWindowPlaces(json, result, status)) return status;

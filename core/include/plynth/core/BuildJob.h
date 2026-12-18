@@ -577,6 +577,25 @@ Json buildProblemToJson(const BuildProblem& problem);
 // has a wall.
 Status checkBuildable(const Plan& plan);
 
+// How one side face of a slab ring meets the walls, as the job's "side_faces" says it: u the texture u at the face's start,
+// slot the slot of a wall face that meets it in one plane (empty for none), flushBottom and flushTop whether a wall face meets
+// its bottom or top edge. One entry per ring edge, in the order of SlabPolygonSides.
+struct SlabFaceJoinInfo {
+    double u = 0.0;
+    std::string slot;
+    bool flushBottom = false;
+    bool flushTop = false;
+};
+
+struct SlabPolygonJoinInfo {
+    std::vector<SlabFaceJoinInfo> outline;
+    std::vector<std::vector<SlabFaceJoinInfo>> holes;
+};
+
+// The side face joins of every slab of the plan, one list per entry of plan.floors and one entry per slab polygon. The
+// native build reads them where the job writes them.
+std::vector<std::vector<SlabPolygonJoinInfo>> slabFaceJoins(const BuildPlan& plan);
+
 // Makes the build job: the envelope of makeBlenderJob with task kBuildTask and the params above. outputFolder
 // is projectFolder / kBuildFolderName. fbx_file, materials_file and preview_folder are null when
 // settings.writeFbx is false.

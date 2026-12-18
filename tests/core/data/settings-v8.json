@@ -1,0 +1,8 @@
+{
+  "format": "plynth-settings",
+  "version": 8,
+  "library": "D:/Lib",
+  "interface_scale": 125,
+  "autosave_seconds": 60,
+  "side_panel": { "open": true, "width": 320, "tab": "terminal" }
+}
