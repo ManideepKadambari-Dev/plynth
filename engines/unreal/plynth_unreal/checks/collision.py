@@ -20,6 +20,10 @@ def moving_pieces(ctx):
     for mesh in doc.get("meshes", []):
         if mesh.get("role") in ("opening", "far") or mesh.get("translucent"):
             found.add(ctx.mesh_path(mesh["asset"]))
+    # The far version of the whole building is a job mesh but not in the assembly.
+    for _, asset in ctx.group_assets():
+        if asset["asset"].endswith("_Far"):
+            found.add(ctx.mesh_path(asset["asset"]))
     return found
 
 
