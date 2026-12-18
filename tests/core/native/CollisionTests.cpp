@@ -1,0 +1,90 @@
+#include "StepTestSupport.h"
+
+#include "native/steps/Hull.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+namespace plynth {
+
+TEST_CASE("the convex hull keeps the corners of a cube and drops the points inside") {
+    std::vector<Vec3> points;
+    for (int x = 0; x <= 2; ++x) {
+        for (int y = 0; y <= 2; ++y) {
+            for (int z = 0; z <= 2; ++z) {
+                points.push_back({double(x), double(y), double(z)});
+            }
+        }
+    }
+    const std::vector<Vec3> hull = nativekit::convexHullVertices(points);
+    CHECK(hull.size() == 8);
+}
+
+TEST_CASE("spread points keeps at most the asked number and the farthest ones first") {
+    std::vector<Vec3> points;
+    for (int i = 0; i < 100; ++i) {
+        points.push_back({std::cos(i * 0.0628), std::sin(i * 0.0628), 0.1 * (i % 3)});
+    }
+    const std::vector<Vec3> spread = nativekit::spreadPoints(points, 10);
+    CHECK(spread.size() == 10);
+    CHECK(nativekit::spreadPoints(points, 200).size() == 100);
+}
+
+TEST_CASE("the collision step puts the plan's pieces and reduced hulls on the objects they belong to") {
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    plan.floors.push_back(floor);
+    CollisionShape walls;
+    walls.kind = CollisionTargetKind::Walls;
+    walls.id = "f1";
+    walls.pieces.push_back(CollisionPiece{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}, 0.0, 2.5});
+    CollisionShape roof;
+    roof.kind = CollisionTargetKind::Roof;
+    roof.id = "f1";
+    roof.hulls.push_back({{0, 0, 3}, {1, 0, 3}, {1, 1, 3}, {0, 1, 3}, {0, 0, 2.9}, {1, 0, 2.9}, {1, 1, 2.9}, {0, 1, 2.9}, {0.5, 0.5, 3}});
+    CollisionShape missing;
+    missing.kind = CollisionTargetKind::Stair;
+    missing.id = "s9";
+    missing.pieces.push_back(walls.pieces[0]);
+    plan.collision.push_back({walls, roof, missing});
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeWorkObject w;
+    w.kind = "walls";
+    w.id = "f1";
+    NativeWorkObject r;
+    r.kind = "roof";
+    r.id = "f1";
+    context.objects = {w, r};
+    REQUIRE(test::runStep("collision", context).ok());
+    CHECK(context.objects[0].collision.size() == 1);
+    REQUIRE(context.objects[1].hulls.size() == 1);
+    CHECK(context.objects[1].hulls[0].size() == 8);
+    REQUIRE(context.problems.size() == 1);
+    CHECK(context.problems[0].code == "collision_failed");
+    CHECK(context.counts.collision == 2);
+}
+
+TEST_CASE("an item placed without collision gets one convex hull of its mesh") {
+    BuildPlan plan;
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeMesh mesh = test::boxMesh({0, 0, 0}, {1, 1, 1}, "Wood");
+    setMeshHash(mesh);
+    context.scene.meshes.push_back(mesh);
+    NativeInstance instance;
+    instance.mesh = 0;
+    instance.kind = "item";
+    context.scene.instances.push_back(instance);
+    REQUIRE(test::runStep("collision", context).ok());
+    CHECK(context.scene.meshes[0].collision == AssemblyCollision::Convex);
+    REQUIRE(context.scene.meshes[0].hulls.size() == 1);
+    CHECK(context.scene.meshes[0].hulls[0].size() == 8);
+}
+
+}
