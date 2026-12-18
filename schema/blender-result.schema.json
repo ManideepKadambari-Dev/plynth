@@ -95,6 +95,10 @@
     {
       "if": { "properties": { "ok": { "const": true }, "task": { "const": "convert_asset_glb" } } },
       "then": { "properties": { "output": { "$ref": "#/definitions/convertAssetGlbOutput" } } }
+    },
+    {
+      "if": { "properties": { "ok": { "const": true }, "task": { "const": "render_glb_views" } } },
+      "then": { "properties": { "output": { "$ref": "#/definitions/renderGlbViewsOutput" } } }
     }
   ],
   "definitions": {
@@ -483,31 +487,33 @@
       }
     },
     "convertAssetGlbOutput": {
-      "description": "0.7.0: the task convert_asset_glb. The worker wrote asset.glb and the textures it made under textures/ inside the job's output folder and nothing else; core reads the GLB back and writes the manifest. manifest is optional notes from the worker: the baked textures with their roles.",
+      "description": "0.7.0: the task convert_asset_glb. The worker wrote asset.glb, asset-glb.json and the textures it made under textures/ inside the job's output folder. Its manifest is the worker's own; core reads the GLB back and works out the mesh hashes and the content key itself. A material_not_baked warning does not fail the conversion.",
       "type": "object",
-      "required": ["glb"],
+      "required": ["glb_file", "manifest_file", "manifest"],
       "additionalProperties": false,
       "properties": {
-        "glb": { "description": "The GLB's file name inside the output folder.", "type": "string", "minLength": 1 },
-        "manifest": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "textures": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["file", "role"],
-                "additionalProperties": false,
-                "properties": {
-                  "file": { "type": "string", "minLength": 1 },
-                  "role": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-                  "baked": { "type": "boolean" }
-                }
-              }
-            }
+        "glb_file": { "type": "string", "minLength": 1 },
+        "manifest_file": { "type": "string", "minLength": 1 },
+        "manifest": { "$ref": "urn:plynth:schema:asset-glb:1" }
+      }
+    },
+    "renderGlbViewsOutput": {
+      "description": "0.7.0: the task render_glb_views, one picture per camera.",
+      "type": "object",
+      "required": ["pictures", "engine", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "pictures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["camera", "file"],
+            "additionalProperties": false,
+            "properties": { "camera": { "type": "string", "minLength": 1 }, "file": { "type": "string", "minLength": 1 } }
           }
-        }
+        },
+        "engine": { "const": "eevee" },
+        "size": { "type": "integer", "minimum": 16 }
       }
     },
     "exportLibraryManyOutput": {

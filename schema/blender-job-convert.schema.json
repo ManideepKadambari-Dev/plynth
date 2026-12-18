@@ -2,14 +2,61 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:blender-job-convert:1",
   "title": "Plynth convert_asset_glb job params",
-  "description": "The params of the Blender task convert_asset_glb (blender/plynth/tasks/convert_asset_glb.py, core/include/plynth/core/native/LibraryGlb.h): one library asset's source file made into asset.glb with the textures it needs under textures/, inside output_folder. The worker writes no other file; core reads the GLB back and writes the manifest. Paths are absolute, forward slashes.",
+  "description": "The params of the Blender task convert_asset_glb (blender/plynth/tasks/convert_asset_glb.py, core/include/plynth/core/native/LibraryGlb.h): one library asset's source file made into asset.glb with the textures it needs under textures/, inside output_folder. The worker also writes asset-glb.json there; core reads the GLB back and works out its own mesh hashes and content key. Paths are absolute, forward slashes. The definition renderViews holds the params of the task render_glb_views.",
   "type": "object",
-  "required": ["source", "output", "realize", "bake"],
+  "required": ["asset_id", "asset_folder", "source_file", "output_folder"],
   "additionalProperties": false,
   "properties": {
-    "source": { "description": "The asset's source file, opened and never saved: asset.blend, a USD file or another file Blender imports.", "type": "string", "minLength": 1 },
-    "output": { "description": "An empty folder. The worker writes asset.glb and textures/ into it.", "type": "string", "minLength": 1 },
-    "realize": { "description": "Realize geometry nodes, particles, instances and modifiers into plain meshes first.", "type": "boolean" },
-    "bake": { "description": "Bake procedural materials into texture maps first, as the import does, so the GLB holds only image textures.", "type": "boolean" }
+    "asset_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "asset_folder": { "description": "The asset's library folder, where the source and its textures lie.", "type": "string", "minLength": 1 },
+    "source_file": { "description": "asset.blend, or a USD file.", "type": "string", "minLength": 1 },
+    "collection": { "description": "A .blend source only: the collection named after the id.", "type": "string", "minLength": 1 },
+    "output_folder": { "description": "A folder for asset.glb, asset-glb.json and textures/.", "type": "string", "minLength": 1 },
+    "materials": {
+      "description": "The image maps of each material inside the asset, as in an export_library job.",
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "glows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot", "colour", "strength"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "type": "string", "minLength": 1 },
+          "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+          "strength": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "renderViews": {
+      "description": "The params of the Blender task render_glb_views: a GLB imported, one fixed light, one Eevee picture per camera named <camera>.png in output_folder.",
+      "type": "object",
+      "required": ["glb_file", "output_folder", "size", "cameras"],
+      "additionalProperties": false,
+      "properties": {
+        "glb_file": { "type": "string", "minLength": 1 },
+        "output_folder": { "type": "string", "minLength": 1 },
+        "size": { "type": "integer", "minimum": 16, "maximum": 8192 },
+        "cameras": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "position", "target"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "position": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+              "target": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+              "fov_degrees": { "type": "number", "minimum": 5, "maximum": 170 }
+            }
+          }
+        }
+      }
+    }
   }
 }
