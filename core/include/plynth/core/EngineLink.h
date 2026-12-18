@@ -149,6 +149,8 @@ struct EngineDelivery {
     BlenderInstall blender;
     BlenderRunOptions run{true, kBuildTimeout, {}};
     bool reuse = true;
+    // 0.7.0: the engine that exported. Native writes the library manifest with the export and never starts Blender.
+    BuildEngine engine = kDefaultBuildEngine;
 };
 
 // One check the editor side ran after a self check delivery. status "pass", "warning" or "fail".

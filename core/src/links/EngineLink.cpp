@@ -649,6 +649,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.blender = request.blender;
     delivery.run = request.run;
     delivery.reuse = request.reuse;
+    delivery.engine = request.engine;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
     const auto deliverStart = std::chrono::steady_clock::now();
