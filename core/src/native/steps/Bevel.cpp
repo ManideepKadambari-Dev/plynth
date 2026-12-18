@@ -132,10 +132,15 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
             h.length = length(d);
             h.dir = h.length > 0.0 ? d * (1.0 / h.length) : Vec3{};
             h.inward = normalized(cross(regionNormal[h.region], h.dir));
-            if (!directed.emplace(std::make_pair(a, b), static_cast<int>(hes.size())).second) {
+            const auto added = directed.emplace(std::make_pair(a, b), static_cast<int>(hes.size()));
+            if (!added.second) {
+                // Two faces run the same way along this edge, as where boxes touch. Both corners stay sharp. A copy
+                // from another region is kept so that region's outline stays closed.
                 complex.insert(a);
                 complex.insert(b);
-                continue;
+                if (hes[static_cast<std::size_t>(added.first->second)].region == h.region) {
+                    continue;
+                }
             }
             hes.push_back(h);
         }
@@ -221,7 +226,8 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         any = any || hes[i].bevel;
     }
     if (!any) {
-        return false;
+        // No edge here needs rounding, which is not a failure.
+        return true;
     }
 
     // Corner points. Repeats until every rounded edge fits its neighbours.
@@ -659,6 +665,16 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         }
         sub.indexCount = static_cast<std::uint32_t>(result.indices.size()) - sub.firstIndex;
         result.submeshes.push_back(std::move(sub));
+    }
+    if (result.indices.empty()) {
+        // A thin part where the rounding collapsed every face: try again with a narrower rounding, as a bevel that
+        // clamps to the size of the part would.
+        if (params.width > 0.0004) {
+            BevelParams narrower = params;
+            narrower.width = params.width * 0.5;
+            return bevelMesh(mesh, narrower, looks);
+        }
+        return false;
     }
     computeBounds(result);
     mesh = std::move(result);
