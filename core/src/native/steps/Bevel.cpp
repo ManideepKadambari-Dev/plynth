@@ -1,6 +1,7 @@
 #include "Bevel.h"
 
 #include "StepKit.h"
+#include "StepSupport.h"
 #include "Topology.h"
 #include "UvProject.h"
 
@@ -10,6 +11,7 @@
 #include <tuple>
 #include <cmath>
 #include <map>
+#include <set>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -193,6 +195,9 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         HalfEdge& h = hes[i];
         h.bevel = false;
         if (h.partner < 0 || complex.count(h.a) || complex.count(h.b) || h.length < 2.0 * w) {
+            continue;
+        }
+        if (params.keepEdge && !params.keepEdge(h.dir)) {
             continue;
         }
         const HalfEdge& p = hes[static_cast<std::size_t>(h.partner)];
@@ -667,7 +672,7 @@ namespace {
 constexpr int kBevelOrder = 410;
 
 bool isBevelled(const NativeWorkObject& o) {
-    static const char* const skipped[] = {"floor", "ceiling", "thresholds", "stair", "roof", "collision", "item", "light"};
+    static const char* const skipped[] = {"floor", "ceiling", "thresholds", "stair", "collision", "item", "light"};
     if (!o.bevel) {
         return false;
     }
@@ -721,6 +726,30 @@ public:
                     params.skipRegion = [top](Vec3 normal, const std::string& slot) {
                         return std::abs(normal.z) > 0.999 && slot == top;
                     };
+                }
+                if (object.kind == "roof") {
+                    // Only the upright corners of the faces that lie flat on the outside wall round, so an eave stands
+                    // as it is.
+                    std::set<std::string> flush;
+                    const int f = nativekit::floorIndex(plan, object.floor);
+                    if (f >= 0) {
+                        const FloorMaterials* materials = nativesteps::materialsOf(plan, object.floor);
+                        for (const WallSolid& solid : plan.floors[static_cast<std::size_t>(f)].wallSolids) {
+                            std::vector<const WallRing*> rings{&solid.outline};
+                            for (const WallRing& hole : solid.holes) rings.push_back(&hole);
+                            for (const WallRing* ring : rings) {
+                                for (const WallEdge& edge : ring->edges) {
+                                    if (edge.side) flush.insert(nativesteps::edgeSlotOf(edge, materials));
+                                }
+                            }
+                        }
+                    }
+                    params.skipRegion = [flush](Vec3 normal, const std::string& slot) {
+                        return std::abs(normal.z) > 1e-3 || flush.count(slot) == 0;
+                    };
+                    params.keepEdge = [](Vec3 direction) { return std::abs(direction.z) >= 0.99; };
+                    nativekit::bevelMesh(object.mesh, params, looks);
+                    continue;
                 }
                 if (!nativekit::bevelMesh(object.mesh, params, looks)) {
                     failed[k] = 1;

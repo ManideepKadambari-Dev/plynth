@@ -562,6 +562,18 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         plynth["others"] = assembly.contains("components") ? assembly["components"] : Json::array();
         plynth["glow"] = assembly.contains("glow") ? assembly["glow"] : Json::array();
         plynth["tags"] = scene.tags;
+        if (scene.lighting) {
+            Json lighting = Json::object();
+            if (scene.lighting->sun) {
+                const NativeSun& sun = *scene.lighting->sun;
+                lighting["sun"] = Json{{"direction", sun.direction}, {"energy", sun.energy}, {"azimuth", sun.azimuth}, {"elevation", sun.elevation}};
+            }
+            if (scene.lighting->sky) {
+                const NativeSky& sky = *scene.lighting->sky;
+                lighting["sky"] = Json{{"strength", sky.strength}, {"top", sky.topColour}, {"horizon", sky.horizonColour}};
+            }
+            plynth["lighting"] = std::move(lighting);
+        }
         asset["extras"] = Json{{"plynth", std::move(plynth)}};
     }
 

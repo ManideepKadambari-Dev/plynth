@@ -1,6 +1,14 @@
 #include "FillKit.h"
 
-#include "plynth/core/detection/GrayImage.h"
+#include "plynth/core/ProjectFiles.h"
+
+#include <opencv2/core.hpp>
+#include <opencv2/imgcodecs.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <iterator>
 
 #include <cmath>
 #include <filesystem>
@@ -154,17 +162,53 @@ struct Mask {
     bool at(int r, int c) const { return cut[static_cast<std::size_t>(r) * columns + c]; }
 };
 
+// Reads a picture as a mask: a pixel is cut out where it is both light and opaque, so white shapes on black or on a
+// transparent ground are the openings.
 std::optional<Mask> loadMask(const std::filesystem::path& file) {
     constexpr int mostCells = 96;
-    const GrayImageLoad load = loadGrayImage(file);
-    if (!load.status.ok() || !load.image || load.image->width < 2 || load.image->height < 2) {
+    std::vector<std::uint8_t> bytes;
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            return std::nullopt;
+        }
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    cv::Mat decoded;
+    try {
+        decoded = cv::imdecode(bytes, cv::IMREAD_UNCHANGED);
+        if (decoded.empty()) {
+            return std::nullopt;
+        }
+        if (decoded.depth() != CV_8U) {
+            cv::Mat eight;
+            decoded.convertTo(eight, CV_8U, decoded.depth() == CV_16U ? 1.0 / 257.0 : 1.0);
+            decoded = eight;
+        }
+    } catch (const cv::Exception&) {
         return std::nullopt;
     }
-    const GrayImage& img = *load.image;
-    const int step = std::max(1, static_cast<int>(std::ceil(std::max(img.width, img.height) / static_cast<double>(mostCells))));
+    const int width = decoded.cols;
+    const int height = decoded.rows;
+    const int channels = decoded.channels();
+    if (width < 2 || height < 2) {
+        return std::nullopt;
+    }
+    const auto light = [&](int x, int y) {
+        const std::uint8_t* p = decoded.ptr<std::uint8_t>(y) + x * channels;
+        if (channels == 1) {
+            return p[0] / 255.0;
+        }
+        if (channels == 2) {
+            return p[0] / 255.0 * (p[1] / 255.0);
+        }
+        const double grey = (0.2126 * p[2] + 0.7152 * p[1] + 0.0722 * p[0]) / 255.0;
+        return channels >= 4 ? grey * (p[3] / 255.0) : grey;
+    };
+    const int step = std::max(1, static_cast<int>(std::ceil(std::max(width, height) / static_cast<double>(mostCells))));
     Mask mask;
-    mask.rows = img.height / step;
-    mask.columns = img.width / step;
+    mask.rows = height / step;
+    mask.columns = width / step;
     if (mask.rows < 2 || mask.columns < 2) {
         return std::nullopt;
     }
@@ -174,7 +218,7 @@ std::optional<Mask> loadMask(const std::filesystem::path& file) {
             double sum = 0.0;
             for (int y = 0; y < step; ++y) {
                 for (int x = 0; x < step; ++x) {
-                    sum += img.pixels[static_cast<std::size_t>(r * step + y) * img.width + (c * step + x)] / 255.0;
+                    sum += light(c * step + x, r * step + y);
                 }
             }
             // Row 0 of the image is its top; the mask's row 0 is the bottom.
@@ -346,7 +390,7 @@ bool buildJali(FillInput& in) {
         if (pattern == "image") {
             std::optional<Mask> mask;
             if (given.image) {
-                mask = loadMask(std::filesystem::path(in.projectFolder) / std::filesystem::path(reinterpret_cast<const char8_t*>(given.image->c_str())));
+                mask = loadMask(pathFromUtf8(in.projectFolder) / pathFromUtf8(*given.image));
                 if (!mask) {
                     in.warnings.emplace_back("jali_image_failed", "The picture " + *given.image +
                                                                       " of the jali screen could not be read.");

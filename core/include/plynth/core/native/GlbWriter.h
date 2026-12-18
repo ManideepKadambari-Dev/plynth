@@ -13,7 +13,7 @@
 
 namespace plynth {
 
-// 0.7.0. Writes a NativeScene as binary glTF 2.0 with fastgltf, in memory, then to the file through a temporary
+// 0.7.0. Writes a NativeScene as binary glTF 2.0 with Plynth's own writer (nlohmann json and the raw buffer), in memory, then to the file through a temporary
 // file and a rename. Each unique mesh is written once; every instance is a node that names it, so a repeated item
 // costs one mesh. Axes: Plynth world (x, y, z) is written as glTF (x, z, -y), metres. Normals and tangents are
 // written as they are, UV set n as TEXCOORD_n, indices as 32 bit. Images are the library files' own bytes, never

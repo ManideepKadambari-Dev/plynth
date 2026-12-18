@@ -3,6 +3,7 @@
 #include "plynth/core/EngineLink.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/UnrealLink.h"
+#include "plynth/core/UnrealPlugin.h"
 #include "plynth/core/UnrealRemote.h"
 
 #include <algorithm>
@@ -179,6 +180,17 @@ public:
         node.engineVersion = delivery.editor.target.engineVersion;
         node.user = delivery.editor.user;
         node.machine = delivery.editor.machine;
+        // The PlynthLink plugin goes into the project before the send, so the editor has it from its next start. A
+        // problem only costs the faster route (a project folder or plugin that is not there says nothing): the send goes on the way it does without the plugin.
+        std::vector<std::string> pluginNotes;
+        if (!removing && !node.projectRoot.empty() && !node.engineVersion.empty()) {
+            const UnrealPluginResult plugin = installUnrealPlugin(node.projectRoot, node.engineVersion);
+            if (!plugin.status.ok() && plugin.status.code != ErrorCode::NotFound) {
+                pluginNotes.push_back("The Plynth plugin could not be put into the project: " + plugin.status.message);
+            } else if (plugin.status.ok() && plugin.installed) {
+                pluginNotes.push_back("The Plynth plugin was put into the project. Close and open Unreal Engine once so it loads; the next send builds the meshes with it.");
+            }
+        }
         const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLinkScript)) + "\" \"" + pathToUtf8(jobFile) + "\"";
         const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
         progress(cleaning ? "Looking for unused shared materials in " + project + "."
@@ -227,7 +239,8 @@ public:
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
-        report.notes = resultNotes(answer);
+        report.notes = pluginNotes;
+        for (std::string& note : resultNotes(answer)) report.notes.push_back(std::move(note));
         if (!removing) {
             for (std::string& note : unrealLumenNotes(delivery.project.plan)) {
                 if (std::find(report.notes.begin(), report.notes.end(), note) == report.notes.end()) report.notes.push_back(std::move(note));

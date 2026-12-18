@@ -53,12 +53,22 @@ struct FillInput {
     FillSlots slots;
     Place place;
     Soup soup;
+    Soup moving;          // the part that swings (a door leaf and its handles, a window sash), made into its own object
+    double openAngle = 0.0; // degrees the moving part opens by; set by a fill that makes one
     std::string suffix;   // object name ending: Door, Window
     std::string kind;     // plynth_kind: door, window
     std::string projectFolder;
     std::vector<std::pair<std::string, std::string>> warnings; // code, message
     const std::vector<PartAssetPlacement>* partAssets = nullptr;
 };
+
+// Runs body so that what it adds goes into the moving part instead of the fixed one.
+template <class Body>
+void asMoving(FillInput& in, Body&& body) {
+    std::swap(in.soup, in.moving);
+    body();
+    std::swap(in.soup, in.moving);
+}
 
 // Makes the faces of one fill into input.soup. False when nothing was made.
 using FillBuild = std::function<bool(FillInput&)>;

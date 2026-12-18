@@ -9,7 +9,7 @@
 
 namespace plynth {
 
-// 0.7.0. Reads a binary or text glTF 2.0 with fastgltf into a NativeScene: the build's own building.glb (with the
+// 0.7.0. Reads a binary or text glTF 2.0 into a NativeScene (Plynth's own reader, on nlohmann json): the build's own building.glb (with the
 // Plynth extras of GlbWriter.h, which come back unchanged), a library asset's asset.glb (LibraryGlb.h), a Blender
 // export written as GLB (the parity harness) and any GLB a user imports. Axes turn back from glTF (x, y, z) to
 // Plynth (x, -z, y). Node transforms are multiplied out down the tree, so every instance holds its world matrix.

@@ -780,6 +780,7 @@ BuildReport runNativeBuild(const BuildRequest& request, const std::function<void
     NativeBuildInput input;
     input.project = &resolved.project;
     input.plan = &plan;
+    input.projectFolder = request.projectFolder;
     input.settings = request.settings;
     input.library = request.library;
     if (request.blender.usable()) input.blender = request.blender;

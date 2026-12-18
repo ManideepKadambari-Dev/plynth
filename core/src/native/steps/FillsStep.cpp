@@ -224,8 +224,42 @@ private:
         return moved;
     }
 
+    // The point a leaf turns on: the bottom of the hinge side of the inner outline, on the wall's curve for a curved wall.
+    static Vec3 hingePoint(const FillInput& in, const OpeningBuild& o) {
+        double u = o.innerOutline.front().x;
+        double v = o.innerOutline.front().y;
+        for (const Vec2& p : o.innerOutline) {
+            u = o.hinge == HingeEnd::Start ? std::min(u, p.x) : std::max(u, p.x);
+            v = std::min(v, p.y);
+        }
+        Vec3 point = in.place(u, v, 0.0);
+        if (const auto bend = benderOf(o)) {
+            const Vec2 q = (*bend)(point.x, point.y);
+            point.x = q.x;
+            point.y = q.y;
+        }
+        return point;
+    }
+
+    // The angle a leaf opens by: positive when its free edge turns counter clockwise seen from above.
+    static double openingAngle(const OpeningBuild& o, double angle) {
+        const double free = o.hinge == HingeEnd::Start ? 1.0 : -1.0;
+        const double toward = o.swing == WallSide::Right ? 1.0 : -1.0;
+        const double turn = (free * o.tangent.x) * (toward * o.right.y) - (free * o.tangent.y) * (toward * o.right.x);
+        return turn > 0.0 ? angle : -angle;
+    }
+
     static void finishObject(NativeBuildContext& context, const FloorBuild& floor, const OpeningBuild& moved,
                              FillInput& in, const std::string& suffix, const std::string& kind) {
+        const bool leaf = !in.moving.empty() && !in.soup.empty() && !moved.innerOutline.empty();
+        if (!leaf && !in.moving.empty()) {
+            for (const auto& run : in.moving.runs()) {
+                for (std::size_t i = 0; i + 2 < run.points.size(); i += 3) {
+                    in.soup.triangle(run.points[i], run.points[i + 1], run.points[i + 2], run.slot);
+                }
+            }
+            in.moving = {};
+        }
         bendSoup(in.soup, moved);
         NativeWorkObject object;
         object.object = floor.id + "_" + moved.id + "_" + suffix;
@@ -238,6 +272,23 @@ private:
         object.uv = PartUv::World;
         object.mesh = in.soup.take(object.object);
         context.objects.push_back(std::move(object));
+        if (!leaf) {
+            return;
+        }
+        bendSoup(in.moving, moved);
+        NativeWorkObject piece;
+        piece.object = floor.id + "_" + moved.id + "_" + (kind == "door" ? "Leaf" : "Sash");
+        piece.kind = kind;
+        piece.id = moved.id;
+        piece.floor = floor.id;
+        piece.group = "openings";
+        piece.interior = false;
+        piece.bevel = true;
+        piece.uv = PartUv::World;
+        piece.hinge = hingePoint(in, moved);
+        piece.openAngle = openingAngle(moved, in.openAngle);
+        piece.mesh = in.moving.take(piece.object);
+        context.objects.push_back(std::move(piece));
     }
 
     void fillOne(NativeBuildContext& context, const BuildPlan& plan, std::size_t f, const OpeningBuild& opening) const {
@@ -270,6 +321,7 @@ private:
         in.plan = &plan;
         in.floor = &floor;
         in.opening = &moved;
+        in.projectFolder = pathToUtf8(context.input->projectFolder);
         if (mats != nullptr) {
             in.slots = {mats->frameSlot, mats->doorSlot, mats->glassSlot, mats->handleSlot};
         }

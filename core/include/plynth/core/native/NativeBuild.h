@@ -12,6 +12,7 @@
 #include "NativeMesh.h"
 #include "NativeScene.h"
 
+#include <filesystem>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -50,12 +51,17 @@ struct NativeWorkObject {
     Id floor;                     // empty for the site
     std::string group;            // the send group, as NativeInstance::group
     bool interior = false;
+    int index = -1;               // a roof section's index (plynth_roof_index); -1 for every other object
     NativeMesh mesh;              // world coordinates
     bool bevel = true;            // BuildPart::bevel
     std::optional<double> bevelWidth;
     PartUv uv = PartUv::World;
     std::vector<CollisionPiece> collision;
     std::vector<std::vector<Vec3>> hulls;
+    // A door leaf or window sash that swings: the world point it turns on (the bottom of the hinge side) and how far it
+    // opens in degrees, positive when the free edge turns counter clockwise seen from above. Empty for everything else.
+    std::optional<Vec3> hinge;
+    double openAngle = 0.0;
 };
 
 // What the steps are given.
@@ -63,6 +69,7 @@ struct NativeBuildInput {
     const Project* project = nullptr;          // the resolved project
     const BuildPlan* plan = nullptr;           // makeBuildPlan of it, with the library's catalogs
     BuildSettings settings;
+    std::filesystem::path projectFolder;       // relative picture names (a jali's image) are read from here
     std::optional<LibraryPaths> library;       // empty: no library items
     std::optional<BlenderInstall> blender;     // only for converting a .blend asset that has no asset.glb yet; empty: none
     bool lightmapUvs = false;                  // baked lighting asked for; Lumen needs none

@@ -16,6 +16,7 @@ $script:MovedFolders = @{ 'engines/unreal/' = 'unreal/' }
 $script:RequiredFiles = @(
     'plynth.exe', 'plynth.com', 'cli/plynth.com', 'platforms/qwindows.dll', 'blender/plynth_worker.py',
     'blender/guard/startup/plynth_fetch_guard.py', 'blender/guard/tested_versions.json', 'unreal/plynth_link.py',
+    'unreal/PlynthLink/PlynthLink.uplugin',
     'schema/plan.schema.json', 'samples/shapes/keyhole.shape.json', 'docs/GETTING_STARTED.md', 'LICENSE',
     'AUTHORS', 'README.txt', 'licenses/THIRD_PARTY_NOTICES.md', 'licenses/texts/CC0-1.0.txt', 'samples/LICENSE',
     'samples/samples.json', 'docs/templates/project-agents.md', 'docs/templates/SKILL.md', 'SKILL.md'
@@ -53,7 +54,9 @@ function Test-DataFile([string]$file) {
     }
     if ($file -like 'engines/unreal/*') {
         # The test project is for the headless Unreal test only.
-        $shipped = $file -eq 'engines/unreal/plynth_link.py' -or $file -like 'engines/unreal/plynth_unreal/*'
+        # The PlynthLink plugin ships as sources; plugin_install copies it into a project.
+        $shipped = $file -eq 'engines/unreal/plynth_link.py' -or $file -like 'engines/unreal/plynth_unreal/*' -or
+            $file -like 'engines/unreal/PlynthLink/*'
         return $shipped -and $file -notlike '*/__pycache__/*'
     }
     if ($file -like 'schema/*') { return $true }

@@ -87,4 +87,33 @@ TEST_CASE("an item placed without collision gets one convex hull of its mesh") {
     CHECK(context.scene.meshes[0].hulls[0].size() == 8);
 }
 
+TEST_CASE("roof collision goes to the roof section with the same index even when an earlier section was not built") {
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    plan.floors.push_back(floor);
+    CollisionShape second;
+    second.kind = CollisionTargetKind::Roof;
+    second.id = "f1";
+    second.index = 1;
+    second.hulls.push_back({{0, 0, 3}, {1, 0, 3}, {1, 1, 3}, {0, 1, 3}, {0, 0, 2.9}, {1, 0, 2.9}, {1, 1, 2.9}, {0, 1, 2.9}});
+    plan.collision.push_back({second});
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeWorkObject a;
+    a.kind = "roof";
+    a.id = "f1";
+    a.index = 1;
+    NativeWorkObject b;
+    b.kind = "roof";
+    b.id = "f1";
+    b.index = 2;
+    context.objects = {a, b};
+    REQUIRE(test::runStep("collision", context).ok());
+    CHECK(context.objects[0].hulls.size() == 1);
+    CHECK(context.objects[1].hulls.empty());
+}
+
 }

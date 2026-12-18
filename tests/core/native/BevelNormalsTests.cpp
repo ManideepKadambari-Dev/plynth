@@ -40,6 +40,20 @@ TEST_CASE("a face the skip rule names keeps its edges sharp") {
     CHECK_FALSE(nativekit::bevelMesh(mesh, params, looks));
 }
 
+TEST_CASE("an edge rule limits the bevel to the edges it accepts, as for the upright corners of a roof") {
+    BuildPlan plan;
+    nativekit::SlotLooks looks(plan);
+    NativeMesh mesh = test::boxMesh({0, 0, 0}, {1, 1, 1}, "Wall");
+    nativekit::BevelParams params;
+    params.width = 0.05;
+    params.segments = 2;
+    params.keepEdge = [](Vec3 direction) { return std::abs(direction.z) >= 0.99; };
+    REQUIRE(nativekit::bevelMesh(mesh, params, looks));
+    const double volume = test::meshVolume(mesh);
+    CHECK(volume < 1.0);
+    CHECK(volume > 1.0 - 0.003);
+}
+
 TEST_CASE("weighted normals keep the edges of a box hard and give every corner its face's normal") {
     NativeMesh mesh = test::boxMesh({0, 0, 0}, {1, 1, 1}, "Wall");
     nativekit::weightedNormals(mesh);

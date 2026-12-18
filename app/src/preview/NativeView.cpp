@@ -18,8 +18,6 @@ constexpr int kRefreshMs = 120;
 constexpr int kPumpBudgetMs = 12;
 constexpr double kCloseNear = 5.0;
 constexpr double kCloseFar = 8.0;
-// An instance that starts this far below a floor's top still belongs to that floor.
-constexpr double kFloorSlack = 0.05;
 
 // A Plynth world point (X plan x, Y minus plan y, Z up) as a scene point (X right, Y up, Z toward the plan's front).
 QVector3D toScene(double x, double y, double z)
@@ -303,11 +301,7 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
                             std::numeric_limits<float>::max()};
             float high[3] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
                              std::numeric_limits<float>::lowest()};
-            item->lowZ.reserve(source.transforms.size());
-            item->highZ.reserve(source.transforms.size());
             for (const std::array<float, 16>& m : source.transforms) {
-                float zLow = std::numeric_limits<float>::max();
-                float zHigh = std::numeric_limits<float>::lowest();
                 for (int corner = 0; corner < 8; ++corner) {
                     const float x = (corner & 1) ? mesh.boundsMax.x : mesh.boundsMin.x;
                     const float y = (corner & 2) ? mesh.boundsMax.y : mesh.boundsMin.y;
@@ -321,11 +315,7 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
                     high[1] = std::max(high[1], wy);
                     low[2] = std::min(low[2], wz);
                     high[2] = std::max(high[2], wz);
-                    zLow = std::min(zLow, wz);
-                    zHigh = std::max(zHigh, wz);
                 }
-                item->lowZ.push_back(zLow);
-                item->highZ.push_back(zHigh);
             }
             for (int axis = 0; axis < 3; ++axis) {
                 item->boxLow[static_cast<std::size_t>(axis)] = low[axis];
@@ -373,34 +363,32 @@ void NativeViewModel::setFilter(bool showRoofs, int cutFloorIndex, const QSet<in
         refresh();
 }
 
-// True when an instance stays visible for the roof switch, the cut floor and the hidden floors. A mesh above the cut
-// floor's top (or above the highest floor for the roofs) goes, which takes the roofs and the floors above with it.
-bool NativeViewModel::instanceShown(const NativeBatch& batch, std::size_t instance) const
+// True when a batch stays visible for the roof switch, the cut floor and the hidden floors, by the floor and kind its
+// instances carry. Roofs and slabs of the cut floor and above go, every other part of a floor above it goes, as in
+// the Blender view; the site and the far version always show.
+bool NativeViewModel::batchShown(const plynth::ViewBatch& batch) const
 {
-    const std::vector<plynth::NativeFloor>& floors = view_->scene->floors;
-    if (floors.empty())
-        return true;
-    const double low = batch.lowZ[instance];
-    const double high = batch.highZ[instance];
-    if (cutFloor_ >= 0 && static_cast<std::size_t>(cutFloor_) < floors.size() &&
-        low >= floors[static_cast<std::size_t>(cutFloor_)].top - kFloorSlack)
+    const bool roof = batch.kind == "roof";
+    if (roof && !showRoofs_)
         return false;
-    if (!showRoofs_) {
-        double top = floors.front().top;
-        for (const plynth::NativeFloor& floor : floors)
-            top = std::max(top, floor.top);
-        if (low >= top - kFloorSlack)
+    if (batch.floor.empty())
+        return true;
+    const std::vector<plynth::NativeFloor>& floors = view_->scene->floors;
+    int index = -1;
+    for (std::size_t i = 0; i < floors.size(); ++i) {
+        if (floors[i].id == batch.floor) {
+            index = static_cast<int>(i);
+            break;
+        }
+    }
+    if (index < 0)
+        return true;
+    if (cutFloor_ >= 0) {
+        const bool slab = batch.kind == "slab";
+        if ((roof || slab) ? index >= cutFloor_ : index > cutFloor_)
             return false;
     }
-    const double middle = (low + high) / 2.0;
-    for (const int index : hidden_) {
-        if (index < 0 || static_cast<std::size_t>(index) >= floors.size())
-            continue;
-        const plynth::NativeFloor& floor = floors[static_cast<std::size_t>(index)];
-        if (middle >= floor.elevation && middle < floor.top)
-            return false;
-    }
-    return true;
+    return !hidden_.contains(index);
 }
 
 // Writes the instance table of a batch from the instances that stay visible.
@@ -410,9 +398,8 @@ void NativeViewModel::buildTable(NativeBatch& batch)
     QByteArray data;
     data.reserve(static_cast<qsizetype>(source.transforms.size() * sizeof(QQuick3DInstancing::InstanceTableEntry)));
     int count = 0;
-    for (std::size_t i = 0; i < source.transforms.size(); ++i) {
-        if (!instanceShown(batch, i))
-            continue;
+    const bool visible = batchShown(source);
+    for (std::size_t i = 0; i < source.transforms.size() && visible; ++i) {
         const std::array<float, 4>* tint = i < source.tints.size() ? &source.tints[i] : nullptr;
         const QQuick3DInstancing::InstanceTableEntry entry = tableEntry(source.transforms[i], tint);
         data.append(reinterpret_cast<const char*>(&entry), sizeof(entry));

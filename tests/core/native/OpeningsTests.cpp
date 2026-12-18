@@ -3,6 +3,10 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+
 namespace plynth {
 
 using Catch::Approx;
@@ -103,17 +107,30 @@ TEST_CASE("the fills step makes a door with a frame, a leaf and a handle inside 
     NativeBuildContext context;
     context.input = &input;
     REQUIRE(test::runStep("fills", context).ok());
-    REQUIRE(context.objects.size() == 1);
+    REQUIRE(context.objects.size() == 2);
     const NativeWorkObject& door = context.objects[0];
     CHECK(door.object == "f1_o1_Door");
     CHECK(door.kind == "door");
     CHECK(door.id == "o1");
+    CHECK_FALSE(door.hinge.has_value());
     CHECK(context.counts.fills == 1);
     std::set<std::string> slots;
     for (const NativeSubmesh& s : door.mesh.submeshes) {
         slots.insert(s.slot);
     }
-    CHECK(slots == std::set<std::string>{"Frame", "Door", "Handle"});
+    CHECK(slots == std::set<std::string>{"Frame"});
+    const NativeWorkObject& leaf = context.objects[1];
+    CHECK(leaf.object == "f1_o1_Leaf");
+    CHECK(leaf.kind == "door");
+    CHECK(leaf.id == "o1");
+    REQUIRE(leaf.hinge.has_value());
+    CHECK(leaf.hinge->x == Catch::Approx(1.55));
+    CHECK(std::abs(leaf.openAngle) == Catch::Approx(90.0));
+    std::set<std::string> leafSlots;
+    for (const NativeSubmesh& s : leaf.mesh.submeshes) {
+        leafSlots.insert(s.slot);
+    }
+    CHECK(leafSlots == std::set<std::string>{"Door", "Handle"});
     CHECK(door.mesh.boundsMin.x >= 1.5f - 1e-4f);
     CHECK(door.mesh.boundsMax.x <= 2.5f + 1e-4f);
     CHECK(door.mesh.boundsMin.z >= -1e-4f);
@@ -133,13 +150,17 @@ TEST_CASE("a window opening gets a frame and glass, and a jali fill gets holes")
         NativeBuildContext context;
         context.input = &input;
         REQUIRE(test::runStep("fills", context).ok());
-        REQUIRE(context.objects.size() == 1);
+        REQUIRE(context.objects.size() == 2);
         CHECK(context.objects[0].object == "f1_o1_Window");
+        CHECK(context.objects[1].object == "f1_o1_Sash");
+        REQUIRE(context.objects[1].hinge.has_value());
+        CHECK(std::abs(context.objects[1].openAngle) == Catch::Approx(70.0));
         std::set<std::string> slots;
         for (const NativeSubmesh& s : context.objects[0].mesh.submeshes) {
             slots.insert(s.slot);
         }
-        CHECK(slots == std::set<std::string>{"Frame", "Glass"});
+        CHECK(slots == std::set<std::string>{"Frame"});
+        CHECK(context.objects[1].mesh.submeshes[0].slot == "Glass");
     }
     o.fill = "jali";
     NativeBuildContext jali;
@@ -147,6 +168,71 @@ TEST_CASE("a window opening gets a frame and glass, and a jali fill gets holes")
     REQUIRE(test::runStep("fills", jali).ok());
     REQUIRE(jali.objects.size() == 1);
     CHECK(jali.objects[0].mesh.indices.size() > 300);
+}
+
+namespace {
+
+// Writes a 24 bit BMP of size by size pixels with a white square in the middle on black.
+void writeSquareBmp(const std::filesystem::path& file, int size) {
+    const int rowBytes = (size * 3 + 3) / 4 * 4;
+    std::vector<unsigned char> data(54 + static_cast<std::size_t>(rowBytes) * size, 0);
+    const auto put32 = [&](std::size_t at, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) data[at + i] = static_cast<unsigned char>((v >> (8 * i)) & 0xff);
+    };
+    data[0] = 'B';
+    data[1] = 'M';
+    put32(2, static_cast<std::uint32_t>(data.size()));
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, static_cast<std::uint32_t>(size));
+    put32(22, static_cast<std::uint32_t>(size));
+    data[26] = 1;
+    data[28] = 24;
+    for (int y = size / 4; y < size * 3 / 4; ++y) {
+        for (int x = size / 4; x < size * 3 / 4; ++x) {
+            const std::size_t at = 54 + static_cast<std::size_t>(y) * rowBytes + static_cast<std::size_t>(x) * 3;
+            data[at] = data[at + 1] = data[at + 2] = 255;
+        }
+    }
+    std::ofstream out(file, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+}
+
+}
+
+TEST_CASE("a jali picture is read from the project folder") {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "plynth-jali-image";
+    std::filesystem::create_directories(folder);
+    writeSquareBmp(folder / "screen.bmp", 40);
+    BuildPlan plan = test::openingPlan();
+    OpeningBuild& o = plan.floors[0].openings[0];
+    o.type = OpeningType::Window;
+    o.sill = 0.9;
+    o.outline = {{-0.6, 0.0}, {0.6, 0.0}, {0.6, 1.2}, {-0.6, 1.2}};
+    o.innerOutline = {{-0.55, 0.05}, {0.55, 0.05}, {0.55, 1.15}, {-0.55, 1.15}};
+    o.fill = "jali";
+    JaliFill jali;
+    jali.pattern = "image";
+    jali.image = "screen.bmp";
+    o.jali = jali;
+    NativeBuildInput input;
+    input.plan = &plan;
+    input.projectFolder = folder;
+    {
+        NativeBuildContext context;
+        context.input = &input;
+        REQUIRE(test::runStep("fills", context).ok());
+        REQUIRE(context.objects.size() == 1);
+        for (const BuildProblem& p : context.problems) CHECK(p.code != "jali_image_failed");
+    }
+    input.projectFolder = folder / "elsewhere";
+    NativeBuildContext missing;
+    missing.input = &input;
+    REQUIRE(test::runStep("fills", missing).ok());
+    bool warned = false;
+    for (const BuildProblem& p : missing.problems) warned = warned || p.code == "jali_image_failed";
+    CHECK(warned);
+    std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("fills are left out when the settings say so, and a ruined opening has none") {

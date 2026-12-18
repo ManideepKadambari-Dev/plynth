@@ -7,6 +7,12 @@
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
+#include "plynth/core/BuildResolve.h"
+#include "plynth/core/Generators.h"
+#include "plynth/core/QualityTargets.h"
+#include "plynth/core/catalog/BuildChoices.h"
+#include "plynth/core/native/NativeChecks.h"
+#include "plynth/core/native/NativeLods.h"
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/JobProgress.h"
@@ -136,6 +142,48 @@ bool moveInto(const fs::path& from, const fs::path& to)
     if (ec) return false;
     fs::remove_all(from, ec);
     return true;
+}
+
+// Sets the LOD and far version choices for the Export phase steps and puts the old ones back at the end.
+class ShapingScope {
+public:
+    explicit ShapingScope(const NativeExportShaping& next) : previous_(nativeExportShaping()) { nativeExportShaping() = next; }
+    ~ShapingScope() { nativeExportShaping() = previous_; }
+    ShapingScope(const ShapingScope&) = delete;
+    ShapingScope& operator=(const ShapingScope&) = delete;
+
+private:
+    NativeExportShaping previous_;
+};
+
+// The build plan of the project, made as the native build makes it, for the far version to close its openings with.
+struct FarPlan {
+    std::unique_ptr<AssetCatalog> assets;
+    std::unique_ptr<MaterialCatalog> materials;
+    std::optional<GeneratorLibrary> generators;
+    std::optional<ResolvedBuild> resolved;
+    std::optional<BuildPlan> plan;
+};
+
+FarPlan makeFarPlan(const Project& project, const std::optional<LibraryPaths>& library)
+{
+    FarPlan out;
+    BuildAssetSource source;
+    BuildMaterialSource materialSource;
+    if (library) {
+        Status opened;
+        out.assets = AssetCatalog::open(*library, opened);
+        if (out.assets) source = buildAssetSourceFor(*out.assets);
+        out.materials = MaterialCatalog::open(*library, opened);
+        if (out.materials) materialSource = buildMaterialSourceFor(*out.materials);
+        out.generators = loadGeneratorFolder(library->generators);
+    }
+    const GeneratorLibrary none{};
+    const GeneratorLibrary* generators = source ? (out.generators ? &*out.generators : &none) : nullptr;
+    const BuildChoices choices = buildChoicesFrom(out.assets.get(), out.materials.get());
+    out.resolved = resolveBuild(project, choices);
+    out.plan = makeBuildPlan(out.resolved->project, source, materialSource, generators, std::nullopt, &choices);
+    return out;
 }
 
 const char* stageMessage(ExportStage stage)
@@ -276,6 +324,26 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     context.input = &input;
     context.scene = std::move(read.scene);
     context.stop = stop;
+
+    // What the export asks of the LOD and far version steps: the project's quality target and budget, as the Blender
+    // export reads them.
+    const ExportBudget& budget = request.project.settings.budget;
+    ExportShaping shaping = request.settings.shaping;
+    applyProjectQualityTarget(shaping, request.project.settings);
+    NativeExportShaping shown;
+    shown.lods = link || state.lods;
+    shown.nanite = shaping.nanite;
+    shown.lodCount = shaping.lodCount;
+    shown.farBudget = budget.farProxy;
+    shown.farBudget.enabled = budget.farProxy.enabledFor(link);
+    shown.far = shown.farBudget.enabled;
+    shown.stem = context.scene.building.empty() ? exportFileStem(request.project.settings.name) : context.scene.building;
+    FarPlan farPlan;
+    if (shown.far && request.settings.write) {
+        farPlan = makeFarPlan(request.project, request.library);
+        input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
+    }
+    const ShapingScope shapingScope(shown);
     const std::vector<const NativeStep*> steps = nativeSteps(NativePhase::Export);
     {
         const nativeexport::Scope scope(state);
@@ -307,6 +375,27 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     }
     progress(ExportStage::Finishing);
     const NativeScene& scene = context.scene;
+
+    NativeCheckParams checkParams;
+    checkParams.profile = request.settings.profile;
+    if (const std::optional<ExportBounds> bounds = expectedWallBounds(request.project)) {
+        checkParams.wallsMin = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
+        checkParams.wallsMax = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
+    }
+    report.checks = runNativeQualityChecks(scene, checkParams);
+    std::string failedNames;
+    for (const QualityCheckResult& c : report.checks) {
+        if (c.status != QualityStatus::Fail) continue;
+        if (!failedNames.empty()) failedNames += ", ";
+        failedNames += c.name;
+        if (request.settings.force) report.overridden.push_back(c.id);
+    }
+    if (!failedNames.empty() && request.settings.write && !request.settings.force) {
+        report.status = fail(ErrorCode::QualityFailed, "The export was blocked because these checks failed: " + failedNames +
+                                                           ". Nothing in the export folder was changed. The findings are in the export report: run \"plynth export report\" to read them.");
+        finish(true);
+        return report;
+    }
     report.objects = static_cast<long long>(scene.instances.size());
     report.triangles = sceneTriangles(scene);
 
