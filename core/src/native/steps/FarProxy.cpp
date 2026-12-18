@@ -5,6 +5,9 @@
 
 #include <meshoptimizer.h>
 
+#include <map>
+#include <tuple>
+
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -205,6 +208,36 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
             idx.push_back(base + i);
         }
         runIndices.push_back(std::move(idx));
+    }
+    // The runs hold every triangle with its own three vertices, so nothing is joined and the simplifier could collapse
+    // nothing. Corners at one place with one UV become one vertex first (the first one's normal stays).
+    {
+        std::map<std::tuple<float, float, float, float, float>, std::uint32_t> joined;
+        std::vector<std::uint32_t> remap(mesh.positions.size());
+        NativeMesh welded;
+        if (far.hasUv) {
+            welded.uvs.emplace_back();
+        }
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            const Float3 p = mesh.positions[v];
+            const Float2 uv = far.hasUv ? mesh.uvs[0][v] : Float2{};
+            const auto found = joined.emplace(std::make_tuple(p.x, p.y, p.z, uv.x, uv.y), static_cast<std::uint32_t>(welded.positions.size()));
+            if (found.second) {
+                welded.positions.push_back(p);
+                welded.normals.push_back(mesh.normals[v]);
+                if (far.hasUv) {
+                    welded.uvs[0].push_back(uv);
+                }
+            }
+            remap[v] = found.first->second;
+        }
+        for (auto& idx : runIndices) {
+            for (std::uint32_t& i : idx) {
+                i = remap[i];
+            }
+        }
+        welded.name = mesh.name;
+        mesh = std::move(welded);
     }
     const std::size_t wanted = static_cast<std::size_t>(std::max(shaping.farBudget.triangles, 1));
     double ratio = total <= wanted ? 1.0 : std::max(static_cast<double>(wanted) / static_cast<double>(total), 0.001);

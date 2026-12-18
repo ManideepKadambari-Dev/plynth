@@ -11,6 +11,7 @@ class CleanupGlbTests(CleanupTest):
         chair = self.copy_chair()
         result = self.cleanup(os.path.join(chair, "chair.obj"), "obj", convert_glb=True)
         self.assertTrue(result["ok"], result["error"])
+        self.assertEqual([w for w in result["warnings"] if w["code"] == "glb_failed"], [])
         self.assert_result_valid(result)
         self.assertEqual(result["output"]["glb_file"], "asset.glb")
         self.assertEqual(result["output"]["glb_manifest_file"], "asset-glb.json")
