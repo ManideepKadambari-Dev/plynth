@@ -21,6 +21,7 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/QualityTargets.h"
+#include "plynth/core/native/NativeExport.h"
 
 #include <nlohmann/json.hpp>
 
@@ -373,6 +374,7 @@ long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
 ExportReport runExport(const ExportRequest& request, const std::function<void(const ExportProgress&)>& onProgress,
                        std::stop_token stop)
 {
+    if (request.engine == BuildEngine::Native) return runNativeExport(request, onProgress, stop);
     const auto started = std::chrono::steady_clock::now();
     ExportReport report;
     report.forced = request.settings.force;
@@ -1254,6 +1256,8 @@ Json exportReportToJson(const ExportReport& report)
     if (report.embedded) json["embedded"] = true;
     if (!report.formatNotes.empty()) json["format_notes"] = report.formatNotes;
     if (report.weight) json["weight"] = exportWeightToJson(*report.weight);
+    if (report.engine == BuildEngine::Native) json["engine"] = std::string(buildEngineName(report.engine));
+    if (!report.linkBundleFile.empty()) json["link_bundle_file"] = pathToUtf8(report.linkBundleFile);
 
     Json steps = Json::array();
     for (const BuildStepTime& s : report.steps) steps.push_back(Json{{"step", s.step}, {"ms", s.ms}});
@@ -1577,6 +1581,12 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("reused_textures")) report.reusedTextures = static_cast<int>(whole(json, "reused_textures", ""));
         if (json.contains("file_format")) report.format = text(json, "file_format", "");
         if (json.contains("embedded")) report.embedded = flag(json, "embedded", "");
+        if (json.contains("engine")) {
+            const std::optional<BuildEngine> engine = buildEngineFromName(text(json, "engine", ""));
+            if (!engine) throw std::string("/engine");
+            report.engine = *engine;
+        }
+        if (json.contains("link_bundle_file")) report.linkBundleFile = pathFromUtf8(text(json, "link_bundle_file", ""));
         if (json.contains("format_notes")) {
             for (const Json& note : array(json, "format_notes", "")) {
                 if (!note.is_string()) throw std::string("/format_notes");

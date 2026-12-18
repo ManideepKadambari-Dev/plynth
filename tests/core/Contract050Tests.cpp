@@ -334,7 +334,7 @@ TEST_CASE("the link report keeps its engine notes", "[core][contract050][link]")
 TEST_CASE("crash files live under the settings folder and the library export cache is version 3", "[core][contract050]") {
     CHECK(crashFolder() == settingsFolder() / "crashes");
     CHECK(kMaxCrashFiles == 10);
-    CHECK(kLibraryExportVersion == 3);
+    CHECK(kLibraryExportVersion == 4);
     CHECK(kExportLibraryManyTask == "export_library_many");
     CHECK(kLibraryBuildCacheFolder == "cache/build");
 }

@@ -1,0 +1,664 @@
+#include "plynth/core/native/GlbWriter.h"
+
+#include "../FileIo.h"
+#include "GlbInternal.h"
+
+#include "plynth/core/ExportAssembly.h"
+#include "plynth/core/ProjectFiles.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <set>
+#include <sstream>
+
+namespace plynth {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+using Json = nlohmann::ordered_json;
+
+constexpr int kComponentFloat = 5126;
+constexpr int kComponentUint = 5125;
+constexpr int kTargetArray = 34962;
+constexpr int kTargetElements = 34963;
+constexpr std::uint64_t kMaxGlbBytes = 0xFFFFFFFFull;
+
+// A glTF document and its binary chunk, built up piece by piece.
+class Builder {
+public:
+    std::string bin;
+    Json views = Json::array();
+    Json accessors = Json::array();
+
+    // Adds bytes as one buffer view, aligned to 4. Gives the view index and where it starts in the binary chunk.
+    int addView(const void* data, std::size_t bytes, int target, std::uint64_t* offset = nullptr)
+    {
+        while (bin.size() % 4 != 0) bin.push_back('\0');
+        const std::uint64_t at = bin.size();
+        if (bytes > 0) bin.append(static_cast<const char*>(data), bytes);
+        Json view = Json::object();
+        view["buffer"] = 0;
+        view["byteOffset"] = at;
+        view["byteLength"] = bytes;
+        if (target != 0) view["target"] = target;
+        views.push_back(std::move(view));
+        if (offset) *offset = at;
+        return static_cast<int>(views.size()) - 1;
+    }
+
+    // Adds an accessor over a view.
+    int addAccessor(int view, std::uint64_t byteOffset, int componentType, std::size_t count, const char* type,
+                    const Json& min = Json(), const Json& max = Json())
+    {
+        Json accessor = Json::object();
+        accessor["bufferView"] = view;
+        if (byteOffset != 0) accessor["byteOffset"] = byteOffset;
+        accessor["componentType"] = componentType;
+        accessor["count"] = count;
+        accessor["type"] = type;
+        if (!min.is_null()) accessor["min"] = min;
+        if (!max.is_null()) accessor["max"] = max;
+        accessors.push_back(std::move(accessor));
+        return static_cast<int>(accessors.size()) - 1;
+    }
+};
+
+// Plynth axes to glTF axes: (x, y, z) becomes (x, z, -y).
+std::vector<float> toGltf3(const std::vector<Float3>& points)
+{
+    std::vector<float> out;
+    out.reserve(points.size() * 3);
+    for (const Float3& p : points) {
+        out.push_back(p.x);
+        out.push_back(p.z);
+        out.push_back(-p.y);
+    }
+    return out;
+}
+
+// What is written for one mesh.
+struct MeshWritten {
+    int mesh = -1;                  // glTF mesh index
+    std::vector<GlbStream> streams; // offsets inside the binary chunk
+    std::vector<int> lodMeshes;     // glTF mesh indices of the lower levels, when written as meshes
+};
+
+// Adds one mesh: its streams, one primitive per submesh, and its Plynth extras. materialOf gives a glTF material
+// index for a slot, or -1 for none. slotInPrimitive puts the slot name into each primitive's extras (the link's mesh
+// files have no materials). lodMeshes also writes each lower level as a glTF mesh for MSFT_lod.
+Status addMesh(Builder& b, Json& meshes, const NativeMesh& mesh, const std::function<int(const std::string&)>& materialOf, bool extras,
+               bool slotInPrimitive, bool lods, bool lodMeshes, MeshWritten& written)
+{
+    const std::size_t count = mesh.positions.size();
+    if (count == 0 || mesh.indices.empty()) return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has no triangles.");
+    if (!mesh.normals.empty() && mesh.normals.size() != count) {
+        return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has a different number of normals and points.");
+    }
+    if (!mesh.tangents.empty() && mesh.tangents.size() != count) {
+        return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has a different number of tangents and points.");
+    }
+    for (const auto& set : mesh.uvs) {
+        if (set.size() != count) return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has a UV set with a different number of points.");
+    }
+    if (mesh.uvs.size() > 8) return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has more than 8 UV sets.");
+    if (mesh.indices.size() % 3 != 0) {
+        return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has an index count that is not a multiple of 3.");
+    }
+    for (const std::uint32_t index : mesh.indices) {
+        if (index >= count) return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has an index past its points.");
+    }
+    std::vector<NativeSubmesh> submeshes = mesh.submeshes;
+    if (submeshes.empty()) submeshes.push_back(NativeSubmesh{0, static_cast<std::uint32_t>(mesh.indices.size()), {}});
+    for (const NativeSubmesh& sub : submeshes) {
+        if (static_cast<std::uint64_t>(sub.firstIndex) + sub.indexCount > mesh.indices.size()) {
+            return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has a submesh past its indices.");
+        }
+    }
+
+    written = MeshWritten{};
+    const auto stream = [&](std::string name, std::uint64_t offset, std::uint64_t bytes, std::size_t elements, const char* type) {
+        GlbStream s;
+        s.name = std::move(name);
+        s.offset = offset;
+        s.length = bytes;
+        s.count = static_cast<std::uint32_t>(elements);
+        s.type = type;
+        written.streams.push_back(std::move(s));
+    };
+
+    Json attributes = Json::object();
+    {
+        const std::vector<float> data = toGltf3(mesh.positions);
+        float lo[3] = {data[0], data[1], data[2]};
+        float hi[3] = {data[0], data[1], data[2]};
+        for (std::size_t i = 0; i < count; ++i) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                lo[k] = std::min(lo[k], data[i * 3 + k]);
+                hi[k] = std::max(hi[k], data[i * 3 + k]);
+            }
+        }
+        std::uint64_t at = 0;
+        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        attributes["POSITION"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC3", Json::array({lo[0], lo[1], lo[2]}),
+                                               Json::array({hi[0], hi[1], hi[2]}));
+        stream("position", at, data.size() * 4, count, "f32x3");
+    }
+    if (mesh.normals.size() == count) {
+        const std::vector<float> data = toGltf3(mesh.normals);
+        std::uint64_t at = 0;
+        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        attributes["NORMAL"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC3");
+        stream("normal", at, data.size() * 4, count, "f32x3");
+    }
+    if (mesh.tangents.size() == count) {
+        std::vector<float> data;
+        data.reserve(count * 4);
+        for (const Float4& t : mesh.tangents) {
+            data.push_back(t.x);
+            data.push_back(t.z);
+            data.push_back(-t.y);
+            data.push_back(t.w);
+        }
+        std::uint64_t at = 0;
+        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        attributes["TANGENT"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC4");
+        stream("tangent", at, data.size() * 4, count, "f32x4");
+    }
+    for (std::size_t set = 0; set < mesh.uvs.size(); ++set) {
+        std::vector<float> data;
+        data.reserve(count * 2);
+        for (const Float2& uv : mesh.uvs[set]) {
+            data.push_back(uv.x);
+            data.push_back(uv.y);
+        }
+        std::uint64_t at = 0;
+        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        attributes["TEXCOORD_" + std::to_string(set)] = b.addAccessor(view, 0, kComponentFloat, count, "VEC2");
+        stream("uv" + std::to_string(set), at, data.size() * 4, count, "f32x2");
+    }
+    std::uint64_t indexAt = 0;
+    const int indexView = b.addView(mesh.indices.data(), mesh.indices.size() * 4, kTargetElements, &indexAt);
+    stream("index", indexAt, mesh.indices.size() * 4, mesh.indices.size(), "u32");
+
+    const auto primitives = [&](const std::vector<NativeSubmesh>& subs, int view, Json& out) {
+        for (const NativeSubmesh& sub : subs) {
+            Json prim = Json::object();
+            prim["attributes"] = attributes;
+            prim["indices"] = b.addAccessor(view, static_cast<std::uint64_t>(sub.firstIndex) * 4, kComponentUint, sub.indexCount, "SCALAR");
+            const int material = materialOf ? materialOf(sub.slot) : -1;
+            if (material >= 0) prim["material"] = material;
+            prim["mode"] = 4;
+            if (slotInPrimitive) prim["extras"] = Json{{"plynth_slot", sub.slot}};
+            out.push_back(std::move(prim));
+        }
+    };
+
+    Json prims = Json::array();
+    primitives(submeshes, indexView, prims);
+
+    Json meshExtras = Json::object();
+    if (extras) {
+        meshExtras["plynth_hash"] = mesh.hash;
+        meshExtras["plynth_collision"] = std::string(assemblyCollisionName(mesh.collision));
+        meshExtras["plynth_translucent"] = mesh.translucent;
+    }
+    Json hullAccessors = Json::array();
+    for (std::size_t h = 0; h < mesh.hulls.size(); ++h) {
+        const std::vector<float> data = toGltf3(mesh.hulls[h]);
+        if (data.empty()) continue;
+        std::uint64_t at = 0;
+        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        hullAccessors.push_back(b.addAccessor(view, 0, kComponentFloat, mesh.hulls[h].size(), "VEC3"));
+        stream("hull_" + std::to_string(h), at, data.size() * 4, mesh.hulls[h].size(), "f32x3");
+    }
+    if (extras && !hullAccessors.empty()) meshExtras["plynth_hulls"] = hullAccessors;
+
+    Json lodList = Json::array();
+    if (lods) {
+        for (std::size_t n = 0; n < mesh.lods.size() && n < 9; ++n) {
+            const NativeLod& lod = mesh.lods[n];
+            if (lod.indices.empty()) continue;
+            for (const std::uint32_t index : lod.indices) {
+                if (index >= count) {
+                    return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has a level of detail index past its points.");
+                }
+            }
+            std::uint64_t at = 0;
+            const int view = b.addView(lod.indices.data(), lod.indices.size() * 4, kTargetElements, &at);
+            stream("lod" + std::to_string(n + 1) + "_index", at, lod.indices.size() * 4, lod.indices.size(), "u32");
+            const int whole = b.addAccessor(view, 0, kComponentUint, lod.indices.size(), "SCALAR");
+            Json subs = Json::array();
+            for (const NativeSubmesh& sub : lod.submeshes) subs.push_back(Json::array({sub.firstIndex, sub.indexCount, sub.slot}));
+            lodList.push_back(Json{{"indices", whole}, {"submeshes", std::move(subs)}, {"error", lod.error}});
+            if (lodMeshes) {
+                Json lodPrims = Json::array();
+                std::vector<NativeSubmesh> lodSubs = lod.submeshes;
+                if (lodSubs.empty()) lodSubs.push_back(NativeSubmesh{0, static_cast<std::uint32_t>(lod.indices.size()), {}});
+                primitives(lodSubs, view, lodPrims);
+                Json lodMesh = Json::object();
+                lodMesh["name"] = mesh.name + "_lod" + std::to_string(n + 1);
+                lodMesh["primitives"] = std::move(lodPrims);
+                lodMesh["extras"] = Json{{"plynth_lod_of", mesh.name}};
+                meshes.push_back(std::move(lodMesh));
+                written.lodMeshes.push_back(static_cast<int>(meshes.size()) - 1);
+            }
+        }
+    }
+    if (extras && !lodList.empty()) meshExtras["plynth_lods"] = lodList;
+
+    Json out = Json::object();
+    out["name"] = mesh.name;
+    out["primitives"] = std::move(prims);
+    if (!meshExtras.empty()) out["extras"] = std::move(meshExtras);
+    meshes.push_back(std::move(out));
+    written.mesh = static_cast<int>(meshes.size()) - 1;
+    return {};
+}
+
+// A 4 by 4 as 16 numbers.
+Json matrixJson(const NativeMatrix& m)
+{
+    Json out = Json::array();
+    for (const double v : m) out.push_back(v);
+    return out;
+}
+
+// The texture entries of a material in the file form of the library manifest (schema/asset-glb.schema.json).
+Json texturesJson(const std::vector<LibraryTexture>& textures, const fs::path& folder)
+{
+    Json out = Json::array();
+    for (const LibraryTexture& t : textures) {
+        out.push_back(Json{{"hash", t.hash},
+                           {"file", glbi::plainPathText(t.file, folder)},
+                           {"role", t.role},
+                           {"colour_space", t.colourSpace},
+                           {"bits", t.bits},
+                           {"width", t.width},
+                           {"height", t.height}});
+    }
+    return out;
+}
+
+// What the instance carries, for its node's extras.
+Json instanceExtras(const NativeInstance& inst)
+{
+    Json x = Json::object();
+    if (!inst.object.empty()) x["plynth_object"] = inst.object;
+    if (!inst.kind.empty()) x["plynth_kind"] = inst.kind;
+    if (!inst.id.empty()) x["plynth_id"] = inst.id;
+    if (!inst.floor.empty()) x["plynth_floor"] = inst.floor;
+    if (!inst.group.empty()) x["plynth_group"] = inst.group;
+    if (inst.interior) x["plynth_interior"] = true;
+    if (!inst.materials.empty()) x["plynth_materials"] = inst.materials;
+    if (!inst.customData.empty()) x["plynth_custom_data"] = inst.customData;
+    if (!inst.tags.empty()) x["plynth_tags"] = inst.tags;
+    if (inst.minDistance != 0.0 || inst.maxDistance != 0.0) x["plynth_distance"] = Json::array({inst.minDistance, inst.maxDistance});
+    if (inst.opening) {
+        x["plynth_opening"] = Json{{"id", inst.opening->opening},
+                                   {"hinge", Json::array({inst.opening->hinge.x, inst.opening->hinge.y, inst.opening->hinge.z})},
+                                   {"open_angle", inst.opening->openAngle},
+                                   {"door", inst.opening->door}};
+    }
+    if (inst.library) x["plynth_library"] = Json{{"asset", inst.library->asset}, {"variant", inst.library->variant}, {"key", inst.library->key}};
+    x["plynth_matrix"] = matrixJson(inst.transform);
+    return x;
+}
+
+// The matrix of a node in glTF axes, as the floats a file holds.
+Json nodeMatrix(const NativeMatrix& plynth)
+{
+    Json matrix = Json::array();
+    for (const double v : glbi::matrixToGltf(plynth)) matrix.push_back(static_cast<double>(static_cast<float>(v)));
+    return matrix;
+}
+
+// Puts the 12 byte header and the chunks together.
+std::string assembleGlb(const std::string& jsonText, const std::string& bin)
+{
+    std::string json = jsonText;
+    while (json.size() % 4 != 0) json.push_back(' ');
+    std::string out;
+    const std::uint64_t total = 12 + 8 + json.size() + (bin.empty() ? 0 : 8 + bin.size());
+    out.reserve(total);
+    const auto put32 = [&](std::uint32_t v) {
+        char bytes[4];
+        std::memcpy(bytes, &v, 4);
+        out.append(bytes, 4);
+    };
+    put32(0x46546C67);
+    put32(2);
+    put32(static_cast<std::uint32_t>(total));
+    put32(static_cast<std::uint32_t>(json.size()));
+    put32(0x4E4F534A);
+    out += json;
+    if (!bin.empty()) {
+        put32(static_cast<std::uint32_t>(bin.size()));
+        put32(0x004E4942);
+        out += bin;
+    }
+    return out;
+}
+
+// Makes the whole GLB.
+Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const fs::path& folder, std::string& out)
+{
+    Builder b;
+    Json meshes = Json::array();
+    Json materials = Json::array();
+    Json images = Json::array();
+    Json textures = Json::array();
+    std::set<std::string> extensions;
+
+    // Images by file, so one picture is one image however many materials use it.
+    std::map<std::string, int> textureOf;
+    const auto textureFor = [&](const LibraryTexture& t) -> int {
+        if (t.file.empty()) return -1;
+        const std::string mime = glbi::imageMime(t.file);
+        if (mime.empty()) return -1;
+        const std::string key = pathToUtf8(t.file);
+        if (const auto found = textureOf.find(key); found != textureOf.end()) return found->second;
+        Json image = Json::object();
+        image["name"] = pathToUtf8(t.file.filename());
+        if (options.embedTextures) {
+            std::ifstream in(t.file, std::ios::binary);
+            if (!in) return -1;
+            std::ostringstream text;
+            text << in.rdbuf();
+            const std::string bytes = text.str();
+            image["bufferView"] = b.addView(bytes.data(), bytes.size(), 0);
+            image["mimeType"] = mime;
+        } else {
+            image["uri"] = glbi::relativeText(t.file, folder);
+        }
+        images.push_back(std::move(image));
+        textures.push_back(Json{{"source", static_cast<int>(images.size()) - 1}});
+        const int index = static_cast<int>(textures.size()) - 1;
+        textureOf[key] = index;
+        return index;
+    };
+
+    std::map<std::string, int> slotMaterial;
+    for (std::size_t i = 0; i < scene.materials.size(); ++i) {
+        const NativeMaterial& m = scene.materials[i];
+        Json pbr = Json::object();
+        pbr["baseColorFactor"] = Json::array({m.baseColour[0], m.baseColour[1], m.baseColour[2], m.baseColour[3]});
+        pbr["metallicFactor"] = m.metallic;
+        pbr["roughnessFactor"] = m.roughness;
+        Json mat = Json::object();
+        mat["name"] = m.key;
+        for (const LibraryTexture& t : m.textures) {
+            const int index = textureFor(t);
+            if (index < 0) continue;
+            if (t.role == "base_color") {
+                pbr["baseColorTexture"] = Json{{"index", index}};
+            } else if (t.role == "normal") {
+                mat["normalTexture"] = Json{{"index", index}};
+            } else if (t.role == "orm") {
+                pbr["metallicRoughnessTexture"] = Json{{"index", index}};
+                mat["occlusionTexture"] = Json{{"index", index}};
+            } else if (t.role == "emission") {
+                mat["emissiveTexture"] = Json{{"index", index}};
+            }
+        }
+        mat["pbrMetallicRoughness"] = std::move(pbr);
+        mat["alphaMode"] = m.alpha == NativeAlpha::Opaque ? "OPAQUE" : (m.alpha == NativeAlpha::Mask ? "MASK" : "BLEND");
+        mat["alphaCutoff"] = m.alphaCutoff;
+        mat["doubleSided"] = m.doubleSided;
+        mat["emissiveFactor"] = Json::array({m.emission[0], m.emission[1], m.emission[2]});
+        if (m.emissionStrength > 0.0f) {
+            mat["extensions"] = Json{{"KHR_materials_emissive_strength", Json{{"emissiveStrength", m.emissionStrength}}}};
+            extensions.insert("KHR_materials_emissive_strength");
+        }
+        if (options.extras) {
+            Json x = Json::object();
+            x["plynth_key"] = m.key;
+            x["plynth_slot"] = m.slot;
+            if (!m.library.empty()) x["plynth_library"] = m.library;
+            x["plynth_tile_size"] = m.tileSize;
+            x["plynth_hash"] = m.hash;
+            x["plynth_emission"] = Json::array({m.emission[0], m.emission[1], m.emission[2]});
+            x["plynth_emission_strength"] = m.emissionStrength;
+            x["plynth_textures"] = texturesJson(m.textures, folder);
+            mat["extras"] = std::move(x);
+        }
+        materials.push_back(std::move(mat));
+        slotMaterial.emplace(m.slot, static_cast<int>(i));
+    }
+    const std::function<int(const std::string&)> materialOf = [&](const std::string& slot) -> int {
+        if (slot.empty()) return -1;
+        if (const auto found = slotMaterial.find(slot); found != slotMaterial.end()) return found->second;
+        Json mat = Json::object();
+        mat["name"] = slot;
+        mat["pbrMetallicRoughness"] =
+            Json{{"baseColorFactor", Json::array({0.8, 0.8, 0.8, 1.0})}, {"metallicFactor", 0.0}, {"roughnessFactor", 0.5}};
+        if (options.extras) mat["extras"] = Json{{"plynth_synthetic", true}, {"plynth_slot", slot}};
+        materials.push_back(std::move(mat));
+        const int index = static_cast<int>(materials.size()) - 1;
+        slotMaterial.emplace(slot, index);
+        return index;
+    };
+
+    std::vector<MeshWritten> written(scene.meshes.size());
+    for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
+        if (const Status status = addMesh(b, meshes, scene.meshes[i], materialOf, options.extras, false, options.lods, options.lods, written[i]);
+            !status.ok()) {
+            return status;
+        }
+    }
+
+    Json nodes = Json::array();
+    Json roots = Json::array();
+    const auto addRoot = [&](Json node) {
+        nodes.push_back(std::move(node));
+        roots.push_back(static_cast<int>(nodes.size()) - 1);
+    };
+
+    std::map<std::size_t, std::vector<std::size_t>> byMesh;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (scene.instances[i].mesh >= scene.meshes.size()) {
+            return fail(ErrorCode::InvalidValue, "The instance " + scene.instances[i].object + " names a mesh that is not in the scene.");
+        }
+        byMesh[scene.instances[i].mesh].push_back(i);
+    }
+    std::set<std::size_t> instanced;
+    if (options.gpuInstancing) {
+        for (const auto& [mesh, list] : byMesh) {
+            if (list.size() < 2) continue;
+            instanced.insert(mesh);
+            std::vector<float> t, r, s;
+            Json perInstance = Json::array();
+            for (const std::size_t i : list) {
+                std::array<double, 3> tt{}, ss{};
+                std::array<double, 4> qq{};
+                glbi::decomposeMatrix(glbi::matrixToGltf(scene.instances[i].transform), tt, qq, ss);
+                t.insert(t.end(), {static_cast<float>(tt[0]), static_cast<float>(tt[1]), static_cast<float>(tt[2])});
+                r.insert(r.end(), {static_cast<float>(qq[0]), static_cast<float>(qq[1]), static_cast<float>(qq[2]), static_cast<float>(qq[3])});
+                s.insert(s.end(), {static_cast<float>(ss[0]), static_cast<float>(ss[1]), static_cast<float>(ss[2])});
+                perInstance.push_back(instanceExtras(scene.instances[i]));
+            }
+            Json attrs = Json::object();
+            attrs["TRANSLATION"] = b.addAccessor(b.addView(t.data(), t.size() * 4, 0), 0, kComponentFloat, list.size(), "VEC3");
+            attrs["ROTATION"] = b.addAccessor(b.addView(r.data(), r.size() * 4, 0), 0, kComponentFloat, list.size(), "VEC4");
+            attrs["SCALE"] = b.addAccessor(b.addView(s.data(), s.size() * 4, 0), 0, kComponentFloat, list.size(), "VEC3");
+            Json node = Json::object();
+            const std::string& first = scene.instances[list.front()].object;
+            node["name"] = first.empty() ? scene.meshes[mesh].name : first;
+            node["mesh"] = written[mesh].mesh;
+            node["extensions"] = Json{{"EXT_mesh_gpu_instancing", Json{{"attributes", std::move(attrs)}}}};
+            if (options.extras) node["extras"] = Json{{"plynth_instances", std::move(perInstance)}};
+            extensions.insert("EXT_mesh_gpu_instancing");
+            addRoot(std::move(node));
+        }
+    }
+    for (const NativeInstance& inst : scene.instances) {
+        if (instanced.count(inst.mesh) != 0) continue;
+        Json node = Json::object();
+        node["name"] = inst.object.empty() ? scene.meshes[inst.mesh].name : inst.object;
+        node["mesh"] = written[inst.mesh].mesh;
+        if (inst.transform != kNativeIdentity) node["matrix"] = nodeMatrix(inst.transform);
+        if (options.extras) node["extras"] = instanceExtras(inst);
+        const std::vector<int>& lodMeshes = written[inst.mesh].lodMeshes;
+        if (!lodMeshes.empty()) {
+            Json ids = Json::array();
+            for (const int lodMesh : lodMeshes) {
+                Json lodNode = Json::object();
+                lodNode["name"] = node["name"].get<std::string>() + "_lod";
+                lodNode["mesh"] = lodMesh;
+                if (node.contains("matrix")) lodNode["matrix"] = node["matrix"];
+                nodes.push_back(std::move(lodNode));
+                ids.push_back(static_cast<int>(nodes.size()) - 1);
+            }
+            node["extensions"] = Json{{"MSFT_lod", Json{{"ids", std::move(ids)}}}};
+            extensions.insert("MSFT_lod");
+        }
+        addRoot(std::move(node));
+    }
+
+    // Collision hulls as point clouds in nodes named UCX_<mesh>_<NN>, for an engine file. The hulls keep no faces.
+    if (options.collision) {
+        for (const NativeInstance& inst : scene.instances) {
+            const NativeMesh& mesh = scene.meshes[inst.mesh];
+            for (std::size_t h = 0; h < mesh.hulls.size(); ++h) {
+                const std::vector<float> data = toGltf3(mesh.hulls[h]);
+                if (data.empty()) continue;
+                const int view = b.addView(data.data(), data.size() * 4, kTargetArray);
+                Json prim = Json::object();
+                prim["attributes"] = Json{{"POSITION", b.addAccessor(view, 0, kComponentFloat, mesh.hulls[h].size(), "VEC3")}};
+                prim["mode"] = 0;
+                char number[16];
+                std::snprintf(number, sizeof number, "%02zu", h);
+                meshes.push_back(Json{{"name", "UCX_" + mesh.name + "_" + number},
+                                      {"primitives", Json::array({std::move(prim)})},
+                                      {"extras", Json{{"plynth_hull_of", mesh.name}}}});
+                Json node = Json::object();
+                node["name"] = "UCX_" + (inst.object.empty() ? mesh.name : inst.object) + "_" + number;
+                node["mesh"] = static_cast<int>(meshes.size()) - 1;
+                if (inst.transform != kNativeIdentity) node["matrix"] = nodeMatrix(inst.transform);
+                addRoot(std::move(node));
+            }
+        }
+    }
+
+    Json asset = Json{{"version", "2.0"}, {"generator", "Plynth"}};
+    if (options.extras) {
+        Json floors = Json::array();
+        for (const NativeFloor& f : scene.floors) floors.push_back(Json{{"id", f.id}, {"name", f.name}, {"elevation", f.elevation}, {"top", f.top}});
+        ExportAssembly holder;
+        holder.building = scene.building;
+        holder.components = scene.others;
+        holder.glow = scene.glow;
+        const Json assembly = exportAssemblyToJson(holder);
+        Json plynth = Json::object();
+        plynth["format"] = std::string(kPlynthGlbFormat);
+        plynth["version"] = kPlynthGlbVersion;
+        plynth["building"] = scene.building;
+        plynth["floors"] = std::move(floors);
+        plynth["others"] = assembly.contains("components") ? assembly["components"] : Json::array();
+        plynth["glow"] = assembly.contains("glow") ? assembly["glow"] : Json::array();
+        plynth["tags"] = scene.tags;
+        asset["extras"] = Json{{"plynth", std::move(plynth)}};
+    }
+
+    Json doc = Json::object();
+    doc["asset"] = std::move(asset);
+    if (!extensions.empty()) {
+        Json used = Json::array();
+        for (const std::string& e : extensions) used.push_back(e);
+        doc["extensionsUsed"] = std::move(used);
+    }
+    doc["scene"] = 0;
+    doc["scenes"] = Json::array({Json{{"nodes", std::move(roots)}}});
+    doc["nodes"] = std::move(nodes);
+    if (!meshes.empty()) doc["meshes"] = std::move(meshes);
+    if (!materials.empty()) doc["materials"] = std::move(materials);
+    if (!textures.empty()) doc["textures"] = std::move(textures);
+    if (!images.empty()) doc["images"] = std::move(images);
+    if (!b.accessors.empty()) doc["accessors"] = std::move(b.accessors);
+    if (!b.views.empty()) doc["bufferViews"] = std::move(b.views);
+    while (b.bin.size() % 4 != 0) b.bin.push_back('\0');
+    if (!b.bin.empty()) doc["buffers"] = Json::array({Json{{"byteLength", b.bin.size()}}});
+
+    const std::string json = doc.dump(-1, ' ', false, Json::error_handler_t::replace);
+    if (12 + 8 + json.size() + 8 + b.bin.size() > kMaxGlbBytes) {
+        return fail(ErrorCode::InvalidValue, "The scene is too big for one GLB file (4 GiB).");
+    }
+    out = assembleGlb(json, b.bin);
+    return {};
+}
+
+}
+
+GlbBytes writeGlbToMemory(const NativeScene& scene, const GlbWriteOptions& options)
+{
+    GlbBytes result;
+    std::string text;
+    result.status = buildGlb(scene, options, {}, text);
+    if (!result.status.ok()) return result;
+    result.bytes.resize(text.size());
+    if (!text.empty()) std::memcpy(result.bytes.data(), text.data(), text.size());
+    return result;
+}
+
+Status writeGlb(const NativeScene& scene, const fs::path& file, const GlbWriteOptions& options)
+{
+    std::string text;
+    if (const Status status = buildGlb(scene, options, file.parent_path(), text); !status.ok()) return status;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    if (const Status written = fileio::writeAtomic(file, text); !written.ok()) {
+        return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
+    }
+    return {};
+}
+
+GlbMeshFile buildMeshGlb(const NativeMesh& mesh, std::string* bytes)
+{
+    GlbMeshFile result;
+    Builder b;
+    Json meshes = Json::array();
+    MeshWritten written;
+    if (result.status = addMesh(b, meshes, mesh, nullptr, true, true, true, false, written); !result.status.ok()) return result;
+    while (b.bin.size() % 4 != 0) b.bin.push_back('\0');
+    Json doc = Json::object();
+    doc["asset"] = Json{{"version", "2.0"}, {"generator", "Plynth"}};
+    doc["scene"] = 0;
+    doc["scenes"] = Json::array({Json{{"nodes", Json::array({0})}}});
+    doc["nodes"] = Json::array({Json{{"name", mesh.name}, {"mesh", written.mesh}}});
+    doc["meshes"] = std::move(meshes);
+    doc["accessors"] = std::move(b.accessors);
+    doc["bufferViews"] = std::move(b.views);
+    doc["buffers"] = Json::array({Json{{"byteLength", b.bin.size()}}});
+    std::string json = doc.dump(-1, ' ', false, Json::error_handler_t::replace);
+    while (json.size() % 4 != 0) json.push_back(' ');
+    const std::uint64_t binStart = 12 + 8 + json.size() + 8;
+    if (binStart + b.bin.size() > kMaxGlbBytes) {
+        result.status = fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " is too big for one GLB file (4 GiB).");
+        return result;
+    }
+    if (bytes) *bytes = assembleGlb(json, b.bin);
+    for (GlbStream& s : written.streams) s.offset += binStart;
+    result.streams = std::move(written.streams);
+    return result;
+}
+
+GlbMeshFile writeMeshGlb(const NativeMesh& mesh, const fs::path& file)
+{
+    std::string bytes;
+    GlbMeshFile result = buildMeshGlb(mesh, &bytes);
+    if (!result.status.ok()) return result;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    if (const Status w = fileio::writeAtomic(file, bytes); !w.ok()) {
+        result.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
+        result.streams.clear();
+    }
+    return result;
+}
+
+}

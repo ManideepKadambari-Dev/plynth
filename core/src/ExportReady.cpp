@@ -48,13 +48,16 @@ std::vector<ExportBlocker> exportBlockers(const fs::path& projectFolder, const M
 {
     std::vector<ExportBlocker> blockers;
     std::error_code ec;
-    if (!fs::is_regular_file(buildFolder(projectFolder) / "building.blend", ec)) {
+    const bool native = needs.engine == BuildEngine::Native;
+    if (!fs::is_regular_file(buildFolder(projectFolder) / (native ? "building.glb" : "building.blend"), ec)) {
         blockers.push_back({"no_build", "Build the project first.", ErrorCode::NotFound});
     }
     if (jobRunning(projectFolder)) {
         blockers.push_back({"in_use", "A build or an export of this project is running.", ErrorCode::InUse});
     }
-    if (needs.blender) {
+    if (native) {
+        // The native engine needs no Blender.
+    } else if (needs.blender) {
         if (needs.blender->empty() || !fs::is_regular_file(*needs.blender, ec)) {
             blockers.push_back({"no_blender", "The Blender " + pathToUtf8(*needs.blender) + " does not exist.",
                                 ErrorCode::BlenderNotFound});

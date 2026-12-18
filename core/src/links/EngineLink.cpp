@@ -568,6 +568,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.projectFolder = request.projectFolder;
     prepare.project = project;
     prepare.blender = request.blender;
+    prepare.engine = request.engine;
     prepare.run = request.run;
     prepare.settings = request.settings;
     prepare.settings.profile = link->profile();

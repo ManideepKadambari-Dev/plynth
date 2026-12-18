@@ -46,8 +46,8 @@ using Json = nlohmann::ordered_json;
 inline constexpr std::string_view kEngineLibraryFolder = "Library";   // under the engine's Plynth root
 inline constexpr std::string_view kLibraryCacheFolder = "cache";      // <library>/cache/<link id>/
 inline constexpr std::string_view kLibraryKeysFileName = "keys.json"; // <library>/cache/keys.json
-// Raised when the cached export changes, so old caches go unused (2: issue 182 cuts, 3: issue 284 names and issue 290 lamp glow).
-inline constexpr int kLibraryExportVersion = 3;
+// Raised when the cached export changes, so old caches go unused (2: issue 182 cuts, 3: issue 284 names and issue 290 lamp glow, 4: the key reads asset.glb and textures/ of a converted asset).
+inline constexpr int kLibraryExportVersion = 4;
 inline constexpr std::string_view kLibraryManifestFormat = "plynth-library-manifest";
 inline constexpr int kLibraryManifestVersion = 1;
 inline constexpr std::string_view kLibraryManifestSuffix = "_library.json";
