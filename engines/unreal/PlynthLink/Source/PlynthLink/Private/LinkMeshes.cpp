@@ -509,7 +509,7 @@ namespace
 			else
 			{
 				AddCollision(Mesh, *Pending.Source, Pending);
-				UMetaData& Meta = Mesh->GetOutermost()->GetMetaData();
+				FMetaData& Meta = Mesh->GetOutermost()->GetMetaData();
 				Meta.SetValue(Mesh, SourceTag, *Pending.Source->Hash);
 				Meta.SetValue(Mesh, SettingsTag, *Pending.SettingsKey);
 				Mesh->MarkPackageDirty();
