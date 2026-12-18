@@ -53,7 +53,7 @@ struct ExportPanelState {
     bool offerBuild = false;   // show the Build button beside the notice
     QString error;             // the sentence of the last export that failed before it had a report
     bool folderExists = false; // the export folder is there to open
-    bool grouped = false;      // the project exports one FBX for each group
+    bool grouped = false;      // the project exports one file for each group
     bool readOnly = false;     // the project is read only, so the game budget cannot be changed
     bool built = false;        // the project has a build, so its groups can be shown
     bool reportOutOfDate = false; // the last export was made from an older build than the one there now
@@ -68,7 +68,6 @@ struct ExportPanelState {
     plynth::PlainExportOptions plain;                  // the saved file format of the plain export and its textures switch
     plynth::SharedExportOptions shared;                // the saved export options both targets use (issue 307)
     plynth::ExportMode exportMode = plynth::ExportMode::Single; // the project's export mode, one file or one for each group
-    bool nativeEngine = false; // the build engine setting is Native: the plain export writes GLB, so FBX is not offered
 };
 
 // The content of the Export page. At the top a line of four checks (plan, build, problems, exported), then one card

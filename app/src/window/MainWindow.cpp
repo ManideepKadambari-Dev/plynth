@@ -1544,7 +1544,7 @@ void MainWindow::buildMenus()
                                          {});
     connect(save3dPictureAction_, &QAction::triggered, this, &MainWindow::save3dPicture);
     build->addSeparator();
-    exportAction_ = addMenuAction(build, tr("&Export"), tr("Write the plain FBX and its textures into the export folder (Ctrl+E)"),
+    exportAction_ = addMenuAction(build, tr("&Export"), tr("Write the plain export and its textures into the export folder (Ctrl+E)"),
                                   {QKeySequence(Qt::CTRL | Qt::Key_E)});
     connect(exportAction_, &QAction::triggered, this, [this]() { startExport(true, false); });
     checkExportAction_ = addMenuAction(build, tr("C&heck export"), tr("Run the quality checks and write nothing (Ctrl+Shift+E)"),

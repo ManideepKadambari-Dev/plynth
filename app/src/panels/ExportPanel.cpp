@@ -948,7 +948,7 @@ void ExportPanel::addGroups(InspectorSection* section, const ExportPanelState& s
         auto* line = new QLabel(tr("Single: one file for the whole building. Switch to grouped under Export mode in Export options."), section);
         line->setWordWrap(true);
         t.setText(line, TextRole::Small);
-        line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in the Export options "
+        line->setToolTip(tr("This project exports one file. Choose Grouped files under Export mode in the Export options "
                             "block on this page"));
         section->addWide(line);
         addLockLine(section);
@@ -1247,12 +1247,12 @@ Card* ExportPanel::makeOptionsCard(const ExportPanelState& state)
             tr("What this block is for"));
 
     auto* mode = new QComboBox(card);
-    const QString modeTip = tr("Single FBX writes one file. Grouped FBX writes one file for each group, which you "
+    const QString modeTip = tr("Single file writes one file. Grouped files writes one file for each group, which you "
                                "review under Groups in the plain export card. Changing it does not make the build "
                                "out of date.");
     mode->setToolTip(modeTip);
-    mode->addItem(tr("Single FBX"), static_cast<int>(plynth::ExportMode::Single));
-    mode->addItem(tr("Grouped FBX"), static_cast<int>(plynth::ExportMode::Grouped));
+    mode->addItem(tr("Single file"), static_cast<int>(plynth::ExportMode::Single));
+    mode->addItem(tr("Grouped files"), static_cast<int>(plynth::ExportMode::Grouped));
     mode->setCurrentIndex(mode->findData(static_cast<int>(state.exportMode)));
     mode->setEnabled(state.project != nullptr && !state.readOnly && !state.running);
     connect(mode, &QComboBox::activated, this, [this, mode](int index) {
@@ -1303,8 +1303,10 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     const Theme& t = Theme::instance();
     auto* card = new Card(cardsHost_);
     QStringList formats;
-    for (const plynth::ExportFormat* format : plynth::allExportFormats())
-        formats.append(fromCore(std::string(format->name())));
+    for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
+        if (format->id() != "fbx")
+            formats.append(fromCore(std::string(format->name())));
+    }
     card->setTitle(tr("Plain %1").arg(formats.join(tr(" or "))), "export");
     card->setToolTip(tr("Export writes a plain file in the chosen format that any 3D tool or game engine can open"));
     QVBoxLayout* body = card->body();
@@ -1638,10 +1640,10 @@ void ExportPanel::addFormatRow(QVBoxLayout* layout, QWidget* parent, const Expor
     auto* formats = new QComboBox(parent);
     formats->setToolTip(tip);
     const plynth::ExportFormat* chosen = plynth::findExportFormat(state.plain.format);
-    if (state.nativeEngine && chosen != nullptr && chosen->id() == "fbx")
+    if (chosen != nullptr && chosen->id() == "fbx")
         chosen = plynth::findExportFormat("glb");
     for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
-        if (state.nativeEngine && format->id() == "fbx")
+        if (format->id() == "fbx")
             continue;
         formats->addItem(fromCore(std::string(format->name())), fromCore(std::string(format->id())));
         formats->setItemData(formats->count() - 1, plainToolTip(fromCore(std::string(format->description()))),

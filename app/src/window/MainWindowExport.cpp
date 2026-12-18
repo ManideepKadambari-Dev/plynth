@@ -14,6 +14,7 @@
 
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportFormat.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportReady.h>
 #include <plynth/core/Exporter.h>
@@ -135,6 +136,10 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.shaping.packOrm = exportPanel_->packOrm();
     request.settings.shaping.removeHiddenFaces = !exportPanel_->keepHiddenFaces();
     request.engine = host_->settings().buildEngine;
+    // Users see GLB only: a project that saved FBX (the default of its options) exports GLB.
+    const plynth::ExportOptionsRead saved = plynth::readExportOptions(doc_.folder());
+    if (!saved.status.ok() || saved.options.plain.format == plynth::kFbxFormatId)
+        request.format = std::string(plynth::kGlbFormatId);
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
@@ -220,7 +225,6 @@ void MainWindow::updateExportUi()
     exportFolderAction_->setEnabled(state.folderExists);
     sheetsPdfAction_->setEnabled(doc_.hasFolder());
     sheetsSvgAction_->setEnabled(doc_.hasFolder());
-    state.nativeEngine = host_->settings().buildEngine == plynth::BuildEngine::Native;
     state.grouped = doc_.project().settings.exportMode == plynth::ExportMode::Grouped;
     state.exportMode = doc_.project().settings.exportMode;
     state.built = doc_.hasFolder() &&
