@@ -12,6 +12,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -441,6 +443,44 @@ std::uint8_t encodeSrgb(float linear) {
 }
 
 float decodeSrgb(std::uint8_t value) { return tables().decode[value]; }
+
+std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris) {
+    std::vector<char> visible(tris.size(), 0);
+    if (tris.empty()) return visible;
+    const Bvh bvh(tris);
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, tris.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
+        for (std::size_t i = range.begin(); i < range.end(); ++i) {
+            const SourceTri& t = tris[i];
+            const V3 a = fromFloat3(t.p[0]);
+            const V3 b = fromFloat3(t.p[1]);
+            const V3 c = fromFloat3(t.p[2]);
+            const V3 cr = cross3(sub(b, a), sub(c, a));
+            const float length = std::sqrt(dot3(cr, cr));
+            if (length < 1e-12f) continue;
+            const V3 n{cr.x / length, cr.y / length, cr.z / length};
+            V3 tangent = std::abs(n.z) < 0.9f ? cross3(n, V3{0, 0, 1}) : cross3(n, V3{1, 0, 0});
+            const float tl = std::sqrt(dot3(tangent, tangent));
+            tangent = {tangent.x / tl, tangent.y / tl, tangent.z / tl};
+            const V3 bitangent = cross3(n, tangent);
+            const V3 centre{(a.x + b.x + c.x) / 3.0f + n.x * 1e-3f, (a.y + b.y + c.y) / 3.0f + n.y * 1e-3f, (a.z + b.z + c.z) / 3.0f + n.z * 1e-3f};
+            const float lean = 0.6f;
+            const V3 dirs[5] = {n,
+                                {n.x + lean * tangent.x, n.y + lean * tangent.y, n.z + lean * tangent.z},
+                                {n.x - lean * tangent.x, n.y - lean * tangent.y, n.z - lean * tangent.z},
+                                {n.x + lean * bitangent.x, n.y + lean * bitangent.y, n.z + lean * bitangent.z},
+                                {n.x - lean * bitangent.x, n.y - lean * bitangent.y, n.z - lean * bitangent.z}};
+            for (const V3& d : dirs) {
+                const float dl = std::sqrt(dot3(d, d));
+                const V3 unit{d.x / dl, d.y / dl, d.z / dl};
+                if (bvh.closest(centre, unit, 1e5f).tri == 0xffffffffu) {
+                    visible[i] = 1;
+                    break;
+                }
+            }
+        }
+    });
+    return visible;
+}
 
 BakeResult bakeFar(const BakeRequest& request) {
     BakeResult result;

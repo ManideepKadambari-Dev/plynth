@@ -3,7 +3,12 @@
 #include "native/steps/ExportState.h"
 #include "native/steps/FarBake.h"
 
+#include <plynth/core/Document.h>
+#include <plynth/core/Export.h>
+#include <plynth/core/Library.h>
+#include <plynth/core/Settings.h>
 #include <plynth/core/native/GlbReader.h>
+#include <plynth/core/native/Parity.h>
 #include <plynth/core/native/NativeFarBake.h>
 
 #include <catch2/catch_approx.hpp>
@@ -11,6 +16,7 @@
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#include <ufbx.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -156,7 +162,8 @@ TEST_CASE("the far baker puts the base colour where the surfaces are and glow on
     const long long triangles = makeNativeFarMesh(scene, nullptr, shapingOf(256), &bake);
     REQUIRE(bake.done);
     CHECK(bake.warning.empty());
-    CHECK(triangles == 12);
+    CHECK(triangles >= 10);
+    CHECK(triangles <= 12);
     REQUIRE(bake.hasGlow);
     REQUIRE(bake.colour.size == 256);
     REQUIRE(bake.glow.size == 256);
@@ -377,6 +384,198 @@ TEST_CASE("far bake timing of a built project", "[.far_perf]") {
             std::cout << "png write: " << since(pngStart) << " ms\n";
         }
     }
+}
+
+
+namespace {
+
+// A textured triangle soup for the side views.
+struct Soup3 {
+    std::vector<std::array<Float3, 3>> p;
+    std::vector<std::array<Float2, 3>> uv;
+    cv::Mat image;  // BGR
+    bool vUp = false;
+};
+
+// Draws the soup from one side with no perspective: axis 0 or 1 is the way the camera looks along, sign its direction.
+cv::Mat sideView(const Soup3& soup, int axis, int sign, Float3 lo, Float3 hi, int size) {
+    cv::Mat out(size, size, CV_8UC3, cv::Scalar(235, 235, 235));
+    std::vector<float> depth(static_cast<std::size_t>(size) * size, 1e30f);
+    const int across = axis == 0 ? 1 : 0;
+    const auto comp = [](const Float3& f, int a) { return a == 0 ? f.x : (a == 1 ? f.y : f.z); };
+    const float a0 = comp(lo, across);
+    const float a1 = comp(hi, across);
+    const float z0 = lo.z;
+    const float z1 = hi.z;
+    const float extent = std::max(a1 - a0, z1 - z0) * 1.05f;
+    const float ca = 0.5f * (a0 + a1);
+    const float cz = 0.5f * (z0 + z1);
+    for (std::size_t t = 0; t < soup.p.size(); ++t) {
+        float sx[3], sy[3], sd[3];
+        for (int c = 0; c < 3; ++c) {
+            const float u = (comp(soup.p[t][c], across) - ca) / extent * (sign > 0 ? 1.0f : -1.0f);
+            sx[c] = (u + 0.5f) * size;
+            sy[c] = (0.5f - (soup.p[t][c].z - cz) / extent) * size;
+            sd[c] = comp(soup.p[t][c], axis) * static_cast<float>(sign);
+        }
+        const float den = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+        if (std::abs(den) < 1e-9f) continue;
+        const int x0 = std::max(0, static_cast<int>(std::floor(std::min({sx[0], sx[1], sx[2]}))));
+        const int x1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({sx[0], sx[1], sx[2]}))));
+        const int y0 = std::max(0, static_cast<int>(std::floor(std::min({sy[0], sy[1], sy[2]}))));
+        const int y1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({sy[0], sy[1], sy[2]}))));
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const float px = x + 0.5f;
+                const float py = y + 0.5f;
+                const float w1 = ((px - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (py - sy[0])) / den;
+                const float w2 = ((sx[1] - sx[0]) * (py - sy[0]) - (px - sx[0]) * (sy[1] - sy[0])) / den;
+                const float w0 = 1.0f - w1 - w2;
+                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+                const float d = w0 * sd[0] + w1 * sd[1] + w2 * sd[2];
+                float& zb = depth[static_cast<std::size_t>(y) * size + x];
+                if (d >= zb) continue;
+                zb = d;
+                const float u = w0 * soup.uv[t][0].x + w1 * soup.uv[t][1].x + w2 * soup.uv[t][2].x;
+                float v = w0 * soup.uv[t][0].y + w1 * soup.uv[t][1].y + w2 * soup.uv[t][2].y;
+                if (soup.vUp) v = 1.0f - v;
+                const int tx = std::clamp(static_cast<int>(u * soup.image.cols), 0, soup.image.cols - 1);
+                const int ty = std::clamp(static_cast<int>(v * soup.image.rows), 0, soup.image.rows - 1);
+                out.at<cv::Vec3b>(y, x) = soup.image.at<cv::Vec3b>(ty, tx);
+            }
+        }
+    }
+    return out;
+}
+
+Soup3 soupOfMesh(const NativeMesh& mesh, const fs::path& picture) {
+    Soup3 soup;
+    soup.image = cv::imread(picture.string(), cv::IMREAD_COLOR);
+    for (std::size_t k = 0; k + 2 < mesh.indices.size(); k += 3) {
+        std::array<Float3, 3> p;
+        std::array<Float2, 3> uv;
+        for (int c = 0; c < 3; ++c) {
+            p[static_cast<std::size_t>(c)] = mesh.positions[mesh.indices[k + static_cast<std::size_t>(c)]];
+            uv[static_cast<std::size_t>(c)] = mesh.uvs[0][mesh.indices[k + static_cast<std::size_t>(c)]];
+        }
+        soup.p.push_back(p);
+        soup.uv.push_back(uv);
+    }
+    return soup;
+}
+
+Soup3 soupOfFbx(const fs::path& fbxFile, const fs::path& picture) {
+    Soup3 soup;
+    soup.vUp = true;
+    soup.image = cv::imread(picture.string(), cv::IMREAD_COLOR);
+    ufbx_load_opts opts = {};
+    opts.target_axes = ufbx_axes_right_handed_z_up;
+    opts.target_unit_meters = 1.0f;
+    ufbx_error error;
+    ufbx_scene* fbx = ufbx_load_file(fbxFile.string().c_str(), &opts, &error);
+    REQUIRE(fbx != nullptr);
+    for (std::size_t ni = 0; ni < fbx->nodes.count; ++ni) {
+        const ufbx_node* node = fbx->nodes.data[ni];
+        const ufbx_mesh* fm = node->mesh;
+        if (!fm || fm->num_faces == 0) continue;
+        std::vector<std::uint32_t> tri(fm->max_face_triangles * 3);
+        for (std::size_t f = 0; f < fm->num_faces; ++f) {
+            const std::uint32_t n = ufbx_triangulate_face(tri.data(), tri.size(), fm, fm->faces.data[f]);
+            for (std::uint32_t t = 0; t < n; ++t) {
+                std::array<Float3, 3> p;
+                std::array<Float2, 3> uv;
+                for (std::uint32_t c = 0; c < 3; ++c) {
+                    const std::uint32_t corner = tri[t * 3 + c];
+                    const ufbx_vec3 w = ufbx_transform_position(&node->geometry_to_world, ufbx_get_vertex_vec3(&fm->vertex_position, corner));
+                    p[c] = {static_cast<float>(w.x), static_cast<float>(w.y), static_cast<float>(w.z)};
+                    const ufbx_vec2 u = ufbx_get_vertex_vec2(&fm->vertex_uv, corner);
+                    uv[c] = {static_cast<float>(u.x), static_cast<float>(u.y)};
+                }
+                soup.p.push_back(p);
+                soup.uv.push_back(uv);
+            }
+        }
+    }
+    ufbx_free_scene(fbx);
+    return soup;
+}
+
+}
+
+// The whole send of a project with the native engine, then the baked picture and the Blender one drawn on their own far
+// meshes from four sides and compared. PLYNTH_FAR_PERF_PROJECT is the project folder, PLYNTH_FAR_PERF_OUT a work folder,
+// PLYNTH_FAR_PERF_BLENDER the folder of the Blender send ("Modern_House_Far.fbx" and its picture in Textures).
+TEST_CASE("far bake of a project sent with the native engine", "[.far_send]") {
+    const char* project = std::getenv("PLYNTH_FAR_PERF_PROJECT");
+    const char* outText = std::getenv("PLYNTH_FAR_PERF_OUT");
+    const char* blenderText = std::getenv("PLYNTH_FAR_PERF_BLENDER");
+    if (project == nullptr || outText == nullptr) return;
+    const fs::path out = outText;
+    Document document;
+    REQUIRE(document.open(project).ok());
+    const SettingsLoad settings = loadSettings();
+    ExportRequest request;
+    request.projectFolder = project;
+    request.project = document.project();
+    request.engine = BuildEngine::Native;
+    request.settings.profile = ExportProfile::Unreal;
+    request.settings.force = true;
+    request.reuse = false;
+    request.outputFolder = out / "send";
+    if (settings.settings.library) request.library = libraryPaths(*settings.settings.library);
+    std::error_code ec;
+    fs::remove_all(request.outputFolder, ec);
+    const auto start = std::chrono::steady_clock::now();
+    const ExportReport report = runExport(request);
+    std::cout << "export: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms "
+              << report.status.message << "\n";
+    for (const BuildStepTime& step : report.steps) std::cout << "  " << step.step << " " << step.ms << " ms\n";
+    REQUIRE(report.status.ok());
+    // The far mesh, from the bundle.
+    Json bundle;
+    {
+        std::ifstream in(request.outputFolder / "Modern_House_link.json");
+        REQUIRE(in);
+        bundle = Json::parse(in);
+    }
+    fs::path meshFile;
+    for (const Json& m : bundle["meshes"]) {
+        if (m["asset"].get<std::string>() == "SM_Modern_House_Far") meshFile = request.outputFolder / m["file"].get<std::string>();
+    }
+    REQUIRE_FALSE(meshFile.empty());
+    GlbRead far = readGlb(meshFile);
+    REQUIRE(far.status.ok());
+    const NativeMesh& farMesh = far.scene.meshes[0];
+    std::cout << "far mesh: " << farMesh.indices.size() / 3 << " triangles\n";
+    const fs::path colour = request.outputFolder / "Textures" / "Modern_House_Far_BaseColor.png";
+    REQUIRE(fs::exists(colour));
+    fs::copy_file(colour, out / "native_BaseColor.png", fs::copy_options::overwrite_existing, ec);
+    if (blenderText == nullptr) return;
+    const fs::path blender = blenderText;
+    const Soup3 nativeSoup = soupOfMesh(farMesh, colour);
+    const Soup3 blenderSoup = soupOfFbx(blender / "Modern_House_Far.fbx", blender / "Textures" / "Modern_House_Far_BaseColor.png");
+    std::cout << "blender far mesh: " << blenderSoup.p.size() << " triangles\n";
+    Float3 lo{1e30f, 1e30f, 1e30f};
+    Float3 hi{-1e30f, -1e30f, -1e30f};
+    for (const auto& tri : nativeSoup.p) {
+        for (const Float3& q : tri) {
+            lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+            hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+        }
+    }
+    const char* names[4] = {"front", "back", "left", "right"};
+    const int axes[4] = {1, 1, 0, 0};
+    const int signs[4] = {1, -1, 1, -1};
+    ParityReport parity;
+    for (int v = 0; v < 4; ++v) {
+        const cv::Mat a = sideView(blenderSoup, axes[v], signs[v], lo, hi, 512);
+        const cv::Mat b = sideView(nativeSoup, axes[v], signs[v], lo, hi, 512);
+        cv::imwrite((out / (std::string("view_blender_") + names[v] + ".png")).string(), a);
+        cv::imwrite((out / (std::string("view_native_") + names[v] + ".png")).string(), b);
+        REQUIRE(comparePictures(out / (std::string("view_blender_") + names[v] + ".png"), out / (std::string("view_native_") + names[v] + ".png"),
+                                names[v], ParityLimits{}, parity).ok());
+    }
+    for (const ParityCheck& c : parity.checks) std::cout << c.check << " " << c.kind << " " << c.value << " (limit " << c.limit << ")\n";
 }
 
 }

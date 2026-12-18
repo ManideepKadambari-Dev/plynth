@@ -84,6 +84,7 @@ std::vector<std::vector<std::size_t>> faceGroups(const std::vector<std::array<st
 struct BakeMaterial {
     std::array<float, 3> colour{0.8f, 0.8f, 0.8f};
     std::filesystem::path texture;
+    std::string name;  // for reports
 };
 
 // One triangle of the full detail surface the picture is taken from.
@@ -122,6 +123,11 @@ struct BakeResult {
     double unwrapMs = 0.0;
     double bakeMs = 0.0;
 };
+
+// Which triangles can be seen from outside the building: from the middle of a triangle a ray along its normal, or a little
+// to each side of it, gets away without meeting another triangle. The inside faces of walls and the tops of ceilings
+// under a roof are not.
+std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris);
 
 // Unwraps the far triangles into one picture and bakes the sources into it.
 BakeResult bakeFar(const BakeRequest& request);

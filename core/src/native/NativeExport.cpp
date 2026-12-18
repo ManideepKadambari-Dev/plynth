@@ -381,7 +381,24 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
         checkParams.wallsMin = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
         checkParams.wallsMax = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
     }
+    // A link's far pictures are in the staging folder until the files move; the checks look at them there.
+    NativeScene& checked = context.scene;
+    std::vector<std::pair<LibraryTexture*, fs::path>> staged;
+    if (link) {
+        for (NativeMaterial& m : checked.materials) {
+            for (LibraryTexture& t : m.textures) {
+                std::error_code exists;
+                if (t.file.empty() || fs::exists(t.file, exists)) continue;
+                const fs::path inStaging = staging / "Textures" / t.file.filename();
+                if (fs::exists(inStaging, exists)) {
+                    staged.emplace_back(&t, t.file);
+                    t.file = inStaging;
+                }
+            }
+        }
+    }
     report.checks = runNativeQualityChecks(scene, checkParams);
+    for (auto& [texture, file] : staged) texture->file = file;
     std::string failedNames;
     for (const QualityCheckResult& c : report.checks) {
         if (c.status != QualityStatus::Fail) continue;

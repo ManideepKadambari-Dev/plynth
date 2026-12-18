@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <set>
 
@@ -154,6 +156,7 @@ struct BakeMaterials {
     explicit BakeMaterials(const NativeScene& scene) {
         for (const NativeMaterial& m : scene.materials) {
             nativefar::BakeMaterial b;
+            b.name = m.key;
             b.colour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
             for (const LibraryTexture& t : m.textures) {
                 if (t.role == "base_color" && !t.file.empty()) b.texture = t.file;
@@ -164,8 +167,8 @@ struct BakeMaterials {
             byKey.emplace(m.key, index);
             bySlot.emplace(m.slot, index);
         }
-        const auto found = bySlot.find(std::string(kBackSlot));
-        if (found != bySlot.end()) {
+        const auto found = byKey.find(std::string(kBackSlot));
+        if (found != byKey.end()) {
             back = found->second;
         } else {
             nativefar::BakeMaterial b;
@@ -185,6 +188,10 @@ struct BakeMaterials {
             const auto found = byKey.find(instance.materials[submesh]);
             if (found != byKey.end()) return found->second;
         }
+        // Slot names repeat between the building's materials and those of library assets, so the one whose key is the slot
+        // comes first.
+        const auto own = byKey.find(slot);
+        if (own != byKey.end()) return own->second;
         const auto found = bySlot.find(slot);
         if (found != bySlot.end()) return found->second;
         return slot == kBackSlot ? back : neutral;
@@ -367,6 +374,32 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         run = std::move(kept);
         total += run.indices.size() / 3;
     }
+    if (bake != nullptr && total > 0) {
+        // Only what can be seen from outside goes into the far version and the bake: the inner faces of walls and the
+        // tops of ceilings under a roof would only fill the picture with rooms.
+        std::vector<nativefar::SourceTri> all;
+        std::vector<nativefar::WindowMark> unusedMarks;
+        gatherSources(far, scene, *bakeMaterials, far.hasUv, all, unusedMarks);
+        const std::vector<char> visible = nativefar::visibleFromOutside(all);
+        std::size_t at = 0;
+        total = 0;
+        for (FarRun& run : far.runs) {
+            FarRun kept;
+            kept.slot = run.slot;
+            for (std::size_t k = 0; k + 2 < run.positions.size(); k += 3, ++at) {
+                if (!visible[at]) continue;
+                for (std::size_t c = 0; c < 3; ++c) {
+                    kept.indices.push_back(static_cast<std::uint32_t>(kept.positions.size()));
+                    kept.positions.push_back(run.positions[k + c]);
+                    kept.normals.push_back(run.normals[k + c]);
+                    if (far.hasUv) kept.uvs.push_back(run.uvs[k + c]);
+                }
+                kept.materials.push_back(k / 3 < run.materials.size() ? run.materials[k / 3] : -1);
+            }
+            run = std::move(kept);
+            total += run.indices.size() / 3;
+        }
+    }
     if (total == 0) {
         return 0;
     }
@@ -439,24 +472,100 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         const std::size_t count = joinedIndices.size() / 3;
         if (count > wanted) {
             std::vector<std::uint32_t> kept = joinedIndices;
-            // Each way is gentler on the shape than the next: locked borders, free borders, then edges that may join
-            // across separate pieces, then small separate pieces dropped.
-            for (const unsigned int options : {static_cast<unsigned int>(meshopt_SimplifyLockBorder), 0u,
-                                               static_cast<unsigned int>(meshopt_SimplifyPermissive),
-                                               static_cast<unsigned int>(meshopt_SimplifyPermissive | meshopt_SimplifyPrune)}) {
-                double ratio = std::max(static_cast<double>(wanted) / static_cast<double>(count), 0.001);
+            // Each way is gentler on the shape than the next: locked borders, free borders, edges that may join across
+            // separate pieces, then separate pieces smaller than a growing size dropped.
+            struct Way {
+                unsigned int options;
+                float error;
+            };
+            const auto simplifyWith = [&](const std::vector<std::uint32_t>& input, const Way& way) {
+                const std::size_t have = input.size() / 3;
+                double ratio = std::max(static_cast<double>(wanted) / static_cast<double>(have), 0.001);
+                std::vector<std::uint32_t> made;
                 for (int attempt = 0; attempt < kMaxTries; ++attempt) {
-                    std::vector<unsigned int> dst(joinedIndices.size());
-                    const std::size_t target = std::max<std::size_t>(3, static_cast<std::size_t>(std::llround(count * ratio)) * 3);
+                    std::vector<unsigned int> dst(input.size());
+                    const std::size_t target = std::max<std::size_t>(3, static_cast<std::size_t>(std::llround(have * ratio)) * 3);
                     float error = 0.0f;
-                    const std::size_t n = meshopt_simplify(dst.data(), joinedIndices.data(), joinedIndices.size(), &joinedPoints[0].x,
-                                                           joinedPoints.size(), sizeof(Float3), target, 0.2f, options, &error);
-                    kept.assign(dst.begin(), dst.begin() + static_cast<std::ptrdiff_t>(n));
+                    const std::size_t n = meshopt_simplify(dst.data(), input.data(), input.size(), &joinedPoints[0].x, joinedPoints.size(),
+                                                           sizeof(Float3), target, way.error, way.options, &error);
+                    made.assign(dst.begin(), dst.begin() + static_cast<std::ptrdiff_t>(n));
                     const std::size_t produced = n / 3;
                     if (produced <= wanted || ratio <= 0.001) break;
                     ratio = std::max(ratio * (static_cast<double>(wanted) / static_cast<double>(produced)) * 0.95, 0.001);
                 }
-                if (kept.size() / 3 <= wanted) break;
+                return made;
+            };
+            bool fits = false;
+            for (const Way& way : {Way{meshopt_SimplifyLockBorder, 0.2f}, Way{0, 1.0f}, Way{meshopt_SimplifyPermissive, 1.0f}}) {
+                kept = simplifyWith(joinedIndices, way);
+                if (kept.size() / 3 <= wanted) {
+                    fits = true;
+                    break;
+                }
+            }
+            if (!fits) {
+                // Still too many, because the separate pieces cannot join: the smallest pieces go, as few as it takes.
+                std::vector<std::uint32_t> parent(joinedPoints.size());
+                for (std::uint32_t i = 0; i < parent.size(); ++i) parent[i] = i;
+                const auto find = [&](std::uint32_t i) {
+                    while (parent[i] != i) {
+                        parent[i] = parent[parent[i]];
+                        i = parent[i];
+                    }
+                    return i;
+                };
+                for (std::size_t k = 0; k + 2 < joinedIndices.size(); k += 3) {
+                    for (std::size_t c = 1; c < 3; ++c) {
+                        const std::uint32_t a2 = find(joinedIndices[k]);
+                        const std::uint32_t b2 = find(joinedIndices[k + c]);
+                        if (a2 != b2) parent[a2] = b2;
+                    }
+                }
+                struct Piece {
+                    float size = 0.0f;
+                    float lo[3] = {1e30f, 1e30f, 1e30f};
+                    float hi[3] = {-1e30f, -1e30f, -1e30f};
+                };
+                std::map<std::uint32_t, Piece> pieces;
+                for (std::uint32_t i = 0; i < joinedPoints.size(); ++i) {
+                    Piece& piece = pieces[find(i)];
+                    const float c[3] = {joinedPoints[i].x, joinedPoints[i].y, joinedPoints[i].z};
+                    for (int axis = 0; axis < 3; ++axis) {
+                        piece.lo[axis] = std::min(piece.lo[axis], c[axis]);
+                        piece.hi[axis] = std::max(piece.hi[axis], c[axis]);
+                    }
+                }
+                std::vector<std::pair<float, std::uint32_t>> bySize;
+                for (auto& [root, piece] : pieces) {
+                    const float dx = piece.hi[0] - piece.lo[0];
+                    const float dy = piece.hi[1] - piece.lo[1];
+                    const float dz = piece.hi[2] - piece.lo[2];
+                    bySize.emplace_back(std::sqrt(dx * dx + dy * dy + dz * dz), root);
+                }
+                std::sort(bySize.begin(), bySize.end());
+                std::map<std::uint32_t, std::size_t> rank;
+                for (std::size_t r = 0; r < bySize.size(); ++r) rank[bySize[r].second] = r;
+                const auto without = [&](std::size_t dropped) {
+                    std::vector<std::uint32_t> input;
+                    for (std::size_t k = 0; k + 2 < joinedIndices.size(); k += 3) {
+                        if (rank[find(joinedIndices[k])] >= dropped) input.insert(input.end(), joinedIndices.begin() + static_cast<std::ptrdiff_t>(k), joinedIndices.begin() + static_cast<std::ptrdiff_t>(k) + 3);
+                    }
+                    return simplifyWith(input, Way{meshopt_SimplifyPermissive, 1.0f});
+                };
+                std::size_t low = 0;
+                std::size_t high = bySize.size() > 1 ? bySize.size() - 1 : 0;
+                std::vector<std::uint32_t> good = without(high);
+                while (low < high) {
+                    const std::size_t middle = (low + high) / 2;
+                    std::vector<std::uint32_t> trial = without(middle);
+                    if (trial.size() / 3 <= wanted) {
+                        high = middle;
+                        good = std::move(trial);
+                    } else {
+                        low = middle + 1;
+                    }
+                }
+                kept = std::move(good);
             }
             joinedIndices = std::move(kept);
         }
