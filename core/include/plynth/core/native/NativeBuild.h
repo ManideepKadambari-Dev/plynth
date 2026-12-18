@@ -50,6 +50,7 @@ struct NativeWorkObject {
     Id floor;                     // empty for the site
     std::string group;            // the send group, as NativeInstance::group
     bool interior = false;
+    int index = -1;               // a roof section's index (plynth_roof_index); -1 for every other object
     NativeMesh mesh;              // world coordinates
     bool bevel = true;            // BuildPart::bevel
     std::optional<double> bevelWidth;

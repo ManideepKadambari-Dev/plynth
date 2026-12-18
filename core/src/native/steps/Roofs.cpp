@@ -184,6 +184,7 @@ bool makeRoof(NativeBuildContext& context, const FloorBuild& floor, const RoofBu
     nativeweld::healTJunctions(mesh);
     mesh.name = name;
     context.objects.push_back(workObject(name, "roof", floor.id, floor.id, "shell", false, std::move(mesh)));
+    context.objects.back().index = roof.index;
     ++context.counts.roofs;
     return true;
 }

@@ -35,7 +35,7 @@ public:
                 }
                 const std::string kind(collisionTargetKindName(shape.kind));
                 const std::size_t ordinal = seen[{kind, shape.id}]++;
-                NativeWorkObject* target = find(context, kind, shape.id, ordinal);
+                NativeWorkObject* target = find(context, kind, shape.id, ordinal, shape.index);
                 if (target == nullptr) {
                     nativekit::report(context, "collision", "collision_failed", BuildSeverity::Warning,
                                       "The " + kind + " of " + shape.id + " was not built, so it has no collision.",
@@ -57,7 +57,14 @@ public:
     }
 
 private:
-    static NativeWorkObject* find(NativeBuildContext& context, const std::string& kind, const Id& id, std::size_t ordinal) {
+    static NativeWorkObject* find(NativeBuildContext& context, const std::string& kind, const Id& id, std::size_t ordinal, int roofIndex) {
+        if (kind == "roof") {
+            for (NativeWorkObject& o : context.objects) {
+                if (o.kind == kind && o.id == id && o.index == roofIndex) {
+                    return &o;
+                }
+            }
+        }
         std::size_t at = 0;
         NativeWorkObject* last = nullptr;
         for (NativeWorkObject& o : context.objects) {

@@ -207,6 +207,20 @@ public:
                     if (m.key == s.slot && m.alpha != NativeAlpha::Opaque) mesh.translucent = true;
                 }
             }
+            for (const CollisionPiece& piece : object.collision) {
+                if (piece.outline.size() < 3) continue;
+                std::vector<Float3> hull;
+                for (const double z : {piece.bottom, piece.top}) {
+                    for (const Vec2& p : piece.outline) hull.push_back(Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(z)});
+                }
+                mesh.hulls.push_back(std::move(hull));
+            }
+            for (const std::vector<Vec3>& points : object.hulls) {
+                std::vector<Float3> hull;
+                for (const Vec3& p : points) hull.push_back(Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+                if (hull.size() >= 4) mesh.hulls.push_back(std::move(hull));
+            }
+            if (!mesh.hulls.empty()) mesh.collision = AssemblyCollision::Ucx;
             nativeweld::weldVertices(mesh);
             mesh.name = "SM_" + scene.building + "_" + object.object;
             const NativeMatrix matrix = moveMeshToPivot(mesh, {std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0});
