@@ -134,8 +134,10 @@ def run(ctx):
                                                       bp.interior_blueprint_name(ctx.building))
     ctx.components = add_near_lights(ctx, ctx.components)
     fingerprint = plan_fingerprint(ctx)
+    made_at = time.monotonic()
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
+    ue.log("blueprint made in %.1f s (%s, %d components)" % (time.monotonic() - made_at, action, len(ctx.components)))
     if action != "created":
         ue.log("blueprint plan %s, stored %s" % (fingerprint[:10], ue.get_tag(blueprint, TAG_PLAN)[:10]))
         if ue.get_tag(blueprint, TAG_PLAN) == fingerprint:

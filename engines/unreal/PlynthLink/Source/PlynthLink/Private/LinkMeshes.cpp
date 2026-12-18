@@ -614,7 +614,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
 		Report.UsedAfter = After.UsedPhysical;
 		Report.PeakBytes = After.PeakUsedPhysical;
-		if (After.AvailablePhysical < kLinkFreeFloorBytes * 2)
+		if (After.AvailablePhysical < kLinkFreeFloorBytes + 2ull * 1024 * 1024 * 1024)
 		{
 			Release();
 			Report.bReleased = true;
@@ -774,7 +774,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		Next = End;
 	}
 	Flush();
-	if (!Unsaved.IsEmpty() && FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes * 2)
+	if (!Unsaved.IsEmpty() && FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + 2ull * 1024 * 1024 * 1024)
 	{
 		Release();
 	}
