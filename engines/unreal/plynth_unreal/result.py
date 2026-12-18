@@ -23,6 +23,7 @@ class Result:
         self.instances = 0
         self.shader_permutations = None
         self.ms = 0
+        self.steps = []                 # [step name, milliseconds] for each delivery step, in the order they ran
         self.blueprint = None
         self.components = {"added": 0, "changed": 0, "removed": 0}
         self.old_actors_elsewhere = []  # levels that are not open and still use assets of an older send
@@ -90,6 +91,15 @@ class Result:
         if text and text not in self.notes:
             self.notes.append(text)
 
+    # Records the time one step took, adding to an earlier record of the same step.
+    def step(self, name, ms):
+        ms = max(0, int(ms))
+        for entry in self.steps:
+            if entry["step"] == name:
+                entry["ms"] += ms
+                return
+        self.steps.append({"step": name, "ms": ms})
+
     # Records the error that ended the job.
     def fail(self, code, message):
         self.error = {"code": code, "message": message}
@@ -117,6 +127,8 @@ class Result:
             data["material_not_exact"] = self.material_not_exact
         if self.notes:
             data["notes"] = self.notes
+        if self.steps:
+            data["steps"] = self.steps
         if self.shader_permutations is not None:
             data["shader_permutations"] = int(self.shader_permutations)
         if self.old_actors_elsewhere:

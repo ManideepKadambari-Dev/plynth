@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.7.0",
+	"FriendlyName": "Plynth Link",
+	"Description": "Builds the meshes and textures Plynth sends, straight from its link bundle, with every setting made before one build.",
+	"Category": "Importers",
+	"CreatedBy": "Plynth",
+	"CreatedByURL": "https://github.com/ManideepKadambari-Dev/plynth",
+	"EngineVersion": "5.9.0",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "PlynthLink",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		}
+	]
+}

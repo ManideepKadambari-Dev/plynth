@@ -47,15 +47,21 @@ def deliver(job, result, result_file, started):
     for entry in STEPS.ordered():
         if not entry.applies(ctx):
             continue
+        step_started = time.monotonic()
         try:
             entry.run(ctx)
         except LinkError as error:
+            result.step(entry.name, (time.monotonic() - step_started) * 1000)
             return finish(result, result_file, started, error)
         except Exception as error:
+            result.step(entry.name, (time.monotonic() - step_started) * 1000)
             ue.warn("step %s failed:\n%s" % (entry.name, traceback.format_exc()))
             return finish(result, result_file, started, LinkError(entry.code, "%s failed: %s" % (entry.name, error)))
+        result.step(entry.name, (time.monotonic() - step_started) * 1000)
     if job["checks"] is not None:
+        checks_started = time.monotonic()
         run_checks(ctx, CHECKS.ordered())
+        result.step("checks", (time.monotonic() - checks_started) * 1000)
         if job["checks"]["screenshot"]:
             from . import screenshot
             result.screenshot = screenshot.take(ctx, job["checks"]["screenshot"])

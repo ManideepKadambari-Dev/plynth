@@ -1,0 +1,27 @@
+using UnrealBuildTool;
+
+public class PlynthLink : ModuleRules
+{
+	public PlynthLink(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"Json",
+			"MeshDescription",
+			"StaticMeshDescription",
+			"PhysicsCore",
+			"UnrealEd",
+			"AssetTools",
+			"AssetRegistry"
+		});
+	}
+}
