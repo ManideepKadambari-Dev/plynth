@@ -160,7 +160,12 @@ TEST_CASE("export format saves the LOD switch and the next export uses it", "[cl
     // With every choice back at its default the options file may hold nothing or be gone.
     const std::string againText = readFile(flat.sample.folder / "export-options.json");
     if (!againText.empty()) {
-        CHECK_FALSE(nlohmann::json::parse(againText).contains("plain"));
+        // 'export format' saves glb, the one real format, so the section may stay with only that.
+        const auto again = nlohmann::json::parse(againText);
+        if (again.contains("plain")) {
+            CHECK_FALSE(again.at("plain").contains("lods"));
+            CHECK_FALSE(again.at("plain").contains("embed_textures"));
+        }
     }
 }
 

@@ -127,7 +127,7 @@ TEST_CASE("export writes the files and answers with the report", "[cli][export]"
     CHECK(result.at("exported") == true);
     CHECK(result.at("checked_only") == false);
     CHECK(fs::exists(flat.exportFolder() / "export_report.json"));
-    CHECK(fs::exists(flat.exportFolder() / "Textures" / "T_Fake_BaseColor.png"));
+    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
     bool haveGlb = false;
     for (const auto& name : entries(flat.exportFolder())) {
         haveGlb = haveGlb || name.ends_with(".glb");
@@ -207,7 +207,7 @@ TEST_CASE("a failed check blocks export and --force exports past it", "[cli][exp
     CHECK(result.at("exported") == true);
     CHECK(result.at("forced") == true);
     CHECK(result.at("overridden") == nlohmann::json::array({"naming"}));
-    CHECK(fs::exists(flat.exportFolder() / "Textures"));
+    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
 }
 
 TEST_CASE("a warning does not block export", "[cli][export]") {
@@ -514,7 +514,8 @@ TEST_CASE("export answers how many files and pictures it copied from the last ex
     const auto& result = second.answer.at("result");
     requireReport(result);
     CHECK(result.at("reused_files") == 1);
-    CHECK(result.at("reused_textures") == 1);
+    // A GLB holds its pictures, so there is no Textures folder to copy from.
+    CHECK(result.at("reused_textures") == 0);
     CHECK(result.at("outputs").at("files").at(0).at("reused") == true);
     CHECK(result.at("outputs").at("files").at(0).at("hash").get<std::string>().size() == 40);
 

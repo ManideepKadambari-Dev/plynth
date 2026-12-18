@@ -2,6 +2,7 @@
 #include "SettingsGuard.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <plynth/core/ProjectFiles.h>
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
@@ -79,7 +80,7 @@ TEST_CASE("build --engine native builds with no Blender and says so", "[cli][nat
     const auto& result = built.answer.at("result");
     CHECK(result.at("engine") == "native");
     CHECK(result.at("outputs").at("glb_file").is_string());
-    CHECK(std::filesystem::exists(std::filesystem::path(result.at("outputs").at("glb_file").get<std::string>())));
+    CHECK(std::filesystem::exists(plynth::pathFromUtf8(result.at("outputs").at("glb_file").get<std::string>())));
     CHECK_FALSE(result.at("steps").empty());
     for (const auto& step : result.at("steps")) {
         CHECK(step.contains("step"));

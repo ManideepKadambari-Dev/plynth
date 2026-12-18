@@ -649,6 +649,9 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!options.name.empty() || !options.into.empty() || !options.to.empty()) {
         return badArguments(command, "bad_arguments", "--name, --into and --to belong to 'export groups'.");
     }
+    if (!options.format.empty() && parseFormat(command, options.format, failed) == nullptr) {
+        return failed;
+    }
     const std::filesystem::path folder = resolveProjectFolder(context, options.project);
     Document document;
     if (!openProject(command, folder, document, failed, true)) {

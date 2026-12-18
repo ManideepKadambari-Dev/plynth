@@ -654,7 +654,7 @@ Json exportOutput(const Json& params, const std::string& mode)
         }
         if (shaping.value("exterior_only", false) && !params["groups"].empty()) {
             const std::string stem = pathFrom(params["groups"][0]["file"].get<std::string>()).stem().string();
-            const std::string exteriorFile = stem + "_Exterior.fbx";
+            const std::string exteriorFile = stem + "_Exterior" + pathFrom(params["groups"][0]["file"].get<std::string>()).extension().string();
             const std::string exteriorData = stem + "_exterior.json";
             const std::string exteriorMesh = (params["profile"] == "unreal" ? "SM_" : "") + stem + "_Exterior";
             writeFile(folder / pathFrom(exteriorFile), "FAKEEXTERIOR");
