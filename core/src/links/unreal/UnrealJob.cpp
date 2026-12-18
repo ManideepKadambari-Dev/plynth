@@ -232,6 +232,30 @@ Json libraryJob(const EngineDelivery& delivery)
 Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
 {
     Json meshes = Json::array();
+    // A native export has no group files. Its building meshes are in the link bundle, which the Plynth Link plugin
+    // builds, so they form one entry whose file is the bundle.
+    if (exported.engine == BuildEngine::Native && !exported.linkBundleFile.empty()) {
+        if (parts) return meshes;
+        std::ifstream in(exported.linkBundleFile, std::ios::binary);
+        const Json bundle = in ? Json::parse(in, nullptr, false) : Json(nullptr);
+        const std::string file = pathToUtf8(exported.linkBundleFile.filename());
+        const std::string stem = pathToUtf8(exported.linkBundleFile.stem());
+        if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return meshes;
+        Json assets = Json::array();
+        for (const Json& mesh : bundle["meshes"]) {
+            if (!mesh.is_object() || mesh.contains("library") || !mesh.contains("asset") || !mesh["asset"].is_string()) continue;
+            const std::string name = mesh["asset"].get<std::string>();
+            if (!isAssetName(name) || !takenAssets.insert(lowered(name)).second) continue;
+            const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
+            assets.push_back(Json{{"asset", name}, {"translucent", translucent}});
+        }
+        const std::string building = bundle.contains("building") && bundle["building"].is_string() ? bundle["building"].get<std::string>() : stem;
+        const std::string actor = assetName(building);
+        if (!assets.empty() && takenActors.insert(lowered(actor)).second) {
+            meshes.push_back(Json{{"group", "shell"}, {"file", file}, {"actor", actor}, {"assets", std::move(assets)}});
+        }
+        return meshes;
+    }
     for (const ExportFileOutput& file : exported.fileOutputs) {
         if ((file.role == "parts") != parts) continue;
         const fs::path name = pathFromUtf8(file.file);

@@ -186,7 +186,7 @@
         "additionalProperties": false,
         "properties": {
           "group": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.fbx$" },
+          "file": { "description": "The group file, or for a native export the Plynth Link bundle <Stem>_link.json that the plugin builds every mesh of the entry from.", "type": "string", "pattern": "^([A-Za-z0-9_-]+\\.fbx|[A-Za-z0-9_-]+_link\\.json)$" },
           "actor": { "description": "The label of the group's actor in the level.", "$ref": "#/definitions/assetName" },
           "assets": {
             "description": "The meshes of the group's file as the worker reported them, in file order. The first is the mesh of the group's actor; the others get actors attached to it.",

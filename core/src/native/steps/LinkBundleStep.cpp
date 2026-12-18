@@ -27,7 +27,12 @@ public:
         if (!state || !state->link) return {};
         const NativeScene& scene = context.scene;
         const LibraryPaths* library = state->library ? &*state->library : nullptr;
-        LinkBundleMade made = makeLinkBundle(scene, state->outputRoot, library, state->sentHashes, state->bundleSettings);
+        // The plugin builds under the building's own content folder; the library goes beside it.
+        LinkBundleSettings settings = state->bundleSettings;
+        if (settings.contentRoot == LinkBundleSettings{}.contentRoot && !scene.building.empty()) {
+            settings.contentRoot += "/" + scene.building;
+        }
+        LinkBundleMade made = makeLinkBundle(scene, state->outputRoot, library, state->sentHashes, settings);
         if (!made.status.ok()) return made.status;
         state->meshesWritten = made.written;
         state->meshesKept = made.kept;

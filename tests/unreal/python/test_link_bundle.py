@@ -8,7 +8,8 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import link_bundle  # noqa: E402
+from plynth_unreal import jobfile, link_bundle  # noqa: E402
+from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import meshes  # noqa: E402
 
 UNREAL = fake_engine.UNREAL
@@ -138,6 +139,30 @@ class LinkBundleTests(unittest.TestCase):
         meshes.bring_in(self.ctx, "House.fbx", ["SM_House"], set(), counts=[0, 0])
         self.assertEqual(self.ctx.result.asset_action(MESHES + "/SM_House"), "updated")
         self.assertEqual(self.ctx.mesh_assets["SM_House"], MESHES + "/SM_House")
+
+    def test_a_job_with_no_fbx_takes_every_mesh_from_the_bundle(self):
+        self.write(bundle([mesh_entry("m1", "SM_House"), mesh_entry("m2", "SM_Door")]))
+        self.store.add(StaticMesh(MESHES + "/SM_House", ["Wall_w1"]))
+        self.store.add(StaticMesh(MESHES + "/SM_Door", ["Wall_w1"]))
+        job = {"meshes": [{"group": "shell", "file": "House_link.json", "actor": "House",
+                           "assets": [{"asset": "SM_House", "translucent": False}, {"asset": "SM_Door", "translucent": False}]}]}
+        self.assertTrue(link_bundle.bundle_job(job))
+        self.assertFalse(link_bundle.bundle_job({"meshes": [{"file": "House.fbx"}]}))
+        jobfile.validate_meshes(job["meshes"])
+        link_bundle.prepare(self.ctx, ["SM_House", "SM_Door"])
+        counts = [0, 0]
+        meshes.bring_in_bundled(self.ctx, ["SM_House", "SM_Door"], set(), counts)
+        self.assertEqual(counts, [2, 0])
+        self.assertEqual(self.ctx.mesh_assets["SM_Door"], MESHES + "/SM_Door")
+
+    def test_a_bundle_job_without_the_plugin_stops_with_a_plain_message(self):
+        self.write(bundle([mesh_entry("m1", "SM_House")]))
+        del UNREAL.PlynthLinkLibrary
+        link_bundle.prepare(self.ctx, ["SM_House"])
+        UNREAL.PlynthLinkLibrary = FakeLibrary
+        with self.assertRaises(LinkError) as raised:
+            meshes.bring_in_bundled(self.ctx, ["SM_House"], set(), [0, 0])
+        self.assertIn("Plynth Link plugin", str(raised.exception))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,9 @@
 #include "../SchemaSupport.h"
 
 #include <plynth/core/Build.h>
+#include <plynth/core/EngineLink.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/UnrealLink.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/native/LinkBundle.h>
@@ -179,4 +181,54 @@ TEST_CASE("a native link export with a library writes the manifest and counts th
     requireOk(again.status);
     CHECK(again.libraryMade == 0);
     CHECK(again.libraryReused == 1);
+}
+
+TEST_CASE("a native link export gives the Unreal job its meshes from the bundle", "[core][native][library]") {
+    TempDir dir("nlib-job");
+    Project project = makeNewProject();
+    project.settings.name = "Sample";
+    NativeScene scene = sampleScene(dir.path());
+    fs::create_directories(buildFolder(dir.path()));
+    requireOk(writeGlb(scene, buildFolder(dir.path()) / std::string(kBuildGlbFileName)));
+    const fs::path work = buildFolder(dir.path()) / "links" / "unreal";
+    ExportRequest r;
+    r.projectFolder = dir.path();
+    r.project = project;
+    r.engine = BuildEngine::Native;
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.library = libraryPaths(dir.path() / "lib");
+    r.outputFolder = work / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+
+    EngineDelivery delivery;
+    delivery.projectFolder = dir.path();
+    delivery.project = project;
+    delivery.exported = &report;
+    delivery.workFolder = work;
+    delivery.jobId = "link-test";
+    delivery.engine = BuildEngine::Native;
+    const nlohmann::json job = nlohmann::json::parse(makeUnrealJob(delivery, UnrealJobChecks{}, work / "result.json").dump());
+    REQUIRE(job.at("meshes").size() == 1);
+    const nlohmann::json& entry = job.at("meshes")[0];
+    CHECK(entry.at("file") == "Sample_link.json");
+    CHECK(entry.at("group") == "shell");
+    CHECK_FALSE(entry.at("assets").empty());
+    for (const nlohmann::json& asset : entry.at("assets")) CHECK(asset.at("asset").get<std::string>().rfind("SM_", 0) == 0);
+
+    // The bundle puts building meshes flat in Meshes and library meshes in the shared library, under the building.
+    std::ifstream in(report.linkBundleFile, std::ios::binary);
+    const nlohmann::json bundle = nlohmann::json::parse(in);
+    CHECK(bundle.at("settings").at("content_root") == "/Game/Plynth/Sample");
+    bool library = false;
+    for (const nlohmann::json& mesh : bundle.at("meshes")) {
+        if (mesh.contains("library")) {
+            library = true;
+            CHECK(mesh.at("folder") == "Assets/ChairOak");
+        } else {
+            CHECK(mesh.at("folder") == "Meshes");
+        }
+    }
+    CHECK(library);
 }

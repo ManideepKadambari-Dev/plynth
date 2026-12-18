@@ -9,6 +9,7 @@
 #include "plynth/core/native/LibraryGlb.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <map>
 #include <set>
@@ -29,6 +30,22 @@ std::string assetName(const std::string& text)
         out.push_back(plain ? c : '_');
     }
     return out.empty() ? std::string("Mesh") : out;
+}
+
+// "chair_oak" gives "ChairOak": the folder name of a library asset in the engine's shared library.
+std::string pascalName(const std::string& text)
+{
+    std::string out;
+    bool upper = true;
+    for (const char c : text) {
+        if (!std::isalnum(static_cast<unsigned char>(c))) {
+            upper = true;
+            continue;
+        }
+        out.push_back(upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c);
+        upper = false;
+    }
+    return out.empty() ? std::string("Asset") : out;
 }
 
 // The size of a file, or zero.
@@ -83,7 +100,8 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
         if (found != assemblyByHash.end()) {
             out.id = found->second->id;
             out.asset = assetName(found->second->asset);
-            out.folder = found->second->folder;
+            // Every building mesh is built flat into the building's Meshes folder, as the import steps expect.
+            out.folder = std::string(kLinkMeshesFolder);
         } else {
             out.id = "mesh_" + mesh.hash.substr(0, 12);
             out.asset = assetName(mesh.name);
@@ -92,6 +110,8 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
         const auto lib = libraryOf.find(i);
         if (lib != libraryOf.end()) {
             out.library = lib->second;
+            // The plugin builds a library mesh at <library root>/Assets/<AssetPascal>/<name>, where the library steps look.
+            out.folder = "Assets/" + pascalName(lib->second.asset);
             const GlbMeshFile cached = libraryMeshFile(*library, mesh);
             if (!cached.status.ok()) {
                 made.status = cached.status;

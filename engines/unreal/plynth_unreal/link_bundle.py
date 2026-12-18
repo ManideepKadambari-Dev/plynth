@@ -29,6 +29,17 @@ def plugin_ready():
         return False
 
 
+# Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
+# plugin builds every mesh of the entry from the bundle.
+def is_bundle_file(name):
+    return str(name).endswith("_link.json")
+
+
+# Returns True when the job's meshes come from the link bundle, so a moving piece's mesh sits in Meshes with the rest.
+def bundle_job(job):
+    return any(is_bundle_file(mesh.get("file", "")) for mesh in job.get("meshes") or [])
+
+
 # Returns the path of the job's link bundle, or None when the export wrote none. The bundle sits beside the assembly
 # file and shares its stem.
 def bundle_path(ctx):

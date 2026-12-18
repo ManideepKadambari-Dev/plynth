@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, ies_profiles, jobfile, kit_shared, looks, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, ies_profiles, jobfile, kit_shared, link_bundle, looks, mesh_settings, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -327,7 +327,7 @@ def import_places(ctx):
         return library_mesh_path(ctx, mesh["asset"], {"variant": variant})
     return {"shell": ctx.meshes_folder, "part": ctx.meshes_folder, "far": ctx.meshes_folder,
             "exterior": ctx.meshes_folder,
-            "opening": ctx.openings_folder, "library": library}
+            "opening": ctx.meshes_folder if link_bundle.bundle_job(ctx.job) else ctx.openings_folder, "library": library}
 
 
 # Returns the cull distance in metres of each mesh of the placements file that has one, by its package path and by its
