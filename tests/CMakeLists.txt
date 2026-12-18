@@ -28,6 +28,7 @@ add_executable(plynth_core_tests
     core/RecentProjectsTests.cpp
     core/ProcessTests.cpp
     core/BlenderTests.cpp
+    core/BlenderRunTests.cpp
     core/BlenderDownloadTests.cpp
     core/BlenderJobTests.cpp
     core/SetupCheckTests.cpp
@@ -46,8 +47,6 @@ add_executable(plynth_core_tests
     core/ItemAssetsTests.cpp
     core/ItemsTests.cpp
     core/GeneratorsTests.cpp
-    core/AddonsTests.cpp
-    core/AddonFolderTests.cpp
     core/GeneratorBuildTests.cpp
     core/GeneratorJobTests.cpp
     core/GeneratorCommandsTests.cpp

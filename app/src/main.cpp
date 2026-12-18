@@ -702,10 +702,7 @@ int main(int argc, char* argv[])
     parser.addOption(addSamplesOption);
     QCommandLineOption addSampleGeneratorsOption(QStringLiteral("add-sample-generators"),
                                                  QStringLiteral("Copy the sample generators as the Catalog menu does. For checks only."));
-    QCommandLineOption checkAddonsOption(QStringLiteral("check-addons"),
-                                         QStringLiteral("Run the add-on check as the Catalog menu does, then wait for it. For checks only."));
     parser.addOption(addSampleGeneratorsOption);
-    parser.addOption(checkAddonsOption);
     parser.addOption(addAssetMaterialOption);
     parser.addOption(catalogOption);
     parser.addOption(selectAssetOption);
@@ -1580,8 +1577,6 @@ int main(int argc, char* argv[])
     }
     if (parser.isSet(addSampleGeneratorsOption))
         window.addSampleGenerators();
-    if (parser.isSet(checkAddonsOption))
-        window.checkAddonsAndWait();
     if (parser.isSet(addSamplesOption))
         QTimer::singleShot(0, &window, [&window]() { window.addSampleMaterials(); });
     if (parser.isSet(packDialogOption)) {

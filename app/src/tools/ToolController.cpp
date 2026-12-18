@@ -288,9 +288,8 @@ void ToolController::refreshOverlay()
 {
     const std::string id = focus_ != nullptr ? focus_->floorId().toStdString() : std::string();
     const plynth::GeneratorLibrary* generators = library_ != nullptr ? &library_->generators() : nullptr;
-    const std::optional<plynth::AddonCache>* addons = library_ != nullptr ? &library_->addonCache() : nullptr;
-    canvas_->setOverlay(id.empty() ? buildOverlay(document_.plan(), catalog(), generators, addons)
-                                   : buildOverlay(document_.plan(), id, catalog(), generators, addons));
+    canvas_->setOverlay(id.empty() ? buildOverlay(document_.plan(), catalog(), generators)
+                                   : buildOverlay(document_.plan(), id, catalog(), generators));
     canvas_->setGridStep(gridStepPixels());
 }
 
@@ -1012,12 +1011,6 @@ bool ToolController::placeGenerator(const QString& generatorId, plynth::Vec2 wan
         return false;
     if (library_ == nullptr || library_->generators().find(generatorId.toStdString()) == nullptr) {
         showMessage(tr("That generator is not in the library."));
-        return false;
-    }
-    const plynth::GeneratorInfo& info = *library_->generators().find(generatorId.toStdString());
-    const plynth::GeneratorState state = plynth::generatorState(info, library_->addonCache());
-    if (state.availability == plynth::GeneratorAvailability::NeedsAddon) {
-        showMessage(fromCore(state.message));
         return false;
     }
     std::optional<plynth::Item> made = generatorItem(generatorId);

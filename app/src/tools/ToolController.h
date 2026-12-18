@@ -140,8 +140,8 @@ public:
     bool placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free,
                     plynth::ItemMountKind mount = plynth::ItemMountKind::None);
     // Places a generator from the library on the shown floor at a wanted place, snapped, with its default
-    // values and the floor's ceiling height, and selects the new item. An unknown generator or one whose
-    // add-on is off is refused with a message. Returns true when placed.
+    // values and the floor's ceiling height, and selects the new item. An unknown generator is refused with a
+    // message. Returns true when placed.
     bool placeGenerator(const QString& generatorId, plynth::Vec2 wanted, bool free);
     // Makes the item a generator item would be at the default values, for the footprint preview. Empty when
     // the generator is unknown.

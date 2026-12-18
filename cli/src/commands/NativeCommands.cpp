@@ -199,7 +199,6 @@ Answer blenderScene(const std::string& command, const RunContext& context, const
     build.project = project;
     build.library = library;
     build.blender = choice.install;
-    build.addonSource = blenderUserFolders(choice.install).extensions;
     build.full = true;
     build.reuse = false;
     build.engine = BuildEngine::Blender;

@@ -1,6 +1,5 @@
 #include <plynth/core/Generators.h>
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/catalog/AssetInfo.h>
 
@@ -17,6 +16,7 @@
 
 namespace plynth {
 
+using Json = nlohmann::ordered_json;
 namespace fs = std::filesystem;
 
 namespace {
@@ -430,17 +430,6 @@ double lengthOf(const GeneratorLength& length, const std::vector<GeneratorParamV
     return (number ? *number : 0.0) * length.times + length.plus;
 }
 
-// The names of add-ons for a sentence: "Archimesh", "A and B", "A, B and C".
-std::string addonList(const std::vector<std::string>& names)
-{
-    std::string text;
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        if (i > 0) text += (i + 1 == names.size()) ? " and " : ", ";
-        text += addonDisplayName(names[i]);
-    }
-    return text;
-}
-
 // Sorts values by id.
 void sortById(std::vector<GeneratorParamValue>& values)
 {
@@ -527,23 +516,6 @@ GeneratorFile parseGeneratorSource(std::string_view source, std::string_view id)
     info.id = std::string(id);
     if (!readText(json, "name", {}, kMaxNameLength, true, info.name, out)) return out;
     if (!readText(json, "description", {}, kMaxDescriptionLength, false, info.description, out)) return out;
-
-    if (json.contains("addons")) {
-        const Json& list = json["addons"];
-        if (!list.is_array()) return refused("The add-ons must be a list.", "/addons");
-        for (std::size_t i = 0; i < list.size(); ++i) {
-            const std::string where = "/addons/" + std::to_string(i);
-            if (!list[i].is_string() || !isGeneratorId(list[i].get<std::string>())) {
-                return refused("An add-on name must use lower case letters, digits and \"_\".", where);
-            }
-            const std::string name = list[i].get<std::string>();
-            if (std::find(info.addons.begin(), info.addons.end(), name) != info.addons.end()) {
-                return refused("The add-on \"" + name + "\" is listed twice.", where);
-            }
-            info.addons.push_back(name);
-        }
-        std::sort(info.addons.begin(), info.addons.end());
-    }
 
     const Json& params = json["params"];
     if (!params.is_array() || params.empty()) return refused("There must be at least one parameter.", "/params");
@@ -839,51 +811,13 @@ std::vector<std::string> generatorMaterialParams(const GeneratorInfo& info)
     return ids;
 }
 
-// The name used in answers.
-std::string_view generatorAvailabilityName(GeneratorAvailability availability)
-{
-    switch (availability) {
-    case GeneratorAvailability::Available: return "available";
-    case GeneratorAvailability::NeedsAddon: return "needs_addon";
-    case GeneratorAvailability::Unknown: return "unknown";
-    }
-    return "available";
-}
-
-// Works out whether a generator can run.
-GeneratorState generatorState(const GeneratorInfo& info, const std::optional<AddonCache>& addons)
-{
-    GeneratorState state;
-    if (info.addons.empty()) return state;
-    if (!addons) {
-        const bool one = info.addons.size() == 1;
-        state.availability = GeneratorAvailability::Unknown;
-        state.message = "Needs the " + addonList(info.addons) + (one ? " add-on" : " add-ons") +
-                        ". Check the add-ons to see if " + (one ? "it is" : "they are") + " enabled.";
-        return state;
-    }
-    for (const std::string& name : info.addons) {
-        if (!addonEnabled(*addons, name)) state.missingAddons.push_back(name);
-    }
-    if (state.missingAddons.empty()) return state;
-    std::sort(state.missingAddons.begin(), state.missingAddons.end());
-    state.availability = GeneratorAvailability::NeedsAddon;
-    const bool one = state.missingAddons.size() == 1;
-    state.message = "Needs the " + addonList(state.missingAddons) + (one ? " add-on, which is" : " add-ons, which are") +
-                    " not enabled in Blender.";
-    return state;
-}
-
 // A lookup for the item checks.
-GeneratorItemLookup generatorItemLookupFor(const GeneratorLibrary& library, const std::optional<AddonCache>& addons)
+GeneratorItemLookup generatorItemLookupFor(const GeneratorLibrary& library)
 {
-    return [&library, addons](const GeneratorUse& use) -> std::optional<GeneratorItemState> {
+    return [&library](const GeneratorUse& use) -> std::optional<GeneratorItemState> {
         const GeneratorInfo* info = library.find(use.name);
         if (!info) return std::nullopt;
-        const GeneratorState state = generatorState(*info, addons);
         GeneratorItemState item;
-        item.available = state.availability != GeneratorAvailability::NeedsAddon;
-        if (!item.available) item.unavailableReason = state.message;
         item.valuesFit = checkGeneratorParams(*info, use.params).ok();
         const GeneratorSize size = generatorSize(*info, use.params);
         if (size.status.ok()) item.size = size.size;

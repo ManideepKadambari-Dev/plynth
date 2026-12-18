@@ -4543,14 +4543,13 @@ void PropertiesPanel::refreshItem()
     bool generatorChanged = false;
     const plynth::AssetLookup lookup = catalog != nullptr ? plynth::assetLookupFor(*catalog) : plynth::AssetLookup();
     const plynth::GeneratorItemLookup generatorLookup =
-        isGenerator && host != nullptr ? plynth::generatorItemLookupFor(host->generators(), host->addonCache())
+        isGenerator && host != nullptr ? plynth::generatorItemLookupFor(host->generators())
                                        : plynth::GeneratorItemLookup();
     const plynth::AssetMountLookup mountLookup = catalog != nullptr ? plynth::assetMountLookupFor(*catalog) : plynth::AssetMountLookup();
     for (const plynth::ItemProblem& problem : plynth::checkItem(*floor, *item, lookup, generatorLookup, mountLookup)) {
         if (problem.kind == plynth::ItemProblemKind::GeneratorChanged)
             generatorChanged = true;
-        else if (problem.kind == plynth::ItemProblemKind::MissingGenerator ||
-                 problem.kind == plynth::ItemProblemKind::GeneratorUnavailable) {
+        else if (problem.kind == plynth::ItemProblemKind::MissingGenerator) {
         } else if (problem.kind == plynth::ItemProblemKind::MissingAsset)
             state << tr("Missing asset");
         else if (problem.kind == plynth::ItemProblemKind::SizeChanged) {
@@ -4914,11 +4913,8 @@ void PropertiesPanel::refreshGenerator(const plynth::Item& item, const plynth::G
     if (info == nullptr) {
         note = tr("The generator %1 is not in the library. Its values are kept.").arg(fromCore(item.generator->name));
     } else {
-        const plynth::GeneratorState state = plynth::generatorState(*info, controller_.library()->addonCache());
-        note = fromCore(state.message);
         if (changed)
-            note += (note.isEmpty() ? QString() : QStringLiteral(" ")) +
-                    tr("The generator changed since this item was placed. Press Update to fit it.");
+            note = tr("The generator changed since this item was placed. Press Update to fit it.");
     }
     genNote_->setText(note);
     genNote_->setVisible(!note.isEmpty());

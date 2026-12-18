@@ -229,7 +229,7 @@ bool openOptionalCatalog(const std::string& command, const RunContext& context, 
     return true;
 }
 
-// The library an item answer reads: the asset catalog and the generators with their add-on cache. have is
+// The library an item answer reads: the asset catalog and the generators. have is
 // false when no library could be opened, and then asset and generator states are unknown.
 struct ItemLibrary {
     OpenedCatalog opened;
@@ -253,7 +253,7 @@ bool openItemLibrary(const std::string& command, const RunContext& context, cons
         return false;
     }
     if (lib.have) {
-        lib.generators = loadGeneratorEnv(lib.opened.paths, lib.opened.settings, std::nullopt);
+        lib.generators = loadGeneratorEnv(lib.opened.paths);
     }
     return true;
 }
@@ -533,16 +533,12 @@ Status applyParamTexts(const GeneratorInfo& info, std::vector<GeneratorParamValu
 }
 
 // Gives a new item the generator named by --generator with the defaults and the --param values. NotFound for
-// an unknown generator, InvalidValue for one that needs an add-on that is off or a value that does not fit.
+// an unknown generator, InvalidValue for a value that does not fit.
 Status chooseGenerator(const GeneratorEnv& env, const LibraryPaths& library, const std::string& id,
                        const std::vector<std::string>& texts, double ceilingHeight, Item& item) {
     const GeneratorInfo* info = env.library.find(id);
     if (info == nullptr) {
         return fail(ErrorCode::NotFound, "There is no generator " + id + " in the library.");
-    }
-    const GeneratorState state = generatorState(*info, env.cache);
-    if (state.availability == GeneratorAvailability::NeedsAddon) {
-        return fail(ErrorCode::InvalidValue, state.message);
     }
     std::vector<GeneratorParamValue> values = defaultGeneratorParams(*info, ceilingHeight);
     const Status applied = applyParamTexts(*info, values, texts, library);

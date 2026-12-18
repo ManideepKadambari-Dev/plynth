@@ -4,7 +4,6 @@
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/Blender.h>
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildPreview.h>
@@ -765,15 +764,14 @@ TEST_CASE("readBuiltMaterials reads the asset of a furniture material", "[core][
 
 namespace {
 
-// Writes a generator file into the library that needs the given add-ons.
-void writeTestGenerator(const fs::path& folder, const std::string& id, const std::string& addons)
+// Writes a plain generator file into the library.
+void writeTestGenerator(const fs::path& folder, const std::string& id)
 {
     fs::create_directories(folder);
     std::ofstream(folder / (id + ".py"), std::ios::binary)
         << "\"\"\"plynth-generator\n"
         << R"({"format": "plynth-generator", "version": 1, "name": "Test part", "description": "A part for tests.", )"
-        << R"("addons": )" << addons
-        << R"(, "size": {"width": 0.5, "depth": 0.5, "height": 1.0}, )"
+        << R"("size": {"width": 0.5, "depth": 0.5, "height": 1.0}, )"
         << R"("params": [{"id": "amount", "label": "Amount", "type": "number", "default": 1.0}]})"
         << "\n\"\"\"\n\ndef generate(gen):\n    return []\n";
 }
@@ -802,21 +800,11 @@ std::vector<std::string> fakeTasks(const BuildRequest& request)
     return tasks;
 }
 
-// The generator_unavailable problems of a report.
-std::vector<BuildProblem> unavailableProblems(const BuildReport& report)
-{
-    std::vector<BuildProblem> found;
-    for (const BuildProblem& p : report.problems) {
-        if (p.code == "generator_unavailable") found.push_back(p);
-    }
-    return found;
-}
-
 }
 
 TEST_CASE("runBuild puts the library's generators into the job and counts them", "[core][build][run][generators]") {
     BuildFixture f("run-generators");
-    writeTestGenerator(f.request.library->generators, "post", "[]");
+    writeTestGenerator(f.request.library->generators, "post");
     placeGenerator(f.request, "post", "g1");
     f.request.run.factoryStartup = false;
 
@@ -880,44 +868,6 @@ TEST_CASE("the build report writes counts.generators and reads only a count", "[
     read = readBuildReport(tmp.path());
     plynth::test::requireOk(read.status);
     REQUIRE(read.report.counts.generators == 0);
-}
-
-TEST_CASE("a build that would copy nothing never asks Blender for its add-ons", "[core][build][run][generators]") {
-    BuildFixture f("run-generators-no-probe");
-    writeTestGenerator(f.request.library->generators, "plain", "[]");
-    writeTestGenerator(f.request.library->generators, "needs", R"(["plynth_test_addon"])");
-    std::size_t warnings = 0;
-
-    SECTION("no source")
-    {
-        placeGenerator(f.request, "needs", "g1");
-    }
-    SECTION("the extensions folder as the source and only plain generators")
-    {
-        placeGenerator(f.request, "plain", "g1");
-        f.request.addonSource = blenderUserFolders(f.request.blender).extensions;
-        REQUIRE_FALSE(f.request.addonSource.empty());
-    }
-    SECTION("another folder as the source")
-    {
-        placeGenerator(f.request, "needs", "g1");
-        f.request.addonSource = f.lib.tmp.path() / "elsewhere";
-        warnings = 1;
-    }
-
-    const BuildReport report = runBuild(f.request);
-    plynth::test::requireOk(report.status);
-    REQUIRE(fakeTasks(f.request) == std::vector<std::string>{"build"});
-    REQUIRE(report.counts.generators == 1);
-    const std::vector<BuildProblem> found = unavailableProblems(report);
-    REQUIRE(found.size() == warnings);
-    for (const BuildProblem& p : found) {
-        REQUIRE(p.severity == BuildSeverity::Warning);
-        REQUIRE(p.object.empty());
-        REQUIRE(p.step == "check");
-    }
-    const nlohmann::json job = nlohmann::json::parse(plynth::test::readTextFile(f.projectFolder / "build" / "job.json"));
-    REQUIRE(job["params"]["floors"][0]["generator_items"].size() == 1);
 }
 
 TEST_CASE("a build lists the glow of the light strip in materials.json and reads it back", "[core][build][run][materials]") {

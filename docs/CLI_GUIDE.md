@@ -7266,7 +7266,7 @@ These commands are about your computer, not about one project. They never open a
 
 All of them read the machine settings file. `settings show` tells you where it is. By default it is `%APPDATA%\Plynth\settings.json`. Set the environment variable `PLYNTH_CONFIG_DIR` to a folder to use another settings file, which is how scripts and tests keep away from the real one. `PLYNTH_BLENDER` names a `blender.exe` (or the folder that holds it).
 
-**Which Blender is used.** Plynth takes the first of these that is set: the `--blender <exe>` option, the `PLYNTH_BLENDER` variable (when not empty), the Blender saved in the settings, and last the search of the usual install places. A Blender you name with the option or the variable is the only one that is started. If it is missing or cannot be used, the command says so and stops. It does not fall back to another install. An empty path, `--blender ""`, also counts as given: a command that runs Blender answers `blender_not_found` before it does any work, and `doctor` and `library integrations` report Blender as missing and the add-ons as `not_checked`.
+**Which Blender is used.** Plynth takes the first of these that is set: the `--blender <exe>` option, the `PLYNTH_BLENDER` variable (when not empty), the Blender saved in the settings, and last the search of the usual install places. A Blender you name with the option or the variable is the only one that is started. If it is missing or cannot be used, the command says so and stops. It does not fall back to another install. An empty path, `--blender ""`, also counts as given: a command that runs Blender answers `blender_not_found` before it does any work, and `doctor` and `library integrations` report Blender as missing and BlenderKit as `not_checked`.
 
 Commands that use the library take `--library <folder>` to use another library than the one in the settings. Commands that run Blender (`assets import`, `assets inbox`, `assets rescan`, `assets thumbnail`, `materials import`, `materials inbox`, `materials thumbnail`, `library rescan`, `library integrations`, `build`, `export` and `doctor`) take `--blender <exe>` to use another Blender than the one the setup check chooses. Ids (`chair`, `living`) use lower case letters, digits and `_`, start with a letter, and are at most 64 characters. Tags use lower case letters, digits, `_` and `-`.
 
@@ -7274,7 +7274,7 @@ The examples below ran against a fresh library in `D:\Demo`, with the sample cha
 
 ### doctor
 
-Checks the machine: Blender, the library and projects folders, the graphics driver and the optional add-ons. It only looks. It installs nothing, downloads nothing and changes no setting. The same check is the Setup check screen in the app, and [Setting up Plynth](SETUP.md) explains each item.
+Checks the machine: Blender, the library and projects folders, the graphics driver and the signed-in BlenderKit add-on. It only looks. It installs nothing, downloads nothing and changes no setting. The same check is the Setup check screen in the app, and [Setting up Plynth](SETUP.md) explains each item.
 
 ```
 plynth doctor
@@ -7284,29 +7284,29 @@ plynth doctor --blender "C:\Program Files\Blender Foundation\Blender 5.2\blender
 
 Options:
 
-- `--no-addons`: skip the add-on probe, so your saved preferences are not read. The add-on items then say `not_checked`, and `probed` is false. This is faster. Blender is still started briefly with `--version` to read its version.
+- `--no-addons`: skip the BlenderKit probe, so your saved preferences are not read. The BlenderKit item then says `not_checked`, and `probed` is false. This is faster. Blender is still started briefly with `--version` to read its version.
 - `--blender <file>`: check this `blender.exe` and no other. It beats `PLYNTH_BLENDER` and the saved setting. Nothing is saved.
 
-Without `--no-addons`, doctor starts Blender once in the background, which takes a few seconds. That run uses Blender's factory settings and a private folder of Plynth's, so it does not load your add-ons or touch your Blender folders. To tell you which add-ons are on and whether BlenderKit has a sign-in, the check reads your saved Blender preferences file (`userpref.blend`) as plain data, and only reads it. When BlenderKit is on and that file holds no key, it may also read BlenderKit's `config\preferences.json`, only to see whether a sign in exists. It never starts an add-on, never changes or copies the file, and never shows the key. It only learns whether a key exists. If the preferences file cannot be understood (for example a Blender version Plynth does not know), the add-on items say `not_checked`. The answer always has `ok` true and exit code 0, even when something is missing. A script reads `ready`, which is true when no required item is missing or too old.
+Without `--no-addons`, doctor starts Blender once in the background, which takes a few seconds. That run uses Blender's factory settings and a private folder of Plynth's, so it does not load your add-ons or touch your Blender folders. To tell you whether BlenderKit is on and has a sign-in, the check reads your saved Blender preferences file (`userpref.blend`) as plain data, and only reads it. When BlenderKit is on and that file holds no key, it may also read BlenderKit's `config\preferences.json`, only to see whether a sign in exists. It never starts an add-on, never changes or copies the file, and never shows the key. It only learns whether a key exists. If the preferences file cannot be understood (for example a Blender version Plynth does not know), the BlenderKit item says `not_checked`. The answer always has `ok` true and exit code 0, even when something is missing. A script reads `ready`, which is true when no required item is missing or too old.
 
 ```json
-{"ok":true,"command":"doctor","result":{"ready":true,"first_run":false,"updated":true,"probed":false,"items":[{"id":"blender","name":"Blender","required":true,"state":"found","version":"5.2.0","path":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe","detail":"Blender 5.2.0 LTS (hash fbe6228777e7 built 2026-07-14 01:35:40) found.","action":"","link":"","affects":[]},{"id":"library_folder","name":"Library folder","required":true,"state":"found","version":null,"path":"D:/Demo/Library","detail":"The library is ready.","action":"","link":"","affects":[]},{"id":"graphics_driver","name":"Graphics driver","required":true,"state":"not_checked","version":null,"path":null,"detail":"Checked by the app when it starts the 3D preview.","action":"","link":"","affects":[]},{"id":"addon_blenderkit","name":"BlenderKit add-on","required":false,"state":"not_checked","version":null,"path":null,"detail":"Add-ons were not checked this time.","action":"","link":"https://www.blendkit.com/","affects":["importing assets from BlenderKit"]}],"blender_installs":[{"path":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe","version":"5.2.0","version_text":"Blender 5.2.0 LTS (hash fbe6228777e7 built 2026-07-14 01:35:40)","support":"supported","sources":["program_folder","registry"],"selected":true,"problem":null}]}}
+{"ok":true,"command":"doctor","result":{"ready":true,"first_run":false,"updated":true,"probed":false,"items":[{"id":"blender","name":"Blender","required":true,"state":"found","version":"5.2.0","path":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe","detail":"Blender 5.2.0 LTS (hash fbe6228777e7 built 2026-07-14 01:35:40) found.","action":"","link":"","affects":[]},{"id":"library_folder","name":"Library folder","required":true,"state":"found","version":null,"path":"D:/Demo/Library","detail":"The library is ready.","action":"","link":"","affects":[]},{"id":"graphics_driver","name":"Graphics driver","required":true,"state":"not_checked","version":null,"path":null,"detail":"Checked by the app when it starts the 3D preview.","action":"","link":"","affects":[]},{"id":"addon_blenderkit","name":"BlenderKit add-on","required":true,"state":"not_checked","version":null,"path":null,"detail":"Add-ons were not checked this time.","action":"","link":"https://www.blendkit.com/","affects":["importing assets from BlenderKit"]}],"blender_installs":[{"path":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe","version":"5.2.0","version_text":"Blender 5.2.0 LTS (hash fbe6228777e7 built 2026-07-14 01:35:40)","support":"supported","sources":["program_folder","registry"],"selected":true,"problem":null}]}}
 ```
 
-The example is shortened. The real answer lists every item, in this order: `blender`, `blender_version`, `library_folder`, `projects_folder`, `graphics_driver`, then the add-ons `addon_blenderkit`, `addon_archimesh`, `addon_home_builder`, `addon_bool_tool`, `addon_asset_optimizer`, `addon_bagapie`.
+The example is shortened. The real answer lists every item, in this order: `blender`, `blender_version`, `library_folder`, `projects_folder`, `graphics_driver`, then `addon_blenderkit`.
 
 Each item has:
 
 | Field | Meaning |
 |---|---|
 | `id`, `name` | Which item it is. |
-| `required` | True when the item blocks importing now and Build and Export later. The add-ons are never required. |
+| `required` | True when the item blocks importing, Build and Export until it is found. Blender, its version, the library and projects folders, the graphics driver and `addon_blenderkit` are required. BlenderKit not signed in is `missing` and blocks. |
 | `state` | `found`, `missing`, `too_old`, `needs_attention` or `not_checked`. |
 | `version`, `path` | What was found. `null` when unknown. |
 | `detail` | One sentence on what was found. |
 | `action` | One sentence on what to do. Empty when nothing is needed. |
 | `link` | An official page, or an empty string. |
-| `affects` | For add-ons, what stays switched off without it. |
+| `affects` | What stays switched off without it. |
 | `offer_download` | Only on the `blender` item, and only when no usable Blender was found: `plynth blender get` can fetch the official portable Blender. Left out otherwise. |
 
 `first_run` is true when no settings file exists yet. `updated` is true when the last passing setup check was made by another Plynth version. `blender_installs` lists every Blender found, newest first, with `support` (`supported`, `too_old` or `untested`) and where it was found. The shape is in `schema/setup-report.schema.json`.
@@ -8428,32 +8428,23 @@ Generators are Python files in the library's `generators` folder that make furni
 
 ### generator list
 
-Lists the generators of the library with their names, parameters, the add-ons they need and whether those are on, and the files that were refused with the reason.
+Lists the generators of the library with their names and parameters, and the files that were refused with the reason.
 
 ```
 plynth generator list
-plynth generator list --probe
 ```
 
-`--probe` asks Blender which add-ons are enabled first, as `generator check-addons` does. Without it the last answer of that check is used. It takes `--library` and `--blender`.
+It takes `--library`.
 
 ### generator info
 
-Describes one generator: its parameters with their kinds, defaults and ranges, the add-ons it needs and its default size.
+Describes one generator: its parameters with their kinds, defaults and ranges and its default size.
 
 ```
 plynth generator info spiral_stair
 ```
 
 `not_found` for a generator the library does not have.
-
-### generator check-addons
-
-Asks Blender which add-ons are enabled and keeps the answer for `generator list`, the build and the app, as Catalog > Check add-ons does. Blender runs in the background with a clean startup and reads your add-on settings as data, so none of your add-ons runs during the check. It takes `--library` and `--blender`.
-
-```
-plynth generator check-addons
-```
 
 ## Integrations
 
@@ -8470,7 +8461,7 @@ plynth library integrations --no-addons
 
 Options:
 
-- `--no-addons`: skip the add-on probe, so your saved preferences are not read. An integration that needs an add-on is then `not_checked`. Blender is still started briefly with `--version`.
+- `--no-addons`: skip the add-on probe, so your saved preferences are not read. BlenderKit is then `not_checked`. Blender is still started briefly with `--version`.
 - `--blender <exe>`: check this Blender and no other. It beats `PLYNTH_BLENDER` and the saved setting. Nothing is saved.
 
 Without `--no-addons` the add-on check is the one of [doctor](#doctor). It runs none of your add-ons and only reads your saved preferences as data.

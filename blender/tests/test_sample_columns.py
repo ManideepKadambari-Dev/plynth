@@ -139,7 +139,7 @@ class ColumnBuildTests(GeneratorTest):
         params = self.room_params({generator_id: sample_path(generator_id)}, items)
         params["materials"] = [self.make_material("white_paint", TILE)]
         result = self.build_open(params)
-        for code in ("generator_failed", "generator_size", "generator_unavailable", "collision_failed"):
+        for code in ("generator_failed", "generator_size", "collision_failed"):
             self.assertEqual(self.problems(result, code), [], code)
         self.assertEqual(result["output"]["counts"]["generators"], len(items))
         return cases

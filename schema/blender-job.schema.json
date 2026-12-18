@@ -348,7 +348,7 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["id", "file", "addons"],
+                  "required": ["id", "file"],
                   "additionalProperties": false,
                   "properties": {
                     "id": { "$ref": "#/definitions/catalogId" },

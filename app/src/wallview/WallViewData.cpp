@@ -21,28 +21,13 @@ namespace plynth::app {
 
 namespace {
 
-// The words for a generator item whose add-on is off: "Needs" and the add-on names, or a plain fallback.
-QString needsText(const plynth::GeneratorUse& use, const plynth::GeneratorLibrary* generators,
-                  const std::optional<plynth::AddonCache>& addons)
-{
-    QStringList names;
-    if (generators != nullptr)
-        if (const plynth::GeneratorInfo* info = generators->find(use.name))
-            for (const std::string& addon : plynth::generatorState(*info, addons).missingAddons)
-                names << QString::fromStdString(plynth::addonDisplayName(addon));
-    if (names.isEmpty())
-        return QObject::tr("Add-on needed");
-    return QObject::tr("Needs %1").arg(names.join(QStringLiteral(", ")));
-}
-
 }
 
 // Builds the data for one wall of a floor, as seen from a side.
 WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& wall, plynth::WallSide side,
                                const QString& selectedOpening, const QString& selectedItem,
                                const plynth::AssetCatalog* catalog, const plynth::GeneratorLibrary* generators,
-                               const std::optional<plynth::AddonCache>& addons, const QString& selectedCladding,
-                               const plynth::MaterialCatalog* materials)
+                               const QString& selectedCladding, const plynth::MaterialCatalog* materials)
 {
     WallViewData data;
     const plynth::WallCurve curve = plynth::wallCurve(floor, wall);
@@ -141,7 +126,7 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
     }
     plynth::GeneratorItemLookup generatorLookup;
     if (generators != nullptr)
-        generatorLookup = plynth::generatorItemLookupFor(*generators, addons);
+        generatorLookup = plynth::generatorItemLookupFor(*generators);
     const std::vector<plynth::ItemProblem> itemIssues = plynth::itemProblems(floor, lookup, generatorLookup, mountLookup);
     for (const plynth::Item& item : floor.items) {
         if (!item.wall || *item.wall != wall.id)
@@ -177,10 +162,6 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
             } else if (issue.kind == plynth::ItemProblemKind::MissingGenerator) {
                 entry.missing = true;
                 entry.missingText = QObject::tr("Missing generator");
-            } else if (issue.kind == plynth::ItemProblemKind::GeneratorUnavailable && item.generator.has_value() &&
-                       !entry.missing) {
-                entry.missing = true;
-                entry.missingText = needsText(*item.generator, generators, addons);
             }
         }
         entry.outline << QPointF(entry.offset - entry.width / 2.0, entry.z)

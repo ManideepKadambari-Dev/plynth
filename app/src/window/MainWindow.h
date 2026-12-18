@@ -175,8 +175,6 @@ public:
     bool setGeneratorParam(const QString& assignment);
     // For checks only: the Catalog menu's Add the sample generators.
     void addSampleGenerators();
-    // For checks only: runs the add-on check and returns when it has finished.
-    void checkAddonsAndWait();
     // For checks only: undoes the last change once.
     void undoOnce() { doc_.undo(); }
     // For checks only: chooses the side the wall view is seen from.
@@ -683,7 +681,6 @@ private:
     QAction* addSampleItemsAction_ = nullptr;
     QAction* addShapesAction_ = nullptr;
     QAction* reloadGeneratorsAction_ = nullptr;
-    QAction* checkAddonsAction_ = nullptr;
     QAction* addSampleGeneratorsAction_ = nullptr;
     QAction* openGeneratorsAction_ = nullptr;
     ImportQueue* queue_ = nullptr;

@@ -42,7 +42,6 @@ MATERIAL_CHECKS = Registry("material check")
 EXPORT_STEPS = Registry("export step")
 QUALITY_CHECKS = Registry("quality check")
 EXPORT_PROFILES = Registry("export profile")
-ADDON_BRIDGES = Registry("add-on bridge")
 SHELL_TYPES = Registry("shell type")
 
 

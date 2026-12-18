@@ -570,7 +570,6 @@ std::string_view itemProblemName(ItemProblemKind kind)
     case ItemProblemKind::MissingAsset: return "missing_asset";
     case ItemProblemKind::SizeChanged: return "size_changed";
     case ItemProblemKind::MissingGenerator: return "missing_generator";
-    case ItemProblemKind::GeneratorUnavailable: return "generator_unavailable";
     case ItemProblemKind::GeneratorChanged: return "generator_changed";
     case ItemProblemKind::OffCeiling: return "off_ceiling";
     case ItemProblemKind::WrongMount: return "wrong_mount";
@@ -694,11 +693,6 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
             if (!state) {
                 add(ItemProblemKind::MissingGenerator, {}, label + " uses generator " + name + ", which is not in the library.");
             } else {
-                if (!state->available) {
-                    std::string reason = state->unavailableReason;
-                    if (!reason.empty() && reason.front() >= 'A' && reason.front() <= 'Z') reason.front() = static_cast<char>(reason.front() + ('a' - 'A'));
-                    add(ItemProblemKind::GeneratorUnavailable, {}, label + " " + (reason.empty() ? "cannot be built." : reason));
-                }
                 if (!state->valuesFit) {
                     add(ItemProblemKind::GeneratorChanged, {}, label + " has values that no longer fit generator " + name + ".");
                 } else if (state->size

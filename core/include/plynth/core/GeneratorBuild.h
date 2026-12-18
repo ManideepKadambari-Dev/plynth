@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Addons.h"
 #include "BuildGeometry.h"
 #include "BuildProblem.h"
 #include "Generators.h"
@@ -24,7 +23,7 @@ using Json = nlohmann::ordered_json;
 // blender/plynth/building/generators.py) runs each generator file and places what it makes.
 //
 // Job params, schema/blender-job.schema.json, build task:
-//   "generators": [{"id": "column", "file": "D:/Library/generators/column.py", "addons": []}]
+//   "generators": [{"id": "column", "file": "D:/Library/generators/column.py"}]
 //     each generator a built item uses, once, sorted by id
 //   every floor: "generator_items": [{"id": "i7", "generator": "column",
 //     "params": {"diameter": 0.3, "height": 3.0, "shape": "round", "material": "white_paint"},
@@ -36,8 +35,7 @@ using Json = nlohmann::ordered_json;
 //     and is {} when materialSlots is empty; gen.material(param) gives the material of that name; faces with any
 //     other material get the slot of the first declared material parameter, or kGeneratedSlot when there is none
 // Worker problem codes: generator_failed (error, the item is left out: the file could not be loaded, has no
-// generate function, raised an error, or made no mesh), generator_unavailable (warning, an add-on it needs could
-// not be enabled in the build's Blender; the item is left out), generator_size (warning, what it made reaches
+// generate function, raised an error, or made no mesh), generator_size (warning, what it made reaches
 // more than kGeneratorSizeTolerance past its size on some side). The output counts gain "generators": the items
 // built by generators.
 //
@@ -55,20 +53,16 @@ inline constexpr double kGeneratorSizeTolerance = 0.01; // metres
 // Problem codes core finds in the check step for generator items:
 //   missing_generator (error: not in the library; the item is left out),
 //   generator_broken (error: its file is in the library folder but was refused; the message is the refusal),
-//   generator_unavailable (warning: the add-on cache for the build's Blender says an add-on it needs is off; the
-//   item is left out),
 //   generator_changed (warning: its stored values do not fit the current declaration; the build uses
 //   fitGeneratorParams, and the message lists the notes).
 inline constexpr std::string_view kMissingGeneratorProblem = "missing_generator";
 inline constexpr std::string_view kGeneratorBrokenProblem = "generator_broken";
-inline constexpr std::string_view kGeneratorUnavailableProblem = "generator_unavailable";
 inline constexpr std::string_view kGeneratorChangedProblem = "generator_changed";
 
 // A generator file the job lists.
 struct BuildGenerator {
     std::string id;
     std::filesystem::path file;
-    std::vector<std::string> addons;
 
     bool operator==(const BuildGenerator&) const = default;
 };
@@ -112,7 +106,6 @@ struct GeneratorBuildPlan {
     std::vector<BuildGenerator> generators;    // each generator a built item uses, once, sorted by id
     std::vector<GeneratorFloorBuild> floors;   // one per plan floor, in plan order
     std::vector<std::string> materials;        // every non empty material value of the built items, sorted, once
-    bool needsAddons = false;                  // a built item's generator needs an add-on
     std::vector<BuildProblem> problems;        // in floor order, then item order; step kCheckStep
 
     bool operator==(const GeneratorBuildPlan&) const = default;
@@ -120,10 +113,8 @@ struct GeneratorBuildPlan {
 
 // Works out the generator part of a build. Floor levels come from floorElevations and places from itemPlacement.
 // Asset items are skipped. With no library, nothing is built and nothing is reported (the build reports
-// no_library for every item). addons is the cache, passed only when it matches the build's Blender; without it
-// no item is left out for its add-ons and the worker decides.
-GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibrary* library,
-                                          const std::optional<AddonCache>& addons);
+// no_library for every item).
+GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibrary* library);
 
 // Says whether a material id can be used by the build (it is in the job's materials list).
 using MaterialUsable = std::function<bool(std::string_view materialId)>;

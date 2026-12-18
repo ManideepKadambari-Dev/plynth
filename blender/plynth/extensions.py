@@ -1,14 +1,10 @@
-import glob
 import os
 import re
-import shutil
 
 import bpy
 
 ENV_NAME = "BLENDER_USER_EXTENSIONS"
-SOURCE_ENV_NAME = "PLYNTH_TEST_ADDONS"
 MARKER = ".plynth-prepared"
-KNOWN_ADDONS = ("archimesh", "asset_optimizer", "bagapie", "bool_tool", "home_builder_5")
 USER_FOLDERS = (("BLENDER_USER_CONFIG", "config"), ("BLENDER_USER_SCRIPTS", "scripts"),
                 (ENV_NAME, "extensions"), ("BLENDER_USER_DATAFILES", "datafiles"))
 # The other variables that can name a folder of the user, and the folder each gets in a child's root.
@@ -91,64 +87,14 @@ def is_private():
     return os.path.isfile(os.path.join(folder, MARKER))
 
 
-# Returns how many files the bundled libraries of an extensions folder hold, so a run can show it left them alone.
-def shared_library_count(folder):
-    pattern = os.path.join(glob.escape(folder), ".local", "lib", "python*", "site-packages")
-    return sum(len(files) for library in glob.glob(pattern) for _, _, files in os.walk(library))
-
-
-# Raises when add-ons must not be copied from the folder: the user's own, one this Blender runs in, or one that
-# holds either. Links are followed only after the path itself is known to be allowed.
-def check_source(folder):
-    refuse_folder(folder, own_folders() + running_folders(),
-                  "Add-ons are not copied from a Blender user folder or a private one: %s")
-
-
-# Makes folder a prepared extensions folder: copies the named extensions from source into folder/user_default,
-# marks the folder and returns the names copied. Source is only read and has no default, so no run can reach
-# the user's add-ons by accident. Without a source the folder is prepared empty.
-def prepare(folder, source=None, short_names=KNOWN_ADDONS):
-    target_message = "A folder Blender already uses cannot be prepared: %s"
-    refuse_by_name(folder, target_message)
-    if source:
-        refuse_by_name(source, "Add-ons are not copied from a Blender user folder or a private one: %s")
-    refuse_folder(folder, own_folders() + running_folders(), target_message)
-    if source:
-        check_source(source)
-        if os.path.isfile(os.path.join(source, MARKER)) or not os.path.isdir(source):
-            raise ValueError("The folder to copy add-ons from is missing or is itself prepared: %s" % source)
-    target = os.path.join(folder, "user_default")
-    os.makedirs(target, exist_ok=True)
-    copied = copy_addons(source, target, short_names) if source else []
+# Makes folder a prepared extensions folder and marks it. It refuses a folder Blender already uses, so no run can
+# reach the user's own folders by accident.
+def prepare(folder):
+    refuse_by_name(folder, "A folder Blender already uses cannot be prepared: %s")
+    refuse_folder(folder, own_folders() + running_folders(), "A folder Blender already uses cannot be prepared: %s")
+    os.makedirs(os.path.join(folder, "user_default"), exist_ok=True)
     with open(os.path.join(folder, MARKER), "w", encoding="utf-8"):
         pass
-    return copied
-
-
-# Copies the named extensions of every repository folder in source into target and returns the names copied.
-def copy_addons(source, target, short_names):
-    wanted = {name.lower() for name in short_names}
-    copied = []
-    for repo in sorted(glob.glob(os.path.join(glob.escape(source), "*"))):
-        check_source(repo)
-        if not os.path.isdir(repo) or os.path.basename(repo).startswith("."):
-            continue
-        for addon in sorted(glob.glob(os.path.join(glob.escape(repo), "*"))):
-            name = os.path.basename(addon)
-            if name.lower() not in wanted or name in copied:
-                continue
-            check_source(addon)
-            if os.path.isfile(os.path.join(addon, "blender_manifest.toml")):
-                shutil.copytree(addon, os.path.join(target, name), ignore=shutil.ignore_patterns("__pycache__"),
-                                dirs_exist_ok=True)
-                copied.append(name)
-    return copied
-
-
-# Returns the short names of the known add-ons that are not among the names copied.
-def missing_addons(copied, short_names=KNOWN_ADDONS):
-    found = {name.lower() for name in copied}
-    return [name for name in short_names if name.lower() not in found]
 
 
 # Returns the environment for a Blender process that has all five user folders and every other folder of the

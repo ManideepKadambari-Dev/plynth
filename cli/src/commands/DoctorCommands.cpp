@@ -37,10 +37,10 @@ Answer doctor(const RunContext& context, const DoctorOptions& options) {
 std::vector<CommandSpec> doctorCommands() {
     CommandSpec spec;
     spec.words = {"doctor"};
-    spec.description = "Check this machine: Blender, folders and add-ons. Installs and changes nothing.";
+    spec.description = "Check this machine: Blender, signed-in BlenderKit and folders. Installs and changes nothing.";
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<DoctorOptions>();
-        sub.add_flag("--no-addons", options->noAddons, "Do not ask Blender about its add-ons.");
+        sub.add_flag("--no-addons", options->noAddons, "Do not ask Blender whether BlenderKit is signed in.");
         addBlenderOption(sub, options->blender,
                          "Check only this blender.exe. It beats PLYNTH_BLENDER and the saved path.");
         return [options](const RunContext& context) { return doctor(context, *options); };

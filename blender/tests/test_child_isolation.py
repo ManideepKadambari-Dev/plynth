@@ -979,8 +979,6 @@ class RestartChildTests(Sandbox):
                     own = self.new_path("someone", part, "Blender", "5.2", "extensions")
                     os.makedirs(own)
                     with self.assertRaises(ValueError):
-                        extensions.prepare(self.new_path("target"), own)
-                    with self.assertRaises(ValueError):
                         extensions.prepare(own)
                     with open(os.path.join(own, extensions.MARKER), "w", encoding="utf-8"):
                         pass

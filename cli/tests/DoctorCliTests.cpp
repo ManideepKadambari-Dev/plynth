@@ -80,26 +80,37 @@ TEST_CASE("doctor with the fake Blender, folders set and add-ons skipped is read
     CHECK(item(result, "library_folder").at("state") == "found");
     CHECK(item(result, "projects_folder").at("state") == "found");
     CHECK(item(result, "graphics_driver").at("state") == "not_checked");
-    CHECK(item(result, "addon_archimesh").at("state") == "not_checked");
+    CHECK(item(result, "addon_blenderkit").at("state") == "not_checked");
 }
 
-TEST_CASE("doctor asks the fake Blender about add-ons", "[cli][doctor]") {
+TEST_CASE("doctor asks the fake Blender about BlenderKit and needs it signed in", "[cli][doctor]") {
     TempFolder temp("doctor-addons");
     const PrivateUser user(temp);
     SettingsReset reset;
     setUpFolders(temp);
     const auto fake = installFakeBlender(temp.path() / "fb52", "5.2.0");
-    const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.archimesh");
-    const ScopedEnvironment kit("FAKE_BLENDER_BLENDERKIT", "enabled");
+    const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.blenderkit");
 
-    const auto outcome = runChecked({"doctor", "--blender", utf8(fake)});
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& result = outcome.answer.at("result");
-    validateReport(result);
-    CHECK(result.at("probed") == true);
-    CHECK(item(result, "addon_archimesh").at("state") == "found");
-    CHECK(item(result, "addon_blenderkit").at("state") == "needs_attention");
-    CHECK(result.at("ready") == true);
+    SECTION("signed in") {
+        const ScopedEnvironment kit("FAKE_BLENDER_BLENDERKIT", "signed_in");
+        const auto outcome = runChecked({"doctor", "--blender", utf8(fake)});
+        REQUIRE(outcome.exitCode == kExitOk);
+        const auto& result = outcome.answer.at("result");
+        validateReport(result);
+        CHECK(result.at("probed") == true);
+        CHECK(item(result, "addon_blenderkit").at("state") == "found");
+        CHECK(item(result, "addon_blenderkit").at("required") == true);
+        CHECK(result.at("ready") == true);
+    }
+    SECTION("enabled but not signed in") {
+        const ScopedEnvironment kit("FAKE_BLENDER_BLENDERKIT", "enabled");
+        const auto outcome = runChecked({"doctor", "--blender", utf8(fake)});
+        REQUIRE(outcome.exitCode == kExitOk);
+        const auto& result = outcome.answer.at("result");
+        validateReport(result);
+        CHECK(item(result, "addon_blenderkit").at("state") == "missing");
+        CHECK(result.at("ready") == false);
+    }
 }
 
 TEST_CASE("doctor --blender beats PLYNTH_BLENDER and starts only the named Blender", "[cli][doctor]") {

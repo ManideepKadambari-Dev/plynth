@@ -16,13 +16,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// A library folder with the column, the Archimesh column and a refused file.
+// A library folder with the column, the plain column and a refused file.
 struct GeneratorFolder {
     explicit GeneratorFolder(const std::string& tag) : tmp(tag)
     {
         folder = tmp.path() / "generators";
         fs::create_directories(folder);
-        for (const char* name : {"column.py", "archimesh_column.py"}) {
+        for (const char* name : {"column.py", "plain_column.py"}) {
             fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "generators" / name, folder / name);
         }
         std::ofstream(folder / "broken.py") << "print('no declaration')\n";
@@ -94,7 +94,7 @@ TEST_CASE("the generator build plan places each item on its floor", "[core][gene
     g5.z = 0.1;
     const Project project = projectWith({g1}, {g5});
 
-    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library, std::nullopt);
+    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library);
     REQUIRE(plan.problems.empty());
     REQUIRE(plan.floors.size() == 2);
     REQUIRE(plan.floors[0].floor == "f1");
@@ -122,58 +122,37 @@ TEST_CASE("the generator build plan places each item on its floor", "[core][gene
     REQUIRE(plan.generators[0].id == "column");
     REQUIRE(plan.generators[0].file == f.library.find("column")->file);
     REQUIRE(plan.materials == std::vector<std::string>{"brushed_steel", "white_paint"});
-    REQUIRE_FALSE(plan.needsAddons);
 }
 
-TEST_CASE("missing, broken and unavailable generators are left out with problems", "[core][generatorbuild]")
+TEST_CASE("missing and broken generators are left out with problems", "[core][generatorbuild]")
 {
     GeneratorFolder f("genbuild-problems");
     const GeneratorInfo& column = *f.library.find("column");
-    const GeneratorInfo& archimesh = *f.library.find("archimesh_column");
+    const GeneratorInfo& plain = *f.library.find("plain_column");
     const Project project = projectWith(
         {generatorItem(column, "g1", 1.0, 1.0, defaultGeneratorParams(column, 3.0)),
          namedItem(column, "g2", "nothing"), namedItem(column, "g3", "broken"),
-         generatorItem(archimesh, "g4", 3.0, 2.0, defaultGeneratorParams(archimesh, 3.0))},
+         generatorItem(plain, "g4", 3.0, 2.0, defaultGeneratorParams(plain, 3.0))},
         {});
 
-    AddonCache off;
-    const GeneratorBuildPlan withCache = makeGeneratorBuildPlan(project.plan, &f.library, off);
-    REQUIRE(withCache.floors[0].items.size() == 1);
-    REQUIRE(withCache.floors[0].items[0].id == "g1");
-    REQUIRE(withCache.problems.size() == 3);
-    const BuildProblem* missing = findProblem(withCache, "missing_generator");
+    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library);
+    REQUIRE(plan.floors[0].items.size() == 2);
+    REQUIRE(plan.floors[0].items[0].id == "g1");
+    REQUIRE(plan.floors[0].items[1].id == "g4");
+    REQUIRE(plan.problems.size() == 2);
+    const BuildProblem* missing = findProblem(plan, "missing_generator");
     REQUIRE(missing);
     REQUIRE(missing->severity == BuildSeverity::Error);
     REQUIRE(missing->object == "g2");
     REQUIRE(missing->floor == "f1");
     REQUIRE(missing->step == kCheckStep);
-    const BuildProblem* broken = findProblem(withCache, "generator_broken");
+    const BuildProblem* broken = findProblem(plan, "generator_broken");
     REQUIRE(broken);
     REQUIRE(broken->severity == BuildSeverity::Error);
     REQUIRE(broken->object == "g3");
-    const BuildProblem* unavailable = findProblem(withCache, "generator_unavailable");
-    REQUIRE(unavailable);
-    REQUIRE(unavailable->severity == BuildSeverity::Warning);
-    REQUIRE(unavailable->object == "g4");
-    REQUIRE_THAT(unavailable->message, Catch::Matchers::ContainsSubstring("Archimesh"));
-    REQUIRE_FALSE(withCache.needsAddons);
-
-    const GeneratorBuildPlan noCache = makeGeneratorBuildPlan(project.plan, &f.library, std::nullopt);
-    REQUIRE(noCache.floors[0].items.size() == 2);
-    REQUIRE(noCache.floors[0].items[1].id == "g4");
-    REQUIRE(noCache.problems.size() == 2);
-    REQUIRE(findProblem(noCache, "generator_unavailable") == nullptr);
-    REQUIRE(noCache.needsAddons);
-    REQUIRE(noCache.generators.size() == 2);
-    REQUIRE(noCache.generators[0].id == "archimesh_column");
-    REQUIRE(noCache.generators[0].addons == std::vector<std::string>{"archimesh"});
-    REQUIRE(noCache.generators[1].id == "column");
-
-    AddonCache on;
-    on.enabled.push_back({"bl_ext.blender_org.archimesh", "Archimesh", "1.2.5"});
-    const GeneratorBuildPlan enabled = makeGeneratorBuildPlan(project.plan, &f.library, on);
-    REQUIRE(enabled.floors[0].items.size() == 2);
-    REQUIRE(enabled.needsAddons);
+    REQUIRE(plan.generators.size() == 2);
+    REQUIRE(plan.generators[0].id == "column");
+    REQUIRE(plan.generators[1].id == "plain_column");
 }
 
 TEST_CASE("values that no longer fit are fitted with a warning", "[core][generatorbuild]")
@@ -187,7 +166,7 @@ TEST_CASE("values that no longer fit are fitted with a warning", "[core][generat
     }
     const Project project = projectWith({item}, {});
 
-    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library, std::nullopt);
+    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library);
     REQUIRE(plan.floors[0].items.size() == 1);
     const BuildProblem* changed = findProblem(plan, "generator_changed");
     REQUIRE(changed);
@@ -205,7 +184,7 @@ TEST_CASE("no library builds nothing and says nothing", "[core][generatorbuild]"
     GeneratorFolder f("genbuild-nolibrary");
     const GeneratorInfo& column = *f.library.find("column");
     const Project project = projectWith({generatorItem(column, "g1", 1.0, 1.0, defaultGeneratorParams(column, 3.0))}, {});
-    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, nullptr, std::nullopt);
+    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, nullptr);
     REQUIRE(plan.problems.empty());
     REQUIRE(plan.generators.empty());
     REQUIRE(plan.floors.size() == 2);
@@ -220,7 +199,7 @@ TEST_CASE("generatorJobItems writes null for an empty or unusable material", "[c
     plynth::test::requireOk(setGeneratorParam(column, bare, "material", std::string()));
     const Project project = projectWith(
         {generatorItem(column, "g1", 1.0, 1.0, defaultGeneratorParams(column, 3.0)), generatorItem(column, "g2", 2.0, 1.0, bare)}, {});
-    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library, std::nullopt);
+    const GeneratorBuildPlan plan = makeGeneratorBuildPlan(project.plan, &f.library);
 
     const Json all = generatorJobItems(plan.floors[0]);
     REQUIRE(all.size() == 2);
@@ -241,7 +220,7 @@ TEST_CASE("generatorJobItems writes null for an empty or unusable material", "[c
     REQUIRE(list.size() == 1);
     REQUIRE(list[0]["id"] == "column");
     REQUIRE(list[0]["file"] == pathToUtf8(f.library.find("column")->file));
-    REQUIRE(list[0]["addons"].is_array());
+    REQUIRE_FALSE(list[0].contains("addons"));
 }
 
 TEST_CASE("a build job with generators validates against the job schema", "[core][generatorbuild][schema]")
@@ -250,7 +229,7 @@ TEST_CASE("a build job with generators validates against the job schema", "[core
     const GeneratorInfo& column = *f.library.find("column");
     Project project = projectWith({generatorItem(column, "g1", 1.0, 1.0, defaultGeneratorParams(column, 3.0))},
                                {generatorItem(column, "g5", 2.0, 2.0, defaultGeneratorParams(column, 3.0))});
-    const GeneratorBuildPlan generators = makeGeneratorBuildPlan(project.plan, &f.library, std::nullopt);
+    const GeneratorBuildPlan generators = makeGeneratorBuildPlan(project.plan, &f.library);
 
     const BuildPlan plan = makeBuildPlan(project, plynth::test::sampleAssetSource());
     Json job = makeBuildJob(project, plan, BuildSettings{}, f.tmp.path(), "build-1a2b3c4d", f.tmp.path() / "result.json");

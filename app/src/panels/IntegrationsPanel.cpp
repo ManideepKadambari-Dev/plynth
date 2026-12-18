@@ -272,7 +272,7 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
         box->addWidget(card.detail);
         card.check = new QPushButton(tr("Check again"), frame);
         Theme::setRole(card.check, Role::Ghost);
-        card.check->setToolTip(tr("Run the setup check again, including Blender and its add-ons"));
+        card.check->setToolTip(tr("Run the setup check again, including Blender and BlenderKit"));
         connect(card.check, &QPushButton::clicked, this, &IntegrationsPanel::checkAgain);
         // The progress of the check shows in the same row, so the card keeps its height while it runs.
         card.progress = new ProgressLine(frame);
@@ -751,7 +751,7 @@ void IntegrationsPanel::updateStates()
             // The check reports no steps, so the line names what runs and shows a moving bar and the time.
             if (checking_ && card.progress->isHidden()) {
                 card.progress->start();
-                card.progress->setStep(tr("Checking Blender and its add-ons"));
+                card.progress->setStep(tr("Checking Blender and BlenderKit"));
             } else if (!checking_ && !card.progress->isHidden()) {
                 card.progress->finish();
             }

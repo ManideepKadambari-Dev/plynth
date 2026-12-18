@@ -1,7 +1,6 @@
 #include "plynth/core/SetupCheck.h"
 
 #include "plynth/core/BlenderJob.h"
-#include "plynth/core/Generators.h"
 #include "plynth/core/Library.h"
 #include "plynth/core/OpenInBlender.h"
 #include "plynth/core/ProjectFiles.h"
@@ -44,14 +43,14 @@ std::string lowered(std::string text)
     return text;
 }
 
-// The last dotted part of a module name, lower case: "bl_ext.blender_org.home_builder_5" gives "home_builder_5".
+// The last dotted part of a module name, lower case: "bl_ext.user_default.blenderkit" gives "blenderkit".
 std::string lastPart(const std::string& module)
 {
     const std::size_t dot = module.rfind('.');
     return lowered(dot == std::string::npos ? module : module.substr(dot + 1));
 }
 
-// The name without a version number at its end: "home_builder_5" gives "home_builder".
+// The name without a version number at its end: "blenderkit_5" gives "blenderkit".
 std::string withoutVersion(std::string name)
 {
     std::size_t end = name.size();
@@ -203,31 +202,19 @@ SetupItem graphicsItem(const std::optional<GraphicsProbe>& graphics)
 }
 
 // An add-on item before anything is known about it.
-SetupItem addonItem(const KnownAddon& addon, const GeneratorLibrary& generators)
+SetupItem addonItem(const KnownAddon& addon)
 {
-    SetupItem i = item(addon.checkId, std::string(addon.name) + " add-on", false);
+    SetupItem i = item(addon.checkId, std::string(addon.name) + " add-on", addon.neededForImport);
     i.link = std::string(addon.link);
     i.affects.emplace_back(addon.usedFor);
-    for (const GeneratorInfo& generator : generators.generators) {
-        const bool needed = std::any_of(generator.addons.begin(), generator.addons.end(),
-                                        [&](const std::string& name) { return moduleMatches(addon, name); });
-        if (needed) i.affects.push_back(generator.name + " generator");
-    }
     return i;
 }
 
-// The generators of the settings' library, or none when there is no library.
-GeneratorLibrary libraryGenerators(const MachineSettings& settings)
-{
-    if (!settings.library) return {};
-    return loadGeneratorFolder(*settings.library / std::string(kLibraryGeneratorsFolder));
-}
-
 // Fills the add-on items from what the probe found.
-void fillAddons(SetupReport& report, const ProbeResult& probe, const GeneratorLibrary& generators)
+void fillAddons(SetupReport& report, const ProbeResult& probe)
 {
     for (const KnownAddon& addon : knownAddons()) {
-        SetupItem i = addonItem(addon, generators);
+        SetupItem i = addonItem(addon);
         const ProbeAddon* enabled = nullptr;
         for (const ProbeAddon& a : probe.addons) {
             if (moduleMatches(addon, a.module)) {
@@ -235,42 +222,32 @@ void fillAddons(SetupReport& report, const ProbeResult& probe, const GeneratorLi
                 break;
             }
         }
-        if (addon.checkId == kCheckBlenderKit) {
-            if (enabled) i.version = enabled->version;
-            if (probe.blenderKitEnabled && probe.blenderKitSignedIn) {
-                i.state = CheckState::Found;
-                i.detail = "BlenderKit is enabled and signed in.";
-            } else if (probe.blenderKitEnabled) {
-                i.state = CheckState::NeedsAttention;
-                i.detail = "BlenderKit is enabled but not signed in.";
-                i.action = "Sign in to BlenderKit inside Blender, in Edit, Preferences, Add-ons, BlenderKit.";
-            } else if (probe.blenderKitInstalled) {
-                i.state = CheckState::Missing;
-                i.detail = "BlenderKit is installed but not enabled.";
-                i.action = "Enable the BlenderKit add-on in Blender's preferences, then sign in.";
-            } else {
-                i.state = CheckState::Missing;
-                i.detail = "BlenderKit is not installed in Blender.";
-                i.action = "Install BlenderKit in Blender, then sign in inside Blender.";
-            }
-        } else if (enabled) {
+        if (enabled) i.version = enabled->version;
+        if (probe.blenderKitEnabled && probe.blenderKitSignedIn) {
             i.state = CheckState::Found;
-            i.version = enabled->version;
-            i.detail = "Enabled in Blender.";
+            i.detail = "BlenderKit is enabled and signed in.";
+        } else if (probe.blenderKitEnabled) {
+            i.state = CheckState::Missing;
+            i.detail = "BlenderKit is enabled but not signed in.";
+            i.action = "Sign in to BlenderKit inside Blender, in Edit, Preferences, Add-ons, BlenderKit.";
+        } else if (probe.blenderKitInstalled) {
+            i.state = CheckState::Missing;
+            i.detail = "BlenderKit is installed but not enabled.";
+            i.action = "Enable the BlenderKit add-on in Blender's preferences, then sign in.";
         } else {
             i.state = CheckState::Missing;
-            i.detail = "Not installed or not enabled in Blender.";
-            i.action = "Install and enable it in Blender to switch these features on.";
+            i.detail = "BlenderKit is not installed in Blender.";
+            i.action = "Install BlenderKit in Blender, then sign in inside Blender.";
         }
         report.items.push_back(std::move(i));
     }
 }
 
 // Fills the add-on items with a state that says they were not asked about.
-void fillAddonsNotChecked(SetupReport& report, const std::string& detail, const GeneratorLibrary& generators)
+void fillAddonsNotChecked(SetupReport& report, const std::string& detail)
 {
     for (const KnownAddon& addon : knownAddons()) {
-        SetupItem i = addonItem(addon, generators);
+        SetupItem i = addonItem(addon);
         i.state = CheckState::NotChecked;
         i.detail = detail;
         report.items.push_back(std::move(i));
@@ -304,18 +281,11 @@ std::string_view checkStateName(CheckState state)
     return "not_checked";
 }
 
-// The add-ons Plynth can use.
+// The add-ons Plynth uses: BlenderKit.
 const std::vector<KnownAddon>& knownAddons()
 {
     static const std::vector<KnownAddon> addons = {
         {kCheckBlenderKit, "BlenderKit", {"blenderkit"}, "importing assets from BlenderKit", "https://www.blendkit.com/", true},
-        {kCheckArchimesh, "Archimesh", {"archimesh"}, "stairs, doors, windows and columns generators",
-         "https://extensions.blender.org/add-ons/archimesh/", false},
-        {kCheckHomeBuilder, "Home Builder", {"home_builder", "home_builder_5"}, "cabinets, countertops and moldings generators", "", false},
-        {kCheckBoolTool, "Bool Tool", {"bool_tool", "object_boolean_tools"}, "cutting openings with boolean tools",
-         "https://extensions.blender.org/add-ons/bool-tool/", false},
-        {kCheckAssetOptimizer, "Asset Optimizer", {"asset_optimizer"}, "asset cleanup generators", "", false},
-        {kCheckBagapie, "Bagapie", {"bagapie"}, "array and scatter generators", "", false},
     };
     return addons;
 }
@@ -439,23 +409,22 @@ SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptio
     report.items.push_back(projectsItem(settings));
     report.items.push_back(graphicsItem(options.graphics));
 
-    const GeneratorLibrary generators = libraryGenerators(settings);
-    const BlenderInstall* usable = report.selectedBlender ? &report.blenderInstalls[*report.selectedBlender] : nullptr;
+        const BlenderInstall* usable = report.selectedBlender ? &report.blenderInstalls[*report.selectedBlender] : nullptr;
     if (!options.probeAddons) {
-        fillAddonsNotChecked(report, "Add-ons were not checked this time.", generators);
+        fillAddonsNotChecked(report, "Add-ons were not checked this time.");
     } else if (!usable || stop.stop_requested()) {
-        fillAddonsNotChecked(report, "Blender is needed to check add-ons.", generators);
+        fillAddonsNotChecked(report, "Blender is needed to check add-ons.");
     } else {
         BlenderRunOptions run;
         run.timeout = std::chrono::seconds(120);
         const BlenderProbeRun probe = runBlenderProbe(*usable, run, stop);
         if (probe.status.ok()) {
             report.probed = true;
-            fillAddons(report, probe.result, generators);
+            fillAddons(report, probe.result);
         } else if (probe.result.header.errorCode == "preferences_unreadable") {
-            fillAddonsNotChecked(report, probe.status.message, generators);
+            fillAddonsNotChecked(report, probe.status.message);
         } else {
-            fillAddonsNotChecked(report, "Blender is needed to check add-ons.", generators);
+            fillAddonsNotChecked(report, "Blender is needed to check add-ons.");
         }
     }
     relaxBlenderForNative(report, settings);
@@ -530,7 +499,7 @@ SetupReport quickSetupCheck(const MachineSettings& settings, bool settingsExist,
     report.items.push_back(libraryItem(settings, kMinLibraryFreeBytes));
     report.items.push_back(projectsItem(settings));
     report.items.push_back(graphicsItem(graphics));
-    fillAddonsNotChecked(report, "Checked in the setup check.", libraryGenerators(settings));
+    fillAddonsNotChecked(report, "Checked in the setup check.");
     relaxBlenderForNative(report, settings);
     finish(report);
     return report;

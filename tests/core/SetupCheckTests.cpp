@@ -63,17 +63,6 @@ SetupCheckOptions optionsFor(const fs::path& folder, bool probe = false)
     return options;
 }
 
-// Points PLYNTH_SAMPLES at an empty generators folder, so a new library gets no sample generators.
-struct NoSampleGenerators {
-    NoSampleGenerators() : tmp("setup-no-sample-generators")
-    {
-        fs::create_directories(tmp.path() / "generators");
-        env = std::make_unique<plynth::test::ScopedEnv>("PLYNTH_SAMPLES", pathToUtf8(tmp.path()));
-    }
-    plynth::test::TempDir tmp;
-    std::unique_ptr<plynth::test::ScopedEnv> env;
-};
-
 // Settings with a ready library and projects folder inside a temporary folder.
 MachineSettings goodFolders(const fs::path& root)
 {
@@ -172,9 +161,7 @@ TEST_CASE("a supported Blender with good folders is ready", "[core][setup]") {
     REQUIRE(graphics->detail == "Checked by the app when it starts the 3D preview.");
     REQUIRE_FALSE(graphics->blocks());
     REQUIRE_FALSE(report.probed);
-    for (const char* id : {"addon_blenderkit", "addon_archimesh", "addon_bagapie"}) {
-        REQUIRE(report.find(id)->state == CheckState::NotChecked);
-    }
+    REQUIRE(report.find(kCheckBlenderKit)->state == CheckState::NotChecked);
     requireValidReport(report);
 }
 
@@ -224,30 +211,49 @@ TEST_CASE("an untested Blender needs attention but does not block", "[core][setu
     requireValidReport(report);
 }
 
-TEST_CASE("the add-on probe finds add-ons and BlenderKit", "[core][setup]") {
+TEST_CASE("the probe finds BlenderKit and the setup needs it signed in", "[core][setup]") {
     plynth::test::IsolatedUser user("setup-addons-user");
     plynth::test::TempDir tmp("setup-addons");
     plynth::test::makeFakeBlender(tmp.path() / "b" / "Blender 5.2", "5.2.0");
-    plynth::test::ScopedEnv addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.archimesh,bl_ext.blender_org.home_builder_5,object_boolean_tools");
-    plynth::test::ScopedEnv kit("FAKE_BLENDER_BLENDERKIT", "enabled");
-    const SetupReport report = runSetupCheck(goodFolders(tmp.path()), optionsFor(tmp.path() / "b", true));
-    REQUIRE(report.probed);
-    REQUIRE(report.ready);
-    REQUIRE(report.find(kCheckArchimesh)->state == CheckState::Found);
-    REQUIRE(report.find(kCheckArchimesh)->version == "1.0.0");
-    REQUIRE(report.find(kCheckHomeBuilder)->state == CheckState::Found);
-    REQUIRE(report.find(kCheckBoolTool)->state == CheckState::Found);
-    REQUIRE(report.find(kCheckBagapie)->state == CheckState::Missing);
-    REQUIRE(report.find(kCheckAssetOptimizer)->state == CheckState::Missing);
-    REQUIRE_FALSE(report.find(kCheckBagapie)->affects.empty());
-    const SetupItem* blenderKit = report.find(kCheckBlenderKit);
-    REQUIRE(blenderKit->state == CheckState::NeedsAttention);
-    REQUIRE_FALSE(blenderKit->blocks());
-    REQUIRE(blenderKit->link == "https://www.blendkit.com/");
-    for (const SetupItem& i : report.items) {
-        if (i.id.rfind("addon_", 0) == 0) REQUIRE_FALSE(i.required);
+    plynth::test::ScopedEnv addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.blenderkit");
+    const MachineSettings settings = goodFolders(tmp.path());
+
+    SECTION("signed in") {
+        plynth::test::ScopedEnv kit("FAKE_BLENDER_BLENDERKIT", "signed_in");
+        const SetupReport report = runSetupCheck(settings, optionsFor(tmp.path() / "b", true));
+        REQUIRE(report.probed);
+        REQUIRE(report.ready);
+        const SetupItem* blenderKit = report.find(kCheckBlenderKit);
+        REQUIRE(blenderKit->state == CheckState::Found);
+        REQUIRE(blenderKit->version == "1.0.0");
+        REQUIRE(blenderKit->required);
+        REQUIRE(blenderKit->link == "https://www.blendkit.com/");
+        REQUIRE_FALSE(blenderKit->affects.empty());
+        requireValidReport(report);
     }
-    requireValidReport(report);
+    SECTION("enabled but not signed in") {
+        plynth::test::ScopedEnv kit("FAKE_BLENDER_BLENDERKIT", "enabled");
+        const SetupReport report = runSetupCheck(settings, optionsFor(tmp.path() / "b", true));
+        REQUIRE_FALSE(report.ready);
+        const SetupItem* blenderKit = report.find(kCheckBlenderKit);
+        REQUIRE(blenderKit->state == CheckState::Missing);
+        REQUIRE(blenderKit->blocks());
+        REQUIRE(blenderKit->detail == "BlenderKit is enabled but not signed in.");
+        requireValidReport(report);
+    }
+    SECTION("not installed") {
+        plynth::test::ScopedEnv kit("FAKE_BLENDER_BLENDERKIT", "none");
+        const SetupReport report = runSetupCheck(settings, optionsFor(tmp.path() / "b", true));
+        REQUIRE_FALSE(report.ready);
+        REQUIRE(report.find(kCheckBlenderKit)->blocks());
+    }
+    SECTION("no other add-on has a row") {
+        plynth::test::ScopedEnv kit("FAKE_BLENDER_BLENDERKIT", "signed_in");
+        const SetupReport report = runSetupCheck(settings, optionsFor(tmp.path() / "b", true));
+        for (const SetupItem& i : report.items) {
+            if (i.id.rfind("addon_", 0) == 0) REQUIRE(i.id == kCheckBlenderKit);
+        }
+    }
 }
 
 TEST_CASE("BlenderKit states", "[core][setup]") {
@@ -261,20 +267,20 @@ TEST_CASE("BlenderKit states", "[core][setup]") {
     };
     REQUIRE(stateFor("none") == CheckState::Missing);
     REQUIRE(stateFor("installed") == CheckState::Missing);
-    REQUIRE(stateFor("enabled") == CheckState::NeedsAttention);
+    REQUIRE(stateFor("enabled") == CheckState::Missing);
     REQUIRE(stateFor("signed_in") == CheckState::Found);
 }
 
-TEST_CASE("a failed probe leaves add-ons not checked", "[core][setup]") {
+TEST_CASE("a failed probe leaves BlenderKit not checked", "[core][setup]") {
     plynth::test::IsolatedUser user("setup-probe-fail-user");
     plynth::test::TempDir tmp("setup-probe-fail");
     plynth::test::makeFakeBlender(tmp.path() / "b" / "Blender 5.2", "5.2.0", "fail");
     const SetupReport report = runSetupCheck(goodFolders(tmp.path()), optionsFor(tmp.path() / "b", true));
     REQUIRE_FALSE(report.probed);
     REQUIRE(report.ready);
-    const SetupItem* archimesh = report.find(kCheckArchimesh);
-    REQUIRE(archimesh->state == CheckState::NotChecked);
-    REQUIRE(archimesh->detail == "Blender is needed to check add-ons.");
+    const SetupItem* blenderKit = report.find(kCheckBlenderKit);
+    REQUIRE(blenderKit->state == CheckState::NotChecked);
+    REQUIRE(blenderKit->detail == "Blender is needed to check add-ons.");
 }
 
 TEST_CASE("the setup check never gives the probe the user's folders", "[core][setup][safety]") {
@@ -483,7 +489,7 @@ TEST_CASE("setupNeeded", "[core][setup]") {
     REQUIRE(quick.ready);
     REQUIRE(quick.find(kCheckBlender)->state == CheckState::Found);
     REQUIRE(quick.find(kCheckBlenderVersion)->state == CheckState::NotChecked);
-    REQUIRE(quick.find(kCheckArchimesh)->state == CheckState::NotChecked);
+    REQUIRE(quick.find(kCheckBlenderKit)->state == CheckState::NotChecked);
     REQUIRE_FALSE(setupNeeded(quick));
     requireValidReport(quick);
 
@@ -507,13 +513,9 @@ TEST_CASE("setupNeeded", "[core][setup]") {
 
 TEST_CASE("known add-ons", "[core][setup]") {
     const auto& addons = knownAddons();
-    REQUIRE(addons.size() == 6);
+    REQUIRE(addons.size() == 1);
     REQUIRE(addons[0].checkId == kCheckBlenderKit);
     REQUIRE(addons[0].neededForImport);
-    REQUIRE(addons[1].checkId == kCheckArchimesh);
-    REQUIRE(addons[2].checkId == kCheckHomeBuilder);
-    REQUIRE(addons[3].modules == std::vector<std::string_view>{"bool_tool", "object_boolean_tools"});
-    REQUIRE(addons[5].checkId == kCheckBagapie);
     REQUIRE(checkStateName(CheckState::NeedsAttention) == "needs_attention");
     REQUIRE(checkStateName(CheckState::NotChecked) == "not_checked");
 }
@@ -525,7 +527,7 @@ TEST_CASE("setupReportToJson lists the installs", "[core][setup]") {
     const SetupReport report = runSetupCheck(goodFolders(tmp.path()), optionsFor(tmp.path() / "b"));
     const Json json = setupReportToJson(report);
     REQUIRE(json["ready"].get<bool>());
-    REQUIRE(json["items"].size() == 11);
+    REQUIRE(json["items"].size() == 6);
     REQUIRE(json["items"][0]["id"] == "blender");
     REQUIRE(json["items"][4]["id"] == "graphics_driver");
     REQUIRE(json["items"][4]["state"] == "not_checked");
@@ -545,69 +547,18 @@ TEST_CASE("the setup check runs against the real Blender", "[.blender]") {
     const SetupReport report = runSetupCheck(goodFolders(tmp.path()), SetupCheckOptions{});
     REQUIRE(report.find(kCheckBlender)->state == CheckState::Found);
     REQUIRE(report.probed);
-    REQUIRE(report.ready);
     requireValidReport(report);
 }
 
-TEST_CASE("Home Builder 5 is found as Home Builder", "[core][setup]") {
-    plynth::test::IsolatedUser user("setup-home-builder-user");
-    plynth::test::TempDir tmp("setup-home-builder");
-    plynth::test::makeFakeBlender(tmp.path() / "b" / "Blender 5.2", "5.2.0");
-    plynth::test::ScopedEnv addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.home_builder_5");
-    const SetupReport report = runSetupCheck(goodFolders(tmp.path()), optionsFor(tmp.path() / "b", true));
-    REQUIRE(report.probed);
-    REQUIRE(report.find(kCheckHomeBuilder)->state == CheckState::Found);
-    REQUIRE(report.find(kCheckArchimesh)->state == CheckState::Missing);
-}
-
-TEST_CASE("an add-on row names the library generators that need it", "[core][setup]") {
-    plynth::test::IsolatedUser user("setup-affects-user");
-    plynth::test::TempDir tmp("setup-affects");
-    const NoSampleGenerators noSamples;
-    plynth::test::makeFakeBlender(tmp.path() / "b" / "Blender 5.2", "5.2.0");
-    const MachineSettings settings = goodFolders(tmp.path());
-    const fs::path generators = *settings.library / "generators";
-    fs::create_directories(generators);
-    fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "generators" / "archimesh_column.py", generators / "archimesh_column.py");
-
-    const auto affectsOf = [](const SetupReport& report, std::string_view id) { return report.find(id)->affects; };
-    const auto has = [](const std::vector<std::string>& list, const std::string& text) {
-        return std::find(list.begin(), list.end(), text) != list.end();
-    };
-
-    plynth::test::ScopedEnv addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.archimesh");
-    const SetupReport probed = runSetupCheck(settings, optionsFor(tmp.path() / "b", true));
-    REQUIRE(probed.find(kCheckArchimesh)->state == CheckState::Found);
-    const std::vector<std::string> archimesh = affectsOf(probed, kCheckArchimesh);
-    REQUIRE(archimesh.front() == "stairs, doors, windows and columns generators");
-    REQUIRE(has(archimesh, "Archimesh column generator"));
-    REQUIRE_FALSE(has(affectsOf(probed, kCheckBoolTool), "Archimesh column generator"));
-    requireValidReport(probed);
-
-    const SetupReport unchecked = runSetupCheck(settings, optionsFor(tmp.path() / "b", false));
-    REQUIRE(has(affectsOf(unchecked, kCheckArchimesh), "Archimesh column generator"));
-    REQUIRE(has(affectsOf(quickSetupCheck(settings, true), kCheckArchimesh), "Archimesh column generator"));
-
-    MachineSettings noLibrary = settings;
-    noLibrary.library.reset();
-    REQUIRE(affectsOf(quickSetupCheck(noLibrary, true), kCheckArchimesh).size() == 1);
-}
-
-TEST_CASE("unreadable preferences still name the generators of an add-on", "[core][setup][safety]") {
+TEST_CASE("unreadable preferences leave BlenderKit not checked with the reason", "[core][setup][safety]") {
     plynth::test::IsolatedUser user("setup-unreadable-user");
     plynth::test::TempDir tmp("setup-unreadable");
-    const NoSampleGenerators noSamples;
     plynth::test::makeFakeBlender(tmp.path() / "b" / "Blender 5.2", "5.2.0", "unreadable");
     const MachineSettings settings = goodFolders(tmp.path());
-    const fs::path generators = *settings.library / "generators";
-    fs::create_directories(generators);
-    fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "generators" / "archimesh_column.py", generators / "archimesh_column.py",
-                  fs::copy_options::overwrite_existing);
 
     const SetupReport report = runSetupCheck(settings, optionsFor(tmp.path() / "b", true));
     REQUIRE_FALSE(report.probed);
-    const SetupItem* archimesh = report.find(kCheckArchimesh);
-    REQUIRE(archimesh->state == CheckState::NotChecked);
-    REQUIRE(archimesh->detail == "The fake preferences cannot be read.");
-    REQUIRE(std::find(archimesh->affects.begin(), archimesh->affects.end(), "Archimesh column generator") != archimesh->affects.end());
+    const SetupItem* blenderKit = report.find(kCheckBlenderKit);
+    REQUIRE(blenderKit->state == CheckState::NotChecked);
+    REQUIRE(blenderKit->detail == "The fake preferences cannot be read.");
 }

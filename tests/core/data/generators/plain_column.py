@@ -1,7 +1,6 @@
 """plynth-generator
-{"format": "plynth-generator", "version": 1, "name": "Archimesh column",
- "description": "A column made with the Archimesh add-on.",
- "addons": ["archimesh"],
+{"format": "plynth-generator", "version": 1, "name": "Plain column",
+ "description": "A square column made from a plain mesh.",
  "size": {"width": {"param": "width"}, "depth": {"param": "width", "times": 1, "plus": 0}, "height": {"param": "height"}},
  "params": [
   {"id": "width", "label": "Width", "type": "number", "unit": "m", "default": 0.4, "min": 0.1, "max": 2.0},
@@ -11,4 +10,8 @@
 
 # Test file. Core reads the declaration above and never runs this.
 def generate(gen):
-    return gen.bridge("archimesh").column(gen.size)
+    w, d, h = gen.size
+    x, y = w / 2, d / 2
+    verts = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0), (-x, -y, h), (x, -y, h), (x, y, h), (-x, y, h)]
+    faces = [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    return [gen.mesh_object("column", verts, faces)]

@@ -177,17 +177,6 @@ class ProblemTests(GeneratorTest):
         result = self.build_open(params)
         self.assertEqual([p["object"] for p in self.problems(result, "generator_failed")], ["i1"])
 
-    # A generator that needs an add-on that is not there is a warning and nothing is built.
-    def test_missing_addon(self):
-        params = self.room_params({"needs": "needs_missing_addon"},
-                                  [job_item("i1", "needs", {"material": None}, [1, -1, 0])])
-        result = self.build_open(params)
-        found = self.problems(result, "generator_unavailable")
-        self.assertEqual(len(found), 1)
-        self.assertEqual(found[0]["severity"], "warning")
-        self.assertEqual(self.problems(result, "generator_failed"), [])
-        self.assertIsNone(bpy.data.objects.get("needs_i1"))
-
     # Extra objects and unused data a generator leaves are removed.
     def test_clean(self):
         params = self.room_params({"extra": "leaves_extra"},

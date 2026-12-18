@@ -1965,13 +1965,12 @@ Json railingAssetsJson(const std::vector<RailingAssetPlacement>& placements)
 
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials)
 {
-    return makeBuildPlan(project, assets, materials, nullptr, std::nullopt);
+    return makeBuildPlan(project, assets, materials, nullptr);
 }
 
 // Works out the build plan of a project with the library's generators.
 BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, const BuildMaterialSource& materials,
-                        const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
-                        const BuildChoices* choices)
+                        const GeneratorLibrary* generators, const BuildChoices* choices)
 {
     // Stairs that reach over several floors get their extra flights written into a copy, so everything below treats
     // them as ordinary stairs. A plan with none is used as it is.
@@ -2032,7 +2031,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     // Without an assets source there is no library at all; a null library of generators is an empty one.
     const GeneratorLibrary none{};
     const GeneratorLibrary* library = assets ? (generators ? generators : &none) : nullptr;
-    GeneratorBuildPlan made = makeGeneratorBuildPlan(project.plan, library, addons);
+    GeneratorBuildPlan made = makeGeneratorBuildPlan(project.plan, library);
     std::size_t nextProblem = 0;
     for (const StairCoreProblem& problem : stairCoreProblems(project.plan)) {
         plan.problems.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,

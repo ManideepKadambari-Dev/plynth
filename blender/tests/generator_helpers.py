@@ -99,8 +99,7 @@ class GeneratorTest(BuildTest):
             if not os.path.isabs(path):
                 path = os.path.join(TEST_GENERATORS, path + ".py")
             declaration = self.declaration_of(path)
-            params["generators"].append({"id": generator_id, "file": path.replace("\\", "/"),
-                                         "addons": declaration.get("addons", [])})
+            params["generators"].append({"id": generator_id, "file": path.replace("\\", "/")})
             material_params[generator_id] = [p["id"] for p in declaration.get("params", [])
                                              if p.get("type") == "material"]
         params["floors"][0]["generator_items"] = items
@@ -116,10 +115,6 @@ class GeneratorTest(BuildTest):
             return generating.read_declaration(path)
         except generating.GeneratorError:
             return {}
-
-    # Reads the add-ons a generator file lists.
-    def addons_of(self, path):
-        return self.declaration_of(path).get("addons", [])
 
     # Builds, checks the result against the schema and opens building.blend.
     def build_open(self, params, **overrides):
