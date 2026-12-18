@@ -62,12 +62,12 @@ class SlotBuildCase(GeneratorTest):
         self.materials = []
 
     # Writes a generator file of a box, an L shape or a flat square that then runs the body lines on obj.
-    def add_generator(self, generator_id, params=None, body="", addons=(), shape="box"):
+    def add_generator(self, generator_id, params=None, body="", shape="box"):
         params = [material_param()] if params is None else params
         if not params:
             params = [{"id": "amount", "label": "Amount", "type": "number", "default": 1.0}]
         declaration = {"format": "plynth-generator", "version": 1, "name": "Test part",
-                       "description": "A part for tests.", "addons": list(addons),
+                       "description": "A part for tests.",
                        "size": {"width": 2.0, "depth": 2.0, "height": 2.0}, "params": params}
         lines = ["def generate(gen):", "    w, d, h = gen.size", "    x, y = w / 2, d / 2"]
         if shape == "box":
@@ -85,7 +85,7 @@ class SlotBuildCase(GeneratorTest):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write('"""plynth-generator\n%s\n"""\n\n\n%s\n' % (json.dumps(declaration), "\n".join(lines)))
-        self.generators.append({"id": generator_id, "file": path, "addons": list(addons)})
+        self.generators.append({"id": generator_id, "file": path})
 
     # Adds a row to the slot table of the job.
     def add_slot(self, name, material=None, surface="Generated"):
@@ -344,15 +344,13 @@ class GeneratorHullTests(SlotBuildCase):
     # An item that failed or was left out has no hull and no collision warning.
     def test_none_for_failed(self):
         self.add_generator("broken", [], "raise ValueError('it fell over')")
-        self.add_generator("needs", [], addons=("plynth_test_missing",))
         self.add_generator("box", [])
         self.add_slot("Generated")
         result = self.built(self.job([self.item("g1", "broken", {"amount": 1.0}, {}),
-                                      self.item("g2", "needs", {"amount": 1.0}, {}),
                                       self.item("g3", "box", {"amount": 1.0}, {})]))
         self.assertEqual([o.name for o in self.hulls()], ["box_g3_Collision_00"])
         self.assertEqual([(p["code"], p["object"]) for p in result["output"]["problems"]],
-                         [("generator_failed", "g1"), ("generator_unavailable", "g2")])
+                         [("generator_failed", "g1")])
         self.assertEqual(result["output"]["counts"]["collision"], 1)
 
     # A flat result is built and warns that it has no hull.

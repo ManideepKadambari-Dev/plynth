@@ -5,7 +5,6 @@ import unittest
 import helpers
 from generator_helpers import SAMPLES, TEST_GENERATORS
 from plynth import generating
-from plynth.generating import addons
 
 COLUMN = {
     "format": "plynth-generator", "version": 1, "name": "Column",
@@ -62,13 +61,6 @@ class DeclarationTests(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(text)
             self.assertEqual(generating.read_declaration(path)["name"], "Railing")
-
-
-class AddonTests(unittest.TestCase):
-    # An add-on nobody has installed cannot be found or enabled.
-    def test_missing(self):
-        self.assertIsNone(addons.find_module("plynth_test_missing"))
-        self.assertFalse(addons.enable("plynth_test_missing"))
 
 
 if __name__ == "__main__":

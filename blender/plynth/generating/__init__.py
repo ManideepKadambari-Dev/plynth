@@ -5,15 +5,11 @@ import zlib
 
 import bpy
 
-from .. import registry, surfaces
+from .. import surfaces
 
 MARKER = "plynth-generator"
 FORMAT = "plynth-generator"
 GENERATED = "Generated"
-
-
-class AddonUnavailable(Exception):
-    pass
 
 
 class GeneratorError(Exception):
@@ -123,23 +119,6 @@ class Gen:
             old.objects.unlink(obj)
         self._collection.objects.link(obj)
         return obj
-
-    # Returns the bridge of an add-on the declaration lists, with the add-on enabled.
-    def bridge(self, short_name):
-        if short_name not in self._loaded.declaration.get("addons", []):
-            raise AddonUnavailable("The generator does not list the add-on %s." % short_name)
-        from . import addons
-        if not addons.enable(short_name):
-            raise AddonUnavailable("The add-on %s could not be enabled." % short_name)
-        try:
-            from .. import bridges
-            registry.discover(bridges)
-        except ImportError:
-            raise AddonUnavailable("There is no bridge for the add-on %s." % short_name)
-        found = registry.ADDON_BRIDGES.get(short_name)
-        if found is None:
-            raise AddonUnavailable("There is no bridge for the add-on %s." % short_name)
-        return found
 
     # Writes a line to the log.
     def log(self, text):
