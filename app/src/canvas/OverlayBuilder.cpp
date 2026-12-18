@@ -626,16 +626,16 @@ QRectF blankSheetRect(const plynth::Plan& plan, double ppm)
 
 // Gives the canvas the points, walls and rooms of the first floor.
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog,
-                         const plynth::GeneratorLibrary* generators, const std::optional<plynth::AddonCache>* addons)
+                         const plynth::GeneratorLibrary* generators)
 {
     if (plan.floors.empty())
         return OverlayData();
-    return buildOverlay(plan, plan.floors.front().id, catalog, generators, addons);
+    return buildOverlay(plan, plan.floors.front().id, catalog, generators);
 }
 
 // Gives the canvas the points, walls and rooms of one floor, and the faint walls of the floor below.
 OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, const plynth::AssetCatalog* catalog,
-                         const plynth::GeneratorLibrary* generators, const std::optional<plynth::AddonCache>* addons)
+                         const plynth::GeneratorLibrary* generators)
 {
     OverlayData overlay;
     const plynth::Floor* shown = plynth::findFloor(plan, floorId);
@@ -896,8 +896,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     }
     plynth::GeneratorItemLookup generatorLookup;
     if (generators != nullptr) {
-        static const std::optional<plynth::AddonCache> noCache;
-        generatorLookup = plynth::generatorItemLookupFor(*generators, addons != nullptr ? *addons : noCache);
+        generatorLookup = plynth::generatorItemLookupFor(*generators);
     }
     const std::vector<plynth::ItemProblem> problems = plynth::itemProblems(floor, lookup, generatorLookup, mountLookup);
     for (const plynth::Item& item : floor.items) {
@@ -926,10 +925,6 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
                 continue;
             entry.problem = true;
             sentences << fromCore(problem.message);
-            if (problem.kind == plynth::ItemProblemKind::GeneratorUnavailable)
-                entry.unavailable = true;
-            else
-                entry.otherProblem = true;
             if (problem.kind == plynth::ItemProblemKind::MissingAsset) {
                 entry.missing = true;
                 entry.label = QObject::tr("Missing asset");
@@ -939,21 +934,6 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
                 entry.missing = true;
                 entry.label = QObject::tr("Missing generator");
                 entry.detail = fromCore(plynth::wordsFromId(item.generator->name));
-            }
-            if (problem.kind == plynth::ItemProblemKind::GeneratorUnavailable && item.generator.has_value() &&
-                generators != nullptr) {
-                if (const plynth::GeneratorInfo* info = generators->find(item.generator->name)) {
-                    const plynth::GeneratorState state =
-                        plynth::generatorState(*info, addons != nullptr ? *addons : std::optional<plynth::AddonCache>{});
-                    QStringList names;
-                    for (const std::string& addon : state.missingAddons)
-                        names << fromCore(plynth::addonDisplayName(addon));
-                    if (!names.isEmpty()) {
-                        entry.missing = true;
-                        entry.detail = entry.label;
-                        entry.label = QObject::tr("Needs %1").arg(names.join(QStringLiteral(", ")));
-                    }
-                }
             }
         }
         entry.tip = sentences.join(QLatin1Char('\n'));

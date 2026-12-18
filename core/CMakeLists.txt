@@ -50,7 +50,6 @@ add_library(plynth_core STATIC
     src/Items.cpp
     src/Stacking.cpp
     src/Generators.cpp
-    src/Addons.cpp
     src/GeneratorBuild.cpp
     src/RoomTypes.cpp
     src/Rooms.cpp

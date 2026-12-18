@@ -70,14 +70,12 @@ struct OverlayItem {
     QPolygonF footprint;
     QPolygonF outline; // the outline seen from above when the item is tilted (itemTiltedOutline); empty when upright
     QPointF front;
-    QString label;   // the asset or generator name, "Missing asset", "Missing generator" or "Needs <add-on>"
-    QString detail;  // the words of a missing asset or generator id, or the name of a generator that needs an add-on, in mono
+    QString label;   // the asset or generator name, "Missing asset", or "Missing generator"
+    QString detail;  // the words of a missing asset or generator id, in mono
     QString tip;     // the problem sentences, one per line
     bool wall = false;
     bool problem = false;
     bool missing = false;
-    bool unavailable = false;  // a generator item whose add-on is off
-    bool otherProblem = false; // a problem other than an unavailable generator
     // Set when the asset carries lights: the item is drawn as a light fixture symbol, from the asset's own light data.
     bool lamp = false;
     int lampMount = 0;         // 0 standing, 1 wall, 2 ceiling

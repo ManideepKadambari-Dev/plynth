@@ -3,7 +3,6 @@
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/Blender.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Library.h>
@@ -43,8 +42,6 @@ namespace fs = std::filesystem;
 using Words = std::vector<std::string>;
 using EnvList = std::vector<std::unique_ptr<ScopedEnvironment>>;
 
-const std::string kTestAddon = "plynth_test_addon";
-
 // The value of an environment variable, read without touching any folder.
 fs::path envPath(const char* name) {
     const std::wstring wide(name, name + std::char_traits<char>::length(name));
@@ -63,71 +60,15 @@ void writeText(const fs::path& file, const std::string& text) {
     std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
 }
 
-// Writes a generator with the given parameters and add-ons.
-void writeGenerator(const fs::path& folder, const std::string& id, const std::string& addons = "[]",
+// Writes a generator with the given parameters.
+void writeGenerator(const fs::path& folder, const std::string& id,
                     const std::string& params =
                         R"({"id": "amount", "label": "Amount", "type": "number", "default": 1.0})") {
     writeText(folder / (id + ".py"),
               "\"\"\"plynth-generator\n"
               R"({"format": "plynth-generator", "version": 1, "name": "Test part", "description": "A part for tests.", )"
-              R"("addons": )" + addons + R"(, "size": {"width": 0.5, "depth": 0.5, "height": 1.0}, "params": [)" + params +
+              R"("size": {"width": 0.5, "depth": 0.5, "height": 1.0}, "params": [)" + params +
                   "]}\n\"\"\"\n\ndef generate(gen):\n    return []\n");
-}
-
-// Writes a small add-on made for these tests.
-fs::path writeAddon(const fs::path& extensions, const std::string& id = kTestAddon) {
-    const fs::path folder = extensions / "blender_org" / id;
-    writeText(folder / "blender_manifest.toml",
-              "schema_version = \"1.0.0\"\nid = \"" + id + "\"\nversion = \"1.0.0\"\ntype = \"add-on\"\n");
-    writeText(folder / "__init__.py", "def register():\n    pass\n");
-    return folder;
-}
-
-// A folder and everything in it, held open so that any other open to read fails.
-class HeldTree {
-public:
-    explicit HeldTree(const fs::path& folder) {
-        std::vector<fs::path> paths{folder};
-        for (const auto& entry : fs::recursive_directory_iterator(folder)) {
-            paths.push_back(entry.path());
-        }
-        for (auto it = paths.rbegin(); it != paths.rend(); ++it) {
-            HANDLE handle = INVALID_HANDLE_VALUE;
-            for (int attempt = 0; attempt < 40 && handle == INVALID_HANDLE_VALUE; ++attempt) {
-                handle = CreateFileW(it->c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-                if (handle == INVALID_HANDLE_VALUE) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                }
-            }
-            REQUIRE(handle != INVALID_HANDLE_VALUE);
-            handles_.push_back(handle);
-        }
-    }
-    ~HeldTree() {
-        for (const HANDLE handle : handles_) {
-            CloseHandle(handle);
-        }
-    }
-    HeldTree(const HeldTree&) = delete;
-    HeldTree& operator=(const HeldTree&) = delete;
-
-private:
-    std::vector<HANDLE> handles_;
-};
-
-// Every entry below a folder with its write time and content.
-Words folderState(const fs::path& folder) {
-    Words out;
-    std::error_code ec;
-    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-        std::string line = plynth::pathToUtf8(it->path().lexically_relative(folder));
-        if (it->is_regular_file()) {
-            line += "|" + std::to_string(it->last_write_time().time_since_epoch().count()) + "|" + readFile(it->path());
-        }
-        out.push_back(line);
-    }
-    std::sort(out.begin(), out.end());
-    return out;
 }
 
 // A made-up user, settings, samples, temp folder and fake Blender, all in one temporary folder.
@@ -149,10 +90,9 @@ struct CliScratch {
         set("PLYNTH_SAMPLES", root / "samples");
         set("PLYNTH_BLENDER", fake);
         set("PLYNTH_BLENDER_SCRIPTS", root / "scripts");
-        for (const char* variable : {"FAKE_BLENDER_MODE", "FAKE_BLENDER_ADDONS", "FAKE_BLENDER_BLENDERKIT", "PLYNTH_TEST_ADDONS"}) {
+        for (const char* variable : {"FAKE_BLENDER_MODE", "FAKE_BLENDER_ADDONS", "FAKE_BLENDER_BLENDERKIT"}) {
             set(variable, {});
         }
-        extensions = root / "user" / "extensions";
         plynth::cli::testing::requireSafeSettings("starting a generator build test");
     }
 
@@ -167,7 +107,6 @@ struct CliScratch {
     fs::path root;
     fs::path tmp;
     fs::path fake;
-    fs::path extensions;
 };
 
 // Stops the case unless every user folder of this Blender lies in the temporary folder. The variables are
@@ -193,13 +132,12 @@ void requireFakeUser(const CliScratch& s, const fs::path& blender) {
         REQUIRE(isInsideFolder(folder, s.root));
     }
     REQUIRE((folders.datafiles.empty() || isInsideFolder(folders.datafiles, s.root)));
-    REQUIRE(isInsideFolder(plynth::addonCacheFile(), s.root));
 }
 
 // Removes the logs of a fake Blender, so only what follows is judged.
 void clearLogs(const fs::path& exe) {
     std::error_code ec;
-    for (const char* name : {"fake_args.log", "fake_env.log", "fake_jobs.log", "fake_extensions.log"}) {
+    for (const char* name : {"fake_args.log", "fake_env.log", "fake_jobs.log"}) {
         fs::remove(exe.parent_path() / name, ec);
     }
 }
@@ -233,38 +171,12 @@ std::vector<nlohmann::json> problemsWith(const nlohmann::json& result, const std
     return found;
 }
 
-// The job folders left in the temp folder.
-Words jobFolders(const CliScratch& s) {
-    Words found;
-    for (const auto& entry : fs::directory_iterator(s.tmp)) {
-        const std::string name = plynth::pathToUtf8(entry.path().filename());
-        if (name.rfind("plynth-ext-", 0) == 0) {
-            found.push_back(name);
-        }
-    }
-    return found;
-}
-
-// Saves an add-on cache of a Blender.
-void saveCache(const CliScratch& s, const fs::path& blender, const Words& modules) {
-    REQUIRE(isInsideFolder(plynth::addonCacheFile(), s.root));
-    plynth::AddonCache cache;
-    cache.blender = blender;
-    cache.blenderVersion = "5.2.0";
-    cache.checkedAt = plynth::sessionNow();
-    for (const std::string& module : modules) {
-        cache.enabled.push_back({module, module, "1.0.0"});
-    }
-    REQUIRE(plynth::writeAddonCache(plynth::addonCacheFile(), cache).ok());
-}
-
-// A project with one room and a library in the settings that has a plain generator and one that needs an add-on.
+// A project with one room and a library in the settings that has a plain generator.
 struct CliBuild {
     explicit CliBuild(const std::string& name) : s(name), sample("project") {
         library = s.root / "Library";
         REQUIRE(runChecked({"library", "init", utf8(library), "--use"}).exitCode == kExitOk);
         writeGenerator(library / "generators", "plain_part");
-        writeGenerator(library / "generators", "addon_part", R"(["plynth_test_addon"])");
         sample.drawRoomSquare();
     }
 
@@ -378,8 +290,6 @@ TEST_CASE("an empty --blender is refused and starts nothing", "[cli][generator][
                                     {"build", "--check"},
                                     {"export", "--check"},
                                     {"generator", "list"},
-                                    {"generator", "list", "--probe"},
-                                    {"generator", "check-addons"},
                                     {"library", "rescan"}};
         // Without the variable doctor would search this computer for every Blender, so it is only tried with it.
         if (!fromSettings) {
@@ -427,7 +337,7 @@ TEST_CASE("an empty --blender is refused and starts nothing", "[cli][generator][
 
 TEST_CASE("material list counts the materials of generators as used", "[cli][material][generator]") {
     const CliBuild f("genbuild-materials");
-    writeGenerator(f.library / "generators", "finished_part", "[]",
+    writeGenerator(f.library / "generators", "finished_part",
                    R"({"id": "finish", "label": "Finish", "type": "material", "default": null},)"
                    R"( {"id": "grain", "label": "Grain", "type": "choice", "default": "gold_leaf",)"
                    R"( "choices": [{"id": "gold_leaf", "label": "Gold"}]})");
@@ -459,7 +369,7 @@ TEST_CASE("material list counts the materials of generators as used", "[cli][mat
 TEST_CASE("place and item params refuse a material value the library lacks, changing nothing",
           "[cli][material][generator]") {
     const CliBuild f("genbuild-material-check");
-    writeGenerator(f.library / "generators", "finished_part", "[]",
+    writeGenerator(f.library / "generators", "finished_part",
                    R"({"id": "finish", "label": "Finish", "type": "material", "default": null},)"
                    R"( {"id": "amount", "label": "Amount", "type": "number", "default": 1.0})");
     plynth::cli::testing::makeMaterial(f.library, "silver_leaf", "Silver leaf", {"metal"}, {"leaf"});
@@ -532,7 +442,6 @@ TEST_CASE("build through the fake counts the generators", "[cli][build][generato
     REQUIRE(jobs.size() == 1);
     CHECK(jobs[0].at("params").at("floors").at(0).at("generator_items").at(0).at("id") == item);
     CHECK(loggedFor(f.s.fake, "fake_jobs.log", "probe").empty());
-    CHECK(jobFolders(f.s).empty());
 }
 
 TEST_CASE("the help of build names generators", "[cli][help][generator]") {
@@ -545,141 +454,4 @@ TEST_CASE("the help of build names generators", "[cli][help][generator]") {
         }
     }
     CHECK(description.find("enerator") != std::string::npos);
-}
-
-TEST_CASE("build copies the add-on from the extensions of the fake user", "[cli][build][addons][safety]") {
-    const CliBuild f("genbuild-copy");
-    writeAddon(f.s.extensions);
-    const fs::path decoy = writeAddon(f.s.extensions, "plynth_off");
-    f.place("addon_part");
-    const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org." + kTestAddon);
-    requireFakeUser(f.s, f.s.fake);
-    const Words before = folderState(f.s.root / "user" / "extensions");
-    clearLogs(f.s.fake);
-
-    Outcome outcome;
-    {
-        const HeldTree held(decoy);
-        outcome = f.sample.run({"build", "--quiet"});
-    }
-    REQUIRE(outcome.exitCode == kExitOk);
-    CHECK(loggedFor(f.s.fake, "fake_jobs.log", "probe").size() == 1);
-    const auto seen = loggedFor(f.s.fake, "fake_extensions.log", "build");
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].at("marker") == true);
-    CHECK(seen[0].at("user_default").get<Words>() == Words{kTestAddon});
-    CHECK(problemsWith(outcome.answer.at("result"), "generator_unavailable").empty());
-    CHECK(outcome.answer.at("result").at("counts").at("generators") == 1);
-    CHECK(jobFolders(f.s).empty());
-    CHECK(folderState(f.s.root / "user" / "extensions") == before);
-}
-
-TEST_CASE("build --blender copies from the extensions of that Blender", "[cli][build][addons][safety]") {
-    const CliBuild f("genbuild-portable");
-    f.place("addon_part");
-    EnvList cleared;
-    for (const char* name : {"BLENDER_USER_RESOURCES", "BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS", "BLENDER_USER_EXTENSIONS"}) {
-        cleared.push_back(std::make_unique<ScopedEnvironment>(name, ""));
-    }
-    const fs::path option = installFakeBlender(f.s.root / "option", "5.2.0");
-    const fs::path saved = installFakeBlender(f.s.root / "saved", "5.2.0");
-    const fs::path named = f.s.fake;
-    // The name differs only in case, so the log shows which folder was copied.
-    const std::string wanted = "Plynth_Test_Addon";
-    writeAddon(option.parent_path() / "portable" / "extensions", wanted);
-    for (const fs::path& other : {saved, named}) {
-        writeAddon(other.parent_path() / "portable" / "extensions");
-    }
-    auto loaded = plynth::loadSettings();
-    REQUIRE(loaded.status.ok());
-    loaded.settings.blender = saved;
-    REQUIRE(plynth::saveSettings(loaded.settings).ok());
-    const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org." + wanted);
-    for (const fs::path& blender : {option, saved, named}) {
-        requireFakeUser(f.s, blender);
-        clearLogs(blender);
-    }
-    const Words before = folderState(option.parent_path() / "portable");
-
-    Outcome outcome;
-    {
-        const HeldTree heldSaved(saved.parent_path() / "portable" / "extensions");
-        const HeldTree heldNamed(named.parent_path() / "portable" / "extensions");
-        outcome = f.sample.run({"build", "--quiet", "--blender", utf8(option)});
-    }
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto seen = loggedFor(option, "fake_extensions.log", "build");
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].at("marker") == true);
-    CHECK(seen[0].at("user_default").get<Words>() == Words{wanted});
-    CHECK_FALSE(wasStarted(saved));
-    CHECK_FALSE(wasStarted(named));
-    CHECK(problemsWith(outcome.answer.at("result"), "generator_unavailable").empty());
-    CHECK(jobFolders(f.s).empty());
-    CHECK(folderState(option.parent_path() / "portable") == before);
-}
-
-TEST_CASE("build leaves out an add-on that is off and copies nothing", "[cli][build][addons][safety]") {
-    const CliBuild f("genbuild-off");
-    const fs::path addon = writeAddon(f.s.extensions);
-    const std::string item = f.place("addon_part");
-    std::size_t probes = 0;
-
-    SECTION("the saved cache says off") { saveCache(f.s, f.s.fake, {}); }
-    SECTION("only the fresh answer says off") {
-        saveCache(f.s, f.s.fake, {"bl_ext.blender_org." + kTestAddon});
-        probes = 1;
-    }
-    requireFakeUser(f.s, f.s.fake);
-    clearLogs(f.s.fake);
-
-    Outcome outcome;
-    {
-        const HeldTree held(addon);
-        outcome = f.sample.run({"build", "--quiet"});
-    }
-    REQUIRE(outcome.exitCode == kExitOk);
-    CHECK(loggedFor(f.s.fake, "fake_jobs.log", "probe").size() == probes);
-    const auto seen = loggedFor(f.s.fake, "fake_extensions.log", "build");
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].at("marker") == false);
-    CHECK(seen[0].at("user_default").empty());
-    const auto found = problemsWith(outcome.answer.at("result"), "generator_unavailable");
-    REQUIRE(found.size() == 1);
-    CHECK(found[0].at("object") == item);
-    CHECK(found[0].at("severity") == "warning");
-    bool warned = false;
-    for (const auto& warning : outcome.answer.at("warnings")) {
-        warned = warned || warning.at("code") == "generator_unavailable";
-    }
-    CHECK(warned);
-    CHECK(outcome.answer.at("result").at("error_count") == 0);
-    CHECK(jobFolders(f.s).empty());
-}
-
-TEST_CASE("build --check starts nothing and opens nothing in extensions", "[cli][build][addons][safety]") {
-    const CliBuild f("genbuild-check-addons");
-    writeAddon(f.s.extensions);
-    f.place("addon_part");
-
-    SECTION("no cache") {}
-    SECTION("a cache that says on") { saveCache(f.s, f.s.fake, {"bl_ext.blender_org." + kTestAddon}); }
-    SECTION("a cache that says off") { saveCache(f.s, f.s.fake, {}); }
-    requireFakeUser(f.s, f.s.fake);
-    const Words before = folderState(f.s.extensions);
-    clearLogs(f.s.fake);
-
-    Outcome outcome;
-    {
-        const HeldTree held(f.s.extensions);
-        outcome = f.sample.run({"build", "--check"});
-    }
-    REQUIRE(outcome.exitCode == kExitOk);
-    // The check says nothing about which add-ons are on.
-    CHECK(outcome.answer.at("result").at("error_count") == 0);
-    CHECK(problemsWith(outcome.answer.at("result"), "generator_unavailable").empty());
-    CHECK_FALSE(wasStarted(f.s.fake));
-    CHECK(jobFolders(f.s).empty());
-    CHECK_FALSE(fs::exists(f.sample.folder / "build"));
-    CHECK(folderState(f.s.extensions) == before);
 }

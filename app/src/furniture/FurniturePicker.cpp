@@ -250,7 +250,7 @@ bool FurniturePicker::hoverAsset(const QString& id)
     return true;
 }
 
-// Lists the generators again after the library or the add-on check changed while the picker is open.
+// Lists the generators again after the library changed while the picker is open.
 void FurniturePicker::refreshGenerators()
 {
     if (!open_)
@@ -508,8 +508,7 @@ void FurniturePicker::fillAssets(QListWidget* list, const QString& category)
     }
 }
 
-// Lists the generators with their default sizes in mono. One whose add-on is known to be off is blocked and
-// says why in its tooltip.
+// Lists the generators with their default sizes in mono.
 void FurniturePicker::fillGenerators(QListWidget* list)
 {
     const plynth::GeneratorLibrary& library = host_.generators();
@@ -520,15 +519,7 @@ void FurniturePicker::fillGenerators(QListWidget* list)
         const plynth::GeneratorSize size =
             plynth::generatorSize(info, plynth::defaultGeneratorParams(info, ceilingHeight_));
         item->setData(kSubRole, size.status.ok() ? GeneratorPreview::sizeText(size.size) : QString());
-        const plynth::GeneratorState state = plynth::generatorState(info, host_.addonCache());
-        if (state.availability == plynth::GeneratorAvailability::NeedsAddon) {
-            item->setData(kBlockedRole, fromCore(state.message));
-            item->setToolTip(fromCore(state.message));
-        } else if (state.availability == plynth::GeneratorAvailability::Unknown) {
-            item->setToolTip(tr("Click to place %1. %2").arg(fromCore(info.name), fromCore(state.message)));
-        } else {
-            item->setToolTip(tr("Click to place %1").arg(fromCore(info.name)));
-        }
+        item->setToolTip(tr("Click to place %1").arg(fromCore(info.name)));
     }
     if (library.generators.empty()) {
         auto* note = new QListWidgetItem(tr("No generators"), list);
@@ -616,10 +607,8 @@ void FurniturePicker::setHoveredGenerator(const QString& id)
         emit generatorHovered(QString());
         return;
     }
-    generatorPreview_->showGenerator(*info, host_.addonCache(), ceilingHeight_);
-    const bool placeable =
-        plynth::generatorState(*info, host_.addonCache()).availability != plynth::GeneratorAvailability::NeedsAddon;
-    emit generatorHovered(placeable ? id : QString());
+    generatorPreview_->showGenerator(*info, ceilingHeight_);
+    emit generatorHovered(id);
 }
 
 // The readable name of a category id.

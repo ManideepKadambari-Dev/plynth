@@ -729,7 +729,7 @@ void HomeScreen::fillSide()
     setupMark_->setPixmap(iconPixmap(attention ? "warning" : "check", t.iconSizeSmall(), t.tone(tone), devicePixelRatioF()));
     setupStatus_->setText(attention ? problem : tr("Setup is ready."));
     Theme::setTone(setupStatus_, attention ? Tone::Warning : Tone::Neutral);
-    setupStatus_->setToolTip(problemDetail.isEmpty() ? tr("Whether Blender, the library folder and the add-ons are ready")
+    setupStatus_->setToolTip(problemDetail.isEmpty() ? tr("Whether Blender, BlenderKit and the library folder are ready")
                                                      : plainToolTip(problemDetail));
     setupPath_->setText(problemPath);
     setupPath_->setToolTip(plainToolTip(problemPath));

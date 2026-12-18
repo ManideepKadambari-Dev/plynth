@@ -43,7 +43,7 @@ struct JobScratch {
         set("XDG_DATA_HOME", root / "xdg");
         set("PLYNTH_CONFIG_DIR", root / "settings");
         set("PLYNTH_BLENDER", root / "no-blender.exe");
-        for (const char* name : {"column.py", "archimesh_column.py"}) {
+        for (const char* name : {"column.py", "plain_column.py"}) {
             fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "generators" / name, folder / name);
         }
     }
@@ -148,10 +148,9 @@ BuildAssetSource emptyAssets()
 }
 
 // The build plan with a library of generators and the sample materials.
-BuildPlan planWith(const Project& project, const GeneratorLibrary& library,
-                   const std::optional<AddonCache>& cache = std::nullopt)
+BuildPlan planWith(const Project& project, const GeneratorLibrary& library)
 {
-    return makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), &library, cache);
+    return makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), &library);
 }
 
 // The job of a build plan, in a form the schema check reads.
@@ -267,7 +266,7 @@ std::string generatorFixtureText()
         state.material.metallic = maps + "metallic.png";
         return state;
     };
-    const BuildPlan plan = makeBuildPlan(project, emptyAssets(), materials, &library, std::nullopt);
+    const BuildPlan plan = makeBuildPlan(project, emptyAssets(), materials, &library);
     REQUIRE(plan.problems.empty());
     REQUIRE(builtCount(plan) == 4);
     const Json job =
@@ -296,7 +295,7 @@ TEST_CASE("a generator item is never looked up or built as an asset", "[core][bu
         asked.emplace_back(id);
         return BuildAssetState{"D:/Library/assets/items/any/asset.blend", false, ""};
     };
-    const BuildPlan plan = makeBuildPlan(project, anyAsset, sampleMaterialSource(), &library, std::nullopt);
+    const BuildPlan plan = makeBuildPlan(project, anyAsset, sampleMaterialSource(), &library);
 
     REQUIRE(asked == std::vector<std::string>{"sofa"});
     REQUIRE(countCode(plan.problems, "missing_asset") == 0);
@@ -341,7 +340,6 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
                                     buildItem("a1", "gone", 9.0, 9.0, {0.5, 0.5, 0.5}),
                                     changed,
                                     buildItem("a2", "gone", 9.0, 9.0, {0.5, 0.5, 0.5}),
-                                    placedItem(library, "g3", "archimesh_column", {}, 9.0, 9.0),
                                     renamedItem(column, "g4", "broken")};
     Floor upstairs = upperFloor({renamedItem(column, "g5", "nothing")});
     Stair stair;
@@ -351,13 +349,13 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
     upstairs.stairs = {stair};
     project.plan.floors.push_back(upstairs);
 
-    const BuildPlan plan = planWith(project, library, AddonCache{});
+    const BuildPlan plan = planWith(project, library);
 
     std::vector<std::string> order;
     for (const BuildProblem& problem : plan.problems) {
         if (order.empty() || order.back() != problem.object) order.push_back(problem.object);
     }
-    const std::vector<std::string> wanted{"o2", "r2", "g1", "a1", "g2", "a2", "g3", "g4", "g5", "s1"};
+    const std::vector<std::string> wanted{"o2", "r2", "g1", "a1", "g2", "a2", "g4", "g5", "s1"};
     REQUIRE(order == wanted);
 
     const auto of = [&](const std::string& id) {
@@ -376,9 +374,6 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
     REQUIRE(of("g2").size() >= 2);
     REQUIRE(of("g2")[0].code == "generator_changed");
     REQUIRE(of("g2")[0].severity == BuildSeverity::Warning);
-    REQUIRE(of("g3").size() == 1);
-    REQUIRE(of("g3")[0].code == "generator_unavailable");
-    REQUIRE(of("g3")[0].severity == BuildSeverity::Warning);
     REQUIRE(of("g4").size() == 1);
     REQUIRE(of("g4")[0].code == "generator_broken");
     REQUIRE(of("g4")[0].severity == BuildSeverity::Error);
@@ -387,7 +382,7 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
 
     REQUIRE(builtCount(plan) == 1);
     REQUIRE(plan.generators.generators.size() == 1);
-    REQUIRE(plan.generators.problems.size() == 5);
+    REQUIRE(plan.generators.problems.size() == 4);
     for (const BuildProblem& problem : plan.generators.problems) {
         REQUIRE(std::count(plan.problems.begin(), plan.problems.end(), problem) == 1);
     }
@@ -398,9 +393,9 @@ TEST_CASE("without generators the library counts as empty and no item is dropped
     JobScratch scratch("genjob-null");
     const GeneratorLibrary library = scratch.load();
     const Project project =
-        roomProject({placedItem(library, "g1", "column"), placedItem(library, "g2", "archimesh_column")});
+        roomProject({placedItem(library, "g1", "column"), placedItem(library, "g2", "plain_column")});
 
-    const BuildPlan none = makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), nullptr, std::nullopt);
+    const BuildPlan none = makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), nullptr);
     REQUIRE(countCode(none.problems, "missing_generator") == 2);
     REQUIRE(none.problems.size() == 2);
     REQUIRE(builtCount(none) == 0);
@@ -410,7 +405,7 @@ TEST_CASE("without generators the library counts as empty and no item is dropped
         REQUIRE(problem.step == kCheckStep);
     }
 
-    // The form without generators is the same as a null library and no cache.
+    // The form without generators is the same as a null library.
     REQUIRE(makeBuildPlan(project, emptyAssets(), sampleMaterialSource()) == none);
     REQUIRE(planWith(project, GeneratorLibrary{}) == none);
 }
@@ -424,7 +419,7 @@ TEST_CASE("without an assets source there is no library and no items of either k
         std::vector<Item> items{placedItem(library, "g1", "column")};
         if (withAsset) items.push_back(buildItem("i1", "sofa", 2.0, 2.5, {1.8, 0.9, 0.8}));
         const Project project = roomProject(items);
-        const BuildPlan plan = makeBuildPlan(project, {}, {}, &library, std::nullopt);
+        const BuildPlan plan = makeBuildPlan(project, {}, {}, &library);
 
         REQUIRE(plan.problems.size() == 1);
         REQUIRE(plan.problems[0].code == "no_library");
@@ -592,7 +587,7 @@ TEST_CASE("without a materials source the material of a generator is the neutral
     JobScratch scratch("genjob-nomaterials");
     const GeneratorLibrary library = scratch.load();
     const Project project = roomProject({placedItem(library, "g1", "column")});
-    const BuildPlan plan = makeBuildPlan(project, emptyAssets(), {}, &library, std::nullopt);
+    const BuildPlan plan = makeBuildPlan(project, emptyAssets(), {}, &library);
 
     requireSlot(plan, "Column_Material", "");
     REQUIRE(plan.materials.empty());
@@ -619,14 +614,14 @@ TEST_CASE("a generator that is left out names no slot and no material", "[core][
 {
     JobScratch scratch("genjob-left-out");
     const GeneratorLibrary library = scratch.load();
-    const Item off = placedItem(library, "g2", "archimesh_column", {{"material", std::string("red_brick")}}, 3.0);
+    const Item off = renamedItem(placedItem(library, "g2", "column", {{"material", std::string("red_brick")}}, 3.0), "g2", "nothing");
     const Item oak = placedItem(library, "g3", "column", {{"material", std::string("oak_planks")}});
     const Project project = roomProject({placedItem(library, "g1", "column"), off, renamedItem(oak, "g3", "nothing")});
-    const BuildPlan plan = planWith(project, library, AddonCache{});
+    const BuildPlan plan = planWith(project, library);
 
     REQUIRE(builtCount(plan) == 1);
     REQUIRE(onlySlot(plan, "g1") == "Column_Material");
-    REQUIRE_FALSE(hasSlot(plan, "ArchimeshColumn_Material"));
+    REQUIRE_FALSE(hasSlot(plan, "Nothing_Material"));
     REQUIRE_FALSE(hasSlot(plan, "Generated"));
     REQUIRE(countCode(plan.problems, "missing_material") == 0);
     REQUIRE(plan.materials.size() == 1);

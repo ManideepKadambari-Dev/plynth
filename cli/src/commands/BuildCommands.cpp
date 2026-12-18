@@ -198,9 +198,6 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     }
     request.engine = *engine;
     request.blender = choice.install;
-    if (!native) {
-        request.addonSource = blenderUserFolders(choice.install).extensions;
-    }
     request.full = options.full;
     request.reuse = !options.noReuse;
 

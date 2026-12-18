@@ -53,7 +53,7 @@ using Json = nlohmann::ordered_json;
 //                            "opacity": null, "occlusion": null}}],
 //    "preview_folder": "preview",
 //    "slots": [{"name": "Living_Floor", "material": "oak_planks", "surface": "Floor"}, ...],
-//    "generators": [{"id": "column", "file": "D:/Library/generators/column.py", "addons": []}],
+//    "generators": [{"id": "column", "file": "D:/Library/generators/column.py"}],
 //    "floors": [{"id": "f1", "elevation": 0.0, "ceiling_height": 3.0,
 //                "wall_solids": [{"height": 3.0, "top_material": "white_paint", "top_slot": "Wall_Top",
 //                                 "outline": ring, "holes": [ring, ...]}],
@@ -294,10 +294,9 @@ struct BuildSettings {
 // fixture_kind_unknown and fixture_room_missing (warnings, the set is left out) and fixture_places_capped (warning,
 // only the first kMaxFixturePlaces are built), object the set.
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
-// generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
-// generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,
-// when the add-ons could not be checked or copied, has no floor and no object. A generator's material that is
-// missing or broken gives missing_material or material_broken with object the item.
+// generator_changed (warnings); found by the worker generator_failed (error) and generator_size (warning).
+// object is the item. A generator's material that is missing or broken gives missing_material or material_broken
+// with object the item.
 
 // The maps of one material inside an asset, absolute paths (AssetInfo.h). opacity and occlusion are empty
 // when it has none. Full size; the build makes its own preview copies.
@@ -560,14 +559,13 @@ struct BuildPlan {
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets,
                         const BuildMaterialSource& materials = {});
 
-// The same with the library's generators, and the add-on cache when it matches the build's Blender. Every floor
+// The same with the library's generators. Every floor
 // also gets its trim (Trim.h, skipped inside the stair footprints and holes), its lights, and the catalog door or
 // window an opening's frame names. With choices, rectangular doors and windows with autoFrame and no frame get a
 // fitting catalog asset (OpeningAssets.h) by the project's variation seed; the assets they use go into assets like
 // the items'.
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials,
-                        const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
-                        const BuildChoices* choices = nullptr);
+                        const GeneratorLibrary* generators, const BuildChoices* choices = nullptr);
 
 // A problem in its file form: {"code", "severity", "message", "floor", "object", "step"}, with null for an
 // empty floor or object. The worker's result, build.json and "plynth build --check" all use it.

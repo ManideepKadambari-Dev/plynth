@@ -591,16 +591,6 @@ TEST_CASE("generator item problems follow the generator lookup", "[core][items][
         REQUIRE(kindsOf(problems) == std::vector<ItemProblemKind>{ItemProblemKind::MissingGenerator});
         REQUIRE(itemProblemName(ItemProblemKind::MissingGenerator) == "missing_generator");
     }
-    SECTION("an unavailable generator names the reason") {
-        GeneratorItemState state;
-        state.available = false;
-        state.unavailableReason = "Needs the Archimesh add-on, which is not enabled in Blender.";
-        state.size = ItemSize{0.3, 0.3, 2.7};
-        const auto problems = checkItem(f, f.items[0], assets, lookupWith(state));
-        REQUIRE(kindsOf(problems) == std::vector<ItemProblemKind>{ItemProblemKind::GeneratorUnavailable});
-        REQUIRE(problems[0].message == "Column i1 needs the Archimesh add-on, which is not enabled in Blender.");
-        REQUIRE(itemProblemName(ItemProblemKind::GeneratorUnavailable) == "generator_unavailable");
-    }
     SECTION("values that do not fit, or another size, are a change") {
         GeneratorItemState state;
         state.valuesFit = false;
@@ -615,9 +605,9 @@ TEST_CASE("generator item problems follow the generator lookup", "[core][items][
     SECTION("an asset item is not checked against the generator lookup") {
         f.items.push_back(makeItem("i2", "sofa", 1, 1, kSofa));
         GeneratorItemState state;
-        state.available = false;
+        state.valuesFit = false;
         const auto problems = checkItem(f, f.items[1], {}, lookupWith(state));
-        REQUIRE_FALSE(has(problems, ItemProblemKind::GeneratorUnavailable));
+        REQUIRE_FALSE(has(problems, ItemProblemKind::GeneratorChanged));
         REQUIRE_FALSE(has(problems, ItemProblemKind::MissingGenerator));
     }
 }

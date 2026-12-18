@@ -722,7 +722,6 @@ MainWindow::MainWindow(QWidget* parent)
         addSampleItemsAction_->setEnabled(materialsOpen);
         openGeneratorsAction_->setEnabled(open);
         reloadGeneratorsAction_->setEnabled(open);
-        checkAddonsAction_->setEnabled(open);
         addSampleGeneratorsAction_->setEnabled(open);
         addShapesAction_->setEnabled(open);
         materialImport_->setLibraryOpen(materialsOpen);
@@ -1646,14 +1645,6 @@ void MainWindow::buildCatalogMenu()
         host_->reloadGenerators();
         statusBar_->showMessage(tr("%1 generators in the library.").arg(host_->generators().generators.size()));
     });
-    checkAddonsAction_ = addMenuAction(menu, tr("Check &add-ons"),
-                                       tr("Ask Blender which add-ons are enabled, so generators that need one show as available"),
-                                       {});
-    connect(checkAddonsAction_, &QAction::triggered, this, [this]() {
-        statusBar_->showMessage(tr("Asking Blender which add-ons are enabled..."));
-        host_->checkAddons();
-    });
-    connect(host_, &LibraryHost::addonCheckFinished, this, [this](const QString& text) { statusBar_->showMessage(text); });
     addSampleGeneratorsAction_ = addMenuAction(menu, tr("Add the sample gene&rators"),
                                                tr("Copy the sample generators that come with Plynth into the library"),
                                                {});
@@ -3522,15 +3513,6 @@ void MainWindow::floorShown()
 void MainWindow::addSampleGenerators()
 {
     statusBar_->showMessage(host_->addSampleGenerators());
-}
-
-// For checks only: runs the add-on check and keeps the event loop going until it reports.
-void MainWindow::checkAddonsAndWait()
-{
-    QEventLoop loop;
-    connect(host_, &LibraryHost::addonCheckFinished, &loop, &QEventLoop::quit);
-    host_->checkAddons();
-    loop.exec();
 }
 
 // For checks only: runs a parameter edit through the Properties panel.

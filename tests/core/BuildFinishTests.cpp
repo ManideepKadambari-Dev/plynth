@@ -223,7 +223,7 @@ TEST_CASE("with choices, doors are picked and nothing is added to the rooms", "[
     books.size = {0.1, 0.2, 0.25};
     choices.assets = {books, door, shelfChoice};
 
-    BuildPlan plan = makeBuildPlan(p, sizedSource(), {}, nullptr, std::nullopt, &choices);
+    BuildPlan plan = makeBuildPlan(p, sizedSource(), {}, nullptr, &choices);
     REQUIRE(plan.finish[0].openingAssets.size() == 1);
     CHECK(plan.finish[0].openingAssets[0].build.asset == "door_a");
     // Books tagged for shelves are in the library, but the build never puts props the user did not place.
@@ -233,7 +233,7 @@ TEST_CASE("with choices, doors are picked and nothing is added to the rooms", "[
     CHECK(job["params"]["floors"][0]["items"].size() == 1);
 
     p.plan.floors[0].openings[0].autoFrame = false;
-    plan = makeBuildPlan(p, sizedSource(), {}, nullptr, std::nullopt, &choices);
+    plan = makeBuildPlan(p, sizedSource(), {}, nullptr, &choices);
     CHECK(plan.finish[0].openingAssets.empty());
 
     const BuildPlan without = makeBuildPlan(finishProject(), sizedSource());
@@ -326,7 +326,7 @@ std::string finishFixtureText()
     shelf.size = {0.8, 0.3, 1.8};
     for (double z : {0.02, 0.47, 0.92, 1.37}) shelf.supports.push_back({-0.38, -0.145, 0.38, 0.145, z, 0.43});
     choices.assets = {books, shelf};
-    const BuildPlan plan = makeBuildPlan(p, source, {}, nullptr, std::nullopt, &choices);
+    const BuildPlan plan = makeBuildPlan(p, source, {}, nullptr, &choices);
     const Json job = makeBuildJob(p, plan, BuildSettings{}, "@PROJECT@", "build-fixture", "@PROJECT@/build/result.json");
     return replaced(job.dump(2) + "\n", "C:/plynth-fixture/library", "@LIBRARY@");
 }

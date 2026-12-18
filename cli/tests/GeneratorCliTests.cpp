@@ -2,7 +2,6 @@
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/Settings.h>
@@ -41,15 +40,13 @@ std::filesystem::path emptySamples() {
     return folder;
 }
 
-// Clears the settings file and the add-on cache when a test starts and when it ends, and points the samples
-// at an empty folder while it runs.
+// Clears the settings file when a test starts and when it ends, and points the samples at an empty folder
+// while it runs.
 struct GeneratorReset {
     GeneratorReset() : samples("PLYNTH_SAMPLES", utf8(emptySamples())) { clear(); }
     ~GeneratorReset() { clear(); }
     static void clear() {
         plynth::cli::testing::removeSettingsFileSafely();
-        std::error_code ignored;
-        std::filesystem::remove(plynth::addonCacheFile(), ignored);
     }
     ScopedEnvironment samples;
 };
@@ -66,7 +63,7 @@ std::filesystem::path makeLibrary(const Sample& sample) {
     const auto library = sample.temp.path() / "Library";
     REQUIRE(runChecked({"library", "init", utf8(library), "--use"}).exitCode == kExitOk);
     const std::filesystem::path source = PLYNTH_TEST_GENERATORS;
-    for (const char* name : {"column.py", "archimesh_column.py"}) {
+    for (const char* name : {"column.py", "plain_column.py"}) {
         std::filesystem::copy_file(source / name, library / "generators" / name,
                                    std::filesystem::copy_options::overwrite_existing);
     }
@@ -117,12 +114,12 @@ TEST_CASE("generator list gives the sorted generators and the refused files", "[
     for (const auto& entry : result.at("generators")) {
         ids.push_back(entry.at("id").get<std::string>());
     }
-    CHECK(ids == std::vector<std::string>{"archimesh_column", "column"});
+    CHECK(ids == std::vector<std::string>{"column", "plain_column"});
 
     const auto column = entryOf(result, "column");
     CHECK(column.at("name") == "Column");
-    CHECK(column.at("availability") == "available");
-    CHECK(column.at("addons").empty());
+    CHECK_FALSE(column.contains("addons"));
+    CHECK_FALSE(column.contains("availability"));
     CHECK(column.at("params").size() == 6);
     CHECK_THAT(column.at("default_size").at("height").get<double>(), WithinAbs(3.0, 1e-9));
     CHECK_THAT(column.at("default_size").at("width").get<double>(), WithinAbs(0.3, 1e-9));
@@ -134,17 +131,12 @@ TEST_CASE("generator list gives the sorted generators and the refused files", "[
     CHECK_THAT(diameter.at("min").get<double>(), WithinAbs(0.05, 1e-9));
     CHECK(column.at("params").at(2).at("choices").size() == 2);
 
-    const auto archimesh = entryOf(result, "archimesh_column");
-    CHECK(archimesh.at("availability") == "unknown");
-    CHECK(archimesh.at("addons").at(0).at("name") == "archimesh");
-    CHECK(archimesh.at("addons").at(0).at("display_name") == "Archimesh");
-    CHECK(archimesh.at("addons").at(0).at("enabled").is_null());
-    CHECK_FALSE(archimesh.at("message").get<std::string>().empty());
+    CHECK(entryOf(result, "plain_column").at("name") == "Plain column");
 
     REQUIRE(result.at("refused").size() == 1);
     CHECK(result.at("refused").at(0).at("file") == "broken.py");
     CHECK(result.at("refused").at(0).at("code") == "bad_file");
-    CHECK(result.at("addons_checked_at").is_null());
+    CHECK_FALSE(result.contains("addons_checked_at"));
 }
 
 TEST_CASE("generator list with no library is no_library", "[cli][generator]") {
@@ -152,67 +144,6 @@ TEST_CASE("generator list with no library is no_library", "[cli][generator]") {
     const auto outcome = runChecked({"generator", "list"});
     CHECK(outcome.exitCode == kExitFailed);
     CHECK(errorCode(outcome) == "no_library");
-}
-
-TEST_CASE("generator list --probe asks the fake Blender and sets the availability", "[cli][generator]") {
-    GeneratorReset reset;
-    const Sample sample("gen-probe");
-    const PrivateUser user(sample.temp);
-    makeLibrary(sample);
-    const auto fake = installFakeBlender(sample.temp.path() / "fb52", "5.2.0");
-    {
-        const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.archimesh");
-        const auto outcome = runChecked({"generator", "list", "--probe", "--blender", utf8(fake)});
-        REQUIRE(outcome.exitCode == kExitOk);
-        const auto& result = outcome.answer.at("result");
-        const auto archimesh = entryOf(result, "archimesh_column");
-        CHECK(archimesh.at("availability") == "available");
-        CHECK(archimesh.at("addons").at(0).at("enabled") == true);
-        CHECK(entryOf(result, "column").at("availability") == "available");
-        CHECK_FALSE(result.at("addons_checked_at").is_null());
-
-        const auto again = runChecked({"generator", "list", "--blender", utf8(fake)});
-        REQUIRE(again.exitCode == kExitOk);
-        CHECK(entryOf(again.answer.at("result"), "archimesh_column").at("availability") == "available");
-    }
-    {
-        const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.bool_tool");
-        const auto outcome = runChecked({"generator", "list", "--probe", "--blender", utf8(fake)});
-        REQUIRE(outcome.exitCode == kExitOk);
-        const auto archimesh = entryOf(outcome.answer.at("result"), "archimesh_column");
-        CHECK(archimesh.at("availability") == "needs_addon");
-        CHECK(archimesh.at("addons").at(0).at("enabled") == false);
-    }
-}
-
-TEST_CASE("generator check-addons lists the enabled add-ons and the availability", "[cli][generator]") {
-    GeneratorReset reset;
-    const Sample sample("gen-check");
-    const PrivateUser user(sample.temp);
-    makeLibrary(sample);
-    const auto fake = installFakeBlender(sample.temp.path() / "fb52", "5.2.0");
-    const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.archimesh");
-    const auto outcome = runChecked({"generator", "check-addons", "--blender", utf8(fake)});
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& result = outcome.answer.at("result");
-    CHECK(result.at("blender") == utf8(fake));
-    CHECK_FALSE(result.at("checked_at").get<std::string>().empty());
-    REQUIRE(result.at("enabled").size() == 1);
-    CHECK(result.at("enabled").at(0).at("module") == "bl_ext.blender_org.archimesh");
-    REQUIRE(result.at("generators").size() == 2);
-    CHECK(result.at("generators").at(0).at("id") == "archimesh_column");
-    CHECK(result.at("generators").at(0).at("availability") == "available");
-}
-
-TEST_CASE("generator check-addons without a usable Blender is blender_not_found", "[cli][generator]") {
-    GeneratorReset reset;
-    const Sample sample("gen-check-none");
-    const PrivateUser user(sample.temp);
-    makeLibrary(sample);
-    const auto outcome =
-        runChecked({"generator", "check-addons", "--blender", utf8(sample.temp.path() / "nowhere" / "blender.exe")});
-    CHECK(outcome.exitCode == kExitFailed);
-    CHECK(errorCode(outcome) == "blender_not_found");
 }
 
 TEST_CASE("generator info describes one generator and an unknown one is not_found", "[cli][generator]") {
@@ -308,38 +239,10 @@ TEST_CASE("place --generator refuses bad values and leaves the plan alone", "[cl
     CHECK(readFile(sample.folder / "plan.json") == before);
 }
 
-TEST_CASE("a generator that needs an add-on is refused when it is off and placed when unknown", "[cli][generator]") {
+TEST_CASE("generator check-addons is gone and generator list takes no add-on options", "[cli][generator]") {
     GeneratorReset reset;
-    const Sample sample("gen-addon");
-    const PrivateUser user(sample.temp);
-    // The variable beats the saved path, so it must not name a Blender of this machine.
-    const ScopedEnvironment variable("PLYNTH_BLENDER", "");
-    prepare(sample);
-
-    const auto unknown = sample.run({"place", "--generator", "archimesh_column", "--room", "r1"});
-    REQUIRE(unknown.exitCode == kExitOk);
-    CHECK(unknown.answer.at("result").at("item").at("generator").at("state") == "unknown");
-
-    const auto fake = installFakeBlender(sample.temp.path() / "fb52", "5.2.0");
-    const ScopedEnvironment addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.bool_tool");
-    REQUIRE(runChecked({"generator", "check-addons", "--blender", utf8(fake)}).exitCode == kExitOk);
-    REQUIRE(runChecked({"settings", "set", "--blender", utf8(fake)}).exitCode == kExitOk);
-    const std::string before = readFile(sample.folder / "plan.json");
-    const auto off = sample.run({"place", "--generator", "archimesh_column", "--room", "r1"});
-    CHECK(off.exitCode == kExitFailed);
-    CHECK(errorCode(off) == "invalid_value");
-    CHECK(off.answer.at("error").at("message").get<std::string>().find("Archimesh") != std::string::npos);
-    CHECK(readFile(sample.folder / "plan.json") == before);
-
-    const auto list = sample.run({"item", "list"});
-    REQUIRE(list.exitCode == kExitOk);
-    CHECK(list.answer.at("result").at("items").at(0).at("generator").at("state") == "unavailable");
-    const auto& problems = list.answer.at("result").at("items").at(0).at("problems");
-    std::vector<std::string> codes;
-    for (const auto& problem : problems) {
-        codes.push_back(problem.at("code").get<std::string>());
-    }
-    CHECK(std::ranges::find(codes, "generator_unavailable") != codes.end());
+    CHECK(runChecked({"generator", "check-addons"}).exitCode == kExitBadArguments);
+    CHECK(runChecked({"generator", "list", "--probe"}).exitCode == kExitBadArguments);
 }
 
 TEST_CASE("item params changes, resets and fits the values of a generator item", "[cli][generator]") {
@@ -463,7 +366,7 @@ TEST_CASE("help lists the generator commands", "[cli][generator]") {
     const auto outcome = runChecked({"help"});
     REQUIRE(outcome.exitCode == kExitOk);
     const std::string text = outcome.answer.dump();
-    for (const char* words : {"generator list", "generator info", "generator check-addons", "item params",
+    for (const char* words : {"generator list", "generator info", "item params",
                               "library add-sample-generators"}) {
         INFO(words);
         CHECK(text.find(words) != std::string::npos);

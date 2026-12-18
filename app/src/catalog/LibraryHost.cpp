@@ -24,12 +24,6 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// The sentence shown after a check that worked.
-QString checkedText(const plynth::AddonCache& cache)
-{
-    return QObject::tr("Checked the add-ons: %1 enabled in Blender.").arg(cache.enabled.size());
-}
-
 }
 
 // Reads the machine settings and opens the library they name.
@@ -46,7 +40,7 @@ LibraryHost::LibraryHost(QObject* parent) : QObject(parent)
 // Loads the settings fresh, applies the change, saves, then opens the library they name. A file that is
 // missing is a first run and starts from defaults. A file that cannot be read is never overwritten. The library
 // is opened again only when the library or Blender changed or none is open, because opening it reads the whole
-// index and checks the add-ons.
+// index.
 plynth::Status LibraryHost::apply(const std::function<void(plynth::MachineSettings&)>& change)
 {
     plynth::SettingsLoad load = plynth::loadSettings();
@@ -133,15 +127,12 @@ void LibraryHost::reopen()
     if (catalog_) {
         generators_ = plynth::loadGeneratorFolder(paths_.generators);
         watchGenerators();
-        readAddonCacheFile();
     } else {
         generators_ = {};
     }
     emit libraryChanged();
     emit roomTypesChanged();
     emit generatorsChanged();
-    if (catalog_)
-        probeIfNeeded();
 }
 
 // Watches the generators folder and reads it again two quiet seconds after a change. The folder is made when
@@ -179,95 +170,6 @@ void LibraryHost::reloadGenerators()
     watchGenerators();
     if (!same)
         emit generatorsChanged();
-}
-
-// Reads the add-on cache file. Without a running Blender check it is trusted as it is.
-void LibraryHost::readAddonCacheFile()
-{
-    addonCache_.reset();
-    const plynth::AddonCacheRead read = plynth::readAddonCache(plynth::addonCacheFile());
-    if (read.status.ok() && read.cache)
-        addonCache_ = read.cache;
-}
-
-// Starts the background check when the cache is missing or was made by another Blender.
-void LibraryHost::probeIfNeeded()
-{
-    if (!autoProbe_ || probeRunning_)
-        return;
-    const std::optional<plynth::AddonCache> cached = addonCache_;
-    const plynth::MachineSettings settings = settings_;
-    probeRunning_ = true;
-    probe_ = std::jthread([this, cached, settings](std::stop_token stop) {
-        std::optional<plynth::AddonCache> result;
-        bool answered = true;
-        QString text;
-        const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, stop);
-        if (!choice.status.ok()) {
-            text = fromCore(choice.status.message);
-        } else if (cached && plynth::addonCacheMatches(*cached, choice.install)) {
-            result = cached;
-            answered = false;
-        } else {
-            const plynth::AddonProbe probe = plynth::probeAddons(choice.install, plynth::addonCacheFile(), {true, plynth::kAddonProbeTimeout, {}}, stop);
-            if (probe.status.ok()) {
-                result = probe.cache;
-                text = checkedText(probe.cache);
-            } else {
-                text = fromCore(probe.status.message);
-            }
-        }
-        QMetaObject::invokeMethod(this, [this, result, answered, text]() {
-            probeRunning_ = false;
-            addonCache_ = result;
-            emit generatorsChanged();
-            if (!checkWanted_)
-                return;
-            checkWanted_ = false;
-            // A check asked for during this run takes its answer when Blender was asked, else it asks now.
-            if (answered)
-                emit addonCheckFinished(text);
-            else
-                checkAddons();
-        }, Qt::QueuedConnection);
-    });
-}
-
-// Runs the add-on check now, even when the cache looks right. Asked for while a check runs, it waits for that
-// one, so every call ends in addonCheckFinished.
-void LibraryHost::checkAddons()
-{
-    if (probeRunning_) {
-        checkWanted_ = true;
-        return;
-    }
-    const plynth::MachineSettings settings = settings_;
-    probeRunning_ = true;
-    emit generatorsChanged();
-    probe_ = std::jthread([this, settings](std::stop_token stop) {
-        QString text;
-        std::optional<plynth::AddonCache> result;
-        const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, stop);
-        if (!choice.status.ok()) {
-            text = fromCore(choice.status.message);
-        } else {
-            const plynth::AddonProbe probe = plynth::probeAddons(choice.install, plynth::addonCacheFile(), {true, plynth::kAddonProbeTimeout, {}}, stop);
-            if (probe.status.ok()) {
-                result = probe.cache;
-                text = checkedText(probe.cache);
-            } else {
-                text = fromCore(probe.status.message);
-            }
-        }
-        QMetaObject::invokeMethod(this, [this, result, text]() {
-            probeRunning_ = false;
-            checkWanted_ = false;
-            if (result)
-                addonCache_ = result;
-            emit generatorsChanged();
-            emit addonCheckFinished(text);
-        }, Qt::QueuedConnection);
-    });
 }
 
 // Copies the sample generators from the samples folder core finds into the library.

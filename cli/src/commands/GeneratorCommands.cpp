@@ -15,17 +15,11 @@ namespace {
 
 struct ListOptions {
     std::string library;
-    std::string blender;
-    bool probe = false;
 };
 
 struct InfoOptions {
     std::string library;
     std::string id;
-};
-
-struct CheckOptions {
-    std::string blender;
 };
 
 struct SamplesOptions {
@@ -53,48 +47,7 @@ Json sizeJson(const ItemSize& size) {
     return entry;
 }
 
-// The enabled add-ons of a cache as entries.
-Json enabledJson(const AddonCache& cache) {
-    Json list = Json::array();
-    for (const ProbeAddon& addon : cache.enabled) {
-        Json entry = Json::object();
-        entry["module"] = addon.module;
-        entry["name"] = addon.name;
-        entry["version"] = addon.version;
-        list.push_back(std::move(entry));
-    }
-    return list;
-}
-
-// The availability of every generator of a library, for check-addons.
-Json availabilityJson(const GeneratorEnv& env) {
-    Json list = Json::array();
-    for (const GeneratorInfo& info : env.library.generators) {
-        Json entry = Json::object();
-        entry["id"] = info.id;
-        entry["availability"] = std::string(generatorAvailabilityName(generatorState(info, env.cache).availability));
-        list.push_back(std::move(entry));
-    }
-    return list;
-}
-
-// Picks the Blender for a command that must run it. On error the answer is returned in failed.
-bool pickBlender(const std::string& command, const RunContext& context, const MachineSettings& settings,
-                 const std::string& option, BlenderInstall& install, Answer& failed) {
-    std::optional<std::filesystem::path> path;
-    if (!option.empty()) {
-        path = userPath(context, option);
-    }
-    const BlenderChoice choice = chooseBlender(path, settings);
-    if (!choice.status.ok()) {
-        failed = failure(command, choice.status);
-        return false;
-    }
-    install = choice.install;
-    return true;
-}
-
-// Lists the generators of the library with their availability and the files that were refused.
+// Lists the generators of the library and the files that were refused.
 Answer generatorList(const RunContext& context, const ListOptions& options) {
     const std::string command = "generator list";
     OpenedCatalog opened;
@@ -102,29 +55,11 @@ Answer generatorList(const RunContext& context, const ListOptions& options) {
     if (!openCatalog(command, context, options.library, opened, failed)) {
         return failed;
     }
-    GeneratorEnv env;
-    if (options.probe) {
-        BlenderInstall install;
-        if (!pickBlender(command, context, opened.settings, options.blender, install, failed)) {
-            return failed;
-        }
-        const AddonProbe probe = probeAddons(install, addonCacheFile());
-        if (!probe.status.ok()) {
-            return failure(command, probe.status);
-        }
-        env.library = loadGeneratorFolder(opened.paths.generators);
-        env.cache = probe.cache;
-    } else {
-        std::optional<std::filesystem::path> blender;
-        if (!options.blender.empty()) {
-            blender = userPath(context, options.blender);
-        }
-        env = loadGeneratorEnv(opened.paths, opened.settings, blender);
-    }
+    const GeneratorEnv env = loadGeneratorEnv(opened.paths);
 
     Json generators = Json::array();
     for (const GeneratorInfo& info : env.library.generators) {
-        generators.push_back(generatorEntry(info, env));
+        generators.push_back(generatorEntry(info));
     }
     Json refused = Json::array();
     for (const auto& [file, status] : env.library.refused) {
@@ -137,7 +72,6 @@ Answer generatorList(const RunContext& context, const ListOptions& options) {
     Json result = Json::object();
     result["generators"] = std::move(generators);
     result["refused"] = std::move(refused);
-    result["addons_checked_at"] = env.cache ? Json(formatSessionTime(env.cache->checkedAt)) : Json(nullptr);
     return success(command, std::move(result));
 }
 
@@ -149,44 +83,13 @@ Answer generatorInfo(const RunContext& context, const InfoOptions& options) {
     if (!openCatalog(command, context, options.library, opened, failed)) {
         return failed;
     }
-    const GeneratorEnv env = loadGeneratorEnv(opened.paths, opened.settings, std::nullopt);
+    const GeneratorEnv env = loadGeneratorEnv(opened.paths);
     const GeneratorInfo* info = env.library.find(options.id);
     if (info == nullptr) {
         return failure(command, fail(ErrorCode::NotFound, "There is no generator " + options.id + " in the library."));
     }
     Json result = Json::object();
-    result["generator"] = generatorEntry(*info, env);
-    return success(command, std::move(result));
-}
-
-// Asks Blender which add-ons are enabled and keeps the answer.
-Answer generatorCheckAddons(const RunContext& context, const CheckOptions& options) {
-    const std::string command = "generator check-addons";
-    const SettingsLoad loaded = loadSettings();
-    if (!loaded.status.ok()) {
-        return failure(command, loaded.status);
-    }
-    BlenderInstall install;
-    Answer failed;
-    if (!pickBlender(command, context, loaded.settings, options.blender, install, failed)) {
-        return failed;
-    }
-    const AddonProbe probe = probeAddons(install, addonCacheFile());
-    if (!probe.status.ok()) {
-        return failure(command, probe.status);
-    }
-    GeneratorEnv env;
-    const LibraryChoice choice = chooseLibrary(std::nullopt, loaded.settings);
-    if (choice.status.ok()) {
-        env.library = loadGeneratorFolder(choice.paths.generators);
-    }
-    env.cache = probe.cache;
-
-    Json result = Json::object();
-    result["blender"] = pathToUtf8(probe.cache.blender);
-    result["checked_at"] = formatSessionTime(probe.cache.checkedAt);
-    result["enabled"] = enabledJson(probe.cache);
-    result["generators"] = availabilityJson(env);
+    result["generator"] = generatorEntry(*info);
     return success(command, std::move(result));
 }
 
@@ -222,17 +125,9 @@ Answer generatorAddSamples(const RunContext& context, const SamplesOptions& opti
 
 }
 
-GeneratorEnv loadGeneratorEnv(const LibraryPaths& paths, const MachineSettings& settings,
-                              const std::optional<std::filesystem::path>& blenderOption) {
+GeneratorEnv loadGeneratorEnv(const LibraryPaths& paths) {
     GeneratorEnv env;
     env.library = loadGeneratorFolder(paths.generators);
-    const AddonCacheRead read = readAddonCache(addonCacheFile());
-    if (read.status.ok() && read.cache) {
-        const BlenderChoice choice = chooseBlender(blenderOption, settings);
-        if (choice.status.ok() && addonCacheMatches(*read.cache, choice.install)) {
-            env.cache = read.cache;
-        }
-    }
     return env;
 }
 
@@ -266,28 +161,10 @@ std::string generatorItemState(const GeneratorEnv* env, const GeneratorUse& use)
     if (info == nullptr) {
         return "missing";
     }
-    const GeneratorState state = generatorState(*info, env->cache);
-    if (state.availability == GeneratorAvailability::NeedsAddon) {
-        return "unavailable";
-    }
-    if (!checkGeneratorParams(*info, use.params).ok()) {
-        return "changed";
-    }
-    return state.availability == GeneratorAvailability::Unknown ? "unknown" : "ok";
+    return checkGeneratorParams(*info, use.params).ok() ? "ok" : "changed";
 }
 
-Json generatorEntry(const GeneratorInfo& info, const GeneratorEnv& env) {
-    const GeneratorState state = generatorState(info, env.cache);
-
-    Json addons = Json::array();
-    for (const std::string& name : info.addons) {
-        Json entry = Json::object();
-        entry["name"] = name;
-        entry["display_name"] = addonDisplayName(name);
-        entry["enabled"] = env.cache ? Json(addonEnabled(*env.cache, name)) : Json(nullptr);
-        addons.push_back(std::move(entry));
-    }
-
+Json generatorEntry(const GeneratorInfo& info) {
     const std::vector<GeneratorParamValue> defaults = defaultGeneratorParams(info, kDefaultCeilingHeight);
     Json params = Json::array();
     for (const GeneratorParam& param : info.params) {
@@ -320,9 +197,6 @@ Json generatorEntry(const GeneratorInfo& info, const GeneratorEnv& env) {
     entry["name"] = info.name;
     entry["description"] = info.description;
     entry["file"] = pathToUtf8(info.file);
-    entry["addons"] = std::move(addons);
-    entry["availability"] = std::string(generatorAvailabilityName(state.availability));
-    entry["message"] = state.message;
     entry["params"] = std::move(params);
     entry["default_size"] = placement.status.ok() ? sizeJson(placement.size) : Json(nullptr);
     return entry;
@@ -331,32 +205,21 @@ Json generatorEntry(const GeneratorInfo& info, const GeneratorEnv& env) {
 std::vector<CommandSpec> generatorCommands() {
     CommandSpec list;
     list.words = {"generator", "list"};
-    list.description = "List the generators of the library, their add-ons and the files that were refused.";
+    list.description = "List the generators of the library and the files that were refused.";
     list.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ListOptions>();
         addLibraryOption(sub, options->library);
-        addBlenderOption(sub, options->blender);
-        sub.add_flag("--probe", options->probe, "Ask Blender which add-ons are enabled first.");
         return [options](const RunContext& context) { return generatorList(context, *options); };
     };
 
     CommandSpec info;
     info.words = {"generator", "info"};
-    info.description = "Describe one generator: its parameters, add-ons and default size.";
+    info.description = "Describe one generator: its parameters and default size.";
     info.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<InfoOptions>();
         addLibraryOption(sub, options->library);
         sub.add_option("id", options->id, "Id of the generator.")->type_name("id")->required();
         return [options](const RunContext& context) { return generatorInfo(context, *options); };
-    };
-
-    CommandSpec check;
-    check.words = {"generator", "check-addons"};
-    check.description = "Ask Blender which add-ons are enabled and keep the answer for the generator list.";
-    check.setup = [](CLI::App& sub) -> Handler {
-        auto options = std::make_shared<CheckOptions>();
-        addBlenderOption(sub, options->blender);
-        return [options](const RunContext& context) { return generatorCheckAddons(context, *options); };
     };
 
     CommandSpec samples;
@@ -370,7 +233,7 @@ std::vector<CommandSpec> generatorCommands() {
         return [options](const RunContext& context) { return generatorAddSamples(context, *options); };
     };
 
-    return {list, info, check, samples};
+    return {list, info, samples};
 }
 
 }

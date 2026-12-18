@@ -29,7 +29,7 @@ enum class CheckState {
     Missing,        // "missing"
     TooOld,         // "too_old"
     NeedsAttention, // "needs_attention": usable, but the user should look (untested version, low disk space)
-    NotChecked,     // "not_checked": not checked here (add-ons without a Blender, the graphics driver in doctor)
+    NotChecked,     // "not_checked": not checked here (BlenderKit without a Blender, the graphics driver in doctor)
 };
 
 std::string_view checkStateName(CheckState state);
@@ -41,29 +41,24 @@ inline constexpr std::string_view kCheckLibrary = "library_folder";
 inline constexpr std::string_view kCheckProjects = "projects_folder";
 inline constexpr std::string_view kCheckGraphics = "graphics_driver";
 inline constexpr std::string_view kCheckBlenderKit = "addon_blenderkit";
-inline constexpr std::string_view kCheckArchimesh = "addon_archimesh";
-inline constexpr std::string_view kCheckHomeBuilder = "addon_home_builder";
-inline constexpr std::string_view kCheckBoolTool = "addon_bool_tool";
-inline constexpr std::string_view kCheckAssetOptimizer = "addon_asset_optimizer";
-inline constexpr std::string_view kCheckBagapie = "addon_bagapie";
 
 // Below this much free space the library folder needs attention. It never blocks.
 inline constexpr std::uintmax_t kMinLibraryFreeBytes = 2ull * 1024 * 1024 * 1024;
 
 inline constexpr std::string_view kBlenderDownloadUrl = "https://www.blender.org/download/";
 
-// One add-on Plynth can use. Matched against the last dotted part of each enabled module name from the
-// probe, ignoring case, so "bl_ext.blender_org.archimesh" and "archimesh" both match "archimesh".
+// One add-on Plynth uses. Matched against the last dotted part of each enabled module name from the
+// probe, ignoring case, so "bl_ext.blender_org.blenderkit" and "blenderkit" both match "blenderkit".
 struct KnownAddon {
     std::string_view checkId;                  // one of the kCheck ids above
-    std::string_view name;                     // "Archimesh"
+    std::string_view name;                     // "BlenderKit"
     std::vector<std::string_view> modules;     // module names it may have
-    std::string_view usedFor;                  // "stairs, doors, windows and columns generators"
+    std::string_view usedFor;                  // "importing assets from BlenderKit"
     std::string_view link;                     // official page, empty when there is no single one
-    bool neededForImport = false;              // BlenderKit only
+    bool neededForImport = false;              // required: true for BlenderKit
 };
 
-// The add-ons of DESIGN.md section 7.10 and BlenderKit, in check order.
+// The add-ons Plynth uses, in check order: BlenderKit.
 const std::vector<KnownAddon>& knownAddons();
 
 struct SetupItem {
@@ -76,7 +71,7 @@ struct SetupItem {
     std::string detail;         // one plain sentence on what was found
     std::string action;         // one plain sentence on what to do; empty when nothing is needed
     std::string link;           // an official page to open; empty when there is none
-    std::vector<std::string> affects; // what stays switched off without it, for optional items
+    std::vector<std::string> affects; // what stays switched off without it
     // The Blender item when no usable Blender was found: the front end offers "Get Blender for me"
     // (BlenderDownload.h) beside the official download page. "offer_download" in the doctor answer.
     bool offerDownload = false;
@@ -125,10 +120,10 @@ struct SetupCheckOptions {
 // exists, writable. Graphics driver, from options.graphics: Found with version = api and the detail naming
 // the device; Missing with the probe's problem as detail and the action "Update the graphics driver. See the
 // help page on the 3D preview."; NotChecked with "Checked by the app when it starts the 3D preview." when
-// there is no probe. Add-ons (never required): Found or Missing from the probe of the
-// selected Blender; NotChecked with "Blender is needed to check add-ons." when no Blender is usable or the
-// probe failed, and NotChecked when probeAddons is false. BlenderKit Found but not signed in is
-// NeedsAttention.
+// there is no probe. BlenderKit (required): Found when it is enabled and signed in; Missing when it is not
+// installed, not enabled or not signed in, from the probe of the selected Blender; NotChecked with "Blender is
+// needed to check add-ons." when no Blender is usable or the probe failed, and NotChecked when probeAddons is
+// false.
 // "Check again" in the app is calling this again. Blocks; the app runs it on a worker thread.
 SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptions& options,
                           std::stop_token stop = {});
