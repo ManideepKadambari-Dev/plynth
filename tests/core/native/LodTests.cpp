@@ -136,14 +136,26 @@ TEST_CASE("the lods and far_proxy steps do nothing unless the export asks") {
     }
     CHECK(context.scene.meshes[0].lods.empty());
     CHECK(context.scene.instances.size() == 1);
-    nativeExportShaping().lods = true;
+    context.shaping.lods = true;
     for (const NativeStep* step : nativeSteps(NativePhase::Export)) {
         if (step->id() == "lods") {
             REQUIRE(step->run(context).ok());
         }
     }
-    nativeExportShaping() = NativeExportShaping{};
     CHECK_FALSE(context.scene.meshes[0].lods.empty());
+}
+
+}
+
+namespace plynth {
+
+TEST_CASE("the shaping of one build context never reaches another") {
+    NativeBuildContext first;
+    first.shaping.lods = true;
+    first.shaping.farMesh = true;
+    const NativeBuildContext second;
+    CHECK_FALSE(second.shaping.lods);
+    CHECK_FALSE(second.shaping.farMesh);
 }
 
 }

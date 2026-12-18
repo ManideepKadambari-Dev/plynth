@@ -265,7 +265,7 @@ public:
     int order() const override { return kFarOrder; }
 
     Status run(NativeBuildContext& context) const override {
-        const NativeExportShaping& shaping = nativeExportShaping();
+        const NativeExportShaping& shaping = context.shaping;
         if (!shaping.farMesh || !shaping.farBudget.enabled) {
             return {};
         }

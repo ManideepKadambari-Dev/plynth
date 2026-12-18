@@ -144,18 +144,6 @@ bool moveInto(const fs::path& from, const fs::path& to)
     return true;
 }
 
-// Sets the LOD and far version choices for the Export phase steps and puts the old ones back at the end.
-class ShapingScope {
-public:
-    explicit ShapingScope(const NativeExportShaping& next) : previous_(nativeExportShaping()) { nativeExportShaping() = next; }
-    ~ShapingScope() { nativeExportShaping() = previous_; }
-    ShapingScope(const ShapingScope&) = delete;
-    ShapingScope& operator=(const ShapingScope&) = delete;
-
-private:
-    NativeExportShaping previous_;
-};
-
 // The build plan of the project, made as the native build makes it, for the far version to close its openings with.
 struct FarPlan {
     std::unique_ptr<AssetCatalog> assets;
@@ -349,7 +337,7 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
         farPlan = makeFarPlan(request.project, request.library);
         input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
     }
-    const ShapingScope shapingScope(shown);
+    context.shaping = shown;
     const std::vector<const NativeStep*> steps = nativeSteps(NativePhase::Export);
     {
         const nativeexport::Scope scope(state);

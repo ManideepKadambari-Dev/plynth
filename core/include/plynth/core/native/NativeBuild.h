@@ -11,6 +11,7 @@
 #include "../Status.h"
 #include "NativeMesh.h"
 #include "NativeScene.h"
+#include "NativeShaping.h"
 
 #include <filesystem>
 #include <cstddef>
@@ -86,6 +87,7 @@ struct NativeBuildContext {
     std::vector<BuildProblem> problems;        // worker problems, with step set to the step's id
     BuildCounts counts;
     std::stop_token stop;
+    NativeExportShaping shaping;               // the export's LOD and far version choices; the Build phase ignores it
 };
 
 class NativeStep {

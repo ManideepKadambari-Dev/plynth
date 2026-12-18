@@ -37,7 +37,11 @@ TEST_CASE("a face the skip rule names keeps its edges sharp") {
     nativekit::BevelParams params;
     params.width = 0.05;
     params.skipRegion = [](Vec3, const std::string&) { return true; };
-    CHECK_FALSE(nativekit::bevelMesh(mesh, params, looks));
+    const NativeMesh before = mesh;
+    // Nothing to round is not a failure, and the mesh stays as it was.
+    CHECK(nativekit::bevelMesh(mesh, params, looks));
+    CHECK(mesh.positions == before.positions);
+    CHECK(mesh.indices == before.indices);
 }
 
 TEST_CASE("an edge rule limits the bevel to the edges it accepts, as for the upright corners of a roof") {
