@@ -196,6 +196,34 @@ TEST_CASE("a native link export with a library writes the manifest and counts th
     requireOk(again.status);
     CHECK(again.libraryMade == 0);
     CHECK(again.libraryReused == 1);
+    // Nothing changed, so the second export kept the first one's files.
+    CHECK(again.kept);
+    CHECK(fs::is_regular_file(again.linkBundleFile));
+
+    // Any change to the settings the steps read makes the export again.
+    ExportRequest changed = r;
+    changed.settings.shaping.lodCount = r.settings.shaping.lodCount + 1;
+    const ExportReport third = runExport(changed);
+    requireOk(third.status);
+    CHECK_FALSE(third.kept);
+}
+
+TEST_CASE("a texture the build wrote without a hash gets one when it is read", "[core][native][library]") {
+    TempDir dir("nlib-hash");
+    NativeScene scene = sampleScene(dir.path());
+    scene.materials[0].textures[0].hash.clear();
+    const fs::path file = dir.path() / "nohash.glb";
+    requireOk(writeGlb(scene, file));
+    const GlbRead read = readGlb(file);
+    requireOk(read.status);
+    bool found = false;
+    for (const NativeMaterial& m : read.scene.materials) {
+        for (const LibraryTexture& t : m.textures) {
+            found = true;
+            CHECK(t.hash.size() == 16);
+        }
+    }
+    CHECK(found);
 }
 
 TEST_CASE("a native link export gives the Unreal job its meshes from the bundle", "[core][native][library]") {

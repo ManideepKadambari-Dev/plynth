@@ -52,7 +52,12 @@ std::string fileSafe(const std::string& text)
 std::string keySafe(const std::string& text)
 {
     std::string out;
-    for (const char c : text) out.push_back(std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_');
+    // One character, not one byte, becomes one underscore, as the engine side names a slot.
+    for (const char c : text) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80 && byte < 0xC0) continue;
+        out.push_back(byte < 0x80 && (std::isalnum(byte) || c == '_') ? c : '_');
+    }
     return out.empty() ? std::string("Material") : out;
 }
 

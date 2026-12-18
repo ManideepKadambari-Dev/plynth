@@ -3,6 +3,7 @@
 #include "../BuildLockFiles.h"
 #include "../BuiltPlan.h"
 #include "../FileIo.h"
+#include "../Sha1.h"
 #include "GlbInternal.h"
 #include "steps/ExportState.h"
 
@@ -20,12 +21,14 @@
 #include "plynth/core/Process.h"
 #include "plynth/core/Project.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/BudgetChoices.h"
 #include "plynth/core/catalog/MaterialMaps.h"
 #include "plynth/core/native/GlbReader.h"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <fstream>
 #include <set>
 #include <sstream>
 
@@ -89,7 +92,12 @@ std::optional<MapChannel> extraChannel(const std::string& role)
 std::string keySafe(const std::string& text)
 {
     std::string out;
-    for (const char c : text) out.push_back(std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_');
+    // One character, not one byte, becomes one underscore, as the engine side names a slot.
+    for (const char c : text) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80 && byte < 0xC0) continue;
+        out.push_back(byte < 0x80 && (std::isalnum(byte) || c == '_') ? c : '_');
+    }
     return out.empty() ? std::string("Material") : out;
 }
 
@@ -122,6 +130,53 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
     std::sort(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; });
     std::sort(set.slotList.begin(), set.slotList.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; });
     return set;
+}
+
+
+// What decides a link export's files: the build, the project's plan and every setting the steps read. When it equals the
+// stamp the last export left, that export's files are still right and the export is not made again. Every field of the
+// shaping is listed by hand, so a new field must be added here.
+std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, const std::string& planFingerprint)
+{
+    std::error_code ec;
+    Sha1 sha;
+    const auto text = [&](const std::string& value) {
+        sha.add(value);
+        sha.add("|");
+    };
+    const auto number = [&](long long value) { text(std::to_string(value)); };
+    text(std::string(__DATE__) + " " + __TIME__);
+    number(static_cast<long long>(fs::file_size(glbFile, ec)));
+    number(static_cast<long long>(fs::last_write_time(glbFile, ec).time_since_epoch().count()));
+    text(planFingerprint);
+    const ExportSettings& s = request.settings;
+    number(static_cast<int>(s.profile));
+    number(s.force);
+    number(s.write);
+    const ExportShaping& h = s.shaping;
+    for (const bool flag : {h.removeHiddenFaces, h.instances, h.splitByFloor, h.translucentApart, h.packOrm, h.nanite, h.partsApart,
+                            h.lighten, h.shareRepeats, h.atlas, h.trimSheet, h.bakeWear, h.splitInterior, h.exteriorOnly, h.fakeInteriors,
+                            h.glassTogether, h.surfacesApart, h.mergeParts}) {
+        number(flag);
+    }
+    number(h.maxMeshSlots);
+    number(h.lodCount);
+    number(h.fakeInteriorsCell);
+    text(h.collision);
+    text(h.fakeInteriorsFolder);
+    for (const std::string& e : h.extras) text(e);
+    for (const std::string& m : h.libraryMaterials) text(m);
+    text(farProxyBudgetToJson(request.project.settings.budget.farProxy).dump());
+    text(request.project.settings.qualityTarget);
+    text(request.project.settings.name);
+    number(request.kit);
+    number(request.gameplay);
+    number(request.lightRules.unreal);
+    number(request.lightRules.shadowsPerRoom);
+    number(request.lightRules.allShadows);
+    number(request.lods ? (*request.lods ? 1 : 2) : 0);
+    number(request.library ? 1 : 0);
+    return sha.finish();
 }
 
 // Moves a file or folder, copying when a rename is not possible.
@@ -293,6 +348,41 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     shownProgress.update(exportStageName(ExportStage::Preparing), {}, stageMessage(ExportStage::Preparing));
     progressFile = &shownProgress;
     report.planFingerprint = planFingerprint(request.project);
+
+    // A link export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
+    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint) : std::string();
+    const fs::path stampFile = exportDir / "export_stamp.txt";
+    if (!stamp.empty()) {
+        std::ifstream in(stampFile, std::ios::binary);
+        std::string previous;
+        if (in) std::getline(in, previous);
+        if (previous == stamp) {
+            const ExportReportRead kept = readExportReportIn(exportDir);
+            if (kept.status.ok() && kept.report.exported && kept.report.engine == BuildEngine::Native && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
+                fs::is_regular_file(kept.report.assemblyFile, ec) && fs::is_regular_file(kept.report.materialsFile, ec)) {
+                ExportReport again = kept.report;
+                again.kept = true;
+                again.jobId = report.jobId;
+                again.startedAt = report.startedAt;
+                again.elapsedMs = since(started);
+                again.libraryMade = 0;
+                again.libraryReused = 0;
+                std::error_code listing;
+                for (fs::directory_iterator it(exportDir, listing), end; !listing && it != end; it.increment(listing)) {
+                    const std::string name = pathToUtf8(it->path().filename());
+                    if (name.size() > kLibraryManifestSuffix.size() && name.compare(name.size() - kLibraryManifestSuffix.size(), kLibraryManifestSuffix.size(), kLibraryManifestSuffix) == 0) {
+                        again.libraryManifestFile = it->path();
+                        std::ifstream manifest(it->path(), std::ios::binary);
+                        const Json doc = Json::parse(manifest, nullptr, false);
+                        if (doc.is_object() && doc.contains("assets") && doc["assets"].is_array()) again.libraryReused = static_cast<int>(doc["assets"].size());
+                    }
+                }
+                progress(ExportStage::Done);
+                return again;
+            }
+        }
+        fs::remove(stampFile, ec);
+    }
 
     const auto finish = [&](bool cleanStaging) {
         std::error_code removed;
@@ -490,6 +580,7 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     report.libraryReused = state.libraryReused;
     report.exported = true;
     finish(true);
+    if (!stamp.empty() && report.status.ok()) fileio::writeAtomic(stampFile, stamp + "\n");
     progress(ExportStage::Done);
     return report;
 }

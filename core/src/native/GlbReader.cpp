@@ -432,6 +432,24 @@ MaterialRead readMaterials(Doc& doc)
                 lt.bits = t.value("bits", 8);
                 lt.width = t.value("width", 0);
                 lt.height = t.value("height", 0);
+                // A texture the build wrote without its hash (the native build does not hash its files) gets it here, since
+                // the export names, links and de-duplicates every texture by content hash.
+                if (lt.hash.empty() && !lt.file.empty()) {
+                    const auto known = doc.textureHashes ? doc.textureHashes->find(lt.file.lexically_normal().generic_string())
+                                                         : std::map<std::string, std::string>::const_iterator{};
+                    if (doc.textureHashes && known != doc.textureHashes->end()) {
+                        lt.hash = known->second;
+                    } else {
+                        const FileHash hash = sha256OfFile(lt.file);
+                        if (hash.status.ok() && hash.sha256.size() >= 16) lt.hash = hash.sha256.substr(0, 16);
+                    }
+                }
+                if ((lt.width < 1 || lt.height < 1) && !lt.file.empty()) {
+                    const glbi::ImageFacts facts = glbi::imageFactsOf(lt.file);
+                    lt.width = facts.width;
+                    lt.height = facts.height;
+                    lt.bits = facts.bits;
+                }
                 mat.textures.push_back(std::move(lt));
             }
         } else {

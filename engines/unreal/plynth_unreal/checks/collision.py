@@ -1,6 +1,26 @@
-from .. import mesh_settings, placements_file, ue
+import json
+
+from .. import link_bundle, mesh_settings, placements_file, ue
 from ..check_cache import settings_of
 from ..registry import check
+
+
+# Returns the paths of the meshes a bundle job has with no collision by design: the doors, windows and their leaves, which
+# a box would close, and the far version. The assembly file gives each mesh its role.
+def moving_pieces(ctx):
+    found = set()
+    name = ctx.job.get("assembly_file")
+    if not name or not link_bundle.bundle_job(ctx.job):
+        return found
+    try:
+        with open(ctx.source(name), "r", encoding="utf-8") as handle:
+            doc = json.load(handle)
+    except (OSError, ValueError):
+        return found
+    for mesh in doc.get("meshes", []):
+        if mesh.get("role") in ("opening", "far"):
+            found.add(ctx.mesh_path(mesh["asset"]))
+    return found
 
 
 # Checks every static mesh of the job but the Plynth-made parts, the kit pieces too, has simple collision from its
@@ -11,6 +31,7 @@ from ..registry import check
 def run(ctx):
     free = set(ctx.mesh_path(name) for name, kind in ctx.instance_meshes.items()
                if kind not in placements_file.COLLISION_KINDS)
+    free |= moving_pieces(ctx)
     missing = []
     paths = [path for path in ctx.all_mesh_paths(False) if path not in free]
     for path in paths:
