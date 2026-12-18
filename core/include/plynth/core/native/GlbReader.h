@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <span>
 
 namespace plynth {
@@ -21,6 +22,9 @@ struct GlbReadOptions {
     std::filesystem::path imageFolder;
     bool lods = true;                   // read MSFT_lod and plynth_lods levels
     bool hulls = true;                  // read collision hulls
+    // Texture hashes already known, by the file's normalized path in generic form. A texture found here is not
+    // read again to work its hash out. Null: every texture file is hashed.
+    const std::map<std::string, std::string>* textureHashes = nullptr;
 };
 
 struct GlbRead {

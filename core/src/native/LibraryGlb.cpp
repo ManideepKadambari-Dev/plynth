@@ -579,7 +579,17 @@ GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, 
         missing.status = fail(ErrorCode::NotFound, "The asset " + std::string(assetId) + " is not converted to GLB yet (asset_not_converted).");
         return missing;
     }
-    GlbRead read = readGlb(glb);
+    // The manifest keeps each texture's hash from the conversion, so the files are not hashed again on every read.
+    std::map<std::string, std::string> knownHashes;
+    const AssetGlbManifestRead manifest = readAssetGlbManifest(item);
+    if (manifest.status.ok()) {
+        for (const LibraryTexture& t : manifest.manifest.textures) {
+            if (!t.hash.empty()) knownHashes[(item / t.file).lexically_normal().generic_string()] = t.hash;
+        }
+    }
+    GlbReadOptions readOptions;
+    readOptions.textureHashes = &knownHashes;
+    GlbRead read = readGlb(glb, readOptions);
     if (!read.status.ok()) return read;
     NativeScene& scene = read.scene;
     const std::set<std::string> hidden(variant.hiddenParts.begin(), variant.hiddenParts.end());
