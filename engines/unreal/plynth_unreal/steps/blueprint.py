@@ -137,6 +137,7 @@ def run(ctx):
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
     if action != "created":
+        ue.log("blueprint plan %s, stored %s" % (fingerprint[:10], ue.get_tag(blueprint, TAG_PLAN)[:10]))
         if ue.get_tag(blueprint, TAG_PLAN) == fingerprint:
             # The components are exactly what the last send wrote, so reading every one of them to find that out again is
             # the slowest thing a repeated send can do. The diff keeps nothing the user did that this skips: user values
