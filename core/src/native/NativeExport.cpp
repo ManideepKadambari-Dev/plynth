@@ -1,0 +1,381 @@
+#include "plynth/core/native/NativeExport.h"
+
+#include "../BuildLockFiles.h"
+#include "../BuiltPlan.h"
+#include "../FileIo.h"
+#include "GlbInternal.h"
+#include "steps/ExportState.h"
+
+#include "plynth/core/Build.h"
+#include "plynth/core/ExportAssembly.h"
+#include "plynth/core/ExportMaterials.h"
+#include "plynth/core/JobProgress.h"
+#include "plynth/core/Process.h"
+#include "plynth/core/ProjectFiles.h"
+#include "plynth/core/catalog/MaterialMaps.h"
+#include "plynth/core/native/GlbReader.h"
+
+#include <algorithm>
+#include <chrono>
+#include <set>
+#include <sstream>
+
+namespace plynth {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+using lockfile::createExclusive;
+using lockfile::epochSeconds;
+using lockfile::lockIsLive;
+
+// Holds build.lock while an export runs and removes it at the end, as the Blender export does.
+class Lock {
+public:
+    bool take(const fs::path& file)
+    {
+        std::ostringstream text;
+        const ProcessIdentity me = currentProcess();
+        text << me.pid << " " << me.startKey << " " << epochSeconds() << "\n";
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (createExclusive(file, text.str())) {
+                file_ = file;
+                return true;
+            }
+            std::error_code ec;
+            if (!fs::exists(file, ec)) continue;
+            if (lockIsLive(file)) return false;
+            fs::remove(file, ec);
+        }
+        return false;
+    }
+
+    ~Lock()
+    {
+        if (file_.empty()) return;
+        std::error_code ec;
+        fs::remove(file_, ec);
+    }
+
+private:
+    fs::path file_;
+};
+
+long long since(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+}
+
+// The channel an extra texture role names, if any.
+std::optional<MapChannel> extraChannel(const std::string& role)
+{
+    for (const MapChannel channel : extraMapChannels()) {
+        if (mapChannelName(channel) == role) return channel;
+    }
+    return std::nullopt;
+}
+
+// The export materials file's set for the scene: each material with its texture files inside the export folder.
+ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile)
+{
+    ExportMaterialSet set;
+    for (const NativeMaterial& m : scene.materials) {
+        ExportMaterial e;
+        e.key = m.key;
+        e.material = m.library;
+        e.name = m.key;
+        e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
+        e.twoSided = m.doubleSided;
+        if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
+        for (const LibraryTexture& t : m.textures) {
+            const auto file = textureFile.find(t.hash);
+            const std::string path = file != textureFile.end() ? file->second : pathToUtf8(t.file);
+            if (t.role == "base_color") e.textures[0] = path;
+            else if (t.role == "normal") e.textures[1] = path;
+            else if (t.role == "roughness") e.textures[2] = path;
+            else if (t.role == "metallic") e.textures[3] = path;
+            else if (t.role == "opacity") e.textures[4] = path;
+            else if (t.role == "occlusion") e.textures[5] = path;
+            else if (t.role == "orm") e.ormTexture = path;
+            else if (const auto channel = extraChannel(t.role)) e.extraTextures[*channel] = path;
+            else continue;
+            e.textureHashes[t.role] = t.hash;
+        }
+        e.baseColour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
+        e.roughness = m.roughness;
+        e.metallic = m.metallic;
+        e.opacity = m.baseColour[3];
+        e.settings.worldTileSize = {m.tileSize, m.tileSize};
+        if (m.emissionStrength > 0.0f) {
+            e.settings.emissiveColour = std::array<double, 3>{m.emission[0], m.emission[1], m.emission[2]};
+            e.settings.emissiveStrength = m.emissionStrength;
+        }
+        set.materials.push_back(std::move(e));
+        ExportSlot slot;
+        slot.slot = m.slot;
+        slot.material = m.key;
+        slot.base = m.slot;
+        set.slotList.push_back(std::move(slot));
+    }
+    std::sort(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; });
+    std::sort(set.slotList.begin(), set.slotList.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; });
+    return set;
+}
+
+// Moves a file or folder, copying when a rename is not possible.
+bool moveInto(const fs::path& from, const fs::path& to)
+{
+    std::error_code ec;
+    fs::remove_all(to, ec);
+    fs::rename(from, to, ec);
+    if (!ec) return true;
+    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (ec) return false;
+    fs::remove_all(from, ec);
+    return true;
+}
+
+const char* stageMessage(ExportStage stage)
+{
+    switch (stage) {
+    case ExportStage::Preparing: return "Preparing the export.";
+    case ExportStage::Blender: return "Writing the files.";
+    case ExportStage::Finishing: return "Finishing the export.";
+    case ExportStage::Done: return "The export is done.";
+    }
+    return "";
+}
+
+}
+
+ExportReport runNativeExport(const ExportRequest& request, const std::function<void(const ExportProgress&)>& onProgress, std::stop_token stop)
+{
+    const auto started = std::chrono::steady_clock::now();
+    ExportReport report;
+    report.engine = BuildEngine::Native;
+    report.format = "glb";
+    report.forced = request.settings.force;
+    report.checkedOnly = !request.settings.write;
+    report.profile = request.settings.profile;
+    const bool link = request.settings.profile == ExportProfile::Unreal;
+    JobProgressFile* progressFile = nullptr;
+    const auto progress = [&](ExportStage stage, const BlenderProgress& blender = {}) {
+        if (progressFile) progressFile->update(exportStageName(stage), blender, stageMessage(stage));
+        if (!onProgress) return;
+        ExportProgress p;
+        p.stage = stage;
+        p.blender = blender;
+        onProgress(p);
+    };
+    progress(ExportStage::Preparing);
+
+    std::error_code ec;
+    if (!fs::is_directory(request.projectFolder, ec)) {
+        report.status = fail(ErrorCode::NotFound, "The project folder " + pathToUtf8(request.projectFolder) + " does not exist.");
+        return report;
+    }
+    const fs::path build = buildFolder(request.projectFolder);
+    const fs::path glbFile = build / pathFromUtf8(kBuildGlbFileName);
+    if (!fs::is_regular_file(glbFile, ec)) {
+        report.status = fail(ErrorCode::NotFound, "Build the project first.");
+        return report;
+    }
+    if (request.format && *request.format != "glb") {
+        report.status = fail(ErrorCode::InvalidValue, "The native engine writes GLB files only. Use the format glb.");
+        return report;
+    }
+    const std::string exporterId(exportModeName(request.project.settings.exportMode));
+    report.exporter = exporterId;
+    nativeexport::State state;
+    state.link = link;
+    if (!link) {
+        ExportGroupReview review = reviewExportGroups(request.projectFolder, request.project);
+        if (!review.status.ok()) {
+            report.status = review.status;
+            return report;
+        }
+        state.groups = std::move(review.groups);
+        report.groupNotes = review.notes;
+        state.embedTextures = request.embedTextures ? *request.embedTextures : review.options.plain.embedTextures;
+        state.lods = request.lods ? *request.lods : review.options.plain.lods;
+    } else {
+        state.lods = request.lods ? *request.lods : false;
+    }
+    report.embedded = state.embedTextures;
+    for (ExportGroup& g : state.groups) {
+        if (g.name.empty()) {
+            const std::string stem = pathToUtf8(pathFromUtf8(g.file).stem());
+            g.name = stem.empty() ? g.id : stem;
+        }
+    }
+
+    const fs::path exportDir = request.outputFolder.empty() ? exportFolder(request.projectFolder) : request.outputFolder;
+    const fs::path staging = exportDir / pathFromUtf8(kExportStagingFolder);
+    report.reportFile = exportDir / pathFromUtf8(kExportReportFileName);
+
+    Lock lock;
+    if (!lock.take(build / pathFromUtf8(kBuildLockFileName))) {
+        report.status = fail(ErrorCode::InUse, "A build or another export of this project is running.");
+        return report;
+    }
+    const lockfile::CancelWatch cancelWatch(build, stop);
+    stop = cancelWatch.token();
+    report.jobId = newJobId("export");
+    report.startedAt = sessionNow();
+    JobProgressFile shownProgress(build, "export", report.jobId, report.startedAt);
+    shownProgress.update(exportStageName(ExportStage::Preparing), {}, stageMessage(ExportStage::Preparing));
+    progressFile = &shownProgress;
+    report.planFingerprint = planFingerprint(request.project);
+
+    const auto finish = [&](bool cleanStaging) {
+        std::error_code removed;
+        if (cleanStaging) fs::remove_all(staging, removed);
+        report.elapsedMs = since(started);
+        fs::create_directories(exportDir, removed);
+        const std::string text = exportReportToJson(report).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        if (const Status written = fileio::writeAtomic(report.reportFile, text); !written.ok() && report.status.ok()) report.status = written;
+    };
+
+    const auto prepareStart = std::chrono::steady_clock::now();
+    const std::optional<BuiltPlan> builtPlan = readBuiltPlan(request.projectFolder);
+    const BuildReportRead built = readBuildReport(request.projectFolder);
+    if (built.status.ok()) {
+        report.buildFingerprint = built.report.planFingerprint;
+        if (builtPlan) report.buildFingerprint = builtPlan->fingerprint;
+    }
+    fs::remove_all(staging, ec);
+    fs::create_directories(staging, ec);
+    if (ec || !fs::is_directory(staging)) {
+        report.status = fail(ErrorCode::CannotWrite, "The folder " + pathToUtf8(staging) + " could not be created.");
+        finish(false);
+        return report;
+    }
+    state.staging = staging;
+    state.outputRoot = exportDir;
+    state.library = request.library;
+
+    GlbReadOptions readOptions;
+    readOptions.imageFolder = build / "export_work" / "images";
+    GlbRead read = readGlb(glbFile, readOptions);
+    if (!read.status.ok()) {
+        report.status = read.status;
+        finish(true);
+        return report;
+    }
+    report.steps.push_back(BuildStepTime{"prepare", since(prepareStart)});
+    state.steps = report.steps;
+
+    // The steps of the export phase, in order. They write into the staging folder through the state.
+    NativeBuildInput input;
+    input.project = &request.project;
+    input.library = request.library;
+    NativeBuildContext context;
+    context.input = &input;
+    context.scene = std::move(read.scene);
+    context.stop = stop;
+    const std::vector<const NativeStep*> steps = nativeSteps(NativePhase::Export);
+    {
+        const nativeexport::Scope scope(state);
+        int index = 0;
+        for (const NativeStep* step : steps) {
+            ++index;
+            BlenderProgress p;
+            p.step = std::string(step->id());
+            p.index = index;
+            p.count = static_cast<int>(steps.size());
+            p.message = "Export step " + p.step + ".";
+            progress(ExportStage::Blender, p);
+            if (stop.stop_requested()) {
+                report.status = fail(ErrorCode::Cancelled, "The export was stopped.");
+                finish(true);
+                return report;
+            }
+            const auto stepStart = std::chrono::steady_clock::now();
+            if (!request.settings.write && (step->id() == "write_glb" || step->id() == "link_bundle" || step->id() == "textures")) continue;
+            const Status status = step->run(context);
+            report.steps.push_back(BuildStepTime{std::string(step->id()), since(stepStart)});
+            state.steps = report.steps;
+            if (!status.ok()) {
+                report.status = status;
+                finish(true);
+                return report;
+            }
+        }
+    }
+    progress(ExportStage::Finishing);
+    const NativeScene& scene = context.scene;
+    report.objects = static_cast<long long>(scene.instances.size());
+    report.triangles = sceneTriangles(scene);
+
+    if (!request.settings.write) {
+        finish(true);
+        progress(ExportStage::Done);
+        return report;
+    }
+
+    // The materials file, and for a link the assembly.
+    const std::string stem = scene.building.empty() ? exportFileStem(request.project.settings.name) : scene.building;
+    const std::string materialsName = stem + std::string(kExportMaterialsSuffix);
+    {
+        const ExportMaterialSet set = materialSetOf(scene, state.textureFile);
+        const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {
+            report.status = written;
+            finish(true);
+            return report;
+        }
+    }
+    std::string assemblyName;
+    if (link) {
+        std::set<std::string> libraryHashes;
+        for (const NativeInstance& inst : scene.instances) {
+            if (inst.library && request.library) libraryHashes.insert(scene.meshes[inst.mesh].hash);
+        }
+        const ExportAssembly assembly = nativeSceneToAssembly(scene, [&](const NativeMesh& m) {
+            return std::string(libraryHashes.count(m.hash) != 0 ? "Library/" : std::string(kLinkMeshesFolder) + "/") + m.hash + ".glb";
+        });
+        assemblyName = stem + std::string(kExportAssemblySuffix);
+        if (const Status written = writeExportAssembly(staging / pathFromUtf8(assemblyName), assembly); !written.ok()) {
+            report.status = written;
+            finish(true);
+            return report;
+        }
+    }
+
+    // Put the new files in place: the old export's files go first, then the staged ones move in.
+    if (!link) {
+        const ExportReportRead previous = readExportReport(request.projectFolder);
+        if (previous.status.ok() && request.outputFolder.empty()) {
+            for (const fs::path& old : previous.report.files) fs::remove(old, ec);
+            if (!previous.report.materialsFile.empty()) fs::remove(previous.report.materialsFile, ec);
+            if (!previous.report.texturesFolder.empty()) fs::remove_all(previous.report.texturesFolder, ec);
+        }
+        fs::remove_all(exportDir / "Textures", ec);
+    }
+    std::vector<fs::path> entries;
+    for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) entries.push_back(it->path());
+    for (const fs::path& entry : entries) {
+        if (!moveInto(entry, exportDir / entry.filename())) {
+            report.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(exportDir / entry.filename()) + " could not be moved into place.");
+            finish(true);
+            return report;
+        }
+    }
+    for (ExportFileOutput& out : state.files) {
+        report.files.push_back(exportDir / pathFromUtf8(out.file));
+        report.fileOutputs.push_back(out);
+    }
+    report.emptyGroups = state.emptyGroups;
+    report.materialsFile = exportDir / pathFromUtf8(materialsName);
+    if (state.textureCount > 0) report.texturesFolder = exportDir / "Textures";
+    report.textureCount = state.textureCount;
+    if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
+    report.linkBundleFile = state.linkBundleFile;
+    report.exported = true;
+    finish(true);
+    progress(ExportStage::Done);
+    return report;
+}
+
+}
