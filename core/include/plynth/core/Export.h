@@ -8,6 +8,7 @@
 #include "Library.h"
 #include "Project.h"
 #include "Status.h"
+#include "native/BuildEngine.h"
 
 #include <nlohmann/json.hpp>
 
@@ -95,6 +96,9 @@ struct ExportRequest {
     // it into each file as an LOD group (true) or not (false). Empty: the project's saved plain options. An engine
     // link never uses it.
     std::optional<bool> lods;
+    // 0.7.0: which engine exports. Native runs runNativeExport (native/NativeExport.h): it reads build/building.glb
+    // instead of build/building.blend, writes GLB only and needs no Blender.
+    BuildEngine engine = kDefaultBuildEngine;
 };
 
 // What happened to the modular kit in one export.
@@ -233,6 +237,10 @@ struct ExportReport {
     std::vector<std::string> formatNotes;
     // Issue 182: what the export costs an engine, before and after the lossless cuts ("weight", only when measured).
     std::optional<ExportWeight> weight;
+    // 0.7.0: the engine that wrote it ("engine", only when native) and the Plynth Link hand-off
+    // (native/LinkBundle.h, "link_bundle_file", only when written).
+    BuildEngine engine = BuildEngine::Blender;
+    std::filesystem::path linkBundleFile;
 
     bool passed() const;      // no check failed
     int failCount() const;

@@ -9,6 +9,7 @@
 #include "Status.h"
 #include "catalog/AssetCatalog.h"
 #include "catalog/MaterialCatalog.h"
+#include "native/BuildEngine.h"
 
 #include <nlohmann/json.hpp>
 
@@ -124,6 +125,8 @@ struct BuildRequest {
     // run), and the worker reuses cached step results in build/cache/. False ("plynth build --no-reuse", the app's
     // "Build everything from scratch") makes everything again and writes no cache.
     bool reuse = true;
+    // 0.7.0: which engine builds. Native runs runNativeBuild (native/NativeBuild.h) and needs no Blender.
+    BuildEngine engine = kDefaultBuildEngine;
 };
 
 enum class BuildStage {
@@ -156,6 +159,10 @@ struct BuildReport {
     std::filesystem::path fbxFile;   // absolute; empty when the build failed or none was asked for
     std::filesystem::path materialsFile; // build/materials.json, absolute; empty when fbxFile is
     std::filesystem::path logFile;   // build/blender.log, once Blender ran
+    // 0.7.0: the engine that made it ("engine", written only when native) and, for native, build/building.glb
+    // ("outputs.glb_file"). A native build has no blendFile, fbxFile, materialsFile or logFile.
+    BuildEngine engine = BuildEngine::Blender;
+    std::filesystem::path glbFile;
     long long objects = 0;
     long long triangles = 0;
     BuildCounts counts;

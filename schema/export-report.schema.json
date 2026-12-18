@@ -34,6 +34,7 @@
     "started_at": { "description": "UTC, ISO 8601 with whole seconds.", "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "elapsed_ms": { "type": "integer", "minimum": 0 },
     "blender_version": { "description": "Empty when Blender did not run.", "type": "string" },
+    "engine": { "description": "0.7.0: the build engine that wrote the export. Written only when it is native; missing reads as blender.", "enum": ["blender", "native"] },
     "exporter": { "description": "The exporter id, the project's export mode, for example single.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "profile": { "description": "The export profile: plain for Export, unreal for the Unreal Engine link. Missing in reports written before profiles, which read as unreal.", "enum": ["plain", "unreal"] },
     "plan_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
@@ -325,6 +326,7 @@
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
     "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
     "assembly_file": { "description": "Unreal 2.0: export/<Stem>_assembly.json (export-assembly.schema.json), written only when the export wrote one.", "type": "string", "minLength": 1 },
+    "link_bundle_file": { "description": "0.7.0: <Stem>_link.json (link-bundle.schema.json), the hand-off to the Plynth Link plugin, written only by a native engine link export.", "type": "string", "minLength": 1 },
     "exterior": {
       "description": "Issue 256: the outside only version, written only when the export wrote one.",
       "type": "object",

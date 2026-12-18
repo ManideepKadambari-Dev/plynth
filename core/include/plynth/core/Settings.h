@@ -2,6 +2,7 @@
 
 #include "EditSession.h"
 #include "Status.h"
+#include "native/BuildEngine.h"
 
 #include <nlohmann/json.hpp>
 
@@ -119,6 +120,9 @@ struct MachineSettings {
     int interfaceScale = 100;
     // Version 8. How often the open project is autosaved, kMinAutosaveSeconds to kMaxAutosaveSeconds.
     int autosaveSeconds = kDefaultAutosaveSeconds;
+    // Version 9 (0.7.0), "build_engine": which engine the app's Build and Export use, and the CLI when no --engine is
+    // given. A version 8 file reads as blender. Native is offered as "Native (preview)" (native/BuildEngine.h).
+    BuildEngine buildEngine = kDefaultBuildEngine;
 
     bool operator==(const MachineSettings&) const = default;
 };

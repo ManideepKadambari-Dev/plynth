@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:asset-glb:1",
+  "title": "Plynth library asset GLB manifest, version 1",
+  "description": "Written by Plynth as asset-glb.json in a library asset's folder, next to asset.glb, when the asset is converted. Says what made the GLB, from which source, and what it holds. Texture files are relative to the asset folder, forward slashes.",
+  "type": "object",
+  "required": ["format", "version", "converter_version", "converter", "source_file", "source_hash", "key", "meshes", "textures", "bounds"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-asset-glb" },
+    "version": { "const": 1 },
+    "converter_version": { "type": "integer", "minimum": 1 },
+    "converter": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "source_file": { "description": "The file it was made from, inside the asset folder.", "type": "string", "minLength": 1 },
+    "source_hash": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "key": { "description": "16 hex digits over asset.glb and every file under textures/: the asset's content key.", "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "meshes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "triangles", "vertices", "translucent", "slots", "hash"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "description": "The node and part name, as hidden parts name it.", "type": "string", "minLength": 1 },
+          "triangles": { "type": "integer", "minimum": 0 },
+          "vertices": { "type": "integer", "minimum": 0 },
+          "translucent": { "type": "boolean" },
+          "slots": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "hash": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+        }
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["hash", "file", "role", "colour_space", "bits", "width", "height"],
+        "additionalProperties": false,
+        "properties": {
+          "hash": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "file": { "type": "string", "minLength": 1 },
+          "role": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "colour_space": { "enum": ["srgb", "linear"] },
+          "bits": { "enum": [8, 16] },
+          "width": { "type": "integer", "minimum": 1 },
+          "height": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "bounds": {
+      "description": "Metres, Plynth axes (Z up), the asset's own frame.",
+      "type": "object",
+      "required": ["min", "max"],
+      "additionalProperties": false,
+      "properties": {
+        "min": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "max": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+      }
+    }
+  }
+}

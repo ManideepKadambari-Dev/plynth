@@ -1,0 +1,159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:link-bundle:1",
+  "title": "Plynth Link bundle, version 1",
+  "description": "Written by Plynth as <Stem>_link.json in an engine link's output folder, read by the Plynth Link Unreal plugin, which holds no Plynth code and knows Plynth only through this file, the assembly file it names and the mesh and texture files it lists. The plugin answers with <Stem>_link_result.json in the result form under definitions. Paths are UTF-8 with forward slashes; a relative path is relative to this file. Mesh files are binary glTF 2.0 (Y up, metres) whose streams are listed here, so the plugin can copy them without a glTF parser.",
+  "type": "object",
+  "required": ["format", "version", "building", "assembly_file", "to_unreal", "settings", "meshes", "materials", "textures", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-link-bundle" },
+    "version": { "const": 1 },
+    "building": { "type": "string", "minLength": 1 },
+    "assembly_file": { "description": "The assembly (export-assembly.schema.json): components, instances, lights, groups.", "type": "string", "minLength": 1 },
+    "to_unreal": {
+      "description": "How a glTF point (x, y, z) in metres becomes an Unreal point in centimetres: Unreal axis i = scale * sign[i] * gltf[axis[i]]. Version 1 always writes axis [0, 2, 1], sign [1, 1, 1], scale 100.",
+      "type": "object",
+      "required": ["axis", "sign", "scale"],
+      "additionalProperties": false,
+      "properties": {
+        "axis": { "type": "array", "items": { "enum": [0, 1, 2] }, "minItems": 3, "maxItems": 3 },
+        "sign": { "type": "array", "items": { "enum": [-1, 1] }, "minItems": 3, "maxItems": 3 },
+        "scale": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "settings": {
+      "description": "Applied to every mesh before its one build. No triangle cap: keep_triangle_percent is always 1 and trim_relative_error always 0.",
+      "type": "object",
+      "required": ["nanite", "keep_triangle_percent", "trim_relative_error", "lightmap_uvs", "distance_fields", "build_in_parallel", "batch_megabytes", "content_root"],
+      "additionalProperties": false,
+      "properties": {
+        "nanite": { "type": "boolean" },
+        "keep_triangle_percent": { "const": 1 },
+        "trim_relative_error": { "const": 0 },
+        "lightmap_uvs": { "description": "True when the meshes carry uv1 for baked lighting. Unreal never makes its own lightmap UVs.", "type": "boolean" },
+        "distance_fields": { "type": "boolean" },
+        "build_in_parallel": { "type": "boolean" },
+        "batch_megabytes": { "description": "Memory cap per batch of meshes; the plugin collects garbage between batches.", "type": "integer", "minimum": 256 },
+        "content_root": { "type": "string", "pattern": "^/Game(/[A-Za-z0-9_]+)*$" }
+      }
+    },
+    "meshes": { "type": "array", "items": { "$ref": "#/definitions/mesh" } },
+    "materials": { "type": "array", "items": { "$ref": "#/definitions/material" } },
+    "textures": { "type": "array", "items": { "$ref": "#/definitions/texture" } },
+    "steps": { "description": "Plynth's own steps of this send.", "type": "array", "items": { "$ref": "#/definitions/step" } }
+  },
+  "definitions": {
+    "hash40": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "hash16": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "step": {
+      "type": "object",
+      "required": ["step", "ms"],
+      "additionalProperties": false,
+      "properties": {
+        "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "stream": {
+      "description": "One vertex stream inside the mesh file's binary chunk. offset counts bytes from the start of the file. Names: position (f32x3), normal (f32x3), tangent (f32x4, w the handedness), uv0 and uv1 (f32x2), index (u32, triangles), hull_<n> (f32x3, a convex collision hull), lod<n>_index (u32).",
+      "type": "object",
+      "required": ["name", "offset", "length", "count", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^(position|normal|tangent|uv[0-7]|index|hull_[0-9]+|lod[1-9]_index)$" },
+        "offset": { "type": "integer", "minimum": 0 },
+        "length": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 },
+        "type": { "enum": ["f32x2", "f32x3", "f32x4", "u32"] }
+      }
+    },
+    "mesh": {
+      "type": "object",
+      "required": ["id", "hash", "asset", "folder", "file", "streams", "slots", "submeshes", "vertices", "triangles", "translucent", "collision", "lods", "changed"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "The assembly mesh id.", "type": "string", "minLength": 1 },
+        "hash": { "description": "SHA-1 of the mesh data; the asset's PlynthSource tag. An asset whose tag equals it is not built again.", "$ref": "#/definitions/hash40" },
+        "asset": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+        "folder": { "description": "Inside the building's content folder, or inside Library/ for a library mesh.", "type": "string" },
+        "file": { "type": "string", "minLength": 1 },
+        "streams": { "type": "array", "items": { "$ref": "#/definitions/stream" }, "minItems": 3 },
+        "slots": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+        "submeshes": { "description": "[first index, index count] per slot, same order as slots.", "type": "array", "items": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2 } },
+        "vertices": { "type": "integer", "minimum": 0 },
+        "triangles": { "type": "integer", "minimum": 0 },
+        "translucent": { "type": "boolean" },
+        "collision": { "enum": ["ucx", "box", "convex", "none"] },
+        "lods": { "type": "integer", "minimum": 0, "maximum": 9 },
+        "library": {
+          "description": "Set for a shared library mesh, which goes under Library/ and is shared by every building.",
+          "type": "object",
+          "required": ["asset", "variant", "key"],
+          "additionalProperties": false,
+          "properties": {
+            "asset": { "type": "string", "minLength": 1 },
+            "variant": { "type": "string" },
+            "key": { "$ref": "#/definitions/hash16" }
+          }
+        },
+        "changed": { "description": "False when the last good send had this hash.", "type": "boolean" }
+      }
+    },
+    "material": {
+      "type": "object",
+      "required": ["key", "hash", "changed", "textures", "materials_file"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "hash": { "$ref": "#/definitions/hash40" },
+        "changed": { "type": "boolean" },
+        "textures": { "description": "Texture hashes this material uses.", "type": "array", "items": { "$ref": "#/definitions/hash16" } },
+        "materials_file": { "description": "The export materials file (export-materials.schema.json) that describes its channels.", "type": "string", "minLength": 1 }
+      }
+    },
+    "texture": {
+      "description": "A texture file as the library holds it, never re-saved.",
+      "type": "object",
+      "required": ["hash", "file", "role", "colour_space", "bits", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "hash": { "$ref": "#/definitions/hash16" },
+        "file": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "colour_space": { "enum": ["srgb", "linear"] },
+        "bits": { "enum": [8, 16] },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "result": {
+      "description": "<Stem>_link_result.json, written by the plugin after a send.",
+      "type": "object",
+      "required": ["format", "version", "ok", "engine_version", "steps", "meshes", "peak_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "format": { "const": "plynth-link-result" },
+        "version": { "const": 1 },
+        "ok": { "type": "boolean" },
+        "engine_version": { "type": "string" },
+        "steps": { "type": "array", "items": { "$ref": "#/definitions/step" } },
+        "meshes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "state", "ms"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "state": { "enum": ["built", "cached", "failed"] },
+              "message": { "type": "string" },
+              "ms": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "peak_bytes": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

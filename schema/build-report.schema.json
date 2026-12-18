@@ -30,6 +30,7 @@
     "started_at": { "description": "UTC, ISO 8601 with whole seconds.", "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "elapsed_ms": { "type": "integer", "minimum": 0 },
     "blender_version": { "description": "Empty when Blender did not run.", "type": "string" },
+    "engine": { "description": "0.7.0: the build engine that made the build. Written only when it is native; missing reads as blender.", "enum": ["blender", "native"] },
     "plan_fingerprint": { "description": "16 hex digits that change whenever the plan or project settings change, so the app can tell when the build is out of date.", "type": "string", "pattern": "^[0-9a-f]{16}$" },
     "outputs": {
       "type": "object",
@@ -39,7 +40,8 @@
         "blend_file": { "description": "build/building.blend, or null when the build failed.", "type": ["string", "null"] },
         "fbx_file": { "description": "build/building.fbx for the 3D preview, or null.", "type": ["string", "null"] },
         "materials_file": { "description": "build/materials.json, written with the FBX, or null. Missing in reports written before milestone 9.", "type": ["string", "null"] },
-        "log_file": { "description": "build/blender.log, or null when Blender did not run.", "type": ["string", "null"] }
+        "log_file": { "description": "build/blender.log, or null when Blender did not run.", "type": ["string", "null"] },
+        "glb_file": { "description": "0.7.0, native engine only: build/building.glb, the built building with plynth extras, read by the export and the 3D view. Written only by a native build; null when it failed.", "type": ["string", "null"] }
       }
     },
     "objects": { "type": "integer", "minimum": 0 },
