@@ -194,22 +194,53 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 	// Build each texture's compressed data now, one at a time, so it is in the derived data cache when a material needs it.
 	// Left for later, the first material to load them starts every compile at once and the editor runs out of memory.
 	int32 Compiled = 0;
-	for (const TWeakObjectPtr<UTexture>& Weak : Watched)
 	{
-		UTexture* Texture = Weak.Get();
-		if (!Texture)
+		// The compressors run side by side on every core: a group of textures is started together and then waited for. A
+		// group's estimated memory (width x height x 12 bytes each) is held to a share of what is free above the floor.
+		constexpr int64 kGroupBytes = 3ll * 1024 * 1024 * 1024;
+		TArray<UTexture*> Group;
+		int64 GroupBytes = 0;
+		const auto Run = [&]()
 		{
-			continue;
-		}
-		const int64 Estimate = static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
-		if (!WaitForMemory(Estimate))
+			if (Group.IsEmpty())
+			{
+				return;
+			}
+			if (WaitForMemory(GroupBytes))
+			{
+				for (UTexture* Texture : Group)
+				{
+					Texture->BeginCachePlatformData();
+				}
+				for (UTexture* Texture : Group)
+				{
+					Texture->FinishCachePlatformData();
+					++Compiled;
+				}
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Plynth Link: not enough free memory to compress %d textures now; left for later."), Group.Num());
+			}
+			Group.Reset();
+			GroupBytes = 0;
+		};
+		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Plynth Link: not enough free memory to compress %s now; left for later."), *Texture->GetPathName());
-			continue;
+			UTexture* Texture = Weak.Get();
+			if (!Texture)
+			{
+				continue;
+			}
+			const int64 Estimate = static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
+			if (!Group.IsEmpty() && GroupBytes + Estimate > kGroupBytes)
+			{
+				Run();
+			}
+			Group.Add(Texture);
+			GroupBytes += Estimate;
 		}
-		Texture->BeginCachePlatformData();
-		Texture->FinishCachePlatformData();
-		++Compiled;
+		Run();
 	}
 	if (!Packages.IsEmpty())
 	{

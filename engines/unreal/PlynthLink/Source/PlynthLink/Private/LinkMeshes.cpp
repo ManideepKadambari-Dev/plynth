@@ -1,5 +1,6 @@
 #include "LinkMeshes.h"
 
+#include "Async/ParallelFor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
 #include "FileHelpers.h"
@@ -629,6 +630,17 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		BatchTriangles = 0;
 	};
 
+	// Pass one: the meshes whose asset already holds their hash are done; the others wait for a build.
+	struct FTodo
+	{
+		const FLinkMesh* Source = nullptr;
+		UStaticMesh* Existing = nullptr;
+		FString PackagePath;
+		FString SettingsKey;
+		uint64 Estimate = 0;
+		double Start = 0.0;
+	};
+	TArray<FTodo> Todo;
 	for (const FLinkMesh& Source : Bundle.Meshes)
 	{
 		if (Wanted.Num() > 0 && !Wanted.Contains(Source.Id))
@@ -636,10 +648,6 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			continue;
 		}
 		const double Start = FPlatformTime::Seconds();
-		FLinkMeshResult Failed;
-		Failed.Id = Source.Id;
-		Failed.State = TEXT("failed");
-
 		const FString PackagePath = LinkMeshPackagePath(Bundle, Source);
 		const FString ObjectPath = PackagePath + TEXT(".") + Source.Asset;
 		const FString SettingsKey = SettingsKeyOf(Bundle, Source);
@@ -654,70 +662,116 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			Results.Add(Cached);
 			continue;
 		}
+		FTodo Item;
+		Item.Source = &Source;
+		Item.Existing = Existing;
+		Item.PackagePath = PackagePath;
+		Item.SettingsKey = SettingsKey;
+		Item.Estimate = static_cast<uint64>(FMath::Max<int64>(Source.Triangles, 1)) * kLinkBytesPerTriangle;
+		Item.Start = Start;
+		Todo.Add(MoveTemp(Item));
+	}
 
-		// The memory gate: never start a build that the estimate says would cross the free floor.
-		const uint64 Estimate = static_cast<uint64>(FMath::Max<int64>(Source.Triangles, 1)) * kLinkBytesPerTriangle;
-		const bool bLarge = Estimate >= Budget / 2;
-		if (!Batch.IsEmpty()
-			&& (bLarge || BatchEstimate + Estimate > Budget
-				|| FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + BatchEstimate + Estimate))
+	// Pass two: a window of meshes is read and turned into mesh descriptions side by side on every core, the window as
+	// large as the batch budget allows, then each is made and gated one after another and the window is built.
+	struct FRead
+	{
+		TUniquePtr<FPending> Pending;
+		bool bHasUv1 = false, bHasTangents = false, bBigUv = false;
+		FString Error;
+		bool bOk = false;
+	};
+	int32 Next = 0;
+	while (Next < Todo.Num())
+	{
+		int32 End = Next;
+		uint64 Window = 0;
+		while (End < Todo.Num() && (End == Next || (Window + Todo[End].Estimate <= Budget && End - Next < 64)))
 		{
-			Flush();
+			Window += Todo[End].Estimate;
+			++End;
 		}
-		if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Estimate)
+		TArray<FRead> Reads;
+		Reads.SetNum(End - Next);
 		{
-			Release();
-			if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Estimate)
+			FLinkStepTimer Timer(Steps, TEXT("mesh_read"));
+			ParallelFor(End - Next, [&](int32 Index)
 			{
-				Failed.Message = FString::Printf(TEXT("Not enough free memory to build %s: about %llu MB needed above a floor of %llu MB."),
-					*Source.Asset, Estimate / (1024 * 1024), kLinkFreeFloorBytes / (1024 * 1024));
-				Failed.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
+				const FTodo& Item = Todo[Next + Index];
+				FRead& Read = Reads[Index];
+				Read.Pending = MakeUnique<FPending>();
+				Read.Pending->Source = Item.Source;
+				Read.Pending->Start = Item.Start;
+				Read.Pending->SettingsKey = Item.SettingsKey;
+				TArray64<uint8> File;
+				if (!FFileHelper::LoadFileToArray(File, *Bundle.Resolve(Item.Source->File)))
+				{
+					Read.Error = FString::Printf(TEXT("The mesh file %s could not be read."), *Item.Source->File);
+				}
+				else if (MakeDescriptions(Bundle, *Item.Source, File, *Read.Pending, Read.bHasUv1, Read.bHasTangents, Read.bBigUv, Read.Error))
+				{
+					Read.bOk = true;
+				}
+				else if (Read.Error.IsEmpty())
+				{
+					Read.Error = TEXT("The mesh has no usable triangles.");
+				}
+			});
+		}
+		for (int32 Index = 0; Index < Reads.Num(); ++Index)
+		{
+			const FTodo& Item = Todo[Next + Index];
+			const FLinkMesh& Source = *Item.Source;
+			FRead& Read = Reads[Index];
+			FLinkMeshResult Failed;
+			Failed.Id = Source.Id;
+			Failed.State = TEXT("failed");
+			if (!Read.bOk)
+			{
+				Failed.Message = Read.Error;
+				Failed.Ms = static_cast<int32>((FPlatformTime::Seconds() - Item.Start) * 1000.0);
 				Results.Add(Failed);
 				continue;
 			}
-		}
-
-		TUniquePtr<FPending> Pending = MakeUnique<FPending>();
-		Pending->Source = &Source;
-		Pending->Start = Start;
-		Pending->SettingsKey = SettingsKey;
-		bool bHasUv1 = false, bHasTangents = false, bBigUv = false;
-		FString Error;
-		{
-			FLinkStepTimer Timer(Steps, TEXT("mesh_read"));
-			TArray64<uint8> File;
-			if (!FFileHelper::LoadFileToArray(File, *Bundle.Resolve(Source.File)))
+			// The memory gate: never start a build that the estimate says would cross the free floor.
+			const bool bLarge = Item.Estimate >= Budget / 2;
+			if (!Batch.IsEmpty()
+				&& (bLarge || BatchEstimate + Item.Estimate > Budget
+					|| FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + BatchEstimate + Item.Estimate))
 			{
-				Failed.Message = FString::Printf(TEXT("The mesh file %s could not be read."), *Source.File);
+				Flush();
 			}
-			else if (!MakeDescriptions(Bundle, Source, File, *Pending, bHasUv1, bHasTangents, bBigUv, Error))
+			if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Item.Estimate)
 			{
-				Failed.Message = Error.IsEmpty() ? TEXT("The mesh has no usable triangles.") : Error;
+				Release();
+				if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Item.Estimate)
+				{
+					Failed.Message = FString::Printf(TEXT("Not enough free memory to build %s: about %llu MB needed above a floor of %llu MB."),
+						*Source.Asset, Item.Estimate / (1024 * 1024), kLinkFreeFloorBytes / (1024 * 1024));
+					Failed.Ms = static_cast<int32>((FPlatformTime::Seconds() - Item.Start) * 1000.0);
+					Results.Add(Failed);
+					continue;
+				}
+			}
+			{
+				FLinkStepTimer Timer(Steps, TEXT("mesh_prepare"));
+				UPackage* Package = CreatePackage(*Item.PackagePath);
+				Read.Pending->bExisted = Item.Existing != nullptr;
+				UStaticMesh* Mesh = Item.Existing ? Item.Existing : NewObject<UStaticMesh>(Package, FName(*Source.Asset), RF_Public | RF_Standalone | RF_Transactional);
+				Read.Pending->Mesh = TStrongObjectPtr<UStaticMesh>(Mesh);
+				SetMeshSettings(Mesh, Bundle, Source, Read.Pending->Descriptions.Num(), Read.bHasUv1, Read.bHasTangents, Read.bBigUv);
+			}
+			Batch.Add(MoveTemp(Read.Pending));
+			BatchPackages.Add(Item.PackagePath);
+			BatchEstimate += Item.Estimate;
+			BatchTriangles += Source.Triangles;
+			if (bLarge)
+			{
+				Flush();
 			}
 		}
-		if (!Failed.Message.IsEmpty())
-		{
-			Failed.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
-			Results.Add(Failed);
-			continue;
-		}
-
-		{
-			FLinkStepTimer Timer(Steps, TEXT("mesh_prepare"));
-			UPackage* Package = CreatePackage(*PackagePath);
-			Pending->bExisted = Existing != nullptr;
-			UStaticMesh* Mesh = Existing ? Existing : NewObject<UStaticMesh>(Package, FName(*Source.Asset), RF_Public | RF_Standalone | RF_Transactional);
-			Pending->Mesh = TStrongObjectPtr<UStaticMesh>(Mesh);
-			SetMeshSettings(Mesh, Bundle, Source, Pending->Descriptions.Num(), bHasUv1, bHasTangents, bBigUv);
-		}
-		Batch.Add(MoveTemp(Pending));
-		BatchPackages.Add(PackagePath);
-		BatchEstimate += Estimate;
-		BatchTriangles += Source.Triangles;
-		if (bLarge)
-		{
-			Flush();
-		}
+		Flush();
+		Next = End;
 	}
 	Flush();
 	if (!Unsaved.IsEmpty() && FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes * 2)
