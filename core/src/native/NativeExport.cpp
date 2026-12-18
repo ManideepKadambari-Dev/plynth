@@ -25,6 +25,12 @@
 #include "plynth/core/catalog/MaterialMaps.h"
 #include "plynth/core/native/GlbReader.h"
 
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -146,6 +152,18 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     };
     const auto number = [&](long long value) { text(std::to_string(value)); };
     text(std::string(__DATE__) + " " + __TIME__);
+    // The program itself: a new build of Plynth never keeps an older build's export.
+    {
+#ifdef _WIN32
+        wchar_t program[MAX_PATH];
+        const DWORD got = GetModuleFileNameW(nullptr, program, MAX_PATH);
+        if (got > 0 && got < MAX_PATH) {
+            const fs::path exe(program);
+            number(static_cast<long long>(fs::file_size(exe, ec)));
+            number(static_cast<long long>(fs::last_write_time(exe, ec).time_since_epoch().count()));
+        }
+#endif
+    }
     number(static_cast<long long>(fs::file_size(glbFile, ec)));
     number(static_cast<long long>(fs::last_write_time(glbFile, ec).time_since_epoch().count()));
     text(planFingerprint);
