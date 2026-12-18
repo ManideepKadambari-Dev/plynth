@@ -18,6 +18,10 @@ option(PLYNTH_BUILD_TESTS "Build the unit tests" ON)
 # The headless Unreal test starts a real Unreal Editor, so it is only added on a PC that asks for it.
 option(PLYNTH_UNREAL_TESTS "Add the headless Unreal Engine link test" OFF)
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/CMakeLists.txt")
+    add_subdirectory(third_party)
+endif()
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/CMakeLists.txt")
     add_subdirectory(core)
 endif()
