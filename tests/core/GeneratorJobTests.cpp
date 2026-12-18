@@ -54,13 +54,13 @@ struct JobScratch {
         envs.push_back(std::make_unique<ScopedEnv>(name, pathToUtf8(value)));
     }
 
-    // Writes a generator with the given parameters that needs no add-on.
+    // Writes a generator with the given parameters.
     void add(const std::string& id, const std::string& params) const
     {
         std::ofstream(folder / (id + ".py"), std::ios::binary)
             << "\"\"\"plynth-generator\n"
             << R"({"format": "plynth-generator", "version": 1, "name": "Test part", "description": "A part for tests.", )"
-            << R"("addons": [], "size": {"width": 0.4, "depth": 0.4, "height": 1.0}, "params": [)" << params << "]}\n"
+            << R"("size": {"width": 0.4, "depth": 0.4, "height": 1.0}, "params": [)" << params << "]}\n"
             << "\"\"\"\n\ndef generate(gen):\n    return []\n";
     }
 
@@ -470,7 +470,7 @@ TEST_CASE("the job carries the values, place and slots of a generator item", "[c
     REQUIRE(params.at("generators").size() == 2);
     REQUIRE(params.at("generators").at(0).at("id") == "column");
     REQUIRE(params.at("generators").at(0).at("file") == pathToUtf8(library.find("column")->file));
-    REQUIRE(params.at("generators").at(0).at("addons").empty());
+    REQUIRE_FALSE(params.at("generators").at(0).contains("addons"));
     const auto& items = params.at("floors").at(0).at("generator_items");
     REQUIRE(items.size() == 2);
     REQUIRE(items.at(0).at("id") == "g1");
