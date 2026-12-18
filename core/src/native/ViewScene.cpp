@@ -254,6 +254,9 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
         parallelFor(s.meshes.size(), options.threads, stop, [&](std::size_t i) {
             view.meshes[i].lods = makeLods(s.meshes[i]);
         });
+    } else {
+        for (ViewMesh& mesh : view.meshes)
+            mesh.lods.resize(1);
     }
     for (std::size_t i = 0; i < s.meshes.size(); ++i)
         view.meshes[i].bytes = bufferBytes(s.meshes[i], view.meshes[i].lods);
