@@ -360,7 +360,7 @@ foreach(folder steps converters)
         target_include_directories(plynth_native_${folder} PRIVATE include src)
         target_compile_features(plynth_native_${folder} PUBLIC cxx_std_20)
         target_link_libraries(plynth_native_${folder} PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2
-            ${PLYNTH_NATIVE_LIBS})
+            ${PLYNTH_NATIVE_LIBS} opencv_core opencv_imgproc opencv_imgcodecs)
         target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_native_${folder}>)
     endif()
 endforeach()

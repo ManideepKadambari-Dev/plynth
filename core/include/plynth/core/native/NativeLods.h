@@ -20,7 +20,7 @@ struct NativeExportShaping {
     bool lods = false;                 // the export's lods switch or the Unreal profile
     bool nanite = true;                // true: only see-through meshes get LODs, the engine draws the rest with Nanite
     int lodCount = kDefaultLodCount;   // at most this many levels for a mesh
-    bool far = false;                  // make the far version
+    bool farMesh = false;              // make the far version
     FarProxyBudget farBudget;          // its triangle limit and swap distance
     std::string stem;                  // the building's file stem, the far mesh is "<stem>_Far"
 };

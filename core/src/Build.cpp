@@ -763,13 +763,13 @@ BuildReport runNativeBuild(const BuildRequest& request, const std::function<void
     const auto checkStart = std::chrono::steady_clock::now();
     const BuildChoices choices = buildChoicesFrom(catalog.get(), materialCatalog.get());
     const ResolvedBuild resolved = resolveBuild(request.project, choices);
-    const BuildPlan plan = makeBuildPlan(resolved.project, source, materialSource, library, std::nullopt, &choices);
+    const BuildPlan plan = makeBuildPlan(resolved.project, source, materialSource, library, &choices);
     report.steps.push_back({std::string(kCheckStep), since(checkStart)});
     report.problems = plan.problems;
     for (const GeneratorFloorBuild& floor : plan.generators.floors) {
         if (floor.items.empty()) continue;
         BuildProblem problem;
-        problem.code = std::string(kGeneratorUnavailableProblem);
+        problem.code = "generator_unavailable";
         problem.severity = BuildSeverity::Warning;
         problem.message = "Generator items are built by Blender, so the native engine left them out.";
         problem.floor = floor.floor;

@@ -182,7 +182,7 @@ FarPlan makeFarPlan(const Project& project, const std::optional<LibraryPaths>& l
     const GeneratorLibrary* generators = source ? (out.generators ? &*out.generators : &none) : nullptr;
     const BuildChoices choices = buildChoicesFrom(out.assets.get(), out.materials.get());
     out.resolved = resolveBuild(project, choices);
-    out.plan = makeBuildPlan(out.resolved->project, source, materialSource, generators, std::nullopt, &choices);
+    out.plan = makeBuildPlan(out.resolved->project, source, materialSource, generators, &choices);
     return out;
 }
 
@@ -336,10 +336,10 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     shown.lodCount = shaping.lodCount;
     shown.farBudget = budget.farProxy;
     shown.farBudget.enabled = budget.farProxy.enabledFor(link);
-    shown.far = shown.farBudget.enabled;
+    shown.farMesh = shown.farBudget.enabled;
     shown.stem = context.scene.building.empty() ? exportFileStem(request.project.settings.name) : context.scene.building;
     FarPlan farPlan;
-    if (shown.far && request.settings.write) {
+    if (shown.farMesh && request.settings.write) {
         farPlan = makeFarPlan(request.project, request.library);
         input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
     }

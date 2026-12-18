@@ -266,7 +266,7 @@ public:
 
     Status run(NativeBuildContext& context) const override {
         const NativeExportShaping& shaping = nativeExportShaping();
-        if (!shaping.far || !shaping.farBudget.enabled) {
+        if (!shaping.farMesh || !shaping.farBudget.enabled) {
             return {};
         }
         makeNativeFarMesh(context.scene, context.input != nullptr ? context.input->plan : nullptr, shaping);
