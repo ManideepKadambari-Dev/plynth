@@ -23,7 +23,8 @@ public class PlynthLink : ModuleRules
 			"AssetTools",
 			"AssetRegistry",
 			"DataValidation",
-			"ImageWrapper"
+			"ImageWrapper",
+			"MaterialEditor"
 		});
 	}
 }
