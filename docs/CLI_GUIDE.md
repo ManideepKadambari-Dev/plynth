@@ -6444,7 +6444,7 @@ plynth link list --project D:\Plans\MyApartment
 
 The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink`, `remove` and `report`. Below they are shown for `unreal`.
 
-The Unreal Engine link talks to the Unreal editor you have open, through Unreal's own Python remote execution. Your Unreal project needs the Python Editor Script Plugin with "Enable Remote Execution" switched on. Nothing else is installed into Unreal, and only this computer is reached. See "Unreal Engine link" in the [User guide](USER_GUIDE.md).
+The Unreal Engine link talks to the Unreal editor you have open, through Unreal's own Python remote execution. Your Unreal project needs the Python Editor Script Plugin with "Enable Remote Execution" switched on. The first send also installs the small Plynth Link plugin into the project (restart Unreal after the first install), and only this computer is reached. See "Unreal Engine link" in the [User guide](USER_GUIDE.md).
 
 ### link unreal status
 
