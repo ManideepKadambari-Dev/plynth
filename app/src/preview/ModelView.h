@@ -1,6 +1,7 @@
 #pragma once
 
 #include <plynth/core/Lighting.h>
+#include <plynth/core/native/ViewScene.h>
 
 #include <QQuickWidget>
 #include <QString>
@@ -11,9 +12,11 @@
 #include <QVector3D>
 
 #include <filesystem>
+#include <memory>
 
 namespace plynth::app {
 
+class NativeViewModel;
 class ThemeQml;
 
 // One 3D scene in a widget: a model loaded from an FBX file, lit, with a camera that orbits it. It is the
@@ -46,6 +49,9 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QVector3D cameraTarget READ cameraTarget NOTIFY cameraChanged)
     Q_PROPERTY(double cameraFov READ cameraFov NOTIFY cameraChanged)
     Q_PROPERTY(QStringList showOnly READ showOnly NOTIFY showOnlyChanged)
+    Q_PROPERTY(QVariantList nativeBatches READ nativeBatches NOTIFY nativeChanged)
+    Q_PROPERTY(QVariantList nativeMaterials READ nativeMaterials NOTIFY nativeChanged)
+    Q_PROPERTY(bool nativeClose READ nativeClose NOTIFY nativeChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
     enum class State { Empty, Loading, Ready, Failed };
@@ -120,6 +126,18 @@ public:
     QVariantList partUrls() const;
     QVariantList partVisible() const { return partVisible_; }
     int partCount() const { return static_cast<int>(parts_.size()); }
+    // Shows a native building (ViewScene.h) with Qt Quick 3D instancing instead of FBX parts. The file is only the
+    // name of what is shown. Bounds as for setModel. The state turns Ready when the first groups are in.
+    void setNativeModel(std::shared_ptr<const plynth::ViewScene> view, const QUrl& file, const QVector3D& boundsMin,
+                        const QVector3D& boundsMax);
+    bool nativeActive() const { return native_ != nullptr && nativeShown_; }
+    QVariantList nativeBatches() const;
+    QVariantList nativeMaterials() const;
+    bool nativeClose() const;
+    // The plain sentence core gives when the building is over the view's memory budget, empty otherwise.
+    QString nativeWarning() const;
+    // Called by the QML scene when its camera moves, in scene metres.
+    Q_INVOKABLE void reportCamera(const QVector3D& position);
     // Loads this FBX file. The bounds are the box of the model in scene metres (X right, Y up, Z toward the
     // front of the plan), worked out by the caller because the loader reports them wrongly.
     void setModel(const QUrl& file, const QVector3D& boundsMin, const QVector3D& boundsMax);
@@ -190,6 +208,8 @@ signals:
     void lightingChanged();
     void cameraChanged();
     void showOnlyChanged();
+    void nativeChanged();
+    void nativeWarningChanged();
     // The scene counted the nodes that matched the showOnly names.
     void showOnlyApplied(int matched);
 
@@ -241,6 +261,8 @@ private:
     double cameraFov_ = 40.0;
     QStringList showOnly_;
     int showOnlyMatched_ = -1;
+    NativeViewModel* native_ = nullptr;
+    bool nativeShown_ = false;
 };
 
 }

@@ -4,10 +4,13 @@
 
 #include <plynth/core/Plan.h>
 #include <plynth/core/Render.h>
+#include <plynth/core/native/BuildEngine.h>
+#include <plynth/core/native/ViewScene.h>
 
 #include <QWidget>
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,6 +37,9 @@ public:
 
     // Loads project/build/building.fbx when it exists, else shows the empty state. The plan gives the bounds.
     void setProject(const std::filesystem::path& folder, const plynth::Plan& plan);
+    // Which engine the build was made with. Native shows build/building.glb with instancing when it is there; Blender,
+    // or a native build without that file, shows the FBX as before. Set before setProject.
+    void setEngine(plynth::BuildEngine engine) { engine_ = engine; }
     // Loads the file again after a new build, with the bounds of the plan.
     void reload(const plynth::Plan& plan);
     // Frames the building.
@@ -94,6 +100,10 @@ private:
     void showLoadStep(const QString& step, int index, int percent);
     void endLoadSteps();
     void loadFile(const plynth::Plan& plan);
+    void loadFbx();
+    void loadNative();
+    void nativeRead(const std::shared_ptr<plynth::ViewSceneLoad>& view);
+    void updateWarning();
     void partsRead(const QList<ModelView::Part>& parts);
     void applyFilter();
 
@@ -103,6 +113,8 @@ private:
     QFrame* choices_ = nullptr;
     QLabel* choicesHint_ = nullptr;
     QFrame* loading_ = nullptr;
+    QFrame* warning_ = nullptr;
+    QLabel* warningText_ = nullptr;
     ProgressLine* progress_ = nullptr;
     QPushButton* buildButton_ = nullptr;
     QToolButton* topButton_ = nullptr;
@@ -112,6 +124,8 @@ private:
     QToolButton* onlyButton_ = nullptr;
     std::optional<plynth::RenderOptions> selectionOptions_;
     std::filesystem::path fbx_;
+    std::filesystem::path glb_;
+    plynth::BuildEngine engine_ = plynth::kDefaultBuildEngine;
     bool showRoofs_ = true;
     QStringList hiddenFloorIds_;
     QString cutFloorId_;

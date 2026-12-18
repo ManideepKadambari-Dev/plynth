@@ -116,6 +116,8 @@ add_executable(plynth WIN32
     src/preview/OverlayRenderer.cpp
     src/preview/GraphicsProbe.h
     src/preview/GraphicsProbe.cpp
+    src/preview/NativeView.h
+    src/preview/NativeView.cpp
     src/preview/ModelView.h
     src/preview/ModelView.cpp
     src/preview/PreviewView.h
