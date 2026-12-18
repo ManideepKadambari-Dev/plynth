@@ -11,6 +11,14 @@
     "libvterm",
     "clipper2",
     "libsodium",
+    "manifold",
+    {
+      "name": "tbb",
+      "default-features": false
+    },
+    "fastgltf",
+    "meshoptimizer",
+    "tinyobjloader",
     {
       "name": "cpp-httplib",
       "default-features": false
