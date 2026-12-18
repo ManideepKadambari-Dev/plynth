@@ -156,7 +156,7 @@ The shortcuts with Ctrl, Alt or a function key work in the app's windows as well
 |---|---|
 | Ctrl+I | Import model files into the library |
 
-Rescan library, Import materials, Add the sample materials, Add the sample shapes, Rescan materials, Room types and categories, Open library folder, the generator entries (Check add-ons, Open the generators folder, Reload generators and Add the sample generators) and Help, Setup check have no shortcut. They are in the Catalog menu and the Help menu.
+Rescan library, Import materials, Add the sample materials, Add the sample shapes, Rescan materials, Room types and categories, Open library folder, the generator entries (Open the generators folder, Reload generators and Add the sample generators) and Help, Setup check have no shortcut. They are in the Catalog menu and the Help menu.
 
 While you type in the search box or edit a name or the tags of an asset, letters go into the box and do not switch tools. Press Enter to save a name or the tags.
 

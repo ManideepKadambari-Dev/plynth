@@ -8,7 +8,7 @@ For the commands see the [Command line guide](CLI_GUIDE.md). For the screens see
 
 A generator is one Python file that Blender runs during the build to make a piece of the building from a few values. Adding one is adding one file to the `generators` folder of your library. Plynth reads only its declaration and never runs the file itself. Only the build in Blender runs it.
 
-`samples/generators/column.py` is a full example. `railing.py` is a second one, and `archimesh_column.py`, `home_builder_cabinets.py`, `bool_tool_screen.py` and `bagapie_fence.py` show generators that use an add-on.
+`samples/generators/column.py` is a full example. `railing.py` is a second one. Generators use plain Blender Python only, with no add-on.
 
 ### The file
 
@@ -20,7 +20,6 @@ The first thing in the file, after blank lines and `#` comment lines, is a docst
 """plynth-generator
 {"format": "plynth-generator", "version": 1, "name": "Column",
  "description": "A round or square column from the floor up.",
- "addons": [],
  "size": {"width": {"param": "diameter"}, "depth": {"param": "diameter"}, "height": {"param": "height"}},
  "params": [
   {"id": "diameter", "label": "Diameter", "type": "number", "unit": "m", "default": 0.3, "min": 0.05, "max": 2.0},
@@ -34,7 +33,7 @@ The first thing in the file, after blank lines and `#` comment lines, is a docst
 The full rules are in `schema/generator.schema.json`.
 
 - `name` is shown in the app. `description` is one or two plain sentences for the picker.
-- `addons` lists the short names of the Blender add-ons it needs, such as `archimesh` or `bagapie`. Leave it empty when it needs none.
+- An `addons` list in an older file is read and ignored. No Blender add-on is used.
 - `params` holds 1 to 32 values. Each has an `id`, a `label`, a `type` and a `default`, and may have a `help` sentence for the tooltip.
 - `size` says how large the result is, with `width` along its own x, `depth` along its own y and `height` up. Each side is a fixed length in metres, or `{"param": "<id>", "times": 1, "plus": 0}` for a number or integer parameter. The plan draws this footprint, so fit and overlap checks work without running Blender.
 
@@ -61,31 +60,11 @@ The file defines `generate(gen)`. It makes the mesh around the origin, with its 
 | `gen.item` | The id of the item in the plan |
 | `gen.seed` | A number that stays the same for the item, for anything random |
 | `gen.mesh_object(name, verts, faces)` | Makes a mesh object from vertices and faces and returns it |
-| `gen.link(obj)` | Takes an object made another way, such as by an add-on, into the generator's collection |
+| `gen.link(obj)` | Takes an object made another way into the generator's collection |
 | `gen.material(param_id)` | The Blender material of a material parameter, named after its slot in the export |
-| `gen.bridge(short_name)` | The bridge of an add-on the declaration lists, with the add-on switched on |
 | `gen.log(text)` | Writes a line to the build log |
 
 When the generator gives no material to a face, the first material parameter is used, or a neutral material when it has none. Everything else the generator made is removed after the build has taken the result.
-
-### Using an add-on
-
-List the add-on in `addons` and ask for its bridge. A bridge is a small Plynth module in `blender/plynth/bridges/` that calls the add-on with fixed settings and hands back plain objects:
-
-```python
-def generate(gen):
-    p = gen.params
-    api = gen.bridge("archimesh").api
-    made = api.column(height=p["height"], width=p["width"] / 1.3, shape=p["shape"], plates=True,
-                      plate_width=p["width"])
-    for obj in made:
-        gen.link(obj)
-        obj.data.materials.clear()
-        obj.data.materials.append(gen.material("material"))
-    return made
-```
-
-A new bridge registers itself with `register(addon, modules, api)` from `plynth.bridges`, so adding one is adding one file there. Without the add-on switched on, the generator shows as unavailable in the picker, the command line refuses to place it, and an item that uses it is left out of the build with the warning `generator_unavailable`. The build only ever switches an add-on on in its own Blender run, never in your saved Blender preferences.
 
 ### Rules and checks
 
@@ -344,9 +323,9 @@ Blender does the heavy work in the background. Its side is Python, in `blender/p
 
 ### How a file registers itself
 
-`blender/plynth/registry.py` has a small `Registry` class and thirteen registries: `TASKS`, `IMPORTERS`, `CLEANUP_STEPS`, `CHECKS`, `EXPORTERS`, `BUILD_STEPS`, `OPENING_FILLS`, `MATERIAL_SOURCES`, `BAKERS`, `MATERIAL_CHECKS`, `EXPORT_STEPS`, `QUALITY_CHECKS` and `ADDON_BRIDGES`. Each has `register(id, thing)`, which refuses a duplicate id, plus `get`, `all` and `ids`.
+`blender/plynth/registry.py` has a small `Registry` class and twelve registries: `TASKS`, `IMPORTERS`, `CLEANUP_STEPS`, `CHECKS`, `EXPORTERS`, `BUILD_STEPS`, `OPENING_FILLS`, `MATERIAL_SOURCES`, `BAKERS`, `MATERIAL_CHECKS`, `EXPORT_STEPS` and `QUALITY_CHECKS`. Each has `register(id, thing)`, which refuses a duplicate id, plus `get`, `all` and `ids`.
 
-Each package (`tasks/`, `importers/`, `cleanup/`, `checks/`, `exporters/`, `building/`, `fills/`, `exporting/`, `quality/`, `bridges/`) is loaded with `discover(package)`, which imports every module in the folder in name order. A module registers itself on its last line as it is imported. So adding an entry is adding one file. Nothing else is edited: no list, no import. Only the Python standard library and `bpy` are used.
+Each package (`tasks/`, `importers/`, `cleanup/`, `checks/`, `exporters/`, `building/`, `fills/`, `exporting/`, `quality/`) is loaded with `discover(package)`, which imports every module in the folder in name order. A module registers itself on its last line as it is imported. So adding an entry is adding one file. Nothing else is edited: no list, no import. Only the Python standard library and `bpy` are used.
 
 ### Tasks
 
@@ -397,7 +376,7 @@ One file for each check in `plynth/checks/`, run by the `run_checks` step. A che
 C++ and Python talk through files, described in `schema/blender-job.schema.json` and `schema/blender-result.schema.json`.
 
 - Plynth writes `job.json`: `format`, `version`, `task`, `job_id`, `result_file` and `params`. The folder holding `result_file` is the job's work folder.
-- For every task but a store fetch it starts `blender --background --factory-startup -noaudio --python-exit-code 3 --python plynth_worker.py -- --job <file>`, with Blender's user folders (`BLENDER_USER_RESOURCES`, `_CONFIG`, `_SCRIPTS`, `_EXTENSIONS`, `_DATAFILES`) set to a private folder of Plynth's, so these jobs never write your own Blender folders. Of these, only the add-on probe reads your saved settings, as plain data (see [Setting up Plynth](SETUP.md)). A store fetch (`blenderkit_fetch`) is the one exception: it starts in the background without `--factory-startup`, with your own settings and enabled add-ons. The entry point `plynth_worker.py` reads the job, finds the task in the registry and runs it.
+- For every task but a store fetch it starts `blender --background --factory-startup -noaudio --python-exit-code 3 --python plynth_worker.py -- --job <file>`, with Blender's user folders (`BLENDER_USER_RESOURCES`, `_CONFIG`, `_SCRIPTS`, `_EXTENSIONS`, `_DATAFILES`) set to a private folder of Plynth's, so these jobs never write your own Blender folders. Of these, only the setup check's BlenderKit probe reads your saved settings, as plain data (see [Setting up Plynth](SETUP.md)). A store fetch (`blenderkit_fetch`) is the one exception: it starts in the background without `--factory-startup`, with your own settings and enabled add-ons. The entry point `plynth_worker.py` reads the job, finds the task in the registry and runs it.
 - While running, the worker prints progress lines: `PLYNTH:{"progress":{"step":"set_pivot","index":4,"count":11,"message":"Setting the pivot"}}`. Use `jobs.progress(...)`.
 - At the end it writes `result.json` through a temporary file and a rename: `ok`, `error`, `blender_version`, `warnings`, `elapsed_ms` and `output`. The worker never lets an exception escape without trying to write a result. An uncaught error exits with code 3 and C++ reports `blender_failed` with the end of the log.
 
@@ -454,7 +433,7 @@ The order numbers. The gaps are for new steps, and the reserved ones belong to l
 | 40 | `stairs` | One solid step at a time for every stair |
 | 50 | `roofs` | A mesh for each roof section, by its type: covering, underside, edge, gables, parapets and glazing |
 | 60 | `assets` | Places every item as a copy of its asset |
-| 70 | `generators` | Runs the generator of each generator item and puts what it makes at the item's place as one mesh. One whose add-on cannot be switched on is left out with a warning |
+| 70 | `generators` | Runs the generator of each generator item and puts what it makes at the item's place as one mesh. One that fails is left out with an error |
 | 80 | `materials` | The library material of every surface, built from its image maps, with UVs at the material's tile size. A surface without one gets its neutral look |
 | 90 | reserved | Trim |
 | 110 | `collision` | A closed convex mesh named `<object>_Collision_<NN>` for each collision shape core worked out, and for each furniture item one convex hull, or the collision shapes its model file brought. They go in a `Collision` collection and are left out of `building.fbx`. The plain export leaves them out too |
@@ -717,7 +696,7 @@ $env:BLENDER_USER_EXTENSIONS = $s
 $env:BLENDER_USER_DATAFILES = $s
 ```
 
-Set these in the same window, and use the same window to run the command. The run starts a second Blender with user folders of its own and a prepared extensions folder, and an add-on is only ever switched on in such a folder. The tests that need add-ons skip unless `PLYNTH_TEST_ADDONS` names a folder with copies of them, laid out like an extensions folder (`<repository>\<add-on>\blender_manifest.toml`). The tests never take add-ons from your own Blender folders: they refuse a folder inside them. Every registry has a test that refuses a duplicate id. The sample chair in `samples/models/chair` is the model most tests use.
+Set these in the same window, and use the same window to run the command. The run starts a second Blender with user folders of its own and a prepared extensions folder, so the tests never touch your own Blender folders. Every registry has a test that refuses a duplicate id. The sample chair in `samples/models/chair` is the model most tests use.
 
 ## Adding a source
 

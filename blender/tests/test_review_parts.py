@@ -7,7 +7,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from build_helpers import BuildTest, load_params
-from plynth import bridges, meshes, scene, sweep_mesh
+from plynth import meshes, scene, sweep_mesh
 from plynth.building import decals, export_fbx, parts
 from plynth.generating import finish as generator_finish
 from test_build_parts import part
@@ -68,13 +68,6 @@ class MirroredObjectTests(unittest.TestCase):
             self.assertTrue(all(f.normal.dot(f.calc_center_median() - centre) > 0.0 for f in bm.faces))
         finally:
             bm.free()
-
-    # A bridge object mirrored by a negative scale is joined with its faces out.
-    def test_bridge_realize_turns_a_mirrored_object_out(self):
-        obj = make_cube("bridge_cube", scale=(1.0, -2.0, 1.0))
-        result = bridges.realize([obj], "joined")
-        self.assertEqual(len(result.data.polygons), 6)
-        self.assertTrue(faces_out(result.data))
 
 
 class SweepUvTests(unittest.TestCase):

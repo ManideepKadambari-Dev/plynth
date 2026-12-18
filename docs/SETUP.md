@@ -1,6 +1,6 @@
 # Setting up Plynth
 
-Plynth needs a few things on your computer before it can import models: Blender, a library folder and a projects folder. The setup check looks at all of them and tells you what is missing and what to do.
+Plynth needs a few things on your computer before it can import models: Blender, the BlenderKit add-on signed in, a library folder and a projects folder. The setup check looks at all of them and tells you what is missing and what to do.
 
 The setup check only looks, with one exception. It downloads Blender when you press **Get Blender for me** and answer Download. It never installs or downloads anything else.
 
@@ -12,7 +12,7 @@ The setup check only looks, with one exception. It downloads Blender when you pr
 
 ## The screen
 
-The setup check is one card for each item. A card shows the name, a state chip (the state word), the version and place that was found in the mono font, a sentence about what was found and a sentence about what to do, with one button for the fix. Items that need you come first. Blender and its version share one card. Optional items say "(optional)" in their title. The summary at the top says "Ready" or "2 items need you". While the check runs, a progress line says what it is looking for.
+The setup check is one card for each item. A card shows the name, a state chip (the state word), the version and place that was found in the mono font, a sentence about what was found and a sentence about what to do, with one button for the fix. Items that need you come first. Blender and its version share one card. The summary at the top says "Ready" or "2 items need you". While the check runs, a progress line says what it is looking for.
 
 **Open settings** opens Settings, where the folders and the Blender path can also be changed. Press **Check again** after you change something outside Plynth, for example after installing Blender. Press **Continue** to close the screen. When everything required is found, it does not open by itself again until Plynth is updated.
 
@@ -23,7 +23,7 @@ The setup check is one card for each item. A card shows the name, a state chip (
 | Found | The item is there and good. |
 | Missing | The item is not there. If it is required, Plynth cannot import models until you fix it. |
 | Too old | It is there but older than Plynth can use. Required items in this state block too. |
-| Needs attention | It works, but look at it: an untested version, low disk space, or an add-on that is installed but not signed in. It never blocks. |
+| Needs attention | It works, but look at it: an untested version or low disk space. It never blocks. |
 | Not checked | Plynth does not check this yet, or you asked it not to. It never blocks. |
 
 ## The items
@@ -88,28 +88,19 @@ The app checks when it starts that your graphics card can run the 3D view. The r
 
 `plynth doctor` has no window to draw in, so it says Not checked for this row. That never blocks the command line, and `plynth build` still runs.
 
-### Add-ons
+### BlenderKit
 
-Add-ons are optional extras that live inside Blender. Plynth never needs them to import your own models, and it never installs them. The setup check finds out which add-ons are switched on and shows what stays off without each one. It does this by reading your saved Blender preferences (`userpref.blend`) and the add-on folders as plain data. When BlenderKit is on and the preferences hold no key, it may also read BlenderKit's `config\preferences.json`, only to see whether a sign in exists. It does not open your add-ons or change anything in your Blender folders.
+BlenderKit is the one Blender add-on Plynth uses, and it is required: Blender and a signed-in BlenderKit add-on must be found before Plynth builds, exports or imports. Plynth never installs it. The setup check finds out whether BlenderKit is enabled and signed in by reading your saved Blender preferences (`userpref.blend`) and the add-on folders as plain data. When BlenderKit is on and the preferences hold no key, it may also read BlenderKit's `config\preferences.json`, only to see whether a sign in exists. It does not open your add-ons or change anything in your Blender folders.
 
-| Add-on | What it is for |
-|---|---|
-| BlenderKit | Importing models and materials from BlenderKit |
-| Archimesh | The Archimesh Column sample generator, and other generators that use it |
-| Home Builder | The Base Cabinets sample generator |
-| Bool Tool | The Slotted Screen sample generator |
-| Asset Optimizer | Generators that tidy the meshes they make |
-| Bagapie | The Post and Rail Fence sample generator |
+The row says Found when BlenderKit is enabled and signed in. It says Missing when BlenderKit is not installed, not enabled or not signed in, and it blocks until you fix that. The row has an **Open page** button that opens the official page. Install BlenderKit from inside Blender (Edit, Preferences, Get Extensions or Add-ons).
 
-Each add-on row says Found or Missing. Some have an **Open page** button that opens the official page where you can get the add-on. Install add-ons from inside Blender (Edit, Preferences, Get Extensions or Add-ons).
+**BlenderKit and signing in.** BlenderKit needs your own BlenderKit account. Install and enable the add-on in Blender, then open Edit, Preferences, Add-ons, BlenderKit and sign in. Plynth only checks whether a sign in is stored. It never shows, logs or copies your key or password. If the add-on is on but you are not signed in, the row says Missing and blocks.
 
-**BlenderKit and signing in.** BlenderKit needs your own BlenderKit account. Install and enable the add-on in Blender, then open Edit, Preferences, Add-ons, BlenderKit and sign in. Plynth only checks whether a sign in is stored. It never shows, logs or copies your key or password. If the add-on is on but you are not signed in, the row says Needs attention.
-
-**BlenderKit downloads use your own Blender settings.** The add-on check runs none of your add-ons, but a BlenderKit download does. It starts Blender in the background, without a window, with your own Blender settings and the add-ons you have enabled. Blender and those add-ons can change files in your Blender folders during that run. Plynth does not start Blender with a clean setup for this, because BlenderKit needs your add-on and your sign in. Plynth shows this reminder next to BlenderKit in the app. There is no option to show a Blender window.
+**BlenderKit downloads use your own Blender settings.** The setup check runs none of your add-ons, but a BlenderKit download does. It starts Blender in the background, without a window, with your own Blender settings and the add-ons you have enabled. Blender and those add-ons can change files in your Blender folders during that run. Plynth does not start Blender with a clean setup for this, because BlenderKit needs your add-on and your sign in. Plynth shows this reminder next to BlenderKit in the app. There is no option to show a Blender window.
 
 When your preferences hold no key, a download reads the saved BlenderKit settings file to see that it is valid before it lets the add-on load it. If that file is damaged, Plynth leaves it as it is and does not repair or delete it. It tells you to sign in again inside Blender (Edit, Preferences, Add-ons, BlenderKit).
 
-Checking add-ons starts Blender once with its factory settings, which takes a few seconds. The setup check, `plynth doctor` and `plynth library integrations` do it, and so does the Sources window when you first open it or press Check again. `--no-addons` skips it in both commands. If your preferences file cannot be understood, the add-on rows say Not checked.
+Checking BlenderKit starts Blender once with its factory settings, which takes a few seconds. The setup check, `plynth doctor` and `plynth library integrations` do it, and so does the Sources window when you first open it or press Check again. `--no-addons` skips it in both commands. If your preferences file cannot be understood, the BlenderKit row says Not checked.
 
 ## The settings file
 
@@ -135,7 +126,7 @@ plynth doctor
 
 Useful options:
 
-- `--no-addons` skips the add-on check, so the add-on probe is not run and your preferences are not read. Blender is still started briefly with `--version` to read its version.
+- `--no-addons` skips the BlenderKit check, so the probe is not run and your preferences are not read. Blender is still started briefly with `--version` to read its version.
 - `--blender <file>` checks one particular `blender.exe` and no other. It beats the `PLYNTH_BLENDER` variable and the saved setting.
 
 The full answer is described in the [command line guide](CLI_GUIDE.md).
@@ -144,5 +135,5 @@ The full answer is described in the [command line guide](CLI_GUIDE.md).
 
 - **The row says Missing for Blender but you installed it.** Press Check again. If it is still missing, press Browse and pick `blender.exe` by hand.
 - **The library row says "not a library".** The folder you chose has no catalog yet. Press Create.
-- **Add-ons say Not checked.** The row says why. If Blender could not be started to ask, fix the Blender rows first. If your saved preferences could not be read, Plynth leaves them as they are.
+- **BlenderKit says Not checked.** The row says why. If Blender could not be started to ask, fix the Blender rows first. If your saved preferences could not be read, Plynth leaves them as they are.
 - **A new Blender was installed and Plynth still uses the old one.** Open the Blender drop-down and pick the new one.

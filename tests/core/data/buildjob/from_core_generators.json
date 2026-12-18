@@ -527,13 +527,11 @@
     "generators": [
       {
         "id": "column",
-        "file": "@GENERATORS@/column.py",
-        "addons": []
+        "file": "@GENERATORS@/column.py"
       },
       {
         "id": "railing",
-        "file": "@GENERATORS@/railing.py",
-        "addons": []
+        "file": "@GENERATORS@/railing.py"
       }
     ],
     "floors": [
