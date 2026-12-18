@@ -1,6 +1,6 @@
 import os
 
-from .. import mesh_settings, ue
+from .. import link_bundle, mesh_settings, ue
 from ..context import file_hash, value_hash
 from ..lod_rules import lod_file, lod_screen_sizes
 from ..registry import step
@@ -19,7 +19,9 @@ LINK_LODS_TAG = "PlynthLinkLods"
 # gets none, as Nanite does its own, and a mesh without version files is left as it is, or gets versions made by the
 # engine in the lod_reduction step. The levels are imported again when the mesh itself was made or imported again this
 # send, or the version files changed, so they never keep the shape of an earlier mesh.
-@step("lods", 32, "import_failed")
+# A job from the link bundle has no distance version files: the plugin made every level in its one build, so this
+# step has nothing to do and opens no mesh.
+@step("lods", 32, "import_failed", applies=lambda ctx: not link_bundle.bundle_job(ctx.job))
 def run(ctx):
     tools = ue.mesh_tools()
     for _, asset_entry in ctx.group_assets():

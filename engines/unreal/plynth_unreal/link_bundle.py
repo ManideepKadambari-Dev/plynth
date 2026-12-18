@@ -171,6 +171,18 @@ def library_state(ctx, path):
     return run.library.get(path) if run is not None else None
 
 
+# Returns what the plugin did with the mesh at a package path, "built" or "cached", or None when it did nothing with it.
+# Works for the building's meshes and for library meshes.
+def state_of_path(ctx, path):
+    run = getattr(ctx, "link_run", None)
+    if run is None:
+        return None
+    if path in run.library:
+        return run.library[path]
+    folder, _, name = path.rpartition("/")
+    return run.meshes.get(name) if folder == ctx.meshes_folder else None
+
+
 # Returns what the plugin did with a mesh asset, "built" or "cached", or None when the FBX file has to be imported.
 def mesh_state(ctx, name):
     run = getattr(ctx, "link_run", None)

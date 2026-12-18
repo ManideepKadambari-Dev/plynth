@@ -144,7 +144,9 @@ def make_fog(ctx):
     fog = ue.try_get(actor, "component")
     if fog is not None:
         ue.try_set(fog, "fog_density", FOG_DENSITY)
-        ue.try_set(fog, "volumetric_fog", True)
+        # The property was volumetric_fog up to 5.8 and is enable_volumetric_fog from 5.9.
+        name = "enable_volumetric_fog" if ue.try_get(fog, "enable_volumetric_fog") is not None else "volumetric_fog"
+        ue.try_set(fog, name, True)
         ue.try_set(fog, "start_distance", 2000.0)
     return actor
 

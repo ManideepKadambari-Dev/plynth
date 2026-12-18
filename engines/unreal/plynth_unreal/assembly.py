@@ -312,6 +312,22 @@ def light_spec(component, group, where, tags):
     return bp.spec(component["name"], "light", group, **values)
 
 
+# Returns the package path of a library mesh of a native export, where the Plynth Link plugin builds it:
+# Library/Assets/<AssetPascal>/<mesh name>. The asset id is in the component's Library.Asset tag, else in the mesh id
+# "library:<asset>[:<variant>]"; the mesh name is the assembly's own, which is the name the library manifest lists.
+def native_library_path(ctx, mesh, tags):
+    from . import library_manifest
+
+    asset = ""
+    for tag in tags:
+        if str(tag).startswith("Library.Asset:"):
+            asset = str(tag)[len("Library.Asset:"):]
+    if not asset:
+        parts = str(mesh["id"]).split(":")
+        asset = parts[1] if len(parts) > 1 else parts[0]
+    return "%s/%s/%s" % (ctx.library_assets_folder, library_manifest.pascal(asset), mesh["asset"])
+
+
 # Returns where this send's import steps put each mesh role: the building's meshes and parts in Meshes, the moving
 # pieces in Openings and library meshes in the shared library, named by their Library.Asset and Library.Variant
 # tags. Kit pieces keep the shared kit folder the assembly names.
@@ -320,6 +336,8 @@ def import_places(ctx):
 
     # Returns the shared library path of a library mesh.
     def library(mesh, tags):
+        if link_bundle.bundle_job(ctx.job):
+            return native_library_path(ctx, mesh, tags)
         variant = ""
         for tag in tags:
             if str(tag).startswith("Library.Variant:"):

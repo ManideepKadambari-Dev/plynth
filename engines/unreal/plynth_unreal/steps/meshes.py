@@ -113,7 +113,11 @@ def claim_built(ctx, names, translucent, flagged, counts):
         ctx.claim(asset, path, "updated" if built else "unchanged", link_bundle.mesh_hash(ctx, name) if built else None)
         if built:
             mark_leaf_glass(ctx, asset, path)
-        finish(ctx, asset, path, name in translucent, flagged)
+        # A mesh the plugin found unchanged keeps the Nanite and collision settings an earlier send gave it.
+        if built or not link_bundle.bundle_job(ctx.job):
+            finish(ctx, asset, path, name in translucent, flagged)
+        else:
+            ctx.nanite_wanted[path] = bool(mesh_settings.wants_nanite(ctx, asset, name in translucent))
         ctx.mesh_assets[name] = path
 
 

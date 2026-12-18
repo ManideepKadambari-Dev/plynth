@@ -8,8 +8,10 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import jobfile, link_bundle  # noqa: E402
+from plynth_unreal import assembly, jobfile, library_manifest, link_bundle  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
+from plynth_unreal.registry import STEPS, discover  # noqa: E402
+from plynth_unreal import steps as step_package  # noqa: E402
 from plynth_unreal.steps import meshes  # noqa: E402
 
 UNREAL = fake_engine.UNREAL
@@ -163,6 +165,62 @@ class LinkBundleTests(unittest.TestCase):
         with self.assertRaises(LinkError) as raised:
             meshes.bring_in_bundled(self.ctx, ["SM_House"], set(), [0, 0])
         self.assertIn("Plynth Link plugin", str(raised.exception))
+
+    def test_every_library_component_resolves_to_where_the_plugin_builds_its_mesh(self):
+        rug = "SM_geometric_modern_rug_geometric_modern_rug"
+        entry = mesh_entry("m9", rug, folder="Assets/" + library_manifest.pascal("geometric_modern_rug"),
+                           library={"asset": "geometric_modern_rug", "variant": "", "key": "c" * 16})
+        self.write(bundle([mesh_entry("m1", "SM_House"), entry]))
+        self.ctx.job["meshes"] = [{"group": "shell", "file": "House_link.json", "actor": "House",
+                                   "assets": [{"asset": "SM_House", "translucent": False}]}]
+        doc = {"format": assembly.ASSEMBLY_FORMAT, "version": assembly.ASSEMBLY_VERSION, "building": "House",
+               "meshes": [{"id": "shell_House", "asset": "SM_House", "folder": "Meshes/Shell", "role": "shell"},
+                          {"id": "library:geometric_modern_rug", "asset": rug, "folder": "Library", "role": "library"}],
+               "components": [{"name": "Lib_rug_0", "kind": "mesh", "mesh": "library:geometric_modern_rug",
+                               "tags": ["Plynth.Library", "Library.Asset:geometric_modern_rug"]}]}
+        specs, _ = assembly.from_assembly(self.ctx.job, doc, "House", assembly.import_places(self.ctx))
+        found = [item for item in specs if item["name"] == "Lib_rug_0"]
+        self.assertEqual(len(found), 1)
+        with open(os.path.join(self.folder, "House_link.json"), encoding="utf-8") as handle:
+            library = [mesh for mesh in json.load(handle)["meshes"] if "library" in mesh]
+        target = link_bundle.library_path(self.ctx, library[0])
+        self.assertEqual(found[0]["values"]["mesh"], target)
+        self.assertEqual(target, "/Game/Plynth/Library/Assets/GeometricModernRug/" + rug)
+
+    def bundle_job(self):
+        self.ctx.job["meshes"] = [{"group": "shell", "file": "House_link.json", "actor": "House",
+                                   "assets": [{"asset": "SM_House", "translucent": False}]}]
+
+    def test_a_bundle_job_skips_the_fbx_era_steps(self):
+        discover(step_package)
+        entries = dict((entry.name, entry) for entry in STEPS.ordered())
+        self.ctx.job["meshes"] = [{"group": "shell", "file": "House.fbx", "actor": "House", "assets": []}]
+        self.assertTrue(entries["lods"].applies(self.ctx))
+        self.assertTrue(entries["lod_reduction"].applies(self.ctx))
+        self.bundle_job()
+        self.assertFalse(entries["lods"].applies(self.ctx))
+        self.assertFalse(entries["lod_reduction"].applies(self.ctx))
+
+    def test_a_mesh_the_plugin_found_unchanged_is_not_set_up_again(self):
+        self.write(bundle([mesh_entry("m1", "SM_House"), mesh_entry("m2", "SM_Chair")]))
+        FakeLibrary.states = {"m2": "cached"}
+        self.bundle_job()
+        self.store.add(StaticMesh(MESHES + "/SM_House", ["Wall_w1"]))
+        self.store.add(StaticMesh(MESHES + "/SM_Chair", ["Wall_w1"]))
+        link_bundle.prepare(self.ctx, ["SM_House", "SM_Chair"])
+        self.assertEqual(link_bundle.state_of_path(self.ctx, MESHES + "/SM_House"), "built")
+        self.assertEqual(link_bundle.state_of_path(self.ctx, MESHES + "/SM_Chair"), "cached")
+        self.assertIsNone(link_bundle.state_of_path(self.ctx, MESHES + "/SM_Other"))
+        finished = []
+        original = meshes.finish
+        meshes.finish = lambda ctx, asset, path, translucent, flagged=True: finished.append(path)
+        try:
+            meshes.claim_built(self.ctx, ["SM_House", "SM_Chair"], set(), True, [0, 0])
+        finally:
+            meshes.finish = original
+        self.assertEqual(finished, [MESHES + "/SM_House"])
+        self.assertIn(MESHES + "/SM_Chair", self.ctx.nanite_wanted)
+        self.assertEqual(self.ctx.mesh_assets["SM_Chair"], MESHES + "/SM_Chair")
 
 
 if __name__ == "__main__":

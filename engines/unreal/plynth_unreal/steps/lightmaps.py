@@ -1,4 +1,4 @@
-from .. import ue
+from .. import link_bundle, ue
 from ..lod_rules import lightmap_index, lightmap_resolution
 from ..registry import step
 
@@ -17,12 +17,17 @@ TWO_SIDED_FIELD = "generate_distance_field_as_if_two_sided"
 @step("lightmaps", 53, "import_failed")
 def run(ctx):
     tools = ue.mesh_tools()
+    bundled = link_bundle.bundle_job(getattr(ctx, "job", None) or {})
     for path, own in mesh_paths(ctx):
+        # The plugin sets the lightmap UVs and the distance field in its build and keeps them on a mesh it found
+        # unchanged, so for a bundle job only the meshes it built this send need the two sided distance field.
+        if bundled and link_bundle.state_of_path(ctx, path) != "built":
+            continue
         mesh = ue.load(path)
         if mesh is None:
             continue
-        index = lightmap_index(tools.get_num_uv_channels(mesh, 0))
-        changed = apply(mesh, tools, index, own)
+        index = None if bundled else lightmap_index(tools.get_num_uv_channels(mesh, 0))
+        changed = apply(mesh, tools, index, False if bundled else own)
         if changed:
             ctx.touched(mesh, path)
 
