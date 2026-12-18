@@ -139,7 +139,7 @@ TEST_CASE("the native build gives a shell building the objects, the lights and t
     CHECK(light->light == AssemblyLightKind::Point);
     CHECK(light->intensityLm > 0.0);
     CHECK(light->transform.location.x == Approx(2.0));
-    CHECK(std::find(light->tags.begin(), light->tags.end(), "Room.Room") != light->tags.end() || !light->tags.empty());
+    CHECK((std::find(light->tags.begin(), light->tags.end(), "Room.Room") != light->tags.end() || !light->tags.empty()));
 
     const auto footprint = std::find_if(outcome.scene.others.begin(), outcome.scene.others.end(),
                                         [](const AssemblyComponent& c) { return c.kind == AssemblyComponentKind::Spline; });
