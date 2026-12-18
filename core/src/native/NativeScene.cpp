@@ -129,6 +129,10 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
             entry.role = AssemblyMeshRole::Opening;
             entry.id = "opening_" + plain;
             entry.folder = "Meshes/Openings";
+        } else if (first.group == "far") {
+            entry.role = AssemblyMeshRole::Far;
+            entry.id = "far_" + plain;
+            entry.folder = "Meshes/Shell";
         } else if (first.library) {
             entry.role = AssemblyMeshRole::Library;
             entry.id = "library:" + first.library->asset + (first.library->variant.empty() ? "" : ":" + first.library->variant);

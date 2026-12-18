@@ -201,6 +201,9 @@ def update(ctx, blueprint, planned=None, static=None):
     root, moved = components.root(blueprint, actor_root, found, static)
     plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
     plan["root"] = moved
+    if plan["change"]:
+        ue.log("components changed since the last send: %s" % ", ".join(
+            "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
     remade = dict((name.lower(), components.snapshot(found[name][1])) for name in plan["remove"]
                   if any(item["name"].lower() == name.lower() for item in plan["add"]))
