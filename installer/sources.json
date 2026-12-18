@@ -5,6 +5,6 @@
     "modules": ["qtbase", "qtdeclarative", "qtquick3d", "qtquicktimeline", "qtshadertools", "qtimageformats", "qtsvg"]
   },
   "vcpkg": {
-    "shipped_ports": ["opencv4", "libjpeg-turbo", "libpng", "zlib", "sqlite3", "clipper2", "libvterm", "nlohmann-json", "cli11", "libsodium"]
+    "shipped_ports": ["opencv4", "libjpeg-turbo", "libpng", "zlib", "sqlite3", "clipper2", "libvterm", "nlohmann-json", "cli11", "libsodium", "manifold", "tbb", "fastgltf", "simdjson", "meshoptimizer", "tinyobjloader"]
   }
 }

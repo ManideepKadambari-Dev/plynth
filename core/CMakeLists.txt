@@ -338,6 +338,33 @@ target_link_libraries(plynth_core PRIVATE Clipper2::Clipper2)
 find_package(OpenCV CONFIG REQUIRED COMPONENTS opencv_core opencv_imgproc opencv_imgcodecs)
 target_link_libraries(plynth_core PRIVATE opencv_core opencv_imgproc opencv_imgcodecs)
 
+# The native build engine. Its geometry, glTF, mesh reduction and OBJ code comes from vcpkg, the unwrapper and the
+# FBX reader from third_party. Public headers expose none of them, so every link is private.
+find_package(manifold CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
+find_package(fastgltf CONFIG REQUIRED)
+find_package(meshoptimizer CONFIG REQUIRED)
+find_package(tinyobjloader CONFIG REQUIRED)
+set(PLYNTH_NATIVE_LIBS manifold::manifold TBB::tbb fastgltf::fastgltf meshoptimizer::meshoptimizer
+    tinyobjloader::tinyobjloader plynth::xatlas plynth::ufbx)
+target_link_libraries(plynth_core PRIVATE ${PLYNTH_NATIVE_LIBS})
+file(GLOB PLYNTH_NATIVE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/native/*.cpp)
+target_sources(plynth_core PRIVATE ${PLYNTH_NATIVE_SOURCES})
+
+# Build steps and asset converters register themselves, so each folder is an object library like the part makers.
+# A file added to either folder needs no CMake change.
+foreach(folder steps converters)
+    file(GLOB PLYNTH_NATIVE_${folder}_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/native/${folder}/*.cpp)
+    if(PLYNTH_NATIVE_${folder}_SOURCES)
+        add_library(plynth_native_${folder} OBJECT ${PLYNTH_NATIVE_${folder}_SOURCES})
+        target_include_directories(plynth_native_${folder} PRIVATE include src)
+        target_compile_features(plynth_native_${folder} PUBLIC cxx_std_20)
+        target_link_libraries(plynth_native_${folder} PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2
+            ${PLYNTH_NATIVE_LIBS})
+        target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_native_${folder}>)
+    endif()
+endforeach()
+
 # Detectors register themselves from namespace scope objects. A static library drops object files nobody
 # references, so detector files are built as an object library and their objects are added to every program
 # that links core.
