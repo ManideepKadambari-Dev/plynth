@@ -1,6 +1,6 @@
 import os
 
-from .. import importing, library_manifest, mesh_settings, ue
+from .. import importing, library_manifest, link_bundle, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -34,12 +34,23 @@ def run(ctx):
         fresh = all(asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source for asset in before)
         plans.append({"item": item, "folder": folder, "names": names, "filename": filename, "paths": paths,
                       "source": source, "before": before, "fresh": fresh})
+    link_bundle.prepare(ctx, [], [plan["item"] for plan in plans])
+    for plan in plans:
+        states = [link_bundle.library_state(ctx, path) for path in plan["paths"]]
+        plan["states"] = states if all(state is not None for state in states) else None
     importing.import_fbx_many([{"filename": plan["filename"], "folder": plan["folder"],
                                 "name": plan["names"][0] if len(plan["names"]) == 1 else None,
-                                "expected_names": plan["names"]} for plan in plans if not plan["fresh"]])
+                                "expected_names": plan["names"]} for plan in plans
+                               if not plan["fresh"] and plan["states"] is None])
     for plan in plans:
         item = plan["item"]
-        if not plan["fresh"]:
+        if plan["states"] is not None:
+            for asset, path, state in zip(plan["before"], plan["paths"], plan["states"]):
+                mesh = ue.load(path)
+                if state == "built":
+                    ue.set_tag(mesh, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + item["id"])
+                ctx.result.asset(path, ue.kind_of(mesh), "unchanged" if state == "cached" else ("created" if asset is None else "updated"))
+        elif not plan["fresh"]:
             for asset, path in zip(plan["before"], plan["paths"]):
                 mesh = ue.load(path)
                 ue.set_tag(mesh, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + item["id"])

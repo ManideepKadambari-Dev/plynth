@@ -1,0 +1,144 @@
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import fake_engine  # noqa: E402
+from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
+from plynth_unreal import link_bundle  # noqa: E402
+from plynth_unreal.steps import meshes  # noqa: E402
+
+UNREAL = fake_engine.UNREAL
+MESHES = "/Game/Plynth/House/Meshes"
+LIBRARY = "/Game/Plynth/Library/Assets/Oak"
+
+
+# Returns a mesh entry of a bundle.
+def mesh_entry(mesh_id, asset, folder="Meshes", library=None, lods=0):
+    entry = {"id": mesh_id, "hash": "a" * 40, "asset": asset, "folder": folder, "file": asset + ".glb",
+             "streams": [], "slots": ["Wall_w1"], "submeshes": [[0, 3]], "vertices": 3, "triangles": 1,
+             "translucent": False, "collision": "box", "lods": lods, "changed": True}
+    if library is not None:
+        entry["library"] = library
+    return entry
+
+
+# Returns a version 1 bundle.
+def bundle(meshes_list, textures=()):
+    return {"format": "plynth-link-bundle", "version": 1, "building": "House", "assembly_file": "House_assembly.json",
+            "to_unreal": {"axis": [0, 2, 1], "sign": [1, 1, 1], "scale": 100},
+            "settings": {"nanite": True, "keep_triangle_percent": 1, "trim_relative_error": 0, "lightmap_uvs": False,
+                         "distance_fields": False, "build_in_parallel": True, "batch_megabytes": 1024,
+                         "content_root": "/Game/Plynth/House"},
+            "meshes": meshes_list, "materials": [], "textures": list(textures), "steps": []}
+
+
+class FakeLibrary:
+    # Stands in for the plugin's function library: answers with the states it was told to and keeps the calls.
+    calls = []
+    states = {}
+    version = 1
+
+    @staticmethod
+    def get_protocol_version():
+        return FakeLibrary.version
+
+    @staticmethod
+    def run_bundle(path, ids, textures):
+        FakeLibrary.calls.append((path, list(ids), textures))
+        result = {"format": "plynth-link-result", "version": 1, "ok": True, "engine_version": "5.9.0",
+                  "steps": [{"step": "mesh_build", "ms": 40}],
+                  "meshes": [{"id": item, "state": FakeLibrary.states.get(item, "built"), "ms": 5} for item in ids],
+                  "peak_bytes": 1}
+        out = path[:-len("_link.json")] + "_link_result.json"
+        with open(out, "w", encoding="utf-8") as handle:
+            json.dump(result, handle)
+        return True, out
+
+
+class LinkBundleTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        self.engine = engine(self.store)
+        self.engine.__enter__()
+        self.manager = temp_folder()
+        self.folder = self.manager.__enter__()
+        FakeLibrary.calls = []
+        FakeLibrary.states = {}
+        FakeLibrary.version = 1
+        UNREAL.PlynthLinkLibrary = FakeLibrary
+        self.ctx = context(self.folder, assembly_file="House_assembly.json")
+
+    def tearDown(self):
+        del UNREAL.PlynthLinkLibrary
+        self.engine.__exit__(None, None, None)
+        self.manager.__exit__(None, None, None)
+
+    def write(self, value):
+        write_json(self.folder, "House_link.json", value)
+
+    def test_no_bundle_keeps_the_fbx_path(self):
+        self.assertIsNone(link_bundle.prepare(self.ctx, ["SM_House"]))
+        self.assertIsNone(link_bundle.mesh_state(self.ctx, "SM_House"))
+        self.assertEqual(FakeLibrary.calls, [])
+
+    def test_missing_plugin_or_wrong_version_keeps_the_fbx_path(self):
+        self.write(bundle([mesh_entry("m1", "SM_House")]))
+        FakeLibrary.version = 2
+        self.assertIsNone(link_bundle.prepare(self.ctx, ["SM_House"]))
+        del UNREAL.PlynthLinkLibrary
+        self.assertIsNone(link_bundle.prepare(self.ctx, ["SM_House"]))
+        UNREAL.PlynthLinkLibrary = FakeLibrary
+        self.assertEqual(FakeLibrary.calls, [])
+
+    def test_built_cached_and_failed_meshes(self):
+        self.write(bundle([mesh_entry("m1", "SM_House"), mesh_entry("m2", "SM_Chair"), mesh_entry("m3", "SM_Door"),
+                           mesh_entry("m4", "SM_Other", folder="Meshes/Shell")]))
+        FakeLibrary.states = {"m2": "cached", "m3": "failed"}
+        run = link_bundle.prepare(self.ctx, ["SM_House", "SM_Chair", "SM_Door", "SM_Other"])
+        self.assertEqual(FakeLibrary.calls[0][1], ["m1", "m2", "m3"])
+        self.assertEqual(link_bundle.mesh_state(self.ctx, "SM_House"), "built")
+        self.assertEqual(link_bundle.mesh_state(self.ctx, "SM_Chair"), "cached")
+        self.assertIsNone(link_bundle.mesh_state(self.ctx, "SM_Door"))
+        self.assertIsNone(link_bundle.mesh_state(self.ctx, "SM_Other"))
+        self.assertEqual(link_bundle.mesh_hash(self.ctx, "SM_House"), "a" * 40)
+        self.assertEqual(run.steps, [("mesh_build", 40)])
+        self.assertEqual(self.ctx.result.steps, [{"step": "link_mesh_build", "ms": 40}])
+        self.assertIn("built 1 meshes and skipped 1", link_bundle.summary(self.ctx))
+
+    def test_textures_come_by_hash_once(self):
+        texture = {"hash": "b" * 16, "file": "Textures/Oak_BaseColor.png", "role": "base_color",
+                   "colour_space": "srgb", "bits": 8, "width": 4, "height": 4}
+        self.write(bundle([mesh_entry("m1", "SM_House")], [texture]))
+        link_bundle.prepare(self.ctx, ["SM_House"])
+        self.assertTrue(FakeLibrary.calls[0][2])
+        self.assertEqual(link_bundle.texture_asset(self.ctx, "Textures/Oak_BaseColor.png"), "T_" + "b" * 16)
+        self.assertIsNone(link_bundle.texture_asset(self.ctx, "Textures/Other.png"))
+        link_bundle.prepare(self.ctx, ["SM_House"])
+        self.assertFalse(FakeLibrary.calls[1][2])
+
+    def test_library_meshes_need_the_expected_path(self):
+        good = mesh_entry("l1", "Trunk", folder="Assets/Oak", library={"asset": "oak", "variant": "", "key": "c" * 16})
+        wrong = mesh_entry("l2", "Leaf", folder="Elsewhere/Oak", library={"asset": "oak", "variant": "", "key": "c" * 16})
+        self.write(bundle([good, wrong]))
+        item = {"id": "oak", "variant": "", "key": "k", "meshes": [{"name": "Trunk", "translucent": False},
+                                                                     {"name": "Leaf", "translucent": False}]}
+        link_bundle.prepare(self.ctx, [], [item])
+        self.assertEqual(FakeLibrary.calls[0][1], ["l1"])
+        self.assertEqual(link_bundle.library_state(self.ctx, LIBRARY + "/Trunk"), "built")
+        self.assertIsNone(link_bundle.library_state(self.ctx, LIBRARY + "/Leaf"))
+
+    def test_bring_in_claims_what_the_plugin_built(self):
+        self.write(bundle([mesh_entry("m1", "SM_House")]))
+        self.store.add(StaticMesh(MESHES + "/SM_House", ["Wall_w1"]))
+        link_bundle.prepare(self.ctx, ["SM_House"])
+        meshes.bring_in(self.ctx, "House.fbx", ["SM_House"], set(), counts=[0, 0])
+        self.assertEqual(self.ctx.result.asset_action(MESHES + "/SM_House"), "updated")
+        self.assertEqual(self.ctx.mesh_assets["SM_House"], MESHES + "/SM_House")
+
+
+if __name__ == "__main__":
+    unittest.main()

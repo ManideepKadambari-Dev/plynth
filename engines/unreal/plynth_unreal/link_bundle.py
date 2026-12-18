@@ -1,7 +1,7 @@
 import json
 import os
 
-from . import ue
+from . import library_manifest, ue
 
 BUNDLE_FORMAT = "plynth-link-bundle"
 RESULT_FORMAT = "plynth-link-result"
@@ -13,6 +13,7 @@ class Run:
     # Holds what one call of the plugin did: the state of each mesh asset and the texture asset names by file.
     def __init__(self):
         self.meshes = {}
+        self.library = {}
         self.textures = {}
         self.steps = []
         self.hashes = {}
@@ -59,61 +60,104 @@ def wanted_entries(bundle, names):
     return found
 
 
-# Runs the plugin once for the job when it is loaded and the export wrote a bundle, and keeps what it did on the
-# context. Names are the mesh assets the steps want from it. Does nothing, and every step keeps its FBX path, when the
-# plugin or the bundle is missing, the plugin refuses the bundle or the call fails.
-def prepare(ctx, names):
-    if getattr(ctx, "link_run", None) is not None or getattr(ctx, "link_tried", False):
-        return getattr(ctx, "link_run", None)
-    ctx.link_tried = True
-    ctx.link_run = None
+# Returns the bundle's mesh entries of the library assets that the plugin builds into the shared library folder, where
+# the library steps look for them, with the package path each is built at. items are the library manifest assets.
+def library_entries(bundle, items):
+    found = []
+    by_mesh = {}
+    for mesh in bundle.get("meshes", []):
+        library = mesh.get("library")
+        if library is not None:
+            by_mesh[(library.get("asset"), library.get("variant"), mesh.get("asset"))] = mesh
+    for item in items:
+        for entry in item["meshes"]:
+            mesh = by_mesh.get((item["id"], item["variant"], entry["name"]))
+            if mesh is not None:
+                found.append((item, entry, mesh))
+    return found
+
+
+# Returns the package path the plugin builds a library mesh at: the folder under the library folder the bundle names.
+def library_path(ctx, mesh):
+    return ctx.library_path + "/" + str(mesh.get("folder", "")).strip("/") + "/" + mesh["asset"]
+
+
+# Runs the plugin for the job when it is loaded and the export wrote a bundle, and keeps what it did on the context.
+# names are the building mesh assets the steps want from it, items the library assets. May be called again for more
+# meshes. Does nothing, and every step keeps its FBX path, when the plugin or the bundle is missing, the plugin
+# refuses the bundle or the call fails.
+def prepare(ctx, names, items=()):
     path = bundle_path(ctx)
     if path is None or not plugin_ready():
-        return None
+        return getattr(ctx, "link_run", None)
     bundle = read_json(path)
     if bundle is None or bundle.get("format") != BUNDLE_FORMAT or bundle.get("version") != PROTOCOL_VERSION:
         ue.warn("the link bundle %s is not a version %d bundle, so the meshes are imported from their FBX files" % (path, PROTOCOL_VERSION))
-        return None
+        return getattr(ctx, "link_run", None)
     entries = wanted_entries(bundle, set(names))
-    with_textures = bool(ctx.pack) and ctx.job["library"] is None and bool(bundle.get("textures"))
-    if not entries and not with_textures:
-        return None
-    run = Run()
-    run.hashes = dict((entry["asset"], entry["hash"]) for entry in entries)
+    library = [(item, entry, mesh) for item, entry, mesh in library_entries(bundle, items)
+               if library_path(ctx, mesh) == ctx.library_assets_folder + "/" + library_manifest.pascal(item["id"]) + "/" + entry["name"]]
+    run = getattr(ctx, "link_run", None) or Run()
+    with_textures = (bool(ctx.pack) and ctx.job["library"] is None and bool(bundle.get("textures"))
+                     and not getattr(ctx, "link_textures_done", False))
+    if not entries and not library and not with_textures:
+        return getattr(ctx, "link_run", None)
+    ids = [entry["id"] for entry in entries] + [mesh["id"] for _, _, mesh in library]
     try:
         import unreal
         from . import user_slots
         for entry in entries:
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
-        ok, result_path = unreal.PlynthLinkLibrary.run_bundle(path, [entry["id"] for entry in entries], with_textures)
+        ok, result_path = unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures)
     except Exception as error:
         ue.warn("the Plynth Link plugin failed (%s), so the meshes are imported from their FBX files" % error)
-        return None
+        return getattr(ctx, "link_run", None)
     result = read_json(result_path)
     if result is None or result.get("format") != RESULT_FORMAT:
         ue.warn("the Plynth Link plugin wrote no result, so the meshes are imported from their FBX files")
-        return None
-    run.steps = [(step["step"], int(step["ms"])) for step in result.get("steps", [])]
-    by_id = dict((entry["id"], entry) for entry in entries)
+        return getattr(ctx, "link_run", None)
+    steps = [(step["step"], int(step["ms"])) for step in result.get("steps", [])]
+    run.steps += steps
+    for entry in entries:
+        run.hashes[entry["asset"]] = entry["hash"]
+    by_id = dict((entry["id"], ("building", entry)) for entry in entries)
+    by_id.update((mesh["id"], ("library", mesh)) for _, _, mesh in library)
     for mesh in result.get("meshes", []):
-        entry = by_id.get(mesh.get("id"))
-        if entry is None:
+        kind, entry = by_id.get(mesh.get("id"), (None, None))
+        if kind is None:
             continue
         if mesh.get("state") == "failed":
             ue.warn("the Plynth Link plugin could not build %s (%s), so it is imported from its FBX file"
                     % (entry["asset"], mesh.get("message", "no reason given")))
             continue
-        run.meshes[entry["asset"]] = mesh["state"]
+        if kind == "building":
+            run.meshes[entry["asset"]] = mesh["state"]
+        else:
+            run.library[library_path(ctx, entry)] = mesh["state"]
     if with_textures:
+        ctx.link_textures_done = True
         for texture in bundle.get("textures", []):
             run.textures[texture["file"]] = "T_" + texture["hash"]
-    for step, ms in run.steps:
+    for step, ms in steps:
         ctx.result.step("link_" + step, ms)
     ctx.link_run = run
-    ctx.result.note("The Plynth Link plugin built %d meshes and skipped %d unchanged ones."
-                    % (sum(1 for state in run.meshes.values() if state == "built"),
-                       sum(1 for state in run.meshes.values() if state == "cached")))
     return run
+
+
+# Returns the note for the send report on what the plugin built and skipped, or an empty text.
+def summary(ctx):
+    run = getattr(ctx, "link_run", None)
+    if run is None:
+        return ""
+    states = list(run.meshes.values()) + list(run.library.values())
+    return "The Plynth Link plugin built %d meshes and skipped %d unchanged ones." % (
+        sum(1 for state in states if state == "built"), sum(1 for state in states if state == "cached"))
+
+
+# Returns what the plugin did with a library mesh at a package path, "built" or "cached", or None.
+def library_state(ctx, path):
+    run = getattr(ctx, "link_run", None)
+    return run.library.get(path) if run is not None else None
 
 
 # Returns what the plugin did with a mesh asset, "built" or "cached", or None when the FBX file has to be imported.

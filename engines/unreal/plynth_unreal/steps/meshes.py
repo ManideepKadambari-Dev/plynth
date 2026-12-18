@@ -20,6 +20,8 @@ def run(ctx):
     if instances is not None:
         read_placements(ctx, instances["placements_file"])
     wanted = [asset["asset"] for mesh in ctx.job["meshes"] for asset in mesh["assets"]] + list(ctx.instance_meshes)
+    if ctx.job.get("parts") is not None and ctx.send_parts():
+        wanted += [asset["asset"] for mesh in ctx.job["parts"]["meshes"] for asset in mesh["assets"]]
     link_bundle.prepare(ctx, wanted)
     for mesh in ctx.job["meshes"]:
         names = [asset["asset"] for asset in mesh["assets"]]

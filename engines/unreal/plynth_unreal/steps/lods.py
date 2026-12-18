@@ -9,6 +9,8 @@ from ..registry import step
 REDUCED_TAG = "PlynthLods"
 # The fingerprint of the version files a mesh's levels were imported from.
 FILES_TAG = "PlynthLodFiles"
+# The tag the Plynth Link plugin puts on a mesh it built, with the number of distance versions it made from the bundle.
+LINK_LODS_TAG = "PlynthLinkLods"
 
 
 # Brings in the distance versions of each mesh and sets when each one shows. The export writes each version as a
@@ -23,7 +25,7 @@ def run(ctx):
     for _, asset_entry in ctx.group_assets():
         path = ctx.mesh_path(asset_entry["asset"])
         mesh = ue.load(path)
-        if mesh is None or nanite_on(mesh):
+        if mesh is None or nanite_on(mesh) or link_levels(mesh):
             continue
         files = wanted_files(ctx, asset_entry["asset"])
         if not files and (tools.get_lod_count(mesh) < 2 or ue.get_tag(mesh, REDUCED_TAG)):
@@ -37,6 +39,11 @@ def run(ctx):
         changed = set_sizes(tools, mesh) or changed
         if changed:
             ctx.touched(mesh, path)
+
+
+# Returns True when the Plynth Link plugin built the mesh with its own distance versions from the link bundle.
+def link_levels(mesh):
+    return ue.get_tag(mesh, LINK_LODS_TAG) not in ("", "0")
 
 
 # Returns the version files of a mesh to bring in: those that exist, at most the quality target's count.
