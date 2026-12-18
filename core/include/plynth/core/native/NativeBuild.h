@@ -12,6 +12,7 @@
 #include "NativeMesh.h"
 #include "NativeScene.h"
 
+#include <filesystem>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -68,6 +69,7 @@ struct NativeBuildInput {
     const Project* project = nullptr;          // the resolved project
     const BuildPlan* plan = nullptr;           // makeBuildPlan of it, with the library's catalogs
     BuildSettings settings;
+    std::filesystem::path projectFolder;       // relative picture names (a jali's image) are read from here
     std::optional<LibraryPaths> library;       // empty: no library items
     std::optional<BlenderInstall> blender;     // only for converting a .blend asset that has no asset.glb yet; empty: none
     bool lightmapUvs = false;                  // baked lighting asked for; Lumen needs none

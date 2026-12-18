@@ -321,6 +321,7 @@ private:
         in.plan = &plan;
         in.floor = &floor;
         in.opening = &moved;
+        in.projectFolder = pathToUtf8(context.input->projectFolder);
         if (mats != nullptr) {
             in.slots = {mats->frameSlot, mats->doorSlot, mats->glassSlot, mats->handleSlot};
         }
