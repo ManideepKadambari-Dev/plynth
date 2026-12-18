@@ -21,7 +21,8 @@
           "key": { "$ref": "#/definitions/key" },
           "variant": { "description": "Empty for the plain asset; otherwise 6 hex digits of the variant's content.", "type": "string", "pattern": "^([0-9a-f]{6})?$" },
           "folder": { "type": "string", "minLength": 1 },
-          "mesh_file": { "description": "Inside folder.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+\\.fbx$" },
+          "mesh_file": { "description": "Inside folder. The file exists unless plugin_built is true.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+\\.fbx$" },
+          "plugin_built": { "description": "0.7.0. True when the plugin builds the meshes from the asset's GLB (a native send): mesh_file is only a name and no such file is written.", "type": "boolean" },
           "meshes": {
             "description": "The meshes of mesh_file, first the asset, then its glass part.",
             "type": "array",

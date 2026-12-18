@@ -1,5 +1,7 @@
 import os
 
+import bpy
+
 from .. import cleanup as cleanup_package
 from .. import mounts
 from .. import registry
@@ -71,6 +73,9 @@ def convert_to_glb(ctx):
                     "source_file": os.path.join(output, "asset.blend"), "collection": ctx.params["asset_id"],
                     "output_folder": output, "materials": materials, "glows": []}
     try:
+        # The asset is appended from asset.blend, which cannot be done while it is the open file, so the session
+        # starts again empty first.
+        bpy.ops.wm.read_factory_settings(use_empty=True)
         convert_asset_glb.run(inner)
     except Exception as error:
         ctx.warn("glb_failed", "asset.glb could not be written: %s" % error)

@@ -274,15 +274,10 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             }
             wrote = true;
         }
+        // The plugin builds the meshes from the asset's GLB, so no .fbx is written; an empty one an older send left
+        // behind is removed.
         const std::string meshName = pascal + ".fbx";
-        const fs::path placeholder = assetFolder / pathFromUtf8(meshName);
-        if (!fs::is_regular_file(placeholder, ec)) {
-            if (const Status written = fileio::writeAtomic(placeholder, std::string()); !written.ok()) {
-                outcome.status = written;
-                return outcome;
-            }
-            wrote = true;
-        }
+        fs::remove(assetFolder / pathFromUtf8(meshName), ec);
         if (wrote) ++outcome.made;
         else ++outcome.reused;
 
@@ -293,6 +288,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
         exported.variant = group.variant;
         exported.folder = assetFolder;
         exported.meshFile = meshName;
+        exported.pluginBuilt = true;
         exported.materialsFile = materialsName;
         for (const LinkBundleMesh* mesh : group.meshes) {
             exported.meshes.push_back(mesh->asset);

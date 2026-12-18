@@ -80,7 +80,8 @@ TEST_CASE("a native library send writes the manifest from the scene", "[core][na
     CHECK(asset.at("meshes")[0].at("triangles") == library->triangles);
 
     const fs::path folder = pathFromUtf8(asset.at("folder").get<std::string>());
-    CHECK(fs::is_regular_file(folder / "ChairOak.fbx"));
+    CHECK_FALSE(fs::exists(folder / "ChairOak.fbx"));
+    CHECK(asset.at("plugin_built") == true);
     CHECK(fs::is_regular_file(folder / "Textures" / "wall.png"));
     CHECK(fs::file_size(folder / "Textures" / "wall.png") == fs::file_size(f.scene.materials[0].textures[0].file));
     CHECK(fs::exists(f.library.root / "cache" / "glb"));

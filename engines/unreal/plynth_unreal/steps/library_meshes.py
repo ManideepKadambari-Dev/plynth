@@ -25,6 +25,11 @@ def run(ctx):
         folder = asset_folder(ctx, item)
         ue.make_folder(folder)
         names = [mesh["name"] for mesh in item["meshes"]]
+        if item.get("plugin_built"):
+            # The plugin builds these meshes itself, so there is no mesh file to check or import.
+            for name in names:
+                ctx.library_meshes[(item["id"], item["variant"], name)] = folder + "/" + name
+            continue
         filename = os.path.join(item["folder"], item["mesh_file"])
         if not os.path.isfile(filename):
             raise LinkError("import_failed", "The mesh file %s of the library asset %s is missing." % (filename, item["id"]))

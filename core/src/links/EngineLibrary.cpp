@@ -788,13 +788,15 @@ Json libraryManifestToJson(const std::vector<LibraryExport>& exports, const std:
                                       {"translucent", i < e.translucent.size() && e.translucent[i]},
                                       {"triangles", i < e.triangles.size() ? e.triangles[i] : 0LL}});
             }
-            assets.push_back(Json{{"id", e.id},
-                                  {"key", e.key},
-                                  {"variant", e.variant},
-                                  {"folder", pathToUtf8(e.folder)},
-                                  {"mesh_file", e.meshFile},
-                                  {"meshes", std::move(meshes)},
-                                  {"materials_file", e.materialsFile}});
+            Json asset = Json{{"id", e.id},
+                              {"key", e.key},
+                              {"variant", e.variant},
+                              {"folder", pathToUtf8(e.folder)},
+                              {"mesh_file", e.meshFile},
+                              {"meshes", std::move(meshes)},
+                              {"materials_file", e.materialsFile}};
+            if (e.pluginBuilt) asset["plugin_built"] = true;
+            assets.push_back(std::move(asset));
         } else {
             materials.push_back(Json{{"id", e.id}, {"key", e.key}, {"folder", pathToUtf8(e.folder)}, {"materials_file", e.materialsFile}});
         }

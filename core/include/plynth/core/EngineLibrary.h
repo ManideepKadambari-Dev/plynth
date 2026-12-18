@@ -90,6 +90,7 @@ struct LibraryExport {
     std::vector<bool> translucent;     // one per mesh
     std::vector<long long> triangles;  // one per mesh, for the manifest
     std::string materialsFile;         // "<Pascal>_materials.json", export-materials form, files in folder/Textures
+    bool pluginBuilt = false;          // assets: the plugin builds the meshes from the asset's GLB, so meshFile is not written
 
     bool operator==(const LibraryExport&) const = default;
 };
