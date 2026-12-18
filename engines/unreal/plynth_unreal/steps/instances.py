@@ -205,8 +205,12 @@ def fill(ctx, instance, wanted, parent, mode=None):
     if filler is not None:
         # One call sets the parent, the switches, the pictures and the numbers and updates the instance once; the editor's
         # own setters update it after every value.
-        filled = filler(instance, parent, dict(wanted["switches"]), textures,
-                        dict((name, float(number)) for name, number in wanted["scalars"].items()), vectors)
+        try:
+            filled = filler(instance, parent, dict(wanted["switches"]), textures,
+                            dict((name, float(number)) for name, number in wanted["scalars"].items()), vectors)
+        except Exception as error:
+            ue.warn("the plugin could not fill %s (%s), so it is filled one value at a time" % (instance.get_name(), error))
+            filled = False
         if filled:
             TIMES["fill_params"] += time.monotonic() - mark
             mark = time.monotonic()
