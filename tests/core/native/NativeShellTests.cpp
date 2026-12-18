@@ -1,5 +1,5 @@
-#include "BuildFixtures.h"
-#include "TestSupport.h"
+#include "../BuildFixtures.h"
+#include "../TestSupport.h"
 
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildJob.h>
