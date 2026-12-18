@@ -56,8 +56,11 @@ TEST_CASE("a native export needs a native build", "[core][native][export]") {
 
 TEST_CASE("a native export writes GLB files, the materials file and its report", "[core][native][export]") {
     Fixture f("nexport-plain");
-    const ExportReport report = runExport(f.request());
+    ExportRequest request = f.request();
+    request.settings.force = true;
+    const ExportReport report = runExport(request);
     requireOk(report.status);
+    CHECK_FALSE(report.checks.empty());
     CHECK(report.engine == BuildEngine::Native);
     CHECK(report.format == "glb");
     CHECK(report.exported);
@@ -103,9 +106,11 @@ TEST_CASE("a native link export writes the bundle, the assembly and the mesh fil
     Fixture f("nexport-link");
     ExportRequest r = f.request();
     r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
     r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
     const ExportReport report = runExport(r);
     requireOk(report.status);
+    CHECK_FALSE(report.checks.empty());
     CHECK(report.engine == BuildEngine::Native);
     CHECK(fs::is_regular_file(report.linkBundleFile));
     CHECK(report.linkBundleFile.filename() == "Sample_link.json");
