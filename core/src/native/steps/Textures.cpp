@@ -59,11 +59,9 @@ public:
         std::vector<std::string> failed(groups.size());
         tbb::parallel_for(std::size_t(0), groups.size(), [&](std::size_t g) {
             for (const std::size_t i : *groups[g]) {
-                // A hard link makes the same file with no copying when both are on one volume; otherwise copy.
+                // Always a real copy: the export folder belongs to the user.
                 std::error_code copyError;
-                fs::remove(copies[i].second, copyError);
-                fs::create_hard_link(copies[i].first, copies[i].second, copyError);
-                if (copyError) fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
+                fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
                 if (copyError) {
                     failed[g] = pathToUtf8(copies[i].first);
                     return;
