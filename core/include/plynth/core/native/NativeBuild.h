@@ -65,6 +65,8 @@ struct NativeBuildInput {
     std::optional<LibraryPaths> library;       // empty: no library items
     bool lightmapUvs = false;                  // baked lighting asked for; Lumen needs none
     unsigned threads = 0;                      // 0: every core
+    // Told before each Build phase step starts: its id, its place from 1 and how many there are. Optional.
+    std::function<void(std::string_view step, int index, int count)> onStep;
 };
 
 // What a step works on. Steps run one after another; a step may use every core inside itself.

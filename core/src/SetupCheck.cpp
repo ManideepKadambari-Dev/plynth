@@ -335,6 +335,8 @@ const SetupItem* SetupReport::find(std::string_view id) const
     return nullptr;
 }
 
+void relaxBlenderForNative(SetupReport& report, const MachineSettings& settings);
+
 // Runs every check.
 SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptions& options, std::stop_token stop)
 {
@@ -456,8 +458,18 @@ SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptio
             fillAddonsNotChecked(report, "Blender is needed to check add-ons.", generators);
         }
     }
+    relaxBlenderForNative(report, settings);
     finish(report);
     return report;
+}
+
+// The native build engine needs no Blender, so its checks do not block while it is the chosen engine.
+void relaxBlenderForNative(SetupReport& report, const MachineSettings& settings)
+{
+    if (settings.buildEngine != BuildEngine::Native) return;
+    for (SetupItem& i : report.items) {
+        if (i.id == kCheckBlender || i.id == kCheckBlenderVersion) i.required = false;
+    }
 }
 
 // The checks that run no program.
@@ -519,6 +531,7 @@ SetupReport quickSetupCheck(const MachineSettings& settings, bool settingsExist,
     report.items.push_back(projectsItem(settings));
     report.items.push_back(graphicsItem(graphics));
     fillAddonsNotChecked(report, "Checked in the setup check.", libraryGenerators(settings));
+    relaxBlenderForNative(report, settings);
     finish(report);
     return report;
 }
