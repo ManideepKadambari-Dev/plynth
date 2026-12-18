@@ -617,7 +617,7 @@ Status writeGlb(const NativeScene& scene, const fs::path& file, const GlbWriteOp
     return {};
 }
 
-GlbMeshFile writeMeshGlb(const NativeMesh& mesh, const fs::path& file)
+GlbMeshFile buildMeshGlb(const NativeMesh& mesh, std::string* bytes)
 {
     GlbMeshFile result;
     Builder b;
@@ -641,15 +641,23 @@ GlbMeshFile writeMeshGlb(const NativeMesh& mesh, const fs::path& file)
         result.status = fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " is too big for one GLB file (4 GiB).");
         return result;
     }
-    const std::string out = assembleGlb(json, b.bin);
-    std::error_code ec;
-    fs::create_directories(file.parent_path(), ec);
-    if (const Status w = fileio::writeAtomic(file, out); !w.ok()) {
-        result.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
-        return result;
-    }
+    if (bytes) *bytes = assembleGlb(json, b.bin);
     for (GlbStream& s : written.streams) s.offset += binStart;
     result.streams = std::move(written.streams);
+    return result;
+}
+
+GlbMeshFile writeMeshGlb(const NativeMesh& mesh, const fs::path& file)
+{
+    std::string bytes;
+    GlbMeshFile result = buildMeshGlb(mesh, &bytes);
+    if (!result.status.ok()) return result;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    if (const Status w = fileio::writeAtomic(file, bytes); !w.ok()) {
+        result.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
+        result.streams.clear();
+    }
     return result;
 }
 

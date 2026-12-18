@@ -3,6 +3,7 @@
 #include "../Sha1.h"
 
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/GlbWriter.h"
 #include "plynth/core/native/NativeScene.h"
 
 #include <algorithm>
@@ -309,5 +310,12 @@ inline std::string materialHashOf(const NativeMaterial& m)
     for (const LibraryTexture& t : m.textures) sha.add(t.role + "=" + t.hash + "|" + t.colourSpace + "|");
     return sha.finish();
 }
+
+}
+
+namespace plynth {
+
+// The streams and, when bytes is given, the bytes of one mesh's GLB, without touching the disk.
+GlbMeshFile buildMeshGlb(const NativeMesh& mesh, std::string* bytes);
 
 }
