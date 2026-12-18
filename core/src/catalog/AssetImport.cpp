@@ -238,7 +238,8 @@ bool leavesEntryInInbox(ErrorCode code)
 Status swapItemFiles(const fs::path& item, const fs::path& fresh, const fs::path& oldFolder)
 {
     const std::string names[] = {std::string(kAssetBlendFileName), std::string(kAssetFbxFileName),
-                                 std::string(kAssetThumbFileName), std::string(kAssetTexturesFolder)};
+                                 std::string(kAssetThumbFileName), std::string(kAssetTexturesFolder),
+                                 std::string(kAssetGlbFileName), std::string(kAssetGlbManifestName)};
     std::error_code ec;
     fs::create_directories(oldFolder, ec);
     std::vector<std::string> parked;
@@ -302,6 +303,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateZ = rotateZ;
     cleanup.normal = NormalConvention::OpenGl;
     cleanup.allowMissingImages = allowMissingImages;
+    cleanup.convertGlb = true;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
@@ -343,6 +345,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     report(ImportStage::Saving);
     const bool rendered = out.thumbnailRendered && fs::is_regular_file(fresh / pathFromUtf8(kAssetThumbFileName), ec);
     if (out.fbxFile.empty()) fs::remove(fresh / pathFromUtf8(kAssetFbxFileName), ec);
+    const Status glbStatus = finishImportedGlb(fresh);
     if (outcome.status = swapItemFiles(folder, fresh, work.path() / "old"); !outcome.status.ok()) return outcome;
 
     const QuarterTurns turns{rotateX, rotateY, rotateZ};
@@ -375,6 +378,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.thumbnail.error = rendered ? "" : out.thumbnailError.empty() ? "The thumbnail was not rendered." : out.thumbnailError;
     info.blenderVersion = out.header.blenderVersion;
     info.warnings = out.header.warnings;
+    if (!glbStatus.ok()) info.warnings.push_back({"glb_failed", "asset.glb could not be used: " + glbStatus.message});
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
     outcome.warnings = info.warnings;
