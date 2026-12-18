@@ -660,6 +660,10 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         sub.indexCount = static_cast<std::uint32_t>(result.indices.size()) - sub.firstIndex;
         result.submeshes.push_back(std::move(sub));
     }
+    if (result.indices.empty()) {
+        // Nothing came out, so the mesh keeps its sharp edges instead of vanishing.
+        return false;
+    }
     computeBounds(result);
     mesh = std::move(result);
     return true;
