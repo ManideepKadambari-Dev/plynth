@@ -68,6 +68,7 @@ struct ExportPanelState {
     plynth::PlainExportOptions plain;                  // the saved file format of the plain export and its textures switch
     plynth::SharedExportOptions shared;                // the saved export options both targets use (issue 307)
     plynth::ExportMode exportMode = plynth::ExportMode::Single; // the project's export mode, one file or one for each group
+    bool nativeEngine = false; // the build engine setting is Native: the plain export writes GLB, so FBX is not offered
 };
 
 // The content of the Export page. At the top a line of four checks (plan, build, problems, exported), then one card

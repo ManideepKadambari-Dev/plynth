@@ -2594,6 +2594,7 @@ bool MainWindow::previewPictureReady() const
 void MainWindow::refreshPreview()
 {
     loadBuildReport();
+    preview_->setEngine(host_->settings().buildEngine);
     preview_->setProject(doc_.hasFolder() ? doc_.folder() : std::filesystem::path(), doc_.plan());
     applyPreviewRoofOptions();
     updateViewActions();

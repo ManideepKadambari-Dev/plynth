@@ -1638,7 +1638,11 @@ void ExportPanel::addFormatRow(QVBoxLayout* layout, QWidget* parent, const Expor
     auto* formats = new QComboBox(parent);
     formats->setToolTip(tip);
     const plynth::ExportFormat* chosen = plynth::findExportFormat(state.plain.format);
+    if (state.nativeEngine && chosen != nullptr && chosen->id() == "fbx")
+        chosen = plynth::findExportFormat("glb");
     for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
+        if (state.nativeEngine && format->id() == "fbx")
+            continue;
         formats->addItem(fromCore(std::string(format->name())), fromCore(std::string(format->id())));
         formats->setItemData(formats->count() - 1, plainToolTip(fromCore(std::string(format->description()))),
                              Qt::ToolTipRole);

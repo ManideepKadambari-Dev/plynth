@@ -408,6 +408,106 @@ Item {
         root.partList = scene.parts
     }
 
+    // The native building: materials from the host's list, made once by key. Textures show at the display size and
+    // switch to the full size file while the camera is close.
+    property var nativeEntries: ({})
+    property var nativeCache: ({})
+    property var nativeTextures: ({})
+    property var nativeObjects: []
+    property int nativeRevision: 0
+    readonly property string nativeFallbackColor: "#b4b4b4"
+
+    Component { id: nativeMaterialComponent; PrincipledMaterial { vertexColorsEnabled: false } }
+    Component { id: nativeTextureComponent; Texture { generateMipmaps: true; mipFilter: Texture.Linear; minFilter: Texture.Linear; magFilter: Texture.Linear } }
+
+    // One texture for a display and full image pair, shared by the materials that use it.
+    function nativeTexture(full, display) {
+        var id = full + "|" + display
+        if (root.nativeTextures[id])
+            return root.nativeTextures[id]
+        var t = nativeTextureComponent.createObject(root, {})
+        t.source = Qt.binding(function() { return scene.nativeClose ? full : display })
+        root.nativeObjects.push(t)
+        root.nativeTextures[id] = t
+        return t
+    }
+
+    // Makes the material of one entry of the host's list.
+    function makeNativeMaterial(e) {
+        var m = nativeMaterialComponent.createObject(root, {})
+        root.nativeObjects.push(m)
+        m.baseColor = Qt.rgba(e.baseColor[0], e.baseColor[1], e.baseColor[2], e.baseColor[3])
+        if (e.baseColorMapDisplay)
+            m.baseColorMap = nativeTexture(e.baseColorMapFull, e.baseColorMapDisplay)
+        if (e.normalMapDisplay)
+            m.normalMap = nativeTexture(e.normalMapFull, e.normalMapDisplay)
+        if (e.ormMapDisplay) {
+            var orm = nativeTexture(e.ormMapFull, e.ormMapDisplay)
+            m.roughness = 1
+            m.metalness = 1
+            m.occlusionMap = orm
+            m.occlusionChannel = Material.R
+            m.roughnessMap = orm
+            m.roughnessChannel = Material.G
+            m.metalnessMap = orm
+            m.metalnessChannel = Material.B
+        } else {
+            m.roughness = e.roughness
+            m.metalness = e.metallic
+        }
+        m.emissiveFactor = Qt.vector3d(e.emission[0], e.emission[1], e.emission[2])
+        if (e.emissionMapDisplay)
+            m.emissiveMap = nativeTexture(e.emissionMapFull, e.emissionMapDisplay)
+        if (e.alpha === "blend") {
+            m.alphaMode = PrincipledMaterial.Blend
+        } else if (e.alpha === "mask") {
+            m.alphaMode = PrincipledMaterial.Mask
+            m.alphaCutoff = e.alphaCutoff
+        }
+        if (e.doubleSided)
+            m.cullMode = Material.NoCulling
+        return m
+    }
+
+    // The material for a key. A key the host does not know gets a plain grey one.
+    function nativeMaterialFor(key) {
+        var m = root.nativeCache[key]
+        if (m)
+            return m
+        var e = root.nativeEntries[key]
+        if (e) {
+            m = makeNativeMaterial(e)
+        } else {
+            m = nativeMaterialComponent.createObject(root, { baseColor: root.nativeFallbackColor, roughness: 0.8 })
+            root.nativeObjects.push(m)
+        }
+        root.nativeCache[key] = m
+        return m
+    }
+
+    // The materials of a batch in submesh order. The revision makes a bound list ask again after a new scene.
+    function nativeMaterialList(keys, revision) {
+        var out = []
+        for (var i = 0; i < keys.length; i++)
+            out.push(nativeMaterialFor(keys[i]))
+        return out
+    }
+
+    // Takes the host's material list for a new native scene and removes the ones made for the old.
+    function takeNative() {
+        for (var i = 0; i < root.nativeObjects.length; i++)
+            root.nativeObjects[i].destroy()
+        root.nativeObjects = []
+        root.nativeCache = ({})
+        root.nativeTextures = ({})
+        var entries = ({})
+        var list = scene.nativeMaterials
+        for (var j = 0; j < list.length; j++)
+            entries[list[j].key] = list[j]
+        root.nativeEntries = entries
+        root.nativeRevision = root.nativeRevision + 1
+    }
+
     // Removes the textures and materials made for the last load.
     function destroyMade() {
         for (var i = 0; i < root.madeObjects.length; i++)
@@ -474,6 +574,7 @@ Item {
         function onShowOnlyChanged() { if (root.applied) root.applyShowOnly() }
         function onBoundsChanged() { root.fit() }
         function onPartsChanged() { root.takeParts() }
+        function onNativeChanged() { root.takeNative() }
     }
 
     // The 3D view is transparent so the viewport colour shows exactly, without the renderer's colour curve.
@@ -520,6 +621,11 @@ Item {
             clipFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
         }
 
+        Connections {
+            target: camera
+            function onPositionChanged() { scene.reportCamera(camera.position) }
+        }
+
         OrthographicCamera {
             id: orthoCamera
             eulerRotation: Qt.vector3d(-90, 0, 0)
@@ -546,6 +652,18 @@ Item {
             pcfFactor: root.shadowSoftRadius
             shadowMapFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
             shadowBias: root.shadowBias
+        }
+
+        Repeater3D {
+            id: nativeLoaders
+            model: scene.nativeBatches
+            Model {
+                required property var modelData
+                geometry: modelData.geometry
+                instancing: modelData.instancing
+                materials: root.nativeMaterialList(modelData.materialKeys, root.nativeRevision)
+                visible: modelData.shown
+            }
         }
 
         Repeater3D {

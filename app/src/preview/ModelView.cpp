@@ -1,5 +1,6 @@
 #include "ModelView.h"
 
+#include "NativeView.h"
 #include "ThemeQml.h"
 #include "theme/Theme.h"
 
@@ -176,6 +177,10 @@ void ModelView::setParts(const QList<Part>& parts, const QVector3D& boundsMin, c
         return;
     if (parts.isEmpty())
         return;
+    if (nativeShown_) {
+        nativeShown_ = false;
+        native_->setScene(nullptr);
+    }
     boundsMin_ = boundsMin;
     boundsMax_ = boundsMax;
     const bool same = parts == parts_;
@@ -228,6 +233,8 @@ void ModelView::setPartFilter(bool showRoofs, int cutFloorIndex, const QVector3D
     showRoofs_ = showRoofs;
     cutFloorIndex_ = cutFloorIndex;
     hiddenFloors_ = hiddenFloors;
+    if (nativeActive())
+        native_->setFilter(showRoofs, cutFloorIndex, hiddenFloors);
     updateVisibility();
     if (boundsMin != boundsMin_ || boundsMax != boundsMax_) {
         boundsMin_ = boundsMin;
@@ -292,6 +299,10 @@ void ModelView::clearModel(const QString& emptyText)
     parts_.clear();
     partVisible_.clear();
     holding_ = false;
+    if (nativeShown_) {
+        nativeShown_ = false;
+        native_->setScene(nullptr);
+    }
     state_ = State::Empty;
     setLoadingText(QString());
     error_.clear();
@@ -381,6 +392,9 @@ void ModelView::setShowOnly(const QStringList& names)
     showOnly_ = names;
     showOnlyMatched_ = -1;
     emit showOnlyChanged();
+    // The native building has no named nodes yet, so showing only an item is not available.
+    if (nativeActive() && !names.isEmpty())
+        reportShowOnly(0);
 }
 
 // Takes the count of matching nodes from the scene.
@@ -388,6 +402,71 @@ void ModelView::reportShowOnly(int matched)
 {
     showOnlyMatched_ = matched;
     emit showOnlyApplied(matched);
+}
+
+// Shows a native building with instancing. The batches load a few at a time, so the window stays responsive.
+void ModelView::setNativeModel(std::shared_ptr<const plynth::ViewScene> view, const QUrl& file,
+                               const QVector3D& boundsMin, const QVector3D& boundsMax)
+{
+    if (state_ == State::Failed && status() == QQuickWidget::Error)
+        return;
+    if (native_ == nullptr) {
+        native_ = new NativeViewModel(this);
+        connect(native_, &NativeViewModel::batchesChanged, this, &ModelView::nativeChanged);
+        connect(native_, &NativeViewModel::closeChanged, this, &ModelView::nativeChanged);
+        connect(native_, &NativeViewModel::warningChanged, this, &ModelView::nativeWarningChanged);
+        connect(native_, &NativeViewModel::loadProgress, this, [this](int done, int total) {
+            if (state_ == State::Loading)
+                reportLoadProgress(done, total);
+        });
+        connect(native_, &NativeViewModel::ready, this, [this]() {
+            if (nativeShown_)
+                reportStatus(1, QString());
+        });
+    }
+    parts_.clear();
+    partVisible_.clear();
+    holding_ = false;
+    boundsMin_ = boundsMin;
+    boundsMax_ = boundsMax;
+    file_ = file;
+    nativeShown_ = true;
+    state_ = State::Loading;
+    error_.clear();
+    framesSinceLoad_ = 0;
+    emit stateChanged();
+    emit boundsChanged();
+    emit modelFileChanged();
+    emit partsChanged();
+    native_->setFilter(showRoofs_, cutFloorIndex_, hiddenFloors_);
+    native_->setScene(std::move(view));
+}
+
+QVariantList ModelView::nativeBatches() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->batches() : QVariantList();
+}
+
+QVariantList ModelView::nativeMaterials() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->materials() : QVariantList();
+}
+
+bool ModelView::nativeClose() const
+{
+    return native_ != nullptr && native_->close();
+}
+
+QString ModelView::nativeWarning() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->warning() : QString();
+}
+
+// Passes the camera to the native view, which loads and swaps what the camera needs.
+void ModelView::reportCamera(const QVector3D& position)
+{
+    if (nativeActive())
+        native_->setCamera(position);
 }
 
 // Asks the scene to frame the model again.

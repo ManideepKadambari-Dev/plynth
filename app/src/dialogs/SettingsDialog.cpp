@@ -11,6 +11,7 @@
 #include <plynth/core/AgentFiles.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/SettingsChecks.h>
+#include <plynth/core/native/BuildEngine.h>
 
 #include <QApplication>
 #include <QComboBox>
@@ -165,6 +166,23 @@ QWidget* SettingsDialog::buildFoldersPage()
         if (applyChange([](plynth::MachineSettings& s) { s.blender.reset(); }))
             refreshFolders();
     });
+
+    engine_ = new QComboBox(this);
+    engine_->setStyle(t.controlStyle());
+    engine_->setToolTip(tr("What builds and exports the building. Blender is the proven engine. Native (preview) works "
+                           "without Blender, writes a GLB file and draws the 3D view with instancing, but is not complete "
+                           "for every part yet"));
+    for (const plynth::BuildEngine engine : {plynth::BuildEngine::Blender, plynth::BuildEngine::Native})
+        engine_->addItem(QString::fromStdString(std::string(plynth::buildEngineLabel(engine))), static_cast<int>(engine));
+    for (int i = 0; i < engine_->count(); ++i)
+        if (engine_->itemData(i).toInt() == static_cast<int>(host_.settings().buildEngine))
+            engine_->setCurrentIndex(i);
+    connect(engine_, &QComboBox::activated, this, [this](int index) {
+        const auto engine = static_cast<plynth::BuildEngine>(engine_->itemData(index).toInt());
+        applyChange([engine](plynth::MachineSettings& s) { s.buildEngine = engine; });
+    });
+    form->addRow(tr("Build engine"), engine_);
+    form->addWide(parts::hint(tr("Applies to the next build and export."), TextRole::Small, this));
 
     problem_ = parts::text(QString(), TextRole::Body, this);
     Theme::setTone(problem_, Tone::Danger);
