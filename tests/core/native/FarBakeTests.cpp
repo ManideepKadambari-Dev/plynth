@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <map>
 
 namespace plynth {
@@ -593,6 +594,48 @@ Reference referenceOf(const NativeScene& scene) {
             }
         }
     }
+    // The far version closes every opening with a dark back plane, so the reference closes the doorways the same way: a flat
+    // quad at the middle of each door's depth over the sides it spans (windows have their glass).
+    nativefar::BakeMaterial back;
+    back.colour = {0.03f, 0.03f, 0.035f};
+    const std::int32_t backMaterial = static_cast<std::int32_t>(ref.materials.size());
+    ref.materials.push_back(back);
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.kind != "door" || inst.mesh >= scene.meshes.size()) continue;
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        const NativeMatrix& m = inst.transform;
+        float lo[3] = {1e30f, 1e30f, 1e30f};
+        float hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (const Float3& p : mesh.positions) {
+            const float w[3] = {static_cast<float>(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]), static_cast<float>(m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]),
+                                static_cast<float>(m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14])};
+            for (int a = 0; a < 3; ++a) {
+                lo[a] = std::min(lo[a], w[a]);
+                hi[a] = std::max(hi[a], w[a]);
+            }
+        }
+        const int thin = (hi[0] - lo[0]) < (hi[1] - lo[1]) ? 0 : 1;
+        const int wide = 1 - thin;
+        const float mid = 0.5f * (lo[thin] + hi[thin]);
+        const auto corner = [&](float across, float z) {
+            Float3 f;
+            float* c[3] = {&f.x, &f.y, &f.z};
+            *c[thin] = mid;
+            *c[wide] = across;
+            *c[2] = z;
+            return f;
+        };
+        nativefar::SourceTri a;
+        a.p[0] = corner(lo[wide], lo[2]);
+        a.p[1] = corner(hi[wide], lo[2]);
+        a.p[2] = corner(hi[wide], hi[2]);
+        a.material = backMaterial;
+        nativefar::SourceTri b = a;
+        b.p[1] = a.p[2];
+        b.p[2] = corner(lo[wide], hi[2]);
+        ref.tris.push_back(a);
+        ref.tris.push_back(b);
+    }
     return ref;
 }
 
@@ -763,6 +806,58 @@ TEST_CASE("far bake of a project sent with the native engine", "[.far_send]") {
                                 names[v], ParityLimits{}, parity).ok());
     }
     for (const ParityCheck& c : parity.checks) std::cout << c.check << " " << c.kind << " " << c.value << " (limit " << c.limit << ")\n";
+}
+
+
+// Compares what the native build gave each object and slot with the Blender build of the same project, which stays
+// read only. PLYNTH_FAR_PERF_GLB is the native build/building.glb and PLYNTH_FAR_PERF_BLENDER_BUILD the Blender build
+// folder (materials.json).
+TEST_CASE("native materials equal the Blender build object by object", "[.material_parity]") {
+    const char* glb = std::getenv("PLYNTH_FAR_PERF_GLB");
+    const char* blenderBuild = std::getenv("PLYNTH_FAR_PERF_BLENDER_BUILD");
+    if (glb == nullptr || blenderBuild == nullptr) return;
+    const GlbRead read = readGlb(glb);
+    REQUIRE(read.status.ok());
+    std::ifstream in(fs::path(blenderBuild) / "materials.json");
+    REQUIRE(in);
+    const Json blender = Json::parse(in);
+    std::map<std::string, const NativeMaterial*> nativeBySlot;
+    std::map<std::string, const NativeMaterial*> nativeByKey;
+    for (const NativeMaterial& m : read.scene.materials) {
+        nativeByKey[m.key] = &m;
+        if (m.key == m.slot) nativeBySlot[m.slot] = &m;
+    }
+    std::vector<std::string> mismatches;
+    for (const Json& m : blender["materials"]) {
+        const std::string name = m["name"].get<std::string>();
+        const std::string library = m["material"].is_string() ? m["material"].get<std::string>() : std::string();
+        const auto found = nativeByKey.find(name);
+        if (found == nativeByKey.end()) {
+            mismatches.push_back("material " + name + " is missing from the native build");
+        } else if (found->second->library != library) {
+            mismatches.push_back("material " + name + ": Blender " + library + ", native " + found->second->library);
+        }
+    }
+    std::map<std::string, std::set<std::string>> nativeSlots;
+    for (const NativeInstance& inst : read.scene.instances) {
+        if (inst.mesh >= read.scene.meshes.size()) continue;
+        const NativeMesh& mesh = read.scene.meshes[inst.mesh];
+        for (std::size_t si = 0; si < mesh.submeshes.size(); ++si) {
+            const std::string key = si < inst.materials.size() && !inst.materials[si].empty() ? inst.materials[si] : mesh.submeshes[si].slot;
+            nativeSlots[inst.object].insert(key);
+        }
+    }
+    for (const Json& o : blender["objects"]) {
+        const std::string name = o["name"].get<std::string>();
+        const auto found = nativeSlots.find(name);
+        if (found == nativeSlots.end()) continue;
+        for (const Json& slot : o["slots"]) {
+            if (found->second.count(slot.get<std::string>()) == 0) mismatches.push_back("object " + name + " has no slot " + slot.get<std::string>());
+        }
+    }
+    for (const std::string& line : mismatches) std::cout << "mismatch: " << line << "\n";
+    std::cout << mismatches.size() << " mismatches\n";
+    CHECK(mismatches.empty());
 }
 
 }
