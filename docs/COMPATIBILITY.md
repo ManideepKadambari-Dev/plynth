@@ -18,6 +18,14 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.7.0
+
+- **Settings file, version 9.** Version 9 adds `build_engine` (`blender` or `native`). A version 8 file reads as `blender` and is written as version 9 at the next save.
+- **Reports.** The build report and the export report gain the optional key `engine`, written only for a native run, and `outputs.glb_file` and `link_bundle_file`. Older readers ignore them. A report of a Blender run is unchanged.
+- **GLB only.** FBX export was removed. An export options file that has `fbx` saved reads as `glb`. Projects, plans and old build folders open as before.
+- **Library assets.** A library gets `asset.glb`, `asset-glb.json` and a `textures` folder in each asset's folder when the asset is converted. `asset.blend` and the old files stay. An unconverted library works as before and is converted when a native build, the 3D view or a send needs it.
+- **Add-on generators removed.** The five Blender add-on bridges and the generators that used them are gone, and BlenderKit is required in the setup check. A plan is not changed by this. A part that came from one of those generators and is already built stays in the build.
+
 ## Plynth 0.6.2
 
 - **Plan 19.** An item gets the optional key `asset_size`, the library size of its asset when you gave the item a size of its own (the inspector's Length, Breadth and Height, or `plynth item set`). It is written only when set, and the step from plan 18 adds nothing, so an older project opens with every item at its library size and a plan without resized items has the same bytes apart from the version. A plan saved by 0.6.2 is refused by 0.6.1 and older with `unsupported_version`. The Blender job gets an optional `scale` on each item.

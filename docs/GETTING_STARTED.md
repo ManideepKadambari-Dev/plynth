@@ -46,8 +46,8 @@ If the chip beside Build says there are problems, click it. The Problems tab of 
 ## 6. Look at the result and export
 
 1. Press Ctrl+Shift+E to run the quality checks without writing anything. The Export page lists each check in its Quality checks card.
-2. Press Ctrl+E, or **Export** on the Export page (click **Export** in the top bar, or press Ctrl+Shift+X). Plynth writes the project's `export` folder: `Apartment.fbx`, a `Textures` folder and `export_report.json`.
-3. Press **Open folder** on the Export page to see them. The textures are found by relative paths, so you can copy the whole folder somewhere else. In Unreal, import the FBX with Combine Meshes off and keep `Textures` beside it.
+2. Press Ctrl+E, or **Export** on the Export page (click **Export** in the top bar, or press Ctrl+Shift+X). Plynth writes the project's `export` folder: `Apartment.glb`, which holds its pictures, and `export_report.json`.
+3. Press **Open folder** on the Export page to see them. The GLB is one file, so you can copy it anywhere and open it in Blender, Godot or a web viewer. For Unreal, use **Send to Unreal** on the Export page instead.
 
 If a check fails, the page says "Export blocked" and names the check. Click a finding to see it on the plan.
 

@@ -6,7 +6,7 @@ Thank you for trying Plynth. This is an alpha: it works end to end, but you will
 
 - Windows 10 or 11, 64-bit.
 - Blender 4.2 or newer. The installer can get it for you.
-- Unreal Engine 5 is optional. Without it you export FBX or GLB instead.
+- Unreal Engine 5 is optional. Without it you export a GLB instead.
 
 ## 1. Install
 
@@ -21,7 +21,7 @@ Note roughly how long each one takes and where you got stuck.
 1. **Open a sample.** On the home screen, open the Modern Villa or the Apartment sample.
 2. **Build it.** Press **Build** and look at the result in the 3D view.
 3. **Your own plan.** Start a new project from a floor plan image of your own. Detect the walls, fix anything that is wrong, add rooms and a few doors, then build.
-4. **Export.** Export FBX or GLB from the Export page, or press **Send to Unreal** with an Unreal project open. Open the result in your engine or in Blender.
+4. **Export.** Export a GLB from the Export page, or press **Send to Unreal** with an Unreal project open. Open the result in your engine or in Blender.
 5. **Optional: command line.** Build the same project with `plynth build`, or let an AI coding assistant you already use drive it. See [Using Plynth with an AI assistant](AI_INTEGRATION.md).
 
 ## 3. Tell us how it went
