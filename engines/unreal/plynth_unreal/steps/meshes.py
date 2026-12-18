@@ -1,6 +1,6 @@
 import os
 
-from .. import importing, mesh_settings, placements_file, ue, user_slots
+from .. import importing, link_bundle, mesh_settings, placements_file, ue, user_slots
 from .. import openings_near as near
 from ..context import file_hash
 from ..errors import LinkError
@@ -16,13 +16,16 @@ from ..registry import step
 @step("meshes", 30, "import_failed")
 def run(ctx):
     counts = [0, 0]
+    instances = ctx.job["instances"]
+    if instances is not None:
+        read_placements(ctx, instances["placements_file"])
+    wanted = [asset["asset"] for mesh in ctx.job["meshes"] for asset in mesh["assets"]] + list(ctx.instance_meshes)
+    link_bundle.prepare(ctx, wanted)
     for mesh in ctx.job["meshes"]:
         names = [asset["asset"] for asset in mesh["assets"]]
         translucent = set(asset["asset"] for asset in mesh["assets"] if asset["translucent"])
         bring_in(ctx, mesh["file"], names, translucent, counts=counts)
-    instances = ctx.job["instances"]
     if instances is not None:
-        read_placements(ctx, instances["placements_file"])
         bring_in(ctx, instances["file"], list(ctx.instance_meshes), set(), flagged=False, counts=counts)
     note_counts(ctx, "building", counts)
 
@@ -47,6 +50,9 @@ def read_placements(ctx, name):
 # job's changed section says none of them changed since the last send and all are there. flagged off says the job does
 # not flag the file's translucent meshes. counts, when given, is [imported, skipped] and gets this file's meshes added.
 def bring_in(ctx, relative, names, translucent, flagged=True, counts=None):
+    if all(link_bundle.mesh_state(ctx, name) is not None for name in names):
+        claim_built(ctx, names, translucent, flagged, counts)
+        return
     filename = ctx.source(relative)
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The mesh file %s is missing." % filename)
@@ -76,6 +82,22 @@ def bring_in(ctx, relative, names, translucent, flagged=True, counts=None):
             mark_leaf_glass(ctx, ue.load(path), path)
     for name, path in zip(names, paths):
         finish(ctx, ue.load(path), path, name in translucent, flagged)
+        ctx.mesh_assets[name] = path
+
+
+# Takes the meshes the Plynth Link plugin built or found unchanged: claims each asset, then sets Nanite and collision
+# as for an imported mesh, which changes nothing when the plugin already built it that way.
+def claim_built(ctx, names, translucent, flagged, counts):
+    for name in names:
+        path = ctx.mesh_path(name)
+        built = link_bundle.mesh_state(ctx, name) == "built"
+        asset = ue.load(path)
+        if counts is not None:
+            counts[0 if built else 1] += 1
+        ctx.claim(asset, path, "updated" if built else "unchanged", link_bundle.mesh_hash(ctx, name) if built else None)
+        if built:
+            mark_leaf_glass(ctx, asset, path)
+        finish(ctx, asset, path, name in translucent, flagged)
         ctx.mesh_assets[name] = path
 
 

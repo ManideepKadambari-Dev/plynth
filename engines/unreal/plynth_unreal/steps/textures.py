@@ -1,7 +1,7 @@
 import json
 import os
 
-from .. import importing, shared_content, texture_settings, ue
+from .. import importing, link_bundle, shared_content, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -63,6 +63,28 @@ def shared_name(ctx, folder, asset, source_hash):
     return found.rsplit("/", 1)[-1] if found else name
 
 
+# Takes a texture the Plynth Link plugin imported by content hash: sets its channel's settings and claims it. Returns
+# False when the plugin did not bring this file, so the texture is imported the usual way.
+def take_linked(ctx, texture, folder, map_key, new_map):
+    name = link_bundle.texture_asset(ctx, texture["file"])
+    if name is None:
+        return False
+    path = folder + "/" + name
+    asset = ue.load(path)
+    if asset is None:
+        return False
+    texture["asset"] = new_map[map_key] = name
+    texture_settings.apply(asset, texture["channel"], texture["srgb"])
+    if texture.get("decal"):
+        texture_settings.apply_decal(asset, texture["channel"])
+    elif os.path.basename(texture["file"]) in streaming_files(ctx):
+        texture_settings.apply_streaming(asset)
+    shared_content.remember(ctx, folder, path)
+    ctx.claim_shared(asset, path, "unchanged" if not ctx.changed("textures", texture_key(texture["file"])) else "updated",
+                     shared_content.TAG, name[len("T_"):])
+    return True
+
+
 # Imports each texture of the materials file once by content into Shared/Textures (issue 268), with the compression
 # and sRGB of its channel, as T_<name>_<start of its content hash>. A texture of the same picture and settings that
 # any building brought in before is used as it is, so equal materials of two buildings bind the same textures. The
@@ -84,6 +106,9 @@ def run(ctx):
         decal = bool(texture.get("decal"))
         extra = (texture["channel"], texture["srgb"]) + (("streaming",) if streamed else ()) + (("decal",) if decal else ())
         map_key = "|".join([texture["file"]] + [str(value) for value in extra])
+        made = take_linked(ctx, texture, folder, map_key, new_map)
+        if made:
+            continue
         remembered = old_map.get(map_key)
         if isinstance(remembered, str) and not ctx.changed("textures", texture_key(texture["file"])):
             asset = ue.load(folder + "/" + remembered)
