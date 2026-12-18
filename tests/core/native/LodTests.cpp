@@ -138,7 +138,7 @@ TEST_CASE("the far version keeps the shell, drops the interior and fits its tria
     CHECK(far.kind == "far");
     CHECK(far.object == "House_Far");
     CHECK(far.minDistance == 250.0);
-    CHECK(scene.meshes[far.mesh].name == "House_Far");
+    CHECK(scene.meshes[far.mesh].name == "SM_House_Far");
 }
 
 TEST_CASE("the lods and far_proxy steps do nothing unless the export asks") {

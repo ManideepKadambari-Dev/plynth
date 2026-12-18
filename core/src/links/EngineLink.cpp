@@ -424,7 +424,8 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = fail(ErrorCode::InvalidValue, cleaning ? "A sync never cleans the shared materials." : "A sync never removes the building.");
         return finish();
     }
-    if (!removing && !fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8("building.blend"), ec)) {
+    const char* const builtFile = request.engine == BuildEngine::Native ? "building.glb" : "building.blend";
+    if (!removing && !fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8(builtFile), ec)) {
         report.status = fail(ErrorCode::NotFound, "Build the project first.");
         return finish();
     }
@@ -648,6 +649,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.blender = request.blender;
     delivery.run = request.run;
     delivery.reuse = request.reuse;
+    delivery.engine = request.engine;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
     const auto deliverStart = std::chrono::steady_clock::now();

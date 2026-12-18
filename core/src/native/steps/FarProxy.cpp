@@ -191,7 +191,7 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
     }
     // One mesh from the runs, then simplified a run at a time with borders locked until it fits.
     NativeMesh mesh;
-    mesh.name = shaping.stem + "_Far";
+    mesh.name = "SM_" + shaping.stem + "_Far";
     if (far.hasUv) {
         mesh.uvs.emplace_back();
     }

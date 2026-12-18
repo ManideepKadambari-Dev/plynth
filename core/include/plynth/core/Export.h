@@ -241,8 +241,13 @@ struct ExportReport {
     // (native/LinkBundle.h, "link_bundle_file", only when written).
     BuildEngine engine = BuildEngine::Blender;
     std::filesystem::path linkBundleFile;
+    // 0.7.0: a native link export of a building with library assets also writes the library manifest
+    // (native/NativeLibrarySend.h). Held in memory for the send that follows; not part of the report file.
+    std::filesystem::path libraryManifestFile;
+    int libraryMade = 0;
+    int libraryReused = 0;
 
-    bool passed() const;      // no check failed
+    bool passed() const;     // no check failed
     int failCount() const;
     int warningCount() const;
     int errorCount() const;   // checks that broke (QualityStatus::Error); they never block

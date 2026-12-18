@@ -140,8 +140,24 @@ public:
             const fs::path source = delivery.workFolder / pathFromUtf8(kLinkOutputFolder);
             const std::string stem = unrealBuildingName(delivery.project.settings.name);
             std::error_code removing;
-            fs::remove(source / pathFromUtf8(stem + std::string(kLibraryManifestSuffix)), removing);
-            if (delivery.library && delivery.exported) {
+            const fs::path manifest = source / pathFromUtf8(stem + std::string(kLibraryManifestSuffix));
+            if (delivery.engine == BuildEngine::Native) {
+                // A native send has no Blender: the export wrote the manifest with the bundle (NativeLibrarySend.h).
+                const fs::path written = delivery.exported ? delivery.exported->libraryManifestFile : fs::path();
+                if (written.empty()) {
+                    fs::remove(manifest, removing);
+                } else {
+                    if (written.lexically_normal() != manifest.lexically_normal()) {
+                        fs::copy_file(written, manifest, fs::copy_options::overwrite_existing, removing);
+                        fs::remove(written, removing);
+                    }
+                    report.libraryMade = delivery.exported->libraryMade;
+                    report.libraryReused = delivery.exported->libraryReused;
+                }
+            } else {
+                fs::remove(manifest, removing);
+            }
+            if (delivery.engine != BuildEngine::Native && delivery.library && delivery.exported) {
                 LibrarySendRequest send;
                 send.exports.library = *delivery.library;
                 send.exports.link = std::string(id());
