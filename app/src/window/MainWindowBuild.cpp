@@ -232,6 +232,7 @@ void MainWindow::beginBuild(bool full, bool reuse)
     request.project = doc_.project();
     request.full = full;
     request.reuse = reuse;
+    request.engine = host_->settings().buildEngine;
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");

@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include <plynth/core/native/NativeBuild.h>
+
 #include "StatusBar.h"
 #include "TopBar.h"
 #include "dialogs/Prompts.h"
@@ -132,6 +134,7 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.force = force;
     request.settings.shaping.packOrm = exportPanel_->packOrm();
     request.settings.shaping.removeHiddenFaces = !exportPanel_->keepHiddenFaces();
+    request.engine = host_->settings().buildEngine;
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
@@ -217,10 +220,12 @@ void MainWindow::updateExportUi()
     exportFolderAction_->setEnabled(state.folderExists);
     sheetsPdfAction_->setEnabled(doc_.hasFolder());
     sheetsSvgAction_->setEnabled(doc_.hasFolder());
+    state.nativeEngine = host_->settings().buildEngine == plynth::BuildEngine::Native;
     state.grouped = doc_.project().settings.exportMode == plynth::ExportMode::Grouped;
     state.exportMode = doc_.project().settings.exportMode;
     state.built = doc_.hasFolder() &&
-                  std::filesystem::exists(plynth::buildFolder(doc_.folder()) / "building.blend", ignored);
+                  (std::filesystem::exists(plynth::buildFolder(doc_.folder()) / "building.blend", ignored) ||
+                   std::filesystem::exists(plynth::buildFolder(doc_.folder()) / std::string(plynth::kBuildGlbFileName), ignored));
     state.reportOutOfDate = exportReport_ && exportReport_->status.ok() && doc_.hasFolder() &&
                             plynth::exportReportOutOfDate(*exportReport_, doc_.folder());
     state.project = &doc_.project();

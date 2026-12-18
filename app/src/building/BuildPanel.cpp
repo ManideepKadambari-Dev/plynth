@@ -425,6 +425,7 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
     const QDateTime when = QDateTime::fromSecsSinceEpoch(report.startedAt.time_since_epoch().count()).toLocalTime();
     fact(summary, tr("Built at"), when.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
     fact(summary, tr("Took"), tr("%1 s").arg(report.elapsedMs / 1000.0, 0, 'f', 1));
+    fact(summary, tr("Engine"), fromCore(std::string(plynth::buildEngineLabel(report.engine))));
     if (!report.blenderVersion.empty())
         fact(summary, tr("Blender"), fromCore(report.blenderVersion));
     if (report.status.ok()) {
@@ -439,8 +440,10 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
     }
     card->body()->addWidget(summary);
 
-    if (!report.blendFile.empty() || !report.fbxFile.empty()) {
+    if (!report.blendFile.empty() || !report.fbxFile.empty() || !report.glbFile.empty()) {
         auto* files = new InspectorSection(tr("Files"), card);
+        if (!report.glbFile.empty())
+            fact(files, tr("GLB"), QDir::toNativeSeparators(QString::fromStdWString(report.glbFile.wstring())));
         if (!report.blendFile.empty())
             fact(files, tr("Blender"), QDir::toNativeSeparators(QString::fromStdWString(report.blendFile.wstring())));
         if (!report.fbxFile.empty())
