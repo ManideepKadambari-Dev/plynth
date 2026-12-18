@@ -8,6 +8,7 @@
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportFormat.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/LibraryGlb.h>
