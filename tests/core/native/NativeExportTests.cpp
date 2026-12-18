@@ -85,7 +85,9 @@ TEST_CASE("a native export writes GLB files, the materials file and its report",
 
 TEST_CASE("textures of a native export are byte for byte copies", "[core][native][export]") {
     Fixture f("nexport-textures");
-    const ExportReport report = runExport(f.request());
+    ExportRequest request = f.request();
+    request.settings.force = true;
+    const ExportReport report = runExport(request);
     requireOk(report.status);
     REQUIRE(report.textureCount == 1);
     const fs::path copy = report.texturesFolder / "wall.png";
