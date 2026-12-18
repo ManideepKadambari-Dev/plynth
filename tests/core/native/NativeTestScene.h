@@ -1,6 +1,6 @@
 #pragma once
 
-#include "TestSupport.h"
+#include "../TestSupport.h"
 
 #include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/GlbWriter.h>

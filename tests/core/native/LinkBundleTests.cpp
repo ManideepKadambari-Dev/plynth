@@ -1,5 +1,5 @@
 #include "NativeTestScene.h"
-#include "SchemaSupport.h"
+#include "../SchemaSupport.h"
 
 #include <plynth/core/native/LinkBundle.h>
 
