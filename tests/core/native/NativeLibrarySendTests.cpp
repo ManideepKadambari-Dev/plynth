@@ -333,3 +333,67 @@ TEST_CASE("the materials files of a native link follow the schema and the Unreal
     for (const nlohmann::json& slot : assetMaterials.at("slots")) CHECK(std::regex_match(slot.at("slot").get<std::string>(), keyForm));
     CHECK(pythonAccepts(assetFile));
 }
+
+namespace {
+
+// The number of names a file has.
+std::uintmax_t linksOf(const fs::path& file)
+{
+    std::error_code ec;
+    return fs::hard_link_count(file, ec);
+}
+
+}
+
+TEST_CASE("a native library send and a link export never link to the library's files", "[core][native][library]") {
+    TempDir dir("nlib-nolinks");
+    Project project = makeNewProject();
+    project.settings.name = "Sample";
+    NativeScene scene = sampleScene(dir.path());
+    // The texture lives in the library, as every real one does.
+    const LibraryPaths library = libraryPaths(dir.path() / "lib");
+    const fs::path original = library.assetItems / "chair_oak" / "textures" / "wall.png";
+    fs::create_directories(original.parent_path());
+    fs::copy_file(scene.materials[0].textures[0].file, original, fs::copy_options::overwrite_existing);
+    scene.materials[0].textures[0].file = original;
+    fs::create_directories(buildFolder(dir.path()));
+    requireOk(writeGlb(scene, buildFolder(dir.path()) / std::string(kBuildGlbFileName)));
+
+    // An older version left a hard link where the copy goes.
+    const fs::path cached = library.root / "cache" / "native-library";
+    ExportRequest r;
+    r.projectFolder = dir.path();
+    r.project = project;
+    r.engine = BuildEngine::Native;
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.library = library;
+    r.outputFolder = buildFolder(dir.path()) / "links" / "unreal" / "out";
+    const ExportReport first = runExport(r);
+    requireOk(first.status);
+    // Put links where the copies are, as the old version did, then send again.
+    std::vector<fs::path> copies;
+    for (fs::recursive_directory_iterator it(cached), end; it != end; ++it) {
+        if (it->is_regular_file() && it->path().filename() == "wall.png") copies.push_back(it->path());
+    }
+    fs::create_directories(r.outputFolder / "Textures");
+    for (const fs::path& copy : copies) {
+        fs::remove(copy);
+        fs::create_hard_link(original, copy);
+    }
+    REQUIRE_FALSE(copies.empty());
+    CHECK(linksOf(original) > 1);
+    r.settings.shaping.lodCount += 1; // another export, not the kept one
+    const ExportReport second = runExport(r);
+    requireOk(second.status);
+
+    CHECK(linksOf(original) == 1);
+    for (fs::recursive_directory_iterator it(dir.path() / "lib"), end; it != end; ++it) {
+        if (it->is_regular_file()) CHECK(linksOf(it->path()) == 1);
+    }
+    for (fs::recursive_directory_iterator it(r.outputFolder), end; it != end; ++it) {
+        if (it->is_regular_file()) CHECK(linksOf(it->path()) == 1);
+    }
+    // The copies hold the same bytes as the original.
+    for (const fs::path& copy : copies) CHECK(fs::file_size(copy) == fs::file_size(original));
+}

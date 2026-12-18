@@ -1,9 +1,12 @@
 #include "ExportState.h"
 
+#include "../FileCopy.h"
+
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/NativeBuild.h"
 
 #include <algorithm>
+#include <set>
 #include <oneapi/tbb/parallel_for.h>
 
 namespace plynth {
@@ -12,9 +15,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Copies each texture of the scene into the export's Textures folder as it is, once by content hash. A link's output
-// folder belongs to Plynth, so there the textures are hard linked (copied when that fails) and the scene keeps pointing
-// at the library's own files; the materials file then names files that exist beside it.
+// Copies each texture of the scene into the export's Textures folder as it is, once by content hash. A link's scene keeps
+// pointing at the library's own files, and the materials file names the copies beside it. Never a hard link: a write to a
+// link would change the library's original.
 class TexturesStep : public NativeStep {
 public:
     std::string_view id() const override { return "textures"; }
@@ -26,7 +29,8 @@ public:
         nativeexport::State* state = nativeexport::g_state;
         if (!state) return {};
         const bool link = state->link;
-        const fs::path folder = state->staging / "Textures";
+        // A link keeps its copies in place between sends, so a copy that is still right is not made again.
+        const fs::path folder = (link ? state->outputRoot : state->staging) / "Textures";
         std::error_code ec;
         std::map<std::string, std::string> nameOfHash;
         std::map<std::string, int> used;
@@ -61,17 +65,12 @@ public:
         std::vector<std::string> failed(groups.size());
         tbb::parallel_for(std::size_t(0), groups.size(), [&](std::size_t g) {
             for (const std::size_t i : *groups[g]) {
-                // A user's export folder always gets a real copy; only a link's own folder gets hard links.
                 std::error_code copyError;
                 if (link) {
-                    std::error_code same;
-                    if (fs::equivalent(copies[i].first, copies[i].second, same) && !same) continue;
-                    fs::remove(copies[i].second, same);
-                    fs::create_hard_link(copies[i].first, copies[i].second, copyError);
-                    if (!copyError) continue;
-                    copyError.clear();
+                    if (!copyFreshFile(copies[i].first, copies[i].second)) copyError = std::make_error_code(std::errc::io_error);
+                } else {
+                    fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
                 }
-                fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
                 if (copyError) {
                     failed[g] = pathToUtf8(copies[i].first);
                     return;
@@ -80,6 +79,16 @@ public:
         });
         for (const std::string& file : failed) {
             if (!file.empty()) return fail(ErrorCode::CannotWrite, "The texture " + file + " could not be copied.");
+        }
+        if (link) {
+            std::set<std::string> keep;
+            for (const auto& copy : copies) keep.insert(pathToUtf8(copy.second.filename()));
+            for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+                if (keep.count(pathToUtf8(it->path().filename())) == 0) {
+                    std::error_code removed;
+                    fs::remove(it->path(), removed);
+                }
+            }
         }
         // Every texture of every material now has its file in the export.
         if (!link) {

@@ -72,13 +72,20 @@ public:
         nativeexport::State* state = nativeexport::g_state;
         if (!state || !state->link) return {};
         NativeScene& scene = context.scene;
-        std::set<std::size_t> whole;
+        // A mesh a leaf swings with keeps its glass for that leaf; the copies that never move (a door's still copy, a fixed
+        // pane) are cut into an opaque part and a glass part of their own.
+        std::set<std::size_t> moving;
         for (const NativeInstance& inst : scene.instances) {
-            if (inst.group == "openings" || inst.library) whole.insert(inst.mesh);
+            if (inst.opening || inst.library) moving.insert(inst.mesh);
         }
         const std::size_t count = scene.meshes.size();
         for (std::size_t m = 0; m < count; ++m) {
-            if (whole.count(m) != 0) continue;
+            std::vector<std::size_t> fixed;
+            for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+                const NativeInstance& inst = scene.instances[i];
+                if (inst.mesh == m && !inst.opening && !inst.library && inst.group != "far") fixed.push_back(i);
+            }
+            if (fixed.empty()) continue;
             const NativeMesh& mesh = scene.meshes[m];
             if (mesh.submeshes.size() < 2) continue;
             std::vector<std::size_t> clear;
@@ -98,18 +105,23 @@ public:
             glass.translucent = true;
             setMeshHash(opaque);
             setMeshHash(glass);
-            scene.meshes[m] = std::move(opaque);
+            std::size_t opaqueIndex = m;
+            if (moving.count(m) != 0) {
+                opaque.name = mesh.name + "_Still";
+                opaqueIndex = addSceneMesh(scene, std::move(opaque));
+            } else {
+                scene.meshes[m] = std::move(opaque);
+            }
             const std::size_t glassIndex = addSceneMesh(scene, std::move(glass));
 
-            const std::size_t instances = scene.instances.size();
-            for (std::size_t i = 0; i < instances; ++i) {
-                if (scene.instances[i].mesh != m) continue;
+            for (const std::size_t i : fixed) {
                 NativeInstance twin = scene.instances[i];
                 std::vector<std::string> solidMaterials;
                 std::vector<std::string> clearMaterials;
-                const std::vector<std::string>& materials = scene.instances[i].materials;
+                const std::vector<std::string> materials = scene.instances[i].materials;
                 for (const std::size_t s : solid) solidMaterials.push_back(s < materials.size() ? materials[s] : std::string());
                 for (const std::size_t s : clear) clearMaterials.push_back(s < materials.size() ? materials[s] : std::string());
+                scene.instances[i].mesh = opaqueIndex;
                 if (!materials.empty()) scene.instances[i].materials = std::move(solidMaterials);
                 twin.mesh = glassIndex;
                 twin.object += "_Glass";
