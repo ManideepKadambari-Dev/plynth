@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -107,6 +108,8 @@ struct BakeRequest {
     double reach = 0.1;         // metres a ray looks past the far surface
     double cage = 0.1;          // metres a ray starts outside the far surface
     int margin = 4;             // pixels the colour is spread past each shape
+    std::int32_t backMaterial = -1; // the dark back of an opening: a hit on it looks again from farther out for a door or glass in front
+    double farCage = 0.6;       // metres that second look starts outside the far surface
 };
 
 struct BakeResult {
@@ -131,6 +134,24 @@ std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris);
 
 // Unwraps the far triangles into one picture and bakes the sources into it.
 BakeResult bakeFar(const BakeRequest& request);
+
+// Reads the base colour of materials: the flat colour times the picture, the picture read at the mip level that fits the
+// size of a pixel on the surface. Safe to use from many threads.
+class ColourSampler {
+public:
+    explicit ColourSampler(std::vector<BakeMaterial> materials);
+    ~ColourSampler();
+    ColourSampler(const ColourSampler&) = delete;
+    ColourSampler& operator=(const ColourSampler&) = delete;
+
+    // The linear colour of a material at (u, v). metresPerPixel is the size of one pixel on the surface and uvPerMetre
+    // how fast the UV runs over it.
+    std::array<float, 3> colour(std::int32_t material, float u, float v, float metresPerPixel, float uvPerMetre) const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 // A linear colour as it is saved (sRGB) and back.
 std::uint8_t encodeSrgb(float linear);

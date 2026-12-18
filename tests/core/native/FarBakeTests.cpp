@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 
 namespace plynth {
 
@@ -539,6 +540,116 @@ Soup3 soupOfFbx(const fs::path& fbxFile, const fs::path& picture) {
 
 }
 
+namespace {
+
+// The full detail building as triangles with their materials, for the reference picture: every instance but the items
+// and the site, which hide behind the shell or lie beside it.
+struct Reference {
+    std::vector<nativefar::SourceTri> tris;
+    std::vector<nativefar::BakeMaterial> materials;
+};
+
+Reference referenceOf(const NativeScene& scene) {
+    Reference ref;
+    std::map<std::string, std::int32_t> byKey;
+    std::map<std::string, std::int32_t> bySlot;
+    for (const NativeMaterial& m : scene.materials) {
+        nativefar::BakeMaterial b;
+        b.name = m.key;
+        b.colour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
+        for (const LibraryTexture& t : m.textures) {
+            if (t.role == "base_color" && !t.file.empty()) b.texture = t.file;
+        }
+        byKey.emplace(m.key, static_cast<std::int32_t>(ref.materials.size()));
+        bySlot.emplace(m.slot, static_cast<std::int32_t>(ref.materials.size()));
+        ref.materials.push_back(b);
+    }
+    const std::int32_t neutral = static_cast<std::int32_t>(ref.materials.size());
+    ref.materials.push_back(nativefar::BakeMaterial{});
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.kind == "item" || inst.kind == "site" || inst.kind == "far" || inst.mesh >= scene.meshes.size()) continue;
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
+        const NativeMatrix& m = inst.transform;
+        const auto place = [&](Float3 p) {
+            return Float3{static_cast<float>(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]), static_cast<float>(m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]),
+                          static_cast<float>(m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14])};
+        };
+        for (std::size_t si = 0; si < mesh.submeshes.size(); ++si) {
+            const NativeSubmesh& sub = mesh.submeshes[si];
+            std::int32_t material = neutral;
+            if (si < inst.materials.size() && !inst.materials[si].empty() && byKey.count(inst.materials[si])) material = byKey[inst.materials[si]];
+            else if (byKey.count(sub.slot)) material = byKey[sub.slot];
+            else if (bySlot.count(sub.slot)) material = bySlot[sub.slot];
+            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                nativefar::SourceTri t;
+                for (int c = 0; c < 3; ++c) {
+                    const std::uint32_t i = mesh.indices[k + static_cast<std::uint32_t>(c)];
+                    t.p[c] = place(mesh.positions[i]);
+                    t.uv[c] = hasUv ? mesh.uvs[0][i] : Float2{};
+                }
+                t.material = material;
+                ref.tris.push_back(t);
+            }
+        }
+    }
+    return ref;
+}
+
+// The reference from one side, drawn as sideView draws the far mesh.
+cv::Mat referenceView(const Reference& ref, int axis, int sign, Float3 lo, Float3 hi, int size) {
+    const nativefar::ColourSampler sampler(ref.materials);
+    cv::Mat out(size, size, CV_8UC3, cv::Scalar(235, 235, 235));
+    std::vector<float> depth(static_cast<std::size_t>(size) * size, 1e30f);
+    const int across = axis == 0 ? 1 : 0;
+    const auto comp = [](const Float3& f, int a) { return a == 0 ? f.x : (a == 1 ? f.y : f.z); };
+    const float extent = std::max(comp(hi, across) - comp(lo, across), hi.z - lo.z) * 1.05f;
+    const float ca = 0.5f * (comp(lo, across) + comp(hi, across));
+    const float cz = 0.5f * (lo.z + hi.z);
+    const float metresPerPixel = extent / static_cast<float>(size);
+    for (const nativefar::SourceTri& t : ref.tris) {
+        float sx[3], sy[3], sd[3];
+        for (int c = 0; c < 3; ++c) {
+            const float u = (comp(t.p[c], across) - ca) / extent * (sign > 0 ? 1.0f : -1.0f);
+            sx[c] = (u + 0.5f) * size;
+            sy[c] = (0.5f - (t.p[c].z - cz) / extent) * size;
+            sd[c] = comp(t.p[c], axis) * static_cast<float>(sign);
+        }
+        const float den = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+        if (std::abs(den) < 1e-9f) continue;
+        const float wx = (t.p[1].x - t.p[0].x), wy = (t.p[1].y - t.p[0].y), wz = (t.p[1].z - t.p[0].z);
+        const float vx = (t.p[2].x - t.p[0].x), vy = (t.p[2].y - t.p[0].y), vz = (t.p[2].z - t.p[0].z);
+        const float cx = wy * vz - wz * vy, cy = wz * vx - wx * vz, cz2 = wx * vy - wy * vx;
+        const float worldArea = 0.5f * std::sqrt(cx * cx + cy * cy + cz2 * cz2);
+        const float uvArea = 0.5f * std::abs((t.uv[1].x - t.uv[0].x) * (t.uv[2].y - t.uv[0].y) - (t.uv[2].x - t.uv[0].x) * (t.uv[1].y - t.uv[0].y));
+        const float uvPerMetre = worldArea > 1e-12f ? std::sqrt(uvArea / worldArea) : 0.0f;
+        const int x0 = std::max(0, static_cast<int>(std::floor(std::min({sx[0], sx[1], sx[2]}))));
+        const int x1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({sx[0], sx[1], sx[2]}))));
+        const int y0 = std::max(0, static_cast<int>(std::floor(std::min({sy[0], sy[1], sy[2]}))));
+        const int y1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({sy[0], sy[1], sy[2]}))));
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const float px = x + 0.5f, py = y + 0.5f;
+                const float w1 = ((px - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (py - sy[0])) / den;
+                const float w2 = ((sx[1] - sx[0]) * (py - sy[0]) - (px - sx[0]) * (sy[1] - sy[0])) / den;
+                const float w0 = 1.0f - w1 - w2;
+                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+                const float d = w0 * sd[0] + w1 * sd[1] + w2 * sd[2];
+                float& zb = depth[static_cast<std::size_t>(y) * size + x];
+                if (d >= zb) continue;
+                zb = d;
+                const float u = w0 * t.uv[0].x + w1 * t.uv[1].x + w2 * t.uv[2].x;
+                const float v = w0 * t.uv[0].y + w1 * t.uv[1].y + w2 * t.uv[2].y;
+                const std::array<float, 3> rgb = sampler.colour(t.material, u, v, metresPerPixel, uvPerMetre);
+                out.at<cv::Vec3b>(y, x) = cv::Vec3b(nativefar::encodeSrgb(rgb[2]), nativefar::encodeSrgb(rgb[1]), nativefar::encodeSrgb(rgb[0]));
+            }
+        }
+    }
+    return out;
+}
+
+}
+
 // The whole send of a project with the native engine, then the baked picture and the Blender one drawn on their own far
 // meshes from four sides and compared. PLYNTH_FAR_PERF_PROJECT is the project folder, PLYNTH_FAR_PERF_OUT a work folder,
 // PLYNTH_FAR_PERF_BLENDER the folder of the Blender send ("Modern_House_Far.fbx" and its picture in Textures).
@@ -596,6 +707,36 @@ TEST_CASE("far bake of a project sent with the native engine", "[.far_send]") {
     const fs::path colour = request.outputFolder / "Textures" / "Modern_House_Far_BaseColor.png";
     REQUIRE(fs::exists(colour));
     fs::copy_file(colour, out / "native_BaseColor.png", fs::copy_options::overwrite_existing, ec);
+    {
+        // The reference: the full detail building from the same four sides and distance as the far version.
+        GlbReadOptions options;
+        options.imageFolder = fs::path(project) / "build" / "export_work" / "images";
+        const GlbRead built = readGlb(fs::path(project) / "build" / "building.glb", options);
+        REQUIRE(built.status.ok());
+        const Reference reference = referenceOf(built.scene);
+        const Soup3 nativeFar = soupOfMesh(farMesh, colour);
+        Float3 lo{1e30f, 1e30f, 1e30f};
+        Float3 hi{-1e30f, -1e30f, -1e30f};
+        for (const nativefar::SourceTri& t : reference.tris) {
+            for (const Float3& q : t.p) {
+                lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+                hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+            }
+        }
+        const char* viewNames[4] = {"front", "back", "left", "right"};
+        const int viewAxes[4] = {1, 1, 0, 0};
+        const int viewSigns[4] = {1, -1, 1, -1};
+        ParityReport full;
+        for (int v = 0; v < 4; ++v) {
+            const cv::Mat a = referenceView(reference, viewAxes[v], viewSigns[v], lo, hi, 512);
+            const cv::Mat b = sideView(nativeFar, viewAxes[v], viewSigns[v], lo, hi, 512);
+            cv::imwrite((out / (std::string("view_full_") + viewNames[v] + ".png")).string(), a);
+            cv::imwrite((out / (std::string("view_far_") + viewNames[v] + ".png")).string(), b);
+            REQUIRE(comparePictures(out / (std::string("view_full_") + viewNames[v] + ".png"), out / (std::string("view_far_") + viewNames[v] + ".png"),
+                                    viewNames[v], ParityLimits{}, full).ok());
+        }
+        for (const ParityCheck& c : full.checks) std::cout << "full vs far: " << c.check << " " << c.kind << " " << c.value << " (limit " << c.limit << ")\n";
+    }
     if (blenderText == nullptr) return;
     const fs::path blender = blenderText;
     const Soup3 nativeSoup = soupOfMesh(farMesh, colour);

@@ -437,6 +437,39 @@ void spread(std::vector<std::uint8_t>& rgb, std::vector<std::uint8_t>& covered, 
 
 }
 
+struct ColourSampler::Impl {
+    std::vector<BakeMaterial> materials;
+    std::vector<std::unique_ptr<Texture>> textures;
+    std::vector<int> textureOf;
+};
+
+ColourSampler::ColourSampler(std::vector<BakeMaterial> materials) : impl_(std::make_unique<Impl>()) {
+    impl_->materials = std::move(materials);
+    impl_->textureOf.assign(impl_->materials.size(), -1);
+    std::map<std::string, int> byFile;
+    for (std::size_t m = 0; m < impl_->materials.size(); ++m) {
+        if (impl_->materials[m].texture.empty()) continue;
+        const auto found = byFile.emplace(impl_->materials[m].texture.generic_string(), static_cast<int>(impl_->textures.size()));
+        if (found.second) impl_->textures.push_back(std::make_unique<Texture>(impl_->materials[m].texture));
+        impl_->textureOf[m] = found.first->second;
+    }
+}
+
+ColourSampler::~ColourSampler() = default;
+
+std::array<float, 3> ColourSampler::colour(std::int32_t material, float u, float v, float metresPerPixel, float uvPerMetre) const {
+    const BakeMaterial& m = impl_->materials[static_cast<std::size_t>(material)];
+    std::array<float, 3> rgb{1.0f, 1.0f, 1.0f};
+    const int tex = impl_->textureOf[static_cast<std::size_t>(material)];
+    if (tex >= 0) {
+        Texture& texture = *impl_->textures[static_cast<std::size_t>(tex)];
+        const float footprint = metresPerPixel * uvPerMetre * static_cast<float>(texture.width());
+        const int level = footprint > 1.0f ? static_cast<int>(std::lround(std::log2(footprint))) : 0;
+        rgb = texture.sample(u, v, level);
+    }
+    return {rgb[0] * m.colour[0], rgb[1] * m.colour[1], rgb[2] * m.colour[2]};
+}
+
 std::uint8_t encodeSrgb(float linear) {
     const float c = std::clamp(linear, 0.0f, 1.0f);
     return tables().encode[static_cast<std::size_t>(c * 4095.0f + 0.5f)];
@@ -645,6 +678,12 @@ BakeResult bakeFar(const BakeRequest& request) {
                         const V3 inside{point.x - normal.x * reach, point.y - normal.y * reach, point.z - normal.z * reach};
                         hit = bvh.closest(inside, normal, reach + cage);
                         if (hit.tri == 0xffffffffu) continue;
+                    }
+                    if (request.backMaterial >= 0 && sources[hit.tri].material == request.backMaterial) {
+                        const float farCage = static_cast<float>(request.farCage);
+                        const V3 high{point.x + normal.x * farCage, point.y + normal.y * farCage, point.z + normal.z * farCage};
+                        const Bvh::Hit front = bvh.closest(high, V3{-normal.x, -normal.y, -normal.z}, farCage + cage + reach);
+                        if (front.tri != 0xffffffffu && sources[front.tri].material != request.backMaterial) hit = front;
                     }
                     const SourceTri& s = sources[hit.tri];
                     const float w = 1.0f - hit.u - hit.v;

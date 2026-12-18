@@ -36,14 +36,10 @@ constexpr int kMaxTries = 4;
 constexpr double kBackPlaneMax = 60.0;
 constexpr std::string_view kBackSlot = "Window_Back";
 
+// Everything that makes the building seen from outside: the shell and what is fitted to it, with its doors and windows.
+// Items, the site and the far version itself are not.
 bool isSourceKind(const std::string& kind) {
-    static const char* const kinds[] = {"walls", "floor", "ceiling", "slab", "roof", "door", "window"};
-    for (const char* k : kinds) {
-        if (kind == k) {
-            return true;
-        }
-    }
-    return false;
+    return kind != "item" && kind != "site" && kind != "far" && !kind.empty();
 }
 
 // One world space piece of the far mesh: corners of every triangle, with UV and normal, per slot.
@@ -545,6 +541,45 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                 std::sort(bySize.begin(), bySize.end());
                 std::map<std::uint32_t, std::size_t> rank;
                 for (std::size_t r = 0; r < bySize.size(); ++r) rank[bySize[r].second] = r;
+                // First every piece is brought down by its own share, with the loose simplifier for a piece the careful one
+                // cannot reduce (a leaf of thousands of small faces).
+                std::map<std::uint32_t, std::vector<std::uint32_t>> pieceIndices;
+                for (std::size_t k = 0; k + 2 < joinedIndices.size(); k += 3) {
+                    std::vector<std::uint32_t>& list = pieceIndices[find(joinedIndices[k])];
+                    list.insert(list.end(), joinedIndices.begin() + static_cast<std::ptrdiff_t>(k), joinedIndices.begin() + static_cast<std::ptrdiff_t>(k) + 3);
+                }
+                double share = static_cast<double>(wanted) / static_cast<double>(count);
+                bool pieceFit = false;
+                for (int attempt = 0; attempt < 6 && !pieceFit; ++attempt) {
+                    std::vector<std::uint32_t> all;
+                    for (const auto& entry : pieceIndices) {
+                        const std::vector<std::uint32_t>& piece = entry.second;
+                        const std::size_t have = piece.size() / 3;
+                        const std::size_t target = std::max<std::size_t>(4, static_cast<std::size_t>(std::llround(static_cast<double>(have) * share)));
+                        if (have <= target) {
+                            all.insert(all.end(), piece.begin(), piece.end());
+                            continue;
+                        }
+                        std::vector<unsigned int> dst(piece.size());
+                        std::size_t n = meshopt_simplify(dst.data(), piece.data(), piece.size(), &joinedPoints[0].x, joinedPoints.size(), sizeof(Float3),
+                                                         target * 3, 1.0f, meshopt_SimplifyPermissive, nullptr);
+                        if (n / 3 > target * 3 / 2 + 4) {
+                            n = meshopt_simplifySloppy(dst.data(), piece.data(), piece.size(), &joinedPoints[0].x, joinedPoints.size(), sizeof(Float3),
+                                                       target * 3, 1.0f, nullptr);
+                        }
+                        all.insert(all.end(), dst.begin(), dst.begin() + static_cast<std::ptrdiff_t>(n));
+                    }
+                    if (all.size() / 3 <= wanted) {
+                        kept = std::move(all);
+                        pieceFit = true;
+                    } else {
+                        share *= 0.85 * static_cast<double>(wanted) / static_cast<double>(all.size() / 3);
+                    }
+                }
+                if (pieceFit) {
+                    joinedIndices = std::move(kept);
+                    goto simplified;
+                }
                 const auto without = [&](std::size_t dropped) {
                     std::vector<std::uint32_t> input;
                     for (std::size_t k = 0; k + 2 < joinedIndices.size(); k += 3) {
@@ -569,6 +604,7 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
             }
             joinedIndices = std::move(kept);
         }
+    simplified:;
     }
     const auto simplifyPerRun = [&]() {
     double ratio = total <= wanted ? 1.0 : std::max(static_cast<double>(wanted) / static_cast<double>(total), 0.001);
@@ -609,6 +645,7 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         request.wantGlow = !request.marks.empty();
         request.positions = std::move(joinedPoints);
         request.indices = std::move(joinedIndices);
+        request.backMaterial = bakeMaterials->back;
         request.size = std::max(shaping.farBudget.textureSize, 16);
         request.reach = std::min(std::max(largest * 0.02, 0.1), 3.0);
         nativefar::BakeResult baked = nativefar::bakeFar(request);
