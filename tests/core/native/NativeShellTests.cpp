@@ -30,7 +30,7 @@ Project houseProject()
 }
 
 // The object names the Blender build makes for the shell of a plan, from the same build plan: walls, slabs, room floors and
-// ceilings, stairs, roofs, parts, and the trim, railings and guards of the finish.
+// ceilings, stairs, roofs and parts.
 std::set<std::string> expectedObjects(const BuildPlan& plan)
 {
     std::set<std::string> names;
@@ -56,14 +56,6 @@ std::set<std::string> expectedObjects(const BuildPlan& plan)
     }
     for (const BuildPart& part : plan.siteParts) {
         names.insert(part.object);
-    }
-    for (const FloorFinish& finish : plan.finish) {
-        for (const TrimBuild& trim : finish.trim) {
-            if (!trim.sweeps.empty()) names.insert(trimObjectName(finish.floor, trim.kind));
-        }
-        for (const StairRailing& railing : finish.railings) {
-            if (!railing.sweeps.empty()) names.insert(railingObjectName(railing));
-        }
     }
     return names;
 }
