@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:settings:8",
-  "title": "Plynth machine settings, version 8",
-  "description": "Settings that belong to one computer rather than to one project. Saved as %APPDATA%/Plynth/settings.json, or in the folder named by the PLYNTH_CONFIG_DIR environment variable. Paths are absolute, UTF-8, with forward slashes. A missing field takes its default; an unknown field is refused. Older files are upgraded when read: version 1 (settings.v1.schema.json) gets an empty recent_projects list, version 2 (settings.v2.schema.json) loses thumbnail_engine, because thumbnails are rendered with Eevee only, version 3 (settings.v3.schema.json) is read as it is, version 4 (settings.v4.schema.json) loses tour_done, since Plynth has no first run tour any more, version 5 (settings.v5.schema.json) gets update_check true, version 6 (settings.v6.schema.json) gets the Selection tab, no kept section folds, a closed bottom panel, an unpinned rail and the Export step on the main window, and version 7 (settings.v7.schema.json) gets an interface scale of 100 percent and an autosave every 30 seconds, and a bottom panel left on the Terminal tab opens on Problems, because the terminal moved to the side panel in 0.6.2.",
+  "$id": "urn:plynth:schema:settings:9",
+  "title": "Plynth machine settings, version 9",
+  "description": "Settings that belong to one computer rather than to one project. Saved as %APPDATA%/Plynth/settings.json, or in the folder named by the PLYNTH_CONFIG_DIR environment variable. Paths are absolute, UTF-8, with forward slashes. A missing field takes its default; an unknown field is refused. Older files are upgraded when read: version 1 (settings.v1.schema.json) gets an empty recent_projects list, version 2 (settings.v2.schema.json) loses thumbnail_engine, because thumbnails are rendered with Eevee only, version 3 (settings.v3.schema.json) is read as it is, version 4 (settings.v4.schema.json) loses tour_done, since Plynth has no first run tour any more, version 5 (settings.v5.schema.json) gets update_check true, version 6 (settings.v6.schema.json) gets the Selection tab, no kept section folds, a closed bottom panel, an unpinned rail and the Export step on the main window, and version 7 (settings.v7.schema.json) gets an interface scale of 100 percent and an autosave every 30 seconds, and a bottom panel left on the Terminal tab opens on Problems, because the terminal moved to the side panel in 0.6.2, and version 8 (settings.v8.schema.json) gets the Blender build engine.",
   "type": "object",
   "required": ["format", "version"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-settings" },
-    "version": { "const": 8 },
+    "version": { "const": 9 },
     "library": {
       "description": "The Library folder (assets, materials, generators, shapes). Null until chosen.",
       "type": ["string", "null"],
@@ -48,6 +48,11 @@
       "description": "The size of everything in the app, in percent. It applies at the next start.",
       "enum": [100, 125, 150],
       "default": 100
+    },
+    "build_engine": {
+      "description": "0.7.0: which engine the app's Build and Export use, and the command line when no --engine is given. Native is shown as Native (preview).",
+      "enum": ["blender", "native"],
+      "default": "blender"
     },
     "autosave_seconds": {
       "description": "How often the open project is autosaved, in seconds.",

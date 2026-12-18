@@ -147,8 +147,8 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.status.where == "/colour");
         REQUIRE(l.exists);
     }
-    SECTION("version 9 is unsupported_version") {
-        const SettingsLoad l = loadSettings(dataFile("settings-version-9.json"));
+    SECTION("version 10 is unsupported_version") {
+        const SettingsLoad l = loadSettings(dataFile("settings-version-10.json"));
         REQUIRE(l.status.code == ErrorCode::UnsupportedVersion);
     }
     SECTION("a version 3 file may not carry the engine") {
@@ -200,8 +200,9 @@ TEST_CASE("settingsToJson validates against the schema", "[core][settings][schem
         const auto json = nlohmann::json::parse(plynth::test::readTextFile(dataFile(name)));
         REQUIRE(plynth::test::schemaProblem("settings.schema.json", json).empty());
     }
-    for (const char* name : {"settings-unknown-field.json", "settings-version-9.json", "settings-bad-engine.json",
-                                  "settings-v3-with-engine.json", "settings-v2.json", "settings-v6.json", "settings-v7.json"}) {
+    for (const char* name : {"settings-unknown-field.json", "settings-version-10.json", "settings-bad-engine.json",
+                                  "settings-v3-with-engine.json", "settings-v2.json", "settings-v6.json", "settings-v7.json",
+                                  "settings-v8.json"}) {
         INFO(name);
         const auto json = nlohmann::json::parse(plynth::test::readTextFile(dataFile(name)));
         REQUIRE_FALSE(plynth::test::schemaProblem("settings.schema.json", json).empty());
@@ -465,7 +466,7 @@ TEST_CASE("a version 6 settings file reads the panel defaults and is written as 
     const fs::path file = tmp.path() / "settings.json";
     plynth::test::requireOk(saveSettings(l.settings, file));
     const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
-    CHECK(saved.at("version") == 8);
+    CHECK(saved.at("version") == 9);
     CHECK(saved.at("interface_scale") == 100);
     CHECK(saved.at("autosave_seconds") == 30);
     CHECK(saved.at("side_panel").at("tab") == "selection");
@@ -528,15 +529,15 @@ TEST_CASE("bad panel tabs, heights and rail values are refused with their pointe
     CHECK(where(R"({"format": "plynth-settings", "version": 7, "export_page": true})") == "/export_page");
     CHECK(where(R"({"format": "plynth-settings", "version": 6, "export_page": {"own_window": true}})") == "/export_page");
 
-    const auto badTab = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "side_panel": {"tab": "assets"}})");
+    const auto badTab = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 9, "side_panel": {"tab": "assets"}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badTab).empty());
-    const auto badHeight = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "bottom_panel": {"height": 20000}})");
+    const auto badHeight = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 9, "bottom_panel": {"height": 20000}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badHeight).empty());
-    const auto badFold = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "side_panel": {"folds": {"Asset": 1}}})");
+    const auto badFold = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 9, "side_panel": {"folds": {"Asset": 1}}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badFold).empty());
 }
 
-TEST_CASE("a version 7 settings file keeps its side tab, reads a terminal bottom tab as problems and is written as version 8",
+TEST_CASE("a version 7 settings file keeps its side tab, reads a terminal bottom tab as problems and is written as version 9",
           "[core][settings][migrate]") {
     plynth::test::TempDir tmp("settings-v7");
     const SettingsLoad l = loadSettings(dataFile("settings-v7.json"));
@@ -556,7 +557,7 @@ TEST_CASE("a version 7 settings file keeps its side tab, reads a terminal bottom
     const fs::path file = tmp.path() / "settings.json";
     plynth::test::requireOk(saveSettings(l.settings, file));
     const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
-    CHECK(saved.at("version") == 8);
+    CHECK(saved.at("version") == 9);
     CHECK(saved.at("bottom_panel").at("tab") == "problems");
     CHECK(saved.at("side_panel").at("tab") == "project");
     CHECK(saved.at("interface_scale") == 100);
@@ -593,8 +594,48 @@ TEST_CASE("a bad interface scale or autosave interval is refused with its pointe
     CHECK(where(R"({"format": "plynth-settings", "version": 7, "autosave_seconds": 30})") == "/autosave_seconds");
     CHECK(where(R"({"format": "plynth-settings", "version": 8, "bottom_panel": {"tab": "terminal"}})") == "/bottom_panel/tab");
 
-    const auto badScale = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "interface_scale": 110})");
+    const auto badScale = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 9, "interface_scale": 110})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badScale).empty());
-    const auto badSave = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "autosave_seconds": 5})");
+    const auto badSave = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 9, "autosave_seconds": 5})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badSave).empty());
+}
+
+TEST_CASE("a version 8 settings file reads as the Blender engine and is written as version 9", "[core][settings][migrate]") {
+    plynth::test::TempDir tmp("settings-v8-engine");
+    const SettingsLoad l = loadSettings(dataFile("settings-v8.json"));
+    plynth::test::requireOk(l.status);
+    CHECK(l.settings.buildEngine == BuildEngine::Blender);
+    CHECK(l.settings.interfaceScale == 125);
+    CHECK(l.settings.autosaveSeconds == 60);
+
+    const auto v8 = nlohmann::json::parse(plynth::test::readTextFile(dataFile("settings-v8.json")));
+    CHECK(plynth::test::schemaProblem("settings.v8.schema.json", v8).empty());
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", v8).empty());
+
+    const fs::path file = tmp.path() / "settings.json";
+    plynth::test::requireOk(saveSettings(l.settings, file));
+    const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
+    CHECK(saved.at("version") == 9);
+    CHECK(saved.at("build_engine") == "blender");
+    CHECK(plynth::test::schemaProblem("settings.schema.json", saved).empty());
+}
+
+TEST_CASE("the build engine setting survives a save and a load and refuses bad values", "[core][settings]") {
+    plynth::test::TempDir tmp("settings-engine");
+    const fs::path file = tmp.path() / "settings.json";
+    MachineSettings s;
+    s.buildEngine = BuildEngine::Native;
+    plynth::test::requireOk(saveSettings(s, file));
+    const SettingsLoad l = loadSettings(file);
+    plynth::test::requireOk(l.status);
+    CHECK(l.settings.buildEngine == BuildEngine::Native);
+    CHECK(l.settings == s);
+
+    MachineSettings out;
+    const auto where = [&](const char* text) { return settingsFromJson(Json::parse(text), out).where; };
+    CHECK(where(R"({"format": "plynth-settings", "version": 9, "build_engine": "cycles"})") == "/build_engine");
+    CHECK(where(R"({"format": "plynth-settings", "version": 9, "build_engine": 3})") == "/build_engine");
+    CHECK(where(R"({"format": "plynth-settings", "version": 8, "build_engine": "native"})") == "/build_engine");
+    const auto bad = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 9, "build_engine": "cycles"})");
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", bad).empty());
 }
