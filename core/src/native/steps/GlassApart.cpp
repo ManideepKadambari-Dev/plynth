@@ -74,7 +74,7 @@ public:
         NativeScene& scene = context.scene;
         std::set<std::size_t> whole;
         for (const NativeInstance& inst : scene.instances) {
-            if (inst.opening || inst.group == "openings" || inst.library) whole.insert(inst.mesh);
+            if (inst.group == "openings" || inst.library) whole.insert(inst.mesh);
         }
         const std::size_t count = scene.meshes.size();
         for (std::size_t m = 0; m < count; ++m) {

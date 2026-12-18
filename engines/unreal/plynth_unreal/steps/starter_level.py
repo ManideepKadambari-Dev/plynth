@@ -41,7 +41,7 @@ def level_path(ctx):
 # with exposure and Lumen set for buildings, a reflection capture around the building and a player start in
 # front of the main door. A level that is already there is never touched, and the level the user has open is
 # left alone when it has changes that are not saved. The new level is saved. None of this is in the export files.
-@step("starter_level", 95, "level_failed", applies=wanted)
+@step("starter_level", 82, "level_failed", applies=wanted)
 def run(ctx):
     path = level_path(ctx)
     if ue.exists(path):
