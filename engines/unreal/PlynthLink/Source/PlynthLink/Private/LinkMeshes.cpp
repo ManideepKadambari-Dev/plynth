@@ -2,6 +2,9 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
+#include "FileHelpers.h"
+#include "HAL/PlatformMemory.h"
+#include "PackageTools.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "MeshDescription.h"
@@ -544,11 +547,77 @@ FString LinkMeshPackagePath(const FLinkBundle& Bundle, const FLinkMesh& Mesh)
 	return Folder.IsEmpty() ? Root + TEXT("/") + Mesh.Asset : Root + TEXT("/") + Folder + TEXT("/") + Mesh.Asset;
 }
 
-void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps)
+void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
+					 TArray<FLinkBatch>& Batches)
 {
 	TArray<TUniquePtr<FPending>> Batch;
-	int64 BatchBytes = 0;
-	const int64 Cap = FMath::Max<int64>(Bundle.Settings.BatchMegabytes, 256) * 1024 * 1024;
+	TArray<FString> BatchPackages;
+	uint64 BatchEstimate = 0;
+	int64 BatchTriangles = 0;
+	const uint64 Budget = static_cast<uint64>(FMath::Max<int64>(Bundle.Settings.BatchMegabytes, 256)) * 1024 * 1024;
+
+	// Finishes every pending compile, saves and unloads the packages built since the last release, and collects garbage.
+	TArray<FString> Unsaved;
+	const auto Release = [&]()
+	{
+		FLinkStepTimer Timer(Steps, TEXT("release_memory"));
+		FStaticMeshCompilingManager::Get().FinishAllCompilation();
+		TArray<UPackage*> Packages;
+		for (const FString& Name : Unsaved)
+		{
+			if (UPackage* Package = FindPackage(nullptr, *Name))
+			{
+				Packages.Add(Package);
+			}
+		}
+		if (!Packages.IsEmpty())
+		{
+			UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+			FText Problem;
+			UPackageTools::UnloadPackages(Packages, Problem);
+		}
+		Unsaved.Reset();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	};
+
+	// Builds what is waiting, notes its memory, and releases memory first when the editor is running low.
+	const auto Flush = [&]()
+	{
+		if (Batch.IsEmpty())
+		{
+			return;
+		}
+		FLinkBatch Report;
+		Report.Meshes = Batch.Num();
+		Report.Triangles = BatchTriangles;
+		Report.EstimateBytes = BatchEstimate;
+		Report.UsedBefore = FPlatformMemory::GetStats().UsedPhysical;
+		const double Start = FPlatformTime::Seconds();
+		BuildBatch(Bundle, Batch, Results, Steps);
+		for (const FString& Name : BatchPackages)
+		{
+			Unsaved.Add(Name);
+		}
+		BatchPackages.Reset();
+		const FPlatformMemoryStats After = FPlatformMemory::GetStats();
+		Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
+		Report.UsedAfter = After.UsedPhysical;
+		Report.PeakBytes = After.PeakUsedPhysical;
+		if (After.AvailablePhysical < kLinkFreeFloorBytes * 2)
+		{
+			Release();
+			Report.bReleased = true;
+		}
+		else
+		{
+			FLinkStepTimer Timer(Steps, TEXT("collect_garbage"));
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
+		Batches.Add(Report);
+		Batch.Reset();
+		BatchEstimate = 0;
+		BatchTriangles = 0;
+	};
 
 	for (const FLinkMesh& Source : Bundle.Meshes)
 	{
@@ -576,6 +645,28 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			continue;
 		}
 
+		// The memory gate: never start a build that the estimate says would cross the free floor.
+		const uint64 Estimate = static_cast<uint64>(FMath::Max<int64>(Source.Triangles, 1)) * kLinkBytesPerTriangle;
+		const bool bLarge = Estimate >= Budget / 2;
+		if (!Batch.IsEmpty()
+			&& (bLarge || BatchEstimate + Estimate > Budget
+				|| FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + BatchEstimate + Estimate))
+		{
+			Flush();
+		}
+		if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Estimate)
+		{
+			Release();
+			if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Estimate)
+			{
+				Failed.Message = FString::Printf(TEXT("Not enough free memory to build %s: about %llu MB needed above a floor of %llu MB."),
+					*Source.Asset, Estimate / (1024 * 1024), kLinkFreeFloorBytes / (1024 * 1024));
+				Failed.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
+				Results.Add(Failed);
+				continue;
+			}
+		}
+
 		TUniquePtr<FPending> Pending = MakeUnique<FPending>();
 		Pending->Source = &Source;
 		Pending->Start = Start;
@@ -593,7 +684,6 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			{
 				Failed.Message = Error.IsEmpty() ? TEXT("The mesh has no usable triangles.") : Error;
 			}
-			BatchBytes += File.Num() * 4;
 		}
 		if (!Failed.Message.IsEmpty())
 		{
@@ -611,14 +701,17 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			SetMeshSettings(Mesh, Bundle, Source, Pending->Descriptions.Num(), bHasUv1, bHasTangents, bBigUv);
 		}
 		Batch.Add(MoveTemp(Pending));
-
-		if (BatchBytes >= Cap)
+		BatchPackages.Add(PackagePath);
+		BatchEstimate += Estimate;
+		BatchTriangles += Source.Triangles;
+		if (bLarge)
 		{
-			BuildBatch(Bundle, Batch, Results, Steps);
-			BatchBytes = 0;
-			FLinkStepTimer Timer(Steps, TEXT("collect_garbage"));
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			Flush();
 		}
 	}
-	BuildBatch(Bundle, Batch, Results, Steps);
+	Flush();
+	if (!Unsaved.IsEmpty() && FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes * 2)
+	{
+		Release();
+	}
 }

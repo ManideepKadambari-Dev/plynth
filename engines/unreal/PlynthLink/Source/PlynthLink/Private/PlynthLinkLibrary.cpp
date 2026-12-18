@@ -31,7 +31,7 @@ namespace
 		return FPaths::Combine(FPaths::GetPath(BundlePath), Base + TEXT("_link_result.json"));
 	}
 
-	bool WriteResult(const FString& Path, bool bOk, const FLinkSteps& Steps, const TArray<FLinkMeshResult>& Meshes, uint64 PeakBytes)
+	bool WriteResult(const FString& Path, bool bOk, const FLinkSteps& Steps, const TArray<FLinkMeshResult>& Meshes, uint64 PeakBytes, const TArray<FLinkBatch>& Batches)
 	{
 		TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 		Root->SetStringField(TEXT("format"), TEXT("plynth-link-result"));
@@ -59,6 +59,21 @@ namespace
 		}
 		Root->SetArrayField(TEXT("meshes"), MeshValues);
 		Root->SetNumberField(TEXT("peak_bytes"), static_cast<double>(PeakBytes));
+		TArray<TSharedPtr<FJsonValue>> BatchValues;
+		for (const FLinkBatch& Batch : Batches)
+		{
+			TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+			Object->SetNumberField(TEXT("meshes"), Batch.Meshes);
+			Object->SetNumberField(TEXT("triangles"), static_cast<double>(Batch.Triangles));
+			Object->SetNumberField(TEXT("estimate_bytes"), static_cast<double>(Batch.EstimateBytes));
+			Object->SetNumberField(TEXT("used_before"), static_cast<double>(Batch.UsedBefore));
+			Object->SetNumberField(TEXT("used_after"), static_cast<double>(Batch.UsedAfter));
+			Object->SetNumberField(TEXT("peak_bytes"), static_cast<double>(Batch.PeakBytes));
+			Object->SetNumberField(TEXT("ms"), Batch.Ms);
+			Object->SetBoolField(TEXT("released"), Batch.bReleased);
+			BatchValues.Add(MakeShared<FJsonValueObject>(Object));
+		}
+		Root->SetArrayField(TEXT("batches"), BatchValues);
 
 		FString Text;
 		TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Text);
@@ -82,6 +97,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	ResultPath = ResultPathOf(BundlePath);
 	FLinkSteps Steps;
 	TArray<FLinkMeshResult> Meshes;
+	TArray<FLinkBatch> Batches;
 	FLinkBundle Bundle;
 	FString Error;
 	bool bOk = true;
@@ -95,7 +111,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	}
 	else
 	{
-		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps);
+		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches);
 		for (const FLinkMeshResult& Mesh : Meshes)
 		{
 			bOk &= Mesh.State != TEXT("failed");
@@ -111,6 +127,6 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 		}
 	}
 	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-	bOk &= WriteResult(ResultPath, bOk, Steps, Meshes, Stats.PeakUsedPhysical);
+	bOk &= WriteResult(ResultPath, bOk, Steps, Meshes, Stats.PeakUsedPhysical, Batches);
 	return bOk;
 }
