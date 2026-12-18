@@ -5,6 +5,7 @@
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/NativeLibrarySend.h"
 #include "plynth/core/native/NativeOpenings.h"
+#include "plynth/core/native/NativeParts.h"
 
 #include <set>
 
@@ -60,6 +61,12 @@ public:
         if (const NativeOpeningsOutcome openings = writeNativeOpenings(scene, made.bundle, state->staging, scene.building); !openings.status.ok()) {
             return openings.status;
         }
+
+        // The parts file: the kind and the places of every library asset, which the Unreal link reads.
+        const NativePartsOutcome parts = writeNativeParts(scene, made.bundle, state->staging, scene.building);
+        if (!parts.status.ok()) return parts.status;
+        state->partsFileName = parts.fileName;
+        state->partsPlacements = parts.placements;
 
         // The library manifest of the building's library assets, from the scene, with no Blender.
         if (library) {

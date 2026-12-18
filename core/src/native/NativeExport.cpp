@@ -462,6 +462,10 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;
+    if (!state.partsFileName.empty()) {
+        report.partsData = exportDir / pathFromUtf8(state.partsFileName);
+        report.partsPlacements = state.partsPlacements;
+    }
     if (!state.libraryManifestName.empty()) report.libraryManifestFile = exportDir / pathFromUtf8(state.libraryManifestName);
     report.libraryMade = state.libraryMade;
     report.libraryReused = state.libraryReused;
