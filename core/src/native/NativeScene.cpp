@@ -106,6 +106,8 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         const std::size_t m = scene.instances[i].mesh;
         if (m >= scene.meshes.size()) continue;
+        // The far version is not a component of the Blueprint; the link sends it on its own.
+        if (scene.instances[i].group == "far") continue;
         if (firstUse[m] < 0) firstUse[m] = static_cast<int>(i);
         ++uses[m];
     }
@@ -181,7 +183,7 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         const NativeInstance& instance = scene.instances[i];
         if (instance.mesh >= scene.meshes.size()) continue;
-        if (instance.opening) continue;
+        if (instance.opening || instance.group == "far") continue;
         placed[instance.mesh].push_back(i);
     }
     for (const auto& [m, list] : placed) {
