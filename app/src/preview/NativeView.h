@@ -80,8 +80,6 @@ public:
     std::size_t group = 0;
     std::size_t batch = 0;
     std::size_t mesh = 0;
-    std::vector<float> lowZ;   // per instance, the lowest point in Plynth world metres
-    std::vector<float> highZ;  // per instance, the highest point
     std::array<float, 3> boxLow{0, 0, 0};   // Plynth world box of every instance
     std::array<float, 3> boxHigh{0, 0, 0};
     bool realized = false;
@@ -142,7 +140,7 @@ private:
     void buildTable(NativeBatch& batch);
     void rebuildTables();
     void applyLevels();
-    bool instanceShown(const NativeBatch& batch, std::size_t instance) const;
+    bool batchShown(const plynth::ViewBatch& batch) const;
 
     std::shared_ptr<const plynth::ViewScene> view_;
     std::vector<NativeBatch*> items_;
