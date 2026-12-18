@@ -46,9 +46,9 @@
 2. **Detect or draw the walls.** Sliders find the walls in the image and you fix the result by hand. Or draw them yourself.
 3. **Add rooms and openings.** Rooms get names, types and areas. Doors, windows and gaps go into the walls.
 4. **Furnish.** Place furniture, lights, stairs, roofs and materials from the catalogs, or furnish a room in one step.
-5. **Build.** One click. Blender runs in the background with no window and makes the geometry, materials and collision.
+5. **Build.** One click. Blender runs in the background with no window and makes the geometry, materials and collision. The preview native engine does the same with no Blender.
 6. **Check.** Look at the building in the 3D view and read the quality checks: scale, naming, UVs, textures, triangles and more.
-7. **Export or send to Unreal.** Write an FBX or a GLB, or send the building straight into the Unreal project you have open.
+7. **Export or send to Unreal.** Write a GLB, or send the building straight into the Unreal project you have open.
 
 | | | |
 |:---:|:---:|:---:|
@@ -64,7 +64,8 @@ The plan is kept in metres in a plain JSON project. You install Blender once. Pl
 - **Finished buildings, not blockouts.** Walls with cut openings, doors and windows, floors, ceilings, stairs, roofs, trim, furniture, materials and collision come out of one build.
 - **Every part can be yours.** Columns, pergolas, awnings, frames, bands, cornices, doors, windows, stairs, railings and furniture can each be swapped for a model from your own library. Plynth's own part is the fallback when no model is set or it cannot fit.
 - **Checked before it is written.** Quality checks cover scale, transforms, naming, UVs, texture sharpness, triangles and materials, and `plynth check` scores an export against a quality target.
-- **FBX and GLB.** A plain FBX any 3D tool can open, or one GLB with its materials and textures inside.
+- **GLB.** One GLB any 3D tool can open, with its materials and textures inside.
+- **Native build (preview).** An optional build engine that works inside Plynth with no Blender, and writes the GLB and the Unreal hand-off much faster. Blender stays the default.
 - **Lighter exports with the same look.** Repeated items share one mesh, equal materials and pictures are written once, and nothing visible changes.
 - **A shared Unreal library.** One master material, material instances, and every shared asset and texture go once into `Content/Plynth/Library/`. A second building sends only what is new.
 - **Nanite ready.** Building meshes are split by floor and arrive in Unreal with Nanite on, at full detail.
@@ -113,7 +114,7 @@ You need:
 - Windows 10 or 11, 64-bit.
 - [Blender](https://www.blender.org/download/) 4.2 or newer. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
 - The Microsoft Visual C++ runtime (x64), if your PC does not have it yet. The installer links to Microsoft's page.
-- Unreal Engine 5.8 or newer with the Python Editor Script Plugin, only if you use the Unreal Engine link.
+- Unreal Engine 5.8 or newer with the Python Editor Script Plugin, only if you use the Unreal Engine link. The link installs the small Plynth Link plugin (MIT license) into your project on the first send; restart Unreal after that first install.
 
 [Setting up Plynth](docs/SETUP.md) explains the setup check, Blender and the library folder.
 
@@ -176,7 +177,7 @@ An edit session lets the app and a script work on the same project without overw
 
 ## What is coming
 
-Plynth is an alpha. Plans can change. The live link is for Unreal Engine; other engines get a plain FBX or GLB.
+Plynth is an alpha. Plans can change. The live link is for Unreal Engine; other engines get a plain GLB.
 
 Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones). Every release opens projects saved by older releases and keeps your old files in a backup folder (see [Compatibility](docs/COMPATIBILITY.md)). Keep a copy of projects you care about.
 

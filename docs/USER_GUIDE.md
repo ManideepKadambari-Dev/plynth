@@ -56,8 +56,8 @@ MyApartment/
   plan.json         all marks
   export-options.json  your group edits and the Unreal link switches (only once you change one)
   plans/            floor1.png, floor2.png
-  build/            building.blend, building.fbx, build.json, blender.log
-  export/           FBX files, Textures/, reports
+  build/            building.blend, building.fbx or building.glb, build.json, blender.log
+  export/           GLB files, reports
   renders/          images for checking results
   autosave/         a recovery copy of unsaved work
 ```
@@ -1446,7 +1446,7 @@ The 3D view shows the materials, metal and see-through glass included, on furnit
 Everything is written into the project's `build` folder:
 
 - `building.blend`, the Blender file. Open it in Blender with **Build > Open building.blend in Blender**, edit it, render it.
-- `building.fbx`, the whole building in one file.
+- `building.fbx`, the whole building in one file (Blender engine). A native build writes `building.glb` instead.
 - `preview`, a folder with one file for each floor, one for the slab above it and one for its roofs, and `parts.json` that lists them. The 3D view loads these so it can hide roofs and floors. They are written after `building.fbx`. If they cannot be written, the 3D view loads `building.fbx` instead.
 - `materials.json`, written next to the FBX. It tells the 3D view which image maps each material uses.
 - `textures`, the plain neutral images for surfaces that have no material.
@@ -1457,6 +1457,17 @@ Everything is written into the project's `build` folder:
 - `job.json`, `result.json` and `blender.log`, for finding out what went wrong.
 
 **Build > Open build folder** opens it in Explorer. The `build` folder can be deleted at any time. Plynth writes each model file under a temporary name and renames it at the end, so a failed build keeps the last good files.
+
+### Build engine
+
+Plynth has two ways to make the building. Choose one in **Settings** (the machine settings page), under **Build engine**.
+
+- **Blender** is the default and the proven one. It makes every part Plynth can draw.
+- **Native (preview)** builds inside Plynth, on all the cores of your PC, with no Blender. It writes `build\building.glb` and exports GLB from it. It is much faster, but it is a preview: it is not yet checked part by part against the Blender result, so a part can look a little different or be missing. Keep Blender for work you ship.
+
+The choice applies to the next build and export. The build log says "Native (preview)" when that engine ran. A project built with one engine can be built again with the other. `plynth parity` builds a project with both and compares them. Native becomes the default only when the comparison passes for every part and the owner says so. The command line takes `--engine blender` or `--engine native` on `build`, `export` and `link unreal send`. See "Build engine" in the [Command line guide](CLI_GUIDE.md).
+
+Native needs no Blender, but a library asset saved as a `.blend` file has to be converted once first. See "Converting the library to GLB".
 
 You can also build from a terminal with `plynth build`. See the [Command line guide](CLI_GUIDE.md). A build from there and a build from the app give the same result.
 
@@ -1482,6 +1493,15 @@ The background is the theme's ground color, the same as behind the plan, and the
 The overlay on the plan draws only the shown floor.
 
 Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B)". That is not an error. When a project is opened again, the 3D view shows the last build, with the files in `preview` when they are there and `building.fbx` when they are not.
+
+### Large buildings in the 3D view
+
+A native build (see "Build engine") is drawn from `build\building.glb`. A big building such as a tower or a street of copies stays light, and nothing in the exported files is made smaller by it:
+
+- **Shared meshes are drawn once.** Ten identical chairs, or every window of one kind, are one mesh drawn ten times.
+- **Interiors load when you need them.** You see the outside of the building first. The inside of a floor loads when the camera goes into that floor, or when you cut the view to it with **View > Cut 3D at the shown floor**.
+- **Far things are simpler.** Meshes far from the camera are drawn with fewer triangles, and pictures are shown at the size the screen needs and at full size when you come close. These are for the view only. The GLB and the Unreal send keep full detail and full size pictures.
+- **A memory budget.** The view uses at most a quarter of your free memory. When the building needs more, a line says "This building needs about ... to show in full, more than the view's budget of ...", and the interiors stay unloaded until you go inside or cut to a floor. Close other programs to give the view more room.
 
 ## Sun and sky
 
@@ -1581,11 +1601,19 @@ While the Graphics driver row says Missing, the Build button opens the setup che
 
 ## Setup check and the library
 
-Before you import models, Plynth needs Blender, a library folder and a projects folder. **Help > Setup check** shows what is ready and what is not, and it opens by itself on the first run. If Blender is missing, press **Get Blender for me** to download the official portable Blender from blender.org (checked against its checksum and kept in the Plynth folder), or install Blender yourself. Every item is explained in [Setting up Plynth](SETUP.md). The Graphics driver item is checked by the app when it starts, and it decides whether Build is allowed.
+Before you import models, Plynth needs Blender, the BlenderKit add-on signed in, a library folder and a projects folder. **Help > Setup check** shows what is ready and what is not, and it opens by itself on the first run. If Blender is missing, press **Get Blender for me** to download the official portable Blender from blender.org (checked against its checksum and kept in the Plynth folder), or install Blender yourself. Every item is explained in [Setting up Plynth](SETUP.md). The Graphics driver item is checked by the app when it starts, and it decides whether Build is allowed.
 
 The **library** is one folder on your computer that holds your assets catalog. It is shared by all projects. Choose or create it in the setup check. **Catalog > Open library folder** opens it in Explorer.
 
 When you pick a folder that is not a library yet, the setup check says why and asks "Make a new library in this folder?". **Yes** sets the folder up as a new library. **Cancel** leaves things as they were, so a wrong pick does no harm.
+
+## Converting the library to GLB
+
+The native engine, the 3D view and the Unreal send read library assets from a GLB file, so they never open Blender. Plynth makes that file once for each asset: `asset.glb`, with `asset-glb.json` and a `textures` folder, in the asset's own folder. Your `asset.blend` stays as it is.
+
+- **Automatic.** An asset is converted the first time a build or send needs it. A `.fbx`, `.glb`, `.gltf` or `.obj` asset converts without Blender. A `.blend` or USD asset needs Blender once.
+- **All at once.** Run `plynth library convert --all` to convert the whole library in one go, or `plynth library convert <asset>` for one. Assets that are already current are skipped. See "library convert" in the [Command line guide](CLI_GUIDE.md).
+- **If it fails.** A native build with an unconverted `.blend` asset and no Blender says the asset was not converted. Install Blender (see the setup check), or convert the asset where Blender is found.
 
 ## Updates
 
@@ -2166,7 +2194,7 @@ The texture paths in the file point into your library. If you move the library, 
 Export is a page, the third step of the top bar after Plan and 3D. Click **Export**, press **3**, or press Ctrl+Shift+X. The page says **Check the building, then send it where it goes next.** and holds one card for each place the building can go:
 
 - **Unreal Engine**: link to your open Unreal project and send the building, as a modular kit too unless you turn that off. See "The Unreal Engine link".
-- **Plain FBX or GLB**: write the plain files for any tool. See "Exporting". It has **Check**, **Export** and, when a check failed, **Export anyway...**.
+- **Plain GLB**: write the plain files for any tool. See "Exporting". It has **Check**, **Export** and, when a check failed, **Export anyway...**.
 - **Project pack**: **Pack project...** makes one file you can move to another machine.
 - **Quality checks**: the result of the last check or export. Click a finding to see it on the plan.
 - **Material slots**: the slot names of the last export, each with **Copy**.
@@ -2177,11 +2205,11 @@ Some people like to keep the export on a second screen. Choose **View > Export i
 
 ## Exporting
 
-Exporting turns the last build into plain FBX or GLB files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.blend` as it is, hand edits included, so build first.
+Exporting turns the last build into plain GLB files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.blend` as it is, hand edits included, so build first.
 
 **To export**, open the Export page with **Export** in the top bar or **View > Export page** (Ctrl+Shift+X) and press **Export**, or press Ctrl+E, or use **Build > Export**. First the quality checks run (see "The quality gate"). If none failed, the files are written. If the project has not been built, the page says "Build the project first." and has a **Build** button.
 
-**Check export** (Ctrl+Shift+E, or the **Check** button) runs the same checks and writes no FBX and no textures. Use it to see what is wrong before you export.
+**Check export** (Ctrl+Shift+E, or the **Check** button) runs the same checks and writes no files and no textures. Use it to see what is wrong before you export.
 
 The export runs in the background with a progress line and a **Cancel** button. It cannot start while a build is running, and a build cannot start while it runs.
 
@@ -2189,12 +2217,12 @@ The export runs in the background with a progress line and a **Cancel** button. 
 
 Everything goes into the project's `export` folder:
 
-- A single project: `<Name>.fbx` (or `<Name>.glb`), named after the project. A project called "My Flat 2" gives `My_Flat_2.fbx`. Walls, floors, ceilings, slabs, stairs, roofs, doors, windows and furniture are all in it. It has no collision shapes. Light markers are not in the plain FBX; they go to game engines through the engine link.
-- A grouped project: one FBX for each group, named `<Name>_<Group>.fbx`, for example `My_Flat_2_Walls.fbx`. See "Grouped export".
-- `Textures`, the images the FBX uses and no others. Not written for a GLB or an FBX with its textures inside. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
+- A single project: `<Name>.glb`, named after the project. A project called "My Flat 2" gives `My_Flat_2.glb`. Walls, floors, ceilings, slabs, stairs, roofs, doors, windows and furniture are all in it. It has no collision shapes. Light markers are not in the plain export; they go to game engines through the engine link.
+- A grouped project: one GLB for each group, named `<Name>_<Group>.glb`, for example `My_Flat_2_Walls.glb`. See "Grouped export".
+- `Textures`, only when you turn off **Textures inside the file**. A GLB holds its pictures inside by default. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
 - `export_report.json`, the report of the last export. It lists the checks, the files and the time.
 
-The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
+A GLB with its textures inside is one file, so you can copy or move it anywhere. If you write the pictures out instead, keep `Textures` beside the file. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
 
 **Open folder** on the Export page, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
@@ -2204,10 +2232,9 @@ The Export page shows the last export: when it ran, how long it took, the result
 
 The **File format** menu on the Export page picks the file the plain export writes. It is saved with the project, and the command line reads the same choice (see `plynth export format` in the [command line guide](CLI_GUIDE.md)).
 
-- **FBX** is the default and works as before: one file, with its pictures in the `Textures` folder beside it. Tick **Textures inside the file** to put every picture inside the FBX instead. The export is then one file, and no `Textures` folder is written. The materials file still names the pictures.
-- **GLB** (binary glTF 2.0) is one file with its meshes, its full materials (base colour, occlusion, roughness, metallic, normal, glow and opacity) and its pictures inside. It opens with the same look in Blender, Godot, web viewers and other glTF tools. A GLB always holds its textures, so the box is ticked and cannot be cleared. Plynth does not compress a GLB in a way that loses anything.
+- **GLB** (binary glTF 2.0) is one file with its meshes, its full materials (base colour, occlusion, roughness, metallic, normal, glow and opacity) and its pictures inside. It opens with the same look in Blender, Godot, web viewers and other glTF tools. A GLB holds its textures inside by default. Plynth does not compress a GLB in a way that loses anything.
 
-An FBX has no standard place for roughness or metallic. With textures inside, the file is set up for the best result in Blender and Unreal, and other tools may show those two maps as plain pictures. The export report says what common tools read from the file you chose. A game engine link, such as the Unreal Engine link, always uses FBX, whatever the menu says.
+FBX export was removed in 0.7.0. GLB is the one file format for the plain export, and it keeps roughness and metallic as they are. An old project that had FBX saved shows GLB. A script that asks for `--format fbx` is told that FBX export was removed. Unreal gets its building through the Plynth Link plugin, not through a file you import by hand. See "The Plynth Link plugin".
 
 Both formats get the same shaping, names and quality checks. The file's name takes the format's ending, for example `My_Flat_2.glb`.
 
@@ -2424,7 +2451,7 @@ The material value check warns about plain values no real material has: a base c
 
 The Unreal Engine link puts your building into the Unreal project you have open, and updates it after every build. It is on the Export page, in the **Unreal Engine** card. It works with Unreal Engine 5.8 or newer on Windows.
 
-The plain export does not change. The link is a separate step that sends the building straight into Unreal, so you do not import an FBX by hand.
+The plain export does not change. The link is a separate step that sends the building straight into Unreal, so you do not import a file by hand.
 
 ### One-time setup in Unreal
 
@@ -2434,6 +2461,16 @@ Do this once for each Unreal project:
 2. Open **Edit > Project Settings**, go to **Plugins > Python**, and turn on **Enable Remote Execution**.
 
 Leave the settings at their defaults. Plynth finds the open editor on your own PC.
+
+### The Plynth Link plugin
+
+The first send also puts a small editor plugin, **Plynth Link**, into your Unreal project (in its `Plugins` folder). It builds the meshes in Unreal from the files Plynth sends, so Unreal makes each mesh once, in batches that keep memory low, and keeps a cache: a mesh that did not change since the last send is not built again, and library assets are built the same way. Plynth Link is free software under the MIT license, with its own `LICENSE` file in the plugin folder. The rest of Plynth keeps its own license.
+
+- **Install.** Nothing to do by hand. The send copies the plugin and switches it on in the project's `.uproject` file. The first time, Unreal has to load it, so **restart Unreal after the first send** and send again. Later sends need no restart.
+- **Each Unreal version.** A plugin only loads in the Unreal minor version it was built for, so Plynth installs the one for your project's version (for example 5.8). If it has no ready version for yours, Unreal builds the plugin from its sources when it opens the project. That needs Visual Studio with the C++ tools, and takes a few minutes the first time.
+- **Remove.** Delete the `Plugins\PlynthLink` folder of the project. The buildings already in the project stay.
+
+Use the native engine for a send (`Build engine: Native (preview)`, or `plynth link unreal send --engine native`) and Plynth needs no Blender for it.
 
 ### Sending the building
 
@@ -2917,15 +2954,15 @@ To put your own material on one part, open the mesh in Unreal, find the slot in 
 
 Plynth's own instances (`MI_<name>`) are not swaps. An older build's `MI_<Slot>` assets are removed at the next send, like any asset the building no longer has.
 
-## Importing the FBX into another tool
+## Importing the GLB into another tool
 
-This is advice, since Plynth does not run your tool. Import `<Name>.fbx`, or every group file, with these steps:
+This is advice, since Plynth does not run your tool. Import `<Name>.glb`, or every group file, with these steps:
 
-- Keep the `Textures` folder beside the FBX when you import, so the tool finds the images.
+- A GLB has its pictures inside. If you wrote them out, keep the `Textures` folder beside the file when you import.
 - Each object stays its own mesh, named as in the file, for example `f1_Walls` or `sofa_i1`. Keep them separate if your tool offers a combine option.
 - The group files all share the building's origin, so import them at the same location and they line up.
 
-Repeated furniture becomes separate meshes in the FBX. Ten identical chairs are ten meshes. The Unreal Engine link (see "Unreal Engine link") does the Unreal import for you and uses the Unreal naming rules (`SM_` meshes, `UCX_` collision, `T_` textures).
+Repeated furniture shares one mesh in the GLB, placed once for each copy, so ten identical chairs are one mesh used ten times. The Unreal Engine link (see "Unreal Engine link") does the Unreal import for you and uses the Unreal naming rules (`SM_` meshes, `UCX_` collision, `T_` textures).
 
 ## Furniture materials
 
