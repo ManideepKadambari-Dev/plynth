@@ -1,5 +1,7 @@
 #include "StepSupport.h"
 
+#include "../NativeWeld.h"
+
 namespace plynth {
 
 namespace {
@@ -179,6 +181,7 @@ bool makeRoof(NativeBuildContext& context, const FloorBuild& floor, const RoofBu
                        " faces that could not be built (" + skippedWhy + ").",
                    floor.id, owner, "roofs");
     }
+    nativeweld::healTJunctions(mesh);
     mesh.name = name;
     context.objects.push_back(workObject(name, "roof", floor.id, floor.id, "shell", false, std::move(mesh)));
     ++context.counts.roofs;

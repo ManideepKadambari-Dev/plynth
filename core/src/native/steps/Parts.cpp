@@ -1,4 +1,5 @@
 #include "StepSupport.h"
+#include "Shells.h"
 
 namespace plynth {
 
@@ -267,9 +268,18 @@ bool isInterior(const std::string& kind)
 void buildPart(NativeBuildContext& context, const BuildPart& part, const Id& floor)
 {
     if (part.shell) {
-        addProblem(context, "part_failed", BuildSeverity::Warning,
-                   "The " + part.kind + " " + part.object + " is a shell building, which the native engine does not build yet.", floor,
-                   part.id, "parts");
+        ShellMesh shell;
+        std::string why;
+        if (!buildShellMesh(part, shell, why)) {
+            addProblem(context, "part_failed", BuildSeverity::Warning, "The " + part.kind + " " + part.object + " could not be built: " + why,
+                       floor, part.id, "parts");
+            return;
+        }
+        for (const auto& [code, message] : shell.warnings) addProblem(context, code, BuildSeverity::Warning, message, floor, part.id, "parts");
+        NativeWorkObject object = workObject(part.object, part.kind, part.id, floor, "shell", false, std::move(shell.mesh));
+        object.bevel = false;
+        object.hulls = std::move(shell.hulls);
+        context.objects.push_back(std::move(object));
         return;
     }
     NativeMesh mesh;

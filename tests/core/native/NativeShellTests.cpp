@@ -50,12 +50,12 @@ std::set<std::string> expectedObjects(const BuildPlan& plan)
         }
         if (f < plan.floorParts.size()) {
             for (const BuildPart& part : plan.floorParts[f]) {
-                if (!part.shell) names.insert(part.object);
+                names.insert(part.object);
             }
         }
     }
     for (const BuildPart& part : plan.siteParts) {
-        if (!part.shell) names.insert(part.object);
+        names.insert(part.object);
     }
     return names;
 }
