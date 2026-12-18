@@ -24,7 +24,7 @@ namespace
 	const int32 BatchFiles = 32;
 
 	// The compression a texture of a role gets, the same table the Python link applies afterwards.
-	TextureCompressionSettings CompressionOf(const FString& Role, int32 Bits)
+	TextureCompressionSettings CompressionOf(const FString& Role, int32 Bits, bool bFromFiles = false)
 	{
 		if (Role == TEXT("normal") || Role == TEXT("coat_normal"))
 		{
@@ -32,7 +32,8 @@ namespace
 		}
 		if (Role == TEXT("height"))
 		{
-			return Bits == 16 ? TC_HDR : TC_Grayscale;
+			// A library texture is checked against grayscale whatever its depth, as the usual import left it.
+			return Bits == 16 && !bFromFiles ? TC_HDR : TC_Grayscale;
 		}
 		if (Role == TEXT("base_color") || Role == TEXT("emission") || Role == TEXT("specular_tint") || Role == TEXT("sheen_tint")
 			|| Role == TEXT("subsurface_radius"))
@@ -220,7 +221,7 @@ void ImportTexturesFast(const FString& Folder, const TArray<FFastTexture>& Textu
 		Texture->Source.Init(Pixels.Width, Pixels.Height, 1, 1, Pixels.Format, Pixels.Raw.GetData());
 		Pixels.Raw.Empty();
 		const bool bNormal = Item.Role == TEXT("normal") || Item.Role == TEXT("coat_normal");
-		Texture->CompressionSettings = CompressionOf(Item.Role, Pixels.Bits);
+		Texture->CompressionSettings = CompressionOf(Item.Role, Pixels.Bits, true);
 		Texture->SRGB = Item.Role == TEXT("base_color") || Item.Role == TEXT("emission") || Item.Role == TEXT("specular_tint")
 			|| Item.Role == TEXT("sheen_tint");
 		Texture->bFlipGreenChannel = bNormal;
