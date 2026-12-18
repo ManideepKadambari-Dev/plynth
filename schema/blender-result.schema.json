@@ -194,6 +194,8 @@
           "items": { "$ref": "#/definitions/assetMaterialMaps" }
         },
         "blend_file": { "const": "asset.blend" },
+        "glb_file": { "description": "0.7.0. asset.glb, written in the same session when the job has convert_glb. Missing when it was not asked for or failed (warning glb_failed).", "const": "asset.glb" },
+        "glb_manifest_file": { "const": "asset-glb.json" },
         "fbx_file": { "description": "asset.fbx for the live preview, or null when its export failed (warning fbx_failed).", "enum": ["asset.fbx", null] },
         "picked_file": { "description": "The model used from inside a zip, relative to the zip. Null for other sources.", "type": ["string", "null"] },
         "size": { "$ref": "#/definitions/size" },
