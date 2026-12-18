@@ -308,6 +308,29 @@ void buildPart(NativeBuildContext& context, const BuildPart& part, const Id& flo
     context.objects.push_back(std::move(object));
 }
 
+// Builds the skirting, cornices, casings and sills of a floor and the railings and guards of its stairs. Each is one
+// object skinned from its sweeps, as the Blender build makes them.
+void buildFinish(NativeBuildContext& context, const FloorFinish& finish)
+{
+    const auto make = [&](const std::string& object, const std::string& kind, const Id& id, const Id& floor, const std::string& slot,
+                          const std::vector<Sweep>& sweeps) {
+        BuildPart part;
+        part.object = object;
+        part.kind = kind;
+        part.id = id;
+        part.bevel = false;
+        for (const Sweep& sweep : sweeps) part.sweeps.push_back({sweep, slot});
+        if (part.sweeps.empty()) return;
+        buildPart(context, part, floor);
+    };
+    for (const TrimBuild& trim : finish.trim) {
+        make(trimObjectName(finish.floor, trim.kind), "trim", finish.floor, finish.floor, finish.trimSlot, trim.sweeps);
+    }
+    for (const StairRailing& railing : finish.railings) {
+        make(railingObjectName(railing), railing.kind, railing.stair, railing.floor, finish.railingSlot, railing.sweeps);
+    }
+}
+
 class PartsStep final : public NativeStep {
 public:
     std::string_view id() const override { return "parts"; }
@@ -323,6 +346,10 @@ public:
                 if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
                 buildPart(context, part, plan.floors[f].id);
             }
+        }
+        for (const FloorFinish& finish : plan.finish) {
+            if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
+            buildFinish(context, finish);
         }
         for (const BuildPart& part : plan.siteParts) {
             if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
