@@ -29,6 +29,27 @@ def plugin_ready():
         return False
 
 
+# Returns the plugin's function library when it is loaded and reads this protocol, else None. The memory helpers of the
+# texture imports come from it.
+def plugin_library():
+    if not plugin_ready():
+        return None
+    import unreal
+    library = unreal.PlynthLinkLibrary
+    return library if hasattr(library, "wait_for_memory") and hasattr(library, "finish_texture_batch") else None
+
+
+# Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
+# plugin builds every mesh of the entry from the bundle.
+def is_bundle_file(name):
+    return str(name).endswith("_link.json")
+
+
+# Returns True when the job's meshes come from the link bundle, so a moving piece's mesh sits in Meshes with the rest.
+def bundle_job(job):
+    return any(is_bundle_file(mesh.get("file", "")) for mesh in job.get("meshes") or [])
+
+
 # Returns the path of the job's link bundle, or None when the export wrote none. The bundle sits beside the assembly
 # file and shares its stem.
 def bundle_path(ctx):
@@ -108,7 +129,7 @@ def prepare(ctx, names, items=()):
         from . import user_slots
         for entry in entries:
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
-        ok, result_path = unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures)
+        result_path = bundle_result_path(unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures))
     except Exception as error:
         ue.warn("the Plynth Link plugin failed (%s), so the meshes are imported from their FBX files" % error)
         return getattr(ctx, "link_run", None)
@@ -160,6 +181,18 @@ def library_state(ctx, path):
     return run.library.get(path) if run is not None else None
 
 
+# Returns what the plugin did with the mesh at a package path, "built" or "cached", or None when it did nothing with it.
+# Works for the building's meshes and for library meshes.
+def state_of_path(ctx, path):
+    run = getattr(ctx, "link_run", None)
+    if run is None:
+        return None
+    if path in run.library:
+        return run.library[path]
+    folder, _, name = path.rpartition("/")
+    return run.meshes.get(name) if folder == ctx.meshes_folder else None
+
+
 # Returns what the plugin did with a mesh asset, "built" or "cached", or None when the FBX file has to be imported.
 def mesh_state(ctx, name):
     run = getattr(ctx, "link_run", None)
@@ -176,3 +209,11 @@ def mesh_hash(ctx, name):
 def texture_asset(ctx, file):
     run = getattr(ctx, "link_run", None)
     return run.textures.get(file) if run is not None else None
+
+
+# Unreal's Python returns a C++ function with a bool result and one out parameter as the out value alone when the
+# bool is true and None when it is false; older versions return both as a tuple. Gives the result file path or "".
+def bundle_result_path(answer):
+    if isinstance(answer, tuple):
+        return answer[-1] if answer and answer[0] else ""
+    return answer or ""

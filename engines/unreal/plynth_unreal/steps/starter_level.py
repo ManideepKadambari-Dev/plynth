@@ -41,7 +41,7 @@ def level_path(ctx):
 # with exposure and Lumen set for buildings, a reflection capture around the building and a player start in
 # front of the main door. A level that is already there is never touched, and the level the user has open is
 # left alone when it has changes that are not saved. The new level is saved. None of this is in the export files.
-@step("starter_level", 95, "level_failed", applies=wanted)
+@step("starter_level", 82, "level_failed", applies=wanted)
 def run(ctx):
     path = level_path(ctx)
     if ue.exists(path):
@@ -144,7 +144,9 @@ def make_fog(ctx):
     fog = ue.try_get(actor, "component")
     if fog is not None:
         ue.try_set(fog, "fog_density", FOG_DENSITY)
-        ue.try_set(fog, "volumetric_fog", True)
+        # The property was volumetric_fog up to 5.8 and is enable_volumetric_fog from 5.9.
+        name = "enable_volumetric_fog" if ue.try_get(fog, "enable_volumetric_fog") is not None else "volumetric_fog"
+        ue.try_set(fog, name, True)
         ue.try_set(fog, "start_distance", 2000.0)
     return actor
 

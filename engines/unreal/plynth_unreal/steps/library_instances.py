@@ -1,4 +1,5 @@
 import re
+import time
 
 from .. import instance_plan, library_manifest, light_scale, mesh_settings, ue
 from ..master import TAG_SHADING_MODE
@@ -14,6 +15,8 @@ from .library_meshes import asset_folder
 @step("library_instances", 75, "material_failed",
       applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
 def run(ctx):
+    started = time.monotonic()
+    ctx.texture_cache = {}
     made = {}
     for entry in ctx.library_docs:
         item = entry["item"]
@@ -27,6 +30,8 @@ def run(ctx):
         slots = dict((slot_key(slot["slot"]), slot["material"]) for slot in entry["doc"]["slots"])
         entries = dict((material["key"], material) for material in entry["doc"]["materials"])
         made[(item["id"], item["variant"])] = (keys, slots, entries)
+    ctx.texture_cache = None
+    instances_done = time.monotonic()
     waiting = getattr(ctx, "library_nanite", {})
     ctx.library_slot_plans = {}
     for (asset_id, variant, mesh_name), path in ctx.library_meshes.items():
@@ -35,6 +40,8 @@ def run(ctx):
         nanite_changed = mesh is not None and path in waiting and mesh_settings.set_nanite(mesh, waiting[path], apply=False)
         put_on_slots(ctx, mesh, keys, slots, nanite_changed)
         ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
+    ue.log("library instances: %.1f s making the material instances, %.1f s putting them on %d meshes" % (
+        instances_done - started, time.monotonic() - instances_done, len(ctx.library_meshes)))
 
 
 # Returns the form a slot name is looked up by: lower case, with every character the engine does not keep in a slot

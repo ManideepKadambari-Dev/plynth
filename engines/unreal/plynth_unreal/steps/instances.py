@@ -160,9 +160,20 @@ def texture_path(ctx, asset_name):
 def texture_stamps(ctx, wanted):
     stamps = {}
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(texture_path(ctx, asset_name))
+        texture = load_texture(ctx, texture_path(ctx, asset_name))
         stamps[parameter] = ue.get_tag(texture, ue.TAG_SOURCE) if texture is not None else ""
     return stamps
+
+
+# Returns a texture by path, loaded once for as long as ctx.texture_cache lives (a step that makes many instances sets it).
+# A texture used by hundreds of instances is then read from disk once.
+def load_texture(ctx, path):
+    cache = getattr(ctx, "texture_cache", None)
+    if cache is None:
+        return ue.load(path)
+    if path not in cache:
+        cache[path] = ue.load(path)
+    return cache[path]
 
 
 # Clears an instance and sets its parent, the switches, maps, values and property overrides of the plan.
@@ -173,7 +184,7 @@ def fill(ctx, instance, wanted, parent, mode=None):
     for name, state in wanted["switches"].items():
         library.set_material_instance_static_switch_parameter_value(instance, name, state)
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(texture_path(ctx, asset_name))
+        texture = load_texture(ctx, texture_path(ctx, asset_name))
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the texture %s, which was not imported."
                             % (instance.get_name(), asset_name))

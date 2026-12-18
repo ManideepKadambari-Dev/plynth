@@ -1271,6 +1271,11 @@ ExportReportRead readExportReport(const fs::path& projectFolder)
     return readExportReportFrom(exportFolder(projectFolder));
 }
 
+ExportReportRead readExportReportIn(const fs::path& folder)
+{
+    return readExportReportFrom(folder);
+}
+
 namespace {
 
 // Reads export_report.json in an export folder; the files it lists are in that folder.

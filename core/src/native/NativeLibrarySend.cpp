@@ -1,6 +1,7 @@
 #include "plynth/core/native/NativeLibrarySend.h"
 
 #include "../FileIo.h"
+#include "FileCopy.h"
 
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/ProjectFiles.h"
@@ -52,7 +53,12 @@ std::string fileSafe(const std::string& text)
 std::string keySafe(const std::string& text)
 {
     std::string out;
-    for (const char c : text) out.push_back(std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_');
+    // One character, not one byte, becomes one underscore, as the engine side names a slot.
+    for (const char c : text) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80 && byte < 0xC0) continue;
+        out.push_back(byte < 0x80 && (std::isalnum(byte) || c == '_') ? c : '_');
+    }
     return out.empty() ? std::string("Material") : out;
 }
 
@@ -88,20 +94,33 @@ std::string readText(const fs::path& file)
     return text.str();
 }
 
-// Puts a file at a place by a hard link, or a copy when the link is not possible. True when it is there and right.
+// Puts a copy of a file at a place. Never a hard link, so a write to the copy cannot change the library's original.
 bool linkFile(const fs::path& from, const fs::path& to, bool& wrote)
 {
+    return copyFreshFile(from, to, &wrote);
+}
+
+// Turns every file under a folder that is a hard link (an older version linked its textures to the library's own files)
+// into a file of its own, so no write to it can reach the original.
+void breakLinks(const fs::path& folder)
+{
     std::error_code ec;
-    if (fs::is_regular_file(to, ec) && fs::file_size(to, ec) == fs::file_size(from, ec)) return true;
-    fs::remove(to, ec);
-    fs::create_hard_link(from, to, ec);
-    if (ec) {
-        ec.clear();
-        fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
-        if (ec) return false;
+    if (!fs::is_directory(folder, ec)) return;
+    std::vector<fs::path> linked;
+    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code one;
+        if (it->is_regular_file(one) && fs::hard_link_count(it->path(), one) > 1) linked.push_back(it->path());
     }
-    wrote = true;
-    return true;
+    for (const fs::path& file : linked) {
+        const fs::path copy = fs::path(file).concat(".unlinked");
+        std::error_code copying;
+        fs::remove(copy, copying);
+        if (fs::copy_file(file, copy, fs::copy_options::none, copying) && !copying) {
+            fs::last_write_time(copy, fs::last_write_time(file, copying), copying);
+            fs::remove(file, copying);
+            fs::rename(copy, file, copying);
+        }
+    }
 }
 
 struct Group {
@@ -116,6 +135,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
                                         const fs::path& folder, std::string_view stem)
 {
     NativeLibraryOutcome outcome;
+    breakLinks(library.root / pathFromUtf8(kNativeLibraryCacheFolder));
     std::map<std::pair<std::string, std::string>, Group> groups;
     for (const LinkBundleMesh& mesh : bundle.meshes) {
         if (!mesh.library) continue;

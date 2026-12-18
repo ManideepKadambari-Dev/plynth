@@ -20,4 +20,31 @@ public:
 	// textures, then writes <Stem>_link_result.json beside the bundle. Returns true when nothing failed.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool RunBundle(const FString& BundlePath, const TArray<FString>& MeshIds, bool bTextures, FString& ResultPath);
+
+	// Makes room for work that needs about EstimateBytes: when the editor's available memory minus the estimate would
+	// fall under the free floor (6 GB), it finishes every pending compile, collects garbage and looks again. Returns
+	// false when the work still would not fit, so the caller stops with a plain message instead of starting it.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool WaitForMemory(int64 EstimateBytes);
+
+	// Ends a batch of texture imports: finishes the texture and mesh compiles, saves the packages, unloads them and
+	// collects garbage, so the next batch starts from a small editor. Returns one line for the send's notes: the
+	// packages, the editor's used memory in megabytes before and after, its peak and the time in ms.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static FString FinishTextureBatch(const TArray<FString>& PackagePaths);
+
+	// Switches the editor's data validation of saved assets and of changelists on or off, and returns whether it was on.
+	// That check loads every saved asset again, which for a whole building and its library fills the memory a send
+	// worked to keep free. Plynth turns it off for the length of a send and puts it back after.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool SetDataValidation(bool bEnabled);
+
+	// Imports picture files as textures of a content folder, decoded side by side on every core (PNG, JPEG and BMP of 8 or
+	// 16 bits), each with the compression and colour space of its role and the two Plynth tags. Names, Roles, LibraryTags
+	// and SourceTags go with Files one to one. FailedFiles lists the files it could not take, for the caller to import
+	// another way. Compression waits for FinishTextureBatch. Returns true when every file was taken.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool ImportTexturesFast(const FString& Folder, const TArray<FString>& Files, const TArray<FString>& Names,
+								   const TArray<FString>& Roles, const TArray<FString>& LibraryTags, const TArray<FString>& SourceTags,
+								   TArray<FString>& FailedFiles);
 };

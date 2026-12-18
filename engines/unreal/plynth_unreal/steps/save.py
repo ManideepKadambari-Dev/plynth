@@ -12,8 +12,28 @@ CLASSES_PATH = "/Game/Plynth/Classes"
 # Only assets with changes are written. The level is left unsaved.
 @step("save", 120, "import_failed")
 def run(ctx):
-    for folder in saved_folders(ctx):
+    folders = saved_folders(ctx)
+    if save_dirty(folders):
+        return
+    for folder in folders:
         ue.save_folder(folder)
+
+
+# Saves the changed packages under the folders in one call and returns True. Asking the engine for the changed packages
+# costs time for each changed one, where saving a folder looks at every asset in it, which for a building with its
+# library is over a thousand. Returns False when this engine cannot list them, and the folders are saved the long way.
+def save_dirty(folders):
+    try:
+        import unreal
+        utils = unreal.EditorLoadingAndSavingUtils
+        wanted = [package for package in utils.get_dirty_content_packages()
+                  if any(package.get_name() == folder or package.get_name().startswith(folder + "/") for folder in folders)]
+        if wanted:
+            utils.save_packages(wanted, True)
+        return True
+    except Exception as error:
+        ue.warn("could not list the changed packages (%s), saving the folders instead" % error)
+        return False
 
 
 # Returns the content folders the save step writes: the building's, then each shared one that is there.

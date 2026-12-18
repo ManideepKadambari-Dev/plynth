@@ -21,6 +21,7 @@ def run(ctx):
     ue.make_folder(ctx.library_assets_folder)
     ctx.library_nanite = {}
     plans = []
+    bundled = []
     for item in ctx.library["assets"]:
         folder = asset_folder(ctx, item)
         ue.make_folder(folder)
@@ -29,6 +30,7 @@ def run(ctx):
             # The plugin builds these meshes itself, so there is no mesh file to check or import.
             for name in names:
                 ctx.library_meshes[(item["id"], item["variant"], name)] = folder + "/" + name
+            bundled.append(item)
             continue
         filename = os.path.join(item["folder"], item["mesh_file"])
         if not os.path.isfile(filename):
@@ -39,7 +41,8 @@ def run(ctx):
         fresh = all(asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source for asset in before)
         plans.append({"item": item, "folder": folder, "names": names, "filename": filename, "paths": paths,
                       "source": source, "before": before, "fresh": fresh})
-    link_bundle.prepare(ctx, [], [plan["item"] for plan in plans])
+    link_bundle.prepare(ctx, [], bundled + [plan["item"] for plan in plans])
+    take_built(ctx, bundled)
     for plan in plans:
         states = [link_bundle.library_state(ctx, path) for path in plan["paths"]]
         plan["states"] = states if all(state is not None for state in states) else None
@@ -72,6 +75,28 @@ def run(ctx):
             else:
                 mesh_settings.set_nanite(mesh, wanted)
             ctx.library_meshes[(item["id"], item["variant"], mesh_entry["name"])] = path
+
+
+# Takes the meshes of the library assets the plugin builds from the bundle, built in one call with the rest: claims each,
+# tags a new one with its asset, and stops with a plain message when the plugin did not build one, since there is no
+# file to import instead.
+def take_built(ctx, items):
+    missing = []
+    for item in items:
+        folder = asset_folder(ctx, item)
+        for entry in item["meshes"]:
+            path = folder + "/" + entry["name"]
+            state = link_bundle.library_state(ctx, path)
+            if state is None:
+                missing.append(path)
+                continue
+            mesh = ue.load(path)
+            if state == "built":
+                ue.set_tag(mesh, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + item["id"])
+            ctx.result.asset(path, ue.kind_of(mesh), "unchanged" if state == "cached" else "updated")
+    if missing:
+        raise LinkError("import_failed", "The Plynth Link plugin did not build %d library meshes (%s). A native send needs "
+                        "the plugin loaded in the editor." % (len(missing), ", ".join(missing[:3])))
 
 
 # True when library_instances runs after this step and sets Nanite together with the slots.

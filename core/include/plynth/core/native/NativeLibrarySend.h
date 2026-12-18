@@ -18,7 +18,7 @@ namespace plynth {
 // meshes, and a materials file with the textures it uses. Core writes it from the built scene.
 //
 // Per asset and variant a folder is kept in <library>/cache/native-library/<Pascal>_<key>[_<variant>]/ holding
-// <Pascal>_materials.json, Textures/ (the asset's own texture files, hard linked, copied when that is not possible, with
+// <Pascal>_materials.json, Textures/ (the asset's own texture files, copied, with
 // file names the materials file allows) and <Pascal>.fbx, an empty placeholder: the plugin builds the meshes from the
 // bundle, and the name only has to exist. Every texture is also listed once by content hash in the manifest.
 inline constexpr std::string_view kNativeLibraryCacheFolder = "cache/native-library";

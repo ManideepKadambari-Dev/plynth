@@ -287,4 +287,7 @@ struct ExportReportRead {
 // "plynth export report".
 ExportReportRead readExportReport(const std::filesystem::path& projectFolder);
 
+// Reads export_report.json in any export folder, such as a link's own output folder.
+ExportReportRead readExportReportIn(const std::filesystem::path& folder);
+
 }

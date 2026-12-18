@@ -81,24 +81,27 @@ private:
         return at == 1 ? last : nullptr;
     }
 
-    // One tight box for each placed library item mesh that came without collision of its own. The box is the mesh
-    // bounds, which Unreal turns into simple box collision; no hull is worked out.
+    // One tight box for each placed library item mesh and each building part (cladding, skirting, cornice, casing, sill,
+    // overhang, band) that came without collision of its own. The box is the mesh bounds, which Unreal turns into simple
+    // box collision; no hull is worked out. Doors, windows, their leaves and the far version keep none: a box would close
+    // the opening or block the ground.
     static void boxItems(NativeBuildContext& context) {
         NativeScene& scene = context.scene;
         std::set<std::size_t> done;
         std::vector<std::size_t> boxed;
         for (const NativeInstance& instance : scene.instances) {
-            if (instance.kind != "item" && instance.kind != "generator") {
+            const bool moving = instance.kind == "door" || instance.kind == "window" || instance.kind == "far";
+            if (moving) {
                 continue;
             }
             if (instance.mesh >= scene.meshes.size() || !done.insert(instance.mesh).second) {
                 continue;
             }
             NativeMesh& mesh = scene.meshes[instance.mesh];
-            if (mesh.collision != AssemblyCollision::None || !mesh.hulls.empty() || mesh.positions.empty()) {
+            if (mesh.collision != AssemblyCollision::None || mesh.positions.empty()) {
                 continue;
             }
-            mesh.collision = AssemblyCollision::Box;
+            mesh.collision = mesh.hulls.empty() ? AssemblyCollision::Box : AssemblyCollision::Convex;
             boxed.push_back(instance.mesh);
         }
         // The hash covers the collision kind, so each changed mesh is hashed again, all of them side by side.

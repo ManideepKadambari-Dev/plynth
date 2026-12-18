@@ -11,6 +11,9 @@
 	"CanContainContent": false,
 	"IsBetaVersion": true,
 	"Installed": false,
+	"Plugins": [
+		{ "Name": "DataValidation", "Enabled": true }
+	],
 	"Modules": [
 		{
 			"Name": "PlynthLink",

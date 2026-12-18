@@ -1,6 +1,15 @@
 #include "PlynthLinkLibrary.h"
 
+#include "DataValidationSettings.h"
 #include "Dom/JsonObject.h"
+#include "Engine/Texture.h"
+#include "FileHelpers.h"
+#include "PackageTools.h"
+#include "StaticMeshCompiler.h"
+#include "TextureCompiler.h"
+#include "UObject/Package.h"
+#include "UObject/ReferenceChainSearch.h"
+#include "UObject/UObjectGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 #include "LinkBundle.h"
@@ -31,7 +40,7 @@ namespace
 		return FPaths::Combine(FPaths::GetPath(BundlePath), Base + TEXT("_link_result.json"));
 	}
 
-	bool WriteResult(const FString& Path, bool bOk, const FLinkSteps& Steps, const TArray<FLinkMeshResult>& Meshes, uint64 PeakBytes)
+	bool WriteResult(const FString& Path, bool bOk, const FLinkSteps& Steps, const TArray<FLinkMeshResult>& Meshes, uint64 PeakBytes, const TArray<FLinkBatch>& Batches)
 	{
 		TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 		Root->SetStringField(TEXT("format"), TEXT("plynth-link-result"));
@@ -59,6 +68,21 @@ namespace
 		}
 		Root->SetArrayField(TEXT("meshes"), MeshValues);
 		Root->SetNumberField(TEXT("peak_bytes"), static_cast<double>(PeakBytes));
+		TArray<TSharedPtr<FJsonValue>> BatchValues;
+		for (const FLinkBatch& Batch : Batches)
+		{
+			TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+			Object->SetNumberField(TEXT("meshes"), Batch.Meshes);
+			Object->SetNumberField(TEXT("triangles"), static_cast<double>(Batch.Triangles));
+			Object->SetNumberField(TEXT("estimate_bytes"), static_cast<double>(Batch.EstimateBytes));
+			Object->SetNumberField(TEXT("used_before"), static_cast<double>(Batch.UsedBefore));
+			Object->SetNumberField(TEXT("used_after"), static_cast<double>(Batch.UsedAfter));
+			Object->SetNumberField(TEXT("peak_bytes"), static_cast<double>(Batch.PeakBytes));
+			Object->SetNumberField(TEXT("ms"), Batch.Ms);
+			Object->SetBoolField(TEXT("released"), Batch.bReleased);
+			BatchValues.Add(MakeShared<FJsonValueObject>(Object));
+		}
+		Root->SetArrayField(TEXT("batches"), BatchValues);
 
 		FString Text;
 		TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Text);
@@ -82,6 +106,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	ResultPath = ResultPathOf(BundlePath);
 	FLinkSteps Steps;
 	TArray<FLinkMeshResult> Meshes;
+	TArray<FLinkBatch> Batches;
 	FLinkBundle Bundle;
 	FString Error;
 	bool bOk = true;
@@ -95,7 +120,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	}
 	else
 	{
-		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps);
+		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches);
 		for (const FLinkMeshResult& Mesh : Meshes)
 		{
 			bOk &= Mesh.State != TEXT("failed");
@@ -111,6 +136,215 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 		}
 	}
 	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-	bOk &= WriteResult(ResultPath, bOk, Steps, Meshes, Stats.PeakUsedPhysical);
+	bOk &= WriteResult(ResultPath, bOk, Steps, Meshes, Stats.PeakUsedPhysical, Batches);
 	return bOk;
+}
+
+namespace
+{
+	// Finishes the background compiles of textures and meshes, which hold their source data until they are done.
+	void FinishCompiles()
+	{
+		FTextureCompilingManager::Get().FinishAllCompilation();
+		FStaticMeshCompilingManager::Get().FinishAllCompilation();
+	}
+}
+
+bool UPlynthLinkLibrary::WaitForMemory(int64 EstimateBytes)
+{
+	const uint64 Need = kLinkFreeFloorBytes + static_cast<uint64>(FMath::Max<int64>(EstimateBytes, 0));
+	for (int32 Attempt = 0; Attempt < 3; ++Attempt)
+	{
+		if (FPlatformMemory::GetStats().AvailablePhysical >= Need)
+		{
+			return true;
+		}
+		FinishCompiles();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+	return FPlatformMemory::GetStats().AvailablePhysical >= Need;
+}
+
+FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePaths)
+{
+	const double Start = FPlatformTime::Seconds();
+	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
+	FinishCompiles();
+	TArray<UPackage*> Packages;
+	for (const FString& Path : PackagePaths)
+	{
+		if (UPackage* Package = FindPackage(nullptr, *Path))
+		{
+			Packages.Add(Package);
+		}
+	}
+	TArray<TWeakObjectPtr<UTexture>> Watched;
+	for (UPackage* Package : Packages)
+	{
+		TArray<UObject*> Inside;
+		GetObjectsWithOuter(Package, Inside, false);
+		for (UObject* Object : Inside)
+		{
+			if (UTexture* Texture = Cast<UTexture>(Object))
+			{
+				Watched.Add(Texture);
+			}
+		}
+	}
+	// Build each texture's compressed data now, one at a time, so it is in the derived data cache when a material needs it.
+	// Left for later, the first material to load them starts every compile at once and the editor runs out of memory.
+	int32 Compiled = 0;
+	{
+		// The compressors run side by side on every core: a group of textures is started together and then waited for. A
+		// group's estimated memory (width x height x 12 bytes each) is held to a share of what is free above the floor.
+		constexpr int64 kGroupBytes = 3ll * 1024 * 1024 * 1024;
+		TArray<UTexture*> Group;
+		int64 GroupBytes = 0;
+		const auto Run = [&]()
+		{
+			if (Group.IsEmpty())
+			{
+				return;
+			}
+			if (WaitForMemory(GroupBytes))
+			{
+				for (UTexture* Texture : Group)
+				{
+					Texture->BeginCachePlatformData();
+				}
+				for (UTexture* Texture : Group)
+				{
+					Texture->FinishCachePlatformData();
+					++Compiled;
+				}
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Plynth Link: not enough free memory to compress %d textures now; left for later."), Group.Num());
+			}
+			Group.Reset();
+			GroupBytes = 0;
+		};
+		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
+		{
+			UTexture* Texture = Weak.Get();
+			if (!Texture)
+			{
+				continue;
+			}
+			const int64 Estimate = static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
+			if (!Group.IsEmpty() && GroupBytes + Estimate > kGroupBytes)
+			{
+				Run();
+			}
+			Group.Add(Texture);
+			GroupBytes += Estimate;
+		}
+		Run();
+	}
+	if (!Packages.IsEmpty())
+	{
+		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees its source data.
+		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
+		{
+			if (UTexture* Texture = Weak.Get())
+			{
+				Texture->ClearFlags(RF_Standalone);
+			}
+		}
+		FText Problem;
+		const bool bUnloaded = UPackageTools::UnloadPackages(Packages, Problem);
+		UE_LOG(LogTemp, Display, TEXT("Plynth Link: saved %d, unloaded %d, problem: %s"), bSaved ? 1 : 0, bUnloaded ? 1 : 0, *Problem.ToString());
+	}
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	{
+		static int32 Explained = 0;
+		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
+		{
+			if (UTexture* Alive = Weak.Get())
+			{
+				if (Explained++ < 2)
+				{
+					UE_LOG(LogTemp, Display, TEXT("Plynth Link: %s is still alive after the unload; who holds it:"), *Alive->GetPathName());
+					FReferenceChainSearch Search(Alive, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintAllResults);
+				}
+				break;
+			}
+		}
+	}
+	{
+		static int32 Reports = 0;
+		if (Reports++ < 3)
+		{
+			TMap<FString, int32> Counts;
+			int64 SourceBytes = 0;
+			int32 Textures = 0;
+			for (FThreadSafeObjectIterator It; It; ++It)
+			{
+				Counts.FindOrAdd(It->GetClass()->GetName())++;
+				if (UTexture* Texture = Cast<UTexture>(*It))
+				{
+					++Textures;
+					SourceBytes += Texture->Source.GetSizeOnDisk();
+				}
+			}
+			Counts.ValueSort([](int32 A, int32 B) { return A > B; });
+			FString Top;
+			int32 Shown = 0;
+			for (const TPair<FString, int32>& Pair : Counts)
+			{
+				Top += FString::Printf(TEXT("%s=%d "), *Pair.Key, Pair.Value);
+				if (++Shown >= 14) break;
+			}
+			UE_LOG(LogTemp, Display, TEXT("Plynth Link: %d textures alive, source %lld MB. Top classes: %s"), Textures, SourceBytes / (1024 * 1024), *Top);
+		}
+	}
+	int32 Still = 0;
+	for (const FString& Path : PackagePaths)
+	{
+		if (FindPackage(nullptr, *Path))
+		{
+			++Still;
+		}
+	}
+	const FPlatformMemoryStats After = FPlatformMemory::GetStats();
+	const uint64 Mb = 1024 * 1024;
+	UE_LOG(LogTemp, Display, TEXT("Plynth Link: compressed %d textures in this batch."), Compiled);
+	return FString::Printf(TEXT("%d textures (%d still loaded), memory used %llu MB before and %llu MB after, peak %llu MB, %d ms"),
+						   Packages.Num(), Still, Before / Mb, After.UsedPhysical / Mb, After.PeakUsedPhysical / Mb,
+						   static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0));
+}
+
+bool UPlynthLinkLibrary::SetDataValidation(bool bEnabled)
+{
+	UDataValidationSettings* Settings = GetMutableDefault<UDataValidationSettings>();
+	if (!Settings)
+	{
+		return false;
+	}
+	const bool bWasOn = Settings->bValidateOnSave || Settings->bLoadAssetsWhenValidatingChangelists;
+	Settings->bValidateOnSave = bEnabled;
+	Settings->bLoadAssetsWhenValidatingChangelists = bEnabled;
+	return bWasOn;
+}
+
+bool UPlynthLinkLibrary::ImportTexturesFast(const FString& Folder, const TArray<FString>& Files, const TArray<FString>& Names,
+											const TArray<FString>& Roles, const TArray<FString>& LibraryTags,
+											const TArray<FString>& SourceTags, TArray<FString>& FailedFiles)
+{
+	TArray<FFastTexture> Items;
+	for (int32 Index = 0; Index < Files.Num(); ++Index)
+	{
+		FFastTexture Item;
+		Item.File = Files[Index];
+		Item.Name = Names.IsValidIndex(Index) ? Names[Index] : FString();
+		Item.Role = Roles.IsValidIndex(Index) ? Roles[Index] : FString();
+		Item.LibraryTag = LibraryTags.IsValidIndex(Index) ? LibraryTags[Index] : FString();
+		Item.SourceTag = SourceTags.IsValidIndex(Index) ? SourceTags[Index] : FString();
+		Items.Add(MoveTemp(Item));
+	}
+	FailedFiles.Reset();
+	::ImportTexturesFast(Folder, Items, FailedFiles);
+	return FailedFiles.IsEmpty();
 }

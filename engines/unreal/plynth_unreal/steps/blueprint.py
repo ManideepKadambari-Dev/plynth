@@ -12,6 +12,8 @@ from ..registry import step
 from . import opening_holders, openings, upgrade
 
 PIECE_VERSION = "piece-blueprint-1"
+# The tag on a Blueprint holding the fingerprint of the components it was last brought in line with.
+TAG_PLAN = "PlynthPlanHash"
 MAKING = "_Making_"
 ACTOR_TAGS = ("Plynth", "Plynth.Building")
 FOLDER = "Plynth"
@@ -131,12 +133,25 @@ def run(ctx):
     ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
                                                       bp.interior_blueprint_name(ctx.building))
     ctx.components = add_near_lights(ctx, ctx.components)
+    fingerprint = plan_fingerprint(ctx)
+    made_at = time.monotonic()
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
                                            lambda made: update(ctx, made))
+    ue.log("blueprint made in %.1f s (%s, %d components)" % (time.monotonic() - made_at, action, len(ctx.components)))
     if action != "created":
-        plan = update(ctx, blueprint)
-        if bp.changes_anything(plan):
-            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        ue.log("blueprint plan %s, stored %s" % (fingerprint[:10], ue.get_tag(blueprint, TAG_PLAN)[:10]))
+        if ue.get_tag(blueprint, TAG_PLAN) == fingerprint:
+            # The components are exactly what the last send wrote, so reading every one of them to find that out again is
+            # the slowest thing a repeated send can do. The diff keeps nothing the user did that this skips: user values
+            # are only looked at when a component changes.
+            plan = {"add": [], "change": [], "remove": [], "keep": [item["name"] for item in ctx.components], "blocked": [],
+                    "kept": {}, "root": False}
+        else:
+            plan = update(ctx, blueprint)
+            if bp.changes_anything(plan):
+                unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    if ue.get_tag(blueprint, TAG_PLAN) != fingerprint:
+        ue.set_tag(blueprint, TAG_PLAN, fingerprint)
     set_class_tags(ctx, blueprint)
     changed = action == "created" or bp.changes_anything(plan)
     ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"))
@@ -153,6 +168,14 @@ def run(ctx):
                                if item["kind"] == "instanced")
     if ctx.job["level"]["place_actors"]:
         place(ctx, blueprint)
+
+
+# Returns the fingerprint of what this send plans for the building's Blueprint: every component's own fingerprint, the
+# send groups and the root's mobility.
+def plan_fingerprint(ctx):
+    return value_hash("blueprint-plan", [bp.spec_hash(item) for item in ctx.components],
+                      [bp.spec_hash(item) for item in ctx.interior_components], sorted(ctx.groups),
+                      bool(getattr(ctx, "static_mobility", False)))
 
 
 # Returns the building's components with the near lights component when every Plynth light fades out by a max draw
@@ -180,6 +203,9 @@ def update(ctx, blueprint, planned=None, static=None):
     root, moved = components.root(blueprint, actor_root, found, static)
     plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
     plan["root"] = moved
+    if plan["change"]:
+        ue.log("components changed since the last send: %s" % ", ".join(
+            "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
     remade = dict((name.lower(), components.snapshot(found[name][1])) for name in plan["remove"]
                   if any(item["name"].lower() == name.lower() for item in plan["add"]))

@@ -26,7 +26,10 @@ def run(ctx):
     for mesh in ctx.job["meshes"]:
         names = [asset["asset"] for asset in mesh["assets"]]
         translucent = set(asset["asset"] for asset in mesh["assets"] if asset["translucent"])
-        bring_in(ctx, mesh["file"], names, translucent, counts=counts)
+        if link_bundle.is_bundle_file(mesh["file"]):
+            bring_in_bundled(ctx, names, translucent, counts)
+        else:
+            bring_in(ctx, mesh["file"], names, translucent, counts=counts)
     if instances is not None:
         bring_in(ctx, instances["file"], list(ctx.instance_meshes), set(), flagged=False, counts=counts)
     note_counts(ctx, "building", counts)
@@ -46,6 +49,17 @@ def read_placements(ctx, name):
         raise LinkError("import_failed", "The placements file %s is missing." % filename)
     ctx.instance_doc = placements_file.read(filename)
     ctx.instance_meshes = dict((mesh["mesh"], mesh["kind"]) for mesh in ctx.instance_doc["meshes"])
+
+
+# Takes the meshes of a job entry that has no FBX file because they come from the link bundle (a native export). The
+# plugin must have built or found each one; without it there is nothing to import, so the send stops and says so.
+def bring_in_bundled(ctx, names, translucent, counts):
+    missing = [name for name in names if link_bundle.mesh_state(ctx, name) is None]
+    if missing:
+        raise LinkError("import_failed", "The Plynth Link plugin did not build %d of the building's meshes (%s). A native "
+                        "send needs the plugin loaded in the editor: close and open Unreal Engine once after the plugin "
+                        "was put into the project, then send again." % (len(missing), ", ".join(missing[:3])))
+    claim_built(ctx, names, translucent, True, counts)
 
 
 # Imports one FBX file holding the named meshes, unless every one of them is already what the file gives, or the
@@ -99,7 +113,11 @@ def claim_built(ctx, names, translucent, flagged, counts):
         ctx.claim(asset, path, "updated" if built else "unchanged", link_bundle.mesh_hash(ctx, name) if built else None)
         if built:
             mark_leaf_glass(ctx, asset, path)
-        finish(ctx, asset, path, name in translucent, flagged)
+        # A mesh the plugin found unchanged keeps the Nanite and collision settings an earlier send gave it.
+        if built or not link_bundle.bundle_job(ctx.job):
+            finish(ctx, asset, path, name in translucent, flagged)
+        else:
+            ctx.nanite_wanted[path] = bool(mesh_settings.wants_nanite(ctx, asset, name in translucent))
         ctx.mesh_assets[name] = path
 
 

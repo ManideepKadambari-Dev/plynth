@@ -152,7 +152,26 @@
             }
           }
         },
-        "peak_bytes": { "type": "integer", "minimum": 0 }
+        "peak_bytes": { "description": "The editor's peak used physical memory so far, the whole process.", "type": "integer", "minimum": 0 },
+        "batches": {
+          "description": "Optional. One entry per batch of builds: the meshes and triangles in it, the estimate the plugin held it to, the editor's used memory before and after and its peak, and whether finished meshes were saved and unloaded afterwards.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["meshes", "triangles", "estimate_bytes", "used_before", "used_after", "peak_bytes", "ms", "released"],
+            "additionalProperties": false,
+            "properties": {
+              "meshes": { "type": "integer", "minimum": 0 },
+              "triangles": { "type": "integer", "minimum": 0 },
+              "estimate_bytes": { "type": "integer", "minimum": 0 },
+              "used_before": { "type": "integer", "minimum": 0 },
+              "used_after": { "type": "integer", "minimum": 0 },
+              "peak_bytes": { "type": "integer", "minimum": 0 },
+              "ms": { "type": "integer", "minimum": 0 },
+              "released": { "type": "boolean" }
+            }
+          }
+        }
       }
     }
   }
