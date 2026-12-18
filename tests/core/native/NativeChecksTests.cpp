@@ -1,0 +1,131 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "NativeTestScenes.h"
+
+#include <plynth/core/native/NativeChecks.h>
+
+using namespace plynth;
+using namespace plynth::testscenes;
+
+namespace {
+
+const QualityCheckResult* find(const std::vector<QualityCheckResult>& results, const std::string& id) {
+    for (const auto& r : results)
+        if (r.id == id)
+            return &r;
+    return nullptr;
+}
+
+// A scene that follows every rule.
+NativeScene cleanScene() {
+    NativeScene scene = twoFloorScene();
+    for (auto& mesh : scene.meshes)
+        mesh.collision = AssemblyCollision::Box;
+    return scene;
+}
+
+}
+
+TEST_CASE("a clean scene passes every native check", "[native][checks]") {
+    const auto results = runNativeQualityChecks(cleanScene());
+    REQUIRE(results.size() == 10);
+    for (const auto& r : results) {
+        INFO(r.id << ": " << r.message);
+        CHECK(r.status == QualityStatus::Pass);
+        CHECK(r.phase == QualityPhase::Scene);
+    }
+}
+
+TEST_CASE("an empty mesh fails the triangle check", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    scene.meshes[1].indices.clear();
+    scene.meshes[1].submeshes.clear();
+    const auto results = runNativeQualityChecks(scene);
+    CHECK(find(results, "triangles")->status == QualityStatus::Fail);
+    CHECK_FALSE(find(results, "triangles")->findings.empty());
+}
+
+TEST_CASE("many triangles warn", "[native][checks]") {
+    NativeCheckParams params;
+    params.objectTriangles = 10;
+    const auto results = runNativeQualityChecks(cleanScene(), params);
+    CHECK(find(results, "triangles")->status == QualityStatus::Warning);
+}
+
+TEST_CASE("the naming rules follow the profile", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    NativeCheckParams plain;
+    plain.profile = ExportProfile::Plain;
+    CHECK(find(runNativeQualityChecks(scene, plain), "naming")->status == QualityStatus::Fail);
+    CHECK(find(runNativeQualityChecks(scene), "naming")->status == QualityStatus::Pass);
+    scene.meshes[0].name = "Wall One";
+    CHECK(find(runNativeQualityChecks(scene), "naming")->status == QualityStatus::Fail);
+}
+
+TEST_CASE("a mesh with no UVs fails and a missing lightmap set fails when asked", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    CHECK(find(runNativeQualityChecks(scene), "uvs")->status == QualityStatus::Pass);
+    NativeCheckParams baked;
+    baked.lightmapUvs = true;
+    CHECK(find(runNativeQualityChecks(scene, baked), "uvs")->status == QualityStatus::Fail);
+    scene.meshes[0].uvs.clear();
+    CHECK(find(runNativeQualityChecks(scene), "uvs")->status == QualityStatus::Fail);
+}
+
+TEST_CASE("collision is missing for walls", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    scene.meshes[0].collision = AssemblyCollision::None;
+    CHECK(find(runNativeQualityChecks(scene), "collision")->status == QualityStatus::Fail);
+    NativeCheckParams plain;
+    plain.profile = ExportProfile::Plain;
+    CHECK(find(runNativeQualityChecks(scene, plain), "collision") == nullptr);
+}
+
+TEST_CASE("the walls' bounds are compared with the plan", "[native][checks]") {
+    NativeCheckParams params;
+    params.wallsMin = std::array<double, 3>{0, 0, 0};
+    params.wallsMax = std::array<double, 3>{12, 0.3, 3};
+    CHECK(find(runNativeQualityChecks(cleanScene(), params), "scale")->status == QualityStatus::Pass);
+    params.wallsMax = std::array<double, 3>{13, 0.3, 3};
+    CHECK(find(runNativeQualityChecks(cleanScene(), params), "scale")->status == QualityStatus::Fail);
+}
+
+TEST_CASE("a texture much blurrier than the rest is flagged", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    NativeMaterial sharp;
+    sharp.key = "sharp";
+    sharp.slot = "sharp_slot";
+    NativeMaterial blurry;
+    blurry.key = "blurry";
+    blurry.slot = "blurry_slot";
+    LibraryTexture big;
+    big.role = "base_color";
+    big.width = 4096;
+    big.height = 4096;
+    big.file = "x.png";
+    LibraryTexture small = big;
+    small.width = 64;
+    small.height = 64;
+    sharp.textures = {big};
+    blurry.textures = {small};
+    scene.materials = {sharp, blurry};
+    scene.meshes[0].submeshes[0].slot = "sharp_slot";
+    scene.meshes[1].submeshes[0].slot = "blurry_slot";
+    const auto results = runNativeQualityChecks(scene);
+    CHECK(find(results, "texel_density")->status == QualityStatus::Warning);
+}
+
+TEST_CASE("a face on a slot without a material and a group left out fail", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    scene.meshes[0].submeshes[0].slot = "nothing";
+    scene.instances[0].group = "";
+    const auto results = runNativeQualityChecks(scene);
+    CHECK(find(results, "materials")->status == QualityStatus::Fail);
+    CHECK(find(results, "groups")->status == QualityStatus::Fail);
+}
+
+TEST_CASE("a flattened transform fails", "[native][checks]") {
+    NativeScene scene = cleanScene();
+    scene.instances[0].transform[0] = 0.0;
+    CHECK(find(runNativeQualityChecks(scene), "transforms")->status == QualityStatus::Fail);
+}
