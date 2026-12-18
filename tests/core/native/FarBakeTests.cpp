@@ -216,6 +216,42 @@ TEST_CASE("the far baker puts the base colour where the surfaces are and glow on
     CHECK(glowElsewhere < glowOnGlass / 2);
 }
 
+namespace {
+
+nativefar::SourceTri sourceTri(Float3 a, Float3 b, Float3 c) {
+    nativefar::SourceTri t;
+    t.p[0] = a;
+    t.p[1] = b;
+    t.p[2] = c;
+    return t;
+}
+
+// A flat quad as two triangles, anticlockwise seen from the side it faces (given by the corner order).
+void quadTris(std::vector<nativefar::SourceTri>& out, Float3 a, Float3 b, Float3 c, Float3 d) {
+    out.push_back(sourceTri(a, b, c));
+    out.push_back(sourceTri(a, c, d));
+}
+
+}
+
+TEST_CASE("only the faces that look out into the open are visible from outside") {
+    std::vector<nativefar::SourceTri> tris;
+    // A plate facing up with a second plate above it: the lower one is covered, the upper one is not.
+    quadTris(tris, {0, 0, 0}, {4, 0, 0}, {4, 4, 0}, {0, 4, 0});
+    quadTris(tris, {-1, -1, 1}, {5, -1, 1}, {5, 5, 1}, {-1, 5, 1});
+    // Two walls 0.2 m apart and 1.5 m high that face each other, a narrow slot such as a window reveal. A slanted ray
+    // would get out of it; a straight one does not.
+    quadTris(tris, {10, 0, 0}, {10, 4, 0}, {10, 4, 1.5f}, {10, 0, 1.5f});
+    quadTris(tris, {10.2f, 0, 0}, {10.2f, 0, 1.5f}, {10.2f, 4, 1.5f}, {10.2f, 4, 0});
+    const std::vector<char> visible = nativefar::visibleFromOutside(tris);
+    REQUIRE(visible.size() == 8);
+    CHECK_FALSE(visible[0]);
+    CHECK_FALSE(visible[1]);
+    CHECK(visible[2]);
+    CHECK(visible[3]);
+    for (std::size_t i = 4; i < 8; ++i) CHECK_FALSE(visible[i]);
+}
+
 TEST_CASE("a building with no window glass has no glow picture") {
     NativeScene scene = boxWithWindow();
     scene.instances.pop_back();

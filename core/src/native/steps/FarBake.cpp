@@ -458,21 +458,13 @@ std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris) {
             const float length = std::sqrt(dot3(cr, cr));
             if (length < 1e-12f) continue;
             const V3 n{cr.x / length, cr.y / length, cr.z / length};
-            V3 tangent = std::abs(n.z) < 0.9f ? cross3(n, V3{0, 0, 1}) : cross3(n, V3{1, 0, 0});
-            const float tl = std::sqrt(dot3(tangent, tangent));
-            tangent = {tangent.x / tl, tangent.y / tl, tangent.z / tl};
-            const V3 bitangent = cross3(n, tangent);
-            const V3 centre{(a.x + b.x + c.x) / 3.0f + n.x * 1e-3f, (a.y + b.y + c.y) / 3.0f + n.y * 1e-3f, (a.z + b.z + c.z) / 3.0f + n.z * 1e-3f};
-            const float lean = 0.6f;
-            const V3 dirs[5] = {n,
-                                {n.x + lean * tangent.x, n.y + lean * tangent.y, n.z + lean * tangent.z},
-                                {n.x - lean * tangent.x, n.y - lean * tangent.y, n.z - lean * tangent.z},
-                                {n.x + lean * bitangent.x, n.y + lean * bitangent.y, n.z + lean * bitangent.z},
-                                {n.x - lean * bitangent.x, n.y - lean * bitangent.y, n.z - lean * bitangent.z}};
-            for (const V3& d : dirs) {
-                const float dl = std::sqrt(dot3(d, d));
-                const V3 unit{d.x / dl, d.y / dl, d.z / dl};
-                if (bvh.closest(centre, unit, 1e5f).tri == 0xffffffffu) {
+            // Four points spread over the triangle, each looking straight out along the normal. A slanted ray would
+            // get out of a narrow reveal, which is no outside face.
+            const float weights[4][3] = {{1.0f / 3, 1.0f / 3, 1.0f / 3}, {0.6f, 0.2f, 0.2f}, {0.2f, 0.6f, 0.2f}, {0.2f, 0.2f, 0.6f}};
+            for (const auto& w : weights) {
+                const V3 origin{w[0] * a.x + w[1] * b.x + w[2] * c.x + n.x * 1e-3f, w[0] * a.y + w[1] * b.y + w[2] * c.y + n.y * 1e-3f,
+                                w[0] * a.z + w[1] * b.z + w[2] * c.z + n.z * 1e-3f};
+                if (bvh.closest(origin, n, 1e5f).tri == 0xffffffffu) {
                     visible[i] = 1;
                     break;
                 }

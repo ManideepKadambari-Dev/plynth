@@ -124,8 +124,8 @@ struct BakeResult {
     double bakeMs = 0.0;
 };
 
-// Which triangles can be seen from outside the building: from the middle of a triangle a ray along its normal, or a little
-// to each side of it, gets away without meeting another triangle. The inside faces of walls and the tops of ceilings
+// Which triangles can be seen from outside the building: from one of four points of a triangle a ray straight out along its
+// normal gets away without meeting another triangle. The inside faces of walls and the tops of ceilings
 // under a roof are not.
 std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris);
 
