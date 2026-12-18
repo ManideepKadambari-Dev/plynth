@@ -138,6 +138,19 @@
         }
       }
     },
+    "steps": {
+      "description": "The time of each delivery step of the send, in the order the steps ran, and of the Plynth Link plugin's own steps (named link_<step>). Missing means not recorded.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["step", "ms"],
+        "additionalProperties": false,
+        "properties": {
+          "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "ms": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "screenshot": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
     "ms": { "type": "integer", "minimum": 0 }
   }

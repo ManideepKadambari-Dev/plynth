@@ -543,6 +543,17 @@ TEST_CASE("the Unreal result reads the instances placed and the new check ids", 
     CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
 }
 
+TEST_CASE("the Unreal result accepts the time of each step", "[core][link][unreal]")
+{
+    nlohmann::json good = goodResult();
+    good["steps"] = nlohmann::json::array({{{"step", "meshes"}, {"ms", 120}}, {{"step", "link_mesh_build"}, {"ms", 80}}});
+    INFO(schemaProblem("unreal-result.schema.json", good));
+    CHECK(schemaProblem("unreal-result.schema.json", good).empty());
+    requireOk(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").status);
+    good["steps"][0]["ms"] = -1;
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", good).empty());
+}
+
 TEST_CASE("the Unreal result is read and checked against its job", "[core][link][unreal]")
 {
     const nlohmann::json good = goodResult();

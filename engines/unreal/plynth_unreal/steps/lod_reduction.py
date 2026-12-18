@@ -39,7 +39,7 @@ def run(ctx):
     made = 0
     for path in mesh_paths(ctx):
         mesh = ue.load(path)
-        if mesh is None or lods.version_files(ctx, path.rsplit("/", 1)[-1]):
+        if mesh is None or lods.link_levels(mesh) or lods.version_files(ctx, path.rsplit("/", 1)[-1]):
             continue
         if apply(tools, mesh, wanted_levels(ctx, mesh) if lods_on(ctx) else []):
             ctx.touched(mesh, path)

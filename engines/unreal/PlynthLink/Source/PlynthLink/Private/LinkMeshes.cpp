@@ -18,13 +18,14 @@ namespace
 {
 	const TCHAR* const SourceTag = TEXT("PlynthSource");
 	const TCHAR* const SettingsTag = TEXT("PlynthLinkSettings");
+	const TCHAR* const LodsTag = TEXT("PlynthLinkLods");
 
 	// A mesh read and converted, waiting for its build.
 	struct FPending
 	{
 		const FLinkMesh* Source = nullptr;
 		TStrongObjectPtr<UStaticMesh> Mesh;
-		FMeshDescription Description;
+		TArray<FMeshDescription> Descriptions;
 		TArray<TArray<FVector>> Hulls;
 		double Start = 0.0;
 		FString SettingsKey;
@@ -60,9 +61,9 @@ namespace
 
 	FString SettingsKeyOf(const FLinkBundle& Bundle, const FLinkMesh& Mesh)
 	{
-		return FString::Printf(TEXT("v1;nanite=%d;lightmap=%d;df=%d;translucent=%d;collision=%s;map=%d%d%d,%d%d%d,%g"),
+		return FString::Printf(TEXT("v2;nanite=%d;lightmap=%d;df=%d;translucent=%d;collision=%s;lods=%d;map=%d%d%d,%d%d%d,%g"),
 			Bundle.Settings.bNanite ? 1 : 0, Bundle.Settings.bLightmapUvs ? 1 : 0, Bundle.Settings.bDistanceFields ? 1 : 0,
-			Mesh.bTranslucent ? 1 : 0, *Mesh.Collision, Bundle.Axis[0], Bundle.Axis[1], Bundle.Axis[2],
+			Mesh.bTranslucent ? 1 : 0, *Mesh.Collision, Mesh.Lods, Bundle.Axis[0], Bundle.Axis[1], Bundle.Axis[2],
 			Bundle.Sign[0], Bundle.Sign[1], Bundle.Sign[2], Bundle.Scale);
 	}
 
@@ -71,9 +72,22 @@ namespace
 		return Mesh->GetOutermost()->GetMetaData().GetValue(Mesh, Key) == Value;
 	}
 
-	// Converts the mesh's streams into a mesh description in Unreal's space. Returns false with a sentence in Error.
-	bool MakeDescription(const FLinkBundle& Bundle, const FLinkMesh& Mesh, const TArray64<uint8>& File, FPending& Pending,
-		bool& bHasUv1, bool& bHasTangents, bool& bBigUv, FString& Error)
+	// The streams of one mesh file, read once and shared by every level of detail.
+	struct FStreams
+	{
+		TArray<FVector3f> Positions, Normals;
+		TArray<FVector4f> Tangents;
+		TArray<FVector2f> Uv0, Uv1;
+		TArray<uint32> Indices;
+		TArray<TArray<uint32>> LodIndices;
+		TArray<int32> VertexSlot;
+		bool bHasTangents = false;
+		bool bHasUv1 = false;
+		bool bBigUv = false;
+	};
+
+	// Reads the streams of a mesh. Returns false with a sentence in Error when one does not fit the file.
+	bool ReadStreams(const FLinkBundle& Bundle, const FLinkMesh& Mesh, const TArray64<uint8>& File, FPending& Pending, FStreams& Out, FString& Error)
 	{
 		const FLinkStream* PositionStream = Mesh.FindStream(TEXT("position"));
 		const FLinkStream* NormalStream = Mesh.FindStream(TEXT("normal"));
@@ -83,35 +97,32 @@ namespace
 			Error = TEXT("The mesh lacks a position, normal or index stream.");
 			return false;
 		}
-		TArray<FVector3f> Positions, Normals;
-		TArray<uint32> Indices;
-		if (!ReadStream(*PositionStream, File, Positions) || !ReadStream(*NormalStream, File, Normals)
-			|| !ReadStream(*IndexStream, File, Indices) || Normals.Num() != Positions.Num())
+		if (!ReadStream(*PositionStream, File, Out.Positions) || !ReadStream(*NormalStream, File, Out.Normals)
+			|| !ReadStream(*IndexStream, File, Out.Indices) || Out.Normals.Num() != Out.Positions.Num())
 		{
 			Error = TEXT("A stream does not fit the mesh file.");
 			return false;
 		}
-		const int32 VertexCount = Positions.Num();
-
-		TArray<FVector4f> Tangents;
-		TArray<FVector2f> Uv0, Uv1;
-		bHasTangents = false;
-		bHasUv1 = false;
+		const int32 VertexCount = Out.Positions.Num();
 		if (const FLinkStream* Stream = Mesh.FindStream(TEXT("tangent")))
 		{
-			bHasTangents = ReadStream(*Stream, File, Tangents) && Tangents.Num() == VertexCount;
+			Out.bHasTangents = ReadStream(*Stream, File, Out.Tangents) && Out.Tangents.Num() == VertexCount;
 		}
 		if (const FLinkStream* Stream = Mesh.FindStream(TEXT("uv0")))
 		{
-			if (!ReadStream(*Stream, File, Uv0) || Uv0.Num() != VertexCount)
+			if (!ReadStream(*Stream, File, Out.Uv0) || Out.Uv0.Num() != VertexCount)
 			{
 				Error = TEXT("The uv0 stream does not fit the mesh file.");
 				return false;
 			}
+			for (const FVector2f& Uv : Out.Uv0)
+			{
+				Out.bBigUv |= FMath::Abs(Uv.X) > 16.f || FMath::Abs(Uv.Y) > 16.f;
+			}
 		}
 		if (const FLinkStream* Stream = Mesh.FindStream(TEXT("uv1")))
 		{
-			bHasUv1 = ReadStream(*Stream, File, Uv1) && Uv1.Num() == VertexCount;
+			Out.bHasUv1 = ReadStream(*Stream, File, Out.Uv1) && Out.Uv1.Num() == VertexCount;
 		}
 		for (const FLinkStream& Stream : Mesh.Streams)
 		{
@@ -129,7 +140,39 @@ namespace
 			}
 		}
 
-		FMeshDescription& Description = Pending.Description;
+		// The bundle gives the slot ranges of the first level only. A distance version's triangles go to the slot
+		// their vertices belong to in the first level.
+		Out.VertexSlot.Init(0, VertexCount);
+		for (int32 Slot = Mesh.Slots.Num() - 1; Slot >= 0; --Slot)
+		{
+			const int64 First = Mesh.Submeshes[Slot].X;
+			const int64 Count = Mesh.Submeshes[Slot].Y;
+			for (int64 At = First; At < First + Count && At < Out.Indices.Num(); ++At)
+			{
+				if (Out.Indices[At] < static_cast<uint32>(VertexCount))
+				{
+					Out.VertexSlot[Out.Indices[At]] = Slot;
+				}
+			}
+		}
+		for (int32 Lod = 1; Lod <= Mesh.Lods && Lod <= 9; ++Lod)
+		{
+			const FLinkStream* Stream = Mesh.FindStream(*FString::Printf(TEXT("lod%d_index"), Lod));
+			TArray<uint32> Found;
+			if (!Stream || !ReadStream(*Stream, File, Found) || Found.Num() % 3 != 0)
+			{
+				break;
+			}
+			Out.LodIndices.Add(MoveTemp(Found));
+		}
+		return true;
+	}
+
+	// Converts one level of the mesh into a mesh description in Unreal's space. Level 0 uses the bundle's slot ranges.
+	bool FillDescription(const FLinkBundle& Bundle, const FLinkMesh& Mesh, const FStreams& Streams, int32 Level, FMeshDescription& Description, FString& Error)
+	{
+		const int32 VertexCount = Streams.Positions.Num();
+		const TArray<uint32>& Indices = Level == 0 ? Streams.Indices : Streams.LodIndices[Level - 1];
 		FStaticMeshAttributes Attributes(Description);
 		Attributes.Register();
 		Description.ReserveNewVertices(VertexCount);
@@ -142,7 +185,7 @@ namespace
 		TVertexInstanceAttributesRef<FVector3f> TangentAttribute = Attributes.GetVertexInstanceTangents();
 		TVertexInstanceAttributesRef<float> SignAttribute = Attributes.GetVertexInstanceBinormalSigns();
 		TVertexInstanceAttributesRef<FVector2f> UvAttribute = Attributes.GetVertexInstanceUVs();
-		UvAttribute.SetNumChannels(bHasUv1 ? 2 : 1);
+		UvAttribute.SetNumChannels(Streams.bHasUv1 ? 2 : 1);
 
 		const float Handedness = static_cast<float>(Bundle.MappingDeterminant());
 		TMap<FVector3f, FVertexID> Welded;
@@ -151,10 +194,9 @@ namespace
 		TArray<FVertexInstanceID> InstanceIds;
 		VertexIds.SetNumUninitialized(VertexCount);
 		InstanceIds.SetNumUninitialized(VertexCount);
-		bBigUv = false;
 		for (int32 Index = 0; Index < VertexCount; ++Index)
 		{
-			const FVector3f Point = Bundle.MapPoint(Positions[Index], Bundle.Scale);
+			const FVector3f Point = Bundle.MapPoint(Streams.Positions[Index], Bundle.Scale);
 			FVertexID* Found = Welded.Find(Point);
 			FVertexID VertexId;
 			if (Found)
@@ -170,69 +212,138 @@ namespace
 			const FVertexInstanceID InstanceId = Description.CreateVertexInstance(VertexId);
 			VertexIds[Index] = VertexId;
 			InstanceIds[Index] = InstanceId;
-			NormalAttribute.Set(InstanceId, Bundle.MapPoint(Normals[Index], 1.0).GetSafeNormal());
-			if (bHasTangents)
+			NormalAttribute.Set(InstanceId, Bundle.MapPoint(Streams.Normals[Index], 1.0).GetSafeNormal());
+			if (Streams.bHasTangents)
 			{
-				const FVector4f& Tangent = Tangents[Index];
+				const FVector4f& Tangent = Streams.Tangents[Index];
 				TangentAttribute.Set(InstanceId, Bundle.MapPoint(FVector3f(Tangent.X, Tangent.Y, Tangent.Z), 1.0).GetSafeNormal());
 				SignAttribute.Set(InstanceId, Tangent.W * Handedness);
 			}
-			if (Uv0.Num() > 0)
+			if (Streams.Uv0.Num() > 0)
 			{
-				UvAttribute.Set(InstanceId, 0, Uv0[Index]);
-				bBigUv |= FMath::Abs(Uv0[Index].X) > 16.f || FMath::Abs(Uv0[Index].Y) > 16.f;
+				UvAttribute.Set(InstanceId, 0, Streams.Uv0[Index]);
 			}
-			if (bHasUv1)
+			if (Streams.bHasUv1)
 			{
-				UvAttribute.Set(InstanceId, 1, Uv1[Index]);
+				UvAttribute.Set(InstanceId, 1, Streams.Uv1[Index]);
 			}
 		}
 
 		const bool bFlip = Bundle.MappingDeterminant() > 0;
+		TArray<FPolygonGroupID> Groups;
 		for (int32 Slot = 0; Slot < Mesh.Slots.Num(); ++Slot)
 		{
 			const FPolygonGroupID Group = Description.CreatePolygonGroup();
 			Attributes.GetPolygonGroupMaterialSlotNames().Set(Group, FName(*Mesh.Slots[Slot]));
-			const int64 First = Mesh.Submeshes[Slot].X;
-			const int64 Count = Mesh.Submeshes[Slot].Y;
-			if (First < 0 || Count < 0 || Count % 3 != 0 || First + Count > Indices.Num())
+			Groups.Add(Group);
+		}
+		auto AddTriangle = [&](FPolygonGroupID Group, uint32 A, uint32 B, uint32 C) -> bool
+		{
+			if (A >= static_cast<uint32>(VertexCount) || B >= static_cast<uint32>(VertexCount) || C >= static_cast<uint32>(VertexCount))
 			{
-				Error = FString::Printf(TEXT("The submesh of slot %s does not fit the index stream."), *Mesh.Slots[Slot]);
+				Error = TEXT("An index points past the vertices.");
 				return false;
 			}
-			for (int64 At = First; At < First + Count; At += 3)
+			if (bFlip)
 			{
-				const uint32 A = Indices[At], B = Indices[At + (bFlip ? 2 : 1)], C = Indices[At + (bFlip ? 1 : 2)];
-				if (A >= static_cast<uint32>(VertexCount) || B >= static_cast<uint32>(VertexCount) || C >= static_cast<uint32>(VertexCount))
+				Swap(B, C);
+			}
+			if (VertexIds[A] == VertexIds[B] || VertexIds[B] == VertexIds[C] || VertexIds[A] == VertexIds[C])
+			{
+				return true;
+			}
+			const FVertexInstanceID Corners[3] = { InstanceIds[A], InstanceIds[B], InstanceIds[C] };
+			Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Corners, 3));
+			return true;
+		};
+		if (Level == 0)
+		{
+			for (int32 Slot = 0; Slot < Mesh.Slots.Num(); ++Slot)
+			{
+				const int64 First = Mesh.Submeshes[Slot].X;
+				const int64 Count = Mesh.Submeshes[Slot].Y;
+				if (First < 0 || Count < 0 || Count % 3 != 0 || First + Count > Indices.Num())
 				{
-					Error = TEXT("An index points past the vertices.");
+					Error = FString::Printf(TEXT("The submesh of slot %s does not fit the index stream."), *Mesh.Slots[Slot]);
 					return false;
 				}
-				if (VertexIds[A] == VertexIds[B] || VertexIds[B] == VertexIds[C] || VertexIds[A] == VertexIds[C])
+				for (int64 At = First; At < First + Count; At += 3)
 				{
-					continue;
+					if (!AddTriangle(Groups[Slot], Indices[At], Indices[At + 1], Indices[At + 2]))
+					{
+						return false;
+					}
 				}
-				const FVertexInstanceID Corners[3] = { InstanceIds[A], InstanceIds[B], InstanceIds[C] };
-				Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Corners, 3));
+			}
+		}
+		else
+		{
+			for (int32 At = 0; At + 2 < Indices.Num(); At += 3)
+			{
+				const int32 Slot = Indices[At] < static_cast<uint32>(VertexCount) ? Streams.VertexSlot[Indices[At]] : 0;
+				if (!AddTriangle(Groups[Slot], Indices[At], Indices[At + 1], Indices[At + 2]))
+				{
+					return false;
+				}
 			}
 		}
 		return Description.Triangles().Num() > 0;
 	}
 
-	void SetMeshSettings(UStaticMesh* Mesh, const FLinkBundle& Bundle, const FLinkMesh& Source, bool bHasUv1, bool bHasTangents, bool bBigUv)
+	// Converts every level of the mesh. A level that fails after the first is dropped with a note in the log.
+	bool MakeDescriptions(const FLinkBundle& Bundle, const FLinkMesh& Mesh, const TArray64<uint8>& File, FPending& Pending,
+		bool& bHasUv1, bool& bHasTangents, bool& bBigUv, FString& Error)
 	{
-		Mesh->SetNumSourceModels(1);
-		FMeshBuildSettings& Build = Mesh->GetSourceModel(0).BuildSettings;
-		Build.bRecomputeNormals = false;
-		Build.bRecomputeTangents = !bHasTangents;
-		Build.bUseMikkTSpace = true;
-		Build.bGenerateLightmapUVs = false;
-		Build.bUseFullPrecisionUVs = bBigUv;
-		Build.DistanceFieldResolutionScale = Bundle.Settings.bDistanceFields ? 1.0f : 0.0f;
+		FStreams Streams;
+		if (!ReadStreams(Bundle, Mesh, File, Pending, Streams, Error))
+		{
+			return false;
+		}
+		bHasUv1 = Streams.bHasUv1;
+		bHasTangents = Streams.bHasTangents;
+		bBigUv = Streams.bBigUv;
+		Pending.Descriptions.AddDefaulted();
+		if (!FillDescription(Bundle, Mesh, Streams, 0, Pending.Descriptions[0], Error))
+		{
+			return false;
+		}
+		for (int32 Level = 1; Level <= Streams.LodIndices.Num(); ++Level)
+		{
+			FMeshDescription& Description = Pending.Descriptions.AddDefaulted_GetRef();
+			FString LodError;
+			if (!FillDescription(Bundle, Mesh, Streams, Level, Description, LodError))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Plynth Link: %s level %d dropped: %s"), *Mesh.Asset, Level, *LodError);
+				Pending.Descriptions.Pop();
+				break;
+			}
+		}
+		return true;
+	}
+
+	void SetMeshSettings(UStaticMesh* Mesh, const FLinkBundle& Bundle, const FLinkMesh& Source, int32 Levels, bool bHasUv1, bool bHasTangents, bool bBigUv)
+	{
+		Mesh->SetNumSourceModels(Levels);
 		const bool bLightmap = bHasUv1 && Bundle.Settings.bLightmapUvs;
-		Build.SrcLightmapIndex = bLightmap ? 1 : 0;
-		Build.DstLightmapIndex = bLightmap ? 1 : 0;
+		static const float ScreenSizes[5] = { 1.0f, 0.5f, 0.25f, 0.1f, 0.05f };
+		float Screen = 1.0f;
+		for (int32 Level = 0; Level < Levels; ++Level)
+		{
+			FStaticMeshSourceModel& Model = Mesh->GetSourceModel(Level);
+			FMeshBuildSettings& Build = Model.BuildSettings;
+			Build.bRecomputeNormals = false;
+			Build.bRecomputeTangents = !bHasTangents;
+			Build.bUseMikkTSpace = true;
+			Build.bGenerateLightmapUVs = false;
+			Build.bUseFullPrecisionUVs = bBigUv;
+			Build.DistanceFieldResolutionScale = Bundle.Settings.bDistanceFields ? 1.0f : 0.0f;
+			Build.SrcLightmapIndex = bLightmap ? 1 : 0;
+			Build.DstLightmapIndex = bLightmap ? 1 : 0;
+			Screen = Level < 5 ? ScreenSizes[Level] : Screen * 0.5f;
+			Model.ScreenSize.Default = Screen;
+		}
 		Mesh->SetLightMapCoordinateIndex(bLightmap ? 1 : 0);
+		Mesh->SetAutoComputeLODScreenSize(false);
 
 		FMeshNaniteSettings Nanite = Mesh->GetNaniteSettings();
 		Nanite.bEnabled = Bundle.Settings.bNanite && !Source.bTranslucent;
@@ -346,8 +457,11 @@ namespace
 				for (TUniquePtr<FPending>& Pending : Batch)
 				{
 					UStaticMesh* Mesh = Pending->Mesh.Get();
-					Mesh->CreateMeshDescription(0, MoveTemp(Pending->Description));
-					Mesh->CommitMeshDescription(0, Commit);
+					for (int32 Level = 0; Level < Pending->Descriptions.Num(); ++Level)
+					{
+						Mesh->CreateMeshDescription(Level, MoveTemp(Pending->Descriptions[Level]));
+						Mesh->CommitMeshDescription(Level, Commit);
+					}
 					Meshes.Add(Mesh);
 				}
 				UStaticMesh::FBuildParameters Parameters;
@@ -368,7 +482,10 @@ namespace
 				for (TUniquePtr<FPending>& Pending : Batch)
 				{
 					TArray<const FMeshDescription*> Descriptions;
-					Descriptions.Add(&Pending->Description);
+					for (const FMeshDescription& Description : Pending->Descriptions)
+					{
+						Descriptions.Add(&Description);
+					}
 					Pending->Mesh->BuildFromMeshDescriptions(Descriptions, Params);
 					Meshes.Add(Pending->Mesh.Get());
 				}
@@ -400,7 +517,11 @@ namespace
 				{
 					FAssetRegistryModule::AssetCreated(Mesh);
 				}
-				Mesh->ClearMeshDescription(0);
+				for (int32 Level = 0; Level < Pending.Descriptions.Num(); ++Level)
+				{
+					Mesh->ClearMeshDescription(Level);
+				}
+				Meta.SetValue(Mesh, LodsTag, *FString::FromInt(Pending.Descriptions.Num() - 1));
 				Result.State = TEXT("built");
 			}
 			Result.Ms = bTogether ? TotalMs / Batch.Num() : static_cast<int32>((FPlatformTime::Seconds() - Pending.Start) * 1000.0);
@@ -468,7 +589,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			{
 				Failed.Message = FString::Printf(TEXT("The mesh file %s could not be read."), *Source.File);
 			}
-			else if (!MakeDescription(Bundle, Source, File, *Pending, bHasUv1, bHasTangents, bBigUv, Error))
+			else if (!MakeDescriptions(Bundle, Source, File, *Pending, bHasUv1, bHasTangents, bBigUv, Error))
 			{
 				Failed.Message = Error.IsEmpty() ? TEXT("The mesh has no usable triangles.") : Error;
 			}
@@ -487,7 +608,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			Pending->bExisted = Existing != nullptr;
 			UStaticMesh* Mesh = Existing ? Existing : NewObject<UStaticMesh>(Package, FName(*Source.Asset), RF_Public | RF_Standalone | RF_Transactional);
 			Pending->Mesh = TStrongObjectPtr<UStaticMesh>(Mesh);
-			SetMeshSettings(Mesh, Bundle, Source, bHasUv1, bHasTangents, bBigUv);
+			SetMeshSettings(Mesh, Bundle, Source, Pending->Descriptions.Num(), bHasUv1, bHasTangents, bBigUv);
 		}
 		Batch.Add(MoveTemp(Pending));
 

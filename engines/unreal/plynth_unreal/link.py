@@ -58,6 +58,8 @@ def deliver(job, result, result_file, started):
             ue.warn("step %s failed:\n%s" % (entry.name, traceback.format_exc()))
             return finish(result, result_file, started, LinkError(entry.code, "%s failed: %s" % (entry.name, error)))
         result.step(entry.name, (time.monotonic() - step_started) * 1000)
+    from . import link_bundle
+    result.note(link_bundle.summary(ctx))
     if job["checks"] is not None:
         checks_started = time.monotonic()
         run_checks(ctx, CHECKS.ordered())
