@@ -2798,7 +2798,7 @@ The build makes simple shapes that stop the player walking through things. Each 
 - **Stairs** get one piece for each step, landing and column.
 - **Roofs** get sloped convex shapes under the covering, so you can walk on a roof. A flat roof's parapet gets a piece for each face that looks up. Gables and glazing get a thin upright shape 0.1 m deep.
 - **Door leaves and window fills** get none.
-- **Furniture** gets one convex hull around each item. A model that was imported with collision shapes of its own (see "Engine helpers are left out" under importing models) gets those in place of the hull, placed and turned with each copy. An item shown without some of its parts gets the one hull, since its author's shapes stand for the whole model.
+- **Furniture** gets one convex hull around each item. A model that was imported with collision shapes of its own (see "Engine helpers are left out" under importing models) gets those in place of the hull, placed and turned with each copy. An item shown without some of its parts gets the one hull, since its author's shapes stand for the whole model. The native engine does not make hulls for furniture: each item mesh gets one tight box around it (simple box collision in an engine), which is what a game needs and builds in milliseconds.
 
 The collision meshes are in `building.blend` and not in `building.fbx`, which the 3D view loads. If you open `building.blend` you will see a closed top over the building. That is the backs of the ceilings and the collision slabs.
 

@@ -1,6 +1,7 @@
 #include "StepSupport.h"
 
 #include "../ConvertSupport.h"
+#include "../UvFix.h"
 #include "plynth/core/native/LibraryGlb.h"
 
 #include <cctype>
@@ -156,6 +157,8 @@ private:
     static void hashMeshes(NativeScene& scene)
     {
         tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t i) {
+            // An asset converted before UVs were repaired at conversion is repaired here.
+            if (nativeuv::fixMeshUvs(scene.meshes[i]) > 0) scene.meshes[i].hash.clear();
             if (scene.meshes[i].hash.empty()) setMeshHash(scene.meshes[i]);
         });
     }

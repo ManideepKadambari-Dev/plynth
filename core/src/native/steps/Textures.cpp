@@ -51,12 +51,24 @@ public:
                 ++state->textureCount;
             }
         }
-        // The files are copied side by side; the first failure is the one reported.
-        std::vector<std::string> failed(copies.size());
-        tbb::parallel_for(std::size_t(0), copies.size(), [&](std::size_t i) {
-            std::error_code copyError;
-            fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
-            if (copyError) failed[i] = pathToUtf8(copies[i].first);
+        // The files are copied side by side. Copies that share a target name go one after the other, in order, as before.
+        std::map<std::string, std::vector<std::size_t>> byTarget;
+        for (std::size_t i = 0; i < copies.size(); ++i) byTarget[pathToUtf8(copies[i].second)].push_back(i);
+        std::vector<const std::vector<std::size_t>*> groups;
+        for (const auto& entry : byTarget) groups.push_back(&entry.second);
+        std::vector<std::string> failed(groups.size());
+        tbb::parallel_for(std::size_t(0), groups.size(), [&](std::size_t g) {
+            for (const std::size_t i : *groups[g]) {
+                // A hard link makes the same file with no copying when both are on one volume; otherwise copy.
+                std::error_code copyError;
+                fs::remove(copies[i].second, copyError);
+                fs::create_hard_link(copies[i].first, copies[i].second, copyError);
+                if (copyError) fs::copy_file(copies[i].first, copies[i].second, fs::copy_options::overwrite_existing, copyError);
+                if (copyError) {
+                    failed[g] = pathToUtf8(copies[i].first);
+                    return;
+                }
+            }
         });
         for (const std::string& file : failed) {
             if (!file.empty()) return fail(ErrorCode::CannotWrite, "The texture " + file + " could not be copied.");

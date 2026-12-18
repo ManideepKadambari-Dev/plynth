@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include "UvFix.h"
 #include <map>
 #include <mutex>
 #include <set>
@@ -373,6 +374,25 @@ Status writeAssetScene(NativeScene& scene, const fs::path& outputFolder)
     return writeGlb(scene, outputFolder / pathFromUtf8(kAssetGlbFileName), options);
 }
 
+Status repairUvs(const fs::path& outputFolder)
+{
+    const fs::path file = outputFolder / pathFromUtf8(kAssetGlbFileName);
+    GlbRead read = readGlb(file);
+    if (!read.status.ok()) return read.status;
+    long long changed = 0;
+    for (NativeMesh& mesh : read.scene.meshes) {
+        if (nativeuv::fixMeshUvs(mesh) > 0) {
+            ++changed;
+            setMeshHash(mesh);
+        }
+    }
+    if (changed == 0) return {};
+    GlbWriteOptions options;
+    options.embedTextures = false;
+    options.extras = true;
+    return writeGlb(read.scene, file, options);
+}
+
 Status describeOutput(const fs::path& outputFolder, AssetGlbManifest& manifest)
 {
     const GlbRead read = readGlb(outputFolder / pathFromUtf8(kAssetGlbFileName));
@@ -473,6 +493,7 @@ AssetConvertOutcome convertAssetToGlb(const LibraryPaths& library, std::string_v
     manifest.sourceFile = pathToUtf8(source.lexically_relative(item));
     manifest.sourceHash = convert::fileHash16(source);
     if (manifest.sourceHash.empty()) manifest.sourceHash = std::string(16, '0');
+    if (const Status repaired = convert::repairUvs(temp); !repaired.ok()) return giveUp(repaired);
     if (const Status described = convert::describeOutput(temp, manifest); !described.ok()) return giveUp(described);
 
     // Place the result: the textures first, then the GLB, then the manifest.
