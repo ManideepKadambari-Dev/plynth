@@ -321,6 +321,9 @@ struct EngineLinkRequest {
     Project project;                     // as in memory, saved or not
     std::string link;                    // the link id
     BlenderInstall blender;              // for the prepare step
+    // 0.7.0: which engine exports for the send. Native runs runNativeExport in link mode (native/NativeExport.h) and
+    // writes the Plynth Link bundle; it needs no Blender.
+    BuildEngine engine = kDefaultBuildEngine;
     BlenderRunOptions run{true, kBuildTimeout, {}};
     std::optional<LibraryPaths> library; // for the kit, as ExportRequest::library
     ExportSettings settings;             // force and write; profile is replaced by the link's

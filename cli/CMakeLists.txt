@@ -36,6 +36,7 @@ add_library(plynth_cli STATIC
     src/commands/GeneratorCommands.cpp
     src/commands/LibraryCommands.cpp
     src/commands/MaterialCommands.cpp
+    src/commands/NativeCommands.cpp
     src/commands/MaterialCatalogCommands.cpp
     src/commands/MaterialImportCommands.cpp
     src/commands/OpeningCommands.cpp

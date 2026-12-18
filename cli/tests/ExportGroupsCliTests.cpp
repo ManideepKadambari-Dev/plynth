@@ -430,15 +430,15 @@ TEST_CASE("export of a grouped project writes the group files", "[cli][export][g
     REQUIRE(outcome.exitCode == kExitOk);
     const auto& result = outcome.answer.at("result");
     CHECK(result.at("exported") == true);
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.fbx"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.fbx"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.fbx"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.glb"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
 
     REQUIRE(flat.run({"export", "groups", "rename", "furniture_r1", "--name", "Lounge props"}).exitCode == kExitOk);
     const auto again = flat.exportNow();
     REQUIRE(again.exitCode == kExitOk);
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.fbx"));
-    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.fbx"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.glb"));
+    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
 }
 
 TEST_CASE("group and kit edits follow the session rules", "[cli][export][groups]") {

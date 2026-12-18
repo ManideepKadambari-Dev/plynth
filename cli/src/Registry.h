@@ -63,6 +63,7 @@ std::vector<CommandSpec> detectCommands();
 std::vector<CommandSpec> sessionCommands();
 std::vector<CommandSpec> settingsCommands();
 std::vector<CommandSpec> libraryCommands();
+std::vector<CommandSpec> nativeCommands();
 std::vector<CommandSpec> assetCommands();
 std::vector<CommandSpec> lampCommands();
 std::vector<CommandSpec> doctorCommands();

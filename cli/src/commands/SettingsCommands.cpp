@@ -16,6 +16,7 @@ struct SetOptions {
     std::string blender;
     std::string keepZips;
     std::string updateCheck;
+    std::string buildEngine;
     long long triangleWarning = 0;
     long long interfaceScale = 0;
     long long autosaveSeconds = 0;
@@ -24,6 +25,7 @@ struct SetOptions {
     bool hasBlender = false;
     bool hasKeepZips = false;
     bool hasUpdateCheck = false;
+    bool hasBuildEngine = false;
     bool hasTriangleWarning = false;
     bool hasInterfaceScale = false;
     bool hasAutosaveSeconds = false;
@@ -60,7 +62,7 @@ Answer settingsShow() {
 Answer settingsSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "settings set";
     if (!options.hasLibrary && !options.hasProjects && !options.hasBlender &&
-        !options.hasKeepZips && !options.hasUpdateCheck && !options.hasTriangleWarning && !options.hasInterfaceScale &&
+        !options.hasKeepZips && !options.hasUpdateCheck && !options.hasBuildEngine && !options.hasTriangleWarning && !options.hasInterfaceScale &&
         !options.hasAutosaveSeconds) {
         return badArguments(command, "bad_arguments", "Give at least one option to change. Run 'plynth help'.");
     }
@@ -110,6 +112,13 @@ Answer settingsSet(const RunContext& context, const SetOptions& options) {
     if (options.hasUpdateCheck) {
         settings.updateCheck = options.updateCheck == "true";
     }
+    if (options.hasBuildEngine) {
+        const std::optional<BuildEngine> engine = buildEngineFromName(options.buildEngine);
+        if (!engine) {
+            return badArguments(command, "bad_arguments", "--build-engine takes blender or native.");
+        }
+        settings.buildEngine = *engine;
+    }
     if (options.hasTriangleWarning) {
         if (const Status checked = checkTriangleWarning(options.triangleWarning); !checked.ok()) {
             return failure(command, checked);
@@ -141,7 +150,7 @@ Answer settingsSet(const RunContext& context, const SetOptions& options) {
 std::vector<CommandSpec> settingsCommands() {
     CommandSpec show;
     show.words = {"settings", "show"};
-    show.description = "Show the machine settings: library, projects folder, Blender, interface scale, autosave and import options.";
+    show.description = "Show the machine settings: library, projects folder, Blender, build engine, interface scale, autosave and import options.";
     show.setup = [](CLI::App&) -> Handler {
         return [](const RunContext&) { return settingsShow(); };
     };
@@ -168,6 +177,11 @@ std::vector<CommandSpec> settingsCommands() {
             ->type_name("true|false")
             ->check(CLI::IsMember({"true", "false"}))
             ->each([options](const std::string&) { options->hasUpdateCheck = true; });
+        sub.add_option("--build-engine", options->buildEngine,
+                       "The engine that builds and exports when a command has no --engine: blender, or native "
+                       "(preview, needs no Blender).")
+            ->type_name("blender|native")
+            ->each([options](const std::string&) { options->hasBuildEngine = true; });
         sub.add_option("--triangle-warning", options->triangleWarning,
                        "Imports with more triangles than this get a warning.")
             ->type_name("number")

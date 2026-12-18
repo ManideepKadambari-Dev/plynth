@@ -128,11 +128,11 @@ TEST_CASE("export writes the files and answers with the report", "[cli][export]"
     CHECK(result.at("checked_only") == false);
     CHECK(fs::exists(flat.exportFolder() / "export_report.json"));
     CHECK(fs::exists(flat.exportFolder() / "Textures" / "T_Fake_BaseColor.png"));
-    bool haveFbx = false;
+    bool haveGlb = false;
     for (const auto& name : entries(flat.exportFolder())) {
-        haveFbx = haveFbx || name.ends_with(".fbx");
+        haveGlb = haveGlb || name.ends_with(".glb");
     }
-    CHECK(haveFbx);
+    CHECK(haveGlb);
     CHECK_FALSE(fs::exists(flat.sample.folder / "build" / "build.lock"));
 
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);
@@ -433,9 +433,9 @@ TEST_CASE("plain export leaves the kit out even with the kit switch on", "[cli][
     CHECK(kit.at("skipped").is_null());
     CHECK(kit.at("file").is_null());
     CHECK(kit.at("layout_file").is_null());
-    CHECK(exportedEnding(flat, "_Kit.fbx").empty());
+    CHECK(exportedEnding(flat, "_Kit.glb").empty());
     CHECK(exportedEnding(flat, "_Kit_layout.json").empty());
-    CHECK_FALSE(exportedEnding(flat, ".fbx").empty());
+    CHECK_FALSE(exportedEnding(flat, ".glb").empty());
 }
 
 TEST_CASE("export refuses a bad --library and leaves export unchanged", "[cli][export][kit]") {
@@ -443,7 +443,7 @@ TEST_CASE("export refuses a bad --library and leaves export unchanged", "[cli][e
     useLibrary(flat);
     REQUIRE(flat.exportWith().exitCode == kExitOk);
     const auto before = entries(flat.exportFolder());
-    REQUIRE_FALSE(exportedEnding(flat, ".fbx").empty());
+    REQUIRE_FALSE(exportedEnding(flat, ".glb").empty());
 
     const auto refused = flat.exportWith({"--library", utf8(flat.sample.temp.path() / "typo")});
     CHECK(refused.exitCode == kExitFailed);

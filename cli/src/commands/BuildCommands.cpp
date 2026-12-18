@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../EngineOption.h"
 #include "../LinkCommon.h"
 #include "../SessionKeeper.h"
 
@@ -23,6 +24,7 @@ struct BuildOptions {
     std::string project;
     std::string library;
     BlenderOption blender;
+    std::string engine;
     bool quiet = false;
     bool check = false;
     bool noSync = false;
@@ -175,9 +177,17 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
         }
         opened.settings = loaded.settings;
     }
-    const BlenderChoice choice = chooseBlender(blenderOptionPath(context, options.blender), opened.settings);
-    if (!choice.status.ok()) {
-        return failure(command, choice.status);
+    const std::optional<BuildEngine> engine = chooseEngine(command, options.engine, opened.settings, failed);
+    if (!engine) {
+        return failed;
+    }
+    const bool native = *engine == BuildEngine::Native;
+    BlenderChoice choice;
+    if (!native) {
+        choice = chooseBlender(blenderOptionPath(context, options.blender), opened.settings);
+        if (!choice.status.ok()) {
+            return failure(command, choice.status);
+        }
     }
 
     BuildRequest request;
@@ -186,8 +196,11 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     if (haveLibrary) {
         request.library = opened.paths;
     }
+    request.engine = *engine;
     request.blender = choice.install;
-    request.addonSource = blenderUserFolders(choice.install).extensions;
+    if (!native) {
+        request.addonSource = blenderUserFolders(choice.install).extensions;
+    }
     request.full = options.full;
     request.reuse = !options.noReuse;
 
@@ -218,6 +231,7 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     }
     if (!options.noSync) {
         EngineLinkRequest sync;
+        sync.engine = *engine;
         sync.projectFolder = folder;
         sync.project = document.project();
         sync.blender = choice.install;
@@ -237,7 +251,7 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
 std::vector<CommandSpec> buildCommands() {
     CommandSpec build;
     build.words = {"build"};
-    build.description = "Build the project in Blender: walls, openings, floors, ceilings, furniture and "
+    build.description = "Build the project in Blender, or with --engine native in the native engine (preview, no Blender): walls, openings, floors, ceilings, furniture and "
                         "generators. With --check, only list the problems. After a good build, every engine link with a linked "
                         "project updates it when its editor is open, unless --no-sync is given. 'build report' shows the "
                         "last report, 'build open' opens it in Blender and 'build cancel' stops a running build.";
@@ -250,6 +264,7 @@ std::vector<CommandSpec> buildCommands() {
         addProjectOption(sub, options->project);
         addLibraryOption(sub, options->library);
         addBlenderOption(sub, options->blender);
+        addEngineOption(sub, options->engine);
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "List the problems without running Blender or writing anything.");
         sub.add_flag("--dry-run", options->dryRun, "With 'open', start nothing and say what would open.");

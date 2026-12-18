@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../EngineOption.h"
 #include "../LinkCommon.h"
 #include "../SessionKeeper.h"
 
@@ -16,6 +17,7 @@
 #include <plynth/core/Settings.h>
 #include <plynth/core/catalog/LicensedItems.h>
 #include <plynth/core/commands/ExportBudgetCommands.h>
+#include <plynth/core/native/NativeBuild.h>
 
 #include <algorithm>
 #include <charconv>
@@ -44,6 +46,7 @@ struct ExportArgs {
     std::vector<std::string> what;
     std::string project;
     BlenderOption blender;
+    std::string engine;
     std::string library;
     std::string name;
     std::string into;
@@ -240,10 +243,22 @@ bool parseLods(const std::string& command, const ExportArgs& args, std::optional
     return false;
 }
 
-// The ids of every export file format, for messages: "fbx or glb".
+// The export file formats a user can choose. FBX export was removed in 0.7.0, so it is left out even while the
+// Blender worker still knows it for the engine links.
+std::vector<const ExportFormat*> offeredFormats() {
+    std::vector<const ExportFormat*> formats;
+    for (const ExportFormat* format : allExportFormats()) {
+        if (format->id() != kFbxFormatId) {
+            formats.push_back(format);
+        }
+    }
+    return formats;
+}
+
+// The ids of every export file format a user can choose, for messages: "glb".
 std::string formatChoices() {
     std::string text;
-    const std::vector<const ExportFormat*> formats = allExportFormats();
+    const std::vector<const ExportFormat*> formats = offeredFormats();
     for (std::size_t i = 0; i < formats.size(); ++i) {
         if (i > 0) {
             text += i + 1 == formats.size() ? " or " : ", ";
@@ -256,6 +271,12 @@ std::string formatChoices() {
 // Finds the export file format a --format option or argument names. Null with the refusal in failed when there is
 // none of that id.
 const ExportFormat* parseFormat(const std::string& command, const std::string& id, Answer& failed) {
+    if (id == kFbxFormatId) {
+        failed = badArguments(command, "bad_arguments",
+                              "FBX export was removed in Plynth 0.7.0. Use glb: 'export --format glb', or leave "
+                              "--format out. For Unreal Engine use 'link unreal send'.");
+        return nullptr;
+    }
     const ExportFormat* format = findExportFormat(id);
     if (format == nullptr) {
         failed = badArguments(command, "bad_arguments", "There is no export file format '" + id + "'. Use " + formatChoices() + ".");
@@ -598,18 +619,24 @@ Answer exportPerformance(const ExportArgs& args, const RunContext& context) {
 // yet, a build or export running, no Blender, or no library for an export that makes the license report. The
 // --blender and --library options are passed on, so they are judged as the export would use them.
 bool refuseBlockedExport(const std::string& command, const RunContext& context, const ExportArgs& options,
-                         const std::filesystem::path& folder, const MachineSettings& settings, Answer& failed) {
+                         const std::filesystem::path& folder, const MachineSettings& settings, bool native,
+                         Answer& failed) {
     ExportNeeds needs;
     needs.blender = blenderOptionPath(context, options.blender);
     if (!options.library.empty()) {
         needs.library = userPath(context, options.library);
     }
-    const std::vector<ExportBlocker> blockers = exportBlockers(folder, settings, needs);
-    if (blockers.empty()) {
-        return false;
+    for (const ExportBlocker& blocker : exportBlockers(folder, settings, needs)) {
+        // A native export needs no Blender, and reads build/building.glb where the Blender export reads building.blend.
+        if (native && (blocker.code == "no_blender" ||
+                       (blocker.code == "no_build" &&
+                        std::filesystem::exists(folder / "build" / std::string(kBuildGlbFileName))))) {
+            continue;
+        }
+        failed = failure(command, fail(blocker.error, blocker.message));
+        return true;
     }
-    failed = failure(command, fail(blockers.front().error, blockers.front().message));
-    return true;
+    return false;
 }
 
 // Exports the last build, or only runs the checks with --check.
@@ -632,17 +659,26 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!loaded.status.ok()) {
         return failure(command, loaded.status);
     }
-    if (refuseBlockedExport(command, context, options, folder, loaded.settings, failed)) {
+    const std::optional<BuildEngine> engine = chooseEngine(command, options.engine, loaded.settings, failed);
+    if (!engine) {
         return failed;
     }
-    const BlenderChoice choice = chooseBlender(blenderOptionPath(context, options.blender), loaded.settings);
-    if (!choice.status.ok()) {
-        return failure(command, choice.status);
+    const bool native = *engine == BuildEngine::Native;
+    if (refuseBlockedExport(command, context, options, folder, loaded.settings, native, failed)) {
+        return failed;
+    }
+    BlenderChoice choice;
+    if (!native) {
+        choice = chooseBlender(blenderOptionPath(context, options.blender), loaded.settings);
+        if (!choice.status.ok()) {
+            return failure(command, choice.status);
+        }
     }
 
     ExportRequest request;
     request.projectFolder = folder;
     request.project = document.project();
+    request.engine = *engine;
     request.blender = choice.install;
     if (!linkLibrary(command, context, options.library, request.library, failed)) {
         return failed;
@@ -652,6 +688,14 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
             return failed;
         }
         request.format = options.format;
+    } else {
+        const ExportOptionsRead saved = readExportOptions(folder);
+        if (!saved.status.ok()) {
+            return failure(command, saved.status);
+        }
+        if (saved.options.plain.format == kFbxFormatId) {
+            request.format = std::string(kGlbFormatId);
+        }
     }
     if (!parseEmbed(command, options, request.embedTextures, failed)) {
         return failed;
@@ -987,7 +1031,7 @@ bool hasSheetOptions(const ExportArgs& args) {
 // The answer of 'export format': the saved choice, what it means and every format there is.
 Json formatResult(const PlainExportOptions& plain) {
     Json formats = Json::array();
-    for (const ExportFormat* format : allExportFormats()) {
+    for (const ExportFormat* format : offeredFormats()) {
         formats.push_back(Json{{"id", std::string(format->id())},
                                {"name", std::string(format->name())},
                                {"extension", std::string(format->extension())},
@@ -995,10 +1039,11 @@ Json formatResult(const PlainExportOptions& plain) {
                                {"always_embeds", format->alwaysEmbeds()},
                                {"can_embed", format->canEmbed()}});
     }
-    const ExportFormat* chosen = findExportFormat(plain.format);
+    const std::string saved = plain.format == kFbxFormatId ? std::string(kGlbFormatId) : plain.format;
+    const ExportFormat* chosen = findExportFormat(saved);
     const bool embedded = chosen != nullptr && (chosen->alwaysEmbeds() || (chosen->canEmbed() && plain.embedTextures));
     Json result = Json::object();
-    result["format"] = plain.format;
+    result["format"] = saved;
     result["embed_textures"] = plain.embedTextures;
     result["lods"] = plain.lods;
     result["embedded"] = embedded;
@@ -1056,6 +1101,9 @@ Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args
         return failure(command, read.status);
     }
     const std::vector<std::filesystem::path> kept = backupFiles(folder);
+    if (read.options.plain.format == kFbxFormatId) {
+        read.options.plain.format = std::string(kGlbFormatId);
+    }
     if (change) {
         if (format != nullptr) {
             read.options.plain.format = std::string(format->id());
@@ -1067,7 +1115,7 @@ Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args
             read.options.plain.lods = *lods;
         }
         const ExportFormat* chosen = findExportFormat(read.options.plain.format);
-        if (chosen != nullptr && read.options.plain.embedTextures && !chosen->canEmbed()) {
+        if (chosen != nullptr && read.options.plain.embedTextures && !chosen->canEmbed() && !chosen->alwaysEmbeds()) {
             return failure(command, fail(ErrorCode::InvalidValue, std::string(chosen->name()) +
                                                                       " files cannot hold their textures inside."));
         }
@@ -1282,7 +1330,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export performance, export slots, export sheets, export budget, export budget set, export options show, export options set, export format, export format fbx|glb, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export performance, export slots, export sheets, export budget, export budget set, export options show, export options set, export format, export format glb, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -1293,12 +1341,11 @@ std::vector<CommandSpec> exportCommands() {
     CommandSpec spec;
     spec.words = {"export"};
     spec.description =
-        "Export the last build as plain FBX or GLB files for any tool behind the quality checks. "
+        "Export the last build as plain GLB files for any tool behind the quality checks (FBX export was removed in 0.7.0). "
+        "--engine native exports from the native build with no Blender (preview); the default is the 'build-engine' setting. "
         "With --check, only run the checks. With --force, export past failed checks. "
-        "--format fbx or glb picks the file format for this export and --embed-textures puts the textures inside each "
-        "file (a GLB always holds them); without them the project's saved choice is used. "
-        "'export format' shows that choice and every format; 'export format fbx' or 'export format glb' saves it, and "
-        "--embed-textures on or off saves whether an FBX holds its textures. The report gives the weight before and "
+        "--format glb picks the file format for this export; a GLB always holds its textures. "
+        "'export format' shows that choice and every format; 'export format glb' saves it. The report gives the weight before and "
         "after the lossless cuts and what common tools read from the format. "
         "'export report' shows the last export report and 'export cancel' stops a running export. "
         "'export performance' shows what the last export costs an engine, for the whole building and for each floor: "
@@ -1326,11 +1373,12 @@ std::vector<CommandSpec> exportCommands() {
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'performance'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'options' with show or set; 'format' with fbx or glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'performance'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'options' with show or set; 'format' with glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
         addBlenderOption(sub, options->blender);
+        addEngineOption(sub, options->engine);
         addLibraryOption(sub, options->library);
         sub.add_option("--name", options->name, "The group name, for 'export groups rename' and 'new'. Allowed: A-Z, a-z, 0-9, "
                        "spaces, hyphens and underscores, 1 to 64 characters, at least one letter or digit.")
@@ -1342,8 +1390,8 @@ std::vector<CommandSpec> exportCommands() {
         sub.add_option("--floor", options->floor, "With 'export sheets': the floor to write, for example f1. Default: every floor.")
             ->type_name("id");
         sub.add_option("--format", options->format, "With 'export sheets': pdf (the default) or svg. With 'export': the "
-                       "file format of this export, fbx or glb; the project's saved choice when left out.")
-            ->type_name("pdf|svg|fbx|glb");
+                       "file format of this export, glb (fbx was removed in 0.7.0 and is refused).")
+            ->type_name("pdf|svg|glb");
         options->embedOption = sub.add_option("--embed-textures", options->embedTextures,
                                               "With 'export': put the textures inside each file, so one file holds "
                                               "everything (a GLB always does). With 'export format': on or off, saved "
@@ -1351,7 +1399,7 @@ std::vector<CommandSpec> exportCommands() {
                                    ->expected(0, 1)
                                    ->type_name("on|off");
         options->lodsOption = sub.add_option("--lods", options->lods,
-                                             "With 'export' (plain FBX or GLB): write simpler distance versions of the "
+                                             "With 'export' (plain GLB): write simpler distance versions of the "
                                              "meshes that are worth it into each file as an LOD group, for engines that do "
                                              "not draw with Nanite. On by default; off leaves them out. With 'export "
                                              "format': on or off, saved for later exports.")

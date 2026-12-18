@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../EngineOption.h"
 #include "../LinkCommon.h"
 #include "../SessionKeeper.h"
 
@@ -28,6 +29,7 @@ namespace {
 struct LinkArgs {
     std::string project;
     BlenderOption blender;
+    std::string engine;
     std::string library;
     std::string editor;
     std::string screenshot;
@@ -343,15 +345,23 @@ Answer sendOrSync(const EngineLink& link, const RunContext& context, const LinkA
     if (!loaded.status.ok()) {
         return failure(command, loaded.status);
     }
-    const BlenderChoice choice = chooseBlender(blenderOptionPath(context, args.blender), loaded.settings);
-    if (!choice.status.ok()) {
-        return failure(command, choice.status);
+    const std::optional<BuildEngine> engine = chooseEngine(command, args.engine, loaded.settings, failed);
+    if (!engine) {
+        return failed;
+    }
+    BlenderChoice choice;
+    if (*engine == BuildEngine::Blender) {
+        choice = chooseBlender(blenderOptionPath(context, args.blender), loaded.settings);
+        if (!choice.status.ok()) {
+            return failure(command, choice.status);
+        }
     }
 
     EngineLinkRequest request;
     request.projectFolder = folder;
     request.project = document.project();
     request.link = id;
+    request.engine = *engine;
     request.blender = choice.install;
     if (!linkLibrary(command, context, args.library, request.library, failed)) {
         return failed;
@@ -883,6 +893,7 @@ CommandSpec linkSpec(const EngineLink* link, const std::string& verb, std::strin
 // Adds the options of send.
 void addSendOptions(CLI::App& sub, LinkArgs& args) {
     addBlenderOption(sub, args.blender);
+    addEngineOption(sub, args.engine);
     addLibraryOption(sub, args.library);
     sub.add_option("--editor", args.editor,
                    "The editor to send to, by the id 'link status' lists. Default: the linked project's editor, or "
