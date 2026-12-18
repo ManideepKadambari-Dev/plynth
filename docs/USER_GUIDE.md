@@ -1446,7 +1446,7 @@ The 3D view shows the materials, metal and see-through glass included, on furnit
 Everything is written into the project's `build` folder:
 
 - `building.blend`, the Blender file. Open it in Blender with **Build > Open building.blend in Blender**, edit it, render it.
-- `building.fbx`, the whole building in one file.
+- `building.fbx`, the whole building in one file (Blender engine). A native build writes `building.glb` instead.
 - `preview`, a folder with one file for each floor, one for the slab above it and one for its roofs, and `parts.json` that lists them. The 3D view loads these so it can hide roofs and floors. They are written after `building.fbx`. If they cannot be written, the 3D view loads `building.fbx` instead.
 - `materials.json`, written next to the FBX. It tells the 3D view which image maps each material uses.
 - `textures`, the plain neutral images for surfaces that have no material.
@@ -1457,6 +1457,17 @@ Everything is written into the project's `build` folder:
 - `job.json`, `result.json` and `blender.log`, for finding out what went wrong.
 
 **Build > Open build folder** opens it in Explorer. The `build` folder can be deleted at any time. Plynth writes each model file under a temporary name and renames it at the end, so a failed build keeps the last good files.
+
+### Build engine
+
+Plynth has two ways to make the building. Choose one in **Settings** (the machine settings page), under **Build engine**.
+
+- **Blender** is the default and the proven one. It makes every part Plynth can draw.
+- **Native (preview)** builds inside Plynth, on all the cores of your PC, with no Blender. It writes `build\building.glb` and exports GLB from it. It is much faster, but it is a preview: it is not yet checked part by part against the Blender result, so a part can look a little different or be missing. Keep Blender for work you ship.
+
+The choice applies to the next build and export. The build log says "Native (preview)" when that engine ran. A project built with one engine can be built again with the other. `plynth parity` builds a project with both and compares them. Native becomes the default only when the comparison passes for every part and the owner says so. The command line takes `--engine blender` or `--engine native` on `build`, `export` and `link unreal send`. See "Build engine" in the [Command line guide](CLI_GUIDE.md).
+
+Native needs no Blender, but a library asset saved as a `.blend` file has to be converted once first. See "Converting the library to GLB".
 
 You can also build from a terminal with `plynth build`. See the [Command line guide](CLI_GUIDE.md). A build from there and a build from the app give the same result.
 
