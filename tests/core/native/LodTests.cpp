@@ -1,4 +1,5 @@
 #include "StepTestSupport.h"
+#include "native/NativeWeld.h"
 
 #include <plynth/core/native/NativeLods.h>
 
@@ -20,7 +21,10 @@ NativeMesh grid(int n, const std::string& slot, double size = 10.0) {
             soup.quad({x, y, z}, {x + step, y, z}, {x + step, y + step, z}, {x, y + step, z}, slot);
         }
     }
-    return soup.take("grid");
+    NativeMesh mesh = soup.take("grid");
+    // The build joins the corners of neighbouring squares before it makes LODs, so the grid does too.
+    nativeweld::weldVertices(mesh);
+    return mesh;
 }
 
 NativeScene sceneOf(NativeMesh mesh, const std::string& kind, bool glass) {

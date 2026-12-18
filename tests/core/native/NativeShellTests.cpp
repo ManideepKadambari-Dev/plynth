@@ -68,6 +68,25 @@ std::set<std::string> expectedObjects(const BuildPlan& plan)
     return names;
 }
 
+// Takes out the objects the openings step makes (doors, windows, their leaves and sashes, thresholds): they come from
+// the openings of the plan, not from its parts.
+std::set<std::string> withoutOpeningObjects(std::set<std::string> made)
+{
+    const auto ends = [](const std::string& text, const std::string& tail) {
+        return text.size() > tail.size() && text.compare(text.size() - tail.size(), tail.size(), tail) == 0;
+    };
+    for (auto it = made.begin(); it != made.end();) {
+        const std::string& name = *it;
+        if (ends(name, "_Leaf") || ends(name, "_Sash") || ends(name, "_Thresholds") || ends(name, "_Door") ||
+            ends(name, "_Window")) {
+            it = made.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return made;
+}
+
 }
 
 TEST_CASE("the shell steps are registered in the order of the plan", "[core][native][shell]") {
@@ -118,7 +137,8 @@ TEST_CASE("the native build of the test house gives every shell object the Blend
 
     std::set<std::string> made;
     for (const NativeInstance& instance : outcome.scene.instances) made.insert(instance.object);
-    CHECK(made == expectedObjects(plan));
+    for (const BuildProblem& problem : outcome.problems) INFO(problem.code << ": " << problem.message);
+    CHECK(withoutOpeningObjects(made) == withoutOpeningObjects(expectedObjects(plan)));
     CHECK(outcome.triangles > 0);
     CHECK(outcome.counts.wallSolids == static_cast<int>(plan.floors[0].wallSolids.size()));
     CHECK(outcome.counts.rooms == static_cast<int>(plan.floors[0].rooms.size()));
@@ -185,7 +205,8 @@ TEST_CASE("the native build of the sample house makes every kind of shell object
     plynth::test::requireOk(outcome.status);
     std::set<std::string> made;
     for (const NativeInstance& instance : outcome.scene.instances) made.insert(instance.object);
-    CHECK(made == expectedObjects(plan));
+    for (const BuildProblem& problem : outcome.problems) INFO(problem.code << ": " << problem.message);
+    CHECK(withoutOpeningObjects(made) == withoutOpeningObjects(expectedObjects(plan)));
     std::set<std::string> kinds;
     for (const NativeInstance& instance : outcome.scene.instances) kinds.insert(instance.kind);
     CHECK(kinds.count("walls") == 1);

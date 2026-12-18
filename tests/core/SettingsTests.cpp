@@ -135,6 +135,7 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.settings.exportInOwnWindow);
         REQUIRE(l.settings.interfaceScale == 125);
         REQUIRE(l.settings.autosaveSeconds == 90);
+        REQUIRE(l.settings.buildEngine == BuildEngine::Native);
     }
     SECTION("only the required fields takes the defaults") {
         const SettingsLoad l = loadSettings(dataFile("settings-minimal.json"));

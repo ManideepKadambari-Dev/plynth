@@ -7,6 +7,9 @@
 #include <plynth/core/native/NativeExport.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include <fstream>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -119,6 +122,15 @@ TEST_CASE("a native link export writes the bundle, the assembly and the mesh fil
     CHECK(fs::is_regular_file(report.assemblyFile));
     CHECK(fs::is_directory(r.outputFolder / "Meshes"));
     std::size_t meshFiles = 0;
-    for (const auto& entry : fs::directory_iterator(r.outputFolder / "Meshes")) meshFiles += entry.path().extension() == ".glb" ? 1 : 0;
-    CHECK(meshFiles == 2);
+    std::string names;
+    for (const auto& entry : fs::directory_iterator(r.outputFolder / "Meshes")) {
+        names += entry.path().filename().string() + " ";
+        meshFiles += entry.path().extension() == ".glb" ? 1 : 0;
+    }
+    INFO(names);
+    // The two cubes of the scene, and the simpler distance versions a link export always adds.
+    CHECK(meshFiles >= 2);
+    std::ifstream bundleFile(report.linkBundleFile, std::ios::binary);
+    const nlohmann::json bundle = nlohmann::json::parse(bundleFile);
+    CHECK(bundle.at("meshes").size() == meshFiles);
 }
