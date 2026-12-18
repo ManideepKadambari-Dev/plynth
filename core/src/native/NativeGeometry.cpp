@@ -1,6 +1,7 @@
 #include "NativeGeometry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace plynth::nativegeo {
@@ -27,8 +28,54 @@ bool inTriangle(const Node& a, const Node& b, const Node& c, const Node& p)
     return cross3(a, b, p) >= 0.0 && cross3(b, c, p) >= 0.0 && cross3(c, a, p) >= 0.0;
 }
 
+// True when p lies strictly inside the triangle a, b, c (anticlockwise).
+bool strictlyInTriangle(const Node& a, const Node& b, const Node& c, const Node& p)
+{
+    constexpr double kMargin = 1e-12;
+    return cross3(a, b, p) > kMargin && cross3(b, c, p) > kMargin && cross3(c, a, p) > kMargin;
+}
+
+// The angle, anticlockwise from direction a to direction b, from 0 up to a whole turn.
+double turnFrom(const Node& a, const Node& b)
+{
+    double t = std::atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
+    return t >= 0.0 ? t : t + 2.0 * 3.14159265358979323846;
+}
+
+// True when the direction from q toward target lies inside the corner of a ring at q, the side of its edges on the
+// left (the inside of an anticlockwise ring, the outside of a clockwise hole).
+bool pointsIntoCorner(const Node& q, const Node& prev, const Node& next, const Node& target)
+{
+    const Node toNext{next.x - q.x, next.y - q.y, 0};
+    const Node toPrev{prev.x - q.x, prev.y - q.y, 0};
+    const Node toTarget{target.x - q.x, target.y - q.y, 0};
+    double whole = turnFrom(toNext, toPrev);
+    if (whole < 1e-12) whole = 2.0 * 3.14159265358979323846;
+    return turnFrom(toNext, toTarget) < whole - 1e-12;
+}
+
+// True when the segment a-b runs through the edge c-d, or over a corner of it. Meeting at an end point is allowed.
+bool segmentsConflict(const Node& a, const Node& b, const Node& c, const Node& d)
+{
+    constexpr double kClose = 1e-12;
+    const auto lies = [&](const Node& p) {
+        return std::fabs(cross3(a, b, p)) < kClose && p.x >= std::min(a.x, b.x) - kClose && p.x <= std::max(a.x, b.x) + kClose &&
+               p.y >= std::min(a.y, b.y) - kClose && p.y <= std::max(a.y, b.y) + kClose;
+    };
+    for (const Node* p : {&c, &d}) {
+        if (!samePlace(*p, a) && !samePlace(*p, b) && lies(*p)) return true;
+    }
+    if (samePlace(a, c) || samePlace(a, d) || samePlace(b, c) || samePlace(b, d)) return false;
+    const double d1 = cross3(a, b, c);
+    const double d2 = cross3(a, b, d);
+    const double d3 = cross3(c, d, a);
+    const double d4 = cross3(c, d, b);
+    return d1 != 0.0 && d2 != 0.0 && d3 != 0.0 && d4 != 0.0 && (d1 > 0.0) != (d2 > 0.0) && (d3 > 0.0) != (d4 > 0.0);
+}
+
 // Joins every hole to the outline with a bridge, so one ring with doubled bridge points is left. The outline runs
-// anticlockwise and the holes clockwise.
+// anticlockwise and the holes clockwise. Each bridge is the shortest line from the hole to the ring that crosses no
+// edge and leaves both corners on the inside, so the result stays a ring that touches itself only along bridges.
 std::vector<Node> bridgeHoles(std::vector<Node> outer, std::vector<std::vector<Node>> holes)
 {
     std::sort(holes.begin(), holes.end(), [](const std::vector<Node>& a, const std::vector<Node>& b) {
@@ -39,57 +86,56 @@ std::vector<Node> bridgeHoles(std::vector<Node> outer, std::vector<std::vector<N
         };
         return maxX(a) > maxX(b);
     });
-    for (std::vector<Node>& hole : holes) {
+    const auto edgesOf = [](const std::vector<Node>& ring, std::vector<std::pair<Node, Node>>& into) {
+        for (std::size_t i = 0; i < ring.size(); ++i) into.emplace_back(ring[i], ring[(i + 1) % ring.size()]);
+    };
+    for (std::size_t which = 0; which < holes.size(); ++which) {
+        const std::vector<Node>& hole = holes[which];
         if (hole.size() < 3) continue;
-        std::size_t h = 0;
-        for (std::size_t i = 1; i < hole.size(); ++i) {
-            if (hole[i].x > hole[h].x) h = i;
-        }
-        const Node m = hole[h];
-        // The nearest outline edge crossed by the ray from m toward +x.
-        double bestX = std::numeric_limits<double>::infinity();
-        std::size_t edge = outer.size();
-        for (std::size_t i = 0; i < outer.size(); ++i) {
-            const Node& a = outer[i];
-            const Node& b = outer[(i + 1) % outer.size()];
-            if ((a.y > m.y) == (b.y > m.y) && !(a.y == m.y && b.y == m.y)) continue;
-            if (a.y == b.y) continue;
-            const double x = a.x + (m.y - a.y) * (b.x - a.x) / (b.y - a.y);
-            if (x >= m.x - 1e-12 && x < bestX) {
-                bestX = x;
-                edge = i;
+        std::vector<std::pair<Node, Node>> edges;
+        edgesOf(outer, edges);
+        edgesOf(hole, edges);
+        for (std::size_t later = which + 1; later < holes.size(); ++later) edgesOf(holes[later], edges);
+        struct Pair {
+            double distance;
+            std::size_t holeAt;
+            std::size_t outerAt;
+        };
+        std::vector<Pair> pairs;
+        for (std::size_t h = 0; h < hole.size(); ++h) {
+            for (std::size_t o = 0; o < outer.size(); ++o) {
+                const double dx = hole[h].x - outer[o].x;
+                const double dy = hole[h].y - outer[o].y;
+                pairs.push_back({dx * dx + dy * dy, h, o});
             }
         }
-        if (edge == outer.size()) continue;
-        // The end of that edge with the larger x, then the reflex point inside the triangle with the smallest angle.
-        std::size_t p = outer[edge].x > outer[(edge + 1) % outer.size()].x ? edge : (edge + 1) % outer.size();
-        const Node hit{bestX, m.y, 0};
-        const Node& pn = outer[p];
-        double bestTan = std::numeric_limits<double>::infinity();
-        for (std::size_t i = 0; i < outer.size(); ++i) {
-            const Node& q = outer[i];
-            if (i == p || samePlace(q, pn)) continue;
-            const Node& prev = outer[(i + outer.size() - 1) % outer.size()];
-            const Node& next = outer[(i + 1) % outer.size()];
-            if (cross3(prev, q, next) > 0.0) continue; // only reflex points block the view
-            if (q.x < m.x - 1e-12) continue;
-            const bool inside = pn.y > m.y ? inTriangle(m, hit, pn, q) : inTriangle(m, pn, hit, q);
-            if (!inside) continue;
-            const double dx = q.x - m.x;
-            const double dy = std::fabs(q.y - m.y);
-            const double tangent = dx < 1e-15 ? std::numeric_limits<double>::infinity() : dy / dx;
-            if (tangent < bestTan || (tangent == bestTan && q.x < outer[p].x)) {
-                bestTan = tangent;
-                p = i;
+        std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) { return a.distance < b.distance; });
+        for (const Pair& pair : pairs) {
+            const Node& hp = hole[pair.holeAt];
+            const Node& op = outer[pair.outerAt];
+            const bool crosses = std::any_of(edges.begin(), edges.end(), [&](const std::pair<Node, Node>& e) {
+                return segmentsConflict(hp, op, e.first, e.second);
+            });
+            if (crosses) continue;
+            if (!pointsIntoCorner(hp, hole[(pair.holeAt + hole.size() - 1) % hole.size()], hole[(pair.holeAt + 1) % hole.size()], op)) continue;
+            // The bridge leaves from the copy of that outline point whose corner faces the hole.
+            std::size_t at = outer.size();
+            for (std::size_t k = 0; k < outer.size() && at == outer.size(); ++k) {
+                if (samePlace(outer[k], op) &&
+                    pointsIntoCorner(outer[k], outer[(k + outer.size() - 1) % outer.size()], outer[(k + 1) % outer.size()], hp)) {
+                    at = k;
+                }
             }
+            if (at == outer.size()) continue;
+            std::vector<Node> merged;
+            merged.reserve(outer.size() + hole.size() + 2);
+            for (std::size_t i = 0; i <= at; ++i) merged.push_back(outer[i]);
+            for (std::size_t k = 0; k <= hole.size(); ++k) merged.push_back(hole[(pair.holeAt + k) % hole.size()]);
+            merged.push_back(outer[at]);
+            for (std::size_t i = at + 1; i < outer.size(); ++i) merged.push_back(outer[i]);
+            outer = std::move(merged);
+            break;
         }
-        std::vector<Node> merged;
-        merged.reserve(outer.size() + hole.size() + 2);
-        for (std::size_t i = 0; i <= p; ++i) merged.push_back(outer[i]);
-        for (std::size_t k = 0; k <= hole.size(); ++k) merged.push_back(hole[(h + k) % hole.size()]);
-        merged.push_back(outer[p]);
-        for (std::size_t i = p + 1; i < outer.size(); ++i) merged.push_back(outer[i]);
-        outer = std::move(merged);
     }
     return outer;
 }
@@ -100,13 +146,14 @@ void earClip(std::vector<Node> ring, std::vector<std::array<int, 3>>& out)
     while (ring.size() > 3) {
         const std::size_t n = ring.size();
         bool clipped = false;
-        for (int pass = 0; pass < 2 && !clipped; ++pass) {
+        // Pass 0 refuses an ear with any point inside or on it, pass 1 only one with a point strictly inside, pass 2 takes any.
+        for (int pass = 0; pass < 3 && !clipped; ++pass) {
             for (std::size_t i = 0; i < n; ++i) {
                 const Node& a = ring[(i + n - 1) % n];
                 const Node& b = ring[i];
                 const Node& c = ring[(i + 1) % n];
                 if (cross3(a, b, c) <= 0.0) continue;
-                if (pass == 0) {
+                if (pass < 2) {
                     bool blocked = false;
                     for (std::size_t k = 0; k < n && !blocked; ++k) {
                         const Node& q = ring[k];
@@ -114,7 +161,7 @@ void earClip(std::vector<Node> ring, std::vector<std::array<int, 3>>& out)
                         const Node& qp = ring[(k + n - 1) % n];
                         const Node& qn = ring[(k + 1) % n];
                         if (cross3(qp, q, qn) > 0.0) continue;
-                        if (inTriangle(a, b, c, q)) blocked = true;
+                        if (pass == 0 ? inTriangle(a, b, c, q) : strictlyInTriangle(a, b, c, q)) blocked = true;
                     }
                     if (blocked) continue;
                 }
