@@ -4,7 +4,7 @@ import re
 
 import unreal
 
-from .. import importing, mesh_settings, ue
+from .. import importing, link_bundle, mesh_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -99,6 +99,9 @@ def read_sidecar(path):
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
 def import_pieces(ctx):
     data = read_sidecar(ctx.source(sidecar_name(ctx)))
+    if data.get("bundle") is True:
+        use_bundle_pieces(ctx, data)
+        return
     filename = ctx.source(data["file"])
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The openings file %s is missing." % filename)
@@ -127,6 +130,28 @@ def import_pieces(ctx):
         if mesh is not None:
             wanted = mesh_settings.blends_known(ctx, mesh) and mesh_settings.wants_nanite(ctx, mesh, False)
             mesh_settings.apply_nanite(ctx, mesh, path, wanted)
+
+
+# A native send has no FBX file of moving pieces: each leaf and sash is a mesh of the link bundle, built by the plugin into
+# the building's Meshes folder with its hinge as the pivot. The pieces are remembered with those paths, as an imported file
+# would give them.
+def use_bundle_pieces(ctx, data):
+    names = mesh_names(data["pieces"])
+    if not names:
+        return
+    link_bundle.prepare(ctx, names)
+    paths = [ctx.meshes_folder + "/" + name for name in names]
+    for name, path in zip(names, paths):
+        mesh = ue.load(path)
+        if mesh is None:
+            raise LinkError("import_failed", "The moving piece %s was not built from the link bundle at %s." % (name, path))
+        if path not in ctx.expected:
+            ctx.claim(mesh, path, "unchanged")
+    ctx.pieces = [dict(piece, path=ctx.meshes_folder + "/" + piece["mesh"],
+                       still_path=(ctx.meshes_folder + "/" + piece["still"]["mesh"] if piece.get("still") else None))
+                  for piece in data["pieces"]]
+    ctx.still_meshes = dict((piece["path"], piece["still_path"]) for piece in ctx.pieces
+                            if piece["still_path"] or piece.get("glass_only"))
 
 
 # Returns what the Blueprint at a path lacks to swing a piece, or None when it is complete: a leaf mesh component,

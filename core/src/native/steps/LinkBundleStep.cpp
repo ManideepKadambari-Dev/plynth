@@ -4,6 +4,7 @@
 #include "plynth/core/native/LinkBundle.h"
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/NativeLibrarySend.h"
+#include "plynth/core/native/NativeOpenings.h"
 
 #include <set>
 
@@ -54,6 +55,11 @@ public:
         const std::string name = scene.building + std::string(kLinkBundleSuffix);
         if (const Status written = writeLinkBundle(state->staging / pathFromUtf8(name), made.bundle); !written.ok()) return written;
         state->linkBundleFile = state->outputRoot / pathFromUtf8(name);
+
+        // The door leaves and window sashes that swing, as the file the Unreal link reads them from.
+        if (const NativeOpeningsOutcome openings = writeNativeOpenings(scene, made.bundle, state->staging, scene.building); !openings.status.ok()) {
+            return openings.status;
+        }
 
         // The library manifest of the building's library assets, from the scene, with no Blender.
         if (library) {

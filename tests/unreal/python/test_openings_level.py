@@ -174,6 +174,29 @@ class OpeningsFileTests(Fixture):
         self.assertFalse(openings.sidecar_name(ctx))
 
 
+class BundlePiecesTests(Fixture):
+    # A native send's file says the plugin built the pieces: no FBX is imported, and the pieces sit in Meshes.
+    def test_bundle_pieces_are_not_imported(self):
+        self.sidecar["bundle"] = True
+        self.write_sidecar()
+        os.remove(self.source + "/Square_Openings.fbx")
+        for name in ("SM_f1_o1_Leaf", "SM_f1_o2_Sash"):
+            self.world.assets[CONTENT + "/Meshes/" + name] = fake_engine_pieces.StaticMesh(name)
+        ctx = self.deliver()
+        self.assertEqual(self.imports, [])
+        self.assertEqual([p["path"] for p in ctx.pieces],
+                         [CONTENT + "/Meshes/SM_f1_o1_Leaf", CONTENT + "/Meshes/SM_f1_o2_Sash"])
+        self.assertEqual(ctx.still_meshes, {})
+
+    # A piece the plugin did not build stops the send with import_failed.
+    def test_a_missing_bundle_piece_is_refused(self):
+        self.sidecar["bundle"] = True
+        self.write_sidecar()
+        with self.assertRaises(LinkError) as caught:
+            self.deliver()
+        self.assertEqual(caught.exception.code, "import_failed")
+
+
 class ImportTests(Fixture):
     # The pieces are imported once into Openings/ and an unchanged file is not imported again.
     def test_import_then_unchanged(self):
