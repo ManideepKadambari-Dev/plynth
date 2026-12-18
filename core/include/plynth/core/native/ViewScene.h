@@ -39,7 +39,7 @@ struct ViewLod {
 
 struct ViewMesh {
     std::size_t mesh = 0;          // index into the scene's meshes
-    std::vector<ViewLod> lods;     // view only; level 0 is the mesh itself
+    std::vector<ViewLod> lods;     // view only; lods[0] is always there and empty: the mesh itself; simpler ones follow
     long long bytes = 0;           // GPU memory of its buffers, every LOD included
 
     bool operator==(const ViewMesh&) const = default;
@@ -48,9 +48,11 @@ struct ViewMesh {
 // Every instance of one mesh in one group with the same materials: one draw with an instance table.
 struct ViewBatch {
     std::size_t mesh = 0;                           // index into ViewScene::meshes
+    std::string kind;                               // plynth_kind of every instance in the batch
+    Id floor;                                       // the plan floor of every instance; empty for the site
     std::vector<std::string> materials;             // material key per submesh, overrides applied
     std::vector<std::array<float, 16>> transforms;  // column major, Plynth axes; the app turns them into Y up
-    std::vector<std::array<float, 4>> tints;        // per instance colour from custom data; empty for none
+    std::vector<std::array<float, 4>> tints;        // per instance RGB multiplier (w is 1); empty for none; white is 1, 1, 1
 
     bool operator==(const ViewBatch&) const = default;
 };
@@ -116,7 +118,7 @@ struct ViewCamera {
 // the camera is inside or the view is cut to, and more interiors while the budget allows.
 std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCamera& camera);
 
-// The LOD of a mesh to draw at a distance in metres.
+// The index into ViewMesh::lods to draw at a distance in metres; 0 is the mesh itself.
 std::size_t viewLodFor(const ViewMesh& mesh, double distance);
 
 }
