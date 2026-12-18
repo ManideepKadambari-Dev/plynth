@@ -202,3 +202,32 @@ TEST_CASE("a GLB without Plynth extras reads as items in the props group", "[cor
     }
     CHECK(read.scene.meshes[0].positions == scene.meshes[0].positions);
 }
+
+TEST_CASE("the sun and sky and the lights and markers survive a GLB round trip", "[core][native][glb]") {
+    TempDir dir("glb-lighting");
+    NativeScene scene = sampleScene(dir.path());
+    NativeLighting lighting;
+    lighting.sun = NativeSun{{0.2, -0.3, -0.9}, 3.5, 140.0, 55.0};
+    lighting.sky = NativeSky{0.8, {0.1, 0.2, 0.9}, {0.7, 0.75, 0.8}};
+    scene.lighting = lighting;
+    AssemblyComponent lamp;
+    lamp.name = "Lamp_1";
+    lamp.kind = AssemblyComponentKind::Light;
+    lamp.group = "props";
+    lamp.intensityLm = 800.0;
+    scene.others.push_back(lamp);
+    const fs::path file = dir.path() / "building.glb";
+    requireOk(writeGlb(scene, file));
+    const GlbRead read = readGlb(file);
+    requireOk(read.status);
+    REQUIRE(read.scene.lighting.has_value());
+    CHECK(read.scene.lighting == scene.lighting);
+    CHECK(read.scene.others == scene.others);
+    CHECK(read.scene.glow == scene.glow);
+
+    NativeScene plain = sampleScene(dir.path());
+    requireOk(writeGlb(plain, file));
+    const GlbRead again = readGlb(file);
+    requireOk(again.status);
+    CHECK_FALSE(again.scene.lighting.has_value());
+}

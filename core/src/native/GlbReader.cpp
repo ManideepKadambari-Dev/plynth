@@ -722,6 +722,30 @@ GlbRead readDoc(Doc& doc, std::vector<std::byte>& bin, const GlbReadOptions& opt
             if (plynth.contains("tags") && plynth["tags"].is_array()) {
                 for (const Json& t : plynth["tags"]) scene.tags.push_back(t.get<std::string>());
             }
+            if (plynth.contains("lighting") && plynth["lighting"].is_object()) {
+                const Json& lj = plynth["lighting"];
+                const auto triple = [](const Json& v, std::array<double, 3>& out) {
+                    if (!v.is_array() || v.size() != 3) return;
+                    for (std::size_t i = 0; i < 3; ++i) out[i] = v[i].get<double>();
+                };
+                NativeLighting lighting;
+                if (lj.contains("sun") && lj["sun"].is_object()) {
+                    NativeSun sun;
+                    triple(lj["sun"].value("direction", Json()), sun.direction);
+                    sun.energy = lj["sun"].value("energy", sun.energy);
+                    sun.azimuth = lj["sun"].value("azimuth", sun.azimuth);
+                    sun.elevation = lj["sun"].value("elevation", sun.elevation);
+                    lighting.sun = sun;
+                }
+                if (lj.contains("sky") && lj["sky"].is_object()) {
+                    NativeSky sky;
+                    sky.strength = lj["sky"].value("strength", sky.strength);
+                    triple(lj["sky"].value("top", Json()), sky.topColour);
+                    triple(lj["sky"].value("horizon", Json()), sky.horizonColour);
+                    lighting.sky = sky;
+                }
+                scene.lighting = lighting;
+            }
             ExportAssembly holder;
             holder.building = scene.building;
             Json skeleton = exportAssemblyToJson(holder);
