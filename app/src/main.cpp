@@ -1221,8 +1221,6 @@ int main(int argc, char* argv[])
             return kExitBadArguments;
         positional.removeAt(at);
     }
-    if (quiet)
-        plynth::app::LibraryHost::setAutoProbe(false);
     // The Unreal Engine check flags point the link at a group of their own before anything looks for an editor.
     const QByteArray endpointVariable = QByteArray::fromStdString(std::string(plynth::kUnrealEndpointVariable));
 #ifdef _WIN32
