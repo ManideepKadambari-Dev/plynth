@@ -24,6 +24,7 @@
 #include "plynth/core/native/GlbReader.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <set>
 #include <sstream>
@@ -84,16 +85,38 @@ std::optional<MapChannel> extraChannel(const std::string& role)
     return std::nullopt;
 }
 
-// The export materials file's set for the scene: each material with its texture files inside the export folder.
+// Letters, digits and underscores only: the form material keys and slot names must have in the materials file.
+std::string keySafe(const std::string& text)
+{
+    std::string out;
+    for (const char c : text) out.push_back(std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_');
+    return out.empty() ? std::string("Material") : out;
+}
+
+// The export materials file's set for the scene: each building material with its texture files inside the export
+// folder. The materials of library assets ("asset:<id>:...") are left out: they live in each asset's own materials
+// file, which the library manifest lists.
 ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile)
 {
     ExportMaterialSet set;
+    std::set<std::string> taken;
+    std::set<std::string> takenSlots;
     for (const NativeMaterial& m : scene.materials) {
-        set.materials.push_back(nativeExportMaterial(m, textureFile));
+        if (m.key.rfind("asset:", 0) == 0) continue;
+        std::string key = keySafe(m.key);
+        for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
+        ExportMaterial entry = nativeExportMaterial(m, textureFile);
+        entry.key = key;
+        entry.name = m.key;
+        set.materials.push_back(std::move(entry));
+        std::string slotName = keySafe(m.slot);
+        std::string lower = slotName;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (!takenSlots.insert(lower).second) continue;
         ExportSlot slot;
-        slot.slot = m.slot;
-        slot.material = m.key;
-        slot.base = m.slot;
+        slot.slot = slotName;
+        slot.material = key;
+        slot.base = slotName;
         set.slotList.push_back(std::move(slot));
     }
     std::sort(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; });

@@ -13,7 +13,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
 #include <fstream>
+#include <regex>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -244,4 +246,62 @@ TEST_CASE("a native link export gives the Unreal job its meshes from the bundle"
         }
     }
     CHECK(library);
+}
+
+namespace {
+
+// Runs the Unreal link's own materials file reader (materials_file.py) on a file. True when it accepts it.
+bool pythonAccepts(const fs::path& file)
+{
+    const fs::path script = fs::path(PLYNTH_SOURCE_DIR) / "engines" / "unreal";
+    const std::string command = "python -I -c \"import sys; sys.path.insert(0, sys.argv[1]); from plynth_unreal import materials_file; materials_file.read(sys.argv[2])\" \"" +
+                                script.string() + "\" \"" + file.string() + "\" > nul 2>&1";
+    return std::system(("\"" + command + "\"").c_str()) == 0;
+}
+
+}
+
+TEST_CASE("the materials files of a native link follow the schema and the Unreal reader", "[core][native][library]") {
+    TempDir dir("nlib-valid");
+    Project project = makeNewProject();
+    project.settings.name = "Sample";
+    NativeScene scene = sampleScene(dir.path());
+    // An asset material in the building scene, as the native build merges it, with a name the engine side must not see.
+    NativeMaterial asset = plainMaterial("asset:chair_oak:AR3DMat PBR Brushed Aluminum", "AR3DMat PBR.001");
+    asset.hash = std::string(40, 'd');
+    scene.materials.push_back(asset);
+    scene.instances[2].materials = {asset.key, "white_trim"};
+    fs::create_directories(buildFolder(dir.path()));
+    requireOk(writeGlb(scene, buildFolder(dir.path()) / std::string(kBuildGlbFileName)));
+    ExportRequest r;
+    r.projectFolder = dir.path();
+    r.project = project;
+    r.engine = BuildEngine::Native;
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.library = libraryPaths(dir.path() / "lib");
+    r.outputFolder = buildFolder(dir.path()) / "links" / "unreal" / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+
+    const std::regex keyForm("^[A-Za-z0-9_]+$");
+    const nlohmann::json building = readJson(report.materialsFile);
+    INFO(schemaProblem("export-materials.schema.json", building));
+    CHECK(schemaProblem("export-materials.schema.json", building).empty());
+    for (const nlohmann::json& material : building.at("materials")) {
+        CHECK(std::regex_match(material.at("key").get<std::string>(), keyForm));
+        CHECK(material.at("key").get<std::string>().rfind("asset", 0) != 0);
+    }
+    for (const nlohmann::json& slot : building.at("slots")) CHECK(std::regex_match(slot.at("slot").get<std::string>(), keyForm));
+    CHECK(pythonAccepts(report.materialsFile));
+
+    const nlohmann::json manifest = readJson(report.libraryManifestFile);
+    REQUIRE(manifest.at("assets").size() == 1);
+    const nlohmann::json& item = manifest.at("assets")[0];
+    const fs::path assetFile = pathFromUtf8(item.at("folder").get<std::string>()) / item.at("materials_file").get<std::string>();
+    const nlohmann::json assetMaterials = readJson(assetFile);
+    CHECK(schemaProblem("export-materials.schema.json", assetMaterials).empty());
+    for (const nlohmann::json& material : assetMaterials.at("materials")) CHECK(std::regex_match(material.at("key").get<std::string>(), keyForm));
+    for (const nlohmann::json& slot : assetMaterials.at("slots")) CHECK(std::regex_match(slot.at("slot").get<std::string>(), keyForm));
+    CHECK(pythonAccepts(assetFile));
 }
