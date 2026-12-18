@@ -1,7 +1,10 @@
 #include "StepSupport.h"
 
 #include "Sha1.h"
+#include "../NativeWeld.h"
+#include "plynth/core/ExportAssembly.h"
 #include "plynth/core/Exporter.h"
+#include "plynth/core/Lighting.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <filesystem>
@@ -160,7 +163,6 @@ public:
         const Project& project = *context.input->project;
         NativeScene& scene = context.scene;
         scene.building = exportFileStem(project.settings.name);
-        if (std::find(scene.tags.begin(), scene.tags.end(), "Plynth.Building") == scene.tags.end()) scene.tags.push_back("Plynth.Building");
 
         for (const FloorBuild& floor : plan.floors) {
             NativeFloor f;
@@ -205,6 +207,7 @@ public:
                     if (m.key == s.slot && m.alpha != NativeAlpha::Opaque) mesh.translucent = true;
                 }
             }
+            nativeweld::weldVertices(mesh);
             mesh.name = "SM_" + scene.building + "_" + object.object;
             const NativeMatrix matrix = moveMeshToPivot(mesh, {std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0});
             setMeshHash(mesh);
@@ -224,6 +227,22 @@ public:
                 instance.tags = {"Plynth.Part", "Part.Kind:" + object.kind};
             scene.instances.push_back(std::move(instance));
         }
+        // Lights, the footprint, the front door marker and the glow of glow only strips, as the export assembly makes them.
+        const bool stripSlot = slots.count("Light_Strip") != 0;
+        AssemblyExtras extras = makeAssemblyExtras(project, plan, stripSlot ? "Light_Strip" : std::string());
+        scene.others = std::move(extras.components);
+        scene.glow = std::move(extras.glow);
+        scene.tags = std::move(extras.tags);
+        if (scene.tags.empty()) scene.tags.push_back("Plynth.Building");
+
+        const ResolvedLighting resolved = resolveLighting(project.settings.lighting);
+        NativeLighting lighting;
+        if (resolved.sun) {
+            lighting.sun = NativeSun{resolved.direction, resolved.sunEnergy, resolved.position.azimuth, resolved.position.elevation};
+        }
+        if (resolved.sky) lighting.sky = NativeSky{resolved.skyStrength, kSkyTopColour, kSkyHorizonColour};
+        scene.lighting = lighting;
+
         context.objects.clear();
         context.objects.shrink_to_fit();
         context.counts.materials = static_cast<int>(scene.materials.size());

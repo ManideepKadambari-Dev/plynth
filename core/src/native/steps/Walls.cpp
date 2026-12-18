@@ -1,5 +1,7 @@
 #include "StepSupport.h"
 
+#include "../NativeWeld.h"
+
 namespace plynth {
 
 namespace {
@@ -107,9 +109,11 @@ void addRect(MeshBuilder& builder, const SideFace& f, const Rect& r)
     builder.addTrianglesUv({p0, p1, p2, p0, p2, p3}, {q0, q1, q2, q0, q2, q3}, f.slot);
 }
 
-// Builds the walls object of one floor.
-void makeWalls(NativeBuildContext& context, const FloorBuild& floor, const FloorMaterials* materials)
+// Builds the walls mesh of one floor. With join, solids that touch lose the faces between them; joined says whether any were
+// joined.
+NativeMesh wallsMesh(const FloorBuild& floor, const FloorMaterials* materials, bool join, bool& joined)
 {
+    joined = false;
     MeshBuilder builder;
     const std::string topSlot = materials && !materials->wallTopSlot.empty() ? materials->wallTopSlot : std::string(kWallTopSlot);
     std::vector<std::vector<SideFace>> upright(floor.wallSolids.size());
@@ -198,8 +202,9 @@ void makeWalls(NativeBuildContext& context, const FloorBuild& floor, const Floor
 
     // Touching solids lose the faces between them.
     std::vector<std::vector<std::vector<Rect>>> cuts(upright.size());
+    const bool joining = join && upright.size() >= 2;
     for (std::size_t i = 0; i < upright.size(); ++i) cuts[i].resize(upright[i].size());
-    for (std::size_t i = 0; i < upright.size(); ++i) {
+    for (std::size_t i = 0; i < upright.size() && joining; ++i) {
         for (std::size_t j = i + 1; j < upright.size(); ++j) {
             for (std::size_t x = 0; x < upright[i].size(); ++x) {
                 for (std::size_t y = 0; y < upright[j].size(); ++y) {
@@ -207,6 +212,7 @@ void makeWalls(NativeBuildContext& context, const FloorBuild& floor, const Floor
                     if (!sharedArea(upright[i][x], upright[j][y], inA, inB)) continue;
                     cuts[i][x].push_back(inA);
                     cuts[j][y].push_back(inB);
+                    joined = true;
                 }
             }
         }
@@ -226,7 +232,16 @@ void makeWalls(NativeBuildContext& context, const FloorBuild& floor, const Floor
         }
     }
 
-    NativeMesh mesh = builder.take(floor.id + "_Walls");
+    return builder.take(floor.id + "_Walls");
+}
+
+// Builds the walls object of one floor. Touching solids are joined and the cracks the join leaves are healed; when the mesh
+// is still open the walls are built again with the solids kept apart.
+void makeWalls(NativeBuildContext& context, const FloorBuild& floor, const FloorMaterials* materials)
+{
+    bool joined = false;
+    NativeMesh mesh = wallsMesh(floor, materials, true, joined);
+    if (joined && !nativeweld::healTJunctions(mesh)) mesh = wallsMesh(floor, materials, false, joined);
     if (mesh.indices.empty()) return;
     context.objects.push_back(workObject(floor.id + "_Walls", "walls", floor.id, floor.id, "shell", false, std::move(mesh)));
     context.objects.back().uv = PartUv::World;

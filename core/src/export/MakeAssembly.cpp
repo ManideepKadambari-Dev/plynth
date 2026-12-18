@@ -1114,4 +1114,25 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
     return assembly;
 }
 
+// The lights, footprint, front door marker, glow and tags of a building from its build plan, for the native engine.
+AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan, const std::string& stripMaterialKey,
+                                  const LightBudgetPlan* lights)
+{
+    ExportAssembly out;
+    Names names;
+    MaterialFacts facts;
+    if (!stripMaterialKey.empty()) facts.keyOfSlot["Light_Strip"] = stripMaterialKey;
+    const GameplayData rooms = gameplayData(project.settings.name, project.plan, plan.floors, {});
+    addLights(project.plan, plan, rooms, lights, facts, names, out);
+    out.tags = buildingTags(project.plan, addSiteMarkers(project, plan, names, out));
+    out.shadowOverlap = shadowOverlap(out);
+    roundAssembly(out);
+    AssemblyExtras extras;
+    extras.components = std::move(out.components);
+    extras.glow = std::move(out.glow);
+    extras.tags = std::move(out.tags);
+    extras.shadowOverlap = out.shadowOverlap;
+    return extras;
+}
+
 }

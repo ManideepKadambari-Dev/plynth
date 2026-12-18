@@ -237,6 +237,20 @@ struct ExportAssembly {
 ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project,
                                   const BuildAssetSource& assets = BuildAssetSource{}, const LightBudgetPlan* lights = nullptr);
 
+// What the native engine takes from the assembly rules without an export report: the light components (plan markers as
+// point lights, strips as rect lights, downlights and lamp asset lights as spot, point or rect lights, each with the tags of
+// its room), the Footprint spline and FrontDoor marker, the glow of glow only strips, the building's tags and the shadow
+// overlap. stripMaterialKey is the key of the material on the Light_Strip slot, empty when there is none. Components are named
+// as makeExportAssembly names them.
+struct AssemblyExtras {
+    std::vector<AssemblyComponent> components;
+    std::vector<AssemblyGlow> glow;
+    std::vector<std::string> tags;
+    int shadowOverlap = 0;
+};
+AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan, const std::string& stripMaterialKey,
+                                  const LightBudgetPlan* lights = nullptr);
+
 // The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.
 Json exportAssemblyToJson(const ExportAssembly& assembly);
 

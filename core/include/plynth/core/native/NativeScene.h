@@ -104,6 +104,33 @@ struct NativeFloor {
     bool operator==(const NativeFloor&) const = default;
 };
 
+// The project's sun and sky as the build job gives them (BuildJob.h "lighting", resolveLighting): the sun's direction from the
+// sun toward the building in Plynth world axes, its energy, azimuth and elevation in degrees; the sky's strength and colours.
+// Neither exists in the assembly, so the 3D view and the GLB extras ("lighting") carry them.
+struct NativeSun {
+    std::array<double, 3> direction{0.0, 0.0, -1.0};
+    double energy = 0.0;
+    double azimuth = 0.0;
+    double elevation = 0.0;
+
+    bool operator==(const NativeSun&) const = default;
+};
+
+struct NativeSky {
+    double strength = 1.0;
+    std::array<double, 3> topColour{0.30, 0.45, 0.75};
+    std::array<double, 3> horizonColour{0.75, 0.80, 0.88};
+
+    bool operator==(const NativeSky&) const = default;
+};
+
+struct NativeLighting {
+    std::optional<NativeSun> sun;
+    std::optional<NativeSky> sky;
+
+    bool operator==(const NativeLighting&) const = default;
+};
+
 struct NativeScene {
     std::string building;                  // exportFileStem of the project name
     std::vector<NativeMesh> meshes;        // unique by hash
@@ -114,6 +141,7 @@ struct NativeScene {
     std::vector<AssemblyComponent> others;
     std::vector<AssemblyGlow> glow;
     std::vector<std::string> tags;         // "Plynth.Building", style tags
+    std::optional<NativeLighting> lighting; // the sun and sky; empty when the scene came from a file without them
 
     bool operator==(const NativeScene&) const = default;
 };
