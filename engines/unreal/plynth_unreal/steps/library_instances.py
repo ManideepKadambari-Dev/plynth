@@ -16,6 +16,7 @@ from .library_meshes import asset_folder
       applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
 def run(ctx):
     started = time.monotonic()
+    ctx.texture_cache = {}
     made = {}
     for entry in ctx.library_docs:
         item = entry["item"]
@@ -29,6 +30,7 @@ def run(ctx):
         slots = dict((slot_key(slot["slot"]), slot["material"]) for slot in entry["doc"]["slots"])
         entries = dict((material["key"], material) for material in entry["doc"]["materials"])
         made[(item["id"], item["variant"])] = (keys, slots, entries)
+    ctx.texture_cache = None
     instances_done = time.monotonic()
     waiting = getattr(ctx, "library_nanite", {})
     ctx.library_slot_plans = {}
