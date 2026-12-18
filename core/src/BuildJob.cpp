@@ -2796,6 +2796,30 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
     return makeBlenderJob(kBuildTask, jobId, resultFile, std::move(params));
 }
 
+// The side face joins of every slab of the plan.
+std::vector<std::vector<SlabPolygonJoinInfo>> slabFaceJoins(const BuildPlan& plan)
+{
+    SurfaceLines lines;
+    wallRingsU(lines, plan.floors);
+    const auto convert = [](const std::vector<SlabFaceJoin>& in) {
+        std::vector<SlabFaceJoinInfo> out;
+        for (const SlabFaceJoin& j : in) out.push_back({j.u, j.slot, j.flushBottom, j.flushTop});
+        return out;
+    };
+    std::vector<std::vector<SlabPolygonJoinInfo>> all;
+    for (std::size_t index = 0; index < plan.floors.size(); ++index) {
+        std::vector<SlabPolygonJoinInfo> floor;
+        for (const SlabPolygonJoins& joins : slabJoins(plan, index, lines)) {
+            SlabPolygonJoinInfo info;
+            info.outline = convert(joins.outline);
+            for (const auto& hole : joins.holes) info.holes.push_back(convert(hole));
+            floor.push_back(std::move(info));
+        }
+        all.push_back(std::move(floor));
+    }
+    return all;
+}
+
 // Reads the result of a build job.
 BuildWorkerOutput readBuildResult(const Json& result, std::string_view jobId)
 {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Blender.h"
 #include "../Build.h"
 #include "../BuildJob.h"
 #include "../BuildParts.h"
@@ -63,6 +64,7 @@ struct NativeBuildInput {
     const BuildPlan* plan = nullptr;           // makeBuildPlan of it, with the library's catalogs
     BuildSettings settings;
     std::optional<LibraryPaths> library;       // empty: no library items
+    std::optional<BlenderInstall> blender;     // only for converting a .blend asset that has no asset.glb yet; empty: none
     bool lightmapUvs = false;                  // baked lighting asked for; Lumen needs none
     unsigned threads = 0;                      // 0: every core
     // Told before each Build phase step starts: its id, its place from 1 and how many there are. Optional.
