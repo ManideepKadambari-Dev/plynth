@@ -757,6 +757,10 @@
     {
       "if": { "properties": { "task": { "const": "export_library_many" } } },
       "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-library:1#/definitions/many" } } }
+    },
+    {
+      "if": { "properties": { "task": { "const": "convert_asset_glb" } } },
+      "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-convert:1" } } }
     }
   ],
   "definitions": {

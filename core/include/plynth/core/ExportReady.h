@@ -29,6 +29,8 @@ struct ExportNeeds {
     std::optional<std::filesystem::path> blender; // the --blender option; empty: PLYNTH_BLENDER, the settings, a search
     std::optional<std::filesystem::path> library; // the --library option; empty: the library of the settings
     bool kit = false; // the Unreal link's kit switch; the plain export never makes the kit
+    // 0.7.0: the engine that exports. Native needs no Blender and reads build/building.glb instead of building.blend.
+    BuildEngine engine = kDefaultBuildEngine;
     // An answer of quickSetupCheck the caller already has, so the Blender search does not run again (the app keeps
     // one for each refresh of its pages). Empty: exportBlockers asks itself. Ignored when blender is given.
     const SetupReport* setup = nullptr;

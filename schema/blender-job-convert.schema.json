@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:blender-job-convert:1",
+  "title": "Plynth convert_asset_glb job params",
+  "description": "The params of the Blender task convert_asset_glb (blender/plynth/tasks/convert_asset_glb.py, core/include/plynth/core/native/LibraryGlb.h): one library asset's source file made into asset.glb with the textures it needs under textures/, inside output_folder. The worker writes no other file; core reads the GLB back and writes the manifest. Paths are absolute, forward slashes.",
+  "type": "object",
+  "required": ["source", "output", "realize", "bake"],
+  "additionalProperties": false,
+  "properties": {
+    "source": { "description": "The asset's source file, opened and never saved: asset.blend, a USD file or another file Blender imports.", "type": "string", "minLength": 1 },
+    "output": { "description": "An empty folder. The worker writes asset.glb and textures/ into it.", "type": "string", "minLength": 1 },
+    "realize": { "description": "Realize geometry nodes, particles, instances and modifiers into plain meshes first.", "type": "boolean" },
+    "bake": { "description": "Bake procedural materials into texture maps first, as the import does, so the GLB holds only image textures.", "type": "boolean" }
+  }
+}

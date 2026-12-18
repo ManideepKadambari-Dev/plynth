@@ -91,6 +91,10 @@
     {
       "if": { "properties": { "ok": { "const": true }, "task": { "const": "export_library_many" } } },
       "then": { "properties": { "output": { "$ref": "#/definitions/exportLibraryManyOutput" } } }
+    },
+    {
+      "if": { "properties": { "ok": { "const": true }, "task": { "const": "convert_asset_glb" } } },
+      "then": { "properties": { "output": { "$ref": "#/definitions/convertAssetGlbOutput" } } }
     }
   ],
   "definitions": {
@@ -476,6 +480,34 @@
           }
         },
         "texture_files": { "$ref": "#/definitions/exportOutput/properties/texture_files" }
+      }
+    },
+    "convertAssetGlbOutput": {
+      "description": "0.7.0: the task convert_asset_glb. The worker wrote asset.glb and the textures it made under textures/ inside the job's output folder and nothing else; core reads the GLB back and writes the manifest. manifest is optional notes from the worker: the baked textures with their roles.",
+      "type": "object",
+      "required": ["glb"],
+      "additionalProperties": false,
+      "properties": {
+        "glb": { "description": "The GLB's file name inside the output folder.", "type": "string", "minLength": 1 },
+        "manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "textures": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["file", "role"],
+                "additionalProperties": false,
+                "properties": {
+                  "file": { "type": "string", "minLength": 1 },
+                  "role": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                  "baked": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "exportLibraryManyOutput": {
