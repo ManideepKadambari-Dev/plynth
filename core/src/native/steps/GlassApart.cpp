@@ -113,6 +113,7 @@ public:
                 if (!materials.empty()) scene.instances[i].materials = std::move(solidMaterials);
                 twin.mesh = glassIndex;
                 twin.object += "_Glass";
+                twin.kind = "glass";
                 twin.materials = materials.empty() ? std::vector<std::string>{} : std::move(clearMaterials);
                 scene.instances.push_back(std::move(twin));
             }
