@@ -240,10 +240,116 @@ double turnDegrees(double degrees)
     return d;
 }
 
+// The shell surface a placed piece joins when the export merges parts, or empty when it keeps its placements.
+std::string surfaceOf(KitPieceKind kind)
+{
+    switch (kind) {
+    case KitPieceKind::Wall:
+    case KitPieceKind::Corner:
+    case KitPieceKind::Opening:
+    case KitPieceKind::Curved: return "walls";
+    case KitPieceKind::Floor: return "floor";
+    case KitPieceKind::Ceiling: return "ceiling";
+    default: return {};
+    }
+}
+
+// The triangles of the pieces that join one shell mesh, gathered by slot.
+struct Joined {
+    struct Corner {
+        Float3 position;
+        Float3 normal;
+        Float2 uv;
+    };
+    std::vector<std::string> order;
+    std::map<std::string, std::vector<Corner>> corners;
+    std::vector<std::vector<Float3>> hulls;
+};
+
+Float3 movedPoint(const NativeMatrix& m, const Float3& p)
+{
+    return {static_cast<float>(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]), static_cast<float>(m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]),
+            static_cast<float>(m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14])};
+}
+
+Float3 turnedNormal(const NativeMatrix& m, const Float3& n)
+{
+    return {static_cast<float>(m[0] * n.x + m[4] * n.y + m[8] * n.z), static_cast<float>(m[1] * n.x + m[5] * n.y + m[9] * n.z),
+            static_cast<float>(m[2] * n.x + m[6] * n.y + m[10] * n.z)};
+}
+
+// Adds a copy of a piece mesh at a placement: its generic slots become the build slots the placement names, its UVs are
+// divided by the tile size of the new material, and a ceiling piece loses the faces that look up (they lie inside the
+// floor slab above).
+void joinPlaced(Joined& out, const NativeMesh& mesh, const NativeMatrix& m, const std::map<std::string, std::string>& slotOf,
+                const std::map<std::string, double>& tileOf, bool ceiling)
+{
+    const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
+    for (const NativeSubmesh& sub : mesh.submeshes) {
+        const std::string& slot = slotOf.at(sub.slot);
+        const auto tile = tileOf.find(slot);
+        const float divide = tile != tileOf.end() && tile->second > 0.0 ? static_cast<float>(tile->second) : 1.0f;
+        if (std::find(out.order.begin(), out.order.end(), slot) == out.order.end()) out.order.push_back(slot);
+        std::vector<Joined::Corner>& list = out.corners[slot];
+        for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+            Joined::Corner c[3];
+            for (int j = 0; j < 3; ++j) {
+                const std::uint32_t i = mesh.indices[k + j];
+                c[j].position = movedPoint(m, mesh.positions[i]);
+                c[j].normal = turnedNormal(m, mesh.normals.size() == mesh.positions.size() ? mesh.normals[i] : Float3{0, 0, 1});
+                const Float2 uv = hasUv ? mesh.uvs[0][i] : Float2{};
+                c[j].uv = {uv.x / divide, uv.y / divide};
+            }
+            if (ceiling) {
+                const Vec3 a = nativekit::toVec(c[0].position), b = nativekit::toVec(c[1].position), d = nativekit::toVec(c[2].position);
+                const Vec3 n = nativekit::normalized(nativekit::cross(b - a, d - a));
+                if (n.z > 0.01 || c[0].normal.z > 0.5f || c[1].normal.z > 0.5f || c[2].normal.z > 0.5f) continue;
+            }
+            list.insert(list.end(), c, c + 3);
+        }
+    }
+    for (const std::vector<Float3>& hull : mesh.hulls) {
+        std::vector<Float3> moved;
+        for (const Float3& p : hull) moved.push_back(movedPoint(m, p));
+        out.hulls.push_back(std::move(moved));
+    }
+}
+
+NativeMesh joinedMesh(const Joined& joined, const std::string& name)
+{
+    NativeMesh mesh;
+    mesh.name = name;
+    mesh.uvs.emplace_back();
+    for (const std::string& slot : joined.order) {
+        const auto& list = joined.corners.at(slot);
+        if (list.empty()) continue;
+        NativeSubmesh sub;
+        sub.slot = slot;
+        sub.firstIndex = static_cast<std::uint32_t>(mesh.indices.size());
+        for (const Joined::Corner& c : list) {
+            mesh.indices.push_back(static_cast<std::uint32_t>(mesh.positions.size()));
+            mesh.positions.push_back(c.position);
+            mesh.normals.push_back(c.normal);
+            mesh.uvs[0].push_back(c.uv);
+        }
+        sub.indexCount = static_cast<std::uint32_t>(mesh.indices.size()) - sub.firstIndex;
+        mesh.submeshes.push_back(std::move(sub));
+    }
+    mesh.hulls = joined.hulls;
+    mesh.collision = mesh.hulls.empty() ? AssemblyCollision::None : AssemblyCollision::Ucx;
+    nativekit::computeBounds(mesh);
+    nativeweld::weldVertices(mesh);
+    setMeshHash(mesh);
+    return mesh;
+}
+
 // Takes the meshes no instance uses out of a scene and renumbers the instances.
-void dropUnusedMeshes(NativeScene& scene)
+void dropUnusedMeshes(NativeScene& scene, const std::set<std::size_t>& keep)
 {
     std::vector<char> used(scene.meshes.size(), 0);
+    for (const std::size_t k : keep) {
+        if (k < used.size()) used[k] = 1;
+    }
     for (const NativeInstance& instance : scene.instances) {
         if (instance.mesh < used.size()) used[instance.mesh] = 1;
     }
@@ -374,11 +480,45 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
         keyOfSlot.emplace(m.slot, m.key);
         if (!m.library.empty()) keyOfCatalog.emplace(m.library, m.key);
     }
+    // The pieces that join the shell: every slot a placement shows is a build slot the scene has a material for.
+    std::set<std::string> merged;
+    std::map<std::string, double> tileOf;
+    for (const NativeMaterial& m : scene.materials) tileOf.emplace(m.slot, m.tileSize);
+    if (options.mergeParts) {
+        for (const KitPiece& piece : kit.pieces) {
+            if (surfaceOf(piece.kind).empty()) continue;
+            const NativeMesh& mesh = scene.meshes[meshOf[piece.id]];
+            bool all = true;
+            for (const KitPlacement& placement : kit.placements) {
+                if (placement.piece != piece.id) continue;
+                for (const NativeSubmesh& sub : mesh.submeshes) {
+                    const auto at = std::find(piece.slotNames.begin(), piece.slotNames.end(), sub.slot);
+                    const std::size_t i = at == piece.slotNames.end() ? placement.slotNames.size() : static_cast<std::size_t>(at - piece.slotNames.begin());
+                    if (i >= placement.slotNames.size() || keyOfSlot.count(placement.slotNames[i]) == 0) all = false;
+                }
+            }
+            if (all) merged.insert(piece.id);
+        }
+    }
+    std::map<std::pair<std::string, std::string>, Joined> joins;
     std::map<std::string, int> counter;
     for (const KitPlacement& placement : kit.placements) {
         const auto piece = pieceById.find(placement.piece);
         if (piece == pieceById.end()) continue;
         const NativeMesh& mesh = scene.meshes[meshOf[placement.piece]];
+        if (merged.count(placement.piece)) {
+            AssemblyTransform spot;
+            spot.location = placement.location;
+            spot.rotationZDegrees = turnDegrees(placement.rotationZ * 180.0 / 3.14159265358979323846);
+            std::map<std::string, std::string> slotOf;
+            for (const NativeSubmesh& sub : mesh.submeshes) {
+                const auto at = std::find(piece->second->slotNames.begin(), piece->second->slotNames.end(), sub.slot);
+                slotOf[sub.slot] = placement.slotNames[static_cast<std::size_t>(at - piece->second->slotNames.begin())];
+            }
+            const std::string surface = surfaceOf(piece->second->kind);
+            joinPlaced(joins[{placement.floor, surface}], mesh, nativeMatrix(spot), slotOf, tileOf, surface == "ceiling");
+            continue;
+        }
         NativeInstance instance;
         instance.mesh = meshOf[placement.piece];
         AssemblyTransform transform;
@@ -410,7 +550,23 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
         scene.instances.push_back(std::move(instance));
         ++added.placements;
     }
-    dropUnusedMeshes(scene);
+    for (const auto& [where, joined] : joins) {
+        NativeMesh mesh = joinedMesh(joined, "SM_" + scene.building + "_" + where.first + "_" + where.second + "_Kit");
+        if (mesh.indices.empty()) continue;
+        NativeInstance instance;
+        instance.mesh = scene.meshes.size();
+        scene.meshes.push_back(std::move(mesh));
+        instance.object = where.first + "_" + where.second + "_Kit";
+        instance.kind = where.second;
+        instance.id = where.first;
+        instance.floor = where.first;
+        instance.group = "shell";
+        scene.instances.push_back(std::move(instance));
+    }
+    added.merged.assign(merged.begin(), merged.end());
+    std::set<std::size_t> keep;
+    for (const auto& [id, index] : meshOf) keep.insert(index);
+    dropUnusedMeshes(scene, keep);
     return added;
 }
 

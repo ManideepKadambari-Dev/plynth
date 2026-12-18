@@ -311,6 +311,7 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
             state.kit = std::move(planned.kit);
             state.kitOptions.bevelWidth = request.project.settings.look.bevel.value_or(kitBuild.bevelWidth);
             state.kitOptions.bevelSegments = kitBuild.bevelSegments;
+            state.kitOptions.mergeParts = request.settings.shaping.mergeParts;
             state.projectName = request.project.settings.name;
         }
     }
@@ -482,7 +483,7 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
     if (state.kitWritten) {
         report.kit.written = true;
         report.kit.bundle = true;
-        report.kit.file = exportDir / pathFromUtf8(state.kitFile);
+        report.kit.mergedPieces = state.kitMerged;
         report.kit.layoutFile = exportDir / pathFromUtf8(state.kitLayoutName);
         report.kit.pieces = state.kitPieces;
         report.kit.placements = state.kitPlacements;

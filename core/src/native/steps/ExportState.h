@@ -45,6 +45,7 @@ struct State {
     int meshesWritten = 0;
     int meshesKept = 0;
     bool kitWritten = false;                // the kit is in the scene and its layout is in staging
+    std::vector<std::string> kitMerged;     // pieces whose placements joined the shell's meshes
     std::string kitFile;                    // <Stem>_Kit.fbx, the name the layout gives the kit; no such file is written
     std::string kitLayoutName;
     int kitPieces = 0;

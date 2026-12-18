@@ -539,14 +539,15 @@ def validate_kit(kit):
         fail("kit", "is not an object")
     names = ("content_path", "file", "pieces") if "file" in kit or "pieces" in kit else ("content_path",)
     if "bundle" in kit:
-        names += ("bundle",)
+        names = ("content_path", "pieces", "bundle")
     keys(kit, "kit", names)
     if "bundle" in kit:
         boolean(kit["bundle"], "kit.bundle")
     if kit["content_path"] != KIT_PATH:
         fail("kit.content_path", "is not %s" % KIT_PATH)
-    if "file" in kit:
-        text(kit["file"], "kit.file", KIT_FILE)
+    if "file" in kit or "bundle" in kit:
+        if "bundle" not in kit:
+            text(kit["file"], "kit.file", KIT_FILE)
         if not isinstance(kit["pieces"], list):
             fail("kit.pieces", "is not a list")
         for index, piece in enumerate(kit["pieces"]):

@@ -346,10 +346,13 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (exported.kit.written) {
         kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
         const std::string file = fileInside(exported.kit.file, source);
-        if (!file.empty()) {
+        if (exported.kit.bundle) {
+            // A native send has no kit file: the pieces are meshes of the link bundle.
+            kit["pieces"] = kitPieces(exported.kit.layoutFile);
+            kit["bundle"] = true;
+        } else if (!file.empty()) {
             kit["file"] = file;
             kit["pieces"] = kitPieces(exported.kit.layoutFile);
-            if (exported.kit.bundle) kit["bundle"] = true;
         }
     }
     job["kit"] = std::move(kit);

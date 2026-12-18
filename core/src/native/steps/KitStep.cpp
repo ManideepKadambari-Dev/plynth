@@ -33,6 +33,7 @@ public:
         state->kitWritten = true;
         state->kitFile = kitFile;
         state->kitLayoutName = layoutName;
+        state->kitMerged = added.merged;
         state->kitPieces = added.pieces;
         state->kitPlacements = added.placements;
         state->kitTriangles = added.triangles;

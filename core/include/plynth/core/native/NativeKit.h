@@ -27,6 +27,11 @@ namespace plynth {
 struct NativeKitOptions {
     double bevelWidth = 0.01;   // metres; 0 keeps every edge sharp
     int bevelSegments = 2;
+    // The export's merge_parts: the wall, corner, opening, curved, floor and ceiling pieces a kit places join the shell's
+    // walls, floor and ceiling meshes of their floor (one mesh each) instead of being placed, as in the Blender export. A
+    // piece with a build slot that has no material in the scene keeps its placements. The kit pieces get no LODs, as in the
+    // Blender export.
+    bool mergeParts = false;
 };
 
 struct NativeKitPieceMesh {
@@ -45,6 +50,7 @@ struct NativeKitAdded {
     int removedInstances = 0;   // shell instances the kit replaced
     long long triangles = 0;    // triangles of the piece meshes
     std::vector<std::string> covers; // kitCovers of the kit
+    std::vector<std::string> merged; // ids of the pieces whose placements joined the shell (mergeParts), sorted
 };
 
 // Puts a kit in a scene: every piece as a mesh, every placement as an instance of kind "kit" (id the piece id, floor the

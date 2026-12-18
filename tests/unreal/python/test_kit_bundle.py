@@ -22,7 +22,7 @@ CORNER = {"id": "Corner_20x300x20_0f1e2d3c4b5a", "mesh": "SM_Kit_Corner_20x300x2
 
 # Returns the entry of a kit piece in a link bundle, as a native send writes it.
 def entry(piece):
-    return {"id": "mesh_" + piece["id"][-12:], "hash": "b" * 40, "asset": piece["mesh"], "folder": "Kit/" + piece["kind"].capitalize(),
+    return {"id": "mesh_" + piece["id"][-12:], "hash": "b" * 40, "asset": piece["mesh"], "folder": "Meshes",
             "file": "Meshes/" + "b" * 40 + ".glb", "streams": [], "slots": piece["slots"], "submeshes": [[0, 3]], "vertices": 3,
             "triangles": 1, "translucent": False, "collision": "ucx", "lods": 0, "changed": True}
 
@@ -105,12 +105,12 @@ class BundleKitTests(unittest.TestCase):
         FakeLibrary.bundle = bundle
         FakeLibrary.root = root
         return fake_engine.context(self.folder, building="House", content_path="/Game/Plynth/House", assembly_file="House_assembly.json",
-                                   kit={"content_path": KIT, "file": "House_Kit.fbx", "pieces": [p["mesh"] for p in pieces], "bundle": True},
+                                   kit={"content_path": KIT, "pieces": [p["mesh"] for p in pieces], "bundle": True},
                                    data_files=["House_Kit_layout.json"])
 
     def test_the_pieces_are_built_by_the_plugin_and_moved_to_the_shared_folder(self):
         ctx = self.building(WALL, CORNER)
-        self.assertFalse(os.path.exists(self.folder + "/House_Kit.fbx"))
+        self.assertNotIn("file", ctx.job["kit"])
         kit.run(ctx)
         self.assertEqual(len(FakeLibrary.calls), 1)
         self.assertEqual(sorted(FakeLibrary.calls[0][0]), sorted(entry(p)["id"] for p in (WALL, CORNER)))
@@ -180,7 +180,7 @@ class BundleKitTests(unittest.TestCase):
         self.assertIn("Plynth Link plugin", caught.exception.message)
 
     def test_the_job_check_takes_the_bundle_flag_and_nothing_else_unknown(self):
-        good = {"content_path": KIT, "file": "House_Kit.fbx", "pieces": [WALL["mesh"]], "bundle": True}
+        good = {"content_path": KIT, "pieces": [WALL["mesh"]], "bundle": True}
         jobfile.validate_kit(good)
         with self.assertRaises(Exception):
             jobfile.validate_kit(dict(good, bundle="yes"))

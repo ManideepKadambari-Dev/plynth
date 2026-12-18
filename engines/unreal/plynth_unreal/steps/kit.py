@@ -15,11 +15,11 @@ from ..registry import step
 # link or the quality target turns it off or a component of this building shows a translucent material on a slot the
 # piece has. A native send (the job's kit says bundle) has no kit file: each piece is a mesh of the link bundle, which the
 # Plynth Link plugin builds, and only the pieces that are missing are built.
-@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
+@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and ("file" in ctx.job["kit"] or ctx.job["kit"].get("bundle") is True))
 def run(ctx):
     layout = ctx.read_kit_layout()
     bundled = ctx.job["kit"].get("bundle") is True
-    filename = ctx.source(ctx.job["kit"]["file"])
+    filename = None if bundled else ctx.source(ctx.job["kit"]["file"])
     if not bundled and not os.path.isfile(filename):
         raise LinkError("import_failed", "The kit file %s is missing." % filename)
     if not layout["pieces"]:
@@ -70,7 +70,7 @@ def build_missing(ctx, missing):
         raise LinkError("import_failed", "The link bundle %s is not a version %d bundle." % (path, link_bundle.PROTOCOL_VERSION))
     entries = {}
     for mesh in bundle.get("meshes", []):
-        if str(mesh.get("folder", "")).startswith("Kit/") and "library" not in mesh:
+        if "library" not in mesh:
             entries[mesh.get("asset")] = mesh
     for piece, _ in missing:
         if piece["mesh"] not in entries:

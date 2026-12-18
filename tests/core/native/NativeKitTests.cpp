@@ -404,3 +404,48 @@ TEST_CASE("the kit of the sample apartment is made natively with the pieces and 
     for (const AssemblyMesh& mesh : assembly.meshes) kitMeshes += mesh.role == AssemblyMeshRole::Kit ? 1 : 0;
     CHECK(kitMeshes == static_cast<int>(kit.pieces.size()));
 }
+
+TEST_CASE("with merge_parts the placed wall and floor pieces join one mesh of the shell for each floor", "[core][native][kit]") {
+    const ModularKit kit = kitOf(roomWithDoor(), KitKinds{true, true});
+    NativeScene scene = shellScene(roomWithDoor());
+    NativeMaterial exteriorPaint = scene.materials[0];
+    NativeMaterial inside;
+    inside.key = "Living_Wall";
+    inside.slot = "Living_Wall";
+    inside.tileSize = 2.0;
+    inside.hash = std::string(40, 'l');
+    scene.materials.push_back(inside);
+    ModularKit named = kit;
+    for (KitPlacement& placement : named.placements) {
+        const KitPiece* piece = nullptr;
+        for (const KitPiece& p : named.pieces) {
+            if (p.id == placement.piece) piece = &p;
+        }
+        placement.slotNames.assign(piece->slotNames.size(), "Exterior_Wall");
+        placement.materials.assign(piece->slotNames.size(), "");
+        if (placement.slotNames.size() > 1) placement.slotNames[1] = "Living_Wall";
+    }
+    NativeKitOptions options;
+    options.mergeParts = true;
+    const NativeKitAdded added = addKitToScene(scene, named, options);
+    requireOk(added.status);
+    CHECK_FALSE(added.merged.empty());
+    CHECK(added.placements == 0);
+    std::map<std::string, int> byKind;
+    for (const NativeInstance& instance : scene.instances) ++byKind[instance.kind];
+    CHECK(byKind["kit"] == 0);
+    CHECK(byKind["walls"] == 1);
+    CHECK(byKind["floor"] >= 1);
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.kind != "walls") continue;
+        const NativeMesh& mesh = scene.meshes[instance.mesh];
+        CHECK(mesh.collision == AssemblyCollision::Ucx);
+        CHECK(mesh.boundsMax.x - mesh.boundsMin.x > 3.9f);
+        for (const NativeSubmesh& sub : mesh.submeshes) CHECK((sub.slot == "Exterior_Wall" || sub.slot == "Living_Wall"));
+    }
+    // Every piece mesh stays in the scene for the shared kit, placed or not.
+    std::set<std::string> names;
+    for (const NativeMesh& mesh : scene.meshes) names.insert(mesh.name);
+    for (const KitPiece& piece : named.pieces) CHECK(names.count(piece.mesh) == 1);
+    (void)exteriorPaint;
+}
