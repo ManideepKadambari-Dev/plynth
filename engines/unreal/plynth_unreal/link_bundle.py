@@ -119,7 +119,7 @@ def prepare(ctx, names, items=()):
         from . import user_slots
         for entry in entries:
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
-        ok, result_path = unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures)
+        result_path = bundle_result_path(unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures))
     except Exception as error:
         ue.warn("the Plynth Link plugin failed (%s), so the meshes are imported from their FBX files" % error)
         return getattr(ctx, "link_run", None)
@@ -187,3 +187,11 @@ def mesh_hash(ctx, name):
 def texture_asset(ctx, file):
     run = getattr(ctx, "link_run", None)
     return run.textures.get(file) if run is not None else None
+
+
+# Unreal's Python returns a C++ function with a bool result and one out parameter as the out value alone when the
+# bool is true and None when it is false; older versions return both as a tuple. Gives the result file path or "".
+def bundle_result_path(answer):
+    if isinstance(answer, tuple):
+        return answer[-1] if answer and answer[0] else ""
+    return answer or ""
