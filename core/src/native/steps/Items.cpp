@@ -2,6 +2,7 @@
 
 #include "../ConvertSupport.h"
 #include "../UvFix.h"
+#include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LibraryGlb.h"
 
 #include <cctype>
@@ -95,12 +96,40 @@ class AssetCache {
 public:
     explicit AssetCache(NativeBuildContext& context) : context_(context) {}
 
+    // An asset.glb that is older than asset.blend, or made from a different asset.blend (its source hash differs), is
+    // converted again once for the build. When that cannot be done the old file is used and a warning says so.
+    void refreshStaleGlb(const LibraryPaths& library, const Placement& placement)
+    {
+        if (!checked_.insert(placement.asset).second) return;
+        if (assetGlbState(library, placement.asset) == AssetGlbState::Missing) return;
+        bool stale = assetGlbState(library, placement.asset) == AssetGlbState::Stale;
+        if (!stale) {
+            const AssetGlbManifestRead manifest = readAssetGlbManifest(library.assetItems / pathFromUtf8(placement.asset));
+            if (manifest.status.ok()) {
+                const std::string now = convert::fileHash16(library.assetItems / pathFromUtf8(placement.asset) /
+                                                            pathFromUtf8(manifest.manifest.sourceFile));
+                stale = !now.empty() && now != manifest.manifest.sourceHash;
+            } else {
+                stale = true;
+            }
+        }
+        if (!stale) return;
+        const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
+        if (!converted.status.ok()) {
+            addProblem(context_, "asset_glb_stale", BuildSeverity::Warning,
+                       "The asset " + placement.asset + " changed since asset.glb was made and could not be converted again, so the old file is used: " +
+                           converted.status.message,
+                       placement.floor, placement.id, "items");
+        }
+    }
+
     // The scene of the asset with the variant, or null with a problem reported.
     const NativeScene* get(const Placement& placement, const LibraryAssetVariant& variant, const std::string& variantName)
     {
         const std::string key = placement.asset + "|" + variantName;
         if (const auto it = cache_.find(key); it != cache_.end()) return it->second ? &*it->second : nullptr;
         const LibraryPaths& library = *context_.input->library;
+        refreshStaleGlb(library, placement);
         GlbRead read = readLibraryAsset(library, placement.asset, variant);
         if (read.status.code == ErrorCode::NotFound) {
             const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
@@ -165,6 +194,7 @@ private:
 
     NativeBuildContext& context_;
     std::map<std::string, std::optional<NativeScene>> cache_;
+    std::set<std::string> checked_;
 };
 
 // Places every node of an asset as an instance of its mesh. False when the asset could not be read.

@@ -1,3 +1,7 @@
+import os
+
+import bpy
+
 from .. import cleanup as cleanup_package
 from .. import mounts
 from .. import registry
@@ -26,6 +30,8 @@ def check_params(params):
             raise WorkerError("bad_job", "The rotation must be 0, 90, 180 or 270.")
     if not isinstance(params.get("surface_bake", False), bool):
         raise WorkerError("bad_job", "surface_bake must be true or false.")
+    if not isinstance(params.get("convert_glb", False), bool):
+        raise WorkerError("bad_job", "convert_glb must be true or false.")
     if not isinstance(params.get("triangle_warning"), int):
         raise WorkerError("bad_job", "The job has no triangle warning limit.")
     if params.get("bake_size", 0) not in BAKE_SIZES:
@@ -43,6 +49,38 @@ def check_params(params):
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
     mounts.check_request(params.get("mount"), True)
+
+
+# Writes asset.glb, asset-glb.json and textures/ beside the saved asset.blend in this same Blender session, with the
+# maps the cleanup just made. It runs last because it empties the session. A failure is the warning glb_failed: the
+# asset still imports and is converted later.
+def convert_to_glb(ctx):
+    from ..jobs import Context
+    from . import convert_asset_glb
+    output = ctx.params["output_folder"]
+    materials = []
+    for entry in ctx.state.get("material_maps", []):
+        maps = {channel: item["file"] for channel, item in entry["maps"].items() if item.get("file")}
+        listed = {"name": entry["name"], "maps": maps}
+        if entry.get("uv_map"):
+            listed["uv_map"] = entry["uv_map"]
+        if entry.get("surface"):
+            listed["surface"] = entry["surface"]
+        materials.append(listed)
+    inner = Context(ctx.job)
+    inner.warnings = ctx.warnings
+    inner.params = {"asset_id": ctx.params["asset_id"], "asset_folder": output,
+                    "source_file": os.path.join(output, "asset.blend"), "collection": ctx.params["asset_id"],
+                    "output_folder": output, "materials": materials, "glows": []}
+    try:
+        # The asset is appended from asset.blend, which cannot be done while it is the open file, so the session
+        # starts again empty first.
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        convert_asset_glb.run(inner)
+    except Exception as error:
+        ctx.warn("glb_failed", "asset.glb could not be written: %s" % error)
+        return None
+    return inner.output
 
 
 # Cleans a model to the asset conventions, saves it, measures it and renders its thumbnail.
@@ -84,6 +122,11 @@ def run(ctx):
         ctx.output["mount"] = ctx.state["mount"]
     if ctx.state.get("source_info"):
         ctx.output["source_info"] = ctx.state["source_info"]
+    if ctx.params.get("convert_glb"):
+        made = convert_to_glb(ctx)
+        if made:
+            ctx.output["glb_file"] = made["glb_file"]
+            ctx.output["glb_manifest_file"] = made["manifest_file"]
 
 
 TASKS.register("cleanup_asset", run)

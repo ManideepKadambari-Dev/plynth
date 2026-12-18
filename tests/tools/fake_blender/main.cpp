@@ -204,6 +204,40 @@ std::string tinyPng()
 }
 
 // Writes bytes to a file, making its folder.
+// The bytes of a GLB with one triangle in one node, enough for the core's reader.
+std::string tinyGlb()
+{
+    std::string bin;
+    const auto addFloats = [&](const float (&values)[9]) { bin.append(reinterpret_cast<const char*>(values), sizeof(values)); };
+    addFloats({0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+    addFloats({0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f});
+    const std::uint16_t indices[4] = {0, 1, 2, 0};
+    bin.append(reinterpret_cast<const char*>(indices), sizeof(indices));
+    const std::string text =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"fake_part","mesh":0}],)"
+        R"("meshes":[{"name":"fake_part","primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2}]}],)"
+        R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
+        R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":72,"byteLength":6}],"buffers":[{"byteLength":80}]})";
+    std::string json = text;
+    while (json.size() % 4 != 0) json.push_back(' ');
+    const std::uint32_t total = static_cast<std::uint32_t>(12 + 8 + json.size() + 8 + bin.size());
+    const auto put = [](std::string& out, std::uint32_t value) { out.append(reinterpret_cast<const char*>(&value), 4); };
+    std::string glb;
+    put(glb, 0x46546C67u);
+    put(glb, 2u);
+    put(glb, total);
+    put(glb, static_cast<std::uint32_t>(json.size()));
+    put(glb, 0x4E4F534Au);
+    glb += json;
+    put(glb, static_cast<std::uint32_t>(bin.size()));
+    put(glb, 0x004E4942u);
+    glb += bin;
+    return glb;
+}
+
 void writeFile(const fs::path& file, const std::string& bytes)
 {
     std::error_code ec;
@@ -1044,6 +1078,17 @@ int main()
         std::string blendText = fromBlend ? "CLEANED:" + params["source"]["file"].get<std::string>() : "FAKEBLEND";
         if (standsUp || turnZ != 0) blendText += ":turn=" + std::to_string(turnX) + "," + std::to_string(turnY) + "," + std::to_string(turnZ);
         writeFile(folder / "asset.blend", blendText);
+        // A job with convert_glb gets asset.glb in the same run, as the real worker does. Mode no_glb fails it.
+        Json glbOutput = Json::object();
+        if (params.value("convert_glb", false)) {
+            if (mode == "no_glb") {
+                result["warnings"].push_back(Json{{"code", "glb_failed"}, {"message", "Fake asset.glb failure"}});
+            } else {
+                writeFile(folder / "asset.glb", tinyGlb());
+                writeFile(folder / "asset-glb.json", "{}");
+                glbOutput = Json{{"glb_file", "asset.glb"}, {"glb_manifest_file", "asset-glb.json"}};
+            }
+        }
         const bool fbxWritten = mode != "no_fbx";
         if (fbxWritten) writeFile(folder / "asset.fbx", "FAKEFBX");
         else result["warnings"].push_back(Json{{"code", "fbx_failed"}, {"message", "Fake asset.fbx failure"}});
@@ -1083,6 +1128,7 @@ int main()
         const std::string notes = readSmallFile(pathFrom(params["source"]["file"].get<std::string>() + ".source_info.json"));
         if (!notes.empty()) ordered["source_info"] = Json::parse(notes);
         if (params.contains("mount")) ordered["mount"] = fakeMount(params["mount"], true);
+        for (const auto& [key, value] : glbOutput.items()) ordered[key] = value;
         result["output"] = ordered;
     } else if (task == "render_thumbnail") {
         const fs::path file = pathFrom(params["output_file"].get<std::string>());

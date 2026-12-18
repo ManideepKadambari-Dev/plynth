@@ -674,6 +674,7 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
             narrower.width = params.width * 0.5;
             return bevelMesh(mesh, narrower, looks);
         }
+        // Still nothing: the mesh keeps its sharp edges instead of vanishing.
         return false;
     }
     computeBounds(result);

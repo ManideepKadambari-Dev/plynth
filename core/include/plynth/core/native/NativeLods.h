@@ -3,6 +3,7 @@
 #include "../BudgetChoices.h"
 #include "../ExportBudget.h"
 #include "NativeBuild.h"
+#include "NativeShaping.h"
 
 #include <string>
 #include <vector>
@@ -10,22 +11,10 @@
 namespace plynth {
 
 // 0.7.0 (issue 331). Export LODs and the far version of a native scene, made with meshoptimizer. They are called by
-// the Export phase steps "lods" and "far_proxy" (core/src/native/steps), which read NativeExportShaping, and can be
+// the Export phase steps "lods" and "far_proxy" (core/src/native/steps), which read NativeBuildContext::shaping, and can be
 // called directly by the export. Level 0 is never touched: a LOD only adds NativeMesh::lods that share the mesh's
 // vertices.
 
-// What the export asks for. The steps use the global below; runNativeExport sets it before it runs the Export phase
-// and puts it back afterwards.
-struct NativeExportShaping {
-    bool lods = false;                 // the export's lods switch or the Unreal profile
-    bool nanite = true;                // true: only see-through meshes get LODs, the engine draws the rest with Nanite
-    int lodCount = kDefaultLodCount;   // at most this many levels for a mesh
-    bool farMesh = false;              // make the far version
-    FarProxyBudget farBudget;          // its triangle limit and swap distance
-    std::string stem;                  // the building's file stem, the far mesh is "<stem>_Far"
-};
-
-NativeExportShaping& nativeExportShaping();
 
 // What the LOD pass did.
 struct NativeLodEntry {

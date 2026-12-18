@@ -1,9 +1,11 @@
 #include "StepTestSupport.h"
-#include "native/NativeWeld.h"
 
 #include <plynth/core/native/NativeLods.h>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <map>
+#include <tuple>
 
 namespace plynth {
 
@@ -17,13 +19,28 @@ NativeMesh grid(int n, const std::string& slot, double size = 10.0) {
         for (int j = 0; j < n; ++j) {
             const double x = i * step;
             const double y = j * step;
-            const double z = 0.05 * std::sin(x) * std::cos(y);
-            soup.quad({x, y, z}, {x + step, y, z}, {x + step, y + step, z}, {x, y + step, z}, slot);
+            const auto height = [](double px, double py) { return 0.05 * std::sin(px) * std::cos(py); };
+            soup.quad({x, y, height(x, y)}, {x + step, y, height(x + step, y)}, {x + step, y + step, height(x + step, y + step)},
+                      {x, y + step, height(x, y + step)}, slot);
         }
     }
     NativeMesh mesh = soup.take("grid");
-    // The build joins the corners of neighbouring squares before it makes LODs, so the grid does too.
-    nativeweld::weldVertices(mesh);
+    // The squares share their corners, as the build's welding leaves them: one vertex at each place, so the
+    // simplifier sees one connected surface. The surface is not flat, so the corners are joined by place alone.
+    std::map<std::tuple<float, float, float>, std::uint32_t> places;
+    NativeMesh joined = mesh;
+    joined.positions.clear();
+    joined.normals.clear();
+    for (std::uint32_t& index : joined.indices) {
+        const Float3 p = mesh.positions[index];
+        const auto found = places.emplace(std::make_tuple(p.x, p.y, p.z), static_cast<std::uint32_t>(joined.positions.size()));
+        if (found.second) {
+            joined.positions.push_back(p);
+            joined.normals.push_back(mesh.normals[index]);
+        }
+        index = found.first->second;
+    }
+    mesh = std::move(joined);
     return mesh;
 }
 
@@ -136,14 +153,26 @@ TEST_CASE("the lods and far_proxy steps do nothing unless the export asks") {
     }
     CHECK(context.scene.meshes[0].lods.empty());
     CHECK(context.scene.instances.size() == 1);
-    nativeExportShaping().lods = true;
+    context.shaping.lods = true;
     for (const NativeStep* step : nativeSteps(NativePhase::Export)) {
         if (step->id() == "lods") {
             REQUIRE(step->run(context).ok());
         }
     }
-    nativeExportShaping() = NativeExportShaping{};
     CHECK_FALSE(context.scene.meshes[0].lods.empty());
+}
+
+}
+
+namespace plynth {
+
+TEST_CASE("the shaping of one build context never reaches another") {
+    NativeBuildContext first;
+    first.shaping.lods = true;
+    first.shaping.farMesh = true;
+    const NativeBuildContext second;
+    CHECK_FALSE(second.shaping.lods);
+    CHECK_FALSE(second.shaping.farMesh);
 }
 
 }

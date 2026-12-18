@@ -13,11 +13,6 @@
 
 namespace plynth {
 
-NativeExportShaping& nativeExportShaping() {
-    static NativeExportShaping shaping;
-    return shaping;
-}
-
 namespace {
 
 constexpr int kLodsOrder = 100;
@@ -230,7 +225,7 @@ public:
     int order() const override { return kLodsOrder; }
 
     Status run(NativeBuildContext& context) const override {
-        const NativeExportShaping& shaping = nativeExportShaping();
+        const NativeExportShaping& shaping = context.shaping;
         if (!shaping.lods) {
             return {};
         }

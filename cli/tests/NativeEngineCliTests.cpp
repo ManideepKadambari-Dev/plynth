@@ -43,7 +43,7 @@ TEST_CASE("settings set --build-engine refuses another word and saves nothing", 
     CHECK(shown.answer.at("result").at("settings").at("build_engine") == "blender");
 }
 
-TEST_CASE("--engine takes blender or native on build, export and link send", "[cli][native]") {
+TEST_CASE("the --engine option takes blender or native on build, export and link send", "[cli][native]") {
     const SettingsReset reset;
     Sample flat("native-engine-bad");
     flat.drawRoomSquare();

@@ -130,6 +130,8 @@ struct CleanupJob {
     int bakeSize = 0; // pixels across a baked material map, 0 to follow the source images as kDefaultBakeSize in
                       // MaterialJobs.h does, so cleaning an asset again never lowers its maps; the same limits
     bool surfaceBake = true;
+    // Also write asset.glb, asset-glb.json and textures/ beside asset.blend in the same Blender session (param convert_glb).
+    bool convertGlb = false;
     // The convention of the model's normal maps, written as the param "normal" ("opengl" or "directx") and left
     // out for Auto. DirectX: the green of every normal and coat normal map is flipped, so the maps Plynth keeps are
     // always OpenGL. OpenGl: none is. Auto: a map with dx or directx in its image's file name is flipped, one with
