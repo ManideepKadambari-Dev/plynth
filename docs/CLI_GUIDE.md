@@ -19,7 +19,7 @@ Typing `plynth` in a terminal finds `plynth.com` first. The terminal inside Plyn
 
 The first word decides what happens:
 
-- A command word (`version`, `help`, `project`, `scale`, `point`, `wall`, `opening`, `floor`, `room`, `place`, `item`, `detect`, `build`, `session`, `doctor`, `settings`, `library`, `assets`, `light`, `light-strip`, `dormer`, `trim`, `variation`, `update`, `blender`) runs the command and prints the answer. No window opens.
+- A command word (`version`, `help`, `project`, `scale`, `point`, `wall`, `opening`, `floor`, `room`, `place`, `item`, `detect`, `build`, `session`, `doctor`, `settings`, `library`, `parity`, `assets`, `light`, `light-strip`, `dormer`, `trim`, `variation`, `update`, `blender`) runs the command and prints the answer. No window opens.
 - A project folder or an app option (`--image`, `--screenshot`, `--size`, `--terminal`), or no argument at all, opens the window. `plynth.com` starts the window and returns at once.
 - Anything else prints an `unknown_command` answer and exits with code 2. For example `plynth bogus`.
 
@@ -5568,6 +5568,7 @@ The `build` word is a command, so a project folder named `build` has to be given
 | `--project <folder>` | The project. Default: the current folder. |
 | `--library <folder>` | The library the items come from. Default: the one in the settings. With none, or a folder that is not a library, the build still runs and every item is left out with the `no_library` problem. |
 | `--blender <exe>` | Use this Blender instead of the one the setup check chooses. |
+| `--engine blender\|native` | The build engine for this build. `native` is the preview engine: it builds in memory with no Blender, writes `build\building.glb` and answers with `"engine":"native"` and `outputs.glb_file`. Default: the `build-engine` setting, which is `blender` until you change it. See "Build engine". |
 | `--quiet` | Write no progress lines to standard error. |
 | `--check` | List the problems without running Blender and without writing anything. |
 | `--full` | Build everything. Without it, a build after an edit on some floors makes only those floors again and keeps the others from the last build (see "Rebuilding only what changed"). |
@@ -5706,7 +5707,7 @@ Two builds of one project at the same time are not allowed: the second gets `in_
 
 ### export
 
-Exports the last build as plain FBX or GLB files for any tool: runs the quality checks, then writes the files, `export\Textures\` and `export\export_report.json`. A single project writes `export\<Name>.fbx`. A grouped project writes one file for each group, `export\<Name>_<Group>.fbx` (see "export groups"). It never writes the modular kit or the gameplay data, which belong to the Unreal Engine link (see "export kit"). The app's Export window does the same thing, so both give the same result. `export` never builds. It uses `build\building.blend` as it is, hand edits included, and it never changes the plan, the project settings or `building.blend`. It runs while the app has the project open, with no edit session.
+Exports the last build as plain GLB files for any tool (FBX export was removed in 0.7.0): runs the quality checks, then writes the files, `export\Textures\` and `export\export_report.json`. A single project writes `export\<Name>.glb`. A grouped project writes one file for each group, `export\<Name>_<Group>.glb` (see "export groups"). It never writes the modular kit or the gameplay data, which belong to the Unreal Engine link (see "export kit"). The app's Export window does the same thing, so both give the same result. `export` never builds. It uses `build\building.blend` as it is, hand edits included, and it never changes the plan, the project settings or `building.blend`. It runs while the app has the project open, with no edit session.
 
 ```
 plynth export
@@ -5744,11 +5745,12 @@ plynth export performance
 | `--split-interior` | Cut the building into the faces that look into rooms and the rest, as separate meshes. See "export --split-interior". With `export options set`, `on` or `off`. |
 | `--exterior-version on\|off` | Only for `export options set`: also make the outside only version of the building. One export uses `--exterior-only`. |
 | `--exterior-only` | Also write `<Name>_Exterior`, the outside only version of the building. See "export --exterior-only". |
-| `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
+| `--engine blender\|native` | The engine that exports. `native` reads `build\building.glb` from a native build, needs no Blender and answers with `"engine":"native"`. Default: the `build-engine` setting. See "Build engine". |
+| `--format glb` | The file format of this export. `fbx` is refused with `bad_arguments` and a message that says FBX export was removed; scripts that passed it must drop the option. A saved choice of `fbx` from an older project is read as `glb`. With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
 | `--lods [on\|off]` | Write simpler distance versions of the meshes that are worth it into each file as an LOD group, for engines that do not draw with Nanite. Given alone it means `on`. On by default. See "export --lods". Default: the project's saved choice. |
 
-`--format`, `--embed-textures` and `--lods` belong to `export` itself, `export format` (`--embed-textures` and `--lods` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `fbx` or `glb` is `bad_arguments` and the answer names the choices. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
+`--format`, `--embed-textures` and `--lods` belong to `export` itself, `export format` (`--embed-textures` and `--lods` only) and, for `--format`, `export sheets`. Any other form refuses them with `bad_arguments`. A value other than `glb` is `bad_arguments` and the answer names the choice. `--embed-textures` with a format that cannot hold its textures is `invalid_value`.
 
 The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles`, `--draw-calls`, `--texture-memory-mb`, `--lights`, `--shadow-lights` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
@@ -5762,7 +5764,7 @@ The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangle
 {"ok":true,"command":"export","result":{"format":"plynth-export-report","version":1,"ok":true,"error":null,"exported":true,"checked_only":false,"forced":false,"overridden":[],"job_id":"export-3f9a07c1","elapsed_ms":9100,"exporter":"single","profile":"plain","objects":58,"triangles":21400,"collision_objects":0,"outputs":{"files":[{"group":"building","file":"MyApartment.fbx","objects":58,"triangles":21400}],"textures_folder":"D:/Plans/MyApartment/export/Textures","texture_count":14,"report_file":"D:/Plans/MyApartment/export/export_report.json","log_file":"D:/Plans/MyApartment/build/export_work/blender.log"},"quality":{"passed":true,"fail_count":0,"warning_count":0,"checks":[{"id":"naming","name":"Naming","phase":"scene","status":"pass","message":"All names are valid.","findings":[]}]}},"warnings":[]}
 ```
 
-- `format` is the file format, `fbx` or `glb`. It is written only when it is not `fbx`. `embedded` is true when the textures are inside the file, and is written only when true. `format_notes` is a list of plain sentences on what common tools read from a file of that format, for example that an FBX has no slot for roughness or metallic. It is written only when it has entries.
+- `format` is the file format, `glb`. It is written only when it is not `fbx`, so a GLB export always has it. `embedded` is true when the textures are inside the file, and is written only when true. `format_notes` is a list of plain sentences on what common tools read from a file of that format, for example that an FBX has no slot for roughness or metallic. It is written only when it has entries.
 - `weight` is written when the export measured it. `before` and `after` each have `meshes`, `objects`, `stored_triangles`, `slots`, `textures`, `texture_bytes` and `texture_memory`: before is what the export would have been without the lossless cuts, after is what was written. `cuts` counts them: `shared_meshes`, `merged_slots`, `constant_textures`, `grey_textures`, `opaque_alpha_dropped`, `duplicate_textures`, `duplicate_faces`, `unused_uv_layers`, `unused_colour_layers` and `packed_orm`. `file_bytes` is the size of every file of the export. The cuts are on for every export and have no option.
 - `profile` is the export profile, `plain` for `export` and the app's Export window. A report written before 0.2.0 reads as `unreal`.
 - `exported` is true when the files were written. `checked_only` is true for `--check`. `forced` is true when `--force` was used, and `overridden` lists the ids of the failed checks it went past.
@@ -6065,21 +6067,20 @@ The findings `material_albedo`, `material_metallic` and `material_roughness` are
 
 ### export format
 
-Shows or saves the file format of the plain export. With no word it shows the saved choice and every format. With `fbx` or `glb` it saves the format in `export-options.json` under `plain`. `--embed-textures on` or `off` saves whether an FBX holds its textures inside the file. `--lods on` or `off` saves whether the files carry LOD groups (see "export --lods"). The app's File format menu, Textures inside the file box and Distance versions box are the same settings. A game engine link always writes FBX, whatever is saved here. The command does not need a build and does not run Blender.
+Shows or saves the file format of the plain export. With no word it shows the saved choice and every format. With `glb` it saves the format in `export-options.json` under `plain`; `fbx` is refused (`bad_arguments`) because FBX export was removed in 0.7.0, and a saved `fbx` shows as `glb`. A GLB always holds its textures. `--lods on` or `off` saves whether the files carry LOD groups (see "export --lods"). The app's File format menu, Textures inside the file box and Distance versions box are the same settings. A game engine link always writes FBX, whatever is saved here. The command does not need a build and does not run Blender.
 
 ```
 plynth export format
 plynth export format glb
-plynth export format fbx --embed-textures on
 plynth export format --embed-textures off
 plynth export format --lods off
 ```
 
 ```json
-{"ok":true,"command":"export format","result":{"format":"glb","embed_textures":false,"lods":true,"embedded":true,"format_notes":["..."],"formats":[{"id":"fbx","name":"FBX","extension":".fbx","description":"...","always_embeds":false,"can_embed":true},{"id":"glb","name":"GLB (binary glTF)","extension":".glb","description":"...","always_embeds":true,"can_embed":false}]}}
+{"ok":true,"command":"export format","result":{"format":"glb","embed_textures":false,"lods":true,"embedded":true,"format_notes":["..."],"formats":[{"id":"glb","name":"GLB (binary glTF)","extension":".glb","description":"...","always_embeds":true,"can_embed":false}]}}
 ```
 
-`embedded` is what the next export does: true for a GLB, and for an FBX with `embed_textures` on. The command refuses `--embed-textures on` for a format that cannot hold its textures (`invalid_value`), and an unknown format (`bad_arguments`). The edit is refused while an edit session of another tool is open, like other project changes.
+`embedded` is what the next export does: true for a GLB. The command refuses `--embed-textures on` for a format that cannot hold its textures (`invalid_value`), and an unknown format (`bad_arguments`). The edit is refused while an edit session of another tool is open, like other project changes.
 
 ### export options
 
@@ -6487,6 +6488,7 @@ plynth link unreal send --self-check --screenshot D:\Shots\flat.png
 | `--self-check` | Let the editor check the import afterwards and add `checks` to the report. Made for tests. |
 | `--screenshot <file>` | With `--self-check`: the editor saves a picture of the level to this file. Without `--self-check` it is `bad_arguments`. |
 | `--blender <exe>` | Use this Blender for the export instead of the one the setup check chooses. |
+| `--engine blender\|native` | The engine that exports for the send. `native` exports from the native build with no Blender and hands the building to the Plynth Link plugin as `<Name>_link.json` with one mesh file for each unique mesh (`link_bundle_file` in the export report); an unchanged building then builds no mesh in Unreal. Default: the `build-engine` setting. See "Build engine". |
 | `--library <folder>` | The library the kit takes its material slot names and custom opening shapes from. Default: the one in the settings. A folder you name here must be a library with a materials catalog, or the send is refused and nothing is sent. |
 | `--swap-probe <slot>` | With `--self-check`: before the import, the editor puts its own default material on this slot, as a user would, and the check `user_slots` passes only when the slot still has it afterwards. Made for tests. Without `--self-check` it is `bad_arguments`. |
 | `--quiet` | Write no progress lines to standard error. |
@@ -6945,6 +6947,30 @@ Warnings, with the picture still saved:
 | `bad_arguments` | An option of the other kind of picture was given. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 
+### Build engine
+
+`build`, `export` and `link unreal send` take `--engine blender|native`. Without it they use the machine setting, `plynth settings set --build-engine blender|native`, which is `blender` until you change it. `native` is shown as "Native (preview)" in the app: it builds the building in memory on all cores, writes `build\building.glb` and exports GLB, and needs no Blender. A native answer has `"engine":"native"` in the report, `outputs.glb_file` for a build and `link_bundle_file` for a send to Unreal Engine. The report of a Blender run has no `engine` key. `--engine` with any other word is `bad_arguments`.
+
+Every report lists its `steps` as `{"step", "ms"}`: `check` or `prepare` from core first, then each step of the engine in order, so a script can see where the time went. A native build adds `write_glb` last.
+
+### parity
+
+Builds a project with the native engine and with Blender and compares the two part kind by part kind: counts, bounds, distance between surfaces, UV overlap, texel density and hard edges. Native becomes the default engine only after this passes on every sample for every part kind. It needs Blender, builds everything again, and leaves the Blender build as the project's last build.
+
+```
+plynth parity
+plynth parity D:\Plans\MyApartment
+plynth parity --project D:\Plans\MyApartment --quiet
+```
+
+Options: the project folder as a word or `--project <folder>` (default: the current folder), `--library <folder>`, `--blender <exe>` and `--quiet`.
+
+```json
+{"ok":true,"command":"parity","result":{"passed":false,"checks":[{"check":"counts","kind":"wall","value":0.0,"limit":0.1,"passed":true,"message":"..."}],"passed_kinds":["wall"],"failed_kinds":["far"],"pictures":"not_run","steps":[{"step":"native_build","ms":2100},{"step":"native_read","ms":120},{"step":"blender_build","ms":61000},{"step":"blender_export","ms":48000},{"step":"blender_read","ms":900},{"step":"compare","ms":300}]}}
+```
+
+`passed` is true only when every check passed. Each kind that failed is also a `parity_failed` warning. `pictures` is `not_run`: the picture checks need the Blender render task and are not part of this answer yet.
+
 ### build report, build cancel, export cancel
 
 `plynth build report` answers with the last build report, read from `build\build.json`, in the same shape as `build`. It reads only, so it works during a session and while the app has the project open. `not_found` when the project was never built.
@@ -7363,6 +7389,7 @@ Options (give at least one):
 - `--library <folder|none>`: the library folder. It must already be a library, so run `library init` first. `none` clears it.
 - `--projects <folder|none>`: where new projects go and where the built-in terminal starts. The folder must exist.
 - `--blender <file|none>`: the `blender.exe` to use. It must run and be version 4.2 or newer. `none` goes back to the newest one found.
+- `--build-engine <blender|native>`: the engine `build`, `export` and `link send` use when they get no `--engine`. The default is `blender`. `native` is the preview engine (see "Build engine"). The app's Settings page has the same choice.
 - `--keep-zips <true|false>`: keep a zip after its asset was imported instead of moving it to the Recycle Bin.
 - `--update-check <true|false>`: whether the app looks for a newer Plynth when it starts. The default is true. The installer has a tick box that turns it off for the installing user; setup never turns it on, and an update leaves your choice alone. Asking by hand with `update --check` works either way.
 - `--triangle-warning <n>`: imports with more triangles than this get the `high_polycount` warning.
@@ -7375,6 +7402,7 @@ The answer is the same as `settings show`. The checks and their sentences are th
 |---|---|
 | `no_library` | "<folder> is not a Plynth library. Run plynth library init there, or pick another folder." |
 | `not_found` | "The projects folder <folder> does not exist." |
+| `bad_arguments` | "--build-engine takes blender or native." |
 | `blender_not_found` | "<file> is not a file.", or "<file> cannot be used: <why>" for a Blender that does not start, whose version cannot be read, or that is older than 4.2. |
 | `invalid_value` | "The triangle warning must be at least 1.", "The interface scale must be 100, 125 or 150.", or "The autosave interval must be 10 to 600 seconds." |
 
@@ -7530,6 +7558,24 @@ plynth library rescan --no-blender
 ```
 
 That answer is from a library whose `assets.db` was deleted by hand: all four assets came back from their folders. The room types you added and the categories you made yourself are kept only in `assets.db`, so they went back to the built-in lists (plus any category an `info.json` names).
+
+### library convert
+
+Converts library assets to a cached GLB with its textures, once, so a build, an export and a send never open a `.blend`. The result is `asset.glb`, `asset-glb.json` and `textures\` in the asset's folder. The source file is never removed. Only `.blend` and `.usd` assets need Blender; `.fbx`, `.glb`, `.gltf` and `.obj` assets convert without it.
+
+```
+plynth library convert chair
+plynth library convert --all
+plynth library convert --all --quiet --library D:\Demo\Library
+```
+
+Options: an asset id, or `--all` for every asset that is missing or out of date (give one of the two, not both), `--library <folder>`, `--blender <exe>` and `--quiet`. Without `--quiet`, `--all` writes a progress line to standard error for each asset: `{"progress":{"stage":"convert","done":3,"total":40,"message":"Converted 3 of 40"}}`.
+
+```json
+{"ok":true,"command":"library convert","result":{"converted":38,"current":2,"failed":[],"steps":[{"step":"convert","ms":91340}]}}
+```
+
+For one asset the result has `asset`, `manifest` (the contents of `asset-glb.json`) and `steps`. With `--all`, an asset that fails is listed in `failed` with its `asset` and `message`, each also as a `convert_failed` warning, and the others are still converted. One asset that fails answers with the error itself, for example `blender_not_found` for a `.blend` asset when no Blender can be used.
 
 ### library cache clean
 
