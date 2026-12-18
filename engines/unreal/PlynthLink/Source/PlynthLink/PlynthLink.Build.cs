@@ -22,7 +22,8 @@ public class PlynthLink : ModuleRules
 			"UnrealEd",
 			"AssetTools",
 			"AssetRegistry",
-			"DataValidation"
+			"DataValidation",
+			"ImageWrapper"
 		});
 	}
 }

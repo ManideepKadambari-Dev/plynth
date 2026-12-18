@@ -38,4 +38,13 @@ public:
 	// worked to keep free. Plynth turns it off for the length of a send and puts it back after.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool SetDataValidation(bool bEnabled);
+
+	// Imports picture files as textures of a content folder, decoded side by side on every core (PNG, JPEG and BMP of 8 or
+	// 16 bits), each with the compression and colour space of its role and the two Plynth tags. Names, Roles, LibraryTags
+	// and SourceTags go with Files one to one. FailedFiles lists the files it could not take, for the caller to import
+	// another way. Compression waits for FinishTextureBatch. Returns true when every file was taken.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool ImportTexturesFast(const FString& Folder, const TArray<FString>& Files, const TArray<FString>& Names,
+								   const TArray<FString>& Roles, const TArray<FString>& LibraryTags, const TArray<FString>& SourceTags,
+								   TArray<FString>& FailedFiles);
 };

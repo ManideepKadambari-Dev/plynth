@@ -55,12 +55,7 @@ def finish(ctx, plan):
             raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
                             "programs and send again; textures already imported are kept." %
                             (len(batch), sum(entry["bytes"] for entry in batch) // (1024 * 1024)))
-        textures = importing.import_textures(ctx.library_textures_folder, [(entry["file"], entry["name"]) for entry in batch])
-        for entry, asset in zip(batch, textures):
-            texture_settings.apply(asset, entry["role"])
-            ue.set_tag(asset, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + entry["content"])
-            ue.set_tag(asset, ue.TAG_SOURCE, entry["source"])
-            entry["kind"] = ue.kind_of(asset)
+        textures = bring_in_batch(ctx, plugin, batch)
         # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
         textures = asset = None
         gc.collect()
@@ -70,6 +65,37 @@ def finish(ctx, plan):
             ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
     for entry in plan:
         ctx.result.asset(entry["path"], entry["kind"], entry["action"])
+
+
+# Imports one batch. With the plugin the pictures are decoded side by side on every core and become textures with their
+# compression, colour space and tags set; a file the plugin does not take (a format it does not read) is imported the usual
+# way and given its settings and tags here. Returns the textures the usual way made, which Python must let go of before the
+# batch is finished.
+def bring_in_batch(ctx, plugin, batch):
+    folder = ctx.library_textures_folder
+    taking = getattr(plugin, "import_textures_fast", None) if plugin is not None else None
+    left = list(batch)
+    if taking is not None:
+        try:
+            _, failed = taking(folder, [e["file"] for e in batch], [e["name"] for e in batch], [e["role"] for e in batch],
+                               [SOURCE_PREFIX + e["content"] for e in batch], [e["source"] for e in batch])
+            failed = set(os.path.normcase(os.path.normpath(str(path))) for path in failed)
+        except Exception as error:
+            ue.warn("the plugin could not import the textures (%s), so they are imported the usual way" % error)
+            failed = set(os.path.normcase(os.path.normpath(e["file"])) for e in batch)
+        left = [e for e in batch if os.path.normcase(os.path.normpath(e["file"])) in failed]
+        for entry in batch:
+            if entry not in left:
+                entry["kind"] = "texture"
+    if not left:
+        return []
+    textures = importing.import_textures(folder, [(entry["file"], entry["name"]) for entry in left])
+    for entry, asset in zip(left, textures):
+        texture_settings.apply(asset, entry["role"])
+        ue.set_tag(asset, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + entry["content"])
+        ue.set_tag(asset, ue.TAG_SOURCE, entry["source"])
+        entry["kind"] = ue.kind_of(asset)
+    return textures
 
 
 # Splits the textures to import into batches of at most BATCH_TEXTURES files and BATCH_BYTES of estimated memory. A texture

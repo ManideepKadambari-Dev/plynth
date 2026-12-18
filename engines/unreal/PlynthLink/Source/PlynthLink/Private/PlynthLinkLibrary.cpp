@@ -328,3 +328,23 @@ bool UPlynthLinkLibrary::SetDataValidation(bool bEnabled)
 	Settings->bLoadAssetsWhenValidatingChangelists = bEnabled;
 	return bWasOn;
 }
+
+bool UPlynthLinkLibrary::ImportTexturesFast(const FString& Folder, const TArray<FString>& Files, const TArray<FString>& Names,
+											const TArray<FString>& Roles, const TArray<FString>& LibraryTags,
+											const TArray<FString>& SourceTags, TArray<FString>& FailedFiles)
+{
+	TArray<FFastTexture> Items;
+	for (int32 Index = 0; Index < Files.Num(); ++Index)
+	{
+		FFastTexture Item;
+		Item.File = Files[Index];
+		Item.Name = Names.IsValidIndex(Index) ? Names[Index] : FString();
+		Item.Role = Roles.IsValidIndex(Index) ? Roles[Index] : FString();
+		Item.LibraryTag = LibraryTags.IsValidIndex(Index) ? LibraryTags[Index] : FString();
+		Item.SourceTag = SourceTags.IsValidIndex(Index) ? SourceTags[Index] : FString();
+		Items.Add(MoveTemp(Item));
+	}
+	FailedFiles.Reset();
+	::ImportTexturesFast(Folder, Items, FailedFiles);
+	return FailedFiles.IsEmpty();
+}
