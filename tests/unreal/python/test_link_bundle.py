@@ -10,6 +10,7 @@ import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
 from plynth_unreal import assembly, jobfile, library_manifest, link_bundle  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
+from plynth_unreal.steps import library_meshes  # noqa: E402
 from plynth_unreal.registry import STEPS, discover  # noqa: E402
 from plynth_unreal import steps as step_package  # noqa: E402
 from plynth_unreal.steps import meshes  # noqa: E402
@@ -221,6 +222,40 @@ class LinkBundleTests(unittest.TestCase):
         self.assertEqual(finished, [MESHES + "/SM_House"])
         self.assertIn(MESHES + "/SM_Chair", self.ctx.nanite_wanted)
         self.assertEqual(self.ctx.mesh_assets["SM_Chair"], MESHES + "/SM_Chair")
+
+    def test_plugin_built_library_items_are_sent_to_the_plugin(self):
+        rug = "SM_geometric_modern_rug_geometric_modern_rug"
+        lamp = "SM_lamp_a_lamp_a"
+        folder_rug = "Assets/" + library_manifest.pascal("geometric_modern_rug")
+        entries = [mesh_entry("library:rug", rug, folder=folder_rug,
+                              library={"asset": "geometric_modern_rug", "variant": "", "key": "c" * 16}),
+                   mesh_entry("library:lamp", lamp, folder="Assets/LampA",
+                              library={"asset": "lamp_a", "variant": "", "key": "d" * 16})]
+        self.write(bundle([mesh_entry("m1", "SM_House")] + entries))
+        FakeLibrary.states = {"library:lamp": "cached"}
+        items = [{"id": "geometric_modern_rug", "variant": "", "key": "k", "plugin_built": True,
+                  "meshes": [{"name": rug, "translucent": False}]},
+                 {"id": "lamp_a", "variant": "", "key": "k", "plugin_built": True,
+                  "meshes": [{"name": lamp, "translucent": False}]}]
+        self.ctx.library = {"assets": items}
+        self.store.add(StaticMesh("/Game/Plynth/Library/Assets/GeometricModernRug/" + rug, ["Wall_w1"]))
+        self.store.add(StaticMesh("/Game/Plynth/Library/Assets/LampA/" + lamp, ["Wall_w1"]))
+        link_bundle.prepare(self.ctx, [], items)
+        self.assertEqual(FakeLibrary.calls[0][1], ["library:rug", "library:lamp"])
+        library_meshes.take_built(self.ctx, items)
+        self.assertEqual(self.ctx.result.asset_action("/Game/Plynth/Library/Assets/GeometricModernRug/" + rug), "updated")
+        self.assertEqual(self.ctx.result.asset_action("/Game/Plynth/Library/Assets/LampA/" + lamp), "unchanged")
+        # The path the plugin built is the one the Blueprint's component uses.
+        self.assertEqual(library_meshes.asset_folder(self.ctx, items[0]) + "/" + rug,
+                         link_bundle.library_path(self.ctx, entries[0]))
+
+    def test_a_library_mesh_the_plugin_did_not_build_stops_the_send(self):
+        self.write(bundle([mesh_entry("m1", "SM_House")]))
+        items = [{"id": "lamp_a", "variant": "", "key": "k", "plugin_built": True,
+                  "meshes": [{"name": "SM_lamp_a", "translucent": False}]}]
+        link_bundle.prepare(self.ctx, [], items)
+        with self.assertRaises(LinkError):
+            library_meshes.take_built(self.ctx, items)
 
 
 if __name__ == "__main__":
