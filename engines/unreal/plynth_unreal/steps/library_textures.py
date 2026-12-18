@@ -77,8 +77,10 @@ def bring_in_batch(ctx, plugin, batch):
     left = list(batch)
     if taking is not None:
         try:
-            _, failed = taking(folder, [e["file"] for e in batch], [e["name"] for e in batch], [e["role"] for e in batch],
-                               [SOURCE_PREFIX + e["content"] for e in batch], [e["source"] for e in batch])
+            answer = taking(folder, [e["file"] for e in batch], [e["name"] for e in batch], [e["role"] for e in batch],
+                            [SOURCE_PREFIX + e["content"] for e in batch], [e["source"] for e in batch])
+            # The engine answers with the failed files, after the true or false the function returns when it has both.
+            failed = answer[-1] if isinstance(answer, tuple) else answer
             failed = set(os.path.normcase(os.path.normpath(str(path))) for path in failed)
         except Exception as error:
             ue.warn("the plugin could not import the textures (%s), so they are imported the usual way" % error)
