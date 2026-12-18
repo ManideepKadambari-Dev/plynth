@@ -65,7 +65,7 @@ bool buildDoor(FillInput& in) {
     auto band = nativefill::frameBand(o.outline, inner);
     nativefill::addPrism(in, band.first, band.second, -half, half, in.slots.frame);
     const double leaf = leafThickness / 2.0;
-    nativefill::addPrism(in, inner, {}, -leaf, leaf, in.slots.door);
+    nativefill::asMoving(in, [&] { nativefill::addPrism(in, inner, {}, -leaf, leaf, in.slots.door); });
     double top = inner[0].y;
     for (const Vec2& p : inner) {
         top = std::max(top, p.y);
@@ -86,9 +86,12 @@ bool buildDoor(FillInput& in) {
         }
         const double v0 = height - handleHeight / 2.0;
         const double v1 = height + handleHeight / 2.0;
-        nativefill::addBlock(in, u0, u1, v0, v1, leaf, leaf + handleThickness, in.slots.handle);
-        nativefill::addBlock(in, u0, u1, v0, v1, -leaf - handleThickness, -leaf, in.slots.handle);
+        nativefill::asMoving(in, [&] {
+            nativefill::addBlock(in, u0, u1, v0, v1, leaf, leaf + handleThickness, in.slots.handle);
+            nativefill::addBlock(in, u0, u1, v0, v1, -leaf - handleThickness, -leaf, in.slots.handle);
+        });
     }
+    in.openAngle = 90.0;
     in.suffix = "Door";
     in.kind = "door";
     return true;
@@ -99,7 +102,10 @@ bool buildWindow(FillInput& in) {
     const OpeningBuild& o = *in.opening;
     auto band = nativefill::frameBand(o.outline, o.innerOutline);
     nativefill::addPrism(in, band.first, band.second, -kFrameDepth / 2.0, kFrameDepth / 2.0, in.slots.frame);
-    nativefill::addPrism(in, o.innerOutline, {}, -glassThickness / 2.0, glassThickness / 2.0, in.slots.glass);
+    nativefill::asMoving(in, [&] {
+        nativefill::addPrism(in, o.innerOutline, {}, -glassThickness / 2.0, glassThickness / 2.0, in.slots.glass);
+    });
+    in.openAngle = 70.0;
     in.suffix = "Window";
     in.kind = "window";
     return true;

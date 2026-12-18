@@ -57,6 +57,10 @@ struct NativeWorkObject {
     PartUv uv = PartUv::World;
     std::vector<CollisionPiece> collision;
     std::vector<std::vector<Vec3>> hulls;
+    // A door leaf or window sash that swings: the world point it turns on (the bottom of the hinge side) and how far it
+    // opens in degrees, positive when the free edge turns counter clockwise seen from above. Empty for everything else.
+    std::optional<Vec3> hinge;
+    double openAngle = 0.0;
 };
 
 // What the steps are given.

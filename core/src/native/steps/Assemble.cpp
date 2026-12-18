@@ -223,7 +223,10 @@ public:
             if (!mesh.hulls.empty()) mesh.collision = AssemblyCollision::Ucx;
             nativeweld::weldVertices(mesh);
             mesh.name = "SM_" + scene.building + "_" + object.object;
-            const NativeMatrix matrix = moveMeshToPivot(mesh, {std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0});
+            // A leaf or sash hangs on its hinge: its points are relative to the hinge, which is the instance's place.
+            const Vec3 pivot = object.hinge ? *object.hinge
+                                            : Vec3{std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0};
+            const NativeMatrix matrix = moveMeshToPivot(mesh, pivot);
             setMeshHash(mesh);
             NativeInstance instance;
             instance.mesh = addSceneMesh(scene, std::move(mesh));
@@ -234,6 +237,14 @@ public:
             instance.floor = object.floor;
             instance.group = object.group;
             instance.interior = object.interior;
+            if (object.hinge) {
+                NativeOpening opening;
+                opening.opening = object.id;
+                opening.hinge = *object.hinge;
+                opening.openAngle = object.openAngle;
+                opening.door = object.kind == "door";
+                instance.opening = std::move(opening);
+            }
             if (object.kind == "walls" || object.kind == "slab" || object.kind == "floor" || object.kind == "ceiling" ||
                 object.kind == "roof" || object.kind == "stair")
                 instance.tags = {};
