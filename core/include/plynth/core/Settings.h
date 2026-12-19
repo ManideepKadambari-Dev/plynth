@@ -2,7 +2,6 @@
 
 #include "EditSession.h"
 #include "Status.h"
-#include "native/BuildEngine.h"
 
 #include <nlohmann/json.hpp>
 
@@ -37,9 +36,7 @@ inline constexpr std::string_view kSettingsFormat = "plynth-settings";
 // Version 8 (0.6.2) adds "interface_scale" and "autosave_seconds", and "terminal" as a "side_panel" tab: the terminal
 // moved from the bottom panel to the side panel (issue 302). A version 7 file whose "bottom_panel" tab is "terminal"
 // reads as "problems". A version 7 file reads with the defaults and is written back as version 8.
-// Version 9 (0.7.0) adds "build_engine": blender or native. A version 8 file has no engine, so it reads as native
-// (the default) and is written back as version 9.
-inline constexpr int kSettingsFormatVersion = 9;
+inline constexpr int kSettingsFormatVersion = 8;
 inline constexpr std::string_view kConfigDirVariable = "PLYNTH_CONFIG_DIR";
 
 // An import with more triangles than this gets a warning. Never refused: the target is Nanite.
@@ -122,9 +119,6 @@ struct MachineSettings {
     int interfaceScale = 100;
     // Version 8. How often the open project is autosaved, kMinAutosaveSeconds to kMaxAutosaveSeconds.
     int autosaveSeconds = kDefaultAutosaveSeconds;
-    // Version 9 (0.7.0), "build_engine": which engine the app's Build and Export use, and the CLI when no --engine is
-    // given. Missing means native (native/BuildEngine.h).
-    BuildEngine buildEngine = kDefaultBuildEngine;
 
     bool operator==(const MachineSettings&) const = default;
 };

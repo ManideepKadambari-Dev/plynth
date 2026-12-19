@@ -107,7 +107,7 @@ class SampleTests(MapTest):
                     self.assertIsNone(n.image.packed_file)
         self.assertIn("//textures/maps/wood/base_color.png", {i.filepath.replace("\\", "/") for i in bpy.data.images})
 
-    # The cleanup never calls the bake operator. Only the far version's bake function may.
+    # Nothing in the worker calls the bake operator.
     def test_no_bake_operator(self):
         folder = os.path.join(helpers.BLENDER_FOLDER, "plynth")
         for root, _dirs, files in os.walk(folder):
@@ -115,7 +115,6 @@ class SampleTests(MapTest):
                 if name.endswith(".py"):
                     text = helpers.source_for_word_check(os.path.join(root, name))
                     self.assertNotIn("ops.object.bake", text, name)
-        self.assertIn("ops.object.bake", helpers.allowed_bake_function())
 
 
 class ValueTests(MapTest):
