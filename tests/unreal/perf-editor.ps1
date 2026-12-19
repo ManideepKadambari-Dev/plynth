@@ -1,19 +1,13 @@
 # The editor side of the Unreal perf runners, shared by run-perf.ps1 and run-packaged-perf.ps1, which dot source it:
-# the run's steps and time limit, starting the test editor offscreen at below normal priority, finding it on the test
-# group of the Python plugin's remote execution, running Python in it and quitting it, and the small readers and
-# formatters both reports use. The functions read the runner's own parameters (-Editor, -Endpoint, -Affinity,
-# -TimeoutMinutes, -Python) and its run folders. Works in Windows PowerShell 5.1.
+# the run's steps and time limit, starting the test editor offscreen at below normal priority, reaching it through the
+# Plynth Link plugin (plynth-link.ps1), and the small readers and formatters both reports use. The functions read the
+# runner's own parameters (-Editor, -Affinity, -TimeoutMinutes, -Python) and its run folders. Works in Windows
+# PowerShell 5.1.
 
-# Reads the test group's address and port from -Endpoint and gives the run its own client id. The Unreal default port
-# 6766, which everyday editors use, is refused.
-function Initialize-RemoteGroup {
-    $parts = $Endpoint -split ':'
-    if ($parts.Count -ne 2) { throw "The endpoint $Endpoint is not group:port." }
-    $script:groupAddress = [System.Net.IPAddress]::Parse($parts[0])
-    $script:groupPort = [int]$parts[1]
-    if ($script:groupPort -eq 6766) { throw 'Port 6766 is the Unreal default that everyday editors use. The test editor needs its own port.' }
-    $script:bindAddress = [System.Net.IPAddress]::Loopback
-    $script:clientId = [guid]::NewGuid().ToString()
+. (Join-Path $PSScriptRoot 'plynth-link.ps1')
+
+# Gives the run no editor yet.
+function Initialize-LinkRun {
     $script:nodeId = ''
 }
 
@@ -111,137 +105,6 @@ function Enable-ProjectPlugin([string]$project, [string]$name) {
     [System.IO.File]::WriteAllText($file, ($doc | ConvertTo-Json -Depth 6), $utf8)
 }
 
-# Builds one remote execution message of Unreal's Python plugin.
-function New-RemoteMessage([string]$type, [string]$dest, $data) {
-    $message = [ordered]@{ version = 1; magic = 'ue_py'; type = $type; source = $script:clientId }
-    if ($dest) { $message.dest = $dest }
-    if ($null -ne $data) { $message.data = $data }
-    return $utf8.GetBytes(($message | ConvertTo-Json -Compress -Depth 5))
-}
-
-# Opens the multicast socket of the test group, on this PC only.
-function Open-RemoteSocket {
-    $ip = [System.Net.Sockets.SocketOptionLevel]::IP
-    $socket = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork,
-        [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)
-    $socket.SetSocketOption([System.Net.Sockets.SocketOptionLevel]::Socket, [System.Net.Sockets.SocketOptionName]::ReuseAddress, $true)
-    $socket.Bind((New-Object System.Net.IPEndPoint($script:bindAddress, $script:groupPort)))
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::AddMembership,
-        (New-Object System.Net.Sockets.MulticastOption($script:groupAddress, $script:bindAddress)))
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastInterface, $script:bindAddress.GetAddressBytes())
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastTimeToLive, 0)
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastLoopback, $true)
-    $socket.ReceiveTimeout = 1000
-    return $socket
-}
-
-# Sends one message to the test group.
-function Send-Remote($socket, [string]$type, [string]$dest, $data) {
-    $bytes = New-RemoteMessage $type $dest $data
-    [void]$socket.SendTo($bytes, (New-Object System.Net.IPEndPoint($script:groupAddress, $script:groupPort)))
-}
-
-# Says whether a pong comes from the editor this run started, by its project folder.
-function Test-OurEditor($data) {
-    $root = Get-Value $data 'project_root'
-    if ($root) {
-        $seen = ($root -replace '\\', '/').TrimEnd('/')
-        $expected = ($script:project -replace '\\', '/').TrimEnd('/')
-        return $seen -ieq $expected
-    }
-    return (Get-Value $data 'project_name') -eq 'PlynthLinkTest'
-}
-
-# Pings the test group until the editor this run started answers, and gives its node id, or empty on timeout.
-function Wait-Pong([int]$minutes) {
-    $until = (Get-Date).AddMinutes($minutes)
-    $started = Get-Date
-    $lastNote = $started
-    $buffer = New-Object byte[] 65536
-    $socket = Open-RemoteSocket
-    try {
-        while ((Get-Date) -lt $until) {
-            if ($script:editorProcess.HasExited) { return '' }
-            Set-TreeLimit $script:editorProcess.Id
-            Send-Remote $socket 'ping' '' $null
-            $wait = (Get-Date).AddSeconds(5)
-            while ((Get-Date) -lt $wait) {
-                $count = 0
-                try { $count = $socket.Receive($buffer) } catch [System.Net.Sockets.SocketException] { $count = 0 }
-                if ($count -le 0) { continue }
-                $message = $null
-                try { $message = $utf8.GetString($buffer, 0, $count) | ConvertFrom-Json } catch { continue }
-                if ((Get-Value $message 'magic') -ne 'ue_py' -or (Get-Value $message 'type') -ne 'pong') { continue }
-                if ((Get-Value $message 'dest') -ne $script:clientId) { continue }
-                if (Test-OurEditor (Get-Value $message 'data')) { return [string](Get-Value $message 'source') }
-            }
-            if (((Get-Date) - $lastNote).TotalMinutes -ge 1) {
-                $lastNote = Get-Date
-                Write-Host ("      waiting for the editor, {0:N0} minutes so far" -f ((Get-Date) - $started).TotalMinutes)
-            }
-        }
-        return ''
-    } finally {
-        $socket.Close()
-    }
-}
-
-# Runs Python in the test editor through a remote execution command and gives True when it answered that it
-# worked. A command that runs longer than a minute gives False here but goes on in the editor. With $quitting
-# the editor may close the connection instead of answering, which counts as worked.
-function Invoke-EditorPython([string]$code, [bool]$quitting = $false) {
-    if (-not $script:nodeId -or $script:editorProcess.HasExited) { return $false }
-    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $socket = Open-RemoteSocket
-    $client = $null
-    $worked = $false
-    try {
-        $port = $listener.LocalEndpoint.Port
-        Send-Remote $socket 'open_connection' $script:nodeId @{ command_ip = '127.0.0.1'; command_port = $port }
-        $accept = $listener.AcceptTcpClientAsync()
-        if ($accept.Wait(30000)) {
-            $client = $accept.Result
-            $stream = $client.GetStream()
-            $stream.ReadTimeout = 60000
-            $mode = if ($quitting) { 'ExecuteStatement' } else { 'ExecuteFile' }
-            $command = @{ command = $code; unattended = $true; exec_mode = $mode }
-            $bytes = New-RemoteMessage 'command' $script:nodeId $command
-            $stream.Write($bytes, 0, $bytes.Length)
-            $buffer = New-Object byte[] 65536
-            $text = ''
-            try {
-                while ($true) {
-                    $count = $stream.Read($buffer, 0, $buffer.Length)
-                    if ($count -le 0) { break }
-                    $text += $utf8.GetString($buffer, 0, $count)
-                    $reply = $null
-                    try { $reply = $text | ConvertFrom-Json } catch { continue }
-                    $worked = (Get-Value (Get-Value $reply 'data') 'success') -eq $true
-                    break
-                }
-            } catch {
-                $worked = $false
-            }
-            if ($quitting) { $worked = $true }
-        }
-        Send-Remote $socket 'close_connection' $script:nodeId $null
-    } finally {
-        if ($client) { $client.Close() }
-        $socket.Close()
-        $listener.Stop()
-    }
-    return $worked
-}
-
-# Asks the editor to quit through a remote execution command, then waits for it to end.
-function Stop-EditorCleanly([int]$minutes) {
-    if ($script:editorProcess.HasExited) { return $true }
-    if (-not $script:nodeId) { return $false }
-    [void](Invoke-EditorPython 'import unreal; unreal.SystemLibrary.quit_editor()' $true)
-    return $script:editorProcess.WaitForExit($minutes * 60000)
-}
-
 # Puts a process and every process below it at below normal priority, and on the run's cores when -Affinity is
 # given. The editor starts helper processes of its own, so this is repeated while the run waits for it.
 function Set-TreeLimit([int]$id) {
@@ -261,14 +124,10 @@ function Set-TreeLimit([int]$id) {
 
 # Starts the editor offscreen on the run's copy of the test project, with Unreal's normal user folders.
 function Start-Editor([string]$logName = 'editor') {
-    $section = '[/Script/PythonScriptPlugin.PythonScriptPluginSettings]'
-    $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
-        'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
-    $ini = '-ini:Engine:' + ((@($settings | ForEach-Object { $section + ':' + $_ })) -join ',')
     # Frame rate smoothing, a fixed frame rate and vsync each hold the editor at a set rate, and with t.MaxFPS at 0 the
     # editor caps itself at the top of its smoothing range even with smoothing off. The project ini holds the same
     # (perf_project.py uncap); the range itself has commas, which a command line entry cannot hold.
-    $ini += ',[/Script/Engine.Engine]:bSmoothFrameRate=False'
+    $ini = '-ini:Engine:[/Script/Engine.Engine]:bSmoothFrameRate=False'
     foreach ($entry in @('[/Script/Engine.Engine]:bUseFixedFrameRate=False', '[/Script/UnrealEd.EditorEngine]:bSmoothFrameRate=False',
             '[/Script/UnrealEd.EditorEngine]:bUseFixedFrameRate=False', '[ConsoleVariables]:t.MaxFPS=1000',
             '[ConsoleVariables]:r.VSync=0', '[ConsoleVariables]:r.VSyncEditor=0')) { $ini += ",$entry" }

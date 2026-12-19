@@ -6,7 +6,6 @@ param(
     [string]$Plynth = '',
     [string]$Tools = '',
     [string]$Blender = '',
-    [string]$Endpoint = '239.0.0.1:6866',
     [int]$Affinity = 0,
     [string[]]$Samples = @('house', 'apartment', 'modern-villa'),
     [string]$ChangeSample = 'house',
@@ -44,6 +43,7 @@ $script:steps = New-Object System.Collections.ArrayList
 $script:answerCount = 0
 . (Join-Path $PSScriptRoot 'template-rendering.ps1')
 . (Join-Path $PSScriptRoot 'find-engine.ps1')
+. (Join-Path $PSScriptRoot 'plynth-link.ps1')
 $Samples = @($Samples | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # With -LampLab the lamp lab sample is sent too, and checked at night (issue 296).
 if ($LampLab -and $Samples -notcontains 'lamp-lab') { $Samples += 'lamp-lab' }
@@ -244,136 +244,6 @@ function Get-Actors($call) {
     return @($actors | Where-Object { $_.action -ne 'removed' })
 }
 
-# Builds one remote execution message of Unreal's Python plugin.
-function New-RemoteMessage([string]$type, [string]$dest, $data) {
-    $message = [ordered]@{ version = 1; magic = 'ue_py'; type = $type; source = $script:clientId }
-    if ($dest) { $message.dest = $dest }
-    if ($null -ne $data) { $message.data = $data }
-    return $utf8.GetBytes(($message | ConvertTo-Json -Compress -Depth 5))
-}
-
-# Opens the multicast socket of the test group, on this PC only.
-function Open-RemoteSocket {
-    $ip = [System.Net.Sockets.SocketOptionLevel]::IP
-    $socket = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork,
-        [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)
-    $socket.SetSocketOption([System.Net.Sockets.SocketOptionLevel]::Socket, [System.Net.Sockets.SocketOptionName]::ReuseAddress, $true)
-    $socket.Bind((New-Object System.Net.IPEndPoint($script:bindAddress, $script:groupPort)))
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::AddMembership,
-        (New-Object System.Net.Sockets.MulticastOption($script:groupAddress, $script:bindAddress)))
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastInterface, $script:bindAddress.GetAddressBytes())
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastTimeToLive, 0)
-    $socket.SetSocketOption($ip, [System.Net.Sockets.SocketOptionName]::MulticastLoopback, $true)
-    $socket.ReceiveTimeout = 1000
-    return $socket
-}
-
-# Sends one message to the test group.
-function Send-Remote($socket, [string]$type, [string]$dest, $data) {
-    $bytes = New-RemoteMessage $type $dest $data
-    [void]$socket.SendTo($bytes, (New-Object System.Net.IPEndPoint($script:groupAddress, $script:groupPort)))
-}
-
-# Says whether a pong comes from the editor this run started, by its project folder or name.
-function Test-OurEditor($data) {
-    $root = Get-Value $data 'project_root'
-    if ($root) {
-        $seen = ($root -replace '\\', '/').TrimEnd('/')
-        $expected = ($script:project -replace '\\', '/').TrimEnd('/')
-        return ($seen -ieq $expected) -or $seen.EndsWith("$stamp/PlynthLinkTest", [System.StringComparison]::OrdinalIgnoreCase)
-    }
-    return (Get-Value $data 'project_name') -eq 'PlynthLinkTest'
-}
-
-# Pings the test group until the editor this run started answers, and gives its node id, or empty on timeout.
-function Wait-Pong([int]$minutes) {
-    $deadline = (Get-Date).AddMinutes($minutes)
-    $started = Get-Date
-    $lastNote = $started
-    $buffer = New-Object byte[] 65536
-    $socket = Open-RemoteSocket
-    try {
-        while ((Get-Date) -lt $deadline) {
-            if ($script:editorProcess.HasExited) { return '' }
-            Set-TreeLimit $script:editorProcess.Id
-            Send-Remote $socket 'ping' '' $null
-            $until = (Get-Date).AddSeconds(5)
-            while ((Get-Date) -lt $until) {
-                $count = 0
-                try { $count = $socket.Receive($buffer) } catch [System.Net.Sockets.SocketException] { $count = 0 }
-                if ($count -le 0) { continue }
-                $message = $null
-                try { $message = $utf8.GetString($buffer, 0, $count) | ConvertFrom-Json } catch { continue }
-                if ((Get-Value $message 'magic') -ne 'ue_py' -or (Get-Value $message 'type') -ne 'pong') { continue }
-                if ((Get-Value $message 'dest') -ne $script:clientId) { continue }
-                if (Test-OurEditor (Get-Value $message 'data')) { return [string](Get-Value $message 'source') }
-            }
-            if (((Get-Date) - $lastNote).TotalMinutes -ge 1) {
-                $lastNote = Get-Date
-                Write-Host ("      waiting for the editor, {0:N0} minutes so far" -f ((Get-Date) - $started).TotalMinutes)
-            }
-        }
-        return ''
-    } finally {
-        $socket.Close()
-    }
-}
-
-# Runs Python in the test editor through a remote execution command and gives True when it worked. With
-# $quitting the editor may close the connection instead of answering, which counts as worked.
-function Invoke-EditorPython([string]$code, [bool]$quitting = $false) {
-    if (-not $script:nodeId -or $script:editorProcess.HasExited) { return $false }
-    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $socket = Open-RemoteSocket
-    $client = $null
-    $worked = $false
-    try {
-        $port = $listener.LocalEndpoint.Port
-        Send-Remote $socket 'open_connection' $script:nodeId @{ command_ip = '127.0.0.1'; command_port = $port }
-        $accept = $listener.AcceptTcpClientAsync()
-        if ($accept.Wait(30000)) {
-            $client = $accept.Result
-            $stream = $client.GetStream()
-            $stream.ReadTimeout = 60000
-            $mode = if ($quitting) { 'ExecuteStatement' } else { 'ExecuteFile' }
-            $command = @{ command = $code; unattended = $true; exec_mode = $mode }
-            $bytes = New-RemoteMessage 'command' $script:nodeId $command
-            $stream.Write($bytes, 0, $bytes.Length)
-            $buffer = New-Object byte[] 65536
-            $text = ''
-            try {
-                while ($true) {
-                    $count = $stream.Read($buffer, 0, $buffer.Length)
-                    if ($count -le 0) { break }
-                    $text += $utf8.GetString($buffer, 0, $count)
-                    $reply = $null
-                    try { $reply = $text | ConvertFrom-Json } catch { continue }
-                    $worked = (Get-Value (Get-Value $reply 'data') 'success') -eq $true
-                    break
-                }
-            } catch {
-                $worked = $false
-            }
-            if ($quitting) { $worked = $true }
-        }
-        Send-Remote $socket 'close_connection' $script:nodeId $null
-    } finally {
-        if ($client) { $client.Close() }
-        $socket.Close()
-        $listener.Stop()
-    }
-    return $worked
-}
-
-# Asks the editor to quit through a remote execution command, then waits for it to end.
-function Stop-EditorCleanly([int]$minutes) {
-    if ($script:editorProcess.HasExited) { return $true }
-    if (-not $script:nodeId) { return $false }
-    [void](Invoke-EditorPython 'import unreal; unreal.SystemLibrary.quit_editor()' $true)
-    return $script:editorProcess.WaitForExit($minutes * 60000)
-}
-
 # Pins a process and every process below it to the run's cores at below normal priority. The editor starts helper
 # processes of its own, so this is repeated while the run waits for it and after each step that talks to it.
 function Set-TreeLimit([int]$id) {
@@ -394,12 +264,8 @@ function Set-TreeLimit([int]$id) {
 
 # Starts the editor offscreen on the run's copy of the test project, with Unreal's normal user folders.
 function Start-Editor {
-    $section = '[/Script/PythonScriptPlugin.PythonScriptPluginSettings]'
-    $settings = @('bRemoteExecution=True', "RemoteExecutionMulticastGroupEndpoint=$Endpoint",
-        'RemoteExecutionMulticastBindAddress=127.0.0.1', 'RemoteExecutionMulticastTtl=0')
-    $ini = '-ini:Engine:' + ((@($settings | ForEach-Object { $section + ':' + $_ })) -join ',')
     $arguments = @((Join-Path $script:project 'PlynthLinkTest.uproject'), '-RenderOffscreen', '-unattended', '-nosplash',
-        '-nopause', '-nosound', $ini, ('-abslog=' + (Join-Path $script:logs 'editor.log')))
+        '-nopause', '-nosound', ('-abslog=' + (Join-Path $script:logs 'editor.log')))
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $Editor
     $info.Arguments = (@($arguments | ForEach-Object { ConvertTo-Argument $_ })) -join ' '
@@ -806,13 +672,6 @@ function Write-Summary {
     return $failed
 }
 
-$parts = $Endpoint -split ':'
-if ($parts.Count -ne 2) { throw "The endpoint $Endpoint is not group:port." }
-$script:groupAddress = [System.Net.IPAddress]::Parse($parts[0])
-$script:groupPort = [int]$parts[1]
-if ($script:groupPort -eq 6766) { throw 'Port 6766 is the Unreal default that everyday editors use. The test editor needs its own port.' }
-$script:bindAddress = [System.Net.IPAddress]::Loopback
-$script:clientId = [guid]::NewGuid().ToString()
 $script:nodeId = ''
 $script:editorProcess = $null
 $script:buildingTags = @{}
@@ -857,6 +716,9 @@ if ($ProjectSettings -eq 'template') { Set-TemplateRendering $script:project }
 Copy-Item (Join-Path $repo 'engines\unreal\plynth_link.py') $scripts
 Copy-Item -Recurse (Join-Path $repo 'engines\unreal\plynth_unreal') $scripts
 Get-ChildItem -Recurse -Directory $scripts -Filter '__pycache__' | Remove-Item -Recurse -Force
+# Plynth sends through the Plynth Link plugin, so the project copy gets it the way Install Plynth Link puts it in.
+$buildVersion = [System.IO.File]::ReadAllText((Join-Path (Split-Path (Split-Path (Split-Path $Editor))) 'Build\Build.version')) | ConvertFrom-Json
+Install-LinkPlugin $script:project (Join-Path $repo 'engines\unreal\PlynthLink') "$($buildVersion.MajorVersion).$($buildVersion.MinorVersion)"
 
 $script:plynthEnv = [ordered]@{
     PLYNTH_CONFIG_DIR = $scratch['config']
@@ -873,14 +735,13 @@ $script:plynthEnv = [ordered]@{
     BLENDER_USER_DATAFILES = Join-Path $private 'datafiles'
     XDG_DATA_HOME = Join-Path $private 'xdg'
     PLYNTH_BLENDER_PRIVATE = $private
-    PLYNTH_UNREAL_MULTICAST = $Endpoint
     PLYNTH_UNREAL_SCRIPTS = $scripts
 }
 if ($Blender) { $script:plynthEnv['PLYNTH_BLENDER'] = (Resolve-Path $Blender).Path }
 
 Write-Host "Run folder: $script:run"
 Write-Host "Plynth: $script:plynthExe"
-Write-Host "Editor: $Editor on $Endpoint"
+Write-Host "Editor: $Editor"
 Write-Host "Project renderer settings: $ProjectSettings"
 
 $failedSteps = 0
@@ -901,14 +762,14 @@ try {
     Add-Step 'start the editor' $true "process $($script:editorProcess.Id)"
 
     $waitStart = Get-Date
-    $script:nodeId = Wait-Pong $FirstStartMinutes
+    $script:nodeId = Wait-Link $FirstStartMinutes
     $waited = '{0:N1} minutes' -f ((Get-Date) - $waitStart).TotalMinutes
     if (-not $script:nodeId) {
         $why = if ($script:editorProcess.HasExited) { "the editor ended with code $($script:editorProcess.ExitCode)" } else { "no pong in $FirstStartMinutes minutes" }
-        Add-Step 'the editor answers on the test group' $false $why
+        Add-Step 'the editor has Plynth Link loaded' $false $why
         throw 'stop'
     }
-    Add-Step 'the editor answers on the test group' $true "node $($script:nodeId) after $waited"
+    Add-Step 'the editor has Plynth Link loaded' $true "process $($script:nodeId) after $waited"
     $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
         (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
     Add-Step 'the test level is set up for golden hour pictures' $lit ''
