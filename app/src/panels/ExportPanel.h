@@ -103,6 +103,8 @@ public:
     bool linkPictureReady() const;
     // For checks only: scrolls the page so the Unreal Engine card is at the top.
     void scrollToUnrealForCheck();
+    // For checks only: sends to Unreal as Send to Unreal does, once an editor that can take it is found.
+    void sendToUnrealForCheck();
     // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
     bool packOrm() const { return packOrm_; }
     bool keepHiddenFaces() const { return keepHiddenFaces_; }

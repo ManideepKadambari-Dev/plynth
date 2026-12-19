@@ -189,7 +189,8 @@ void UnrealLinkSection::lookForEditors()
 // For screenshots: the status is known, or the section is not shown.
 bool UnrealLinkSection::pictureReady() const
 {
-    return (!watching_ || searchedOnce_) && (!pluginLine_->isVisible() || pluginLine_->looked());
+    return (!watching_ || searchedOnce_) && (!pluginLine_->isVisible() || pluginLine_->looked()) && !sendForCheck_ &&
+           !runner_->running();
 }
 
 // Reads the link's switches from export-options.json, or why it cannot be read.
@@ -1293,6 +1294,10 @@ void UnrealLinkSection::updateEnabled()
                                   chosenEditor().has_value());
     if (cleanButton_)
         cleanButton_->setEnabled(usable && !running && !state_.running && chosenEditor().has_value());
+    if (sendForCheck_ && sendIsMain()) {
+        sendForCheck_ = false;
+        QTimer::singleShot(0, this, [this]() { send(false); });
+    }
 }
 
 // Changes the link's options through core and writes them, unless a command line session has the project.
@@ -1542,6 +1547,7 @@ void UnrealLinkSection::send(bool force)
     request.project = context.project;
     request.link = kLinkId;
     request.library = context.library;
+    request.engine = context.settings.buildEngine;
     request.settings.write = true;
     request.settings.force = force;
     lastWasSync_ = syncIsNext();
@@ -1567,6 +1573,12 @@ void UnrealLinkSection::send(bool force)
     if (runner_->send(std::move(request), std::move(context.settings)))
         startProgress(lastWasSync_ ? tr("Sync to Unreal") : tr("Send to Unreal"));
     rebuild();
+}
+
+void UnrealLinkSection::sendForCheck()
+{
+    sendForCheck_ = true;
+    updateEnabled();
 }
 
 // Asks first, then sends again with the failed checks of the last send left as they are.
@@ -1665,6 +1677,7 @@ void UnrealLinkSection::syncAfterBuild()
     base.projectFolder = context.projectFolder;
     base.project = context.project;
     base.library = context.library;
+    base.engine = context.settings.buildEngine;
     base.settings.write = true;
     progress_ = tr("Syncing to Unreal: %1").arg(projectOf(*options.target));
     if (runner_->sync(std::move(base), std::move(context.settings)))

@@ -633,6 +633,10 @@ int main(int argc, char* argv[])
     QCommandLineOption exportUnrealOption(QStringLiteral("export-unreal"),
                                           QStringLiteral("Scroll the Export page to the Unreal Engine card before the picture. For checks only."));
     parser.addOption(exportUnrealOption);
+    QCommandLineOption unrealSendOption(QStringLiteral("unreal-send"),
+                                        QStringLiteral("Press Send to Unreal on the Export page as soon as an editor can take the "
+                                                       "building; the picture waits for the send to end. For checks only."));
+    parser.addOption(unrealSendOption);
     QCommandLineOption settingsPageOption(QStringLiteral("settings-page"),
                                           QStringLiteral("Open File > Settings on this page: folders, interface, engines or "
                                                          "assistant. For checks only."),
@@ -1635,8 +1639,13 @@ int main(int argc, char* argv[])
         waited.start();
         auto* poll = new QTimer(&app);
         poll->setInterval(wantsTerminal ? 100 : 400);
-        const bool toUnreal = parser.isSet(exportUnrealOption);
-        QObject::connect(poll, &QTimer::timeout, &app, [&window, file, target, loadFailed, wantsTerminal, wantsBuild, poll, waited, wallCheckDone, focusTabs, toUnreal]() {
+        const bool toUnreal = parser.isSet(exportUnrealOption) || parser.isSet(unrealSendOption);
+        const bool sending = parser.isSet(unrealSendOption);
+        if (sending && window.exportPanel() != nullptr) {
+            window.showExportTab();
+            window.exportPanel()->sendToUnrealForCheck();
+        }
+        QObject::connect(poll, &QTimer::timeout, &app, [&window, file, target, loadFailed, wantsTerminal, wantsBuild, poll, waited, wallCheckDone, focusTabs, toUnreal, sending]() {
             if (wantsTerminal && !window.terminalPictureReady())
                 return;
             if (!*wallCheckDone)
@@ -1653,7 +1662,8 @@ int main(int argc, char* argv[])
                 return;
             if (!window.integrationsPictureReady() && !waited.hasExpired(kSetupWaitMs))
                 return;
-            if (window.exportPanel() != nullptr && !window.exportPanel()->linkPictureReady() && !waited.hasExpired(kSetupWaitMs))
+            if (window.exportPanel() != nullptr && !window.exportPanel()->linkPictureReady() &&
+                !waited.hasExpired(sending ? kBuildWaitMs : kSetupWaitMs))
                 return;
             poll->stop();
             // Panels rebuilt just before need a few passes to show and lay out their rows.

@@ -559,6 +559,11 @@ void ExportPanel::scrollToUnrealForCheck()
     scroll_->verticalScrollBar()->setValue(card->mapTo(body_, QPoint(0, 0)).y());
 }
 
+void ExportPanel::sendToUnrealForCheck()
+{
+    unreal_->sendForCheck();
+}
+
 bool ExportPanel::linkPictureReady() const
 {
     return unreal_->pictureReady();

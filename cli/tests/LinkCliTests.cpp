@@ -1641,6 +1641,7 @@ TEST_CASE("link unreal plugin shows the open project's plugin and install puts i
     CHECK(state.at("engine_version") == "5.9.0");
     CHECK(state.at("shipped_version") == "0.7.0");
     CHECK(state.at("build") == "source");
+    CHECK(state.at("restart_needed") == false);
     CHECK(fs::path(state.at("uproject").get<std::string>()) == flat.editor->projectRoot() / "Game.uproject");
 
     const auto installed = flat.link({"plugin", "install"});

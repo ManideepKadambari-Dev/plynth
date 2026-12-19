@@ -84,6 +84,8 @@ public:
     // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
     void setAutoSyncEnabled(bool enabled);
     void setSendSet(const plynth::EngineSendSet& set);
+    // For checks only: presses Send to Unreal as soon as a send can start; the picture waits for it to end.
+    void sendForCheck();
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
     // True when Send to Unreal or Sync is the next step: an editor with a project is open and a send may start.
@@ -165,6 +167,7 @@ private:
     UnrealPluginRow* pluginLine_ = nullptr; // kept across redraws: Plynth Link's state in the project and Install
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
+    bool sendForCheck_ = false;          // a check asked for a send that has not started yet
     bool lastWasSync_ = false;           // the last run was started by Sync, for the status line
     bool lastWasRemove_ = false;         // the last run was Remove from Unreal, for the status line
     int cleanStage_ = 0;                 // Clean shared materials: 1 while it lists, 2 while it deletes, else 0

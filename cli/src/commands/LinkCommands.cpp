@@ -921,7 +921,9 @@ Answer linkPlugin(const EngineLink& link, const RunContext& context, const LinkA
         return failure(command, check.state.status);
     }
     Json result = pluginStateJson(check);
-    bool restart = check.editor.has_value() && check.loaded == std::optional<bool>(false);
+    // Only a plugin that is in the project and switched on waits for a restart; a missing one needs install first.
+    bool restart = check.editor.has_value() && check.loaded == std::optional<bool>(false) &&
+                   unrealPluginStateName(check.state) == "installed";
     if (installing) {
         const UnrealPluginResult installed = installUnrealPlugin(choice.folder, check.state.engineVersion);
         if (!installed.status.ok()) {
