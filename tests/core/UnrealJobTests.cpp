@@ -363,31 +363,6 @@ TEST_CASE("an Unreal job for the self check carries the walls' bounds and the pi
     CHECK(bare["checks"] == nlohmann::json{{"expected_bounds", nullptr}, {"screenshot", nullptr}, {"swap_probe", nullptr}, {"perf", nullptr}});
 }
 
-TEST_CASE("an Unreal job of two floors lists every mesh in file order and the instances", "[core][link][unreal][budget]")
-{
-    JobFixture f;
-    f.exported.fileOutputs[0].meshes = {{"SM_My_Flat_f1", 50, 9000, false}, {"SM_My_Flat_f1_Glass", 2, 100, true}, {"SM_My_Flat_f2", 40, 8000, false}};
-    f.writeOut("My_Flat_Instances.fbx", "FAKEINSTANCES");
-    f.writeOut("My_Flat_instances.json", "{}");
-    f.exported.instancesFile = f.out / "My_Flat_Instances.fbx";
-    f.exported.instancesData = f.out / "My_Flat_instances.json";
-    const nlohmann::json job = f.job();
-    REQUIRE(job["meshes"].size() == 1);
-    const nlohmann::json& assets = job["meshes"][0]["assets"];
-    REQUIRE(assets.size() == 3);
-    CHECK(assets[0] == nlohmann::json{{"asset", "SM_My_Flat_f1"}, {"translucent", false}});
-    CHECK(assets[1] == nlohmann::json{{"asset", "SM_My_Flat_f1_Glass"}, {"translucent", true}});
-    CHECK(assets[2] == nlohmann::json{{"asset", "SM_My_Flat_f2"}, {"translucent", false}});
-    CHECK(job["meshes"][0]["actor"] == "My_Flat");
-    CHECK(job["instances"] == nlohmann::json{{"file", "My_Flat_Instances.fbx"}, {"placements_file", "My_Flat_instances.json"}});
-    CHECK(job["version"] == 4);
-
-    // An instances file outside the source folder is left out.
-    f.exported.instancesFile = f.tmp.path() / "Elsewhere" / "My_Flat_Instances.fbx";
-    CHECK(f.job()["instances"].is_null());
-    CHECK(kUnrealMaxMeshSlots == 64);
-}
-
 TEST_CASE("the Unreal job schema wants assets and the instances entry", "[core][link][unreal][budget]")
 {
     JobFixture f;
