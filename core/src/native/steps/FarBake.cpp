@@ -573,10 +573,12 @@ BakeResult bakeFar(const BakeRequest& request) {
     const xatlas::Mesh& out = atlas->meshes[0];
     const float width = static_cast<float>(atlas->width);
     const float height = static_cast<float>(atlas->height);
-    std::vector<Float2> pixelUv(out.vertexCount);
-    result.positions.resize(out.vertexCount);
-    result.uvs.resize(out.vertexCount);
-    for (std::uint32_t i = 0; i < out.vertexCount; ++i) {
+    // The unwrap's mesh belongs to the atlas, which is destroyed below, so its count is kept first.
+    const std::uint32_t vertexCount = out.vertexCount;
+    std::vector<Float2> pixelUv(vertexCount);
+    result.positions.resize(vertexCount);
+    result.uvs.resize(vertexCount);
+    for (std::uint32_t i = 0; i < vertexCount; ++i) {
         const xatlas::Vertex& v = out.vertexArray[i];
         result.positions[i] = places[v.xref];
         pixelUv[i] = {v.uv[0], v.uv[1]};
@@ -584,7 +586,7 @@ BakeResult bakeFar(const BakeRequest& request) {
     }
     result.indices.assign(out.indexArray, out.indexArray + out.indexCount);
     xatlas::Destroy(atlas);
-    result.normals.assign(out.vertexCount, Float3{});
+    result.normals.assign(vertexCount, Float3{});
     for (std::size_t k = 0; k + 2 < result.indices.size(); k += 3) {
         const V3 a = fromFloat3(result.positions[result.indices[k]]);
         const V3 b = fromFloat3(result.positions[result.indices[k + 1]]);
