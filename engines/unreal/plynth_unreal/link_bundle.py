@@ -162,7 +162,7 @@ def prepare(ctx, names, items=()):
         from . import user_slots
         for entry in entries:
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
-        result_path = bundle_result_path(unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures))
+        result_path = bundle_result_path(unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures)) or result_path_of(path)
     except Exception as error:
         raise LinkError("import_failed", "The Plynth Link plugin failed: %s" % error)
     result = read_json(result_path)
@@ -239,6 +239,12 @@ def mesh_hash(ctx, name):
 def texture_asset(ctx, file):
     run = getattr(ctx, "link_run", None)
     return run.textures.get(file) if run is not None else None
+
+
+# Returns the result file the plugin writes beside a bundle: <Stem>_link_result.json. The plugin gives its path only when
+# nothing failed, so a run with a failed mesh is read from here.
+def result_path_of(bundle):
+    return bundle[:-len("_link.json")] + "_link_result.json" if bundle.endswith("_link.json") else ""
 
 
 # Unreal's Python returns a C++ function with a bool result and one out parameter as the out value alone when the

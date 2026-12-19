@@ -60,7 +60,9 @@ class FakeLibrary:
         out = path[:-len("_link.json")] + "_link_result.json"
         with open(out, "w", encoding="utf-8") as handle:
             json.dump(result, handle)
-        return True, out
+        # As in Unreal, the result path comes back only when no mesh failed.
+        failed = any(mesh["state"] == "failed" for mesh in result["meshes"])
+        return (False, "") if failed else (True, out)
 
 
 class LinkBundleTests(unittest.TestCase):
