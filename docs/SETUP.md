@@ -1,6 +1,6 @@
 # Setting up Plynth
 
-Plynth needs a few things on your computer before it can import models: Blender, the BlenderKit add-on signed in, a library folder and a projects folder. The setup check looks at all of them and tells you what is missing and what to do.
+Plynth needs a few things on your computer before it can import models: Blender (only for importing), the BlenderKit add-on signed in, a library folder and a projects folder. The setup check looks at all of them and tells you what is missing and what to do.
 
 The setup check only looks, with one exception. It downloads Blender when you press **Get Blender for me** and answer Download. It never installs or downloads anything else.
 
@@ -30,7 +30,7 @@ The setup check is one card for each item. A card shows the name, a state chip (
 
 ### Blender
 
-Plynth uses Blender in the background to clean up the models you import, to draw their thumbnails and to build your building. You never see its window.
+Plynth uses Blender in the background to clean up the models you import, to draw their thumbnails and to convert library assets saved as `.blend` files to GLB once. Building and exporting need no Blender since 0.7.0. You never see its window.
 
 Plynth looks for Blender in the places Windows normally puts it: the Program Files folder, your local programs folder, the list of installed programs, the Microsoft Store, Steam, and your PATH. If it finds several, it picks the newest supported one and lists all of them in a drop-down so you can pick another.
 

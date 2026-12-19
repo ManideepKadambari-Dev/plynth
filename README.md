@@ -7,7 +7,7 @@
 <p align="center"><b>Plynth is in alpha.</b> It works end to end, but expect rough edges and changes between releases.</p>
 
 <p align="center">
-  <b>From a floor plan image to a game-ready 3D building for Unreal Engine, built in Blender.</b><br>
+  <b>From a floor plan image to a game-ready 3D building for Unreal Engine.</b><br>
   Draw or detect the plan, press Build, check the result, then export it or send it into your Unreal project.
 </p>
 
@@ -46,7 +46,7 @@
 2. **Detect or draw the walls.** Sliders find the walls in the image and you fix the result by hand. Or draw them yourself.
 3. **Add rooms and openings.** Rooms get names, types and areas. Doors, windows and gaps go into the walls.
 4. **Furnish.** Place furniture, lights, stairs, roofs and materials from the catalogs, or furnish a room in one step.
-5. **Build.** One click. Blender runs in the background with no window and makes the geometry, materials and collision. The preview native engine does the same with no Blender.
+5. **Build.** One click. Plynth makes the geometry, materials and collision itself, on all the cores of your PC, and writes one GLB. It needs no Blender.
 6. **Check.** Look at the building in the 3D view and read the quality checks: scale, naming, UVs, textures, triangles and more.
 7. **Export or send to Unreal.** Write a GLB, or send the building straight into the Unreal project you have open.
 
@@ -57,7 +57,7 @@
 | <img src=".github/readme/stage-4.jpg" alt="Plynth's own 3D view of the built cottage with its roof and dormer"> | <img src=".github/readme/stage-5.jpg" alt="The built cottage seen from above with the roof hidden, showing every furnished room"> | <img src=".github/readme/stage-6.jpg" alt="The finished cottage rendered in its garden"> |
 | **Built.** Plynth's own 3D view. | **Every room inside.** The same build, roof hidden. | **Finished.** Exported, or rendered. |
 
-The plan is kept in metres in a plain JSON project. You install Blender once. Plynth finds it and runs it for you.
+The plan is kept in metres in a plain JSON project. Building and exporting need no Blender. Blender is used to import from BlenderKit and `.blend` files.
 
 ## Why Plynth
 
@@ -65,7 +65,7 @@ The plan is kept in metres in a plain JSON project. You install Blender once. Pl
 - **Every part can be yours.** Columns, pergolas, awnings, frames, bands, cornices, doors, windows, stairs, railings and furniture can each be swapped for a model from your own library. Plynth's own part is the fallback when no model is set or it cannot fit.
 - **Checked before it is written.** Quality checks cover scale, transforms, naming, UVs, texture sharpness, triangles and materials, and `plynth check` scores an export against a quality target.
 - **GLB.** One GLB any 3D tool can open, with its materials and textures inside.
-- **Native build (preview).** An optional build engine that works inside Plynth with no Blender, and writes the GLB and the Unreal hand-off much faster. Blender stays the default.
+- **Native build.** Plynth builds and exports inside the program with no Blender: a furnished house builds in seconds. It writes the GLB and the Unreal hand-off.
 - **Lighter exports with the same look.** Repeated items share one mesh, equal materials and pictures are written once, and nothing visible changes.
 - **A shared Unreal library.** One master material, material instances, and every shared asset and texture go once into `Content/Plynth/Library/`. A second building sends only what is new.
 - **Nanite ready.** Building meshes are split by floor and arrive in Unreal with Nanite on, at full detail.
@@ -112,7 +112,7 @@ Get the latest version from the [releases page](https://github.com/ManideepKadam
 You need:
 
 - Windows 10 or 11, 64-bit.
-- [Blender](https://www.blender.org/download/) 4.2 or newer. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
+- [Blender](https://www.blender.org/download/) 4.2 or newer, only to import from BlenderKit and `.blend` files and to convert library assets once. Building and exporting need none. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
 - The Microsoft Visual C++ runtime (x64), if your PC does not have it yet. The installer links to Microsoft's page.
 - Unreal Engine 5.8 or newer with the Python Editor Script Plugin, only if you use the Unreal Engine link. The link installs the small Plynth Link plugin (MIT license) into your project on the first send; restart Unreal after that first install.
 

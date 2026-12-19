@@ -20,11 +20,16 @@ The number is the format version the file had before the upgrade. The names abov
 
 ## Plynth 0.7.0
 
-- **Settings file, version 9.** Version 9 adds `build_engine` (`blender` or `native`). A version 8 file reads as `blender` and is written as version 9 at the next save.
-- **Reports.** The build report and the export report gain the optional key `engine`, written only for a native run, and `outputs.glb_file` and `link_bundle_file`. Older readers ignore them. A report of a Blender run is unchanged.
-- **GLB only.** FBX export was removed. An export options file that has `fbx` saved reads as `glb`. Projects, plans and old build folders open as before.
-- **Library assets.** A library gets `asset.glb`, `asset-glb.json` and a `textures` folder in each asset's folder when the asset is converted. `asset.blend` and the old files stay. An unconverted library works as before and is converted when a native build, the 3D view or a send needs it.
-- **Add-on generators removed.** The five Blender add-on bridges and the generators that used them are gone, and BlenderKit is required in the setup check. A plan is not changed by this. A part that came from one of those generators and is already built stays in the build.
+- **The Blender build engine was removed.** A build, an export and a send to Unreal Engine always use the native engine and need no Blender. Plans, projects and the plan format (still 19) are not changed. Settings stay at version 8: no `build_engine` setting was ever released, so there is nothing to upgrade.
+- **Build folder.** A build writes `build/building.glb`, `build.json`, `built-plan.json` and `used-items.json`. `building.blend`, `building.fbx`, `materials.json`, `preview/`, `preview_textures/`, `job.json`, `result.json` and `blender.log` are no longer written. A `build` folder from 0.6.2 is not read as a current build: build again, and delete the old folder when you like. It can always be deleted.
+- **Build report.** `outputs` has only `glb_file`. The keys `blender_version`, `engine`, `rebuilt_floors`, `kept` and `reused_results`, and `outputs.blend_file`, `fbx_file`, `materials_file` and `log_file`, are gone. A report from 0.6.2 is not valid for the new reader and is replaced by the next build. The progress stage `blender` is now `building`.
+- **Export report.** The keys `blender_version`, `engine` and `outputs.log_file` are gone. The report gains `link_bundle_file` for a send to Unreal Engine.
+- **GLB only.** FBX export was removed. An export options file that has `fbx` saved reads as `glb`, and `--format fbx` is refused with `bad_arguments`. FBX import stays.
+- **Command line.** Removed: `plynth parity`, `plynth build open`, `build --full`, `build --no-reuse`, `settings set --build-engine`, and `--blender` on `export` and on `link ... send` and `sync`. `--engine native` is accepted and does nothing; `--engine blender` is refused with `bad_arguments`. `build` keeps `--blender` for converting a `.blend` library asset once.
+- **App.** The build engine choice in Settings, Open in Blender, Build everything and Build everything from scratch are gone.
+- **Library assets.** A library gets `asset.glb`, `asset-glb.json` and a `textures` folder in each asset's folder when the asset is converted, once. `asset.blend` and the old files stay. An unconverted library works and is converted when a build, the 3D view or a send needs it; a `.blend` or USD asset needs Blender for that.
+- **Generators and add-on bridges removed.** The five Blender add-on bridges are gone, and BlenderKit is required in the setup check. Generator items are not built any more: they are left out with the warning `generator_unavailable`. A plan is not changed by this.
+- **Unreal Engine.** Unreal receives only the Plynth Link bundle. The Plynth Link plugin is MIT licensed and lives in `engines/unreal`. The older Blender FBX route is gone.
 
 ## Plynth 0.6.2
 
