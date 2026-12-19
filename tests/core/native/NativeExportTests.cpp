@@ -134,3 +134,23 @@ TEST_CASE("a native link export writes the bundle, the assembly and the mesh fil
     const nlohmann::json bundle = nlohmann::json::parse(bundleFile);
     CHECK(bundle.at("meshes").size() == meshFiles);
 }
+
+TEST_CASE("a native link export boxes a door leaf that has no collision of its own", "[core][native][export]") {
+    Fixture f("nexport-leaf");
+    NativeMesh& leaf = f.scene.meshes[f.scene.instances[2].mesh];
+    leaf.collision = AssemblyCollision::None;
+    leaf.hulls.clear();
+    setMeshHash(leaf);
+    requireOk(writeGlb(f.scene, buildFolder(f.dir.path()) / std::string(kBuildGlbFileName)));
+    ExportRequest r = f.request();
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    std::ifstream in(r.outputFolder / "Sample_openings.json", std::ios::binary);
+    REQUIRE(in);
+    const nlohmann::json openings = nlohmann::json::parse(in);
+    REQUIRE(openings.at("pieces").size() == 1);
+    CHECK(openings.at("pieces")[0].at("collision") == "box");
+}
