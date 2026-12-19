@@ -241,7 +241,7 @@ struct ExportReport {
     std::optional<ExportWeight> weight;
     // 0.7.0: the engine that wrote it ("engine", only when native) and the Plynth Link hand-off
     // (native/LinkBundle.h, "link_bundle_file", only when written).
-    BuildEngine engine = BuildEngine::Blender;
+    BuildEngine engine = BuildEngine::Blender; // report only: a report with no "engine" came from Blender
     std::filesystem::path linkBundleFile;
     // 0.7.0: a native link export of a building with library assets also writes the library manifest
     // (native/NativeLibrarySend.h). Held in memory for the send that follows; not part of the report file.

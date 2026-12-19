@@ -19,7 +19,7 @@ std::optional<BuildEngine> buildEngineFromName(std::string_view name)
 // The name the app shows.
 std::string_view buildEngineLabel(BuildEngine engine)
 {
-    return engine == BuildEngine::Native ? "Native (preview)" : "Blender";
+    return engine == BuildEngine::Native ? "Native" : "Blender";
 }
 
 }

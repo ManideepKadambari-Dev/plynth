@@ -15,7 +15,7 @@ namespace plynth {
 using Json = nlohmann::ordered_json;
 
 // 0.7.0 (issue 332). The parity harness: one plan built both ways, the Blender export written as GLB and the native
-// scene, compared part kind by part kind. Native stays "Native (preview)" and Blender the default until every kind
+// scene, compared part kind by part kind. Native is the default engine; Blender is the reference until every kind
 // passes on every parity sample. Pictures of both come from the same renderer (the Blender task
 // "render_glb_views", Eevee, the same fixed cameras and light), so only the geometry and materials differ.
 // "plynth parity <project>" runs it and prints parityReportToJson.

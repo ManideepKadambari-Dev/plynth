@@ -15,8 +15,8 @@ namespace plynth::cli {
 // Adds --engine blender|native to a command that builds, exports or sends. Without it the machine setting decides.
 inline void addEngineOption(CLI::App& sub, std::string& value) {
     sub.add_option("--engine", value,
-                   "Build engine for this run: blender, or native (preview, needs no Blender). Default: the "
-                   "'build-engine' setting, which is blender until you change it.")
+                   "Build engine for this run: native (needs no Blender), or blender. Default: the "
+                   "'build-engine' setting, which is native until you change it.")
         ->type_name("blender|native");
 }
 

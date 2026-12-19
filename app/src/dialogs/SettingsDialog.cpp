@@ -169,10 +169,9 @@ QWidget* SettingsDialog::buildFoldersPage()
 
     engine_ = new QComboBox(this);
     engine_->setStyle(t.controlStyle());
-    engine_->setToolTip(tr("What builds and exports the building. Blender is the proven engine. Native (preview) works "
-                           "without Blender, writes a GLB file and draws the 3D view with instancing, but is not complete "
-                           "for every part yet"));
-    for (const plynth::BuildEngine engine : {plynth::BuildEngine::Blender, plynth::BuildEngine::Native})
+    engine_->setToolTip(tr("What builds and exports the building. Native works without Blender, writes a GLB file and "
+                           "draws the 3D view with instancing. Blender builds with Blender and also makes a .blend file"));
+    for (const plynth::BuildEngine engine : {plynth::BuildEngine::Native, plynth::BuildEngine::Blender})
         engine_->addItem(QString::fromStdString(std::string(plynth::buildEngineLabel(engine))), static_cast<int>(engine));
     for (int i = 0; i < engine_->count(); ++i)
         if (engine_->itemData(i).toInt() == static_cast<int>(host_.settings().buildEngine))

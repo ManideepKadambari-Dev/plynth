@@ -33,9 +33,9 @@ TEST_CASE("engine names round trip and have labels", "[core][native]") {
     CHECK(buildEngineFromName("native") == BuildEngine::Native);
     CHECK(buildEngineFromName("blender") == BuildEngine::Blender);
     CHECK_FALSE(buildEngineFromName("cycles").has_value());
-    CHECK(buildEngineLabel(BuildEngine::Native) == "Native (preview)");
+    CHECK(buildEngineLabel(BuildEngine::Native) == "Native");
     CHECK(buildEngineLabel(BuildEngine::Blender) == "Blender");
-    CHECK(kDefaultBuildEngine == BuildEngine::Blender);
+    CHECK(kDefaultBuildEngine == BuildEngine::Native);
 }
 
 TEST_CASE("a mesh hash is 40 hex digits, ignores the name and follows the data", "[core][native]") {

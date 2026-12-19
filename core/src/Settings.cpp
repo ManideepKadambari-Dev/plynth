@@ -228,7 +228,7 @@ bool readInterfaceFields(const Json& json, MachineSettings& out, Status& status)
     return true;
 }
 
-// Reads "build_engine" (version 9). Missing means Blender.
+// Reads "build_engine" (version 9). Missing means the default engine, native.
 bool readBuildEngine(const Json& json, MachineSettings& out, Status& status)
 {
     const auto it = json.find("build_engine");

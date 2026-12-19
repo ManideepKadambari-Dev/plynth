@@ -135,7 +135,7 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.settings.exportInOwnWindow);
         REQUIRE(l.settings.interfaceScale == 125);
         REQUIRE(l.settings.autosaveSeconds == 90);
-        REQUIRE(l.settings.buildEngine == BuildEngine::Native);
+        REQUIRE(l.settings.buildEngine == BuildEngine::Blender);
     }
     SECTION("only the required fields takes the defaults") {
         const SettingsLoad l = loadSettings(dataFile("settings-minimal.json"));
@@ -601,11 +601,11 @@ TEST_CASE("a bad interface scale or autosave interval is refused with its pointe
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badSave).empty());
 }
 
-TEST_CASE("a version 8 settings file reads as the Blender engine and is written as version 9", "[core][settings][migrate]") {
+TEST_CASE("a version 8 settings file reads as the native engine and is written as version 9", "[core][settings][migrate]") {
     plynth::test::TempDir tmp("settings-v8-engine");
     const SettingsLoad l = loadSettings(dataFile("settings-v8.json"));
     plynth::test::requireOk(l.status);
-    CHECK(l.settings.buildEngine == BuildEngine::Blender);
+    CHECK(l.settings.buildEngine == BuildEngine::Native);
     CHECK(l.settings.interfaceScale == 125);
     CHECK(l.settings.autosaveSeconds == 60);
 
@@ -617,7 +617,7 @@ TEST_CASE("a version 8 settings file reads as the Blender engine and is written 
     plynth::test::requireOk(saveSettings(l.settings, file));
     const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
     CHECK(saved.at("version") == 9);
-    CHECK(saved.at("build_engine") == "blender");
+    CHECK(saved.at("build_engine") == "native");
     CHECK(plynth::test::schemaProblem("settings.schema.json", saved).empty());
 }
 
@@ -625,11 +625,11 @@ TEST_CASE("the build engine setting survives a save and a load and refuses bad v
     plynth::test::TempDir tmp("settings-engine");
     const fs::path file = tmp.path() / "settings.json";
     MachineSettings s;
-    s.buildEngine = BuildEngine::Native;
+    s.buildEngine = BuildEngine::Blender;
     plynth::test::requireOk(saveSettings(s, file));
     const SettingsLoad l = loadSettings(file);
     plynth::test::requireOk(l.status);
-    CHECK(l.settings.buildEngine == BuildEngine::Native);
+    CHECK(l.settings.buildEngine == BuildEngine::Blender);
     CHECK(l.settings == s);
 
     MachineSettings out;

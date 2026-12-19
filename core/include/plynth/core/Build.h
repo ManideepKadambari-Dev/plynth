@@ -132,7 +132,7 @@ struct BuildReport {
     std::filesystem::path logFile;   // build/blender.log, once Blender ran
     // 0.7.0: the engine that made it ("engine", written only when native) and, for native, build/building.glb
     // ("outputs.glb_file"). A native build has no blendFile, fbxFile, materialsFile or logFile.
-    BuildEngine engine = BuildEngine::Blender;
+    BuildEngine engine = BuildEngine::Blender; // report only: a report with no "engine" came from Blender
     std::filesystem::path glbFile;
     long long objects = 0;
     long long triangles = 0;
