@@ -4,7 +4,7 @@
   "title": "Plynth export report, version 1",
   "description": "Written by Plynth as export/export_report.json in a project folder after every export that got past the lock, blocked or not, and printed as the result of plynth export (core/include/plynth/core/Export.h). It holds the quality gate (DESIGN.md section 7.17). Paths are absolute, UTF-8, with forward slashes.",
   "type": "object",
-  "required": ["format", "version", "ok", "error", "exported", "checked_only", "forced", "overridden", "job_id", "started_at", "elapsed_ms", "blender_version", "exporter", "plan_fingerprint", "build_fingerprint", "outputs", "objects", "triangles", "collision_objects", "quality", "steps"],
+  "required": ["format", "version", "ok", "error", "exported", "checked_only", "forced", "overridden", "job_id", "started_at", "elapsed_ms", "exporter", "plan_fingerprint", "build_fingerprint", "outputs", "objects", "triangles", "collision_objects", "quality", "steps"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-export-report" },
@@ -33,15 +33,13 @@
     "job_id": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
     "started_at": { "description": "UTC, ISO 8601 with whole seconds.", "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "elapsed_ms": { "type": "integer", "minimum": 0 },
-    "blender_version": { "description": "Empty when Blender did not run.", "type": "string" },
-    "engine": { "description": "0.7.0: the build engine that wrote the export. Written only when it is native; missing reads as blender.", "enum": ["blender", "native"] },
     "exporter": { "description": "The exporter id, the project's export mode, for example single.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "profile": { "description": "The export profile: plain for Export, unreal for the Unreal Engine link. Missing in reports written before profiles, which read as unreal.", "enum": ["plain", "unreal"] },
     "plan_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
     "build_fingerprint": { "description": "The plan_fingerprint of the build that was exported, or null when there was no build report.", "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{16}$" }, { "type": "null" }] },
     "outputs": {
       "type": "object",
-      "required": ["files", "textures_folder", "texture_count", "report_file", "log_file"],
+      "required": ["files", "textures_folder", "texture_count", "report_file"],
       "additionalProperties": false,
       "properties": {
         "files": {
@@ -85,8 +83,7 @@
         },
         "textures_folder": { "description": "export/Textures, or null unless exported.", "type": ["string", "null"] },
         "texture_count": { "type": "integer", "minimum": 0 },
-        "report_file": { "type": "string", "minLength": 1 },
-        "log_file": { "description": "build/export_work/blender.log, or null when Blender did not run.", "type": ["string", "null"] }
+        "report_file": { "type": "string", "minLength": 1 }
       }
     },
     "objects": { "type": "integer", "minimum": 0 },

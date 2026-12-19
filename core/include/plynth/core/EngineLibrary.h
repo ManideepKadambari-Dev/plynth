@@ -112,44 +112,4 @@ struct LibraryTexture {
 // slashes. The asset entries and the material entries keep the order of exports.
 Json libraryManifestToJson(const std::vector<LibraryExport>& exports, const std::vector<LibraryTexture>& textures);
 
-struct LibraryWanted {
-    LibraryEntryKind kind = LibraryEntryKind::Asset;
-    std::string id;
-    LibraryAssetVariant variant;
-};
-
-struct LibraryExportRequest {
-    LibraryPaths library;
-    std::string link;                  // "unreal"
-    ExportProfile profile = ExportProfile::Unreal;
-    ExportShaping shaping;
-    ExportBudget budget;
-    BlenderInstall blender;
-    BlenderRunOptions run{true, kBuildTimeout, {}};
-    std::vector<LibraryWanted> wanted;
-    bool reuse = true;                 // false makes every export again (#170 comparison)
-};
-
-struct LibraryExportOutcome {
-    Status status;
-    std::vector<LibraryExport> exports; // one per wanted entry, in the same order
-    int made = 0;                       // exported by this run
-    int reused = 0;                     // taken from the cache
-    std::vector<BlenderWarning> warnings;
-};
-
-// Issue 172. The Blender task that makes every missing library export of one send in one Blender session:
-// params {"entries": [<an export_library params object>]} (schema/blender-job-library.schema.json, "many"); result
-// output {"entries": [{"id", "ok": true, "output": <exportLibraryOutput>} or {"id", "ok": false, "error": {"code",
-// "message"}}]} (schema/blender-result.schema.json, exportLibraryManyOutput), one progress step per entry. Each
-// entry's output folder is its own temporary folder, as with the single task.
-inline constexpr std::string_view kExportLibraryManyTask = "export_library_many";
-
-// Makes sure every wanted entry has its cached export: reuses a complete cache folder of its key, otherwise runs
-// the Blender task "export_library" for it into a temporary folder and renames it into place. Blocks. (S3 writes
-// it.)
-LibraryExportOutcome prepareLibraryExports(const LibraryExportRequest& request,
-                                           const std::function<void(const BlenderProgress&)>& onProgress = {},
-                                           std::stop_token stop = {});
-
 }

@@ -2,7 +2,6 @@
 
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Library.h"
-#include "plynth/core/OpenInBlender.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/Version.h"
 
@@ -305,13 +304,10 @@ const SetupItem* SetupReport::find(std::string_view id) const
     return nullptr;
 }
 
-void relaxBlenderForNative(SetupReport& report, const MachineSettings& settings);
 
 // Runs every check.
 SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptions& options, std::stop_token stop)
 {
-    // A new check may find another Blender, so Open in Blender looks again too.
-    forgetBlenderChoice();
     SetupReport report;
     report.firstRun = !options.settingsExist;
     report.updated = settingsUpdated(settings, options.settingsExist);
@@ -345,8 +341,8 @@ SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptio
         boundMissing = bound;
     }
 
-    SetupItem blender = item(kCheckBlender, "Blender", true);
-    SetupItem blenderVersion = item(kCheckBlenderVersion, "Blender version", true);
+    SetupItem blender = item(kCheckBlender, "Blender", false);
+    SetupItem blenderVersion = item(kCheckBlenderVersion, "Blender version", false);
     const BlenderInstall* shown = nullptr;
     if (report.selectedBlender) {
         shown = &report.blenderInstalls[*report.selectedBlender];
@@ -427,18 +423,8 @@ SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptio
             fillAddonsNotChecked(report, "Blender is needed to check add-ons.");
         }
     }
-    relaxBlenderForNative(report, settings);
     finish(report);
     return report;
-}
-
-// The native build engine needs no Blender, so its checks do not block while it is the chosen engine.
-void relaxBlenderForNative(SetupReport& report, const MachineSettings& settings)
-{
-    if (settings.buildEngine != BuildEngine::Native) return;
-    for (SetupItem& i : report.items) {
-        if (i.id == kCheckBlender || i.id == kCheckBlenderVersion) i.required = false;
-    }
 }
 
 // The checks that run no program.
@@ -455,7 +441,7 @@ SetupReport quickSetupCheck(const MachineSettings& settings, bool settingsExist,
     report.firstRun = !settingsExist;
     report.updated = settingsUpdated(settings, settingsExist);
 
-    SetupItem blender = item(kCheckBlender, "Blender", true);
+    SetupItem blender = item(kCheckBlender, "Blender", false);
     std::error_code ec;
     if (const fs::path named = blenderFromVariable(); !named.empty()) {
         if (fs::is_regular_file(named, ec)) {
@@ -492,7 +478,7 @@ SetupReport quickSetupCheck(const MachineSettings& settings, bool settingsExist,
     }
     report.items.push_back(std::move(blender));
 
-    SetupItem blenderVersion = item(kCheckBlenderVersion, "Blender version", true);
+    SetupItem blenderVersion = item(kCheckBlenderVersion, "Blender version", false);
     blenderVersion.state = CheckState::NotChecked;
     blenderVersion.detail = "Checked in the setup check.";
     report.items.push_back(std::move(blenderVersion));
@@ -500,7 +486,6 @@ SetupReport quickSetupCheck(const MachineSettings& settings, bool settingsExist,
     report.items.push_back(projectsItem(settings));
     report.items.push_back(graphicsItem(graphics));
     fillAddonsNotChecked(report, "Checked in the setup check.");
-    relaxBlenderForNative(report, settings);
     finish(report);
     return report;
 }

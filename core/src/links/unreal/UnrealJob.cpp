@@ -123,33 +123,6 @@ std::vector<std::string> kitPieces(const fs::path& layoutFile)
     return out;
 }
 
-// The job's mesh entry of the outside only version (issue 256), from the data file the worker wrote beside its file; null
-// when the export wrote none or its data cannot be read. Its group is "exterior".
-Json exteriorEntry(const ExportReport& exported, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
-{
-    if (exported.exteriorFile.empty() || exported.exteriorData.empty()) return Json(nullptr);
-    const std::string file = pathToUtf8(exported.exteriorFile.filename());
-    const std::string stem = pathToUtf8(exported.exteriorFile.stem());
-    if (lowered(pathToUtf8(exported.exteriorFile.extension())) != ".fbx" || !isAssetName(stem)) return Json(nullptr);
-    std::ifstream in(exported.exteriorData, std::ios::binary);
-    if (!in) return Json(nullptr);
-    const Json data = Json::parse(in, nullptr, false);
-    if (data.is_discarded() || !data.is_object() || !data.contains("meshes") || !data["meshes"].is_array()) return Json(nullptr);
-    if (!takenActors.insert(lowered(stem)).second) return Json(nullptr);
-    Json assets = Json::array();
-    for (const Json& mesh : data["meshes"]) {
-        if (!mesh.is_object() || !mesh.contains("name") || !mesh["name"].is_string()) continue;
-        const std::string name = mesh["name"].get<std::string>();
-        if (!isAssetName(name)) continue;
-        const std::string asset = assetName(name);
-        if (!takenAssets.insert(lowered(asset)).second) continue;
-        const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
-        assets.push_back(Json{{"asset", asset}, {"translucent", translucent}});
-    }
-    if (assets.empty()) return Json(nullptr);
-    return Json{{"group", "exterior"}, {"file", file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}};
-}
-
 // The file name of an output inside the source folder, when it is there and has a plain name. Empty otherwise.
 std::string fileInside(const fs::path& file, const fs::path& folder)
 {
@@ -234,7 +207,7 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
     Json meshes = Json::array();
     // A native export has no group files. Its building meshes are in the link bundle, which the Plynth Link plugin
     // builds, so they form one entry whose file is the bundle.
-    if (exported.engine == BuildEngine::Native && !exported.linkBundleFile.empty()) {
+    if (!exported.linkBundleFile.empty()) {
         if (parts) return meshes;
         std::ifstream in(exported.linkBundleFile, std::ios::binary);
         const Json bundle = in ? Json::parse(in, nullptr, false) : Json(nullptr);
@@ -255,26 +228,6 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
             meshes.push_back(Json{{"group", "shell"}, {"file", file}, {"actor", actor}, {"assets", std::move(assets)}});
         }
         return meshes;
-    }
-    for (const ExportFileOutput& file : exported.fileOutputs) {
-        if ((file.role == "parts") != parts) continue;
-        const fs::path name = pathFromUtf8(file.file);
-        const std::string stem = pathToUtf8(name.stem());
-        if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
-        if (!takenActors.insert(lowered(stem)).second) continue;
-        Json assets = Json::array();
-        for (const ExportMeshOutput& mesh : file.meshes) {
-            if (!isAssetName(mesh.name)) continue;
-            const std::string asset = assetName(mesh.name);
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
-        }
-        if (assets.empty()) {
-            const std::string asset = assetName("SM_" + sanitized(stem));
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
-        }
-        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
     }
     return meshes;
 }
@@ -354,30 +307,16 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
     job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
-    if (Json exterior = exteriorEntry(exported, takenAssets, takenActors); !exterior.is_null()) job["meshes"].push_back(std::move(exterior));
 
-    Json instances = nullptr;
-    {
-        const std::string file = fileInside(exported.instancesFile, source);
-        const std::string placements = fileInside(exported.instancesData, source);
-        if (!file.empty() && !placements.empty()) instances = Json{{"file", file}, {"placements_file", placements}};
-    }
-    job["instances"] = std::move(instances);
     job["library"] = libraryJob(delivery);
     job["parts"] = partsJob(delivery, source, takenAssets, takenActors);
 
     Json kit = nullptr;
     if (exported.kit.written) {
         kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
-        const std::string file = fileInside(exported.kit.file, source);
-        if (exported.kit.bundle) {
-            // A native send has no kit file: the pieces are meshes of the link bundle.
-            kit["pieces"] = kitPieces(exported.kit.layoutFile);
-            kit["bundle"] = true;
-        } else if (!file.empty()) {
-            kit["file"] = file;
-            kit["pieces"] = kitPieces(exported.kit.layoutFile);
-        }
+        // The pieces are meshes of the link bundle.
+        kit["pieces"] = kitPieces(exported.kit.layoutFile);
+        kit["bundle"] = true;
     }
     job["kit"] = std::move(kit);
 

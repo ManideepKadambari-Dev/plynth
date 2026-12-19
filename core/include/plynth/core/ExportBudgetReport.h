@@ -74,11 +74,6 @@ std::vector<ExportTextureReduction> reducedTextures(const ExportBudgetReport& re
 // One reduction in plain words: "T_Brick_BaseColor.png from 8192 by 8192 to 2048 by 2048 (each side divided by 4)".
 std::string reductionWords(const ExportTextureReduction& reduction);
 
-// Measures one export. materials is the export's material set when it was worked out (null when the export
-// stopped before), so a checked only export still counts its materials.
-ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportWorkerOutput& output,
-                                       const ExportMaterialSet* materials);
-
 // The check "budget", name "Game budget", phase scene. Never fail: warning with one finding for each of: more
 // building materials than the budget (the finding lists them), a texture wider or taller than its cap when a cap
 // is set (only when the worker could not resize it), more drawn triangles than buildingTriangles, an item whose

@@ -131,12 +131,4 @@ struct NativeBuildOutcome {
 // the tests call it directly.
 NativeBuildOutcome buildNativeScene(const NativeBuildInput& input, std::stop_token stop = {});
 
-// The native form of runBuild (Build.h), which calls it when request.engine is Native: the same checks, lock,
-// build plan and build/build.json as a Blender build, then buildNativeScene and build/building.glb (GlbWriter.h,
-// with plynth extras, textures not embedded) through a temporary file and a rename. steps holds "check" from core
-// first, then each native step, then "write_glb". Progress reports BuildStage::Blender as the build stage, with the
-// step name, index and count of the native steps. Needs no Blender install.
-BuildReport runNativeBuild(const BuildRequest& request, const std::function<void(const BuildProgress&)>& onProgress = {},
-                           std::stop_token stop = {});
-
 }

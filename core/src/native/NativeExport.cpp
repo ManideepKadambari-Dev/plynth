@@ -253,7 +253,7 @@ const char* stageMessage(ExportStage stage)
 {
     switch (stage) {
     case ExportStage::Preparing: return "Preparing the export.";
-    case ExportStage::Blender: return "Writing the files.";
+    case ExportStage::Building: return "Writing the files.";
     case ExportStage::Finishing: return "Finishing the export.";
     case ExportStage::Done: return "The export is done.";
     }
@@ -297,11 +297,10 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     return e;
 }
 
-ExportReport runNativeExport(const ExportRequest& request, const std::function<void(const ExportProgress&)>& onProgress, std::stop_token stop)
+ExportReport runExport(const ExportRequest& request, const std::function<void(const ExportProgress&)>& onProgress, std::stop_token stop)
 {
     const auto started = std::chrono::steady_clock::now();
     ExportReport report;
-    report.engine = BuildEngine::Native;
     report.format = "glb";
     report.forced = request.settings.force;
     report.checkedOnly = !request.settings.write;
@@ -385,7 +384,7 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
         if (in) std::getline(in, previous);
         if (previous == stamp) {
             const ExportReportRead kept = readExportReportIn(exportDir);
-            if (kept.status.ok() && kept.report.exported && kept.report.engine == BuildEngine::Native && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
+            if (kept.status.ok() && kept.report.exported && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
                 fs::is_regular_file(kept.report.assemblyFile, ec) && fs::is_regular_file(kept.report.materialsFile, ec)) {
                 ExportReport again = kept.report;
                 again.kept = true;
@@ -511,7 +510,7 @@ ExportReport runNativeExport(const ExportRequest& request, const std::function<v
             p.index = index;
             p.count = static_cast<int>(steps.size());
             p.message = "Export step " + p.step + ".";
-            progress(ExportStage::Blender, p);
+            progress(ExportStage::Building, p);
             if (stop.stop_requested()) {
                 report.status = fail(ErrorCode::Cancelled, "The export was stopped.");
                 finish(true);

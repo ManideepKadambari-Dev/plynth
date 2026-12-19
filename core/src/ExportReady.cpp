@@ -21,12 +21,12 @@ bool exportReportOutOfDate(const ExportReport& report, const fs::path& projectFo
 {
     const fs::path reportFile = exportFolder(projectFolder) / pathFromUtf8(kExportReportFileName);
     const fs::path buildFile = buildFolder(projectFolder) / pathFromUtf8(kBuildReportFileName);
-    const fs::path blendFile = buildFolder(projectFolder) / "building.blend";
+    const fs::path builtFile = buildFolder(projectFolder) / "building.glb";
     std::error_code ec;
     if (!fs::is_regular_file(reportFile, ec) || !fs::is_regular_file(buildFile, ec)) return false;
     const BuildReportRead build = readBuildReport(projectFolder);
     if (!build.status.ok()) return false;
-    // As in the export: a failed build leaves the old building.blend, so only the last successful build counts.
+    // As in the export: a failed build leaves the old building.glb, so only the last successful build counts.
     std::string lastGood;
     if (const std::optional<BuiltPlan> built = readBuiltPlan(projectFolder)) {
         lastGood = built->fingerprint;
@@ -34,12 +34,12 @@ bool exportReportOutOfDate(const ExportReport& report, const fs::path& projectFo
         lastGood = build.report.planFingerprint;
     }
     if (!lastGood.empty() && report.buildFingerprint != lastGood) return true;
-    if (!fs::is_regular_file(blendFile, ec)) return false;
+    if (!fs::is_regular_file(builtFile, ec)) return false;
     const auto reportTime = fs::last_write_time(reportFile, ec);
     if (ec) return false;
-    const auto blendTime = fs::last_write_time(blendFile, ec);
+    const auto builtTime = fs::last_write_time(builtFile, ec);
     if (ec) return false;
-    return reportTime < blendTime;
+    return reportTime < builtTime;
 }
 
 // Lists what stops an export from starting now.
@@ -48,30 +48,11 @@ std::vector<ExportBlocker> exportBlockers(const fs::path& projectFolder, const M
 {
     std::vector<ExportBlocker> blockers;
     std::error_code ec;
-    const bool native = needs.engine == BuildEngine::Native;
-    if (!fs::is_regular_file(buildFolder(projectFolder) / (native ? "building.glb" : "building.blend"), ec)) {
+    if (!fs::is_regular_file(buildFolder(projectFolder) / "building.glb", ec)) {
         blockers.push_back({"no_build", "Build the project first.", ErrorCode::NotFound});
     }
     if (jobRunning(projectFolder)) {
         blockers.push_back({"in_use", "A build or an export of this project is running.", ErrorCode::InUse});
-    }
-    if (native) {
-        // The native engine needs no Blender.
-    } else if (needs.blender) {
-        if (needs.blender->empty() || !fs::is_regular_file(*needs.blender, ec)) {
-            blockers.push_back({"no_blender", "The Blender " + pathToUtf8(*needs.blender) + " does not exist.",
-                                ErrorCode::BlenderNotFound});
-        }
-    } else {
-        SetupReport own;
-        if (needs.setup == nullptr)
-            own = quickSetupCheck(settings, true);
-        const SetupReport& quick = needs.setup != nullptr ? *needs.setup : own;
-        const SetupItem* blender = quick.find(kCheckBlender);
-        if (blender != nullptr && blender->blocks()) {
-            blockers.push_back({"no_blender", blender->detail + (blender->action.empty() ? "" : " " + blender->action),
-                                ErrorCode::BlenderNotFound});
-        }
     }
     const ExportOptionsRead options = readExportOptions(projectFolder);
     const bool licenses = options.status.ok() && options.options.licenses.enabled;
