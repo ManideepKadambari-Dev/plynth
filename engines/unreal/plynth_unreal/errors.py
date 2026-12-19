@@ -1,4 +1,4 @@
-ERROR_CODES = ("not_editor", "bad_job", "folder_taken", "import_failed", "material_failed", "level_failed")
+ERROR_CODES = ("not_editor", "bad_job", "folder_taken", "import_failed", "material_failed", "level_failed", "plugin_not_loaded")
 
 
 class LinkError(Exception):

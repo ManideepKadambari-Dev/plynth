@@ -7,6 +7,8 @@ import sys
 
 PLUGIN_NAME = "PlynthLink"
 MARKER = ".plynth_plugin_hash"
+MODULE_FILE = "UnrealEditor-PlynthLink.dll"
+NEEDED_PLUGINS = (PLUGIN_NAME, "PythonScriptPlugin")
 SKIP_FOLDERS = ("Binaries", "Intermediate", "Saved", "Prebuilt")
 
 
@@ -22,6 +24,13 @@ def minor_version(text):
     if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
         raise ValueError("%r is not an engine version such as 5.9 or 5.9.0" % (text,))
     return "%s.%s" % (parts[0], parts[1])
+
+
+# Returns the Prebuilt folder for an engine minor version when it holds the built module, else None. A folder without
+# the module would make Unreal ask to rebuild the plugin, so it counts as no prebuilt plugin.
+def prebuilt_folder(source, minor):
+    folder = os.path.join(source, "Prebuilt", minor)
+    return folder if os.path.isfile(os.path.join(folder, "Binaries", "Win64", MODULE_FILE)) else None
 
 
 # Returns the files of the plugin sources, relative to its folder, in a fixed order.
@@ -55,23 +64,28 @@ def find_uproject(path):
     raise FileNotFoundError("no .uproject file in %s" % path)
 
 
-# Adds the plugin to the project file's plugin list, enabled, when it is not there.
+# Switches on in the project file every plugin the send needs: Plynth Link and Unreal's Python plugin it runs the steps
+# with.
+# Returns True when it changed the file.
 def enable_in_project(uproject):
     with open(uproject, "r", encoding="utf-8") as handle:
         project = json.load(handle)
     plugins = project.setdefault("Plugins", [])
-    for entry in plugins:
-        if entry.get("Name") == PLUGIN_NAME:
-            if entry.get("Enabled") is True:
-                return False
+    changed = False
+    for name in NEEDED_PLUGINS:
+        entries = [entry for entry in plugins if entry.get("Name") == name]
+        if any(entry.get("Enabled") is True for entry in entries):
+            continue
+        for entry in entries:
             entry["Enabled"] = True
-            break
-    else:
-        plugins.append({"Name": PLUGIN_NAME, "Enabled": True})
-    with open(uproject, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(project, handle, indent="\t")
-        handle.write("\n")
-    return True
+        if not entries:
+            plugins.append({"Name": name, "Enabled": True})
+        changed = True
+    if changed:
+        with open(uproject, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(project, handle, indent="\t")
+            handle.write("\n")
+    return changed
 
 
 # Copies the plugin into <project>/Plugins/PlynthLink and enables it, unless the copy there is already this version.
@@ -82,8 +96,8 @@ def install(project, engine_version, source=None):
     source = source or plugin_source()
     uproject = find_uproject(project)
     target = os.path.join(os.path.dirname(uproject), "Plugins", PLUGIN_NAME)
-    prebuilt = os.path.join(source, "Prebuilt", minor_version(engine_version))
-    wanted = source_hash(source) + (":prebuilt" if os.path.isdir(prebuilt) else "")
+    prebuilt = prebuilt_folder(source, minor_version(engine_version))
+    wanted = source_hash(source) + (":prebuilt" if prebuilt else "")
     marker = os.path.join(target, MARKER)
     try:
         with open(marker, "r", encoding="utf-8") as handle:
@@ -99,7 +113,7 @@ def install(project, engine_version, source=None):
         destination = os.path.join(target, relative)
         os.makedirs(os.path.dirname(destination), exist_ok=True)
         shutil.copyfile(os.path.join(source, relative), destination)
-    if os.path.isdir(prebuilt):
+    if prebuilt:
         shutil.copytree(prebuilt, target, dirs_exist_ok=True)
     with open(marker, "w", encoding="utf-8") as handle:
         handle.write(wanted + "\n")

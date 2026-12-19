@@ -48,7 +48,9 @@ class PluginInstallTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(target + "/PlynthLink.uplugin"))
         self.assertTrue(os.path.isfile(target + "/Source/PlynthLink/A.cpp"))
         self.assertFalse(os.path.exists(target + "/Binaries"))
-        self.assertEqual(self.uproject()["Plugins"], [{"Name": "PlynthLink", "Enabled": True}])
+        self.assertEqual(self.uproject()["Plugins"], [{"Name": "PlynthLink", "Enabled": True},
+                                                      {"Name": "PythonScriptPlugin", "Enabled": True}])
+        self.assertFalse(os.path.exists(self.project + "/Config"))
 
     def test_second_install_is_current_and_a_change_installs_again(self):
         plugin_install.install(self.project, "5.9.0", self.source)
@@ -57,7 +59,7 @@ class PluginInstallTests(unittest.TestCase):
         self.assertEqual(plugin_install.install(self.project, "5.9.0", self.source), "installed")
         with open(self.project + "/Plugins/PlynthLink/Source/PlynthLink/A.cpp", encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "changed")
-        self.assertEqual(len(self.uproject()["Plugins"]), 1)
+        self.assertEqual(len(self.uproject()["Plugins"]), 2)
 
     def test_prebuilt_binaries_of_the_minor_version_go_along(self):
         put(self.source + "/Prebuilt/5.9/Binaries/Win64/UnrealEditor-PlynthLink.dll", "dll")
@@ -67,6 +69,11 @@ class PluginInstallTests(unittest.TestCase):
         put(other + "/Other.uproject", "{}")
         plugin_install.install(other, "5.8.0", self.source)
         self.assertFalse(os.path.exists(other + "/Plugins/PlynthLink/Binaries"))
+
+    def test_a_prebuilt_folder_without_the_module_is_not_copied(self):
+        put(self.source + "/Prebuilt/5.9/Binaries/Win64/UnrealEditor.modules", "{}")
+        plugin_install.install(self.project, "5.9.0", self.source)
+        self.assertFalse(os.path.exists(self.project + "/Plugins/PlynthLink/Binaries"))
 
     def test_a_disabled_entry_is_enabled_and_a_missing_project_is_an_error(self):
         put(self.project + "/Game.uproject", json.dumps({"Plugins": [{"Name": "PlynthLink", "Enabled": False}]}))

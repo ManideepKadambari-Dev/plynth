@@ -62,6 +62,12 @@ def deliver_steps(ctx, job, result, result_file, started):
         return take_out(ctx, result, result_file, started)
     if job["action"] == "clean_shared":
         return clean_up(ctx, result, result_file, started)
+    from . import link_bundle
+    if link_bundle.bundle_job(job):
+        try:
+            link_bundle.require_plugin()
+        except LinkError as error:
+            return finish(result, result_file, started, error)
     for entry in STEPS.ordered():
         if not entry.applies(ctx):
             continue
