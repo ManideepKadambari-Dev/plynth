@@ -1,6 +1,8 @@
 #include "PlynthLinkLibrary.h"
 
 #include "DataValidationSettings.h"
+#include "MaterialEditingLibrary.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
@@ -347,4 +349,34 @@ bool UPlynthLinkLibrary::ImportTexturesFast(const FString& Folder, const TArray<
 	FailedFiles.Reset();
 	::ImportTexturesFast(Folder, Items, FailedFiles);
 	return FailedFiles.IsEmpty();
+}
+
+bool UPlynthLinkLibrary::FillMaterialInstance(UMaterialInstanceConstant* Instance, UMaterialInterface* Parent, const TMap<FString, bool>& Switches,
+											  const TMap<FString, UTexture*>& Textures, const TMap<FString, float>& Scalars,
+											  const TMap<FString, FLinearColor>& Vectors)
+{
+	if (!Instance || !Parent)
+	{
+		return false;
+	}
+	Instance->SetParentEditorOnly(Parent, false);
+	Instance->ClearParameterValuesEditorOnly();
+	for (const TPair<FString, bool>& Pair : Switches)
+	{
+		Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(FName(*Pair.Key)), Pair.Value);
+	}
+	for (const TPair<FString, UTexture*>& Pair : Textures)
+	{
+		Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(*Pair.Key)), Pair.Value);
+	}
+	for (const TPair<FString, float>& Pair : Scalars)
+	{
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(*Pair.Key)), Pair.Value);
+	}
+	for (const TPair<FString, FLinearColor>& Pair : Vectors)
+	{
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(*Pair.Key)), Pair.Value);
+	}
+	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+	return true;
 }

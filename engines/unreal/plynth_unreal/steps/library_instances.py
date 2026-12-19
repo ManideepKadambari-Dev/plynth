@@ -40,6 +40,7 @@ def run(ctx):
         nanite_changed = mesh is not None and path in waiting and mesh_settings.set_nanite(mesh, waiting[path], apply=False)
         put_on_slots(ctx, mesh, keys, slots, nanite_changed)
         ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
+    ue.log("instance times: %s" % ", ".join("%s %.1f s" % (k, v) for k, v in instances.TIMES.items()))
     ue.log("library instances: %.1f s making the material instances, %.1f s putting them on %d meshes" % (
         instances_done - started, time.monotonic() - instances_done, len(ctx.library_meshes)))
 

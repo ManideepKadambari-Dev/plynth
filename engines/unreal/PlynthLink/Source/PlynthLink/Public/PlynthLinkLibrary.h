@@ -2,6 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+class UMaterialInstanceConstant;
+class UMaterialInterface;
+class UTexture;
 #include "PlynthLinkLibrary.generated.h"
 
 // The one editor entry point Plynth's Python link calls. The plugin holds no Plynth code: it reads the link bundle
@@ -47,4 +50,12 @@ public:
 	static bool ImportTexturesFast(const FString& Folder, const TArray<FString>& Files, const TArray<FString>& Names,
 								   const TArray<FString>& Roles, const TArray<FString>& LibraryTags, const TArray<FString>& SourceTags,
 								   TArray<FString>& FailedFiles);
+
+	// Sets everything of a material instance in one go: its parent, its static switches, textures, numbers and colours,
+	// with one update of the instance at the end. The editor's own setters update the instance after each value, which for
+	// a dozen values of each of hundreds of instances is most of the time of a send. The values it held before are cleared.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool FillMaterialInstance(UMaterialInstanceConstant* Instance, UMaterialInterface* Parent, const TMap<FString, bool>& Switches,
+									 const TMap<FString, UTexture*>& Textures, const TMap<FString, float>& Scalars,
+									 const TMap<FString, FLinearColor>& Vectors);
 };

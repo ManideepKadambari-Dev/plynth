@@ -1,6 +1,7 @@
+import time
 import unreal
 
-from .. import accent_glow, instance_plan, instance_state, shared_content, ue
+from .. import accent_glow, instance_plan, instance_state, link_bundle, shared_content, ue
 from ..context import value_hash
 from ..errors import LinkError
 from ..master import GRAPH_VERSION, MODE_EXPRESSION, TAG_SHADING_MODE
@@ -31,6 +32,9 @@ def run(ctx):
 # own material and (folder, tag) for an instance a library asset keeps in its own folder; a library material
 # always goes to the library's shared folder. A building's own material goes to Shared/Materials unless it binds a
 # texture of the building's own folder, such as the room pictures of fake interiors.
+TIMES = {"make": 0.0, "fill_params": 0.0, "overrides": 0.0, "update": 0.0}
+
+
 def build(ctx, entry, wanted, parent, mode, owner=None):
     reference = instance_plan.shared_reference(entry) if ctx.library is not None else None
     stamps = texture_stamps(ctx, wanted)
@@ -72,7 +76,9 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
     action = "created" if instance is None else "updated"
     if instance is None:
         ue.make_folder(folder)
+        mark = time.monotonic()
         instance = make(entry, name, folder)
+        TIMES["make"] += time.monotonic() - mark
         if folder == shared_content.MATERIALS_FOLDER:
             shared_content.remember(ctx, folder, path)
     fill(ctx, instance, wanted, parent, mode)
@@ -179,28 +185,58 @@ def load_texture(ctx, path):
 # Clears an instance and sets its parent, the switches, maps, values and property overrides of the plan.
 def fill(ctx, instance, wanted, parent, mode=None):
     library = unreal.MaterialEditingLibrary
-    library.set_material_instance_parent(instance, parent)
-    library.clear_all_material_instance_parameters(instance)
-    for name, state in wanted["switches"].items():
-        library.set_material_instance_static_switch_parameter_value(instance, name, state)
+    mark = time.monotonic()
+    textures = {}
     for parameter, asset_name in wanted["textures"].items():
         texture = load_texture(ctx, texture_path(ctx, asset_name))
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the texture %s, which was not imported."
                             % (instance.get_name(), asset_name))
-        library.set_material_instance_texture_parameter_value(instance, parameter, texture)
+        textures[parameter] = texture
     for parameter, asset_name in wanted.get("defaults", {}).items():
         texture = ue.load(ctx.master_folder + "/" + asset_name)
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the default texture %s, which was not made."
                             % (instance.get_name(), asset_name))
+        textures[parameter] = texture
+    vectors = dict((name, unreal.LinearColor(*values)) for name, values in wanted["vectors"].items())
+    plugin = link_bundle.plugin_library()
+    filler = getattr(plugin, "fill_material_instance", None) if plugin is not None else None
+    if filler is not None:
+        # One call sets the parent, the switches, the pictures and the numbers and updates the instance once; the editor's
+        # own setters update it after every value.
+        try:
+            filled = filler(instance, parent, dict(wanted["switches"]), textures,
+                            dict((name, float(number)) for name, number in wanted["scalars"].items()), vectors)
+        except Exception as error:
+            ue.warn("the plugin could not fill %s (%s), so it is filled one value at a time" % (instance.get_name(), error))
+            filled = False
+        if filled:
+            TIMES["fill_params"] += time.monotonic() - mark
+            mark = time.monotonic()
+            set_overrides(instance, wanted["overrides"], mode)
+            TIMES["overrides"] += time.monotonic() - mark
+            mark = time.monotonic()
+            library.update_material_instance(instance)
+            TIMES["update"] += time.monotonic() - mark
+            return
+    library.set_material_instance_parent(instance, parent)
+    library.clear_all_material_instance_parameters(instance)
+    for name, state in wanted["switches"].items():
+        library.set_material_instance_static_switch_parameter_value(instance, name, state)
+    for parameter, texture in textures.items():
         library.set_material_instance_texture_parameter_value(instance, parameter, texture)
     for name, number in wanted["scalars"].items():
         library.set_material_instance_scalar_parameter_value(instance, name, number)
     for name, values in wanted["vectors"].items():
         library.set_material_instance_vector_parameter_value(instance, name, unreal.LinearColor(*values))
+    TIMES["fill_params"] += time.monotonic() - mark
+    mark = time.monotonic()
     set_overrides(instance, wanted["overrides"], mode)
+    TIMES["overrides"] += time.monotonic() - mark
+    mark = time.monotonic()
     library.update_material_instance(instance)
+    TIMES["update"] += time.monotonic() - mark
 
 
 # Sets the instance's property overrides: the blend mode and two sided setting, the opacity level a cut-out is cut
