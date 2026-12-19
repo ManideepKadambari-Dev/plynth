@@ -30,6 +30,7 @@ namespace plynth::app {
 
 class LinkRunner;
 class ProgressLine;
+class UnrealPluginRow;
 
 // What a send or a sync needs from the window: the project as it is in memory and the machine settings.
 struct LinkContext {
@@ -161,6 +162,7 @@ private:
     QVBoxLayout* column_ = nullptr;       // redrawn: status, target, switches, buttons and notes
     QVBoxLayout* reportColumn_ = nullptr; // redrawn: the last send
     ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
+    UnrealPluginRow* pluginLine_ = nullptr; // kept across redraws: Plynth Link's state in the project and Install
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
     bool lastWasSync_ = false;           // the last run was started by Sync, for the status line

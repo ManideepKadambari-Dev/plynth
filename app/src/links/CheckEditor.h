@@ -5,18 +5,20 @@
 
 namespace plynth::app {
 
-// For screenshots only: a stand in for an open Unreal Editor with remote execution on. It answers the Unreal
-// Engine link's search with one project, on this computer only and on its own multicast group, so the found
-// state can be shown without Unreal. It runs no commands.
+// For screenshots only: a stand in for an open Unreal Editor. It lists itself as the only running editor through a
+// process file of its own (kUnrealProcessesVariable) with a project in a temporary folder, so the Unreal states can be
+// shown without Unreal. The plugin state of that project is "missing", "installed" (copied but not loaded yet) or
+// "loaded" (copied, and the stand in answers the plugin's ping on 127.0.0.1). It runs no commands. With an empty
+// project name it lists no editor at all, for the "not open" state.
 class CheckEditor {
 public:
-    CheckEditor(const std::string& group, int port, std::string projectName);
+    CheckEditor(std::string projectName, std::string pluginState);
     ~CheckEditor();
 
     CheckEditor(const CheckEditor&) = delete;
     CheckEditor& operator=(const CheckEditor&) = delete;
 
-    // True when its socket is open and it answers.
+    // True when its files are written and, for "loaded", it listens.
     bool ready() const;
 
 private:
