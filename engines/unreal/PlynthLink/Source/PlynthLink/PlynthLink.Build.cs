@@ -24,7 +24,10 @@ public class PlynthLink : ModuleRules
 			"AssetRegistry",
 			"DataValidation",
 			"ImageWrapper",
-			"MaterialEditor"
+			"MaterialEditor",
+			"Sockets",
+			"Projects",
+			"PythonScriptPlugin"
 		});
 	}
 }
