@@ -9,6 +9,9 @@
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportJob.h>
 #include <plynth/core/Settings.h>
+#include <plynth/core/UnrealConnection.h>
+#include <plynth/core/UnrealLink.h>
+#include <plynth/core/UnrealPlugin.h>
 
 #include <algorithm>
 #include <cctype>
@@ -82,6 +85,8 @@ struct LinkArgs {
     std::string lightScale;
     std::string shadowsPerRoom;
     std::string lightShadows;
+    std::string uproject;
+    std::string pluginAction;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -871,6 +876,73 @@ Answer linkReport(const EngineLink& link, const RunContext& context, const LinkA
     return success(command, engineLinkReportToJson(read.report));
 }
 
+// The plugin's state in an Unreal project as the answer gives it.
+Json pluginStateJson(const UnrealPluginCheck& check) {
+    const UnrealPluginState& state = check.state;
+    Json out = Json::object();
+    out["uproject"] = pathToUtf8(state.uproject);
+    out["engine_version"] = state.engineVersion.empty() ? Json(nullptr) : Json(state.engineVersion);
+    out["state"] = std::string(unrealPluginStateName(state));
+    out["installed_version"] = state.installedVersion.empty() ? Json(nullptr) : Json(state.installedVersion);
+    out["shipped_version"] = state.shippedVersion;
+    out["build"] = state.prebuilt ? "prebuilt" : "source";
+    out["plugin_enabled"] = state.enabled;
+    out["python_enabled"] = state.python;
+    out["editor_open"] = check.editor.has_value();
+    out["loaded"] = check.loaded ? Json(*check.loaded) : Json(nullptr);
+    return out;
+}
+
+// Shows the state of the Plynth Link plugin in the open Unreal project, or with "install" puts it in: copies the
+// plugin and switches it and Unreal's Python plugin on in the project file.
+Answer linkPlugin(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    const bool installing = args.pluginAction == "install";
+    const std::string command = "link " + std::string(link.id()) + " plugin" + (installing ? " install" : "");
+    const UnrealDiscovery open = findUnrealEditors(kSendEditorWait, stopToken(context));
+    if (open.status.code == ErrorCode::Cancelled) {
+        return failure(command, open.status);
+    }
+    std::filesystem::path linked;
+    const ExportOptionsRead read = readExportOptions(resolveProjectFolder(context, args.project));
+    if (read.status.ok()) {
+        const EngineLinkOptions options = engineLinkOptions(read.options, kUnrealLinkId);
+        if (options.target) {
+            linked = options.target->projectRoot;
+        }
+    }
+    const std::filesystem::path named = args.uproject.empty() ? std::filesystem::path()
+                                                              : std::filesystem::absolute(pathFromUtf8(args.uproject));
+    const UnrealProjectChoice choice = chooseUnrealProject(named, linked, open.editors);
+    if (!choice.status.ok()) {
+        return failure(command, choice.status);
+    }
+    UnrealPluginCheck check = checkUnrealPlugin(choice.folder, open.editors);
+    if (!check.state.status.ok()) {
+        return failure(command, check.state.status);
+    }
+    Json result = pluginStateJson(check);
+    bool restart = check.editor.has_value() && check.loaded == std::optional<bool>(false);
+    if (installing) {
+        const UnrealPluginResult installed = installUnrealPlugin(choice.folder, check.state.engineVersion);
+        if (!installed.status.ok()) {
+            return failure(command, installed.status);
+        }
+        check.state = unrealPluginState(choice.folder, check.state.engineVersion);
+        result = pluginStateJson(check);
+        Json changed = Json::object();
+        changed["copied"] = installed.copied;
+        changed["enabled_plugins"] = installed.enabledPlugins;
+        result["changed"] = std::move(changed);
+        restart = check.editor.has_value() && (installed.installed || restart);
+    }
+    result["restart_needed"] = restart;
+    Answer answer = success(command, std::move(result));
+    if (restart) {
+        answer.warnings.push_back({"restart_needed", "Unreal has this project open. Restart Unreal once so it loads Plynth Link."});
+    }
+    return answer;
+}
+
 using LinkHandler = Answer (*)(const EngineLink&, const RunContext&, const LinkArgs&);
 
 // Makes one command of a link. addOptions adds the options the command takes besides --project.
@@ -1195,6 +1267,21 @@ std::vector<CommandSpec> linkCommands() {
                                  "sends and removes never delete them.",
                                  &linkClean, &addCleanOptions));
         specs.push_back(linkSpec(link, "report", "Show the last report of the " + name + " link.", &linkReport));
+        if (link->id() == kUnrealLinkId) {
+            specs.push_back(linkSpec(link, "plugin",
+                                     "Show whether the open Unreal project has the Plynth Link plugin, or with 'install' "
+                                     "put it in: it copies the plugin and switches it and Unreal's Python plugin on in the "
+                                     "project. Restart Unreal once after an install.",
+                                     &linkPlugin, [](CLI::App& sub, LinkArgs& args) {
+                                         sub.add_option("action", args.pluginAction, "install: put the plugin into the project.")
+                                             ->check(CLI::IsMember({"install"}));
+                                         sub.add_option("--uproject", args.uproject,
+                                                        "The Unreal project: its folder or its .uproject file. Default: the "
+                                                        "project open in Unreal (the linked one when several are open), "
+                                                        "else the linked project.")
+                                             ->type_name("path");
+                                     }));
+        }
     }
     return specs;
 }
