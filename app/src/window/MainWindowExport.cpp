@@ -105,6 +105,7 @@ QString MainWindow::exportNotice(bool* offerBuild) const
     if (!setupReport_)
         buildBlocked(nullptr);
     plynth::ExportNeeds needs;
+    needs.engine = host_->settings().buildEngine;
     if (setupReport_)
         needs.setup = &*setupReport_;
     const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings(), needs);
