@@ -11,6 +11,7 @@
 #include "setup/SetupCheckDialog.h"
 #include "guide/GuideHost.h"
 #include "preview/RenderHost.h"
+#include "preview/PerfProbe.h"
 #include "update/UpdateController.h"
 #ifdef _WIN32
 #include "links/CheckEditor.h"
@@ -1405,6 +1406,7 @@ int main(int argc, char* argv[])
     if (!quiet && !hasSize && !window.restorePlace())
         placeFirstWindow(window);
     window.show();
+    plynth::app::installPerfProbe(&window);
     if (!quiet && !hasSize)
         QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
     if (!quiet)

@@ -118,6 +118,8 @@ add_executable(plynth WIN32
     src/preview/GraphicsProbe.cpp
     src/preview/NativeView.h
     src/preview/NativeView.cpp
+    src/preview/PerfProbe.h
+    src/preview/PerfProbe.cpp
     src/preview/ModelView.h
     src/preview/ModelView.cpp
     src/preview/PreviewView.h
@@ -386,7 +388,7 @@ if(WIN32)
     target_sources(plynth PRIVATE
         src/window/FramelessWindow_win.h
         src/window/FramelessWindow_win.cpp)
-    target_link_libraries(plynth PRIVATE dwmapi user32 shell32 shcore d3d11 dxgi)
+    target_link_libraries(plynth PRIVATE dwmapi user32 shell32 shcore d3d11 dxgi psapi dbghelp)
 endif()
 
 target_include_directories(plynth PRIVATE src)
