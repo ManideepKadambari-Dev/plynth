@@ -139,7 +139,7 @@ class LinkBundleTests(unittest.TestCase):
         self.write(bundle([mesh_entry("m1", "SM_House")]))
         self.store.add(StaticMesh(MESHES + "/SM_House", ["Wall_w1"]))
         link_bundle.prepare(self.ctx, ["SM_House"])
-        meshes.bring_in(self.ctx, "House.fbx", ["SM_House"], set(), counts=[0, 0])
+        meshes.bring_in_bundled(self.ctx, ["SM_House"], set(), [0, 0])
         self.assertEqual(self.ctx.result.asset_action(MESHES + "/SM_House"), "updated")
         self.assertEqual(self.ctx.mesh_assets["SM_House"], MESHES + "/SM_House")
 

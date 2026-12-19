@@ -105,7 +105,7 @@ def library_path(ctx, mesh):
 
 # Runs the plugin for the job when it is loaded and the export wrote a bundle, and keeps what it did on the context.
 # names are the building mesh assets the steps want from it, items the library assets. May be called again for more
-# meshes. Does nothing, and every step keeps its FBX path, when the plugin or the bundle is missing, the plugin
+# meshes. Does nothing, and the steps that need a mesh stop with a message, when the plugin or the bundle is missing, the plugin
 # refuses the bundle or the call fails.
 def prepare(ctx, names, items=()):
     path = bundle_path(ctx)
@@ -113,7 +113,7 @@ def prepare(ctx, names, items=()):
         return getattr(ctx, "link_run", None)
     bundle = read_json(path)
     if bundle is None or bundle.get("format") != BUNDLE_FORMAT or bundle.get("version") != PROTOCOL_VERSION:
-        ue.warn("the link bundle %s is not a version %d bundle, so the meshes are imported from their FBX files" % (path, PROTOCOL_VERSION))
+        ue.warn("the link bundle %s is not a version %d bundle, so its meshes are not built" % (path, PROTOCOL_VERSION))
         return getattr(ctx, "link_run", None)
     entries = wanted_entries(bundle, set(names))
     library = [(item, entry, mesh) for item, entry, mesh in library_entries(bundle, items)
@@ -131,11 +131,11 @@ def prepare(ctx, names, items=()):
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
         result_path = bundle_result_path(unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures))
     except Exception as error:
-        ue.warn("the Plynth Link plugin failed (%s), so the meshes are imported from their FBX files" % error)
+        ue.warn("the Plynth Link plugin failed (%s), so the meshes are not built" % error)
         return getattr(ctx, "link_run", None)
     result = read_json(result_path)
     if result is None or result.get("format") != RESULT_FORMAT:
-        ue.warn("the Plynth Link plugin wrote no result, so the meshes are imported from their FBX files")
+        ue.warn("the Plynth Link plugin wrote no result, so the meshes are not built")
         return getattr(ctx, "link_run", None)
     steps = [(step["step"], int(step["ms"])) for step in result.get("steps", [])]
     run.steps += steps
@@ -148,7 +148,7 @@ def prepare(ctx, names, items=()):
         if kind is None:
             continue
         if mesh.get("state") == "failed":
-            ue.warn("the Plynth Link plugin could not build %s (%s), so it is imported from its FBX file"
+            ue.warn("the Plynth Link plugin could not build %s (%s), so it is left out"
                     % (entry["asset"], mesh.get("message", "no reason given")))
             continue
         if kind == "building":
@@ -193,7 +193,7 @@ def state_of_path(ctx, path):
     return run.meshes.get(name) if folder == ctx.meshes_folder else None
 
 
-# Returns what the plugin did with a mesh asset, "built" or "cached", or None when the FBX file has to be imported.
+# Returns what the plugin did with a mesh asset, "built" or "cached", or None when the plugin did not build it.
 def mesh_state(ctx, name):
     run = getattr(ctx, "link_run", None)
     return run.meshes.get(name) if run is not None else None

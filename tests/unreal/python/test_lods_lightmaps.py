@@ -338,7 +338,7 @@ class LightmapOrderTests(unittest.TestCase):
     def test_runs_after_every_import(self):
         discover(all_steps)
         order = dict((entry.name, entry.order) for entry in STEPS.ordered())
-        for name in ("meshes", "parts", "lods", "far_proxy", "kit", "openings", "library_meshes"):
+        for name in ("meshes", "lods", "far_proxy", "kit", "openings", "library_meshes"):
             self.assertLess(order[name], order["lightmaps"], name)
         self.assertLess(order["lightmaps"], order["master"])
 

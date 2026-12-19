@@ -144,53 +144,6 @@ def import_fbx(filename, folder, name, expected_names, vertex_colours=False):
     raise LinkError("import_failed", "Unreal Engine could not import %s: %s." % (filename, "; ".join(problems)))
 
 
-# Imports several FBX files, each as import_fbx would, with the engine's own importer in one call for each batch.
-# items are dicts with filename, folder, name, expected_names and vertex_colours. A batch call that fails, or a
-# file whose meshes or collision are missing after it, is imported again on its own with import_fbx, which says so.
-# Returns which importer worked for each item, in order.
-def import_fbx_many(items):
-    labels = []
-    for batch in batches(list(items)):
-        labels += import_fbx_batch(batch)
-    return labels
-
-
-# Imports one batch of FBX files in one call. See import_fbx_many.
-def import_fbx_batch(items):
-    if len(items) <= 1:
-        return [import_fbx(item["filename"], item["folder"], item["name"], item["expected_names"],
-                           item.get("vertex_colours", False)) for item in items]
-    prepared = []
-    for item in items:
-        ue.make_folder(item["folder"])
-        prepared.append({"expected": set(item["folder"] + "/" + name for name in item["expected_names"]),
-                         "existed_before": set(ue.list_folder(item["folder"], False)),
-                         "need_collision": has_collision_meshes(item["filename"])})
-    try:
-        tasks = [make_task(item["filename"], item["folder"], item["name"],
-                           fbx_options(item["name"] is not None, ready["need_collision"], item.get("vertex_colours", False)))
-                 for item, ready in zip(items, prepared)]
-        made = run_tasks(tasks)
-    except Exception as error:
-        ue.warn("importing %d FBX files in one call did not work (%s), so each is imported on its own"
-                % (len(items), error))
-        return [import_fbx(item["filename"], item["folder"], item["name"], item["expected_names"],
-                           item.get("vertex_colours", False)) for item in items]
-    labels = []
-    for item, ready, paths in zip(items, prepared, made):
-        drop_side_products(paths, ready["expected"], ready["existed_before"])
-        missing = missing_meshes(item["folder"], item["expected_names"], ready["need_collision"])
-        if not missing:
-            ue.log("imported %s with the engine default importer" % item["filename"])
-            labels.append("engine default")
-            continue
-        ue.warn("the import of several files at once left out or gave no collision to %s, so %s is imported on its own"
-                % (", ".join(missing[:5]), item["filename"]))
-        labels.append(import_fbx(item["filename"], item["folder"], item["name"], item["expected_names"],
-                                 item.get("vertex_colours", False)))
-    return labels
-
-
 # Imports one image as a texture asset over the same path when it exists, and returns the texture.
 def import_texture(filename, folder, name):
     ue.make_folder(folder)
