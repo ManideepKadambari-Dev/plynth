@@ -187,6 +187,7 @@ TEST_CASE("a native link export with a library writes the manifest and counts th
         const nlohmann::json& file = material.at("textures").at("base_color");
         if (file.is_string()) {
             named = true;
+            INFO(file.get<std::string>());
             CHECK(fs::is_regular_file(r.outputFolder / pathFromUtf8(file.get<std::string>())));
         }
     }

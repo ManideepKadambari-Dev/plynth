@@ -202,6 +202,14 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
 bool moveInto(const fs::path& from, const fs::path& to)
 {
     std::error_code ec;
+    // A link keeps its copied textures in place between sends and the far version's pictures come in beside them, so the
+    // Textures folder is added to, not replaced.
+    if (to.filename() == "Textures" && fs::is_directory(from, ec) && fs::is_directory(to, ec)) {
+        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (ec) return false;
+        fs::remove_all(from, ec);
+        return true;
+    }
     fs::remove_all(to, ec);
     fs::rename(from, to, ec);
     if (!ec) return true;
