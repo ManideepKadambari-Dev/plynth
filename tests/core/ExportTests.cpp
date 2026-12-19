@@ -573,6 +573,23 @@ TEST_CASE("a failed worker is blender_failed with its code, and the report is wr
     REQUIRE(written["quality"]["checks"].empty());
 }
 
+TEST_CASE("a saved report keeps that the kit pieces are meshes of the link bundle", "[core][export][run]") {
+    ExportFixture f("run-kit-bundle", "quality_fail");
+    f.request.settings.force = true;
+    ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    report.kit.asked = true;
+    report.kit.written = true;
+    report.kit.bundle = true;
+    const nlohmann::json written = nlohmann::json::parse(exportReportToJson(report).dump());
+    REQUIRE(written["kit"]["bundle"] == true);
+    REQUIRE(plynth::test::schemaProblem("export-report.schema.json", written).empty());
+    std::ofstream(f.reportFile(), std::ios::binary) << written.dump();
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    plynth::test::requireOk(read.status);
+    REQUIRE(read.report.kit.bundle);
+}
+
 TEST_CASE("a result that is not valid is blender_failed", "[core][export][run]") {
     ExportFixture f("run-bad", "bad_result");
     const ExportReport report = runExport(f.request);

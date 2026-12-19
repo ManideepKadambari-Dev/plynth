@@ -241,11 +241,17 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
         const std::string file = pathToUtf8(exported.linkBundleFile.filename());
         const std::string stem = pathToUtf8(exported.linkBundleFile.stem());
         if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return meshes;
+        // The kit pieces are meshes of the bundle too, but the kit step makes them in the shared kit folder, so they
+        // are not the building's own meshes.
+        std::set<std::string> kit;
+        if (exported.kit.written && exported.kit.bundle) {
+            for (const std::string& piece : kitPieces(exported.kit.layoutFile)) kit.insert(lowered(piece));
+        }
         Json assets = Json::array();
         for (const Json& mesh : bundle["meshes"]) {
             if (!mesh.is_object() || mesh.contains("library") || !mesh.contains("asset") || !mesh["asset"].is_string()) continue;
             const std::string name = mesh["asset"].get<std::string>();
-            if (!isAssetName(name) || !takenAssets.insert(lowered(name)).second) continue;
+            if (!isAssetName(name) || kit.count(lowered(name)) != 0 || !takenAssets.insert(lowered(name)).second) continue;
             const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
             assets.push_back(Json{{"asset", name}, {"translucent", translucent}});
         }

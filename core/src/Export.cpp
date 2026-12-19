@@ -516,6 +516,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.triangles = previous.report.kit.triangles;
                 report.kit.replacesWalls = previous.report.kit.replacesWalls;
                 report.kit.mergedPieces = previous.report.kit.mergedPieces;
+                report.kit.bundle = previous.report.kit.bundle;
                 report.partSlots = previous.report.partSlots;
                 report.lightmapMeshes = previous.report.lightmapMeshes;
                 report.lodMeshes = previous.report.lodMeshes;
@@ -1197,6 +1198,7 @@ Json exportReportToJson(const ExportReport& report)
     kit["pieces"] = report.kit.pieces;
     kit["placements"] = report.kit.placements;
     kit["triangles"] = report.kit.triangles;
+    kit["bundle"] = report.kit.bundle;
     json["kit"] = std::move(kit);
     Json gameplay = Json::object();
     gameplay["enabled"] = report.gameplay.enabled;
@@ -1470,6 +1472,8 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             report.kit.pieces = static_cast<int>(whole(kit, "pieces", "/kit"));
             report.kit.placements = static_cast<int>(whole(kit, "placements", "/kit"));
             report.kit.triangles = whole(kit, "triangles", "/kit");
+            // Reports before 0.7.0 have no "bundle": their kit is always a file.
+            if (kit.contains("bundle")) report.kit.bundle = flag(kit, "bundle", "/kit");
         }
         if (json.contains("gameplay")) {
             const Json& gameplay = json["gameplay"];
