@@ -38,6 +38,9 @@ public:
         for (NativeMaterial& m : context.scene.materials) {
             for (LibraryTexture& t : m.textures) {
                 if (t.file.empty()) continue;
+                // The far version's pictures were written into the staging folder by the far step, which gave their file
+                // as the place they will have in the output, so there is nothing to copy for them.
+                if (link && !t.hash.empty() && state->textureFile.count(t.hash) != 0) continue;
                 const auto found = nameOfHash.find(t.hash);
                 if (found != nameOfHash.end() && !t.hash.empty()) {
                     if (!link) t.file = folder / pathFromUtf8(found->second);
