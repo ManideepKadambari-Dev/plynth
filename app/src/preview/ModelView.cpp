@@ -5,7 +5,6 @@
 #include "theme/Theme.h"
 
 #include <plynth/core/Build.h>
-#include <plynth/core/BuildPreview.h>
 
 #include <QFileInfo>
 #include <QDebug>
@@ -133,7 +132,7 @@ void ModelView::setAssetMaterials(const QVariantList& list)
     emit materialsChanged();
 }
 
-// Reads materials.json of the project that holds the loaded building.fbx, which sits in the build folder. A
+// Reads materials.json of the project that holds the loaded model, which sits in the build folder. A
 // missing or broken file leaves the list empty, so the FBX keeps its own materials. Furniture entries are
 // included, so furniture shows its maps too.
 void ModelView::readMaterials()
@@ -143,9 +142,7 @@ void ModelView::readMaterials()
     QVariantList list;
     if (useMaterials_ && file_.isLocalFile()) {
         const std::filesystem::path fbx = file_.toLocalFile().toStdWString();
-        std::filesystem::path buildFolder = fbx.parent_path();
-        if (buildFolder.filename() == std::string(plynth::kBuildPreviewFolder))
-            buildFolder = buildFolder.parent_path();
+        const std::filesystem::path buildFolder = fbx.parent_path();
         const plynth::BuiltMaterialsRead read = plynth::readBuiltMaterials(buildFolder.parent_path());
         if (read.status.ok()) {
             for (const plynth::BuiltMaterial& m : read.materials)

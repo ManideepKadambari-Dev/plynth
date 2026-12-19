@@ -399,7 +399,7 @@ int main(int argc, char* argv[])
                                         QStringLiteral("Run Build > Check build after opening the project and show what it found "
                                                        "in the Problems tab. For checks only."));
     QCommandLineOption touchBuildOption(QStringLiteral("touch-build"),
-                                        QStringLiteral("Give build/building.blend the time of now, as a new build would, so the last "
+                                        QStringLiteral("Give build/building.glb the time of now, as a new build would, so the last "
                                                        "export dates from an older build. Only the file time changes. For checks only."));
     QCommandLineOption variationPreviewOption(QStringLiteral("variation-preview"),
                                               QStringLiteral("Preview the project's seed in the Variation group of the inspector. For checks only."));

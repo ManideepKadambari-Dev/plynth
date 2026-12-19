@@ -4,7 +4,6 @@
 
 #include <plynth/core/Plan.h>
 #include <plynth/core/Render.h>
-#include <plynth/core/native/BuildEngine.h>
 #include <plynth/core/native/ViewScene.h>
 
 #include <QWidget>
@@ -35,11 +34,8 @@ class PreviewView : public QWidget {
 public:
     explicit PreviewView(QWidget* parent = nullptr);
 
-    // Loads project/build/building.fbx when it exists, else shows the empty state. The plan gives the bounds.
+    // Loads project/build/building.glb when it exists, else shows the empty state. The plan gives the bounds.
     void setProject(const std::filesystem::path& folder, const plynth::Plan& plan);
-    // Which engine the build was made with. Native shows build/building.glb with instancing when it is there; Blender,
-    // or a native build without that file, shows the FBX as before. Set before setProject.
-    void setEngine(plynth::BuildEngine engine) { engine_ = engine; }
     // Loads the file again after a new build, with the bounds of the plan.
     void reload(const plynth::Plan& plan);
     // Frames the building.
@@ -49,9 +45,6 @@ public:
     void setRoofOptions(bool showRoofs, const QString& cutFloorId, const QStringList& hiddenFloorIds = {});
     bool showRoofs() const { return showRoofs_; }
     QString cutFloorId() const { return cutFloorId_; }
-    // The parts of the build in fbx's folder as scene parts, floors named by their place in floorIds. Empty
-    // when there is no parts.json or none of its files is there.
-    static QList<ModelView::Part> readParts(const std::filesystem::path& fbx, const std::vector<std::string>& floorIds);
     // Lights the scene with the project's sun and sky.
     void setLighting(const plynth::Lighting& lighting);
     void setPreset(ModelView::Preset preset);
@@ -72,7 +65,7 @@ public:
     bool pictureReady() const;
     ModelView* scene() const { return scene_; }
     // The path of the FBX of the open project, empty when there is no project folder.
-    std::filesystem::path fbxPath() const { return fbx_; }
+    std::filesystem::path glbPath() const { return glb_; }
 
     // The box of a building in scene metres (X right, Y up, Z toward the front of the plan).
     // lastFloor limits it to the floors up to that index (-1 for all) and withRoofs adds the roofs.
@@ -100,11 +93,9 @@ private:
     void showLoadStep(const QString& step, int index, int percent);
     void endLoadSteps();
     void loadFile(const plynth::Plan& plan);
-    void loadFbx();
     void loadNative();
     void nativeRead(const std::shared_ptr<plynth::ViewSceneLoad>& view);
     void updateWarning();
-    void partsRead(const QList<ModelView::Part>& parts);
     void applyFilter();
 
     ModelView* scene_ = nullptr;
@@ -123,9 +114,7 @@ private:
     QToolButton* insideButton_ = nullptr;
     QToolButton* onlyButton_ = nullptr;
     std::optional<plynth::RenderOptions> selectionOptions_;
-    std::filesystem::path fbx_;
     std::filesystem::path glb_;
-    plynth::BuildEngine engine_ = plynth::kDefaultBuildEngine;
     bool showRoofs_ = true;
     QStringList hiddenFloorIds_;
     QString cutFloorId_;

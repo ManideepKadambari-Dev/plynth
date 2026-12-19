@@ -71,7 +71,6 @@ private:
     ElideLabel* blender_ = nullptr;
     QLabel* problem_ = nullptr;
     QComboBox* scale_ = nullptr;
-    QComboBox* engine_ = nullptr;
     QSpinBox* autosave_ = nullptr;
     QTimer* autosaveTimer_ = nullptr;
     QPushButton* setUp_ = nullptr;

@@ -110,9 +110,6 @@ public:
         view->setFixedSize(width, height);
         view->show();
 
-        std::vector<std::string> floorIds;
-        for (const plynth::Floor& floor : plan_.built.floors)
-            floorIds.push_back(floor.id);
         QVector3D low;
         QVector3D high;
         PreviewView::buildingBounds(plan_.built, &low, &high);
@@ -123,13 +120,18 @@ public:
             PreviewView::buildingBounds(plan_.built, &cutLow, &cutHigh, plan_.cutFloorIndex, false);
             frameHigh = QVector3D(high.x(), cutHigh.y(), high.z());
         }
-        QList<ModelView::Part> parts = PreviewView::readParts(plan_.fbx, floorIds);
-        if (parts.isEmpty())
-            parts.append(ModelView::Part{QUrl::fromLocalFile(QString::fromStdWString(plan_.fbx.wstring())), 0, false});
+        plynth::ViewSceneOptions viewOptions;
+        viewOptions.textureCache = plan_.glb.parent_path() / "view_textures";
+        auto loaded = std::make_shared<plynth::ViewSceneLoad>(plynth::loadViewScene(plan_.glb, viewOptions, stop_));
+        if (!loaded->status.ok()) {
+            answer(plynth::fail(plynth::ErrorCode::RenderFailed, "The building could not be read: " + loaded->status.message));
+            return;
+        }
 
         view->setLighting(plan_.lighting);
         view->setAngle(plan_.options.yaw.value_or(45.0), plan_.options.pitch.value_or(25.0));
-        view->setParts(parts, low, high);
+        view->setNativeModel(std::shared_ptr<const plynth::ViewScene>(loaded, &loaded->view),
+                             QUrl::fromLocalFile(QString::fromStdWString(plan_.glb.wstring())), low, high);
         QSet<int> hidden;
         for (int index : plan_.hiddenFloorIndexes)
             hidden.insert(index);
@@ -188,7 +190,7 @@ private:
         } else if (end == End::Failed) {
             result = plynth::fail(plynth::ErrorCode::RenderFailed, toCore(view->errorText()));
         } else if (!plan_.showOnly.empty() && view->showOnlyMatched() == 0) {
-            // Qt Quick 3D's loader may not carry the FBX object names. Hiding by name then has nothing to work on,
+            // The native view has no object names yet. Hiding by name then has nothing to work on,
             // and a picture of the whole building would be wrong for a render of one item.
             result = plynth::fail(plynth::ErrorCode::RenderFailed,
                                   "The 3D view could not find the object names of the build in the loaded model, so "

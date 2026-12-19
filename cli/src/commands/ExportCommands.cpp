@@ -45,7 +45,6 @@ struct OnOffArg {
 struct ExportArgs {
     std::vector<std::string> what;
     std::string project;
-    BlenderOption blender;
     std::string engine;
     std::string library;
     std::string name;
@@ -107,7 +106,7 @@ std::string stageMessage(ExportStage stage) {
         return "Preparing the export";
     case ExportStage::Finishing:
         return "Writing the files and the report";
-    case ExportStage::Blender:
+    case ExportStage::Building:
     case ExportStage::Done:
         break;
     }
@@ -243,8 +242,7 @@ bool parseLods(const std::string& command, const ExportArgs& args, std::optional
     return false;
 }
 
-// The export file formats a user can choose. FBX export was removed in 0.7.0, so it is left out even while the
-// Blender worker still knows it for the engine links.
+// The export file formats a user can choose. FBX export was removed in 0.7.0, so it is left out.
 std::vector<const ExportFormat*> offeredFormats() {
     std::vector<const ExportFormat*> formats;
     for (const ExportFormat* format : allExportFormats()) {
@@ -616,23 +614,15 @@ Answer exportPerformance(const ExportArgs& args, const RunContext& context) {
 }
 
 // Refuses an export the app's Export window would not start, with core's first blocker and its error: no build
-// yet, a build or export running, no Blender, or no library for an export that makes the license report. The
-// --blender and --library options are passed on, so they are judged as the export would use them.
+// yet, a build or export running, or no library for an export that makes the license report. The --library option
+// is passed on, so it is judged as the export would use it.
 bool refuseBlockedExport(const std::string& command, const RunContext& context, const ExportArgs& options,
-                         const std::filesystem::path& folder, const MachineSettings& settings, bool native,
-                         Answer& failed) {
+                         const std::filesystem::path& folder, const MachineSettings& settings, Answer& failed) {
     ExportNeeds needs;
-    needs.blender = blenderOptionPath(context, options.blender);
     if (!options.library.empty()) {
         needs.library = userPath(context, options.library);
     }
     for (const ExportBlocker& blocker : exportBlockers(folder, settings, needs)) {
-        // A native export needs no Blender, and reads build/building.glb where the Blender export reads building.blend.
-        if (native && (blocker.code == "no_blender" ||
-                       (blocker.code == "no_build" &&
-                        std::filesystem::exists(folder / "build" / std::string(kBuildGlbFileName))))) {
-            continue;
-        }
         failed = failure(command, fail(blocker.error, blocker.message));
         return true;
     }
@@ -643,7 +633,7 @@ bool refuseBlockedExport(const std::string& command, const RunContext& context, 
 Answer exportProject(const RunContext& context, const ExportArgs& options) {
     const std::string command = "export";
     Answer failed;
-    if (refuseEmptyBlender(command, options.blender, failed)) {
+    if (refuseEngine(command, options.engine, failed)) {
         return failed;
     }
     if (!options.name.empty() || !options.into.empty() || !options.to.empty()) {
@@ -662,27 +652,13 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!loaded.status.ok()) {
         return failure(command, loaded.status);
     }
-    const std::optional<BuildEngine> engine = chooseEngine(command, options.engine, loaded.settings, failed);
-    if (!engine) {
+    if (refuseBlockedExport(command, context, options, folder, loaded.settings, failed)) {
         return failed;
-    }
-    const bool native = *engine == BuildEngine::Native;
-    if (refuseBlockedExport(command, context, options, folder, loaded.settings, native, failed)) {
-        return failed;
-    }
-    BlenderChoice choice;
-    if (!native) {
-        choice = chooseBlender(blenderOptionPath(context, options.blender), loaded.settings);
-        if (!choice.status.ok()) {
-            return failure(command, choice.status);
-        }
     }
 
     ExportRequest request;
     request.projectFolder = folder;
     request.project = document.project();
-    request.engine = *engine;
-    request.blender = choice.install;
     if (!linkLibrary(command, context, options.library, request.library, failed)) {
         return failed;
     }
@@ -730,7 +706,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
         if (progress == nullptr) {
             return;
         }
-        if (step.stage == ExportStage::Blender) {
+        if (step.stage == ExportStage::Building) {
             if (step.blender.index < 1) {
                 return;
             }
@@ -754,7 +730,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
             // A check that broke never blocks (issue 186), so the answer names it in a warning instead.
             answer.warnings.push_back({"check_error", "The check '" + check.id +
                                                           "' could not finish, so it does not block the export. See "
-                                                          "the Blender log."});
+                                                          "the log."});
         }
     }
     return answer;
@@ -1229,7 +1205,7 @@ Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportAr
 // is active, and needs neither a build nor Blender.
 Answer exportSheets(const RunContext& context, const ExportArgs& args) {
     const std::string command = "export sheets";
-    if (hasEditOptions(args) || args.check || args.force || !args.library.empty() || args.blender.given()) {
+    if (hasEditOptions(args) || args.check || args.force || !args.library.empty()) {
         return badArguments(command, "bad_arguments",
                             "'export sheets' takes only --floor, --format, --paper, --out and --no-dimensions.");
     }
@@ -1345,7 +1321,7 @@ std::vector<CommandSpec> exportCommands() {
     spec.words = {"export"};
     spec.description =
         "Export the last build as plain GLB files for any tool behind the quality checks (FBX export was removed in 0.7.0). "
-        "--engine native exports from the native build with no Blender (preview); the default is the 'build-engine' setting. "
+        "The export needs no Blender. "
         "With --check, only run the checks. With --force, export past failed checks. "
         "--format glb picks the file format for this export; a GLB always holds its textures. "
         "'export format' shows that choice and every format; 'export format glb' saves it. The report gives the weight before and "
@@ -1380,7 +1356,6 @@ std::vector<CommandSpec> exportCommands() {
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
-        addBlenderOption(sub, options->blender);
         addEngineOption(sub, options->engine);
         addLibraryOption(sub, options->library);
         sub.add_option("--name", options->name, "The group name, for 'export groups rename' and 'new'. Allowed: A-Z, a-z, 0-9, "

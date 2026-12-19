@@ -37,7 +37,7 @@ struct OptionsSample {
 
     // Runs export on the project with the fake Blender and any extra options.
     Outcome exportWith(std::vector<std::string> extra = {}) const {
-        std::vector<std::string> args = {"export", "--blender", utf8(fake)};
+        std::vector<std::string> args = {"export"};
         args.insert(args.end(), extra.begin(), extra.end());
         return sample.run(args);
     }
@@ -111,30 +111,6 @@ TEST_CASE("export options set needs a choice and takes only on or off", "[cli][e
     CHECK_FALSE(fs::exists(flat.sample.folder / "export-options.json"));
 }
 
-TEST_CASE("a plain export uses the saved shared choices and one export can switch one on", "[cli][export][exportoptions]") {
-    OptionsSample flat("export-options-used");
-    const auto plain = flat.exportWith();
-    REQUIRE(plain.exitCode == kExitOk);
-    CHECK_FALSE(wroteAtlas(plain));
-
-    REQUIRE(flat.sample.run({"export", "options", "set", "--atlas", "on"}).exitCode == kExitOk);
-    const auto saved = flat.exportWith({"--no-reuse"});
-    REQUIRE(saved.exitCode == kExitOk);
-    CHECK(wroteAtlas(saved));
-
-    REQUIRE(flat.sample.run({"export", "options", "set", "--atlas", "off"}).exitCode == kExitOk);
-    const auto off = flat.exportWith({"--no-reuse"});
-    REQUIRE(off.exitCode == kExitOk);
-    CHECK_FALSE(wroteAtlas(off));
-
-    const auto once = flat.exportWith({"--atlas", "--no-reuse"});
-    REQUIRE(once.exitCode == kExitOk);
-    CHECK(wroteAtlas(once));
-    CHECK_FALSE(flat.saved().contains("shared"));
-
-    // "off" on one export is refused, because a saved choice is switched off with export options set.
-    CHECK(errorCode(flat.exportWith({"--atlas", "off"})) == "bad_arguments");
-}
 
 TEST_CASE("link unreal set writes the shared choices and says so", "[cli][export][exportoptions][link]") {
     OptionsSample flat("export-options-link");

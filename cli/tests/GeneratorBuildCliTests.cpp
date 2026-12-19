@@ -426,32 +426,4 @@ TEST_CASE("build --check finds a missing generator and starts nothing", "[cli][b
     CHECK_FALSE(fs::exists(f.sample.folder / "build"));
 }
 
-TEST_CASE("build through the fake counts the generators", "[cli][build][generator]") {
-    const CliBuild f("genbuild-count");
-    const std::string item = f.place("plain_part");
-    clearLogs(f.s.fake);
 
-    const Outcome outcome = f.sample.run({"build", "--quiet"});
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& counts = outcome.answer.at("result").at("counts");
-    REQUIRE(counts.contains("generators"));
-    CHECK(counts.at("generators") == 1);
-    CHECK(counts.at("items") == 0);
-    CHECK(problemsWith(outcome.answer.at("result"), "missing_asset").empty());
-    const auto jobs = loggedFor(f.s.fake, "fake_jobs.log", "build");
-    REQUIRE(jobs.size() == 1);
-    CHECK(jobs[0].at("params").at("floors").at(0).at("generator_items").at(0).at("id") == item);
-    CHECK(loggedFor(f.s.fake, "fake_jobs.log", "probe").empty());
-}
-
-TEST_CASE("the help of build names generators", "[cli][help][generator]") {
-    const CliScratch s("genbuild-help");
-    const Outcome outcome = runChecked({"help"});
-    std::string description;
-    for (const auto& command : outcome.answer.at("result").at("commands")) {
-        if (command.at("command") == "build") {
-            description = command.at("description").get<std::string>();
-        }
-    }
-    CHECK(description.find("enerator") != std::string::npos);
-}

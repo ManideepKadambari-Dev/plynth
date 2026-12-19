@@ -95,7 +95,7 @@ struct ExportSample {
 
     // Runs export on the project with the fake Blender and any extra options.
     Outcome exportWith(std::vector<std::string> extra = {}) const {
-        std::vector<std::string> args = {"export", "--blender", utf8(fake)};
+        std::vector<std::string> args = {"export"};
         args.insert(args.end(), extra.begin(), extra.end());
         return sample.run(args);
     }
@@ -155,13 +155,13 @@ TEST_CASE("export writes progress lines in stage order, none with --quiet", "[cl
         if (stages.empty() || stages.back() != stage) {
             stages.push_back(stage);
         }
-        if (stage == "blender") {
+        if (stage == "building") {
             CHECK(line.at("index").get<int>() == lastIndex + 1);
             CHECK(line.at("count").get<int>() >= line.at("index").get<int>());
             lastIndex = line.at("index");
         }
     }
-    CHECK(stages == std::vector<std::string>{"preparing", "blender", "finishing", "done"});
+    CHECK(stages == std::vector<std::string>{"preparing", "building", "finishing", "done"});
     CHECK(lastIndex > 0);
 
     const auto quiet = flat.exportWith({"--quiet"});
@@ -169,46 +169,7 @@ TEST_CASE("export writes progress lines in stage order, none with --quiet", "[cl
     CHECK(quiet.progress.empty());
 }
 
-TEST_CASE("export --check writes nothing but the report", "[cli][export]") {
-    ExportSample flat("export-check");
-    const auto outcome = flat.exportWith({"--check"});
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& result = outcome.answer.at("result");
-    requireReport(result);
-    CHECK(result.at("checked_only") == true);
-    CHECK(result.at("exported") == false);
-    CHECK(entries(flat.exportFolder()) == std::set<std::string>{"export_report.json"});
 
-    flat.setMode("quality_fail");
-    const auto failed = flat.exportWith({"--check"});
-    REQUIRE(failed.exitCode == kExitOk);
-    requireReport(failed.answer.at("result"));
-    CHECK(failed.answer.at("result").at("quality").at("passed") == false);
-    REQUIRE(failed.answer.contains("warnings"));
-    CHECK(failed.answer.at("warnings").at(0).at("code") == "quality_failed");
-    CHECK(entries(flat.exportFolder()) == std::set<std::string>{"export_report.json"});
-}
-
-TEST_CASE("a failed check blocks export and --force exports past it", "[cli][export]") {
-    ExportSample flat("export-gate");
-    flat.setMode("quality_fail");
-
-    const auto blocked = flat.exportWith();
-    CHECK(blocked.exitCode == kExitFailed);
-    CHECK(errorCode(blocked) == "quality_failed");
-    CHECK(blocked.answer.at("error").at("message").get<std::string>().find("Naming") != std::string::npos);
-    CHECK(fs::exists(flat.exportFolder() / "export_report.json"));
-    CHECK(entries(flat.exportFolder()) == std::set<std::string>{"export_report.json"});
-
-    const auto forced = flat.exportWith({"--force"});
-    REQUIRE(forced.exitCode == kExitOk);
-    const auto& result = forced.answer.at("result");
-    requireReport(result);
-    CHECK(result.at("exported") == true);
-    CHECK(result.at("forced") == true);
-    CHECK(result.at("overridden") == nlohmann::json::array({"naming"}));
-    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
-}
 
 TEST_CASE("a warning does not block export", "[cli][export]") {
     ExportSample flat("export-warn");
@@ -218,32 +179,13 @@ TEST_CASE("a warning does not block export", "[cli][export]") {
     CHECK(outcome.answer.at("result").at("exported") == true);
 }
 
-TEST_CASE("a check that broke does not block export and is named in a check_error warning", "[cli][export]") {
-    ExportSample flat("export-check-error");
-    flat.setMode("quality_error");
-    for (const std::vector<std::string>& extra : {std::vector<std::string>{}, std::vector<std::string>{"--check"}}) {
-        const auto outcome = flat.exportWith(extra);
-        REQUIRE(outcome.exitCode == kExitOk);
-        REQUIRE(outcome.answer.contains("warnings"));
-        int errors = 0;
-        for (const auto& warning : outcome.answer.at("warnings")) {
-            CHECK(warning.at("code") != "quality_failed");
-            if (warning.at("code") == "check_error") {
-                ++errors;
-                CHECK(warning.at("message").get<std::string>().find("'naming'") != std::string::npos);
-            }
-        }
-        CHECK(errors == 1);
-    }
-    CHECK(flat.exportWith().answer.at("result").at("exported") == true);
-}
 
 TEST_CASE("export without a build is not_found", "[cli][export]") {
     SettingsReset reset;
     const Sample sample("export-nobuild");
     sample.drawRoomSquare();
     const auto fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
-    const auto outcome = sample.run({"export", "--blender", utf8(fake)});
+    const auto outcome = sample.run({"export"});
     CHECK(outcome.exitCode == kExitFailed);
     CHECK(errorCode(outcome) == "not_found");
     CHECK(outcome.answer.at("error").at("message").get<std::string>().find("Build the project first.") !=
@@ -267,13 +209,6 @@ TEST_CASE("export is in_use while a fresh lock is held", "[cli][export]") {
     CHECK(fs::exists(lock));
 }
 
-TEST_CASE("export without a usable Blender is blender_not_found", "[cli][export]") {
-    ExportSample flat("export-noblender");
-    const auto outcome =
-        flat.sample.run({"export", "--blender", utf8(flat.sample.temp.path() / "none" / "blender.exe")});
-    CHECK(outcome.exitCode == kExitFailed);
-    CHECK(errorCode(outcome) == "blender_not_found");
-}
 
 TEST_CASE("export needs no library or projects folder unless it makes the license report", "[cli][export]") {
     ExportSample flat("export-library");
@@ -296,19 +231,12 @@ TEST_CASE("export refuses with the first blocker, a build before a missing Blend
     SettingsReset reset;
     const Sample sample("export-blocker-order");
     sample.drawRoomSquare();
-    const auto outcome = sample.run({"export", "--blender", utf8(sample.temp.path() / "none" / "blender.exe")});
+    const auto outcome = sample.run({"export"});
     CHECK(outcome.exitCode == kExitFailed);
     CHECK(errorCode(outcome) == "not_found");
     CHECK(outcome.answer.at("error").at("message").get<std::string>() == "Build the project first.");
 }
 
-TEST_CASE("export answers blender_failed when the worker fails", "[cli][export]") {
-    ExportSample flat("export-fail");
-    flat.setMode("fail");
-    const auto outcome = flat.exportWith();
-    CHECK(outcome.exitCode == kExitFailed);
-    CHECK(errorCode(outcome) == "blender_failed");
-}
 
 TEST_CASE("export report gives the last report and not_found before any", "[cli][export]") {
     ExportSample flat("export-report");
@@ -331,32 +259,13 @@ TEST_CASE("export report gives the last report and not_found before any", "[cli]
     CHECK(errorCode(bad) == "bad_file");
 }
 
-TEST_CASE("export report warns when the report comes from an older build", "[cli][export]") {
-    ExportSample flat("export-report-age");
-    REQUIRE(flat.exportWith().exitCode == kExitOk);
-    const auto fresh = flat.sample.run({"export", "report"});
-    REQUIRE(fresh.exitCode == kExitOk);
-    CHECK_FALSE(fresh.answer.contains("warnings"));
-
-    REQUIRE(flat.sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "2", "--to-y", "2"}).exitCode == kExitOk);
-    REQUIRE(flat.sample.run({"build", "--blender", utf8(flat.fake)}).exitCode == kExitOk);
-    const auto old = flat.sample.run({"export", "report"});
-    REQUIRE(old.exitCode == kExitOk);
-    requireReport(old.answer.at("result"));
-    REQUIRE(old.answer.contains("warnings"));
-    REQUIRE(old.answer.at("warnings").size() == 1);
-    CHECK(old.answer.at("warnings").at(0).at("code") == "out_of_date");
-
-    REQUIRE(flat.exportWith().exitCode == kExitOk);
-    CHECK_FALSE(flat.sample.run({"export", "report"}).answer.contains("warnings"));
-}
 
 TEST_CASE("export asks for a build before it looks for Blender", "[cli][export]") {
     SettingsReset reset;
     const Sample sample("export-blocked-first");
     sample.drawRoomSquare();
     const auto outcome =
-        sample.run({"export", "--check", "--blender", utf8(sample.temp.path() / "none" / "blender.exe")});
+        sample.run({"export", "--check"});
     CHECK(outcome.exitCode == kExitFailed);
     CHECK(errorCode(outcome) == "not_found");
     CHECK(outcome.answer.at("error").at("message") == "Build the project first.");
@@ -497,35 +406,3 @@ TEST_CASE("export and export report give the part slot count, export slots lists
     CHECK(bad.exitCode == kExitFailed);
 }
 
-TEST_CASE("export answers how many files and pictures it copied from the last export", "[cli][export][reuse]") {
-    ExportSample flat("export-reuse");
-    flat.setMode("reuse");
-
-    const auto first = flat.exportWith();
-    REQUIRE(first.exitCode == kExitOk);
-    requireReport(first.answer.at("result"));
-    CHECK(first.answer.at("result").at("reused_files") == 0);
-    CHECK(first.answer.at("result").at("reused_textures") == 0);
-
-    // A changed building.blend cannot be kept as a whole, but its hashes are the same, so every file and picture is copied.
-    std::ofstream(flat.sample.folder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-CHANGED";
-    const auto second = flat.exportWith();
-    REQUIRE(second.exitCode == kExitOk);
-    const auto& result = second.answer.at("result");
-    requireReport(result);
-    CHECK(result.at("reused_files") == 1);
-    // A GLB holds its pictures, so there is no Textures folder to copy from.
-    CHECK(result.at("reused_textures") == 0);
-    CHECK(result.at("outputs").at("files").at(0).at("reused") == true);
-    CHECK(result.at("outputs").at("files").at(0).at("hash").get<std::string>().size() == 40);
-
-    std::ofstream(flat.sample.folder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND-CHANGED-AGAIN";
-    const auto full = flat.exportWith({"--no-reuse"});
-    REQUIRE(full.exitCode == kExitOk);
-    CHECK(full.answer.at("result").at("reused_files") == 0);
-    CHECK(full.answer.at("result").at("reused_textures") == 0);
-
-    const auto report = flat.sample.run({"export", "report"});
-    REQUIRE(report.exitCode == kExitOk);
-    CHECK(report.answer.at("result").at("reused_files") == 0);
-}

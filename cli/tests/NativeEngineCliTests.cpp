@@ -19,42 +19,31 @@ using SettingsReset = plynth::cli::testing::GuardedSettingsReset;
 
 }
 
-TEST_CASE("settings set --build-engine saves the engine and shows it", "[cli][native][settings]") {
+TEST_CASE("settings has no build engine setting any more", "[cli][native][settings]") {
     const SettingsReset reset;
     const auto shown = runChecked({"settings", "show"});
     REQUIRE(shown.exitCode == kExitOk);
-    CHECK(shown.answer.at("result").at("settings").at("build_engine") == "blender");
-
+    CHECK_FALSE(shown.answer.at("result").at("settings").contains("build_engine"));
     const auto set = runChecked({"settings", "set", "--build-engine", "native"});
-    REQUIRE(set.exitCode == kExitOk);
-    CHECK(set.answer.at("result").at("settings").at("build_engine") == "native");
-
-    const auto back = runChecked({"settings", "set", "--build-engine", "blender"});
-    REQUIRE(back.exitCode == kExitOk);
-    CHECK(back.answer.at("result").at("settings").at("build_engine") == "blender");
+    CHECK(set.exitCode != kExitOk);
 }
 
-TEST_CASE("settings set --build-engine refuses another word and saves nothing", "[cli][native][settings]") {
-    const SettingsReset reset;
-    const auto bad = runChecked({"settings", "set", "--build-engine", "cycles"});
-    CHECK(bad.exitCode != kExitOk);
-    CHECK(errorCode(bad) == "bad_arguments");
-    const auto shown = runChecked({"settings", "show"});
-    CHECK(shown.answer.at("result").at("settings").at("build_engine") == "blender");
-}
-
-TEST_CASE("the --engine option takes blender or native on build, export and link send", "[cli][native]") {
+TEST_CASE("the --engine option takes only native, and blender says it was removed", "[cli][native]") {
     const SettingsReset reset;
     Sample flat("native-engine-bad");
     flat.drawRoomSquare();
     for (const char* command : {"build", "export"}) {
-        const auto bad = flat.run({command, "--engine", "cycles"});
         INFO(command);
+        const auto bad = flat.run({command, "--engine", "cycles"});
         CHECK(bad.exitCode != kExitOk);
         CHECK(errorCode(bad) == "bad_arguments");
-        CHECK(bad.answer.at("error").at("message").get<std::string>().find("blender or native") != std::string::npos);
+        CHECK(bad.answer.at("error").at("message").get<std::string>().find("takes native") != std::string::npos);
+        const auto removed = flat.run({command, "--engine", "blender"});
+        CHECK(removed.exitCode != kExitOk);
+        CHECK(errorCode(removed) == "bad_arguments");
+        CHECK(removed.answer.at("error").at("message").get<std::string>().find("removed in 0.7.0") != std::string::npos);
     }
-    const auto send = flat.run({"link", "unreal", "send", "--engine", "cycles"});
+    const auto send = flat.run({"link", "unreal", "send", "--engine", "blender"});
     CHECK(send.exitCode != kExitOk);
     CHECK(errorCode(send) == "bad_arguments");
 }
@@ -71,14 +60,14 @@ TEST_CASE("export refuses fbx with a message that says it was removed", "[cli][n
     CHECK(errorCode(saved) == "bad_arguments");
 }
 
-TEST_CASE("build --engine native builds with no Blender and says so", "[cli][native][build]") {
+TEST_CASE("build --engine native builds with no Blender", "[cli][native][build]") {
     const SettingsReset reset;
     Sample flat("native-engine-build");
     flat.drawRoomSquare();
     const auto built = flat.run({"build", "--engine", "native", "--no-sync", "--quiet"});
     REQUIRE(built.exitCode == kExitOk);
     const auto& result = built.answer.at("result");
-    CHECK(result.at("engine") == "native");
+    CHECK_FALSE(result.contains("engine"));
     CHECK(result.at("outputs").at("glb_file").is_string());
     CHECK(std::filesystem::exists(plynth::pathFromUtf8(result.at("outputs").at("glb_file").get<std::string>())));
     CHECK_FALSE(result.at("steps").empty());
@@ -103,12 +92,4 @@ TEST_CASE("library convert with no library says no_library", "[cli][native][libr
     const auto outcome = runChecked({"library", "convert", "--all"});
     CHECK(outcome.exitCode != kExitOk);
     CHECK(errorCode(outcome) == "no_library");
-}
-
-TEST_CASE("parity on a folder that is not a project is refused", "[cli][native][parity]") {
-    const SettingsReset reset;
-    plynth::cli::testing::TempFolder temp("native-parity-empty");
-    const auto outcome = runChecked({"parity", plynth::cli::testing::utf8(temp.path())});
-    CHECK(outcome.exitCode != kExitOk);
-    CHECK(errorCode(outcome) == "not_a_project");
 }
