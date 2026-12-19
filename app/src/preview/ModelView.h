@@ -3,6 +3,7 @@
 #include <plynth/core/Lighting.h>
 #include <plynth/core/native/ViewScene.h>
 
+#include <QAbstractItemModel>
 #include <QQuickWidget>
 #include <QString>
 #include <QStringList>
@@ -49,9 +50,11 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QVector3D cameraTarget READ cameraTarget NOTIFY cameraChanged)
     Q_PROPERTY(double cameraFov READ cameraFov NOTIFY cameraChanged)
     Q_PROPERTY(QStringList showOnly READ showOnly NOTIFY showOnlyChanged)
-    Q_PROPERTY(QVariantList nativeBatches READ nativeBatches NOTIFY nativeChanged)
+    Q_PROPERTY(QAbstractItemModel* nativeBatches READ nativeBatches NOTIFY nativeChanged)
     Q_PROPERTY(QVariantList nativeMaterials READ nativeMaterials NOTIFY nativeChanged)
-    Q_PROPERTY(bool nativeClose READ nativeClose NOTIFY nativeChanged)
+    Q_PROPERTY(bool nativeClose READ nativeClose NOTIFY nativeCloseChanged)
+    Q_PROPERTY(QStringList nativeCloseMaterials READ nativeCloseMaterials NOTIFY nativeCloseChanged)
+    Q_PROPERTY(QVariantList nativeLights READ nativeLights NOTIFY nativeLightsChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
     enum class State { Empty, Loading, Ready, Failed };
@@ -131,9 +134,13 @@ public:
     void setNativeModel(std::shared_ptr<const plynth::ViewScene> view, const QUrl& file, const QVector3D& boundsMin,
                         const QVector3D& boundsMax);
     bool nativeActive() const { return native_ != nullptr && nativeShown_; }
-    QVariantList nativeBatches() const;
+    QAbstractItemModel* nativeBatches() const;
     QVariantList nativeMaterials() const;
     bool nativeClose() const;
+    QStringList nativeCloseMaterials() const;
+    QVariantList nativeLights() const;
+    // The scene tells whether it still has maps to put on materials; a picture waits for that.
+    Q_INVOKABLE void reportNativeBusy(bool busy);
     // The plain sentence core gives when the building is over the view's memory budget, empty otherwise.
     QString nativeWarning() const;
     // Called by the QML scene when its camera moves, in scene metres.
@@ -209,6 +216,8 @@ signals:
     void cameraChanged();
     void showOnlyChanged();
     void nativeChanged();
+    void nativeCloseChanged();
+    void nativeLightsChanged();
     void nativeWarningChanged();
     // The scene counted the nodes that matched the showOnly names.
     void showOnlyApplied(int matched);
@@ -263,6 +272,7 @@ private:
     int showOnlyMatched_ = -1;
     NativeViewModel* native_ = nullptr;
     bool nativeShown_ = false;
+    bool nativeBusy_ = false;
 };
 
 }

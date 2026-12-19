@@ -16,8 +16,10 @@ namespace {
 
 constexpr int kRefreshMs = 120;
 constexpr int kPumpBudgetMs = 12;
-constexpr double kCloseNear = 5.0;
-constexpr double kCloseFar = 8.0;
+constexpr double kCloseNear = 4.0;
+constexpr double kCloseFar = 6.0;
+constexpr int kMaxLights = 8;
+constexpr double kLightReach = 14.0;
 
 // A Plynth world point (X plan x, Y minus plan y, Z up) as a scene point (X right, Y up, Z toward the plan's front).
 QVector3D toScene(double x, double y, double z)
@@ -181,8 +183,43 @@ QByteArray ViewInstancing::getInstanceBuffer(int* instanceCount)
     return table_;
 }
 
+QVariant NativeBatchList::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || static_cast<std::size_t>(index.row()) >= rows_.size() || role != Qt::UserRole + 1)
+        return {};
+    return QVariant::fromValue(static_cast<QObject*>(rows_[static_cast<std::size_t>(index.row())]));
+}
+
+// Appends a batch as the last row.
+void NativeBatchList::add(NativeBatch* batch)
+{
+    beginInsertRows(QModelIndex(), static_cast<int>(rows_.size()), static_cast<int>(rows_.size()));
+    rows_.push_back(batch);
+    endInsertRows();
+}
+
+// Drops a batch's row when it has one.
+void NativeBatchList::remove(NativeBatch* batch)
+{
+    const auto it = std::find(rows_.begin(), rows_.end(), batch);
+    if (it == rows_.end())
+        return;
+    const int row = static_cast<int>(it - rows_.begin());
+    beginRemoveRows(QModelIndex(), row, row);
+    rows_.erase(it);
+    endRemoveRows();
+}
+
+void NativeBatchList::clear()
+{
+    beginResetModel();
+    rows_.clear();
+    endResetModel();
+}
+
 NativeViewModel::NativeViewModel(QObject* parent) : QObject(parent)
 {
+    list_ = new NativeBatchList(this);
     refreshTimer_ = new QTimer(this);
     refreshTimer_->setSingleShot(true);
     refreshTimer_->setInterval(kRefreshMs);
@@ -214,7 +251,7 @@ void NativeViewModel::clearAll()
     const std::vector<NativeBatch*> old = items_;
     items_.clear();
     byGroup_.clear();
-    batchList_.clear();
+    list_->clear();
     materialList_.clear();
     wanted_.clear();
     emit batchesChanged();
@@ -229,6 +266,17 @@ void NativeViewModel::clearAll()
     geometries_.clear();
     readySent_ = false;
     queued_ = 0;
+    lightSpots_.clear();
+    lightKeys_.clear();
+    if (!lights_.isEmpty()) {
+        lights_.clear();
+        emit lightsChanged();
+    }
+    if (!closeMaterials_.isEmpty() || close_) {
+        closeMaterials_.clear();
+        close_ = false;
+        emit closeChanged();
+    }
 }
 
 // Takes a finished view scene: makes the batch objects and the material list, then loads what shows now.
@@ -277,6 +325,7 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
             const auto found = textures.find(texture.hash);
             const std::filesystem::path full = found != textures.end() ? found->second->full : texture.file;
             const std::filesystem::path display = found != textures.end() ? found->second->display : texture.file;
+            entry.insert(name + QStringLiteral("FullSize"), found != textures.end() ? found->second->fullSize : 0);
             entry.insert(name + QStringLiteral("Full"), urlOf(full.empty() ? texture.file : full));
             entry.insert(name + QStringLiteral("Display"), urlOf(display.empty() ? texture.file : display));
         }
@@ -291,9 +340,11 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
             if (source.mesh >= view_->meshes.size() || source.transforms.empty())
                 continue;
             auto* item = new NativeBatch(this);
+            item->castsShadow_ = group.kind != plynth::ViewGroupKind::Interior;
             item->group = g;
             item->batch = b;
             item->mesh = source.mesh;
+            item->interior_ = group.kind == plynth::ViewGroupKind::Interior;
             for (const std::string& key : source.materials)
                 item->materialKeys_.append(QString::fromStdString(key));
             const plynth::NativeMesh& mesh = view_->scene->meshes[view_->meshes[source.mesh].mesh];
@@ -323,10 +374,23 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
             }
             items_.push_back(item);
             byGroup_[g].push_back(item);
-            batchList_.append(QVariant::fromValue(static_cast<QObject*>(item)));
         }
     }
     wanted_.assign(view_->groups.size(), false);
+    for (const plynth::AssemblyComponent& component : view_->scene->others) {
+        if (component.kind != plynth::AssemblyComponentKind::Light || component.light == plynth::AssemblyLightKind::Rect)
+            continue;
+        LightSpot spot;
+        spot.position = toScene(component.transform.location.x, component.transform.location.y, component.transform.location.z);
+        spot.aim = QVector3D(0.0f, -1.0f, 0.0f);
+        for (std::size_t a = 0; a < 3; ++a)
+            spot.colour[a] = static_cast<float>(component.color[a]);
+        spot.brightness = static_cast<float>(std::clamp(component.intensityLm / 120.0, 1.0, 40.0));
+        spot.range = static_cast<float>(std::clamp(component.radius, 4.0, 12.0));
+        spot.spot = component.light == plynth::AssemblyLightKind::Spot;
+        spot.angle = static_cast<float>(std::clamp(component.coneAngles[1] * 2.0, 20.0, 120.0));
+        lightSpots_.push_back(spot);
+    }
     emit batchesChanged();
     // The first look is from far away until the scene reports where its camera is.
     if (!haveCamera_) {
@@ -434,6 +498,7 @@ void NativeViewModel::realize(NativeBatch& batch)
     buildTable(batch);
     batch.shown_ = true;
     emit batch.changed();
+    list_->add(&batch);
 }
 
 // Frees a batch's geometry when no other batch of its mesh uses it.
@@ -441,6 +506,7 @@ void NativeViewModel::release(NativeBatch& batch)
 {
     if (!batch.realized)
         return;
+    list_->remove(&batch);
     batch.realized = false;
     batch.shown_ = false;
     if (batch.geometry_) {
@@ -517,17 +583,42 @@ void NativeViewModel::pump()
     applyLevels();
 }
 
+// True when the camera is within reach metres of any single instance of a batch. The batch's box only rules the far ones
+// out, since a batch of windows spans the whole building.
+bool NativeViewModel::instanceWithin(const NativeBatch& batch, double reach) const
+{
+    if (boxDistance(batch, camera_) >= reach)
+        return false;
+    const plynth::ViewBatch& source = view_->groups[batch.group].batches[batch.batch];
+    const plynth::NativeMesh& mesh = view_->scene->meshes[view_->meshes[source.mesh].mesh];
+    const double dx = static_cast<double>(mesh.boundsMax.x) - mesh.boundsMin.x;
+    const double dy = static_cast<double>(mesh.boundsMax.y) - mesh.boundsMin.y;
+    const double dz = static_cast<double>(mesh.boundsMax.z) - mesh.boundsMin.z;
+    const double radius = 0.5 * std::sqrt(dx * dx + dy * dy + dz * dz);
+    const double cx = 0.5 * (static_cast<double>(mesh.boundsMax.x) + mesh.boundsMin.x);
+    const double cy = 0.5 * (static_cast<double>(mesh.boundsMax.y) + mesh.boundsMin.y);
+    const double cz = 0.5 * (static_cast<double>(mesh.boundsMax.z) + mesh.boundsMin.z);
+    for (const std::array<float, 16>& m : source.transforms) {
+        const double sx = std::sqrt(double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2]);
+        const double px = m[0] * cx + m[4] * cy + m[8] * cz + m[12] - camera_.x;
+        const double py = m[1] * cx + m[5] * cy + m[9] * cz + m[13] - camera_.y;
+        const double pz = m[2] * cx + m[6] * cy + m[10] * cz + m[14] - camera_.z;
+        const double limit = reach + radius * std::max(sx, 1.0);
+        if (px * px + py * py + pz * pz < limit * limit)
+            return true;
+    }
+    return false;
+}
+
 // Swaps each loaded mesh to the level for its nearest batch and switches the textures to full size when the camera
 // is close to any batch.
 void NativeViewModel::applyLevels()
 {
     std::unordered_map<std::size_t, double> nearest;
-    double closest = std::numeric_limits<double>::max();
     for (const NativeBatch* item : items_) {
         if (!item->realized)
             continue;
         const double distance = boxDistance(*item, camera_);
-        closest = std::min(closest, distance);
         const auto found = nearest.find(item->mesh);
         if (found == nearest.end() || distance < found->second)
             nearest[item->mesh] = distance;
@@ -540,11 +631,79 @@ void NativeViewModel::applyLevels()
             entry.second.geometry->setLevel(static_cast<int>(plynth::viewLodFor(view_->meshes[entry.first], found->second)));
         }
     }
-    const bool close = closest < (close_ ? kCloseFar : kCloseNear);
-    if (close != close_) {
+    QStringList keys;
+    const double reach = close_ ? kCloseFar : kCloseNear;
+    QSet<QString> seen;
+    for (const NativeBatch* item : items_) {
+        if (!item->realized || !instanceWithin(*item, reach))
+            continue;
+        for (const QString& key : item->materialKeys_)
+            if (!seen.contains(key)) {
+                seen.insert(key);
+                keys.append(key);
+            }
+    }
+    keys.sort();
+    const bool close = !keys.isEmpty();
+    if (close != close_ || keys != closeMaterials_) {
+        // Furniture and fittings inside only throw shadows when the camera is near enough to see them.
+        if (close != close_)
+            for (NativeBatch* item : items_)
+                if (item->interior_) {
+                    item->castsShadow_ = close;
+                    emit item->changed();
+                }
         close_ = close;
+        closeMaterials_ = keys;
         emit closeChanged();
     }
+    pickLights();
+}
+
+// Chooses the lights nearest the camera, so the few real lights the renderer can carry fall where the camera is.
+void NativeViewModel::pickLights()
+{
+    std::vector<std::pair<double, const LightSpot*>> nearby;
+    const QVector3D camera(static_cast<float>(camera_.x), static_cast<float>(camera_.z), static_cast<float>(-camera_.y));
+    if (view_ && wanted_.size() > 0) {
+        for (const LightSpot& spot : lightSpots_) {
+            const double distance = (spot.position - camera).length();
+            if (distance < kLightReach)
+                nearby.push_back({distance, &spot});
+        }
+    }
+    std::sort(nearby.begin(), nearby.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (nearby.size() > static_cast<std::size_t>(kMaxLights))
+        nearby.resize(kMaxLights);
+    QStringList keys;
+    for (const auto& entry : nearby)
+        keys.append(QString::number(reinterpret_cast<quintptr>(entry.second)));
+    if (keys == lightKeys_)
+        return;
+    lightKeys_ = keys;
+    lights_.clear();
+    for (const auto& entry : nearby) {
+        const LightSpot& spot = *entry.second;
+        QVariantMap map;
+        map.insert(QStringLiteral("x"), spot.position.x());
+        map.insert(QStringLiteral("y"), spot.position.y());
+        map.insert(QStringLiteral("z"), spot.position.z());
+        map.insert(QStringLiteral("r"), spot.colour[0]);
+        map.insert(QStringLiteral("g"), spot.colour[1]);
+        map.insert(QStringLiteral("b"), spot.colour[2]);
+        map.insert(QStringLiteral("brightness"), spot.brightness);
+        map.insert(QStringLiteral("range"), spot.range);
+        map.insert(QStringLiteral("spot"), spot.spot);
+        map.insert(QStringLiteral("angle"), spot.angle);
+        lights_.append(map);
+    }
+    // The renderer builds its shaders for the number of lights, so the list always has the same count once there is any.
+    while (!nearby.empty() && lights_.size() < kMaxLights) {
+        QVariantMap unused = lights_.first().toMap();
+        unused.insert(QStringLiteral("brightness"), 0.0);
+        lights_.append(unused);
+    }
+    emit lightsChanged();
 }
 
 }

@@ -502,6 +502,7 @@ void PreviewView::loadNative()
     reader_->start([glb, cache, view](std::stop_token stop, const std::function<void(const QString&, int)>& progress) {
         progress(tr("Reading the building"), -1);
         plynth::ViewSceneOptions options;
+        options.textureSize = 1024;
         options.textureCache = cache;
         *view = plynth::loadViewScene(glb, options, stop);
         return QVariant(view->status.ok());
