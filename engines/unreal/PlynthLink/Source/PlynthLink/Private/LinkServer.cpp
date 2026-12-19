@@ -31,31 +31,36 @@ namespace
 	constexpr int32 MaxLineBytes = 4 * 1024 * 1024;
 	constexpr uint32 Loopback = 0x7F000001;
 	const FName PythonCategory(TEXT("LogPython"));
+}
 
-	// What one Python command produced, shared by the game thread that runs it and the connection that streams it.
-	struct FPythonRun : public FOutputDevice
+// One Python command and what it produced, shared by the ticker that runs it and the connection that streams it.
+struct FPythonRun : public FOutputDevice
+{
+	FString Mode;
+	FString Command;
+	TQueue<TPair<FString, FString>, EQueueMode::Mpsc> Lines;
+	std::atomic<bool> bDone{false};
+	bool bSuccess = false;
+	FString Result;
+
+	// Keeps each line Python writes, with its level, for the connection to send on.
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
-		TQueue<TPair<FString, FString>, EQueueMode::Mpsc> Lines;
-		std::atomic<bool> bDone{false};
-		bool bSuccess = false;
-		FString Result;
-
-		// Keeps each line Python writes, with its level, for the connection to send on.
-		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+		if (Category != PythonCategory)
 		{
-			if (Category != PythonCategory)
-			{
-				return;
-			}
-			const ELogVerbosity::Type Level = static_cast<ELogVerbosity::Type>(Verbosity & ELogVerbosity::VerbosityMask);
-			const TCHAR* Name = Level <= ELogVerbosity::Error ? TEXT("Error") : Level == ELogVerbosity::Warning ? TEXT("Warning") : TEXT("Info");
-			Lines.Enqueue(TPair<FString, FString>(Name, V));
+			return;
 		}
+		const ELogVerbosity::Type Level = static_cast<ELogVerbosity::Type>(Verbosity & ELogVerbosity::VerbosityMask);
+		const TCHAR* Name = Level <= ELogVerbosity::Error ? TEXT("Error") : Level == ELogVerbosity::Warning ? TEXT("Warning") : TEXT("Info");
+		Lines.Enqueue(TPair<FString, FString>(Name, V));
+	}
 
-		virtual bool CanBeUsedOnAnyThread() const override { return true; }
-		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
-	};
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+};
 
+namespace
+{
 	// One JSON object as one line of text.
 	FString LineOf(const TSharedRef<FJsonObject>& Object)
 	{
@@ -139,6 +144,7 @@ bool FPlynthLinkServer::Start()
 	}
 	Token = NewToken();
 	WriteLinkFile();
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlynthLinkServer::Tick), 0.0f);
 	Thread = FRunnableThread::Create(this, TEXT("PlynthLinkServer"));
 	UE_LOG(LogTemp, Log, TEXT("Plynth Link: listening on 127.0.0.1:%d"), Port);
 	return true;
@@ -147,6 +153,11 @@ bool FPlynthLinkServer::Start()
 void FPlynthLinkServer::Shutdown()
 {
 	bStopping = true;
+	if (TickHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		TickHandle.Reset();
+	}
 	if (Thread)
 	{
 		Thread->WaitForCompletion();
@@ -283,31 +294,42 @@ void FPlynthLinkServer::Answer(FSocket* Client, const FString& Line)
 	SendLine(Client, Refusal(TEXT("bad_request"), TEXT("Unknown request type.")));
 }
 
+// Runs the commands that wait, one each time the core ticker calls, outside any task of the task graph.
+bool FPlynthLinkServer::Tick(float DeltaTime)
+{
+	TSharedPtr<FPythonRun, ESPMode::ThreadSafe> Run;
+	if (!Pending.Dequeue(Run) || !Run.IsValid())
+	{
+		return true;
+	}
+	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+	if (!Python || !Python->IsPythonAvailable())
+	{
+		Run->bSuccess = false;
+		Run->Result = TEXT("Unreal's Python plugin is not available in this editor. Install Plynth Link again from Plynth, then restart Unreal.");
+		Run->bDone = true;
+		return true;
+	}
+	FPythonCommandEx Command;
+	Command.Flags = EPythonCommandFlags::Unattended;
+	Command.ExecutionMode = Run->Mode == TEXT("ExecuteStatement") ? EPythonCommandExecutionMode::ExecuteStatement
+		: Run->Mode == TEXT("EvaluateStatement") ? EPythonCommandExecutionMode::EvaluateStatement
+		: EPythonCommandExecutionMode::ExecuteFile;
+	Command.Command = Run->Command;
+	GLog->AddOutputDevice(Run.Get());
+	Run->bSuccess = Python->ExecPythonCommandEx(Command);
+	GLog->RemoveOutputDevice(Run.Get());
+	Run->Result = Command.CommandResult;
+	Run->bDone = true;
+	return true;
+}
+
 void FPlynthLinkServer::RunPython(FSocket* Client, const FString& Mode, const FString& Command)
 {
 	TSharedRef<FPythonRun, ESPMode::ThreadSafe> Run = MakeShared<FPythonRun, ESPMode::ThreadSafe>();
-	AsyncTask(ENamedThreads::GameThread, [Run, Mode, Command]()
-	{
-		IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
-		if (!Python || !Python->IsPythonAvailable())
-		{
-			Run->bSuccess = false;
-			Run->Result = TEXT("Unreal's Python plugin is not available in this editor. Install Plynth Link again from Plynth, then restart Unreal.");
-			Run->bDone = true;
-			return;
-		}
-		FPythonCommandEx Python_Command;
-		Python_Command.Flags = EPythonCommandFlags::Unattended;
-		Python_Command.ExecutionMode = Mode == TEXT("ExecuteStatement") ? EPythonCommandExecutionMode::ExecuteStatement
-			: Mode == TEXT("EvaluateStatement") ? EPythonCommandExecutionMode::EvaluateStatement
-			: EPythonCommandExecutionMode::ExecuteFile;
-		Python_Command.Command = Command;
-		GLog->AddOutputDevice(&Run.Get());
-		Run->bSuccess = Python->ExecPythonCommandEx(Python_Command);
-		GLog->RemoveOutputDevice(&Run.Get());
-		Run->Result = Python_Command.CommandResult;
-		Run->bDone = true;
-	});
+	Run->Mode = Mode;
+	Run->Command = Command;
+	Pending.Enqueue(Run);
 	bool bConnected = true;
 	auto Drain = [&]()
 	{
