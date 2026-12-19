@@ -114,6 +114,7 @@ The app itself, when you give it `--screenshot`, uses its own codes. 0 means the
 | `engine_failed` | The game engine editor ran the import and it failed. The message gives the editor's reason. |
 | `checksum_failed` | A download did not match its published checksum, so it was deleted and not used. |
 | `path_too_long` | `build` or `export` would write a file whose full path is over the 260 character Windows limit. Nothing is started. The message names the folder. Move the project to a shorter folder. |
+| `engine_plugin_missing` | `link unreal send` or `sync` stopped before importing anything: the Unreal project does not have the Plynth Link plugin, has an older one, or Unreal has not loaded it yet. Install it with `link unreal plugin install` or from the export window, then restart Unreal and send again. |
 | `internal_error` | Something unexpected went wrong inside Plynth. Exit 1. The message says what. |
 
 `plynth help` lists the same codes under `error_codes`, each with `code`, `description` and `from` (`core` for codes the shared engine gives, `cli` for the three only the command line gives), and the exit codes under `exit_codes`. A script can read both lists instead of copying this table.
@@ -6442,25 +6443,53 @@ plynth link list --project D:\Plans\MyApartment
 {"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}]}}
 ```
 
-The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink`, `remove` and `report`. Below they are shown for `unreal`.
+The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink`, `remove` and `report`. Below they are shown for `unreal`, which also has `link unreal plugin`.
 
-The Unreal Engine link talks to the Unreal editor you have open, through Unreal's own Python remote execution. Your Unreal project needs the Python Editor Script Plugin with "Enable Remote Execution" switched on. The first send also installs the small Plynth Link plugin into the project (restart Unreal after the first install), and only this computer is reached. See "Unreal Engine link" in the [User guide](USER_GUIDE.md).
+The Unreal Engine link sends to the Unreal editor you have open through the Plynth Link plugin in its project. Plynth finds the open editors from the running `UnrealEditor.exe` programs and the project each one has open, and talks to the plugin on this computer only (127.0.0.1), with the secret of that Unreal session. Install the plugin once for each project with `plynth link unreal plugin install` (or **Install Plynth Link** in the app), then restart Unreal once. Nothing has to be switched on in Unreal. A send never installs the plugin: without it, or before Unreal has loaded it, the send stops with `engine_plugin_missing` before anything is imported. See "Unreal Engine link" in the [User guide](USER_GUIDE.md).
+
+### link unreal plugin
+
+Shows whether the Unreal project has the Plynth Link plugin, or with `install` puts it in. The project is the one open in Unreal; when several editors are open it is the one the building was sent to last, and with none open the linked project. `--uproject` names another one. Install copies the plugin into the project's `Plugins\PlynthLink` folder, with the prebuilt plugin for the project's Unreal version when Plynth ships one (5.9 today; other versions are built from source by Unreal when it opens the project, which needs Visual Studio with the C++ tools), and switches Plynth Link and Unreal's Python plugin on in the `.uproject` file. It changes nothing else, and a second install of the same plugin changes nothing. Unreal loads a plugin when it starts, so restart Unreal once after an install.
+
+```
+plynth link unreal plugin
+plynth link unreal plugin install
+plynth link unreal plugin install --uproject "D:\Unreal\MyGame\MyGame.uproject"
+```
+
+```json
+{"ok":true,"command":"link unreal plugin install","result":{"uproject":"D:/Unreal/MyGame/MyGame.uproject","engine_version":"5.9.0","state":"installed","installed_version":"0.7.0","shipped_version":"0.7.0","build":"prebuilt","plugin_enabled":true,"python_enabled":true,"editor_open":true,"loaded":false,"changed":{"copied":true,"enabled_plugins":["PlynthLink","PythonScriptPlugin"]},"restart_needed":true},"warnings":[{"code":"restart_needed","message":"Unreal has this project open. Restart Unreal once so it loads Plynth Link."}]}
+```
+
+The example is written by hand from the code and the tests. It was not run.
+
+| Option | Meaning |
+|---|---|
+| `install` | Put the plugin into the project and switch it on. Without it the command only shows the state. |
+| `--uproject <path>` | The Unreal project: its folder or its `.uproject` file. Default: the project open in Unreal (the linked one when several are open), else the linked project. |
+| `--project <folder>` | The Plynth project whose linked Unreal project is used. Default: the current folder. |
+
+- `state` is `installed` (the plugin this Plynth ships, switched on with Unreal's Python plugin), `old` (an older copy: run `install` to update it), `off` (copied but switched off in the project file) or `missing`.
+- `build` is `prebuilt` when Plynth ships the plugin built for the project's Unreal version, else `source`.
+- `editor_open` says whether an editor has the project open. `loaded` is `true` when that editor has the current plugin loaded, `false` when it has not (restart Unreal), and `null` with no editor open.
+- `changed` (only with `install`) says whether the files were copied and which plugins were switched on. `restart_needed` is true when an editor has the project open and must be restarted to load the plugin, with a `restart_needed` warning.
+- With no editor open and no linked project it fails with `not_found`; with several editors open and none linked it fails with `invalid_value` and names them. A read only project file is `cannot_write`.
 
 ### link unreal status
 
-Shows which Unreal editors are open, the link's settings for the project, whether the linked project is open, and the last link report. It changes nothing and is never refused by the edit lock. It waits 3 seconds for the editors to answer.
+Shows which Unreal editors are open, the link's settings for the project, whether the linked project is open, and the last link report. It changes nothing and is never refused by the edit lock. It waits up to 3 seconds for the Plynth Link plugin of each editor to answer.
 
 ```
 plynth link unreal status
 ```
 
 ```json
-{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"4f1c0a9e-1b7d-4c3e-9a51-0d6f2b8e7c11","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0","user":"me","machine":"MYPC","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
+{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"18244","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.9.0","user":"","machine":"","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
 ```
 
 The example is written by hand from the code and the tests. It was not run.
 
-- `editors` lists every editor that answered. `id` is the one to give to `send --editor`. `project_name` and `project_root` are empty for an editor with no project open. `is_target` is true for the editor that has the linked project open.
+- `editors` lists every running Unreal editor with a project open. `id` is its process id, the one to give to `send --editor`. `is_target` is true for the editor that has the linked project open.
 - `settings.target` is the linked project, or `null` before the first send and after `unlink`.
 - `search_problem` is `null`, or the sentence that says why the editors could not be looked for.
 - `last_report` is the last link report (see `link unreal report`), or `null` when there is none. `report_problem` says why a report that is there could not be read.
@@ -6471,7 +6500,7 @@ Sends the last build to the project open in Unreal Engine. It finds the editor, 
 
 ```
 plynth link unreal send
-plynth link unreal send --editor 4f1c0a9e-1b7d-4c3e-9a51-0d6f2b8e7c11
+plynth link unreal send --editor 18244
 plynth link unreal send --force --quiet
 plynth link unreal send --library D:\Demo\Library
 plynth link unreal send --self-check --screenshot D:\Shots\flat.png
@@ -8845,6 +8874,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Export, Check export, Export anyway, Cancel | `export`, `export --check`, `export --force`, `export cancel` |
 | Export window: groups, modular kit, gameplay data | `export groups ...`, `export kit on\|off`, `export gameplay on\|off` |
 | Unreal Engine section: status, Send to Unreal, Sync, Auto sync, Shell, Doors and windows, Furniture and props, Unlink, Pack with materials, last report | `link unreal status`, `link unreal send`, `link unreal sync`, `link unreal set --send --auto-sync`, `link unreal unlink`, `link unreal set ...`, `link unreal report` |
+| Settings > Engines, and the Plynth Link line of the Unreal Engine section: Install Plynth Link, Update Plynth Link | `link unreal plugin`, `link unreal plugin install` |
 | Unreal Engine section: Remove from Unreal..., with its box to also delete the building's folder | `link unreal remove`, `link unreal remove --with-folder --yes` |
 | Assets and materials catalogs, imports, inboxes, rescans, thumbnails | `assets ...`, `materials ...` |
 | Add to materials catalog | `materials from-asset` |

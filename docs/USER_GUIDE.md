@@ -118,6 +118,7 @@ Below the groups are the rows that open other parts of the app: **Assets**, **Ma
 
 - **Folders**: the library folder, the projects folder and the Blender to use. A folder that is not a library can be made into one. **Use newest** goes back to the newest Blender Plynth finds.
 - **Interface**: the interface size (100, 125 or 150 percent), which applies after a restart, and how often the open project is autosaved (10 to 600 seconds, 30 by default).
+- **Engines**: one row for each game engine Plynth sends to. The Unreal Engine row shows the project open in Unreal, whether Plynth Link is installed there and ready, its version and whether it is prebuilt for your Unreal version, and the **Install Plynth Link** or **Update Plynth Link** button. See "Unreal Engine link".
 - **Coding assistant**: connects one you run yourself to the command line, as the AI integration guide explains.
 
 The same values are set from the command line with `plynth settings set`. Anything that needs a library folder shows **Choose a library folder** with an **Open Settings** button.
@@ -2453,28 +2454,30 @@ The Unreal Engine link puts your building into the Unreal project you have open,
 
 The plain export does not change. The link is a separate step that sends the building straight into Unreal, so you do not import a file by hand.
 
-### One-time setup in Unreal
+### One-time setup in Unreal: Install Plynth Link
 
-Do this once for each Unreal project:
+Plynth sends through a small editor plugin, **Plynth Link**, in your Unreal project. Install it once for each project:
 
-1. Open the project in Unreal. In **Edit > Plugins**, turn on **Python Editor Script Plugin**. Restart Unreal when it asks.
-2. Open **Edit > Project Settings**, go to **Plugins > Python**, and turn on **Enable Remote Execution**.
+1. Open your project in Unreal.
+2. In Plynth, open **Settings > Engines** and click **Install Plynth Link** in the Unreal Engine row. The Unreal Engine card on the Export page has the same button when the plugin is missing.
+3. Restart Unreal once, so it loads the plugin.
 
-Leave the settings at their defaults. Plynth finds the open editor on your own PC.
+That is all. There is nothing to switch on in Unreal. Plynth finds the project you have open by itself; when several Unreal editors are open, it uses the project you sent to last, and the Export page lets you pick another. With no editor open, **Choose project...** in Settings takes the `.uproject` file instead. On the command line it is `plynth link unreal plugin` to see the state and `plynth link unreal plugin install` to install it.
 
 ### The Plynth Link plugin
 
-The first send also puts a small editor plugin, **Plynth Link**, into your Unreal project (in its `Plugins` folder). It builds the meshes in Unreal from the files Plynth sends, so Unreal makes each mesh once, in batches that keep memory low, and keeps a cache: a mesh that did not change since the last send is not built again, and library assets are built the same way. Plynth Link is free software under the MIT license, with its own `LICENSE` file in the plugin folder. The rest of Plynth keeps its own license.
+Plynth Link listens on your own PC only (127.0.0.1) while Unreal runs, and only takes requests that carry the secret of that Unreal session, which it writes to the project's `Saved\PlynthLink\link.json`. It runs the import of each send and builds the meshes in Unreal from the files Plynth sends, so Unreal makes each mesh once, in batches that keep memory low, and keeps a cache: a mesh that did not change since the last send is not built again, and library assets are built the same way. It uses Unreal's own Python plugin inside the editor, which Install switches on with it. Plynth Link is free software under the MIT license, with its own `LICENSE` file in the plugin folder. The rest of Plynth keeps its own license.
 
-- **Install.** Nothing to do by hand. The send copies the plugin and switches it on in the project's `.uproject` file. The first time, Unreal has to load it, so **restart Unreal after the first send** and send again. Later sends need no restart.
-- **Each Unreal version.** A plugin only loads in the Unreal minor version it was built for, so Plynth installs the one for your project's version (for example 5.8). If it has no ready version for yours, Unreal builds the plugin from its sources when it opens the project. That needs Visual Studio with the C++ tools, and takes a few minutes the first time.
+- **Install.** **Install Plynth Link** copies the plugin into the project's `Plugins\PlynthLink` folder and switches it and Unreal's Python plugin on in the project's `.uproject` file. Unreal loads a plugin when it starts, so restart Unreal once after installing. A send never installs it by itself: without it the send stops before anything is imported and says so, and when it is installed but Unreal has not loaded it yet, the send says to restart Unreal.
+- **Updates.** When a new Plynth ships a newer Plynth Link, Settings and the Export page show **Update Plynth Link**, and a send says the plugin is older. Click it and restart Unreal once.
+- **Each Unreal version.** A plugin only loads in the Unreal minor version it was built for. Plynth ships it prebuilt for Unreal 5.9, so it loads without compiling. For any other version Unreal builds it from its sources when it opens the project, which needs Visual Studio with the C++ tools and takes a few minutes the first time; those versions are not tested. Settings > Engines says which of the two your project gets.
 - **Remove.** Delete the `Plugins\PlynthLink` folder of the project. The buildings already in the project stay.
 
 Use the native engine for a send (`Build engine: Native (preview)`, or `plynth link unreal send --engine native`) and Plynth needs no Blender for it.
 
 ### Sending the building
 
-Open the Export page and find the **Unreal Engine** card. It shows the status: which Unreal project Plynth found, or that none is open. Open your Unreal project first, then press **Send to Unreal**. If more than one editor is open, the first send asks which one.
+Open the Export page and find the **Unreal Engine** card. It shows the status: which Unreal project Plynth found, or that none is open, and one line on Plynth Link in that project. Open your Unreal project first, then press **Send to Unreal**. **Send to Unreal** stays off until Plynth Link is installed and loaded, and the line above says what is missing, with an **Install Plynth Link** button when it is. If more than one editor is open, the first send asks which one.
 
 Build first. The link sends the last build, like Export does. Plynth runs the quality checks for the building (the same ones as a plain export), and nothing is sent if one fails.
 
