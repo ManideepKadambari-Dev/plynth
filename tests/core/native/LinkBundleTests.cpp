@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 using namespace plynth;
@@ -60,6 +61,34 @@ TEST_CASE("a second bundle of the same scene writes no mesh file again", "[core]
     CHECK(second.kept == 2);
     for (const LinkBundleMesh& m : second.bundle.meshes) CHECK_FALSE(m.changed);
     CHECK(second.bundle.meshes[0].streams == first.bundle.meshes[0].streams);
+}
+
+TEST_CASE("meshes with the same content share one file and its streams but not an id", "[core][native][link]") {
+    TempDir dir("link-shared");
+    NativeScene scene = sampleScene(dir.path());
+    scene.instances[2].library.reset();
+    NativeMesh twin = scene.meshes[0];
+    twin.name = scene.meshes[0].name + "_with_a_longer_name";
+    scene.meshes.push_back(twin);
+    const fs::path folder = dir.path() / "out";
+    const LinkBundleMade made = makeLinkBundle(scene, folder, nullptr, {}, LinkBundleSettings{});
+    requireOk(made.status);
+    CHECK(made.written == 2);
+    REQUIRE(made.bundle.meshes.size() == 3);
+    const LinkBundleMesh& first = made.bundle.meshes[0];
+    const LinkBundleMesh& second = made.bundle.meshes[2];
+    CHECK(second.file == first.file);
+    CHECK(second.streams == first.streams);
+    CHECK(second.id != first.id);
+    // The index stream the entries name holds the mesh's own indices.
+    const auto index = std::find_if(second.streams.begin(), second.streams.end(), [](const GlbStream& s) { return s.name == "index"; });
+    REQUIRE(index != second.streams.end());
+    std::ifstream in(folder / second.file, std::ios::binary);
+    in.seekg(static_cast<std::streamoff>(index->offset));
+    std::vector<std::uint32_t> read(static_cast<std::size_t>(index->count));
+    in.read(reinterpret_cast<char*>(read.data()), static_cast<std::streamsize>(read.size() * sizeof(std::uint32_t)));
+    REQUIRE(in.good());
+    CHECK(read == twin.indices);
 }
 
 TEST_CASE("the bundle file follows its schema", "[core][native][link]") {

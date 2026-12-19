@@ -129,11 +129,10 @@ def prepare(ctx, names, items=()):
         from . import user_slots
         for entry in entries:
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
-        result_path = bundle_result_path(unreal.PlynthLinkLibrary.run_bundle(path, ids, with_textures))
+        result = run_plugin(path, ids, with_textures)
     except Exception as error:
         ue.warn("the Plynth Link plugin failed (%s), so the meshes are imported from their FBX files" % error)
         return getattr(ctx, "link_run", None)
-    result = read_json(result_path)
     if result is None or result.get("format") != RESULT_FORMAT:
         ue.warn("the Plynth Link plugin wrote no result, so the meshes are imported from their FBX files")
         return getattr(ctx, "link_run", None)
@@ -215,5 +214,25 @@ def texture_asset(ctx, file):
 # bool is true and None when it is false; older versions return both as a tuple. Gives the result file path or "".
 def bundle_result_path(answer):
     if isinstance(answer, tuple):
-        return answer[-1] if answer and answer[0] else ""
+        return answer[-1] if answer and answer[-1] else ""
     return answer or ""
+
+
+# Returns the result file the plugin writes beside a bundle.
+def result_file(path):
+    stem = path[:-len("_link.json")] if path.endswith("_link.json") else os.path.splitext(path)[0]
+    return stem + "_link_result.json"
+
+
+# Has the plugin build these mesh ids of the bundle and returns its result, or None when it wrote none. The plugin
+# writes the result even when a mesh fails, but then Unreal's Python drops the path, so the file is read from its
+# known place beside the bundle, and an older result there is removed first so it is never taken for this one.
+def run_plugin(path, ids, textures):
+    import unreal
+    expected = result_file(path)
+    try:
+        os.remove(expected)
+    except OSError:
+        pass
+    answer = unreal.PlynthLinkLibrary.run_bundle(path, ids, textures)
+    return read_json(bundle_result_path(answer) or expected)

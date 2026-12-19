@@ -92,6 +92,11 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
     std::map<std::string, const AssemblyMesh*> assemblyByHash;
     for (const AssemblyMesh& m : assembly.meshes) assemblyByHash[m.hash] = &m;
 
+    // Meshes with the same content, such as a floor and a ceiling kit piece of one size, share one file named by the
+    // hash. The file is written once and every entry takes its streams, since a second write under another name
+    // moves the streams and leaves the first entry pointing at the wrong bytes.
+    std::map<std::string, std::vector<GlbStream>> writtenStreams;
+    std::set<std::string> usedIds;
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
         const NativeMesh& mesh = scene.meshes[i];
         LinkBundleMesh out;
@@ -107,6 +112,9 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
             out.asset = assetName(mesh.name);
             out.folder = std::string(kLinkMeshesFolder);
         }
+        // The plugin answers by id, so two entries never share one.
+        const std::string baseId = out.id;
+        for (int n = 2; !usedIds.insert(out.id).second; ++n) out.id = baseId + "_" + std::to_string(n);
         const auto lib = libraryOf.find(i);
         if (lib != libraryOf.end()) {
             out.library = lib->second;
@@ -119,6 +127,9 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
             }
             out.file = library->root / pathFromUtf8(kLibraryGlbCacheFolder) / (mesh.hash + ".glb");
             out.streams = cached.streams;
+        } else if (const auto shared = writtenStreams.find(mesh.hash); shared != writtenStreams.end()) {
+            out.file = fs::path(std::string(kLinkMeshesFolder)) / (mesh.hash + ".glb");
+            out.streams = shared->second;
         } else {
             const fs::path relative = fs::path(std::string(kLinkMeshesFolder)) / (mesh.hash + ".glb");
             const fs::path file = folder / relative;
@@ -139,6 +150,7 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
             }
             out.file = relative;
             out.streams = std::move(planned.streams);
+            writtenStreams[mesh.hash] = out.streams;
         }
         for (const NativeSubmesh& sub : mesh.submeshes) {
             out.slots.push_back(sub.slot.empty() ? std::string("default") : sub.slot);
