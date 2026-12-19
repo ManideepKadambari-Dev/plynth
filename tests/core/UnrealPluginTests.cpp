@@ -139,9 +139,9 @@ TEST_CASE("a read only project file is refused in plain words and left as it was
 {
     Setup s;
     const std::string before = read(s.project / "Game.uproject");
-    fs::permissions(s.project / "Game.uproject", fs::perms::owner_write, fs::perm_options::remove);
+    fs::permissions(s.project / "Game.uproject", fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::remove);
     const UnrealPluginResult locked = installUnrealPlugin(s.project, "5.9.0", s.source);
-    fs::permissions(s.project / "Game.uproject", fs::perms::owner_write, fs::perm_options::add);
+    fs::permissions(s.project / "Game.uproject", fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::add);
     CHECK(locked.status.code == ErrorCode::CannotWrite);
     CHECK(locked.status.message.find("read only") != std::string::npos);
     CHECK(read(s.project / "Game.uproject") == before);
@@ -167,8 +167,9 @@ TEST_CASE("the send check names a missing, old or unloaded plugin and passes a l
     editor.projectRoot = s.project;
     editor.engineVersion = "5.9.0";
     editor.projectName = "Game";
-    // The check reads the plugin Plynth ships from the Unreal scripts folder.
+    // The check reads the plugin Plynth ships from the Unreal scripts folder, which holds the link script.
     const fs::path scripts = s.dir.path();
+    put(scripts / "plynth_link.py", "# stand in");
     ScopedEnv variable("PLYNTH_UNREAL_SCRIPTS", pathToUtf8(scripts));
     Status status = checkUnrealPluginReady(editor);
     CHECK(status.code == ErrorCode::EnginePluginMissing);
@@ -189,6 +190,7 @@ TEST_CASE("the send check names a missing, old or unloaded plugin and passes a l
 TEST_CASE("the plugin check finds the open editor of a project", "[core][unreal][plugin]")
 {
     Setup s;
+    put(s.dir.path() / "plynth_link.py", "# stand in");
     ScopedEnv variable("PLYNTH_UNREAL_SCRIPTS", pathToUtf8(s.dir.path()));
     UnrealEditorNode other;
     other.projectRoot = s.dir.path() / "Other";

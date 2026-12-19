@@ -41,8 +41,11 @@ public:
     FakeUnrealEditor(int port, std::string project, FakeEditorScript script, bool pluginLoaded = true)
         : port_(port), project_(std::move(project)), script_(std::move(script)), token_("token-" + project_ + "-" + std::to_string(port))
     {
-        const char* list = std::getenv(std::string(kUnrealProcessesVariable).c_str());
-        processes_ = list ? pathFromUtf8(list) : std::filesystem::path();
+        wchar_t* list = nullptr;
+        std::size_t size = 0;
+        const std::wstring name(kUnrealProcessesVariable.begin(), kUnrealProcessesVariable.end());
+        if (_wdupenv_s(&list, &size, name.c_str()) == 0 && list) processes_ = std::filesystem::path(list);
+        free(list);
         const std::filesystem::path base = processes_.parent_path();
         root_ = base / "Projects" / pathFromUtf8(project_);
         engine_ = base / "UE_5.9";
