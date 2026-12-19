@@ -184,68 +184,7 @@ std::optional<PartAsset>& fieldOf(Case& c)
 
 }
 
-TEST_CASE("each 0.4.2 part takes its asset in place of Plynth's part", "[core][partasset][build]")
-{
-    for (Case c : cases()) {
-        INFO(c.name);
-        const BuildPlan bare = makeBuildPlan(c.project, kitLibrary());
-        for (const std::size_t floor : c.floors) CHECK(placementsOf(bare, floor, c.id, c.role).empty());
-        const BuildPart* plain = partOf(bare, c.id, c.kind);
-        if (c.plynthPart) REQUIRE(plain != nullptr);
 
-        fieldOf(c) = kit(c.asset);
-        const BuildPlan swapped = makeBuildPlan(c.project, kitLibrary());
-        CHECK_FALSE(anyAssetProblem(swapped));
-        for (const std::size_t floor : c.floors) {
-            INFO(floor);
-            const std::vector<PartAssetPlacement> placed = placementsOf(swapped, floor, c.id, c.role);
-            REQUIRE_FALSE(placed.empty());
-            CHECK(placed[0].kind == c.kind);
-            CHECK(placed[0].build.asset == c.asset);
-            CHECK(placed[0].object.find(c.id + "_" + partAssetRoleWord(c.role) + "_01") != std::string::npos);
-        }
-        if (c.plynthPart) {
-            const BuildPart* part = partOf(swapped, c.id, c.kind);
-            if (c.removed) {
-                CHECK(part == nullptr);
-            } else {
-                REQUIRE(part != nullptr);
-                CHECK(part->prisms.size() < plain->prisms.size());
-            }
-        }
-        CHECK(std::any_of(swapped.assets.begin(), swapped.assets.end(), [&](const BuildAsset& a) { return a.id == c.asset; }));
-
-        test::TempDir tmp("partasset-kind-042");
-        const Json job = makeBuildJob(c.project, swapped, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-        for (const std::size_t floor : c.floors) CHECK(job["params"]["floors"][floor].contains("part_assets"));
-        const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-        INFO(problem);
-        CHECK(problem.empty());
-    }
-}
-
-TEST_CASE("each 0.4.2 part falls back to Plynth's part when its asset is missing", "[core][partasset][build]")
-{
-    for (Case c : cases()) {
-        INFO(c.name);
-        const BuildPlan bare = makeBuildPlan(c.project, kitLibrary());
-        fieldOf(c) = kit("gone");
-        const BuildPlan fallen = makeBuildPlan(c.project, kitLibrary());
-        CHECK(planHas(fallen, "missing_asset", c.id));
-        for (const std::size_t floor : c.floors) CHECK(placementsOf(fallen, floor, c.id, c.role).empty());
-        if (c.plynthPart) {
-            const BuildPart* own = partOf(fallen, c.id, c.kind);
-            const BuildPart* plain = partOf(bare, c.id, c.kind);
-            REQUIRE(own);
-            REQUIRE(plain);
-            CHECK(*own == *plain);
-        }
-
-        test::TempDir tmp("partasset-kind-042-gone");
-        const Json job = makeBuildJob(c.project, fallen, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-        for (const std::size_t floor : c.floors) CHECK_FALSE(job["params"]["floors"][floor].contains("part_assets"));
-    }
-}
 
 TEST_CASE("each 0.4.2 part falls back to Plynth's part when its asset cannot fit", "[core][partasset][build]")
 {

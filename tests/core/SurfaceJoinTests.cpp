@@ -47,55 +47,11 @@ Project twoStoreySquare()
     return p;
 }
 
-// The build job's params of a project.
-Json jobParams(const Project& project)
-{
-    test::TempDir tmp("surface-join");
-    const BuildPlan plan = makeBuildPlan(project, {});
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    INFO(test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())));
-    REQUIRE(test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    return job["params"];
-}
 
 }
 
-TEST_CASE("the slab between two storeys takes the outside wall's slot and is flush with both walls", "[core][build][uvjoin]") {
-    const Json params = jobParams(twoStoreySquare());
-    const Json& slab = params["floors"][0]["slab"];
-    REQUIRE(slab["polygons"].size() == 1);
-    REQUIRE(slab["side_faces"].size() == 1);
-    const Json& outline = slab["side_faces"][0]["outline"];
-    REQUIRE(outline.size() == slab["polygons"][0]["outline"].size());
-    const std::string wallSlot = params["floors"][0]["wall_solids"][0]["outline"]["edges"][0]["slot"];
-    for (const Json& face : outline) {
-        REQUIRE(face["flush_bottom"] == true);
-        REQUIRE(face["flush_top"] == true);
-        REQUIRE(face["slot"] == wallSlot);
-    }
-}
 
-TEST_CASE("the slab of the top storey is flush with the walls below only", "[core][build][uvjoin]") {
-    const Json params = jobParams(twoStoreySquare());
-    const Json& slab = params["floors"][1]["slab"];
-    if (slab["polygons"].empty()) return;
-    for (const Json& face : slab["side_faces"][0]["outline"]) {
-        REQUIRE(face["flush_bottom"] == true);
-        REQUIRE(face["flush_top"] == false);
-    }
-}
 
-TEST_CASE("an upper storey set back from the walls below meets no slab edge face from above", "[core][build][uvjoin]") {
-    Project p = twoStoreySquare();
-    for (Wall& w : p.plan.floors[1].walls) w.thickness = 0.1;
-    const Json params = jobParams(p);
-    const Json& slab = params["floors"][0]["slab"];
-    REQUIRE(slab["side_faces"].size() == slab["polygons"].size());
-    for (const Json& face : slab["side_faces"][0]["outline"]) {
-        REQUIRE(face["flush_bottom"] == true);
-        REQUIRE(face["flush_top"] == false);
-    }
-}
 
 namespace {
 
@@ -181,48 +137,6 @@ TEST_CASE("faces on one line share u across a T junction", "[core][build][uvjoin
     REQUIRE(corners(ring) >= static_cast<int>(ring.points.size()) - 2);
 }
 
-TEST_CASE("the outside faces of two storeys share u, and so does the slab edge between them", "[core][build][uvjoin]") {
-    const Project project = twoStoreySquare();
-    const BuildPlan plan = makeBuildPlan(project, {});
-    const WallRing& lower = plan.floors[0].wallSolids.at(0).outline;
-    const WallRing& upper = plan.floors[1].wallSolids.at(0).outline;
-    for (std::size_t i = 0; i < lower.points.size(); ++i) {
-        const Vec2 a = lower.points[i];
-        const Vec2 b = lower.points[(i + 1) % lower.points.size()];
-        const Vec2 middle{(a.x + b.x) / 2.0, (a.y + b.y) / 2.0};
-        bool matched = false;
-        for (std::size_t j = 0; j < upper.points.size(); ++j) {
-            const Vec2 p = upper.points[j];
-            const Vec2 q = upper.points[(j + 1) % upper.points.size()];
-            if (distance(a, p) < 1e-9 && distance(b, q) < 1e-9) {
-                REQUIRE(uAt(upper, j, middle) == Approx(uAt(lower, i, middle)).margin(1e-9));
-                matched = true;
-            }
-        }
-        REQUIRE(matched);
-    }
-
-    const Json params = jobParams(project);
-    const Json& slab = params["floors"][0]["slab"];
-    const Json& ring = slab["polygons"][0]["outline"];
-    const Json& faces = slab["side_faces"][0]["outline"];
-    for (std::size_t i = 0; i < ring.size(); ++i) {
-        const Vec2 a{ring[i][0].get<double>(), ring[i][1].get<double>()};
-        bool matched = false;
-        for (std::size_t j = 0; j < lower.points.size(); ++j) {
-            const Vec2 p = lower.points[j];
-            const Vec2 q = lower.points[(j + 1) % lower.points.size()];
-            const double across = (a.x - p.x) * (q.y - p.y) - (a.y - p.y) * (q.x - p.x);
-            const Vec2 b{ring[(i + 1) % ring.size()][0].get<double>(), ring[(i + 1) % ring.size()][1].get<double>()};
-            const double turn = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
-            const double same = (b.x - a.x) * (q.x - p.x) + (b.y - a.y) * (q.y - p.y);
-            if (std::fabs(across) > 1e-6 || std::fabs(turn) > 1e-6 || same <= 0.0) continue;
-            REQUIRE(faces[i]["u"].get<double>() == Approx(uAt(lower, j, a)).margin(1e-9));
-            matched = true;
-        }
-        REQUIRE(matched);
-    }
-}
 
 TEST_CASE("wall u is the same however often the plan is built", "[core][build][uvjoin]") {
     const Project project = twoStoreySquare();

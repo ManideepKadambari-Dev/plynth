@@ -487,40 +487,6 @@ TEST_CASE("look changes with the same key merge into one undo step", "[core][par
     CHECK(p == before);
 }
 
-TEST_CASE("a column asset replaces the column in the build and its job", "[core][partasset][build]")
-{
-    Project p = squareWithColumn();
-    const double height = columnHeight(p.plan.floors[0], p.plan.floors[0].columns[0]);
-    PartAsset tall = assetNamed("tall_pillar");
-    tall.size = {0.3, 0.3, 2.9};
-    tall.materials = {{"Metal", "steel"}};
-    p.plan.floors[0].columns[0].asset = tall;
-    const BuildPlan plan = makeBuildPlan(p, buildLibrary());
-    CHECK(partOf(plan, "cl1", "column") == nullptr);
-    REQUIRE(plan.partAssets.size() == 1);
-    REQUIRE(plan.partAssets[0].size() == 1);
-    const PartAssetPlacement& placed = plan.partAssets[0][0];
-    CHECK(placed.object == "f1_cl1_Column_01");
-    CHECK(placed.build.location.x == Approx(2.0));
-    CHECK(placed.build.location.y == Approx(-2.0));
-    CHECK(placed.build.scale.x == Approx(1.0));
-    CHECK(placed.build.scale.z == Approx(height / 2.9));
-    CHECK(std::any_of(plan.assets.begin(), plan.assets.end(), [](const BuildAsset& a) { return a.id == "tall_pillar"; }));
-
-    test::TempDir tmp("partasset-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& list = job["params"]["floors"][0]["part_assets"];
-    REQUIRE(list.size() == 1);
-    CHECK(list[0]["kind"] == "column");
-    CHECK(list[0]["materials"][0]["slot"] == "Metal");
-    CHECK(list[0]["materials"][0]["build_slot"].is_string());
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-    const std::string listProblem = test::schemaProblem("blender-job-part-assets.schema.json", nlohmann::json::parse(list.dump()));
-    INFO(listProblem);
-    CHECK(listProblem.empty());
-}
 
 TEST_CASE("a column whose asset is missing, broken, unmeasured or does not fit is built by Plynth", "[core][partasset][build]")
 {

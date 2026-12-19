@@ -157,15 +157,6 @@ void requireFakeUser(const RunScratch& s)
     REQUIRE((folders.datafiles.empty() || insideFolder(folders.datafiles, s.root)));
 }
 
-// A build job that starts in the work folder of the test.
-Json smallBuildJob(const RunScratch& s)
-{
-    const Project project = squareProjectWithWalls();
-    const fs::path folder = s.root / "work" / "Project";
-    fs::create_directories(folder / "build");
-    return makeBuildJob(project, makeBuildPlan(project, {}), BuildSettings{}, folder, "build-1a2b3c4d",
-                        s.root / "work" / "run" / "result.json");
-}
 
 // The lines of a log the fake Blender wrote beside its program.
 Names fakeLog(const fs::path& exe, const char* name)
@@ -242,46 +233,6 @@ int timesListed(const Names& words, const std::string& word)
     return static_cast<int>(std::count(words.begin(), words.end(), word));
 }
 
-// A project and a build request for the fake Blender.
-struct RunBuild {
-    explicit RunBuild(const std::string& tag) : s(tag)
-    {
-        request.projectFolder = s.root / "Project";
-        request.reuse = false;
-        fs::create_directories(request.projectFolder);
-        request.project = squareProjectWithWalls();
-        clearMaterialDefaults(request.project);
-        Room room;
-        room.id = "r1";
-        room.walls = {"w1", "w2", "w3", "w4"};
-        request.project.plan.floors[0].rooms = {room};
-        request.blender = s.install;
-        request.run.scriptsFolder = s.scripts;
-    }
-
-    // Builds after checking that only made-up folders can be reached.
-    BuildReport build() const
-    {
-        requireFakeUser(s);
-        return runBuild(request);
-    }
-
-    // Switches what the fake Blender does next.
-    void setMode(const std::string& mode) const { writeText(s.exe.parent_path() / "fake_mode.txt", mode); }
-
-    RunScratch s;
-    BuildRequest request;
-};
-
-// Leaves empty the variables that would choose a user folder before the portable and AppData ones.
-EnvList clearedUserVariables()
-{
-    EnvList cleared;
-    for (const char* name : {"BLENDER_USER_RESOURCES", "BLENDER_USER_DATAFILES"}) {
-        cleared.push_back(std::make_unique<ScopedEnv>(name, ""));
-    }
-    return cleared;
-}
 
 }
 
@@ -310,17 +261,6 @@ TEST_CASE("the test program keeps every user folder in its own scratch root", "[
     REQUIRE((folders.datafiles.empty() || insideFolder(folders.datafiles, root)));
 }
 
-TEST_CASE("a job gets the five shared private folders and leaves the user's alone", "[blenderjob][safety]")
-{
-    RunScratch s("blenderjob-env");
-    BlenderRunOptions options;
-    options.scriptsFolder = s.scripts;
-    const Names before = s.state();
-
-    requireOk(runFakeJob(s, smallBuildJob(s), options).status);
-    requirePrivateFolders(s);
-    REQUIRE(s.state() == before);
-}
 
 TEST_CASE("the probe job runs with factory startup in the shared private folders", "[blenderjob][safety]")
 {
@@ -335,37 +275,6 @@ TEST_CASE("the probe job runs with factory startup in the shared private folders
     for (const std::string& line : fakeLog(s.exe, "fake_args.log")) REQUIRE(line.find("--factory-startup") != std::string::npos);
 }
 
-TEST_CASE("factory startup always goes with offline mode", "[blenderjob][safety]")
-{
-    RunScratch s("blenderjob-offline");
-    BlenderRunOptions options;
-    options.scriptsFolder = s.scripts;
-    const std::string threads{kBlenderThreadsVariable};
-    const ScopedEnv cap(threads, "");
-    Json job = smallBuildJob(s);
-    int offline = 1;
-
-    SECTION("a build") {}
-    SECTION("a build with a thread cap") { _wputenv_s(widenUtf8(threads).c_str(), L"6"); }
-    SECTION("normal startup")
-    {
-        options.factoryStartup = false;
-        offline = 0;
-    }
-    SECTION("a probe, also when normal startup is asked")
-    {
-        options.factoryStartup = false;
-        requireFakeUser(s);
-        job = makeProbeJob(blenderUserFolders(s.install), "probe-00000001", s.root / "work" / "run" / "result.json");
-    }
-
-    requireOk(runFakeJob(s, job, options).status);
-    const std::vector<Names> starts = jobArguments(s.exe);
-    REQUIRE(starts.size() == 1);
-    REQUIRE(timesListed(starts[0], "--offline-mode") == offline);
-    REQUIRE(timesListed(beforePython(starts[0]), "--offline-mode") == offline);
-    REQUIRE(timesListed(beforePython(starts[0]), "--factory-startup") == offline);
-}
 
 TEST_CASE("asking for the version never asks for offline mode", "[blenderjob]")
 {
@@ -379,140 +288,10 @@ TEST_CASE("asking for the version never asks for offline mode", "[blenderjob]")
     REQUIRE(lines[0].find("|-t|") == std::string::npos);
 }
 
-TEST_CASE("the job of a build goes offline and uses the scripts of the request", "[blenderjob][build][safety]")
-{
-    RunBuild f("blenderbuild-offline");
-    f.request.run.scriptsFolder = makeFakeScripts(f.s.root / "own-scripts");
-    f.request.run.factoryStartup = false;
 
-    requireOk(f.build().status);
-    const std::vector<Names> starts = jobArguments(f.s.exe);
-    REQUIRE(starts.size() == 1);
-    for (const Names& words : starts) {
-        REQUIRE(timesListed(beforePython(words), "--offline-mode") == 1);
-        const auto python = std::find(words.begin(), words.end(), "--python");
-        REQUIRE(python + 1 != words.end());
-        REQUIRE(spelling(pathFromUtf8(*(python + 1))) == spelling(f.s.root / "own-scripts" / "plynth_worker.py"));
-    }
-}
 
-TEST_CASE("the thread cap goes before the script of every job", "[blenderjob]")
-{
-    for (const char* value : {"6", "1", "1024"}) {
-        for (const char* kind : {"build", "probe", "normal startup"}) {
-            DYNAMIC_SECTION(kind << " " << value)
-            {
-                RunScratch s("blenderjob-threads");
-                BlenderRunOptions options;
-                options.scriptsFolder = s.scripts;
-                const std::string named = kind;
-                Json job = smallBuildJob(s);
-                if (named == "probe") {
-                    requireFakeUser(s);
-                    job = makeProbeJob(blenderUserFolders(s.install), "probe-00000001", s.root / "work" / "run" / "result.json");
-                }
-                if (named == "normal startup") options.factoryStartup = false;
-                const ScopedEnv cap(std::string(kBlenderThreadsVariable), value);
 
-                requireOk(runFakeJob(s, job, options).status);
-                const std::vector<Names> starts = jobArguments(s.exe);
-                REQUIRE(starts.size() == 1);
-                const Names early = beforePython(starts[0]);
-                REQUIRE(timesListed(starts[0], "-t") == 1);
-                const auto flag = std::find(early.begin(), early.end(), "-t");
-                REQUIRE(flag != early.end());
-                REQUIRE(flag + 1 != early.end());
-                REQUIRE(*(flag + 1) == value);
-                REQUIRE(timesListed(early, "--offline-mode") == (named == "normal startup" ? 0 : 1));
-            }
-        }
-    }
-}
 
-TEST_CASE("an unset and an empty thread cap add nothing", "[blenderjob]")
-{
-    RunScratch s("blenderjob-no-threads");
-    BlenderRunOptions options;
-    options.scriptsFolder = s.scripts;
-    const std::string threads{kBlenderThreadsVariable};
-    const Json job = smallBuildJob(s);
-    const ScopedEnv cap(threads, "");
-
-    requireOk(runFakeJob(s, job, options).status);
-    // The runtime cannot hold an empty variable, so only the Windows environment gets one.
-    REQUIRE(SetEnvironmentVariableW(widenUtf8(threads).c_str(), L""));
-    requireOk(runFakeJob(s, job, options).status);
-
-    const std::vector<Names> starts = jobArguments(s.exe);
-    REQUIRE(starts.size() == 2);
-    REQUIRE(starts[0] == starts[1]);
-    REQUIRE(timesListed(starts[0], "-t") == 0);
-    REQUIRE(timesListed(beforePython(starts[0]), "--offline-mode") == 1);
-}
-
-TEST_CASE("a bad thread cap starts nothing", "[blenderjob][safety]")
-{
-    for (const char* value : {"0", "-1", "6.5", "6x", " 6", "6 ", "+6", "0x6", "1025", "99999999999999999999"}) {
-        for (const char* kind : {"build", "probe", "normal startup", "runBuild"}) {
-            DYNAMIC_SECTION(kind << " [" << value << "]")
-            {
-                RunBuild f("blenderjob-bad-threads");
-                BlenderRunOptions options;
-                options.scriptsFolder = f.s.scripts;
-                const std::string named = kind;
-                const ScopedEnv cap(std::string(kBlenderThreadsVariable), value);
-
-                Status status;
-                if (named == "runBuild") {
-                    status = f.build().status;
-                } else {
-                    Json job = smallBuildJob(f.s);
-                    if (named == "probe") {
-                        requireFakeUser(f.s);
-                        job = makeProbeJob(blenderUserFolders(f.s.install), "probe-00000001",
-                                           f.s.root / "work" / "run" / "result.json");
-                    }
-                    if (named == "normal startup") options.factoryStartup = false;
-                    status = runFakeJob(f.s, job, options).status;
-                }
-                REQUIRE(status.code == ErrorCode::InvalidValue);
-                REQUIRE(fakeLog(f.s.exe, "fake_args.log").empty());
-            }
-        }
-    }
-}
-
-TEST_CASE("the datafiles folder is found like the others", "[blenderjob]")
-{
-    struct Way {
-        const char* name;
-        const char* folder;
-    };
-    for (const Way& way : {Way{"variable", "user/datafiles"}, Way{"resources", "resources/datafiles"},
-                           Way{"portable", "blender/portable/datafiles"},
-                           Way{"appdata", "appdata/Blender Foundation/Blender/5.2/datafiles"},
-                           Way{"variable to nothing", "user/datafiles"}}) {
-        DYNAMIC_SECTION(way.name)
-        {
-            RunScratch s("blenderjob-datafiles");
-            const std::string found = way.name;
-            EnvList cleared;
-            std::unique_ptr<ScopedEnv> chosen;
-            if (found == "variable to nothing") {
-                chosen = std::make_unique<ScopedEnv>("BLENDER_USER_DATAFILES", pathToUtf8(s.root / "none"));
-            } else if (found != "variable") {
-                cleared = clearedUserVariables();
-                if (found == "resources") {
-                    fs::create_directories(s.root / "resources");
-                    chosen = std::make_unique<ScopedEnv>("BLENDER_USER_RESOURCES", pathToUtf8(s.root / "resources"));
-                }
-                if (found != "appdata") fs::create_directories(s.root / "blender" / "portable");
-            }
-            requireFakeUser(s);
-            REQUIRE(spelling(blenderUserFolders(s.install).datafiles) == spelling(s.root / way.folder));
-        }
-    }
-}
 
 TEST_CASE("the probe job still has four folders", "[blenderjob]")
 {
@@ -529,36 +308,3 @@ TEST_CASE("the probe job still has four folders", "[blenderjob]")
     REQUIRE(schemaProblem("blender-job.schema.json", job).empty());
 }
 
-TEST_CASE("the report keeps the generators count and reads 0 without one", "[build]")
-{
-    RunBuild f("blenderbuild-count");
-
-    SECTION("no generator items") {}
-    SECTION("a failed build") { f.setMode("fail"); }
-    f.build();
-
-    const fs::path file = f.request.projectFolder / "build" / "build.json";
-    nlohmann::json report = nlohmann::json::parse(readTextFile(file));
-    REQUIRE(report.at("counts").contains("generators"));
-    REQUIRE(report.at("counts").at("generators") == 0);
-
-    report["counts"]["generators"] = 4;
-    writeText(file, report.dump());
-    const BuildReportRead counted = readBuildReport(f.request.projectFolder);
-    requireOk(counted.status);
-    REQUIRE(counted.report.counts.generators == 4);
-
-    for (const nlohmann::json& bad : {nlohmann::json(-1), nlohmann::json(1.5), nlohmann::json("2"), nlohmann::json(nullptr)}) {
-        report["counts"]["generators"] = bad;
-        writeText(file, report.dump());
-        const BuildReportRead refused = readBuildReport(f.request.projectFolder);
-        CHECK(refused.status.code == ErrorCode::BadFile);
-        CHECK(refused.status.where == "/counts/generators");
-    }
-
-    report["counts"].erase("generators");
-    writeText(file, report.dump());
-    const BuildReportRead older = readBuildReport(f.request.projectFolder);
-    requireOk(older.status);
-    REQUIRE(older.report.counts.generators == 0);
-}

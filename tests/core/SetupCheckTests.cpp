@@ -82,10 +82,10 @@ TEST_CASE("no Blender gives blender missing and not ready", "[core][setup]") {
     const SetupItem* blender = report.find(kCheckBlender);
     REQUIRE(blender);
     REQUIRE(blender->state == CheckState::Missing);
-    REQUIRE(blender->required);
+    REQUIRE_FALSE(blender->required);
+    REQUIRE_FALSE(blender->blocks());
     REQUIRE(blender->link == kBlenderDownloadUrl);
     REQUIRE_FALSE(blender->action.empty());
-    REQUIRE_FALSE(report.ready);
     REQUIRE(report.find(kCheckBlenderVersion)->state == CheckState::NotChecked);
     REQUIRE(report.blenderInstalls.empty());
     requireValidReport(report);
@@ -135,8 +135,7 @@ TEST_CASE("only an old Blender gives too_old", "[core][setup]") {
     const SetupItem* version = report.find(kCheckBlenderVersion);
     REQUIRE(version->state == CheckState::TooOld);
     REQUIRE(version->version == "4.1.0");
-    REQUIRE(version->blocks());
-    REQUIRE_FALSE(report.ready);
+    REQUIRE_FALSE(version->blocks());
     REQUIRE_FALSE(report.selectedBlender);
     requireValidReport(report);
 }
@@ -335,7 +334,6 @@ TEST_CASE("a named Blender is the only one the setup check looks at", "[core][se
         REQUIRE(report.blenderInstalls.empty());
         REQUIRE(report.find(kCheckBlender)->state == CheckState::Missing);
         REQUIRE(report.find(kCheckBlender)->detail.find("none") != std::string::npos);
-        REQUIRE_FALSE(report.ready);
         REQUIRE_FALSE(wasStarted(good));
         REQUIRE_FALSE(wasStarted(other));
     }

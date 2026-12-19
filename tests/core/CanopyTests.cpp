@@ -478,26 +478,6 @@ TEST_CASE("a canopy's materials go into its slots", "[core][canopies]") {
     }
 }
 
-TEST_CASE("a canopy goes into the job in the parts form", "[core][canopies][schema]") {
-    TempDir tmp("canopy-job");
-    Project project = houseProject();
-    Canopy c = canopyOver("cn1", 6.0, 0.0, 9.0, 2.0);
-    c.roof.type = "gable";
-    project.plan.floors[0].canopies = {c};
-    const BuildPlan plan = makeBuildPlan(project, {});
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& floor = job["params"]["floors"][0];
-    REQUIRE(floor.contains("parts"));
-    REQUIRE(floor["parts"].size() == 1);
-    CHECK(floor["parts"][0]["object"] == "f1_cn1_Canopy");
-    CHECK(floor["parts"][0]["plynth_kind"] == "canopy");
-    CHECK(floor["parts"][0]["plynth_id"] == "cn1");
-    nlohmann::json parts = nlohmann::json::object();
-    parts["parts"] = nlohmann::json::parse(floor["parts"].dump());
-    const std::string problem = schemaProblem("blender-job-parts.schema.json", parts);
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("an upper floor that overhangs gets a fascia board and a soffit underneath", "[core][canopies][overhang]") {
     Project project = projectOf({boxFloor("f1", 0.0, 0.0, 4.0, 4.0), boxFloor("f2", 0.0, 0.0, 6.0, 4.0)});

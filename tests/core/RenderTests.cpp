@@ -86,7 +86,7 @@ struct RenderFixture {
         build(project);
     }
 
-    // Writes build/built-plan.json and a stand in building.fbx for this project.
+    // Writes build/built-plan.json and a stand in building.glb for this project.
     void build(const Project& built) const
     {
         fs::create_directories(folder / "build");
@@ -94,7 +94,7 @@ struct RenderFixture {
         json["plan_fingerprint"] = planFingerprint(built);
         json["plan"] = planToJson(built.plan);
         std::ofstream(folder / "build" / "built-plan.json", std::ios::binary) << json.dump(2);
-        std::ofstream(folder / "build" / "building.fbx", std::ios::binary) << "FBX";
+        std::ofstream(folder / "build" / "building.glb", std::ios::binary) << "FBX";
     }
 
     fs::path lockFile() const { return folder / "build" / "build.lock"; }
@@ -114,7 +114,7 @@ struct FakeRenderer {
     RenderOptions lastOptions;
     int lastCut = -2;
     std::vector<int> lastHidden;
-    fs::path lastFbx;
+    fs::path lastGlb;
     fs::path lastTemporary;
 
     SceneRenderer get()
@@ -124,7 +124,7 @@ struct FakeRenderer {
             lastOptions = shot.plan.options;
             lastCut = shot.plan.cutFloorIndex;
             lastHidden = shot.plan.hiddenFloorIndexes;
-            lastFbx = shot.plan.fbx;
+            lastGlb = shot.plan.glb;
             lastTemporary = shot.temporaryPng;
             if (!answer.ok()) return answer;
             if (!writeNothing) {
@@ -312,7 +312,7 @@ TEST_CASE("each view fills in its own yaw and pitch and names its default file",
     REQUIRE(*fake.lastOptions.yaw == 45.0);
     REQUIRE(*fake.lastOptions.pitch == 25.0);
     REQUIRE(report.file == f.folder / "renders" / "three-quarter.png");
-    REQUIRE(fake.lastFbx == f.folder / "build" / "building.fbx");
+    REQUIRE(fake.lastGlb == f.folder / "build" / "building.glb");
 
     o.view = RenderView::Top;
     report = renderBuilding(f.folder, f.project, o, fake.get());

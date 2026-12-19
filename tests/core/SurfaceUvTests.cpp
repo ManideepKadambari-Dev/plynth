@@ -166,42 +166,6 @@ TEST_CASE("placements survive plan.json and a plan without them writes no key", 
     CHECK(problem.empty());
 }
 
-TEST_CASE("the build job says which faces each placement takes", "[core][surfaceuv][build][json]")
-{
-    Project p = roomProject();
-    p.plan.surfaceUvs = {placement("Floor_r1", 0.25, -0.5, 45.0), placement("Unbuilt_Thing", 0.1, 0.0, 0.0),
-                         placement("Wall_w11_Left", 0.0, 0.0, 90.0, 0.5), placement("WallTop_f1", 0.0, 0.0, 10.0)};
-    TempDir tmp("surfaceuv-job");
-    const BuildPlan plan = makeBuildPlan(p, {});
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-
-    const Json* floor = jobEntry(job, "Floor_r1");
-    REQUIRE(floor);
-    CHECK(floor->at("object") == "f1_r1_Floor");
-    CHECK(floor->at("match") == Json::object());
-    CHECK(floor->at("offset") == Json::array({0.25, -0.5}));
-    CHECK(floor->at("rotation") == 45.0);
-
-    const Json* wall = jobEntry(job, "Wall_w11_Left");
-    REQUIRE(wall);
-    CHECK(wall->at("object") == "f1_Walls");
-    CHECK(wall->at("match").at("wall") == "w11");
-    CHECK(wall->at("match").at("side") == "left");
-    CHECK(wall->at("tile_size") == 0.5);
-
-    const Json* top = jobEntry(job, "WallTop_f1");
-    REQUIRE(top);
-    CHECK(top->at("match").at("top") == true);
-
-    const Json* unknown = jobEntry(job, "Unbuilt_Thing");
-    REQUIRE(unknown);
-    CHECK_FALSE(unknown->contains("object"));
-    CHECK_FALSE(unknown->contains("match"));
-
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("slots that need the last build's material slots are found from build/materials.json", "[core][surfaceuv][build]")
 {
@@ -341,40 +305,3 @@ TEST_CASE("an offset is read from text such as 0.25,-0.5", "[core][surfaceuv][ma
     CHECK_FALSE(parseUvOffset("5000,0", offset).ok());
 }
 
-TEST_CASE("a library material's placement goes into the build job only when it has one", "[core][surfaceuv][build][json]")
-{
-    Project p = roomProject();
-    p.plan.floors[0].rooms[0].floorMaterial = "oak_planks";
-    const BuildMaterialSource plainSource = [](std::string_view id) -> std::optional<BuildMaterialState> {
-        BuildMaterialState state;
-        state.material.id = std::string(id);
-        state.material.baseColor = "D:/L/base_color.png";
-        state.material.normal = "D:/L/normal.png";
-        state.material.roughness = "D:/L/roughness.png";
-        state.material.metallic = "D:/L/metallic.png";
-        return state;
-    };
-    TempDir tmp("surfaceuv-material-job");
-    const Json plainJob = makeBuildJob(p, makeBuildPlan(p, {}, plainSource), BuildSettings{}, tmp.path(), "build-1a2b3c4d",
-                                       tmp.path() / "result.json");
-    const Json* oak = materialEntry(plainJob, "oak_planks");
-    REQUIRE(oak);
-    CHECK_FALSE(oak->contains("uv_offset"));
-    CHECK_FALSE(oak->contains("uv_rotation"));
-
-    const BuildMaterialSource placedSource = [&](std::string_view id) {
-        std::optional<BuildMaterialState> state = plainSource(id);
-        state->material.uvOffset = std::array<double, 2>{0.5, 0.0};
-        state->material.uvRotation = 90.0;
-        return state;
-    };
-    const Json placedJob = makeBuildJob(p, makeBuildPlan(p, {}, placedSource), BuildSettings{}, tmp.path(), "build-1a2b3c4d",
-                                        tmp.path() / "result.json");
-    const Json* material = materialEntry(placedJob, "oak_planks");
-    REQUIRE(material);
-    CHECK(material->at("uv_offset") == Json::array({0.5, 0.0}));
-    CHECK(material->at("uv_rotation") == 90.0);
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(placedJob.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}

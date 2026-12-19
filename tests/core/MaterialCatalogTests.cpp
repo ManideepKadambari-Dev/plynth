@@ -437,52 +437,6 @@ TEST_CASE("buildMaterialSourceFor reads info.json of a material once", "[core][m
     REQUIRE_FALSE(second->broken);
 }
 
-TEST_CASE("runBuild gives the library materials to the job", "[core][materialcatalog][build][run]") {
-    TestLibrary assets("matcat-build");
-    assets.add("sofa", "Sofa", {"sofa"});
-    const LibraryPaths& paths = assets.paths;
-    makeMaterialOnDisk(paths, "white_paint", "White paint", {"wall"});
-    makeMaterialOnDisk(paths, "red_brick", "Red brick", {"wall"});
-    {
-        Status status;
-        auto materials = MaterialCatalog::open(paths, status);
-        requireOk(status);
-        REQUIRE(materials->rescan().broken.empty());
-        REQUIRE(materials->materialCount() == 2);
-    }
-
-    const fs::path projectFolder = assets.tmp.path() / "Project";
-    fs::create_directories(projectFolder);
-    BuildRequest request;
-    request.projectFolder = projectFolder;
-    request.reuse = false;
-    request.project = buildProject();
-    setMaterialDefault(request.project.settings.materials, Surface::WallInside, "white_paint");
-    setMaterialDefault(request.project.settings.materials, Surface::WallOutside, "red_brick");
-    setMaterialDefault(request.project.settings.materials, Surface::Floor, "oak_planks");
-    request.library = paths;
-    const fs::path exe = makeFakeBlender(assets.tmp.path() / "blender", "5.2.0", "");
-    request.blender = inspectBlender(exe);
-    request.run.scriptsFolder = makeFakeScripts(assets.tmp.path() / "scripts");
-
-    const BuildReport report = runBuild(request);
-    requireOk(report.status);
-
-    const nlohmann::json job = nlohmann::json::parse(readTextFile(projectFolder / "build" / "job.json"));
-    const nlohmann::json& listed = job["params"]["materials"];
-    REQUIRE(listed.size() == 2);
-    REQUIRE(listed[0]["id"] == "red_brick");
-    REQUIRE(listed[1]["id"] == "white_paint");
-    const fs::path expected = paths.materialItems / "white_paint" / "textures" / "base_color.png";
-    REQUIRE(pathFromUtf8(listed[1]["maps"]["base_color"].get<std::string>()) == expected);
-
-    bool missing = false;
-    for (const BuildProblem& p : report.problems) {
-        if (p.code == "missing_material") missing = true;
-    }
-    REQUIRE(missing);
-    for (const BuildProblem& p : report.problems) REQUIRE(p.code != "no_library");
-}
 
 TEST_CASE("the built-in groups cannot be renamed or removed", "[core][materialcatalog]") {
     MaterialTestLibrary lib("matcat-protected");

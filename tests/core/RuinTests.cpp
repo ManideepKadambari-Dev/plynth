@@ -304,26 +304,6 @@ TEST_CASE("rubble can be left out and glass kept", "[core][ruin]")
     }
 }
 
-TEST_CASE("the build job of a ruin fits the job schema", "[core][ruin][json]")
-{
-    const Project p = ruinedTwoFloors(4, 0.8);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("ruin-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    bool anyBreaks = false;
-    for (const Json& floor : job["params"]["floors"]) {
-        if (!floor.contains("wall_breaks")) continue;
-        anyBreaks = true;
-        for (const Json& b : floor["wall_breaks"]) {
-            CHECK(b["outline"].size() == b["right"].size());
-            CHECK(b["thickness"].get<double>() == Approx(0.2));
-        }
-    }
-    CHECK(anyBreaks);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a ruin cuts open the wall collision it reaches", "[core][ruin]")
 {

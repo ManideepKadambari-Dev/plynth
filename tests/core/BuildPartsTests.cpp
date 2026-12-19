@@ -6,7 +6,6 @@
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
-#include <plynth/core/BuildPreview.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/MaterialDefaults.h>
 #include <plynth/core/ProjectFiles.h>
@@ -254,72 +253,7 @@ TEST_CASE("partSlot names the surface's slot with the plan's material or the pro
     CHECK(soffit.material.empty());
 }
 
-TEST_CASE("without a maker that gives anything the plan and job have no parts", "[core][parts]") {
-    plynth::test::TempDir tmp("parts-none");
-    const Project project = boxProject();
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    REQUIRE(plan.floorParts.size() == plan.floors.size());
-    REQUIRE(plan.stripLights.size() == plan.floors.size());
-    for (const auto& parts : plan.floorParts) CHECK(parts.empty());
-    CHECK(plan.siteParts.empty());
-    CHECK(plan.roofCuts.empty());
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK_FALSE(job["params"]["floors"][0].contains("parts"));
-    CHECK_FALSE(job["params"]["floors"][0].contains("strip_lights"));
-    CHECK_FALSE(job["params"].contains("site_parts"));
-}
 
-TEST_CASE("the test box becomes a part with its slots, collision and light", "[core][parts][schema]") {
-    plynth::test::TempDir tmp("parts-box");
-    const BoxOn on;
-    const Project project = boxProject();
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-
-    REQUIRE(plan.floorParts.size() == 1);
-    REQUIRE(plan.floorParts[0].size() == 1);
-    const BuildPart& part = plan.floorParts[0][0];
-    CHECK(part.object == "f1_TestBox");
-    CHECK(part.kind == "test_box");
-    CHECK(part.id == "f1");
-    REQUIRE(part.prisms.size() == 1);
-    CHECK(part.prisms[0].slot == "Deck");
-    CHECK(part.prisms[0].sideSlot == "Glass");
-    REQUIRE(part.collision.size() == 1);
-    CHECK(part.collision[0].top == Approx(1.0));
-    CHECK(hasSlot(plan, "Deck", "oak_planks", "Deck"));
-    CHECK(hasSlot(plan, "Glass", "tile", "Glass"));
-
-    REQUIRE(plan.siteParts.size() == 1);
-    CHECK(plan.siteParts[0].faces[0].slot == "Light_Strip");
-    CHECK(hasSlot(plan, "Light_Strip", "", "Light_Strip"));
-
-    REQUIRE(plan.stripLights[0].size() == 1);
-    CHECK(plan.stripLights[0][0].facing == Vec3{0.0, 0.0, -1.0});
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& floor = job["params"]["floors"][0];
-    REQUIRE(floor["parts"].size() == 1);
-    CHECK(floor["parts"][0]["object"] == "f1_TestBox");
-    CHECK(floor["parts"][0]["plynth_kind"] == "test_box");
-    CHECK(floor["parts"][0]["uv"] == "world");
-    CHECK(floor["parts"][0]["prisms"][0]["side_slot"] == "Glass");
-    CHECK(floor["parts"][0]["collision"][0]["bottom"] == 0.0);
-    REQUIRE(floor["strip_lights"].size() == 1);
-    CHECK(floor["strip_lights"][0]["id"] == "ls1");
-    REQUIRE(job["params"]["site_parts"].size() == 1);
-    CHECK(job["params"]["site_parts"][0]["uv"] == "along");
-    CHECK(job["params"]["site_parts"][0]["prisms"].empty());
-    bool slotListed = false;
-    for (const Json& slot : job["params"]["slots"]) slotListed = slotListed || slot["name"] == "Light_Strip";
-    CHECK(slotListed);
-
-    const std::string partsProblem = schemaProblem("blender-job-parts.schema.json", partsOf(job));
-    INFO(partsProblem);
-    CHECK(partsProblem.empty());
-    const std::string jobProblem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(jobProblem);
-    CHECK(jobProblem.empty());
-}
 
 TEST_CASE("a part name that shows two materials gets the material added", "[core][parts]") {
     BoxSettings settings;
@@ -488,27 +422,4 @@ TEST_CASE("buildPartToJson and stripLightToJson meet the parts schema", "[core][
     const std::string problem = schemaProblem("blender-job-parts.schema.json", nlohmann::json::parse(all.dump()));
     INFO(problem);
     CHECK(problem.empty());
-}
-
-TEST_CASE("the preview parts read a site part", "[core][parts][preview]") {
-    plynth::test::TempDir tmp("parts-preview");
-    const fs::path folder = tmp.path() / "preview";
-    fs::create_directories(folder);
-    for (const char* name : {"f1.fbx", "site.fbx"}) std::ofstream(folder / name) << "fbx";
-    const nlohmann::json parts = {{"format", "plynth-build-preview"},
-                                  {"version", 1},
-                                  {"parts", {{{"floor", "f1"}, {"kind", "storey"}, {"file", "f1.fbx"}},
-                                             {{"floor", "f1"}, {"kind", "site"}, {"file", std::string(kPreviewSiteFileName)}}}}};
-    const std::string problem = schemaProblem("build-preview.schema.json", parts);
-    INFO(problem);
-    CHECK(problem.empty());
-    std::ofstream(folder / "parts.json") << parts.dump();
-
-    const PreviewPartsRead read = readPreviewParts(tmp.path());
-    requireOk(read.status);
-    REQUIRE(read.parts.size() == 2);
-    CHECK(read.parts[1].kind == PreviewPartKind::Site);
-    CHECK(read.parts[1].floor == "f1");
-    CHECK(previewPartKindName(PreviewPartKind::Site) == "site");
-    CHECK(previewPartKindFromName("site") == PreviewPartKind::Site);
 }

@@ -191,60 +191,7 @@ TEST_CASE("the plain export options round trip in a version 5 or newer file and 
               .status.code == ErrorCode::BadFile);
 }
 
-TEST_CASE("the export job carries the format, the embedded textures and the cut switches only when set", "[core][contract050][export]") {
-    TempDir tmp("contract050-job");
-    ExportGroup group;
-    group.id = "building";
-    group.file = "Untitled.fbx";
-    const Json plainJob = makeExportJob(makeNewProject(), {group}, {}, ExportBuildState{}, ExportSettings{}, tmp.path(),
-                                        tmp.path() / "s", "export-00000005", tmp.path() / "result.json");
-    CHECK_FALSE(plainJob["params"].contains("format"));
-    CHECK_FALSE(plainJob["params"].contains("embed_textures"));
-    CHECK_FALSE(plainJob["params"].contains("lod_groups"));
-    CHECK_FALSE(plainJob["params"]["shaping"].contains("lighten"));
-    CHECK_FALSE(plainJob["params"]["shaping"].contains("share_repeats"));
 
-    ExportSettings settings;
-    settings.format = "glb";
-    settings.embedTextures = true;
-    settings.lodGroups = true;
-    settings.shaping.lighten = false;
-    settings.shaping.shareRepeats = false;
-    group.file = "Untitled.glb";
-    const Json job = makeExportJob(makeNewProject(), {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s",
-                                   "export-00000006", tmp.path() / "result.json");
-    CHECK(job["params"]["format"] == "glb");
-    CHECK(job["params"]["embed_textures"] == true);
-    CHECK(job["params"]["lod_groups"] == true);
-    CHECK(job["params"]["shaping"]["lighten"] == false);
-    CHECK(job["params"]["shaping"]["share_repeats"] == false);
-    INFO(schemaProblem("blender-job.schema.json", loose(job)));
-    CHECK(schemaProblem("blender-job.schema.json", loose(job)).empty());
-}
-
-TEST_CASE("a check that broke has the status error, reads from a result and counts apart", "[core][contract050][export]") {
-    CHECK(qualityStatusName(QualityStatus::Error) == "error");
-    CHECK(qualityStatusFromName("error") == QualityStatus::Error);
-
-    Json result = Json::parse(readTextFile(exportData("result-valid.json")));
-    result["output"]["checks"][2]["status"] = "error";
-    result["output"]["weight"] = exportWeightToJson(sampleWeight());
-    result["output"]["weight"].erase("file_bytes");
-    INFO(schemaProblem("blender-result.schema.json", loose(result)));
-    CHECK(schemaProblem("blender-result.schema.json", loose(result)).empty());
-    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
-    requireOk(out.header.status);
-    CHECK(out.checks[2].status == QualityStatus::Error);
-    REQUIRE(out.weight);
-    CHECK(out.weight->after == sampleWeight().after);
-    CHECK(out.weight->fileBytes == 0);
-
-    ExportReport report;
-    report.checks = out.checks;
-    CHECK(report.errorCount() == 1);
-    CHECK(report.failCount() == 1);
-    CHECK(report.warningCount() == 0);
-}
 
 TEST_CASE("the export report writes the file format, embedded textures, notes and weight only when set", "[core][contract050][export]") {
     TempDir tmp("contract050-report");
@@ -287,29 +234,6 @@ TEST_CASE("the export report writes the file format, embedded textures, notes an
     CHECK(read.report.errorCount() == 1);
 }
 
-TEST_CASE("a built material keeps its glass mark", "[core][contract050][export]") {
-    TempDir tmp("contract050-glass");
-    Json file = Json::parse(readTextFile(exportData("materials.json")));
-    file["materials"][1]["glass"] = true;
-    CHECK(schemaProblem("build-materials.schema.json", loose(file)).empty());
-    writeText(tmp.path() / "build" / "materials.json", file.dump(2));
-    const BuiltMaterialsRead read = readBuiltMaterials(tmp.path());
-    requireOk(read.status);
-    CHECK_FALSE(read.materials[0].glass);
-    CHECK(read.materials[1].glass);
-
-    ExportGroup group;
-    group.id = "building";
-    group.file = "Untitled.fbx";
-    const Json job = makeExportJob(makeNewProject(), {group}, read.materials, ExportBuildState{}, ExportSettings{}, tmp.path(),
-                                   tmp.path() / "s", "export-00000007", tmp.path() / "result.json");
-    CHECK_FALSE(job["params"]["materials"][0].contains("glass"));
-    CHECK(job["params"]["materials"][1]["glass"] == true);
-
-    file["materials"][1]["glass"] = "yes";
-    writeText(tmp.path() / "build" / "materials.json", file.dump(2));
-    CHECK(readBuiltMaterials(tmp.path()).status.code == ErrorCode::BadFile);
-}
 
 TEST_CASE("the link report keeps its engine notes", "[core][contract050][link]") {
     TempDir tmp("contract050-link");
@@ -331,10 +255,3 @@ TEST_CASE("the link report keeps its engine notes", "[core][contract050][link]")
     CHECK(read.report.notes == report.notes);
 }
 
-TEST_CASE("crash files live under the settings folder and the library export cache is version 3", "[core][contract050]") {
-    CHECK(crashFolder() == settingsFolder() / "crashes");
-    CHECK(kMaxCrashFiles == 10);
-    CHECK(kLibraryExportVersion == 4);
-    CHECK(kExportLibraryManyTask == "export_library_many");
-    CHECK(kLibraryBuildCacheFolder == "cache/build");
-}

@@ -243,7 +243,7 @@ TEST_CASE("a build that is asked to stop is cancelled", "[core][native][shell]")
     CHECK(outcome.status.code == ErrorCode::Cancelled);
 }
 
-TEST_CASE("the build with the native engine needs no Blender, writes building.glb and says so in its report", "[core][native][shell][build]") {
+TEST_CASE("the build needs no Blender and writes building.glb", "[core][native][shell][build]") {
     plynth::test::TempDir tmp("native-build");
     const fs::path folder = tmp.path() / "house";
     fs::copy(fs::path(PLYNTH_SAMPLES_DIR) / "projects" / "house", folder, fs::copy_options::recursive);
@@ -253,12 +253,8 @@ TEST_CASE("the build with the native engine needs no Blender, writes building.gl
     BuildRequest request;
     request.projectFolder = folder;
     request.project = load.project;
-    request.engine = BuildEngine::Native;
     const BuildReport report = runBuild(request);
     plynth::test::requireOk(report.status);
-    CHECK(report.engine == BuildEngine::Native);
-    CHECK(report.blendFile.empty());
-    CHECK(report.fbxFile.empty());
     CHECK(report.glbFile == buildFolder(folder) / "building.glb");
     CHECK(fs::exists(report.glbFile));
     CHECK(report.triangles > 0);
@@ -268,17 +264,7 @@ TEST_CASE("the build with the native engine needs no Blender, writes building.gl
 
     const BuildReportRead read = readBuildReport(folder);
     plynth::test::requireOk(read.status);
-    CHECK(read.report.engine == BuildEngine::Native);
     CHECK(read.report.glbFile == report.glbFile);
     const Json json = buildReportToJson(report);
-    CHECK(json.at("engine") == "native");
     CHECK(json.at("outputs").at("glb_file").is_string());
-}
-
-TEST_CASE("a Blender build report says nothing of the engine or the GLB file", "[core][native][shell][build]") {
-    BuildReport report;
-    report.startedAt = sessionNow();
-    const Json json = buildReportToJson(report);
-    CHECK_FALSE(json.contains("engine"));
-    CHECK_FALSE(json.at("outputs").contains("glb_file"));
 }

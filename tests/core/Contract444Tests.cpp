@@ -406,61 +406,6 @@ TEST_CASE("the images_missing error and its warnings fit the result schema", "[c
     CHECK(kLookDifferenceLimit >= 0.0);
 }
 
-TEST_CASE("the build job lists the extra maps and their numbers only when there are some", "[core][contract444][json]")
-{
-    plynth::test::TempDir tmp("contract444-build-job");
-    const Project project = buildProject();
-    BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    REQUIRE_FALSE(plan.assets.empty());
-    const Json before = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-
-    BuildAssetMaterial glass;
-    glass.name = "Glass";
-    glass.baseColor = "D:/Library/assets/items/sofa/textures/maps/glass/base_color.png";
-    glass.normal = "D:/Library/assets/items/sofa/textures/maps/glass/normal.png";
-    glass.roughness = "D:/Library/assets/items/sofa/textures/maps/glass/roughness.png";
-    glass.metallic = "D:/Library/assets/items/sofa/textures/maps/glass/metallic.png";
-    glass.extraMaps[MapChannel::Emission] = "D:/Library/assets/items/sofa/textures/maps/glass/emission.png";
-    glass.extraMaps[MapChannel::Transmission] = "D:/Library/assets/items/sofa/textures/maps/glass/transmission.png";
-    glass.surface.emissionStrength = 4.0;
-    glass.surface.ior = 1.45;
-    glass.surface.heightScale = 0.5; // no height map, so it is not written
-    plan.assets[0].materials = {glass};
-    BuildMaterial oak;
-    oak.id = "oak_planks";
-    oak.tileSize = {2.0, 2.0};
-    oak.baseColor = "D:/Library/materials/items/oak_planks/textures/base_color.jpg";
-    oak.normal = "D:/Library/materials/items/oak_planks/textures/normal.jpg";
-    oak.roughness = "D:/Library/materials/items/oak_planks/textures/roughness.jpg";
-    oak.metallic = "D:/Library/materials/items/oak_planks/textures/metallic.jpg";
-    oak.extraMaps[MapChannel::Height] = "D:/Library/materials/items/oak_planks/textures/height.jpg";
-    oak.surface.heightScale = 0.02;
-    oak.surface.displacement = "both";
-    plan.materials.push_back(oak);
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    INFO(schemaProblem("blender-job.schema.json", plain(job)));
-    CHECK(schemaProblem("blender-job.schema.json", plain(job)).empty());
-
-    const Json& entry = job["params"]["assets"][0]["materials"][0];
-    CHECK(entry["maps"]["emission"] == "D:/Library/assets/items/sofa/textures/maps/glass/emission.png");
-    CHECK(entry["maps"].contains("transmission"));
-    CHECK_FALSE(entry["maps"].contains("height"));
-    CHECK(entry["surface"]["emission_strength"] == 4.0);
-    CHECK(entry["surface"]["ior"] == 1.45);
-    CHECK_FALSE(entry["surface"].contains("height_scale"));
-    const Json& library = job["params"]["materials"].back();
-    CHECK(library["id"] == "oak_planks");
-    CHECK(library["maps"].contains("height"));
-    CHECK(library["surface"]["displacement"] == "both");
-
-    for (const Json& material : before["params"]["materials"]) {
-        CHECK_FALSE(material.contains("surface"));
-        CHECK(material["maps"].size() == 6);
-    }
-    for (const Json& asset : before["params"]["assets"]) {
-        for (const Json& material : asset["materials"]) CHECK_FALSE(material.contains("surface"));
-    }
-}
 
 TEST_CASE("build materials with extra maps are read and a plain file reads as before", "[core][contract444][json]")
 {
@@ -712,40 +657,6 @@ TEST_CASE("the link report lists the materials the engine could not show exactly
     CHECK(read.report.materialNotExact == report.materialNotExact);
 }
 
-TEST_CASE("the build and export reports keep the last result only when they say so", "[core][contract444][json]")
-{
-    BuildReport build;
-    build.jobId = "build-3f9a07c1";
-    const Json plainBuild = buildReportToJson(build);
-    CHECK_FALSE(plainBuild.contains("kept"));
-    CHECK_FALSE(plainBuild.contains("reused_results"));
-    build.kept = true;
-    build.reusedResults = 4;
-    const Json keptBuild = buildReportToJson(build);
-    CHECK(keptBuild["kept"] == true);
-    CHECK(keptBuild["reused_results"] == 4);
-
-    plynth::test::TempDir tmp("contract444-reports");
-    writeText(buildFolder(tmp.path()) / pathFromUtf8(kBuildReportFileName), keptBuild.dump(2));
-    const BuildReportRead readBuild = readBuildReport(tmp.path());
-    requireOk(readBuild.status);
-    CHECK(readBuild.report.kept);
-    CHECK(readBuild.report.reusedResults == 4);
-
-    ExportReport exported;
-    exported.jobId = "export-3f9a07c1";
-    CHECK_FALSE(exportReportToJson(exported).contains("kept"));
-    exported.kept = true;
-    const Json keptExport = exportReportToJson(exported);
-    CHECK(keptExport["kept"] == true);
-    writeText(exportFolder(tmp.path()) / pathFromUtf8(kExportReportFileName), keptExport.dump(2));
-    const ExportReportRead readExport = readExportReport(tmp.path());
-    requireOk(readExport.status);
-    CHECK(readExport.report.kept);
-
-    CHECK(BuildRequest{}.reuse);
-    CHECK(ExportRequest{}.reuse);
-}
 
 TEST_CASE("the import request and outcome carry the missing image switch and lists", "[core][contract444][json]")
 {

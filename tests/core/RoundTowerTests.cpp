@@ -253,47 +253,6 @@ TEST_CASE("an opening on a curved wall carries the wall's circle and one on a st
     CHECK_FALSE(onStraight.opening.curve.has_value());
 }
 
-TEST_CASE("the build job gives the circle of openings on curved walls only", "[core][tower][curve]")
-{
-    Project p = towerProject(1);
-    AddRoundTowerCommand add(towerOver(p, 0));
-    test::requireOk(add.apply(p));
-    Floor& floor = p.plan.floors[0];
-    Opening window;
-    window.id = "owin";
-    window.wall = add.added()[0].walls[2];
-    window.type = OpeningType::Window;
-    window.width = 1.0;
-    window.height = 1.2;
-    window.sill = 0.9;
-    window.offset = 2.0;
-    floor.openings.push_back(window);
-    test::addPoint(floor, "pa", 12.0, 0.0);
-    test::addPoint(floor, "pb", 16.0, 0.0);
-    test::addWall(floor, "wstraight", "pa", "pb", 0.2);
-    Opening flat = window;
-    flat.id = "oflat";
-    flat.wall = "wstraight";
-    floor.openings.push_back(flat);
-
-    const BuildPlan plan = makeBuildPlan(p, {});
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, "@PROJECT@", "tower", "@PROJECT@/build/result.json");
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-    const Json& openings = job["params"]["floors"][0]["openings"];
-    REQUIRE(openings.size() == 2);
-    for (const Json& o : openings) {
-        if (o["id"] == "owin") {
-            REQUIRE(o.contains("curve"));
-            CHECK(o["curve"]["centre"][0].get<double>() == Approx(5.0).margin(1e-9));
-            CHECK(o["curve"]["centre"][1].get<double>() == Approx(-4.0).margin(1e-9));
-            CHECK(o["curve"]["radius"].get<double>() == Approx(3.0).margin(1e-9));
-        } else {
-            CHECK_FALSE(o.contains("curve"));
-        }
-    }
-}
 
 TEST_CASE("a three storey round tower with windows, cladding and a dome builds clean", "[core][tower]")
 {

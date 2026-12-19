@@ -1136,7 +1136,7 @@ TEST_CASE("H4 the first readable built plan of a built project is compared with 
           "[core][exportguard]") {
     // With building.blend and no built plan the list is shown and editable, with the project's own plan.
     GuardFixture f("guard-first-plan", false);
-    writeText(f.folder / "build" / "building.blend", "blend");
+    writeText(f.folder / "build" / "building.glb", "glb");
     REQUIRE(f.show());
     const ExportEditTicket shown = f.guard.ticket();
     writeBuilt(f.folder, withBedroom(f.project.plan));
@@ -1210,7 +1210,7 @@ TEST_CASE("H3 a repair needs a file that was shown as unreadable", "[core][expor
 
 TEST_CASE("H7 the user's own plan edit ends an old ticket with no lock", "[core][exportguard]") {
     GuardFixture f("guard-own-plan", false);
-    writeText(f.folder / "build" / "building.blend", "blend");
+    writeText(f.folder / "build" / "building.glb", "glb");
     REQUIRE(f.show());
     const ExportEditTicket opened = f.guard.ticket();
     bool otherRows = true;

@@ -251,64 +251,6 @@ TEST_CASE("itemLookProblems finds slots and parts the asset lost", "[core][items
     REQUIRE(codesOf(unknownParts) == std::vector<std::string>{"item_slot_missing"});
 }
 
-TEST_CASE("the build puts an item's look in the item and the job", "[core][build][items][look]") {
-    plynth::test::TempDir tmp("item-look-job");
-    Project project = buildProject();
-    Item& item = *itemOf(project, "i1");
-    item.materials = {{"Fabric", "oak_planks"}, {"Wood", "tile"}};
-    item.hiddenParts = {"sofa_02"};
-    const BuildPlan plan = makeBuildPlan(project, sofaSource(), sampleMaterialSource());
-
-    const ItemBuild* built = nullptr;
-    for (const ItemBuild& i : plan.floors[0].items) {
-        if (i.id == "i1") built = &i;
-    }
-    REQUIRE(built);
-    REQUIRE(built->materials.size() == 2);
-    REQUIRE(built->materials[0].slot == "Fabric");
-    REQUIRE(built->materials[0].material == "oak_planks");
-    REQUIRE(built->materials[0].buildSlot == "Furniture_OakPlanks");
-    REQUIRE(built->materials[1].buildSlot == "Furniture_Tile");
-    REQUIRE(built->hiddenParts == std::vector<std::string>{"sofa_02"});
-    for (const ItemBuild& i : plan.floors[0].items) {
-        if (i.id != "i1") {
-            REQUIRE(i.materials.empty());
-            REQUIRE(i.hiddenParts.empty());
-        }
-    }
-    REQUIRE(problemsOf(plan, "item_slot_missing", "i1").empty());
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    INFO(plynth::test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())));
-    REQUIRE(plynth::test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    const Json& items = job["params"]["floors"][0]["items"];
-    const Json* first = nullptr;
-    for (const Json& j : items) {
-        if (j["id"] == "i1") first = &j;
-        else {
-            REQUIRE_FALSE(j.contains("materials"));
-            REQUIRE_FALSE(j.contains("hidden_parts"));
-        }
-    }
-    REQUIRE(first);
-    REQUIRE((*first)["materials"][0]["slot"] == "Fabric");
-    REQUIRE((*first)["materials"][0]["material"] == "oak_planks");
-    REQUIRE((*first)["materials"][0]["build_slot"] == "Furniture_OakPlanks");
-    REQUIRE((*first)["hidden_parts"] == Json::array({"sofa_02"}));
-
-    std::vector<std::string> slotNames;
-    for (const Json& slot : job["params"]["slots"]) {
-        if (slot["name"].get<std::string>().rfind("Furniture", 0) == 0) {
-            slotNames.push_back(slot["name"]);
-            REQUIRE(slot["surface"] == "Generated");
-        }
-    }
-    REQUIRE(slotNames == std::vector<std::string>{"Furniture_OakPlanks", "Furniture_Tile"});
-    std::vector<std::string> materialIds;
-    for (const Json& m : job["params"]["materials"]) materialIds.push_back(m["id"]);
-    REQUIRE(std::find(materialIds.begin(), materialIds.end(), "oak_planks") != materialIds.end());
-    REQUIRE(std::find(materialIds.begin(), materialIds.end(), "tile") != materialIds.end());
-}
 
 TEST_CASE("a single look material takes the plain slot name", "[core][build][items][look]") {
     Project project = buildProject();
@@ -319,83 +261,8 @@ TEST_CASE("a single look material takes the plain slot name", "[core][build][ite
     }
 }
 
-TEST_CASE("a missing or broken look material is reported against the item and left null", "[core][build][items][look]") {
-    plynth::test::TempDir tmp("item-look-missing");
-    Project project = buildProject();
-    Item& item = *itemOf(project, "i1");
-    item.materials = {{"Fabric", "red_brick"}, {"Wood", "plaster"}};
-    const BuildPlan plan = makeBuildPlan(project, sofaSource(), sampleMaterialSource());
 
-    const std::vector<BuildProblem> missing = problemsOf(plan, "missing_material", "i1");
-    REQUIRE(missing.size() == 1);
-    REQUIRE(missing[0].severity == BuildSeverity::Warning);
-    REQUIRE(missing[0].floor == "f1");
-    REQUIRE(missing[0].message.find("red_brick") != std::string::npos);
-    REQUIRE(problemsOf(plan, "material_broken", "i1").size() == 1);
 
-    const ItemBuild* built = nullptr;
-    for (const ItemBuild& i : plan.floors[0].items) {
-        if (i.id == "i1") built = &i;
-    }
-    REQUIRE(built);
-    REQUIRE(built->materials.size() == 2);
-    REQUIRE(built->materials[0].material.empty());
-    REQUIRE(built->materials[1].material.empty());
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    REQUIRE(plynth::test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    for (const Json& j : job["params"]["floors"][0]["items"]) {
-        if (j["id"] != "i1") continue;
-        REQUIRE(j["materials"][0]["material"].is_null());
-        REQUIRE(j["materials"][1]["material"].is_null());
-    }
-}
-
-TEST_CASE("the build drops slots and parts the asset lost and says so", "[core][build][items][look]") {
-    plynth::test::TempDir tmp("item-look-lost");
-    Project project = buildProject();
-    Item& item = *itemOf(project, "i1");
-    item.materials = {{"Fabric", "oak_planks"}, {"Leather", "tile"}};
-    item.hiddenParts = {"sofa_01", "sofa_09"};
-    const BuildPlan plan = makeBuildPlan(project, sofaSource(), sampleMaterialSource());
-
-    REQUIRE(problemsOf(plan, "item_slot_missing", "i1").size() == 1);
-    REQUIRE(problemsOf(plan, "item_part_missing", "i1").size() == 1);
-    const std::vector<BuildProblem> slot = problemsOf(plan, "item_slot_missing", "i1");
-    REQUIRE(slot[0].severity == BuildSeverity::Warning);
-    REQUIRE(slot[0].floor == "f1");
-    REQUIRE(slot[0].step == kCheckStep);
-
-    const ItemBuild* built = nullptr;
-    for (const ItemBuild& i : plan.floors[0].items) {
-        if (i.id == "i1") built = &i;
-    }
-    REQUIRE(built);
-    REQUIRE(built->materials.size() == 1);
-    REQUIRE(built->materials[0].slot == "Fabric");
-    REQUIRE(built->hiddenParts == std::vector<std::string>{"sofa_01"});
-    REQUIRE(problemsOf(plan, "missing_material", "i1").empty());
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    REQUIRE(plynth::test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-}
-
-TEST_CASE("an item whose slots and parts are all gone has neither field", "[core][build][items][look]") {
-    plynth::test::TempDir tmp("item-look-none");
-    Project project = buildProject();
-    Item& item = *itemOf(project, "i1");
-    item.materials = {{"Leather", "tile"}};
-    item.hiddenParts = {"sofa_09"};
-    const BuildPlan plan = makeBuildPlan(project, sofaSource(), sampleMaterialSource());
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    REQUIRE(plynth::test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    for (const Json& j : job["params"]["floors"][0]["items"]) {
-        REQUIRE_FALSE(j.contains("materials"));
-        REQUIRE_FALSE(j.contains("hidden_parts"));
-    }
-    const std::vector<std::string> found = codesOf(plan.problems);
-    REQUIRE(std::find(found.begin(), found.end(), "item_part_missing") != found.end());
-}
 
 TEST_CASE("an asset with unknown parts keeps the hidden parts and reports none", "[core][build][items][look]") {
     Project project = buildProject();

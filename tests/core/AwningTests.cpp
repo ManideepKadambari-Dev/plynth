@@ -421,29 +421,6 @@ TEST_CASE("an awning whose wall is gone or range is outside is reported", "[core
     CHECK(has("awning_style_unknown"));
 }
 
-TEST_CASE("an awning goes into the build job and fits the job schema", "[core][awning][schema]")
-{
-    Id id;
-    Awning a = awningOnW1();
-    a.material = "oak_planks";
-    Project p = projectWithAwning(a, id);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("awning-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& parts = job["params"]["floors"][0]["parts"];
-    bool found = false;
-    for (const Json& part : parts) {
-        if (part["plynth_kind"] == "awning") {
-            found = true;
-            CHECK(part["plynth_id"] == id);
-            CHECK_FALSE(part["faces"].empty());
-        }
-    }
-    CHECK(found);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a plan with no awning builds no awning part", "[core][awning][parts]")
 {

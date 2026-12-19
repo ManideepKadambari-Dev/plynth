@@ -312,27 +312,6 @@ TEST_CASE("a deck mostly inside the building is built with a warning", "[decks][
           Approx(8.0 - 0.4).margin(1e-4));
 }
 
-TEST_CASE("a deck goes through the build into the job", "[decks][parts][schema]")
-{
-    plynth::test::TempDir tmp("deck-job");
-    Project project = deckProject(deckOf("dk1", rectangle(4.1, 0.0, 7.0, 2.0)));
-    setMaterialDefault(project.settings.materials, Surface::Deck, std::string(kSampleOakPlanks));
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    REQUIRE(plan.floorParts.size() == 1);
-    REQUIRE(plan.floorParts[0].size() == 1);
-    CHECK(plan.floorParts[0][0].prisms[0].slot == "Deck");
-    CHECK(withCode(plan.problems, "deck_outline_invalid").empty());
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& parts = job["params"]["floors"][0]["parts"];
-    REQUIRE(parts.size() == 1);
-    CHECK(parts[0]["object"] == "f1_dk1_Deck");
-    CHECK(parts[0]["plynth_kind"] == "deck");
-    CHECK(parts[0]["plynth_id"] == "dk1");
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a deck that crosses itself shows its error in the build plan", "[decks][parts]")
 {
