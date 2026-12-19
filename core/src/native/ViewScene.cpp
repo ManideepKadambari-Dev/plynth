@@ -31,8 +31,10 @@ namespace {
 
 constexpr long long kInstanceBytes = 16 * 4 + 4 * 4; // a matrix and a tint in the instance table
 constexpr std::size_t kMinLodTriangles = 200;
+constexpr unsigned kTextureThreads = 4;               // threads that scale display textures when no count is asked for
 constexpr double kFarFactor = 1.5;                    // the far version shows beyond this many building sizes
-constexpr long long kDefaultBudget = 4LL * 1024 * 1024 * 1024;
+constexpr long long kDefaultBudget = 2LL * 1024 * 1024 * 1024;
+constexpr long long kMostBudget = 5LL * 512 * 1024 * 1024;  // 2.5 GB: the view never plans for more, however much is free
 
 // How much of the PC's free memory the view may use when no budget is given.
 long long defaultBudget() {
@@ -40,7 +42,7 @@ long long defaultBudget() {
     MEMORYSTATUSEX status{};
     status.dwLength = sizeof(status);
     if (GlobalMemoryStatusEx(&status))
-        return static_cast<long long>(status.ullAvailPhys / 4);
+        return std::min(static_cast<long long>(status.ullAvailPhys / 4), kMostBudget);
 #endif
     return kDefaultBudget;
 }
@@ -369,13 +371,15 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
                 made.full = texture.file;
                 made.display = texture.file;
                 made.displaySize = std::max(dims.first, dims.second);
+                made.fullSize = longestSide(texture);
                 if (longestSide(texture) > textureSize && !options.textureCache.empty() && !texture.hash.empty())
                     made.display = options.textureCache / (texture.hash + "_" + std::to_string(textureSize) + ".png");
                 view.textures.push_back(std::move(made));
             }
         }
     }
-    parallelFor(view.textures.size(), options.threads, stop, [&](std::size_t i) {
+    // A big library map takes a quarter of a gigabyte to scale, so a few at a time keeps the peak low.
+    parallelFor(view.textures.size(), options.threads != 0 ? options.threads : kTextureThreads, stop, [&](std::size_t i) {
         ViewTexture& texture = view.textures[i];
         if (texture.display == texture.full)
             return;
@@ -453,7 +457,7 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
     view.bytes = total;
     if (view.bytes > view.budget) {
         view.warning = "This building needs about " + megabytes(view.bytes) + " to show in full, more than the view's budget of " +
-                       megabytes(view.budget) + ". Interiors stay unloaded until you go inside or cut to a floor.";
+                       megabytes(view.budget) + ". Rooms load nearest first while they fit, and the rest stay unloaded until you go inside or cut to a floor.";
     }
     return view;
 }
@@ -537,6 +541,7 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
     const Box box = shellBox(view);
     bool insideBuilding = false;
     double farDistance = 0.0;
+    double buildingSize = 0.0;
     if (!box.empty()) {
         const double p[3] = {camera.position.x, camera.position.y, camera.position.z};
         double outside = 0.0;
@@ -547,6 +552,7 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
             size = std::max(size, box.hi[a] - box.lo[a]);
         }
         farDistance = std::sqrt(outside);
+        buildingSize = size;
         insideBuilding = outside == 0.0;
         if (farDistance > kFarFactor * std::max(size, 1.0))
             for (std::size_t i = 0; i < view.groups.size(); ++i)
@@ -583,7 +589,8 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
             optional.push_back(i);
         }
     }
-    const bool wantsInterior = insideBuilding || camera.cutFloor.has_value();
+    // Close to the building the rooms behind the glass are wanted too, nearest floors first while the budget allows.
+    const bool wantsInterior = insideBuilding || camera.cutFloor.has_value() || (!box.empty() && farDistance <= kFarFactor * std::max(buildingSize, 1.0));
     if (!wantsInterior)
         optional.clear();
     std::stable_sort(optional.begin(), optional.end(), [&](std::size_t a, std::size_t b) {

@@ -73,6 +73,7 @@ struct ViewTexture {
     std::filesystem::path full;                     // the library file
     std::filesystem::path display;                  // <cache>/<hash>_<size>.png; equals full when it is small enough
     int displaySize = 0;
+    int fullSize = 0;                               // the longest side of the library file in pixels, 0 when not known
 
     bool operator==(const ViewTexture&) const = default;
 };
