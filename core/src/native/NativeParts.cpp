@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <tuple>
 
 namespace plynth {
@@ -24,10 +25,11 @@ std::string safeStem(std::string_view stem)
     return out.empty() ? std::string("Building") : out;
 }
 
-// The kind the placements file gives a library asset: items and set dressing as they are, every part kind as part.
+// The kind the placements file gives a library asset: the kinds the engine side knows as they are, any other as part.
 std::string fileKind(const std::string& kind)
 {
-    return kind == "item" || kind == "dressing" ? kind : std::string("part");
+    static const std::set<std::string> named{"item", "dressing", "door", "window", "stair", "railing"};
+    return named.count(kind) != 0 ? kind : std::string("part");
 }
 
 }

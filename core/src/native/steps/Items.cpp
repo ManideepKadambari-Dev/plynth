@@ -1,25 +1,102 @@
+#include "AssetPlacement.h"
+#include "StepKit.h"
 #include "StepSupport.h"
 
 #include "../ConvertSupport.h"
 #include "../UvFix.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LibraryGlb.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <cctype>
 #include <map>
+#include <optional>
 #include <set>
 #include <oneapi/tbb/parallel_for.h>
 
 namespace plynth {
 
+namespace nativesteps {
+
 namespace {
 
-using namespace nativegeo;
-using namespace nativesteps;
-
 constexpr double kDegrees = 57.295779513082320876;
+constexpr std::string_view kLibraryLook = "library:";
 
-// Column major product a * b.
+LibraryAssetVariant variantOf(const AssetPlacement& placement)
+{
+    LibraryAssetVariant variant;
+    variant.hiddenParts = placement.hiddenParts;
+    std::sort(variant.hiddenParts.begin(), variant.hiddenParts.end());
+    for (const ItemMaterialBuild& m : placement.materials) {
+        if (!m.material.empty()) variant.materials.push_back({m.slot, m.material});
+    }
+    std::sort(variant.materials.begin(), variant.materials.end());
+    return variant;
+}
+
+// "chair_oak" gives "ChairOak", the start of the names of an asset's slots.
+std::string pascalOf(const std::string& text)
+{
+    std::string out;
+    bool upper = true;
+    for (const char c : text) {
+        if (!std::isalnum(static_cast<unsigned char>(c))) {
+            upper = true;
+            continue;
+        }
+        out.push_back(upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c);
+        upper = false;
+    }
+    return out.empty() ? std::string("Asset") : out;
+}
+
+// The slot name of an asset's material in the building: "<Asset>_<material>" with letters, digits and "_" only.
+std::string slotNameOf(const std::string& asset, const std::string& slot)
+{
+    std::string out = pascalOf(asset) + "_";
+    const std::size_t start = out.size();
+    // One character, not one byte, becomes one underscore.
+    for (const char c : slot) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80 && byte < 0xC0) continue;
+        out.push_back(byte < 0x80 && std::isalnum(byte) ? c : '_');
+    }
+    return out.size() == start ? out + "Material" : out;
+}
+
+bool sameWord(const std::string& a, const std::string& b)
+{
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+    });
+}
+
+// Adds a material of an asset to the scene under a key that names the asset, and gives its place in the scene.
+std::size_t mergeMaterial(NativeScene& scene, const NativeMaterial& material, const std::string& asset)
+{
+    std::string key = std::string(kAssetMaterialPrefix) + asset + ":" + (material.key.empty() ? material.slot : material.key);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto found = std::find_if(scene.materials.begin(), scene.materials.end(), [&](const NativeMaterial& m) { return m.key == key; });
+        if (found == scene.materials.end()) break;
+        if (found->hash == material.hash) return static_cast<std::size_t>(found - scene.materials.begin());
+        key += "_" + material.hash.substr(0, 6);
+    }
+    NativeMaterial copy = material;
+    copy.key = key;
+    const std::string wanted = slotNameOf(asset, material.slot.empty() ? material.key : material.slot);
+    // Engines read slot names without their case, so two materials of an asset never share one.
+    const auto taken = [&](const std::string& name) {
+        return std::any_of(scene.materials.begin(), scene.materials.end(), [&](const NativeMaterial& m) { return sameWord(m.slot, name); });
+    };
+    copy.slot = wanted;
+    for (int n = 2; taken(copy.slot); ++n) copy.slot = wanted + "_" + std::to_string(n);
+    scene.materials.push_back(std::move(copy));
+    return scene.materials.size() - 1;
+}
+
+}
+
 NativeMatrix multiply(const NativeMatrix& a, const NativeMatrix& b)
 {
     NativeMatrix r{};
@@ -33,7 +110,6 @@ NativeMatrix multiply(const NativeMatrix& a, const NativeMatrix& b)
     return r;
 }
 
-// Where an asset goes: location, a turn of x then y then z (in radians) and a scale along its own axes.
 NativeMatrix placementMatrix(Vec3 location, double rx, double ry, double rz, Vec3 scale)
 {
     AssemblyTransform t;
@@ -43,62 +119,14 @@ NativeMatrix placementMatrix(Vec3 location, double rx, double ry, double rz, Vec
     return nativeMatrix(t);
 }
 
-// What one asset placement needs besides its matrix.
-struct Placement {
-    std::string asset;
-    NativeMatrix matrix = kNativeIdentity;
-    std::vector<ItemMaterialBuild> materials;
-    std::vector<std::string> hiddenParts;
-    std::string object;   // the object name for a single node asset
-    std::string kind;
-    Id id;
-    Id floor;
-    std::string group = "props";
-    bool interior = true;
-};
-
-LibraryAssetVariant variantOf(const Placement& placement)
-{
-    LibraryAssetVariant variant;
-    variant.hiddenParts = placement.hiddenParts;
-    std::sort(variant.hiddenParts.begin(), variant.hiddenParts.end());
-    for (const ItemMaterialBuild& m : placement.materials) {
-        if (!m.material.empty()) variant.materials.push_back({m.slot, m.material});
-    }
-    std::sort(variant.materials.begin(), variant.materials.end());
-    return variant;
-}
-
-// Adds a material of an asset to the scene under a key that names the asset, and gives the key.
-std::string mergeMaterial(NativeScene& scene, const NativeMaterial& material, const std::string& asset)
-{
-    std::string key = "asset:" + asset + ":" + (material.key.empty() ? material.slot : material.key);
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        const auto found = std::find_if(scene.materials.begin(), scene.materials.end(), [&](const NativeMaterial& m) { return m.key == key; });
-        if (found == scene.materials.end()) break;
-        if (found->hash == material.hash) return key;
-        key += "_" + material.hash.substr(0, 6);
-    }
-    NativeMaterial copy = material;
-    copy.key = key;
-    // Slot names follow the naming rules: letters, digits and underscore only.
-    std::string slot = material.slot.empty() ? material.key : material.slot;
-    for (char& c : slot) {
-        if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
-    }
-    copy.slot = slot.empty() ? "Material" : slot;
-    scene.materials.push_back(std::move(copy));
-    return key;
-}
-
 // Reads an asset (and converts it first when it has no asset.glb) once per variant.
-class AssetCache {
+class AssetPlacer::Cache {
 public:
-    explicit AssetCache(NativeBuildContext& context) : context_(context) {}
+    Cache(NativeBuildContext& context, std::string_view step, bool quiet) : context_(context), step_(step), quiet_(quiet) {}
 
     // An asset.glb that is older than asset.blend, or made from a different asset.blend (its source hash differs), is
     // converted again once for the build. When that cannot be done the old file is used and a warning says so.
-    void refreshStaleGlb(const LibraryPaths& library, const Placement& placement)
+    void refreshStaleGlb(const LibraryPaths& library, const AssetPlacement& placement)
     {
         if (!checked_.insert(placement.asset).second) return;
         if (assetGlbState(library, placement.asset) == AssetGlbState::Missing) return;
@@ -119,45 +147,41 @@ public:
             addProblem(context_, "asset_glb_stale", BuildSeverity::Warning,
                        "The asset " + placement.asset + " changed since asset.glb was made and could not be converted again, so the old file is used: " +
                            converted.status.message,
-                       placement.floor, placement.id, "items");
+                       placement.floor, placement.id, step_);
         }
     }
 
-    // The scene of the asset with the variant, or null with a problem reported.
-    const NativeScene* get(const Placement& placement, const LibraryAssetVariant& variant, const std::string& variantName)
+    // What came of reading an asset with a variant: its scene, or the code and message of why it could not be read.
+    struct Loaded {
+        std::optional<NativeScene> scene;
+        std::string code;
+        std::string message;
+    };
+
+    // The asset with the variant, read the first time it is asked for. A failure is reported then, unless the cache is quiet.
+    const Loaded& get(const AssetPlacement& placement)
     {
-        const std::string key = placement.asset + "|" + variantName;
-        if (const auto it = cache_.find(key); it != cache_.end()) return it->second ? &*it->second : nullptr;
-        const LibraryPaths& library = *context_.input->library;
-        refreshStaleGlb(library, placement);
-        GlbRead read = readLibraryAsset(library, placement.asset, variant);
-        if (read.status.code == ErrorCode::NotFound) {
-            const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
-            if (converted.status.ok()) {
-                read = readLibraryAsset(library, placement.asset, variant);
-            } else {
-                addProblem(context_, "asset_not_converted", BuildSeverity::Error,
-                           "The asset " + placement.asset + " has no asset.glb yet and could not be converted: " + converted.status.message,
-                           placement.floor, placement.id, "items");
-                cache_[key] = std::nullopt;
-                return nullptr;
-            }
+        const LibraryAssetVariant variant = variantOf(placement);
+        const std::string key = keyOf(placement.asset, variant);
+        if (const auto it = cache_.find(key); it != cache_.end()) return it->second;
+        Loaded& loaded = cache_[key];
+        if (!context_.input->library) {
+            loaded.code = "asset_load_failed";
+            loaded.message = "The asset " + placement.asset + " could not be read: there is no library.";
+        } else {
+            load(placement, variant, loaded);
         }
-        if (!read.status.ok()) {
-            addProblem(context_, "asset_load_failed", BuildSeverity::Error,
-                       "The asset " + placement.asset + " could not be read: " + read.status.message, placement.floor, placement.id, "items");
-            cache_[key] = std::nullopt;
-            return nullptr;
+        if (!loaded.scene && !quiet_) {
+            addProblem(context_, loaded.code, BuildSeverity::Error, loaded.message, placement.floor, placement.id, step_);
         }
-        hashMeshes(read.scene);
-        cache_[key] = std::move(read.scene);
-        return &*cache_[key];
+        return loaded;
     }
 
     // Reads every distinct asset and variant of the placements at once, on all cores, before they are placed one by
     // one. An asset that fails here is read again later, so its problem is reported in order as before.
-    void prefetch(const std::vector<Placement>& placements)
+    void prefetch(const std::vector<AssetPlacement>& placements)
     {
+        if (!context_.input->library) return;
         struct Job {
             std::string key;
             std::string asset;
@@ -166,85 +190,233 @@ public:
         };
         std::vector<Job> jobs;
         std::set<std::string> seen;
-        for (const Placement& p : placements) {
+        for (const AssetPlacement& p : placements) {
             LibraryAssetVariant variant = variantOf(p);
-            std::string key = p.asset + "|" + libraryVariantName(variant);
+            std::string key = keyOf(p.asset, variant);
             if (cache_.count(key) == 0 && seen.insert(key).second) jobs.push_back({std::move(key), p.asset, std::move(variant), {}});
         }
         const LibraryPaths& library = *context_.input->library;
         tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t i) {
             jobs[i].read = readLibraryAsset(library, jobs[i].asset, jobs[i].variant);
-            if (jobs[i].read.status.ok()) hashMeshes(jobs[i].read.scene);
+            if (jobs[i].read.status.ok()) repairUvs(jobs[i].read.scene);
         });
         for (Job& job : jobs) {
-            if (job.read.status.ok()) cache_[job.key] = std::move(job.read.scene);
+            if (job.read.status.ok()) cache_[job.key].scene = std::move(job.read.scene);
         }
     }
 
-private:
-    // Works out each mesh's hash once, so placing an asset again never hashes it again.
-    static void hashMeshes(NativeScene& scene)
+    // The nodes of the asset with their slots named and their materials added to the scene. Empty when it cannot be read.
+    std::vector<AssetNode> nodes(const AssetPlacement& placement)
     {
-        tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t i) {
-            // An asset converted before UVs were repaired at conversion is repaired here.
-            if (nativeuv::fixMeshUvs(scene.meshes[i]) > 0) scene.meshes[i].hash.clear();
-            if (scene.meshes[i].hash.empty()) setMeshHash(scene.meshes[i]);
-        });
+        const Loaded& loaded = get(placement);
+        if (!loaded.scene) return {};
+        const NativeScene& asset = *loaded.scene;
+        const std::string variantName = libraryVariantName(variantOf(placement));
+        std::vector<AssetNode> out;
+        for (std::size_t n = 0; n < asset.instances.size(); ++n) {
+            const NativeInstance& node = asset.instances[n];
+            if (node.mesh >= asset.meshes.size()) continue;
+            AssetNode made;
+            made.part = node.object.empty() ? std::to_string(n + 1) : node.object;
+            made.transform = node.transform;
+            made.mesh = asset.meshes[node.mesh];
+            const bool swapped = nameSlots(placement, asset, node, made);
+            made.mesh.name = "SM_" + convert::partName(placement.asset + "_" + made.part);
+            if (swapped) made.mesh.name += "_" + variantName;
+            if (placement.walkThrough && (made.mesh.collision != AssemblyCollision::None || !made.mesh.hulls.empty())) {
+                made.mesh.collision = AssemblyCollision::None;
+                made.mesh.hulls.clear();
+                made.mesh.name += "_open";
+            }
+            out.push_back(std::move(made));
+        }
+        tbb::parallel_for(std::size_t(0), out.size(), [&](std::size_t i) { setMeshHash(out[i].mesh); });
+        return out;
+    }
+
+    // One node of an asset that is already in the scene.
+    struct Shared {
+        std::string part;
+        NativeMatrix transform = kNativeIdentity;
+        std::size_t mesh = 0;
+        std::vector<std::string> materials;
+    };
+
+    // The nodes of the asset as meshes of the scene, added the first time a variant is placed.
+    const std::vector<Shared>& shared(const AssetPlacement& placement)
+    {
+        const std::string key = keyOf(placement.asset, variantOf(placement)) + (placement.walkThrough ? "|open" : "");
+        if (const auto it = shared_.find(key); it != shared_.end()) return it->second;
+        std::vector<Shared>& list = shared_[key];
+        for (AssetNode& node : nodes(placement)) {
+            // Two parts of one name with different meshes keep apart, since an engine names a mesh asset by it.
+            const std::string wanted = node.mesh.name;
+            const auto taken = [&] {
+                return std::any_of(context_.scene.meshes.begin(), context_.scene.meshes.end(),
+                                   [&](const NativeMesh& m) { return m.name == node.mesh.name && m.hash != node.mesh.hash; });
+            };
+            for (int n = 2; taken(); ++n) node.mesh.name = wanted + "_" + std::to_string(n);
+            const std::size_t index = addSceneMesh(context_.scene, std::move(node.mesh));
+            list.push_back({std::move(node.part), node.transform, index, std::move(node.materials)});
+        }
+        return list;
+    }
+
+    NativeBuildContext& context() { return context_; }
+
+private:
+    static std::string keyOf(const std::string& asset, const LibraryAssetVariant& variant)
+    {
+        return asset + "|" + libraryVariantName(variant);
+    }
+
+    void load(const AssetPlacement& placement, const LibraryAssetVariant& variant, Loaded& loaded)
+    {
+        const LibraryPaths& library = *context_.input->library;
+        refreshStaleGlb(library, placement);
+        GlbRead read = readLibraryAsset(library, placement.asset, variant);
+        if (read.status.code == ErrorCode::NotFound && assetGlbState(library, placement.asset) == AssetGlbState::Missing) {
+            const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
+            if (!converted.status.ok()) {
+                loaded.code = "asset_not_converted";
+                loaded.message = "The asset " + placement.asset + " has no asset.glb yet and could not be converted: " + converted.status.message;
+                return;
+            }
+            read = readLibraryAsset(library, placement.asset, variant);
+        }
+        if (!read.status.ok() && !variant.materials.empty()) {
+            // A material that cannot be read leaves the asset its own.
+            LibraryAssetVariant own = variant;
+            own.materials.clear();
+            GlbRead plain = readLibraryAsset(library, placement.asset, own);
+            if (plain.status.ok()) {
+                addProblem(context_, "material_failed", BuildSeverity::Warning,
+                           "A material chosen for the asset " + placement.asset + " could not be loaded, so it keeps its own: " + read.status.message,
+                           placement.floor, placement.id, step_);
+                read = std::move(plain);
+            }
+        }
+        if (!read.status.ok()) {
+            loaded.code = "asset_load_failed";
+            loaded.message = "The asset " + placement.asset + " could not be read: " + read.status.message;
+            return;
+        }
+        repairUvs(read.scene);
+        loaded.scene = std::move(read.scene);
+    }
+
+    // An asset converted before UVs were repaired at conversion is repaired here.
+    static void repairUvs(NativeScene& scene)
+    {
+        tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t i) { nativeuv::fixMeshUvs(scene.meshes[i]); });
+    }
+
+    // Puts the asset's name in front of every slot of a node and adds the materials they show to the scene. A slot with a
+    // library material on it is named by that material, so the variant's mesh is one of its own in an engine too. True when
+    // the node has such a slot.
+    bool nameSlots(const AssetPlacement& placement, const NativeScene& asset, const NativeInstance& node, AssetNode& made)
+    {
+        bool swapped = false;
+        bool clear = false;
+        std::map<std::string, std::string> keyOfSlot;
+        for (std::size_t s = 0; s < made.mesh.submeshes.size(); ++s) {
+            NativeSubmesh& submesh = made.mesh.submeshes[s];
+            const NativeMaterial* shown = nullptr;
+            const bool named = s < node.materials.size() && !node.materials[s].empty();
+            for (const NativeMaterial& m : asset.materials) {
+                if (named ? m.key == node.materials[s] : m.slot == submesh.slot) {
+                    shown = &m;
+                    break;
+                }
+            }
+            if (!shown) {
+                submesh.slot = slotNameOf(placement.asset, submesh.slot);
+                continue;
+            }
+            NativeMaterial look = *shown;
+            if (look.key.rfind(kLibraryLook, 0) == 0) {
+                swapped = true;
+                look.slot = look.library;
+                for (const ItemMaterialBuild& m : placement.materials) {
+                    if (m.material == look.library && !m.buildSlot.empty()) look.slot = m.buildSlot;
+                }
+            }
+            const NativeMaterial& merged = context_.scene.materials[mergeMaterial(context_.scene, look, placement.asset)];
+            clear = clear || merged.alpha == NativeAlpha::Blend;
+            submesh.slot = merged.slot;
+            keyOfSlot[merged.slot] = merged.key;
+        }
+        // Slots that now show one material are one slot.
+        std::set<std::string> distinct;
+        for (const NativeSubmesh& submesh : made.mesh.submeshes) distinct.insert(submesh.slot);
+        if (distinct.size() < made.mesh.submeshes.size()) nativekit::rebuildSubmeshes(made.mesh, nativekit::triangleSlots(made.mesh));
+        if (swapped) made.mesh.translucent = clear;
+        for (const NativeSubmesh& submesh : made.mesh.submeshes) {
+            const auto found = keyOfSlot.find(submesh.slot);
+            made.materials.push_back(found == keyOfSlot.end() ? std::string() : found->second);
+        }
+        return swapped;
     }
 
     NativeBuildContext& context_;
-    std::map<std::string, std::optional<NativeScene>> cache_;
+    std::string step_;
+    bool quiet_;
+    std::map<std::string, Loaded> cache_;
+    std::map<std::string, std::vector<Shared>> shared_;
     std::set<std::string> checked_;
 };
 
-// Places every node of an asset as an instance of its mesh. False when the asset could not be read.
-bool place(NativeBuildContext& context, AssetCache& cache, const Placement& placement)
+AssetPlacer::AssetPlacer(NativeBuildContext& context, std::string_view step, bool quiet) : cache_(std::make_unique<Cache>(context, step, quiet)) {}
+
+AssetPlacer::~AssetPlacer() = default;
+
+void AssetPlacer::prefetch(const std::vector<AssetPlacement>& placements)
 {
-    const LibraryAssetVariant variant = variantOf(placement);
-    const std::string variantName = libraryVariantName(variant);
-    const NativeScene* asset = cache.get(placement, variant, variantName);
-    if (!asset) return false;
-    for (std::size_t n = 0; n < asset->instances.size(); ++n) {
-        const NativeInstance& node = asset->instances[n];
-        if (node.mesh >= asset->meshes.size()) continue;
-        const NativeMesh& source = asset->meshes[node.mesh];
-        const std::string partLabel = node.object.empty() ? std::to_string(n + 1) : node.object;
-        const std::string meshName = "SM_" + convert::partName(placement.asset + "_" + partLabel);
-        std::size_t meshIndex = 0;
-        if (const auto found = source.hash.empty() ? std::nullopt : findSceneMesh(context.scene, source.hash)) {
-            meshIndex = *found;
-        } else {
-            NativeMesh mesh = source;
-            mesh.name = meshName;
-            if (mesh.hash.empty()) setMeshHash(mesh);
-            meshIndex = addSceneMesh(context.scene, std::move(mesh));
-        }
+    cache_->prefetch(placements);
+}
+
+std::string AssetPlacer::problemOf(const AssetPlacement& placement)
+{
+    const Cache::Loaded& loaded = cache_->get(placement);
+    return loaded.scene ? std::string() : loaded.message;
+}
+
+std::vector<AssetNode> AssetPlacer::nodes(const AssetPlacement& placement)
+{
+    return cache_->nodes(placement);
+}
+
+bool AssetPlacer::place(const AssetPlacement& placement)
+{
+    if (!cache_->get(placement).scene) return false;
+    const std::string variantName = libraryVariantName(variantOf(placement));
+    const std::vector<Cache::Shared>& nodes = cache_->shared(placement);
+    NativeScene& scene = cache_->context().scene;
+    for (const Cache::Shared& node : nodes) {
         NativeInstance instance;
-        instance.mesh = meshIndex;
+        instance.mesh = node.mesh;
         instance.transform = multiply(placement.matrix, node.transform);
-        instance.object = asset->instances.size() == 1 ? placement.object : placement.object + "_" + (node.object.empty() ? std::to_string(n + 1) : node.object);
+        instance.object = nodes.size() == 1 ? placement.object : placement.object + "_" + node.part;
         instance.kind = placement.kind;
         instance.id = placement.id;
         instance.floor = placement.floor;
         instance.group = placement.group;
         instance.interior = placement.interior;
-        for (const NativeSubmesh& submesh : source.submeshes) {
-            std::string key;
-            for (const NativeMaterial& m : asset->materials) {
-                if (m.slot == submesh.slot) {
-                    key = mergeMaterial(context.scene, m, placement.asset);
-                    break;
-                }
-            }
-            instance.materials.push_back(key);
-        }
+        instance.materials = node.materials;
         instance.tags = {"Plynth.Library", "Library.Asset:" + placement.asset};
         if (!variantName.empty()) instance.tags.push_back("Library.Variant:" + variantName);
         instance.library = NativeLibrarySource{placement.asset, variantName, std::string()};
-        context.scene.instances.push_back(std::move(instance));
+        scene.instances.push_back(std::move(instance));
     }
     return true;
 }
+
+}
+
+namespace {
+
+using namespace nativesteps;
+using Placement = AssetPlacement;
 
 class ItemsStep final : public NativeStep {
 public:
@@ -262,7 +434,7 @@ public:
         }) || std::any_of(plan.railingAssets.begin(), plan.railingAssets.end(), [](const auto& v) { return !v.empty(); }) ||
                          std::any_of(plan.partAssets.begin(), plan.partAssets.end(), [](const auto& v) { return !v.empty(); });
         if (!any || !context.input->library) return {};
-        AssetCache cache(context);
+        AssetPlacer placer(context, id());
         // Pass 0 lists the placements so their assets can be read together; pass 1 places them in plan order.
         std::vector<Placement> listed;
         for (int pass = 0; pass < 2; ++pass) {
@@ -271,11 +443,11 @@ public:
                 listed.push_back(p);
                 return;
             }
-            const bool placed = place(context, cache, p);
+            const bool placed = placer.place(p);
             if (placed && counter == 1) ++context.counts.items;
             if (placed && counter == 2) ++context.counts.stairs;
         };
-        if (pass == 1) cache.prefetch(listed);
+        if (pass == 1) placer.prefetch(listed);
         for (std::size_t f = 0; f < plan.floors.size(); ++f) {
             const FloorBuild& floor = plan.floors[f];
             for (const ItemBuild& item : floor.items) {
@@ -303,7 +475,6 @@ public:
                 p.kind = "stair";
                 p.id = stair.id;
                 p.floor = floor.id;
-                p.group = "shell";
                 p.interior = false;
                 visit(p, 2);
             }
@@ -316,7 +487,6 @@ public:
                     p.kind = "railing";
                     p.id = r.railing;
                     p.floor = floor.id;
-                    p.group = "shell";
                     p.interior = false;
                     visit(p, 0);
                 }
@@ -332,7 +502,6 @@ public:
                     p.kind = a.kind;
                     p.id = a.part;
                     p.floor = floor.id;
-                    p.group = "shell";
                     p.interior = false;
                     visit(p, 0);
                 }
