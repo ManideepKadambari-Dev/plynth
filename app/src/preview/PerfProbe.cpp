@@ -17,17 +17,26 @@
 #include <QVector3D>
 
 #ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <dbghelp.h>
 #include <psapi.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <thread>
 
 namespace plynth::app {
 
 namespace {
+
+// A pause of the window's thread longer than this is a stall.
+constexpr qint64 kStallMs = 50;
+// How long the window's thread must be free of stalls before the probe may quit.
+constexpr qint64 kCalmMs = 3000;
 
 class PerfProbe : public QObject {
 public:
@@ -42,9 +51,7 @@ public:
             orbitStart_ = orbit[0].toDouble();
             orbitSeconds_ = orbit[1].toDouble();
         }
-        const double quitAfter = qEnvironmentVariable("PLYNTH_PERF_QUIT").toDouble();
-        if (quitAfter > 0.0)
-            QTimer::singleShot(static_cast<int>(quitAfter * 1000.0), qApp, []() { QApplication::exit(0); });
+        quitAfterMs_ = static_cast<qint64>(qEnvironmentVariable("PLYNTH_PERF_QUIT").toDouble() * 1000.0);
 #ifdef Q_OS_WIN
         mainThread_ = OpenThread(THREAD_ALL_ACCESS, FALSE, GetCurrentThreadId());
         watchdog_ = std::thread([this]() { watch(); });
@@ -65,6 +72,18 @@ public:
         connect(tick_, &QTimer::timeout, this, &PerfProbe::onTick);
         tick_->start();
     }
+
+    // Writes a named line with the worst pause since the last one and starts counting anew.
+    void mark(const QString& text)
+    {
+        const qint64 now = clock_.elapsed();
+        noteStall(now);
+        write(QStringLiteral("%1 (worst stall before this: %2 ms)").arg(text).arg(worstStall_));
+        worstStall_ = 0;
+    }
+
+    // Counts what is still being measured.
+    void setBusy(bool on) { busy_ = std::max(0, busy_ + (on ? 1 : -1)); }
 
     ~PerfProbe() override
     {
@@ -140,6 +159,18 @@ private:
         out.flush();
     }
 
+    // Logs the pause since the last look when it was a stall.
+    void noteStall(qint64 now)
+    {
+        const qint64 gap = now - last_;
+        last_ = now;
+        if (gap <= kStallMs)
+            return;
+        write(QStringLiteral("stall %1 ms").arg(gap));
+        lastStall_ = now;
+        worstStall_ = std::max(worstStall_, gap);
+    }
+
     ModelView* nativeView()
     {
         for (ModelView* view : qApp->activeWindow() != nullptr ? qApp->activeWindow()->findChildren<ModelView*>()
@@ -153,10 +184,15 @@ private:
     {
         const qint64 now = clock_.elapsed();
         tickAt_ = now;
-        const qint64 gap = now - last_;
-        last_ = now;
-        if (gap > 50)
-            write(QStringLiteral("stall %1 ms").arg(gap));
+        noteStall(now);
+        // The time to quit can pass inside one long stall. The window thread has to be calm for a while first, so the
+        // stall and what follows it are always in the log.
+        if (quitAfterMs_ > 0 && busy_ == 0 && now >= quitAfterMs_ && now - lastStall_ >= kCalmMs) {
+            quitAfterMs_ = 0;
+            write(QStringLiteral("done, worst stall since the last mark %1 ms").arg(worstStall_));
+            QApplication::exit(0);
+            return;
+        }
         if (now - lastSecond_ >= 1000) {
             lastSecond_ = now;
             ModelView* view = nativeView();
@@ -203,6 +239,10 @@ private:
     QElapsedTimer clock_;
     QTimer* tick_ = nullptr;
     qint64 last_ = 0;
+    qint64 lastStall_ = 0;
+    qint64 worstStall_ = 0;
+    qint64 quitAfterMs_ = 0;
+    int busy_ = 0;
     qint64 lastSecond_ = 0;
     int frames_ = 0;
     bool firstFrame_ = false;
@@ -222,13 +262,29 @@ private:
 #endif
 };
 
+QPointer<PerfProbe> currentProbe;
+
 }
 
 void installPerfProbe(QObject* parent)
 {
     const QString file = qEnvironmentVariable("PLYNTH_PERF");
     if (!file.isEmpty())
-        new PerfProbe(file, parent);
+        currentProbe = new PerfProbe(file, parent);
+}
+
+// Passes the line to the probe that runs, if one does.
+void markPerf(const QString& text)
+{
+    if (currentProbe)
+        currentProbe->mark(text);
+}
+
+// Passes it to the probe that runs, if one does.
+void setPerfBusy(bool on)
+{
+    if (currentProbe)
+        currentProbe->setBusy(on);
 }
 
 }
