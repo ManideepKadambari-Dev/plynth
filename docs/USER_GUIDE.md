@@ -2414,7 +2414,7 @@ The picture files you gave Plynth are never changed. Only the copies in `Texture
 
 **What the Unreal Engine link adds.** The plain GLB stays as it is. When you send to Unreal, the link also:
 
-- Writes each repeated item, such as ten identical chairs or the windows of one kind, once, (this choice is not applied by the native export yet, and the export report says so). Their places would be in `<Name>_instances.json`. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window uses a mirrored copy of the mesh. An item with its own look, or an asset used only once, stays a real copy in its group.
+- Writes each repeated item, such as ten identical chairs or the windows of one kind, once. The native build already keeps every equal mesh once and places it by transform, so a GLB and the Plynth Link bundle hold one mesh for all its copies, and the export report's `weight.cuts.shared_meshes` says how many copies were saved. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window is its own mesh.
 - Turns Nanite on for every mesh it sends, the small parts, kit pieces and door leaves included, except those with see-through faces. Glass cannot use Nanite, so it goes into its own mesh. Nanite keeps every triangle, and the fallback mesh is built at full detail.
 - Splits a building into one mesh for each floor, and glass apart, with no more than 64 material slots on any one mesh, so every mesh can use Nanite.
 - Sets collision to simple shapes used as complex, so the engine keeps the collision made from the building and does not read the render mesh.

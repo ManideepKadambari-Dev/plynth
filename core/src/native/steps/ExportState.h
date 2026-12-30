@@ -6,6 +6,7 @@
 #include "plynth/core/Kit.h"
 #include "plynth/core/Library.h"
 #include "plynth/core/native/NativeKit.h"
+#include "plynth/core/native/NativeMesh.h"
 #include "plynth/core/native/LinkBundle.h"
 
 #include <filesystem>
@@ -22,7 +23,11 @@ struct State {
     bool link = false;                      // an engine link's output folder, not a plain export
     bool embedTextures = false;
     bool lods = false;
+    bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
+    bool splitInterior = false;             // rooms as separate meshes (shaping or the project's shared export options)
+    bool exteriorOnly = false;              // also the outside only version
     std::filesystem::path staging;          // where new files are written first
+    std::filesystem::path work;             // build/export_work, for pictures made on the way
     std::filesystem::path outputRoot;       // the folder the files end up in
     std::vector<ExportGroup> groups;        // plain export: the files to write
     std::optional<LibraryPaths> library;
@@ -44,6 +49,15 @@ struct State {
     std::string libraryManifestName;        // <Stem>_library.json when the building uses library assets, else empty
     int libraryMade = 0;                    // library assets whose cache folder this send wrote
     int libraryReused = 0;                  // library assets whose cache folder was already right
+    std::optional<ExportInteriorSplit> interiorSplit; // how the faces were told inside from outside; set when asked for
+    std::optional<NativeMesh> exteriorMesh; // the outside only version's mesh, in world coordinates; written by exterior_only
+    std::string exteriorFileName;           // <Stem>_Exterior.glb, once written
+    std::string exteriorDataName;           // <stem>_exterior.json, once written
+    long long exteriorTriangles = 0;
+    long long exteriorBackPlanes = 0;
+    std::map<std::string, long long> ormSourcePixels; // packed picture hash to the pixels of the separate maps it holds
+    int packedOrm = 0;                      // materials whose maps were packed into one ORM image
+    long long ormSavedBytes = 0;            // texture memory the packed images save in an engine
     int meshesWritten = 0;
     int meshesKept = 0;
     bool kitWritten = false;                // the kit is in the scene and its layout is in staging
