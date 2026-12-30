@@ -246,6 +246,7 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
         out.components.push_back(std::move(component));
     }
     for (const AssemblyComponent& other : scene.others) out.components.push_back(other);
+    out.shadowOverlap = assemblyShadowOverlap(out);
     return out;
 }
 

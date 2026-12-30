@@ -251,6 +251,9 @@ struct AssemblyExtras {
 AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan, const std::string& stripMaterialKey,
                                   const LightBudgetPlan* lights = nullptr);
 
+// The most lights that cast shadows whose reach holds one place: what Virtual Shadow Maps draw on one pixel at worst.
+int assemblyShadowOverlap(const ExportAssembly& assembly);
+
 // The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.
 Json exportAssemblyToJson(const ExportAssembly& assembly);
 

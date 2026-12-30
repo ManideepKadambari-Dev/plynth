@@ -199,6 +199,7 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(request.lightRules.unreal);
     number(request.lightRules.shadowsPerRoom);
     number(request.lightRules.allShadows);
+    text(lightBudgetToJson(request.project.settings.budget.lightBudget).dump());
     number(request.lods ? (*request.lods ? 1 : 2) : 0);
     number(request.library ? 1 : 0);
     return sha.finish();
@@ -264,6 +265,55 @@ const char* stageMessage(ExportStage stage)
     case ExportStage::Done: return "The export is done.";
     }
     return "";
+}
+
+// The rooms and lights of the built plan and the light plan an Unreal send follows: which lights are real, which
+// cast shadows and how far each reaches.
+struct SendLights {
+    Project built;
+    BuildPlan geometry;
+    GameplayData data;
+    LightBudgetPlan plan;
+};
+
+SendLights sendLights(const ExportRequest& request, const std::optional<BuiltPlan>& builtPlan)
+{
+    SendLights out;
+    out.built = request.project;
+    if (builtPlan) out.built.plan = builtPlan->plan;
+    std::unique_ptr<AssetCatalog> assetCatalog;
+    if (request.library) {
+        Status opened;
+        assetCatalog = AssetCatalog::open(*request.library, opened);
+    }
+    out.geometry = makeBuildPlan(out.built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
+    std::vector<GameplayLight> lights = planLights(out.built.plan);
+    std::set<Id> lampIds;
+    for (const std::vector<SpotLight>& floor : out.geometry.spotLights) {
+        for (const SpotLight& spot : floor) lampIds.insert(spot.id);
+    }
+    std::erase_if(lights, [&](const GameplayLight& light) { return lampIds.count(light.id) > 0; });
+    for (GameplayLight& strip : planStripLights(out.built.plan, out.geometry.stripLights)) lights.push_back(std::move(strip));
+    for (GameplayLight& spot : planSpotLights(out.built.plan, out.geometry.spotLights)) lights.push_back(std::move(spot));
+    out.data = gameplayData(request.project.settings.name, out.built.plan, out.geometry.floors, lights);
+    LightRules rules = request.lightRules;
+    rules.unreal = true;
+    out.plan = planLightBudget(out.data, request.project.settings.budget.lightBudget, rules);
+    return out;
+}
+
+// Remakes the lights, markers, glow and tags of a scene with the light plan, as the export assembly made them before
+// the native build: without it every light of the build casts shadows and Virtual Shadow Maps overflow in a
+// furnished room.
+void applyLightPlan(NativeScene& scene, const SendLights& lights)
+{
+    bool stripSlot = false;
+    for (const NativeMaterial& m : scene.materials) stripSlot = stripSlot || m.slot == "Light_Strip" || m.key == "Light_Strip";
+    AssemblyExtras extras = makeAssemblyExtras(lights.built, lights.geometry, stripSlot ? "Light_Strip" : std::string(), &lights.plan);
+    scene.others = std::move(extras.components);
+    scene.glow = std::move(extras.glow);
+    scene.tags = std::move(extras.tags);
+    if (scene.tags.empty()) scene.tags.push_back("Plynth.Building");
 }
 
 }
@@ -516,6 +566,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     NativeBuildContext context;
     context.input = &input;
     context.scene = std::move(read.scene);
+    // An Unreal send's lights follow the light plan: the link's shadows per room or the project's light budget.
+    std::optional<SendLights> lights;
+    if (link) {
+        lights = sendLights(request, builtPlan);
+        applyLightPlan(context.scene, *lights);
+    }
     // A plain export carries no engine prefix on its mesh names.
     if (!link) {
         for (NativeMesh& mesh : context.scene.meshes) {
@@ -680,26 +736,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         const fs::path gameplayFile = exportDir / pathFromUtf8(stem + std::string(kGameplayFileSuffix));
         report.gameplay.enabled = link && request.gameplay;
         if (report.gameplay.enabled) {
-            Project built = request.project;
-            if (builtPlan) built.plan = builtPlan->plan;
-            std::unique_ptr<AssetCatalog> assetCatalog;
-            if (request.library) {
-                Status assetsOpened;
-                assetCatalog = AssetCatalog::open(*request.library, assetsOpened);
-            }
-            const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
-            std::vector<GameplayLight> lights = planLights(built.plan);
-            std::set<Id> lampIds;
-            for (const std::vector<SpotLight>& floor : geometry.spotLights) {
-                for (const SpotLight& spot : floor) lampIds.insert(spot.id);
-            }
-            std::erase_if(lights, [&](const GameplayLight& light) { return lampIds.count(light.id) > 0; });
-            for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
-            for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
-            const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
-            LightRules rules = request.lightRules;
-            rules.unreal = true;
-            const LightBudgetPlan lightPlan = planLightBudget(data, request.project.settings.budget.lightBudget, rules);
+            if (!lights) lights = sendLights(request, builtPlan);
+            const GameplayData& data = lights->data;
+            const LightBudgetPlan& lightPlan = lights->plan;
             const std::string text = gameplayToJson(data, lightPlan.enabled ? &lightPlan : nullptr).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
             if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
                 report.status = written;

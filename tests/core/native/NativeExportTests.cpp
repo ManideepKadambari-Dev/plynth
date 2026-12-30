@@ -1,3 +1,4 @@
+#include "../RoomFixtures.h"
 #include "NativeTestScene.h"
 
 #include <plynth/core/Build.h>
@@ -212,4 +213,44 @@ TEST_CASE("a material without a metallic roughness map keeps its values", "[core
     CHECK(e.settings.metallicScale == Catch::Approx(1.0));
     CHECK(e.settings.roughnessScale == Catch::Approx(1.0));
     CHECK(e.settings.occlusionStrength == Catch::Approx(1.0));
+}
+
+TEST_CASE("a native link export gives only one light of a room a shadow", "[core][native][export][lights]") {
+    Fixture f("nexport-lights");
+    f.project = splitHouseProject();
+    f.project.settings.name = "Sample";
+    Floor& floor = f.project.plan.floors[0];
+    Room room;
+    room.id = "r1";
+    room.walls = {"w1", "w7", "w5", "w6"};
+    floor.rooms = {room};
+    for (int i = 0; i < 4; ++i) {
+        LightMarker marker;
+        marker.id = "l" + std::to_string(i + 1);
+        marker.room = "r1";
+        marker.x = 0.8 + 0.5 * i;
+        marker.y = 2.0;
+        marker.z = 2.4;
+        floor.lights.push_back(marker);
+    }
+    ExportRequest r = f.request();
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.lightRules.unreal = true;
+    r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    std::ifstream file(report.assemblyFile, std::ios::binary);
+    const nlohmann::json assembly = nlohmann::json::parse(file);
+    int lights = 0;
+    int shadowed = 0;
+    for (const nlohmann::json& c : assembly.at("components")) {
+        if (c.value("kind", std::string()) != "light") continue;
+        ++lights;
+        if (c.value("cast_shadows", true)) ++shadowed;
+        CHECK(c.value("radius", 0.0) > 0.0);
+    }
+    CHECK(lights == 4);
+    CHECK(shadowed == 1);
+    CHECK(assembly.value("shadow_overlap", -1) == 1);
 }

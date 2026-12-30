@@ -1135,4 +1135,9 @@ AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan,
     return extras;
 }
 
+int assemblyShadowOverlap(const ExportAssembly& assembly)
+{
+    return shadowOverlap(assembly);
+}
+
 }
