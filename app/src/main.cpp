@@ -689,6 +689,8 @@ int main(int argc, char* argv[])
     parser.addOption(viewOption);
     parser.addOption(cameraOption);
     parser.addOption(homeOption);
+    QCommandLineOption openFromHomeOption(QStringLiteral("open-from-home"), QStringLiteral("Open a project as a click on its home screen card does. For checks only."), QStringLiteral("folder"));
+    parser.addOption(openFromHomeOption);
     QCommandLineOption helpPageOption(QStringLiteral("help-page"), QStringLiteral("Open the Help window at a page. For checks only."),
                                       QStringLiteral("id"));
     QCommandLineOption helpSearchOption(QStringLiteral("help-search"),
@@ -1428,6 +1430,8 @@ int main(int argc, char* argv[])
         placeFirstWindow(window);
     window.show();
     plynth::app::installPerfProbe(&window);
+    if (parser.isSet(openFromHomeOption))
+        QTimer::singleShot(1500, &window, [&window, folder = parser.value(openFromHomeOption)]() { window.openRecentForCheck(folder); });
     if (!quiet && !hasSize)
         QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
     if (!quiet)

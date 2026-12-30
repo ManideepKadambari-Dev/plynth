@@ -36,6 +36,8 @@ public:
     void setOpenProject(const QString& name);
     // Reads the recent list again, with the small pictures, without the rest of the page.
     void refreshRecent();
+    // Shows that a project is opening: the cards stop taking clicks and the clicked one says so. An empty folder ends it.
+    void setOpening(const QString& folder);
 
 signals:
     void newProjectRequested();
