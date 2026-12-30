@@ -9,6 +9,7 @@
 #include "plynth/core/native/NativeMesh.h"
 #include "plynth/core/native/LinkBundle.h"
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -24,6 +25,7 @@ struct State {
     bool embedTextures = false;
     bool lods = false;
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
+    bool removeHiddenFaces = false;         // the faces nobody can see go (HiddenFaces.h)
     bool splitInterior = false;             // rooms as separate meshes (shaping or the project's shared export options)
     bool exteriorOnly = false;              // also the outside only version
     bool atlas = false;                     // small library parts share atlas pages
@@ -42,6 +44,9 @@ struct State {
     std::string projectName;
 
     // Results.
+    long long hiddenFaces = 0;              // faces nobody can see that went, for every placement
+    long long hiddenTriangles = 0;          // their triangles
+    std::vector<std::array<Float3, 3>> hiddenWalls; // the ones that went from walls, in the world
     std::vector<ExportFileOutput> files;
     std::vector<std::string> emptyGroups;
     std::map<std::string, std::string> textureFile; // texture hash to its file inside the export folder, "Textures/x.png"

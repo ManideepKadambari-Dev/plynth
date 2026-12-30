@@ -264,7 +264,7 @@ BackPlane backPlaneOf(const std::vector<std::array<double, 3>>& points, std::arr
 }
 
 // The back planes of the openings in outside walls.
-std::vector<BackPlane> closeOpenings(const NativeScene& scene, const Zones& zones)
+std::vector<BackPlane> closeOpenings(const NativeScene& scene, const Zones& zones, const std::vector<std::array<Float3, 3>>& gone)
 {
     using Key = std::tuple<long long, long long, long long>;
     const auto keyOf = [](const std::array<double, 3>& p) {
@@ -289,6 +289,14 @@ std::vector<BackPlane> closeOpenings(const NativeScene& scene, const Zones& zone
                 edges[{a, b}] += 1;
             }
             walls.push_back(w);
+        }
+    }
+    for (const std::array<Float3, 3>& triangle : gone) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            Key a = keyOf(toArray(triangle[c]));
+            Key b = keyOf(toArray(triangle[(c + 1) % 3]));
+            if (b < a) std::swap(a, b);
+            edges[{a, b}] += 1;
         }
     }
     std::vector<BackPlane> planes;

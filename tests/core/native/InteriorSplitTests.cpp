@@ -1,6 +1,7 @@
 #include "NativeTestScene.h"
 #include "../SchemaSupport.h"
 
+#include "native/steps/HiddenFaces.h"
 #include "native/steps/MeshCut.h"
 #include "native/steps/Zones.h"
 
@@ -304,6 +305,31 @@ TEST_CASE("the back plane lies at the inside edge of the opening and faces out",
         CHECK(c.z <= 2.0f + 1e-4f);
     }
     CHECK(planes[0].normal.y == Approx(-1.0f));
+}
+
+TEST_CASE("wall tops that go under a roof do not move the back planes", "[core][native][zones][hidden]") {
+    NativeScene scene = roomScene();
+    nativecut::MeshJoin under;
+    face(under, "Exterior_Wall", {0, 0, -1}, {-0.5f, -0.5f, 3.0f}, {4.5f, -0.5f, 3.0f}, {4.5f, 4.5f, 3.0f}, {-0.5f, 4.5f, 3.0f});
+    NativeInstance roof;
+    roof.mesh = addSceneMesh(scene, under.finish("SM_Room_Roof"));
+    roof.object = "f1_Roof_00";
+    roof.kind = "roof";
+    roof.floor = "f1";
+    roof.group = "shell";
+    scene.instances.push_back(roof);
+    const std::vector<nativezone::BackPlane> before = nativezone::closeOpenings(scene, nativezone::classifyZones(scene));
+    REQUIRE(before.size() == 1);
+    // The four tops of the walls, two triangles each. The roof covers more than the walls, so it stays whole.
+    const nativehidden::HiddenFacesRemoved removed = nativehidden::removeHiddenFaces(scene);
+    CHECK(removed.triangles == 8);
+    REQUIRE(removed.walls.size() == 8);
+    for (const auto& triangle : removed.walls) {
+        for (const Float3& p : triangle) CHECK(p.z == 3.0f);
+    }
+    const std::vector<nativezone::BackPlane> after = nativezone::closeOpenings(scene, nativezone::classifyZones(scene), removed.walls);
+    REQUIRE(after.size() == 1);
+    for (std::size_t c = 0; c < 4; ++c) CHECK(after[0].corner[c] == before[0].corner[c]);
 }
 
 TEST_CASE("the tunnel axis and back plane rules", "[core][native][zones][nx339]") {

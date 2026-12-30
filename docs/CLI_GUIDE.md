@@ -6119,7 +6119,9 @@ plynth export --pack-orm
 
 ### export --keep-hidden-faces
 
-An export removes the faces nobody can see: wall ends buried in other walls, the underside of a floor lying on a slab, the underside of furniture standing on a floor and the back of an item flush on a wall. A face goes only when something opaque covers all of it, so the building looks the same and has fewer triangles. The answer's budget (`plynth export report`, `plynth export budget`) lists `hidden_faces_removed` and `hidden_triangles_removed`.
+An export removes the faces nobody can see: wall ends buried in other walls, wall tops under a roof, the foot of a stair on a floor, the underside of furniture standing on a floor and the back of an item flush on a wall. A face goes only when something opaque of the building covers all of it, so the building looks the same and has fewer triangles. Glass and cut-out materials cover nothing. Doors, windows and other fitted parts keep every face, and so do walls and slabs where they lie against each other. A mesh that is placed more than once loses only the faces that are hidden in every place, so it is still stored once. The answer's budget (`plynth export report`, `plynth export budget`) lists `hidden_faces_removed` and `hidden_triangles_removed`, counted for every placement.
+
+A send to Unreal Engine removes them too, except on library assets, which go as shared files.
 
 `plynth export --keep-hidden-faces` keeps every one of them for that export. Use it when the file is edited in another program and needs closed shapes. It belongs to `export` itself.
 

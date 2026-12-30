@@ -101,7 +101,7 @@ public:
                 for (std::size_t t = 0; t < outside.size(); ++t) outside[t] = zone.inside[t] ? 0 : 1;
                 join.add(scene.meshes[scene.instances[i].mesh], scene.instances[i].transform, outside);
             }
-            const std::vector<nativezone::BackPlane> planes = nativezone::closeOpenings(scene, zones);
+            const std::vector<nativezone::BackPlane> planes = nativezone::closeOpenings(scene, zones, state->hiddenWalls);
             for (const nativezone::BackPlane& plane : planes) {
                 const Float3 n = plane.normal;
                 const Float3 a = plane.corner[0];

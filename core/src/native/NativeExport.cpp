@@ -458,6 +458,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
         state.splitInterior = shaping.splitInterior || shared.splitInterior;
         state.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
+        state.removeHiddenFaces = shaping.removeHiddenFaces;
         state.packOrm = shaping.packOrm;
         state.atlas = shaping.atlas || shared.atlas;
         state.trimSheet = shaping.trimSheet || shared.trimSheets;
@@ -695,6 +696,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     measure.packedOrm = state.packedOrm;
     measure.ormSavedBytes = state.ormSavedBytes;
     report.budget = measureNativeBudget(measure);
+    report.budget.hiddenFacesRemoved = state.hiddenFaces;
+    report.budget.hiddenTrianglesRemoved = state.hiddenTriangles;
     if (!state.sheets.empty()) report.budget.sheets = state.sheets;
     report.weight = measureNativeWeight(measure, report.budget);
     report.checks.push_back(budgetCheck(report.budget, shaping));

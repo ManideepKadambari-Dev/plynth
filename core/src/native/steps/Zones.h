@@ -41,8 +41,9 @@ struct BackPlane {
 };
 
 // The back planes of every door and window opening in an outside wall: where the faces of the outside walls of the scene
-// leave an open edge around the opening, a plane at the mean depth of that edge.
-std::vector<BackPlane> closeOpenings(const NativeScene& scene, const Zones& zones);
+// leave an open edge around the opening, a plane at the mean depth of that edge. gone are triangles that were taken out of the
+// walls before, in the world: the edges they leave are not open.
+std::vector<BackPlane> closeOpenings(const NativeScene& scene, const Zones& zones, const std::vector<std::array<Float3, 3>>& gone = {});
 
 // The back plane of the open edge points of one opening and the horizontal direction that points out of the building.
 // Pure rules, tested on their own.
