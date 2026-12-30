@@ -8,6 +8,7 @@
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/UnrealLink.h>
+#include <plynth/core/UnrealPlugin.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -45,7 +46,8 @@ std::vector<std::string> quotedParts(const std::string& command)
 // Plays the Plynth script inside the fake editor: reads the job, checks it against the schema and writes a
 // result as the real script would. It remembers the assets and actors of earlier runs, so a second send updates.
 struct FakeLinkScript {
-    std::string mode = "ok"; // "ok", "folder_taken", "no_result" or "used_elsewhere" (a remove keeps the Blueprint)
+    std::string mode = "ok"; // "ok", "folder_taken", "plugin_not_loaded", "no_result" or "used_elsewhere" (a remove keeps
+                             // the Blueprint)
     std::mutex mutex;
     std::set<std::string> assets;
     std::set<std::string> actors;
@@ -98,6 +100,9 @@ struct FakeLinkScript {
                 else assets.clear();
             }
             result["removed"] = true;
+        } else if (mode == "plugin_not_loaded") {
+            result["ok"] = false;
+            result["error"] = Json{{"code", "plugin_not_loaded"}, {"message", std::string(kUnrealPluginOldLoaded)}};
         } else if (mode == "folder_taken") {
             result["ok"] = false;
             result["error"] = Json{{"code", "folder_taken"},
@@ -141,14 +146,12 @@ struct FakeLinkScript {
 };
 
 // A built project folder, a fake Blender for the prepare step, the stand in link script and a fake editor on a
-// port of the test's own, found through the endpoint variable.
+// port of the test's own, listed in a process file of the test's own.
 struct LinkFixture {
     LinkFixture(const std::string& tag, int editorPort)
         : tmp(tag), port(editorPort),
-          endpoint("PLYNTH_UNREAL_MULTICAST", std::string(kFakeEditorGroup) + ":" + std::to_string(editorPort))
+          endpoint("PLYNTH_UNREAL_PROCESSES", pathToUtf8(tmp.path() / "unreal-processes.json"))
     {
-        REQUIRE(port != kUnrealMulticastPort);
-        REQUIRE(port != 6866);
         projectFolder = tmp.path() / "Project";
         fs::create_directories(projectFolder / "build");
         std::ofstream(projectFolder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND";
@@ -172,7 +175,7 @@ struct LinkFixture {
     void openEditor(const std::string& project)
     {
         editor.reset();
-        editor = std::make_unique<FakeUnrealEditor>(port, "node-" + project, project,
+        editor = std::make_unique<FakeUnrealEditor>(port, project,
                                                     [this](const std::string& command) { return script.run(command); });
         REQUIRE(editor->ready());
     }
@@ -316,8 +319,8 @@ TEST_CASE("a send prepares the unreal export, runs the script in the editor and 
     const EngineLinkOptions stored = f.storedOptions();
     REQUIRE(stored.target);
     CHECK(stored.target->projectName == "Cottage");
-    CHECK(stored.target->projectRoot == fs::path("C:/Fake/Projects/Cottage/"));
-    CHECK(stored.target->engineVersion == "5.8.0-test");
+    CHECK(stored.target->projectRoot == f.editor->projectRoot());
+    CHECK(stored.target->engineVersion == "5.9.0");
     CHECK(stored.packMaterials);
     CHECK_FALSE(fs::exists(f.projectFolder / "plan.json"));
 }
@@ -449,14 +452,14 @@ TEST_CASE("a send with no editor, or with several and none chosen, names the pro
     CHECK_FALSE(fs::exists(f.work() / "out"));
 
     f.openEditor("Cottage");
-    FakeUnrealEditor castle(6926, "node-Castle", "Castle", [&f](const std::string& command) { return f.script.run(command); });
+    FakeUnrealEditor castle(7026, "Castle", [&f](const std::string& command) { return f.script.run(command); });
     REQUIRE(castle.ready());
     const EngineLinkReport several = runEngineLink(f.request);
     CHECK(several.status.code == ErrorCode::EngineNotFound);
-    CHECK(several.status.message.find("Cottage (node-Cottage)") != std::string::npos);
-    CHECK(several.status.message.find("Castle (node-Castle)") != std::string::npos);
+    CHECK(several.status.message.find("Cottage (6926)") != std::string::npos);
+    CHECK(several.status.message.find("Castle (7026)") != std::string::npos);
 
-    f.request.editor = "node-Castle";
+    f.request.editor = castle.nodeId();
     const EngineLinkReport chosen = runEngineLink(f.request);
     requireOk(chosen.status);
     CHECK(castle.commands() == 1);
@@ -483,6 +486,12 @@ TEST_CASE("a building folder owned by another project is not written and the edi
     CHECK_FALSE(f.storedOptions().target);
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
     CHECK(written["status"]["code"] == "engine_failed");
+
+    f.script.mode = "plugin_not_loaded";
+    const EngineLinkReport unloaded = runEngineLink(f.request);
+    CHECK(unloaded.status.code == ErrorCode::EnginePluginMissing);
+    CHECK(unloaded.status.message == kUnrealPluginOldLoaded);
+    CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["status"]["code"] == "engine_plugin_missing");
 
     f.script.mode = "no_result";
     const EngineLinkReport silent = runEngineLink(f.request);
@@ -660,7 +669,7 @@ TEST_CASE("a send by hand does not go to another project unless that editor is c
     CHECK(f.editor->commands() == 0);
     CHECK(f.storedOptions().target->projectName == "Cottage");
 
-    f.request.editor = "node-Castle";
+    f.request.editor = f.editor->nodeId();
     requireOk(runEngineLink(f.request).status);
     CHECK(f.editor->commands() == 1);
     CHECK(f.storedOptions().target->projectName == "Castle");
@@ -1198,4 +1207,15 @@ TEST_CASE("a remove needs no build, names what still uses the building, and is n
     request.action = EngineAction::Remove;
     request.sync = true;
     CHECK(runEngineLink(request).status.code == ErrorCode::InvalidValue);
+}
+
+TEST_CASE("a send to an editor without Plynth Link loaded stops before anything is sent", "[core][link][plugin]")
+{
+    LinkFixture f("link-unloaded", 6990);
+    f.editor = std::make_unique<FakeUnrealEditor>(6990, "Cottage", [&f](const std::string& command) { return f.script.run(command); }, false);
+    const EngineLinkReport report = runEngineLink(f.request);
+    CHECK(report.status.code == ErrorCode::EnginePluginMissing);
+    CHECK(report.status.message == kUnrealPluginNotLoaded);
+    CHECK(f.script.runs == 0);
+    CHECK_FALSE(f.storedOptions().target);
 }

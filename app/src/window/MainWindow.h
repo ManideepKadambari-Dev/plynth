@@ -343,6 +343,8 @@ public:
     // skill file into skillsFolder when one is given, without asking about a file that is there.
     void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
     void showSettingsFolders();
+    // For checks only: opens Settings on a page by name (folders, interface, engines or assistant). False for another name.
+    bool showSettingsPageForCheck(const QString& name);
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);

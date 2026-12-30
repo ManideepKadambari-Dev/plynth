@@ -3,7 +3,6 @@ param(
     [string]$Editor = '',
     [string]$Engine = '',
     [string]$Tools = '',
-    [string]$Endpoint = '239.0.0.1:6866',
     [int]$Affinity = 0,
     [int]$Count = 500,
     [int]$Seed = 243,
@@ -259,6 +258,7 @@ try {
 
     $script:project = Copy-KeptProject
     Set-EngineAssociation (Join-Path $script:project "$projectName.uproject") $Editor
+    Install-LinkPlugin $script:project (Join-Path $repo 'engines\unreal\PlynthLink') $script:engineVersion
     $removed = @(Get-List (Get-Value (Invoke-PerfProject @('clear-level', $script:project)) 'removed'))
     Set-GameDefaultMap $script:project "$level.$(($level -split '/')[-1])"
     Add-Step 'the kept project is copied for the game' $true "$($blueprints.Count) buildings, the last run's level folders removed: $($removed.Count)"
@@ -275,14 +275,14 @@ try {
     $settingsFile = Join-Path $script:run 'package-settings.json'
     [System.IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8)
 
-    Initialize-RemoteGroup
+    Initialize-LinkRun
     $script:editorProcess = Start-Editor
-    $script:nodeId = Wait-Pong (Get-MinutesLeft $FirstStartMinutes)
+    $script:nodeId = Wait-Link (Get-MinutesLeft $FirstStartMinutes)
     if (-not $script:nodeId) {
-        Add-Step 'the editor answers on the test group' $false $(if ($script:editorProcess.HasExited) { "the editor ended with code $($script:editorProcess.ExitCode)" } else { 'no pong' })
+        Add-Step 'the editor has Plynth Link loaded' $false $(if ($script:editorProcess.HasExited) { "the editor ended with code $($script:editorProcess.ExitCode)" } else { 'no pong' })
         throw 'stop'
     }
-    Add-Step 'the editor answers on the test group' $true "node $($script:nodeId)"
+    Add-Step 'the editor has Plynth Link loaded' $true "node $($script:nodeId)"
     $folder = $scripts -replace '\\', '/'
     $code = "import sys`nsys.dont_write_bytecode = True`nif '$folder' not in sys.path: sys.path.insert(0, '$folder')`nimport city_500`ncity_500.package('$($settingsFile -replace '\\', '/')')`n"
     if (-not (Invoke-EditorPython $code)) { Write-Host '      the package script gave no answer within a minute; waiting for its files' }

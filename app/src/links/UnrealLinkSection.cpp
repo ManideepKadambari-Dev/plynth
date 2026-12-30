@@ -1,6 +1,7 @@
 #include "UnrealLinkSection.h"
 
 #include "links/LinkRunner.h"
+#include "links/UnrealPluginRow.h"
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -109,6 +110,13 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     reportColumn_->setSpacing(t.unit());
     outer->addLayout(reportColumn_);
 
+    pluginLine_ = new UnrealPluginRow(UnrealPluginRow::Mode::Line, this);
+    pluginLine_->setLinkedSource([this]() { return options_.target ? options_.target->projectRoot : std::filesystem::path(); });
+    connect(pluginLine_, &UnrealPluginRow::stateChanged, this, [this]() {
+        updateEnabled();
+        emit statusChanged();
+    });
+
     runner_ = new LinkRunner(this);
     connect(runner_, &LinkRunner::searched, this, &UnrealLinkSection::searched);
     connect(runner_, &LinkRunner::sent, this, &UnrealLinkSection::sent);
@@ -181,7 +189,8 @@ void UnrealLinkSection::lookForEditors()
 // For screenshots: the status is known, or the section is not shown.
 bool UnrealLinkSection::pictureReady() const
 {
-    return !watching_ || searchedOnce_;
+    return (!watching_ || searchedOnce_) && (!pluginLine_->isVisible() || pluginLine_->looked()) && !sendForCheck_ &&
+           !runner_->running();
 }
 
 // Reads the link's switches from export-options.json, or why it cannot be read.
@@ -275,6 +284,10 @@ void UnrealLinkSection::clear()
 {
     for (QVBoxLayout* layout : {column_, reportColumn_}) {
         while (QLayoutItem* item = layout->takeAt(0)) {
+            if (item->widget() == pluginLine_) {
+                delete item;
+                continue;
+            }
             if (QWidget* widget = item->widget()) {
                 widget->hide();
                 widget->deleteLater();
@@ -297,6 +310,7 @@ void UnrealLinkSection::rebuild()
     clear();
     addHeading();
     addEditorStatus();
+    column_->addWidget(pluginLine_);
     addTargetLine();
     addSwitches();
     addLooks();
@@ -319,7 +333,7 @@ void UnrealLinkSection::rebuild()
 bool UnrealLinkSection::sendIsMain() const
 {
     return !locked_ && !state_.projectFolder.empty() && optionsProblem_.isEmpty() && state_.notice.isEmpty() &&
-           !state_.running && chosenEditor().has_value();
+           !state_.running && chosenEditor().has_value() && pluginLine_->ready();
 }
 
 // The editor's state in one or two words for the card's chip.
@@ -407,14 +421,13 @@ void UnrealLinkSection::addEditorStatus()
         return;
     }
     const std::vector<plynth::EngineEditor> open = openEditors();
-    const QString howTo = tr("In Unreal, turn on the Python Editor Script Plugin under Edit > Plugins, then tick Enable "
-                             "Remote Execution under Project Settings > Plugins > Python.");
+    const QString howTo = tr("Open your project in Unreal. Plynth finds it by itself.");
     if (open.empty()) {
         addLine(search_->editors.empty() ? tr("Unreal Engine is not open") : tr("Unreal Engine is open without a project"),
                 Tone::Neutral, TextRole::Label,
                 tr("No Unreal editor with a project answered. Plynth looks again every few seconds"));
         addLine(search_->editors.empty() ? howTo : tr("Open the project the building should go into."), Tone::Neutral,
-                TextRole::Small, tr("What Unreal needs so Plynth can reach it. Plynth installs nothing into Unreal"));
+                TextRole::Small, tr("Plynth sends to the project open in Unreal through its Plynth Link plugin"));
         return;
     }
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
@@ -1264,9 +1277,12 @@ void UnrealLinkSection::updateEnabled()
     for (const QPointer<QWidget>& widget : switches_)
         if (widget)
             widget->setEnabled(usable && !running);
-    const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value();
+    const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value() &&
+                         pluginLine_->ready();
     if (sendButton_) {
         sendButton_->setEnabled(canSend);
+        if (!pluginLine_->ready() && !pluginLine_->reason().isEmpty())
+            sendButton_->setToolTip(pluginLine_->reason());
         Theme::setRole(sendButton_, sendIsMain() ? Role::Primary : Role::Secondary);
     }
     if (anywayButton_)
@@ -1278,6 +1294,10 @@ void UnrealLinkSection::updateEnabled()
                                   chosenEditor().has_value());
     if (cleanButton_)
         cleanButton_->setEnabled(usable && !running && !state_.running && chosenEditor().has_value());
+    if (sendForCheck_ && sendIsMain()) {
+        sendForCheck_ = false;
+        QTimer::singleShot(0, this, [this]() { send(false); });
+    }
 }
 
 // Changes the link's options through core and writes them, unless a command line session has the project.
@@ -1527,6 +1547,7 @@ void UnrealLinkSection::send(bool force)
     request.project = context.project;
     request.link = kLinkId;
     request.library = context.library;
+    request.engine = context.settings.buildEngine;
     request.settings.write = true;
     request.settings.force = force;
     lastWasSync_ = syncIsNext();
@@ -1552,6 +1573,12 @@ void UnrealLinkSection::send(bool force)
     if (runner_->send(std::move(request), std::move(context.settings)))
         startProgress(lastWasSync_ ? tr("Sync to Unreal") : tr("Send to Unreal"));
     rebuild();
+}
+
+void UnrealLinkSection::sendForCheck()
+{
+    sendForCheck_ = true;
+    updateEnabled();
 }
 
 // Asks first, then sends again with the failed checks of the last send left as they are.
@@ -1650,6 +1677,7 @@ void UnrealLinkSection::syncAfterBuild()
     base.projectFolder = context.projectFolder;
     base.project = context.project;
     base.library = context.library;
+    base.engine = context.settings.buildEngine;
     base.settings.write = true;
     progress_ = tr("Syncing to Unreal: %1").arg(projectOf(*options.target));
     if (runner_->sync(std::move(base), std::move(context.settings)))

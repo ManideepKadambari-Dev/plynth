@@ -62,7 +62,11 @@ class FakeLibrary:
         out = path[:-len("_link.json")] + "_link_result.json"
         with open(out, "w", encoding="utf-8") as handle:
             json.dump(result, handle)
-        return None if FakeLibrary.drops_path else (True, out)
+        if FakeLibrary.drops_path:
+            return None
+        # As in Unreal, the result path comes back only when no mesh failed.
+        failed = any(mesh["state"] == "failed" for mesh in result["meshes"])
+        return (False, "") if failed else (True, out)
 
 
 class LinkBundleTests(unittest.TestCase):
@@ -87,12 +91,12 @@ class LinkBundleTests(unittest.TestCase):
     def write(self, value):
         write_json(self.folder, "House_link.json", value)
 
-    def test_no_bundle_keeps_the_fbx_path(self):
+    def test_no_bundle_does_nothing(self):
         self.assertIsNone(link_bundle.prepare(self.ctx, ["SM_House"]))
         self.assertIsNone(link_bundle.mesh_state(self.ctx, "SM_House"))
         self.assertEqual(FakeLibrary.calls, [])
 
-    def test_missing_plugin_or_wrong_version_keeps_the_fbx_path(self):
+    def test_missing_plugin_or_wrong_version_calls_nothing(self):
         self.write(bundle([mesh_entry("m1", "SM_House")]))
         FakeLibrary.version = 2
         self.assertIsNone(link_bundle.prepare(self.ctx, ["SM_House"]))
@@ -100,6 +104,95 @@ class LinkBundleTests(unittest.TestCase):
         self.assertIsNone(link_bundle.prepare(self.ctx, ["SM_House"]))
         UNREAL.PlynthLinkLibrary = FakeLibrary
         self.assertEqual(FakeLibrary.calls, [])
+
+    def test_a_bundle_of_another_version_stops_the_send(self):
+        old = bundle([mesh_entry("m1", "SM_House")])
+        old["version"] = 2
+        self.write(old)
+        with self.assertRaises(LinkError) as raised:
+            link_bundle.prepare(self.ctx, ["SM_House"])
+        self.assertEqual(raised.exception.code, "import_failed")
+
+    def test_a_plugin_without_a_result_stops_the_send(self):
+        self.write(bundle([mesh_entry("m1", "SM_House")]))
+        saved = FakeLibrary.run_bundle
+        FakeLibrary.run_bundle = staticmethod(lambda path, ids, textures: (False, ""))
+        try:
+            with self.assertRaises(LinkError) as raised:
+                link_bundle.prepare(self.ctx, ["SM_House"])
+        finally:
+            FakeLibrary.run_bundle = saved
+        self.assertIn("wrote no result", raised.exception.message)
+
+    def plugin_folder(self, present):
+        project = os.path.join(self.folder, "Project")
+        os.makedirs(os.path.join(project, "Plugins", "PlynthLink"), exist_ok=True)
+        uplugin = os.path.join(project, "Plugins", "PlynthLink", "PlynthLink.uplugin")
+        if present:
+            with open(uplugin, "w", encoding="utf-8") as handle:
+                handle.write("{}")
+        return project
+
+    def require(self, project):
+        saved = link_bundle.ue.project_folder_on_disk
+        link_bundle.ue.project_folder_on_disk = lambda: project
+        try:
+            link_bundle.require_plugin()
+        finally:
+            link_bundle.ue.project_folder_on_disk = saved
+
+    def test_the_send_check_passes_with_the_plugin_loaded(self):
+        self.require(self.plugin_folder(True))
+
+    def test_the_send_check_names_a_missing_plugin(self):
+        del UNREAL.PlynthLinkLibrary
+        try:
+            with self.assertRaises(LinkError) as raised:
+                self.require(self.plugin_folder(False))
+        finally:
+            UNREAL.PlynthLinkLibrary = FakeLibrary
+        self.assertEqual(raised.exception.code, "plugin_not_loaded")
+        self.assertIn("not installed", raised.exception.message)
+        self.assertIn("plynth link unreal plugin install", raised.exception.message)
+
+    def test_the_send_check_asks_for_a_restart_when_the_plugin_is_not_loaded_yet(self):
+        del UNREAL.PlynthLinkLibrary
+        try:
+            with self.assertRaises(LinkError) as raised:
+                self.require(self.plugin_folder(True))
+        finally:
+            UNREAL.PlynthLinkLibrary = FakeLibrary
+        self.assertEqual(raised.exception.code, "plugin_not_loaded")
+        self.assertEqual(raised.exception.message, link_bundle.NOT_LOADED)
+
+    def test_the_send_check_asks_for_a_restart_when_an_old_plugin_is_loaded(self):
+        FakeLibrary.version = 0
+        with self.assertRaises(LinkError) as raised:
+            self.require(self.plugin_folder(True))
+        self.assertEqual(raised.exception.code, "plugin_not_loaded")
+        self.assertEqual(raised.exception.message, link_bundle.OLD_LOADED)
+
+    def test_a_send_without_the_plugin_stops_before_its_first_step(self):
+        from plynth_unreal import link
+        from plynth_unreal.result import Result
+        self.bundle_job()
+        self.ctx.job["action"] = "send"
+        result = Result("job")
+        del UNREAL.PlynthLinkLibrary
+        saved = link_bundle.ue.project_folder_on_disk
+        link_bundle.ue.project_folder_on_disk = lambda: self.plugin_folder(True)
+        ran = []
+        saved_ordered = STEPS.ordered
+        STEPS.ordered = lambda: ran.append("asked") or []
+        try:
+            code = link.deliver_steps(self.ctx, self.ctx.job, result, "", 0)
+        finally:
+            STEPS.ordered = saved_ordered
+            link_bundle.ue.project_folder_on_disk = saved
+            UNREAL.PlynthLinkLibrary = FakeLibrary
+        self.assertEqual(code, 1)
+        self.assertEqual(ran, [])
+        self.assertEqual(result.error, {"code": "plugin_not_loaded", "message": link_bundle.NOT_LOADED})
 
     def test_built_cached_and_failed_meshes(self):
         self.write(bundle([mesh_entry("m1", "SM_House"), mesh_entry("m2", "SM_Chair"), mesh_entry("m3", "SM_Door"),

@@ -92,6 +92,8 @@ struct ScratchUser {
         setFolder(L"BLENDER_USER_DATAFILES", root / "datafiles");
         // A file that does not exist. With no value at all Plynth would look for the installed Blender.
         setVariable(L"PLYNTH_BLENDER", root / "no-blender.exe");
+        // The engine links see no running Unreal editor, unless a test lists its fake editors in this file.
+        setVariable(L"PLYNTH_UNREAL_PROCESSES", root / "unreal-processes.json");
         // A store fetch never uses the real %LOCALAPPDATA%: it gets a short folder of this run, made by core,
         // unless a test that started this program named one, so both share the same fetch folder.
         wchar_t* named = nullptr;

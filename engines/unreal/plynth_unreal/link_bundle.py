@@ -21,12 +21,43 @@ class Run:
 
 # Returns True when the Plynth Link plugin is loaded in this editor and reads the version of the bundle this file reads.
 def plugin_ready():
+    return loaded_protocol() == PROTOCOL_VERSION
+
+
+NOT_INSTALLED = ("Plynth Link is not installed in this Unreal project. Install it from the export window or with "
+                 "plynth link unreal plugin install, then restart Unreal.")
+NOT_LOADED = "Plynth Link is installed but not loaded yet. Restart Unreal, then send again."
+OLD_LOADED = "Unreal has an older Plynth Link loaded. Restart Unreal to load the new one, then send again."
+
+
+# Returns the protocol version of the Plynth Link plugin loaded in this editor, or None when it is not loaded.
+def loaded_protocol():
     try:
         import unreal
         library = getattr(unreal, "PlynthLinkLibrary", None)
-        return library is not None and int(library.get_protocol_version()) == PROTOCOL_VERSION
+        return None if library is None else int(library.get_protocol_version())
+    except Exception:
+        return None
+
+
+# Returns True when the project holds a copy of the plugin, loaded or not.
+def plugin_on_disk():
+    try:
+        return os.path.isfile(os.path.join(ue.project_folder_on_disk(), "Plugins", "PlynthLink", "PlynthLink.uplugin"))
     except Exception:
         return False
+
+
+# Stops a send before anything is imported when the plugin is not loaded with this protocol. Every mesh of a send
+# comes from the plugin, so without it the send could only import nothing. The message says what to do.
+def require_plugin():
+    from .errors import LinkError
+    version = loaded_protocol()
+    if version == PROTOCOL_VERSION:
+        return
+    if version is not None:
+        raise LinkError("plugin_not_loaded", OLD_LOADED)
+    raise LinkError("plugin_not_loaded", NOT_LOADED if plugin_on_disk() else NOT_INSTALLED)
 
 
 # Returns the plugin's function library when it is loaded and reads this protocol, else None. The memory helpers of the
@@ -105,16 +136,18 @@ def library_path(ctx, mesh):
 
 # Runs the plugin for the job when it is loaded and the export wrote a bundle, and keeps what it did on the context.
 # names are the building mesh assets the steps want from it, items the library assets. May be called again for more
-# meshes. Does nothing, and every step keeps its FBX path, when the plugin or the bundle is missing, the plugin
-# refuses the bundle or the call fails.
+# meshes. Does nothing when there is no bundle or no plugin; the send checked the plugin before its first step. A bundle
+# of another version, a plugin call that fails or writes no result stops the send with import_failed, since a native
+# export has no other mesh files.
 def prepare(ctx, names, items=()):
+    from .errors import LinkError
     path = bundle_path(ctx)
     if path is None or not plugin_ready():
         return getattr(ctx, "link_run", None)
     bundle = read_json(path)
     if bundle is None or bundle.get("format") != BUNDLE_FORMAT or bundle.get("version") != PROTOCOL_VERSION:
-        ue.warn("the link bundle %s is not a version %d bundle, so the meshes are imported from their FBX files" % (path, PROTOCOL_VERSION))
-        return getattr(ctx, "link_run", None)
+        raise LinkError("import_failed", "The link bundle %s is not a version %d bundle. Export the building again."
+                        % (os.path.basename(path), PROTOCOL_VERSION))
     entries = wanted_entries(bundle, set(names))
     library = [(item, entry, mesh) for item, entry, mesh in library_entries(bundle, items)
                if library_path(ctx, mesh) == ctx.library_assets_folder + "/" + library_manifest.pascal(item["id"]) + "/" + entry["name"]]
@@ -131,11 +164,9 @@ def prepare(ctx, names, items=()):
             user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
         result = run_plugin(path, ids, with_textures)
     except Exception as error:
-        ue.warn("the Plynth Link plugin failed (%s), so the meshes are imported from their FBX files" % error)
-        return getattr(ctx, "link_run", None)
+        raise LinkError("import_failed", "The Plynth Link plugin failed: %s" % error)
     if result is None or result.get("format") != RESULT_FORMAT:
-        ue.warn("the Plynth Link plugin wrote no result, so the meshes are imported from their FBX files")
-        return getattr(ctx, "link_run", None)
+        raise LinkError("import_failed", "The Plynth Link plugin wrote no result.")
     steps = [(step["step"], int(step["ms"])) for step in result.get("steps", [])]
     run.steps += steps
     for entry in entries:
@@ -147,8 +178,7 @@ def prepare(ctx, names, items=()):
         if kind is None:
             continue
         if mesh.get("state") == "failed":
-            ue.warn("the Plynth Link plugin could not build %s (%s), so it is imported from its FBX file"
-                    % (entry["asset"], mesh.get("message", "no reason given")))
+            ue.warn("the Plynth Link plugin could not build %s (%s)" % (entry["asset"], mesh.get("message", "no reason given")))
             continue
         if kind == "building":
             run.meshes[entry["asset"]] = mesh["state"]
@@ -192,7 +222,7 @@ def state_of_path(ctx, path):
     return run.meshes.get(name) if folder == ctx.meshes_folder else None
 
 
-# Returns what the plugin did with a mesh asset, "built" or "cached", or None when the FBX file has to be imported.
+# Returns what the plugin did with a mesh asset, "built" or "cached", or None when it did not build it.
 def mesh_state(ctx, name):
     run = getattr(ctx, "link_run", None)
     return run.meshes.get(name) if run is not None else None
@@ -208,6 +238,12 @@ def mesh_hash(ctx, name):
 def texture_asset(ctx, file):
     run = getattr(ctx, "link_run", None)
     return run.textures.get(file) if run is not None else None
+
+
+# Returns the result file the plugin writes beside a bundle: <Stem>_link_result.json. The plugin gives its path only when
+# nothing failed, so a run with a failed mesh is read from here.
+def result_path_of(bundle):
+    return bundle[:-len("_link.json")] + "_link_result.json" if bundle.endswith("_link.json") else ""
 
 
 # Unreal's Python returns a C++ function with a bool result and one out parameter as the out value alone when the

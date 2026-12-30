@@ -75,6 +75,13 @@ $names = @{}
 foreach ($b in $binaries) { $names[$b.Name.ToLowerInvariant()] = $true }
 foreach ($b in $binaries) {
     $relative = [System.IO.Path]::GetRelativePath($Stage, $b.FullName).Replace('\', '/')
+    # The prebuilt Plynth Link module loads inside Unreal and imports Unreal's own modules, so only its build is checked.
+    if ($relative -like 'unreal/PlynthLink/Prebuilt/*') {
+        $output = & dumpbin /nologo /dependents $b.FullName
+        $debug = @($output | Where-Object { $script:DebugRuntimeNames -contains $_.Trim().ToLowerInvariant() })
+        if ($debug.Count -gt 0) { Add-Problem "$relative is a Debug build: it imports $($debug[0].Trim())" }
+        continue
+    }
     $output = & dumpbin /nologo /dependents $b.FullName
     if ($LASTEXITCODE -ne 0) { Add-Problem "dumpbin could not read $relative"; continue }
     $imports = $output | Where-Object { $_ -match '^\s+\S+\.(dll|DLL|exe)\s*$' } | ForEach-Object { $_.Trim() }

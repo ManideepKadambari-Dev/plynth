@@ -366,7 +366,9 @@ target_sources(plynth PRIVATE
     src/links/LinkRunner.h
     src/links/LinkRunner.cpp
     src/links/UnrealLinkSection.h
-    src/links/UnrealLinkSection.cpp)
+    src/links/UnrealLinkSection.cpp
+    src/links/UnrealPluginRow.h
+    src/links/UnrealPluginRow.cpp)
 # The keyboard focus ring, the hover fade of painted widgets and the gallery page of every look.
 target_sources(plynth PRIVATE
     src/widgets/FocusRing.h

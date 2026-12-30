@@ -56,9 +56,8 @@ def read_placements(ctx, name):
 def bring_in_bundled(ctx, names, translucent, counts):
     missing = [name for name in names if link_bundle.mesh_state(ctx, name) is None]
     if missing:
-        raise LinkError("import_failed", "The Plynth Link plugin did not build %d of the building's meshes (%s). A native "
-                        "send needs the plugin loaded in the editor: close and open Unreal Engine once after the plugin "
-                        "was put into the project, then send again." % (len(missing), ", ".join(missing[:3])))
+        raise LinkError("import_failed", "The Plynth Link plugin did not build %d of the building's meshes (%s). The "
+                        "editor's output log names the reason for each." % (len(missing), ", ".join(missing[:3])))
     claim_built(ctx, names, translucent, True, counts)
 
 

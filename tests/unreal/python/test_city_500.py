@@ -502,7 +502,7 @@ class FrameCapTests(unittest.TestCase):
         runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "perf-editor.ps1")
         with open(runner, "r", encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn(",[/Script/Engine.Engine]:bSmoothFrameRate=False", text)
+        self.assertIn("-ini:Engine:[/Script/Engine.Engine]:bSmoothFrameRate=False", text)
         for entry in ("[/Script/Engine.Engine]:bUseFixedFrameRate=False", "[/Script/UnrealEd.EditorEngine]:bSmoothFrameRate=False",
                       "[ConsoleVariables]:t.MaxFPS=1000", "[ConsoleVariables]:r.VSync=0", "[ConsoleVariables]:r.VSyncEditor=0",
                       "[/Script/UnrealEd.EditorPerformanceSettings]:bEnableVSync=False"):

@@ -5,7 +5,10 @@
 
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ProjectFiles.h>
-#include <plynth/core/UnrealRemote.h>
+#include <plynth/core/UnrealConnection.h>
+#include <plynth/core/UnrealPlugin.h>
+
+#include <process.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json-schema.hpp>
@@ -202,15 +205,22 @@ private:
     int runs_ = 0;
 };
 
+// The process file of one test's fake Unreal editors, in a folder of its own that also holds their projects.
+std::string unrealProcessFile(const std::string& name) {
+    const fs::path folder = fs::temp_directory_path() / ("plynth-cli-unreal-" + std::to_string(_getpid()) + "-" + name);
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    fs::create_directories(folder);
+    return utf8(folder / "unreal-processes.json");
+}
+
 // A built square room with a fake Blender, the stand in link script and a fake Unreal editor on the test's own
-// port, which the endpoint variable points the link at. Never Unreal's own group or the headless check's port.
+// port, listed in the test's own process file so the link sees it and no real editor.
 struct LinkSample {
     LinkSample(const std::string& name, int editorPort)
         : port(editorPort),
-          endpoint("PLYNTH_UNREAL_MULTICAST", std::string(plynth::test::kFakeEditorGroup) + ":" + std::to_string(editorPort)),
+          endpoint("PLYNTH_UNREAL_PROCESSES", unrealProcessFile(name)),
           sample(name) {
-        REQUIRE(port != plynth::kUnrealMulticastPort);
-        REQUIRE(port != 6866);
         scripts = sample.temp.path() / "unreal";
         fs::create_directories(scripts);
         std::ofstream(scripts / "plynth_link.py") << "# stand in for the link script\n";
@@ -244,7 +254,7 @@ struct LinkSample {
     void openEditor(const std::string& project) {
         editor.reset();
         editor = std::make_unique<plynth::test::FakeUnrealEditor>(
-            port, "node-" + project, project, [this](const std::string& command) { return script.run(command); });
+            port, project, [this](const std::string& command) { return script.run(command); });
         REQUIRE(editor->ready());
     }
 
@@ -819,7 +829,7 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     CHECK(shown.at("target_open") == true);
     CHECK(shown.at("search_problem").is_null());
     REQUIRE(shown.at("editors").size() == 1);
-    CHECK(shown.at("editors").at(0).at("id") == "node-Game");
+    CHECK(shown.at("editors").at(0).at("id") == flat.editor->nodeId());
     CHECK(shown.at("editors").at(0).at("is_target") == true);
     CHECK(shown.at("settings").at("target").at("project_name") == "Game");
     CHECK(shown.at("last_report").at("job_id") == report.at("job_id"));
@@ -994,22 +1004,21 @@ TEST_CASE("a send with no editor, or with several and none chosen, names the pro
 
     flat.openEditor("Game");
     FakeLinkScript other;
-    plynth::test::FakeUnrealEditor castle(flat.port, "node-Castle", "Castle",
-                                          [&other](const std::string& command) { return other.run(command); });
+    plynth::test::FakeUnrealEditor castle(flat.port + 500, "Castle", [&other](const std::string& command) { return other.run(command); });
     REQUIRE(castle.ready());
     const auto several = flat.send();
     CHECK(several.exitCode == kExitFailed);
     CHECK(errorCode(several) == "engine_not_found");
     const std::string message = several.answer.at("error").at("message").get<std::string>();
-    CHECK(message.find("node-Game") != std::string::npos);
-    CHECK(message.find("node-Castle") != std::string::npos);
+    CHECK(message.find(flat.editor->nodeId()) != std::string::npos);
+    CHECK(message.find(castle.nodeId()) != std::string::npos);
 
-    const auto chosen = flat.send({"--editor", "node-Castle"});
+    const auto chosen = flat.send({"--editor", castle.nodeId()});
     REQUIRE(chosen.exitCode == kExitOk);
     CHECK(chosen.answer.at("result").at("target").at("project_name") == "Castle");
     CHECK(other.runs() == 1);
     CHECK(flat.script.runs() == 0);
-    const auto unknown = flat.send({"--editor", "node-Nowhere"});
+    const auto unknown = flat.send({"--editor", "99999"});
     CHECK(errorCode(unknown) == "engine_not_found");
 }
 
@@ -1460,7 +1469,7 @@ TEST_CASE("the link commands never change plan.json or project.json", "[cli][lin
     REQUIRE(flat.link({"set", "--kit", "on", "--send", "shell"}).exitCode == kExitOk);
     REQUIRE(flat.send().exitCode == kExitOk);
     REQUIRE(flat.link({"unlink"}).exitCode == kExitOk);
-    REQUIRE(flat.link({"remove", "--editor", "node-Game"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"remove", "--editor", flat.editor->nodeId()}).exitCode == kExitOk);
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);
     CHECK(readFile(flat.sample.folder / "project.json") == project);
 }
@@ -1613,4 +1622,49 @@ TEST_CASE("link unreal set stores the shadows per room and the all shadows switc
                                       : nlohmann::json::object();
     CHECK_FALSE(unreal.contains("shadows_per_room"));
     CHECK_FALSE(unreal.contains("light_shadows"));
+}
+
+TEST_CASE("link unreal plugin shows the open project's plugin and install puts it in", "[cli][link][plugin]") {
+    LinkSample flat("link-plugin", 7061);
+    const fs::path source = flat.scripts / "PlynthLink";
+    fs::create_directories(source / "Source");
+    std::ofstream(source / "PlynthLink.uplugin") << R"({"VersionName": "0.7.0"})";
+    std::ofstream(source / "Source" / "Module.cpp") << "int x;";
+    flat.openEditor("Game");
+
+    const auto shown = flat.link({"plugin"});
+    REQUIRE(shown.exitCode == kExitOk);
+    const auto& state = shown.answer.at("result");
+    CHECK(state.at("state") == "old");
+    CHECK(state.at("editor_open") == true);
+    CHECK(state.at("loaded") == true);
+    CHECK(state.at("engine_version") == "5.9.0");
+    CHECK(state.at("shipped_version") == "0.7.0");
+    CHECK(state.at("build") == "source");
+    CHECK(state.at("restart_needed") == false);
+    CHECK(fs::path(state.at("uproject").get<std::string>()) == flat.editor->projectRoot() / "Game.uproject");
+
+    const auto installed = flat.link({"plugin", "install"});
+    REQUIRE(installed.exitCode == kExitOk);
+    const auto& after = installed.answer.at("result");
+    CHECK(after.at("state") == "installed");
+    CHECK(after.at("installed_version") == "0.7.0");
+    CHECK(after.at("changed").at("copied") == true);
+    CHECK(after.at("restart_needed") == true);
+    CHECK(fs::is_regular_file(flat.editor->projectRoot() / "Plugins" / "PlynthLink" / "Source" / "Module.cpp"));
+
+    const fs::path other = flat.sample.temp.path() / "Closed";
+    fs::create_directories(other);
+    std::ofstream(other / "Closed.uproject") << R"({"FileVersion": 3, "EngineAssociation": "5.9"})";
+    const auto closed = flat.link({"plugin", "install", "--uproject", utf8(other / "Closed.uproject")});
+    REQUIRE(closed.exitCode == kExitOk);
+    CHECK(closed.answer.at("result").at("state") == "installed");
+    CHECK(closed.answer.at("result").at("editor_open") == false);
+    CHECK(closed.answer.at("result").at("loaded").is_null());
+    CHECK(closed.answer.at("result").at("restart_needed") == false);
+    CHECK(closed.answer.at("result").at("changed").at("enabled_plugins") == nlohmann::json::array({"PlynthLink", "PythonScriptPlugin"}));
+    flat.closeEditor();
+    const auto none = flat.link({"plugin"});
+    CHECK(none.exitCode == kExitFailed);
+    CHECK(errorCode(none) == "not_found");
 }

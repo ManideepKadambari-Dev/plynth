@@ -39,6 +39,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QStackedWidget>
 #include <QStringList>
@@ -552,6 +553,17 @@ void ExportPanel::cancelLink()
 }
 
 // Says whether the Unreal Engine section has its first answer, for screenshots.
+void ExportPanel::scrollToUnrealForCheck()
+{
+    QWidget* card = unreal_->parentWidget() != nullptr ? unreal_->parentWidget() : unreal_;
+    scroll_->verticalScrollBar()->setValue(card->mapTo(body_, QPoint(0, 0)).y());
+}
+
+void ExportPanel::sendToUnrealForCheck()
+{
+    unreal_->sendForCheck();
+}
+
 bool ExportPanel::linkPictureReady() const
 {
     return unreal_->pictureReady();

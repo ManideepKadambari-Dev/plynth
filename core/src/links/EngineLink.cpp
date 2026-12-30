@@ -493,8 +493,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     }
     if (!chosen) {
         if (open.empty()) {
-            report.status = fail(ErrorCode::EngineNotFound, name + " is not open. Open your project in " + name +
-                                                                 " with Python remote execution switched on, then send again.");
+            report.status = fail(ErrorCode::EngineNotFound, name + " is not open. Open your project in " + name + ", then send again.");
         } else {
             report.status = fail(ErrorCode::EngineNotFound, "Several " + name + " editors are open: " + editorList(open) +
                                                                  ". Choose the one to send to.");
@@ -502,6 +501,12 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return finish();
     }
     report.target = chosen->target;
+    if (!removing && request.engine == BuildEngine::Native) {
+        if (const Status ready = link->checkEditor(*chosen, stop); !ready.ok()) {
+            report.status = ready;
+            return finish();
+        }
+    }
     if (cleaning && !request.cleanOnly.empty() && !request.cleanDelete) {
         report.status = fail(ErrorCode::InvalidValue, "A list of shared assets to delete only goes with a clean that deletes.");
         return finish();

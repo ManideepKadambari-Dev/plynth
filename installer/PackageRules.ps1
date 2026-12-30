@@ -54,7 +54,8 @@ function Test-DataFile([string]$file) {
     }
     if ($file -like 'engines/unreal/*') {
         # The test project is for the headless Unreal test only.
-        # The PlynthLink plugin ships as sources; plugin_install copies it into a project.
+        # The PlynthLink plugin ships as sources with its prebuilt module for each Unreal version in Prebuilt; Install
+        # Plynth Link copies it into a project.
         $shipped = $file -eq 'engines/unreal/plynth_link.py' -or $file -like 'engines/unreal/plynth_unreal/*' -or
             $file -like 'engines/unreal/PlynthLink/*'
         return $shipped -and $file -notlike '*/__pycache__/*'

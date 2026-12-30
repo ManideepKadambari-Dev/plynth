@@ -5,7 +5,7 @@
 #include "ExportGroups.h"
 #include "Project.h"
 #include "Status.h"
-#include "UnrealRemote.h"
+#include "UnrealConnection.h"
 
 #include <nlohmann/json.hpp>
 
@@ -22,10 +22,10 @@ using Json = nlohmann::ordered_json;
 
 // The Unreal Engine link (DESIGN.md section 7.16, owner 2026-11-27, issue 36): the engine link with id
 // kUnrealLinkId, in core/src/links/engines/UnrealLink.cpp (the job and result in core/src/links/unreal/). It
-// finds editors with findUnrealEditors (UnrealRemote.h), its prepare step is runExport with the unreal profile
-// (ExportJob.h), and it delivers by writing an Unreal job file and running the Plynth script inside the editor:
+// finds editors with findUnrealEditors (UnrealConnection.h), its prepare step is runExport with the unreal profile
+// (ExportJob.h), and it delivers by writing an Unreal job file and having the Plynth Link plugin run the Plynth script:
 //   runUnrealCommand(editor, "\"<unreal scripts>/plynth_link.py\" \"<work>/unreal_job.json\"", ExecuteFile)
-// The script (engines/unreal/plynth_link.py, run by Unreal's own Python) imports what the job lists, writes the result
+// The script (engines/unreal/plynth_link.py, run by the plugin through Unreal's Python plugin) imports what the job lists, writes the result
 // file the job names, and prints one line "plynth_link: ok" or "plynth_link: error <code>". Core reads the result
 // file; a missing or bad one is EngineFailed with the last output lines.
 //
@@ -258,7 +258,8 @@ struct UnrealCheck {
 //              (optional, version 2, issue 276: only when the job asked for packed_level and both were made),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
-// project), "import_failed", "material_failed", "level_failed".
+// project), "import_failed", "material_failed", "level_failed", "plugin_not_loaded" (the Plynth Link plugin is not loaded
+// with this protocol; the send reads it as engine_plugin_missing).
 struct UnrealResult {
     Status status; // BadFile when a field is missing or has the wrong type, or job_id differs
     bool ok = false;

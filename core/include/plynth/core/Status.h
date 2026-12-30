@@ -40,6 +40,8 @@ enum class ErrorCode {
     EngineFailed,       // "engine_failed": the editor ran the link's import and it failed; the message is its reason
     ChecksumFailed,     // "checksum_failed": a download did not match its published checksum and was deleted
     PathTooLong,        // "path_too_long": a file Plynth would write has a path over the 260 character limit
+    EnginePluginMissing, // "engine_plugin_missing": the engine project lacks Plynth's plugin, has an older one, or the
+                         // editor has not loaded it yet; the message says to install it or restart the editor
 };
 
 // The outcome of an operation: ok, or an error code with one plain sentence saying why.

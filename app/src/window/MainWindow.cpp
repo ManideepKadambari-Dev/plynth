@@ -1958,6 +1958,19 @@ void MainWindow::showSettingsFolders()
     settingsDialog_->raise();
 }
 
+// For checks only: opens Settings on the page with this name.
+bool MainWindow::showSettingsPageForCheck(const QString& name)
+{
+    const QStringList names = {QStringLiteral("folders"), QStringLiteral("interface"), QStringLiteral("engines"), QStringLiteral("assistant")};
+    const qsizetype index = names.indexOf(name.toLower());
+    if (index < 0)
+        return false;
+    showSettingsDialog(false);
+    settingsDialog_->showPage(static_cast<SettingsDialog::Page>(index));
+    settingsDialog_->raise();
+    return true;
+}
+
 // For checks only: places a light as the Light tool does.
 bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
 {
@@ -2578,6 +2591,7 @@ bool MainWindow::previewPictureReady() const
            !overlayTimer_->isActive() && !taskStrip_->busy() && !panel_->variationPreviewBusy() &&
            (centreStack_->currentWidget() != preview_ || preview_->pictureReady()) &&
            assets_->pictureReady() &&
+           (settingsDialog_ == nullptr || settingsDialog_->pictureReady()) &&
            tools_->pickerPreviewReady();
 }
 
