@@ -75,6 +75,11 @@ std::string meshContentHash(const NativeMesh& mesh)
     }
     const unsigned char translucent = mesh.translucent ? 1 : 0;
     sha.add(&translucent, 1);
+    // Only a mesh with a colour layer adds it, so every other mesh keeps the hash it always had.
+    if (!mesh.colours.empty()) {
+        addCount(sha, mesh.colours.size());
+        addFloats(sha, mesh.colours);
+    }
     return sha.finish();
 }
 

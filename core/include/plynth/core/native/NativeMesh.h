@@ -64,6 +64,9 @@ struct NativeMesh {
     std::vector<Float3> positions;
     std::vector<Float3> normals;          // one per position
     std::vector<Float4> tangents;         // one per position, w the handedness; empty when not made
+    // The baked wear layer "Plynth_Shape" (the bake wear option), written as COLOR_0: red occlusion, green edge, blue
+    // thickness, alpha 1. One per position; empty for a mesh that has none.
+    std::vector<Float4> colours;
     // uvs[0] the material UVs (metres over the tile size); uvs[1] the lightmap UVs, only with baked lighting.
     std::vector<std::vector<Float2>> uvs;
     std::vector<std::uint32_t> indices;   // triangles, anticlockwise seen from outside

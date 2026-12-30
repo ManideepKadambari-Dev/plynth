@@ -26,6 +26,9 @@ struct State {
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
     bool splitInterior = false;             // rooms as separate meshes (shaping or the project's shared export options)
     bool exteriorOnly = false;              // also the outside only version
+    bool atlas = false;                     // small library parts share atlas pages
+    bool trimSheet = false;                 // trims share trim sheets
+    bool bakeWear = false;                  // a baked wear colour layer on every mesh
     std::filesystem::path staging;          // where new files are written first
     std::filesystem::path work;             // build/export_work, for pictures made on the way
     std::filesystem::path outputRoot;       // the folder the files end up in
@@ -58,6 +61,7 @@ struct State {
     std::map<std::string, long long> ormSourcePixels; // packed picture hash to the pixels of the separate maps it holds
     int packedOrm = 0;                      // materials whose maps were packed into one ORM image
     long long ormSavedBytes = 0;            // texture memory the packed images save in an engine
+    Json sheets = Json::object();           // what the atlas, trim sheets and baked wear did, by "atlas", "trim_sheet", "bake_wear"
     int meshesWritten = 0;
     int meshesKept = 0;
     bool kitWritten = false;                // the kit is in the scene and its layout is in staging
