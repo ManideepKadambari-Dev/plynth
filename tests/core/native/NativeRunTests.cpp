@@ -1,6 +1,6 @@
-#include "SchemaSupport.h"
-#include "SquareFixtures.h"
-#include "TestSupport.h"
+#include "../SchemaSupport.h"
+#include "../SquareFixtures.h"
+#include "../TestSupport.h"
 
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>

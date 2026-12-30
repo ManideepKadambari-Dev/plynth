@@ -1547,7 +1547,6 @@ void UnrealLinkSection::send(bool force)
     request.project = context.project;
     request.link = kLinkId;
     request.library = context.library;
-    request.engine = context.settings.buildEngine;
     request.settings.write = true;
     request.settings.force = force;
     lastWasSync_ = syncIsNext();
@@ -1677,7 +1676,6 @@ void UnrealLinkSection::syncAfterBuild()
     base.projectFolder = context.projectFolder;
     base.project = context.project;
     base.library = context.library;
-    base.engine = context.settings.buildEngine;
     base.settings.write = true;
     progress_ = tr("Syncing to Unreal: %1").arg(projectOf(*options.target));
     if (runner_->sync(std::move(base), std::move(context.settings)))

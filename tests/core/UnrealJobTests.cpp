@@ -266,7 +266,6 @@ TEST_CASE("a native job leaves the kit pieces of the bundle to the kit step", "[
     f.writeOut("My_Flat_link.json", R"({"building": "My_Flat", "meshes": [
         {"asset": "SM_My_Flat_f1_Slab", "translucent": false},
         {"asset": "SM_Kit_Wall_50x300x20_3f9a07", "translucent": false}]})");
-    f.exported.engine = BuildEngine::Native;
     f.exported.linkBundleFile = f.out / "My_Flat_link.json";
     f.exported.fileOutputs.clear();
     f.exported.files.clear();
