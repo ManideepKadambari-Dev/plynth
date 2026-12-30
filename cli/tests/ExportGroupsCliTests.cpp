@@ -74,8 +74,8 @@ struct GroupedSample {
     // Runs a command on the project.
     Outcome run(std::vector<std::string> args) const { return sample.run(std::move(args)); }
 
-    // Runs export with the fake Blender.
-    Outcome exportNow() const { return sample.run({"export"}); }
+    // Runs export. There is no library, so the sofa is missing from the build and only --force exports past that.
+    Outcome exportNow() const { return sample.run({"export", "--force"}); }
 
     // The groups of the answer as id, in order.
     static std::vector<std::string> groupIds(const Outcome& outcome) {

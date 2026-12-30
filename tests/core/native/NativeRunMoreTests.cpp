@@ -84,17 +84,15 @@ struct Run {
         request.kit = on;
     }
 
-    // Makes the project a grouped one with a second room and an item of the second room's furniture group.
-    void makeGrouped()
+    // Builds the project of the request again, after a change of it.
+    void rebuild()
     {
-        request.project.settings.exportMode = ExportMode::Grouped;
-        Floor& floor = request.project.plan.floors[0];
-        Room r2;
-        r2.id = "r2";
-        r2.type = "bedroom";
-        r2.walls = {"w1", "w2"};
-        floor.rooms.push_back(r2);
+        buildRequest.project = request.project;
+        requireOk(runBuild(buildRequest).status);
     }
+
+    // Makes the project a grouped one. The export mode is no part of the build, so the build stays up to date.
+    void makeGrouped() { request.project.settings.exportMode = ExportMode::Grouped; }
 
     TempDir tmp;
     fs::path folder;
@@ -322,6 +320,7 @@ TEST_CASE("an export with tiling breakup and weathering writes them into the mat
     Run f("nmore-look");
     f.request.project.settings.look.tilingBreakup = true;
     f.request.project.settings.look.weathering = Weathering{};
+    f.rebuild();
     const ExportReport report = runExport(f.request);
     requireOk(report.status);
     REQUIRE(fs::is_regular_file(report.materialsFile));
@@ -600,8 +599,10 @@ TEST_CASE("the expected bounds come from the plan that was built", "[core][nativ
     Run f("nmore-bounds");
     f.request.project.plan.floors[0].points[0].x -= 0.5;
     REQUIRE(planFingerprint(f.request.project) != planFingerprint(f.project));
+    f.request.settings.force = true;
     const ExportReport report = runExport(f.request);
     requireOk(report.status);
+    CHECK(report.overridden == std::vector<std::string>{"build_current"});
     CHECK(report.buildFingerprint == planFingerprint(f.project));
     CHECK(report.planFingerprint == planFingerprint(f.request.project));
     for (const QualityCheckResult& check : report.checks) {
@@ -618,7 +619,8 @@ TEST_CASE("a failed build after a plan change does not make the build current", 
     REQUIRE_FALSE(failed.status.ok());
     f.request.project = f.buildRequest.project;
     const ExportReport report = runExport(f.request);
-    requireOk(report.status);
+    CHECK(report.status.code == ErrorCode::QualityFailed);
+    CHECK(firstFailedCheck(report) == "build_current");
     CHECK(report.buildFingerprint == built);
 }
 

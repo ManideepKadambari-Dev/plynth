@@ -4,6 +4,7 @@
 #include "../BuiltPlan.h"
 #include "../FileIo.h"
 #include "../Sha1.h"
+#include "ExportChecks.h"
 #include "ExportStamp.h"
 #include "GlbInternal.h"
 #include "ReplacedFiles.h"
@@ -28,6 +29,7 @@
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/Exporter.h"
+#include "plynth/core/PathLength.h"
 #include "plynth/core/Process.h"
 #include "plynth/core/Project.h"
 #include "plynth/core/ProjectFiles.h"
@@ -495,6 +497,18 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const fs::path exportDir = request.outputFolder.empty() ? exportFolder(request.projectFolder) : request.outputFolder;
     const fs::path staging = exportDir / pathFromUtf8(kExportStagingFolder);
     report.reportFile = exportDir / pathFromUtf8(kExportReportFileName);
+    {
+        // The longest names the export writes: a group's file, a link's data files and the files of its meshes.
+        std::vector<std::string> names;
+        for (const ExportGroup& g : state.groups) names.push_back(g.file);
+        const std::string stem = exportFileStem(request.project.settings.name);
+        names.push_back(stem + std::string(kExportMaterialsSuffix));
+        if (link) names.push_back(stem + std::string(kKitLayoutSuffix));
+        report.status = checkExportPaths(request.projectFolder, exportDir, names);
+        constexpr std::size_t kMeshFileName = 44; // 40 digits and ".glb"
+        if (report.status.ok() && link) report.status = checkWritePath(exportDir, 2 + kLinkMeshesFolder.size() + kMeshFileName, "export");
+        if (!report.status.ok()) return report;
+    }
 
     Lock lock;
     if (!lock.take(build / pathFromUtf8(kBuildLockFileName))) {
@@ -574,9 +588,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const auto prepareStart = std::chrono::steady_clock::now();
     const std::optional<BuiltPlan> builtPlan = readBuiltPlan(request.projectFolder);
     const BuildReportRead built = readBuildReport(request.projectFolder);
+    ExportBuildState buildState;
     if (built.status.ok()) {
+        buildState.reportFound = true;
+        buildState.problems = built.report.problems;
         report.buildFingerprint = built.report.planFingerprint;
+        // A failed build leaves the old building.glb, so only the last successful build counts.
         if (builtPlan) report.buildFingerprint = builtPlan->fingerprint;
+        else if (!built.report.status.ok()) report.buildFingerprint.clear();
+        buildState.planChanged = report.buildFingerprint != report.planFingerprint;
     }
     fs::remove_all(staging, ec);
     fs::create_directories(staging, ec);
@@ -713,7 +733,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         for (NativeMaterial& m : checked.materials) {
             for (LibraryTexture& t : m.textures) {
                 std::error_code exists;
-                if (t.file.empty() || fs::exists(t.file, exists)) continue;
+                if (t.file.empty() || t.file.parent_path() != exportDir / "Textures") continue;
                 const fs::path inStaging = staging / "Textures" / t.file.filename();
                 if (fs::exists(inStaging, exists)) {
                     staged.emplace_back(&t, t.file);
@@ -722,7 +742,24 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             }
         }
     }
-    report.checks = runNativeQualityChecks(scene, checkParams);
+    if (!link && !state.groups.empty()) checkParams.groups = &state.groups;
+    report.checks = {buildCurrentCheck(buildState), buildCompleteCheck(buildState)};
+    for (QualityCheckResult& c : runNativeQualityChecks(scene, checkParams)) report.checks.push_back(std::move(c));
+    // The files wait in the staging folder, so one that does not read back right never replaces the last export.
+    if (!request.settings.write) {
+        report.checks.push_back(skippedFileCheck("fbx_scale", "Written files match", "Nothing was written, so no file was read back."));
+    } else if (link) {
+        report.checks.push_back(bundleFilesCheck(scene, staging / state.linkBundleFile.filename(), exportDir));
+    } else {
+        report.checks.push_back(writtenFilesCheck(scene, staging, state.facts.fileInstances));
+    }
+    if (link) {
+        report.checks.push_back(state.kitWritten && state.kit
+                                    ? kitCheck(scene, *state.kit, state.kitMerged)
+                                    : skippedFileCheck("kit_file", "Modular kit", "There is no kit, so it was not checked."));
+        report.checks.push_back(partCollisionCheck(scene));
+        if (!request.library) softenNoLibraryChecks(report.checks);
+    }
     // What the export holds against the project's budget, and its weight. The budget check only warns.
     NativeBudgetInput measure;
     measure.scene = &scene;
