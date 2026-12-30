@@ -99,7 +99,7 @@ void SideCube::paintEvent(QPaintEvent*)
     };
     const auto depthOf = [&](const Vec& v) {
         const double ry = v.x * sy + v.y * cy;
-        return ry * cp + v.z * sp;
+        return ry * cp - v.z * sp;
     };
 
     const double longest = std::max({width_, depth_, height_});
@@ -171,6 +171,10 @@ void SideCube::paintEvent(QPaintEvent*)
     for (const Side& side : sides) {
         const bool isFront = side.face == front_;
         const bool isTop = top_ && side.face == *top_;
+        const Vec normal = faceNormal(side.face);
+        const bool seen = depthOf(normal) < 0;
+        if (!seen && !isFront && !isTop)
+            continue;
         QString text = faceText(side.face);
         if (isFront)
             text = tr("Front");
@@ -191,7 +195,7 @@ void SideCube::paintEvent(QPaintEvent*)
     if (len > 1.0) {
         const QPointF tip = from + dir;
         p.setPen(QPen(t.text(), 2.0, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(from, tip);
+        p.drawLine(from + dir / len * 16, tip);
         const QPointF unit = dir / len;
         const QPointF side(-unit.y(), unit.x());
         QPolygonF head;
