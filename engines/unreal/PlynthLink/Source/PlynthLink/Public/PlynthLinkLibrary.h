@@ -47,6 +47,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool SaveAndFree(const TArray<FString>& PackagePaths);
 
+	// The materials under a content folder that Unreal cannot compile, which it shows as a grey checkerboard, one line each:
+	// the asset's name, a tab and the first error. Only materials in memory are looked at, and shaders still being worked on
+	// are not waited for.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static TArray<FString> BrokenMaterials(const FString& ContentFolder);
+
 	// Ends a send: finishes the compiles, unloads every saved mesh and texture under a content folder that nothing, such as
 	// the open level, uses any more, and collects garbage, so one send after another does not fill the memory. Unsaved ones stay.
 	// Returns one line for the send's notes: how many were loaded and how many stay, and the editor's used memory in megabytes before and after.

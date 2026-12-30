@@ -91,8 +91,30 @@ def deliver_steps(ctx, job, result, result_file, started):
         if job["checks"]["screenshot"]:
             from . import screenshot
             result.screenshot = screenshot.take(ctx, job["checks"]["screenshot"])
+    check_materials(ctx, result)
     release_memory(result)
     return finish(result, result_file, started, None)
+
+
+# Says which materials Unreal cannot compile. It shows those as a grey checkerboard, and nothing else in a send notices.
+def check_materials(ctx, result):
+    from . import link_bundle, ue
+    library = link_bundle.plugin_library()
+    if library is None or not hasattr(library, "broken_materials"):
+        return
+    try:
+        broken = [line.split("\t", 1) for line in library.broken_materials("/Game/Plynth")]
+    except Exception as error:
+        ue.warn("could not look for materials that do not compile: %s" % error)
+        return
+    if not broken:
+        return
+    names = [entry[0] for entry in broken]
+    shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
+    message = ("%d material%s not compile in Unreal and show%s as a grey checkerboard: %s. Unreal says: %s" % (
+        len(names), " does" if len(names) == 1 else "s do", "s" if len(names) == 1 else "", shown, broken[0][-1].strip()))
+    ue.warn(message)
+    result.check("materials_compile", "warning", message)
 
 
 # Unloads what the send loaded and nothing uses any more, so sending many buildings does not fill the editor's memory.
