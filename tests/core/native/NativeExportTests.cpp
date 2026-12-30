@@ -1,3 +1,4 @@
+#include "../RoomFixtures.h"
 #include "NativeTestScene.h"
 
 #include <plynth/core/Build.h>
@@ -6,6 +7,7 @@
 #include <plynth/core/native/NativeBuild.h>
 #include <plynth/core/native/NativeExport.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -148,4 +150,107 @@ TEST_CASE("a native link export boxes a door leaf that has no collision of its o
     const nlohmann::json openings = nlohmann::json::parse(in);
     REQUIRE(openings.at("pieces").size() == 1);
     CHECK(openings.at("pieces")[0].at("collision") == "box");
+}
+
+TEST_CASE("a glTF metallic roughness map becomes the packed map with occlusion off", "[core][native][export][materials]") {
+    NativeMaterial m;
+    m.key = "asset:table:Wood";
+    m.metallic = 1.0f;
+    m.roughness = 0.8f;
+    const auto texture = [](const char* role, const char* hash) {
+        LibraryTexture t;
+        t.role = role;
+        t.hash = hash;
+        t.file = std::string("maps/") + role + ".png";
+        return t;
+    };
+    m.textures = {texture("base_color", "1111111111111111"), texture("metallic_roughness", "2222222222222222"),
+                  texture("occlusion", "3333333333333333")};
+    const std::map<std::string, std::string> files{{"1111111111111111", "Textures/Wood_BaseColor.png"},
+                                                   {"2222222222222222", "Textures/Wood_MR.png"},
+                                                   {"3333333333333333", "Textures/Wood_AO.png"}};
+    const ExportMaterial e = nativeExportMaterial(m, files);
+    CHECK(e.textures[0] == "Textures/Wood_BaseColor.png");
+    CHECK(e.ormTexture == "Textures/Wood_MR.png");
+    CHECK(e.textures[2].empty());
+    CHECK(e.textures[3].empty());
+    CHECK(e.textures[5].empty());
+    CHECK(e.textureHashes.at("orm") == "2222222222222222");
+    CHECK(e.textureHashes.count("metallic_roughness") == 0);
+    CHECK(e.textureHashes.count("occlusion") == 0);
+    CHECK(e.settings.metallicScale == Catch::Approx(1.0));
+    CHECK(e.settings.roughnessScale == Catch::Approx(0.8));
+    CHECK(e.settings.occlusionStrength == Catch::Approx(0.0));
+}
+
+TEST_CASE("a real packed map keeps its occlusion and wins over a metallic roughness map", "[core][native][export][materials]") {
+    NativeMaterial m;
+    m.key = "asset:lamp:Metal";
+    LibraryTexture orm;
+    orm.role = "orm";
+    orm.hash = "aaaaaaaaaaaaaaaa";
+    orm.file = "maps/orm.png";
+    LibraryTexture pair = orm;
+    pair.role = "metallic_roughness";
+    pair.hash = "bbbbbbbbbbbbbbbb";
+    pair.file = "maps/mr.png";
+    m.textures = {pair, orm};
+    const ExportMaterial e = nativeExportMaterial(m, {});
+    CHECK(e.ormTexture == "maps/orm.png");
+    CHECK(e.textureHashes.at("orm") == "aaaaaaaaaaaaaaaa");
+    CHECK(e.settings.occlusionStrength == Catch::Approx(1.0));
+}
+
+TEST_CASE("a material without a metallic roughness map keeps its values", "[core][native][export][materials]") {
+    NativeMaterial m;
+    m.key = "plain";
+    m.metallic = 0.0f;
+    m.roughness = 0.4f;
+    const ExportMaterial e = nativeExportMaterial(m, {});
+    CHECK(e.ormTexture.empty());
+    CHECK(e.metallic == Catch::Approx(0.0));
+    CHECK(e.roughness == Catch::Approx(0.4));
+    CHECK(e.settings.metallicScale == Catch::Approx(1.0));
+    CHECK(e.settings.roughnessScale == Catch::Approx(1.0));
+    CHECK(e.settings.occlusionStrength == Catch::Approx(1.0));
+}
+
+TEST_CASE("a native link export gives only one light of a room a shadow", "[core][native][export][lights]") {
+    Fixture f("nexport-lights");
+    f.project = splitHouseProject();
+    f.project.settings.name = "Sample";
+    Floor& floor = f.project.plan.floors[0];
+    Room room;
+    room.id = "r1";
+    room.walls = {"w1", "w7", "w5", "w6"};
+    floor.rooms = {room};
+    for (int i = 0; i < 4; ++i) {
+        LightMarker marker;
+        marker.id = "l" + std::to_string(i + 1);
+        marker.room = "r1";
+        marker.x = 0.8 + 0.5 * i;
+        marker.y = 2.0;
+        marker.z = 2.4;
+        floor.lights.push_back(marker);
+    }
+    ExportRequest r = f.request();
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.lightRules.unreal = true;
+    r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    std::ifstream file(report.assemblyFile, std::ios::binary);
+    const nlohmann::json assembly = nlohmann::json::parse(file);
+    int lights = 0;
+    int shadowed = 0;
+    for (const nlohmann::json& c : assembly.at("components")) {
+        if (c.value("kind", std::string()) != "light") continue;
+        ++lights;
+        if (c.value("cast_shadows", true)) ++shadowed;
+        CHECK(c.value("radius", 0.0) > 0.0);
+    }
+    CHECK(lights == 4);
+    CHECK(shadowed == 1);
+    CHECK(assembly.value("shadow_overlap", -1) == 1);
 }

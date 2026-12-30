@@ -75,13 +75,14 @@ class RoleTests(unittest.TestCase):
     def test_colour_channels_are_srgb_and_data_channels_are_not(self):
         for channel in ("base_color", "emission", "specular_tint", "sheen_tint"):
             self.assertTrue(texture_settings.is_srgb(channel), channel)
-        for channel in ("normal", "coat_normal", "roughness", "orm", "height", "subsurface_radius", "occlusion"):
+        for channel in ("normal", "coat_normal", "roughness", "orm", "metallic_roughness", "height", "subsurface_radius",
+                        "occlusion"):
             self.assertFalse(texture_settings.is_srgb(channel), channel)
 
     def test_normals_are_bc5_and_masks_are_masks(self):
         self.assertEqual(texture_settings.COMPRESSION["normal"], "TC_NORMALMAP")
         self.assertEqual(texture_settings.COMPRESSION["coat_normal"], "TC_NORMALMAP")
-        for channel in ("roughness", "metallic", "orm", "specular", "coat", "sheen"):
+        for channel in ("roughness", "metallic", "orm", "metallic_roughness", "specular", "coat", "sheen"):
             self.assertEqual(texture_settings.COMPRESSION[channel], "TC_MASKS")
         self.assertEqual(texture_settings.COMPRESSION["height"], "TC_GRAYSCALE")
 

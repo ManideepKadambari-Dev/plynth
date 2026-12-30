@@ -402,6 +402,10 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
             } else if (t.role == "orm") {
                 pbr["metallicRoughnessTexture"] = Json{{"index", index}};
                 mat["occlusionTexture"] = Json{{"index", index}};
+            } else if (t.role == "metallic_roughness" && !pbr.contains("metallicRoughnessTexture")) {
+                pbr["metallicRoughnessTexture"] = Json{{"index", index}};
+            } else if (t.role == "occlusion" && !mat.contains("occlusionTexture")) {
+                mat["occlusionTexture"] = Json{{"index", index}};
             } else if (t.role == "emission") {
                 mat["emissiveTexture"] = Json{{"index", index}};
             }
