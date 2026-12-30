@@ -57,6 +57,7 @@ add_executable(plynth_cli_tests
     ExportBudgetCliTests.cpp
     QualityCliTests.cpp
     ExportRoomsCliTests.cpp
+    ExportSheetsCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
     MaterialCatalogCliTests.cpp

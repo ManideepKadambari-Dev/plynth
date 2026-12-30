@@ -292,6 +292,54 @@ TEST_CASE("the atlas leaves a part that is big, shared with other things or whos
     CHECK(fs::exists(report.texturesFolder / "power_two.png"));
 }
 
+TEST_CASE("trim sheets stack the rows of trims of one width and keep U as it was", "[core][native][sheets][export][nx339]") {
+    Fixture f("sheets-trim");
+    f.addTrim("skirt_a", "trim_a", 16, 32, cv::Scalar(0, 0, 200), 0.0f, 0.25f);
+    f.addTrim("skirt_b", "trim_b", 16, 32, cv::Scalar(200, 0, 0), 0.5f, 0.75f);
+    f.addTrim("wide", "trim_wide", 32, 32, cv::Scalar(0, 200, 0), 0.0f, 0.25f);
+    f.write();
+
+    ExportRequest r = f.request();
+    r.settings.shaping.trimSheet = true;
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    CHECK(report.formatNotes.empty());
+    REQUIRE(report.budget.sheets.contains("trim_sheet"));
+    const auto& sheet = report.budget.sheets.at("trim_sheet");
+    REQUIRE(sheet.at("pages").size() == 1);
+    CHECK(sheet.at("pages")[0].at("members") == nlohmann::ordered_json::array({"trim_a", "trim_b"}));
+    CHECK(sheet.at("pages")[0].at("width") == 16);
+    CHECK(sheet.at("pages")[0].at("height") == 32);
+    CHECK(sheet.at("materials_before") == 3);
+    CHECK(sheet.at("materials_after") == 2);
+
+    const cv::Mat page = readPicture(report.texturesFolder / "trim1_base_color.png");
+    REQUIRE_FALSE(page.empty());
+    CHECK(page.cols == 16);
+    CHECK(page.rows == 32);
+    // Both bands are 8 rows with 4 rows of padding; the taller shared sheet holds both colours.
+    bool red = false, blue = false;
+    for (int y = 0; y < page.rows; ++y) {
+        const cv::Vec3b p = page.at<cv::Vec3b>(y, 3);
+        if (p == cv::Vec3b(0, 0, 200)) red = true;
+        if (p == cv::Vec3b(200, 0, 0)) blue = true;
+    }
+    CHECK(red);
+    CHECK(blue);
+
+    const auto a = exportedMesh(report, "f1_skirt_a");
+    const auto b = exportedMesh(report, "f1_skirt_b");
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+    CHECK(a->uvs[0][1].x == Approx(3.0).margin(1e-6));
+    // The strip's V range 0 to 0.25 is the picture's rows 0 to 8, so it maps to the band's 8 rows.
+    const float spanA = a->uvs[0][2].y - a->uvs[0][1].y;
+    CHECK(spanA == Approx(8.0 / 32.0).margin(1e-6));
+    CHECK(a->uvs[0][2].y != b->uvs[0][2].y);
+    CHECK(a->submeshes[0].slot == b->submeshes[0].slot);
+    CHECK(fs::exists(report.texturesFolder / "wide.png"));
+}
+
 TEST_CASE("the shared options file switches the atlas and the trim sheets on", "[core][native][sheets][export][nx339]") {
     Fixture f("sheets-shared");
     f.addPart("chair_a", 0.4f, cv::Scalar(0, 0, 200));
@@ -304,6 +352,8 @@ TEST_CASE("the shared options file switches the atlas and the trim sheets on", "
     const ExportReport report = runExport(f.request());
     requireOk(report.status);
     CHECK(report.budget.sheets.contains("atlas"));
+    CHECK(report.budget.sheets.contains("trim_sheet"));
+    CHECK(report.budget.sheets.at("trim_sheet").at("pages").empty());
 }
 
 TEST_CASE("a part placed with another material is not moved", "[core][native][sheets][export][nx339]") {

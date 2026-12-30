@@ -838,6 +838,14 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
     return {};
 }
 
+class TrimSheetStep : public NativeStep {
+public:
+    std::string_view id() const override { return "trim_sheet"; }
+    NativePhase phase() const override { return NativePhase::Export; }
+    int order() const override { return kTrimOrder; }
+    Status run(NativeBuildContext& context) const override { return runSheets(context, false); }
+};
+
 class AtlasStep : public NativeStep {
 public:
     std::string_view id() const override { return "atlas"; }
@@ -846,6 +854,7 @@ public:
     Status run(NativeBuildContext& context) const override { return runSheets(context, true); }
 };
 
+const NativeStepRegistrar trimRegistrar(std::make_unique<TrimSheetStep>());
 const NativeStepRegistrar atlasRegistrar(std::make_unique<AtlasStep>());
 
 }
