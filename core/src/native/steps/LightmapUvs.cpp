@@ -167,6 +167,7 @@ bool applyLightmapLayout(NativeMesh& mesh, const LightmapLayout& layout) {
     extend(mesh.normals);
     extend(mesh.tangents);
     extend(mesh.colours);
+    extend(mesh.weathering);
     for (std::vector<Float2>& set : mesh.uvs) {
         extend(set);
     }
@@ -237,6 +238,7 @@ std::string layoutFileName(const NativeMesh& mesh) {
 // The meshes of a scene that get a lightmap UV map: every placed one with UVs, but not the far version, which has a
 // picture of its own. An engine link leaves out the library's meshes, which live in the shared library, and meshes with
 // glass, whose second UV map says how the panes open. A mesh that already has distance versions keeps the points they use.
+// A joined mesh can have the name of one unwrapped before, so only a mesh that still has its map counts as done.
 std::vector<std::size_t> meshesToUnwrap(const NativeScene& scene, const nativeexport::State& state) {
     const SceneMaterials shown(scene);
     std::vector<char> placed(scene.meshes.size(), 0);
@@ -254,7 +256,7 @@ std::vector<std::size_t> meshesToUnwrap(const NativeScene& scene, const nativeex
     for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
         const NativeMesh& mesh = scene.meshes[m];
         if (!placed[m] || left[m] || mesh.indices.empty() || mesh.uvs.empty() || !mesh.lods.empty() ||
-            state.facts.lightmapped.count(mesh.name) != 0) {
+            (mesh.uvs.size() > 1 && state.facts.lightmapped.count(mesh.name) != 0)) {
             continue;
         }
         if (mesh.uvs.size() > (state.link ? std::size_t(1) : kMaxUvSets)) {

@@ -241,6 +241,7 @@ NativeMesh stillCopy(const NativeMesh& leaf, const std::vector<std::size_t>& sol
                 if (leaf.normals.size() == count) out.normals.push_back(leaf.normals[old]);
                 if (leaf.tangents.size() == count) out.tangents.push_back(leaf.tangents[old]);
                 if (leaf.colours.size() == count) out.colours.push_back(leaf.colours[old]);
+                if (leaf.weathering.size() == count) out.weathering.push_back(leaf.weathering[old]);
                 for (std::size_t set = 0; set < leaf.uvs.size(); ++set) {
                     out.uvs[set].push_back(old < leaf.uvs[set].size() ? leaf.uvs[set][old] : Float2{});
                 }

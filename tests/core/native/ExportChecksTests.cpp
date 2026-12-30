@@ -274,8 +274,11 @@ TEST_CASE("replaced files come back whole, also inside a folder that was added t
 TEST_CASE("a lightmap UV map lies in the square with no overlap and keeps the mesh as it was", "[core][native][lightmap]")
 {
     NativeMesh mesh = cubeMesh("SM_Cube", 2.0f);
+    // Another amount of dirt on every point, so a point that lost its paint or took another's shows.
+    for (std::size_t i = 0; i < mesh.positions.size(); ++i) mesh.weathering.push_back(Float4{static_cast<float>(i) / 8.0f, 0.0f, 0.0f, 1.0f});
     const NativeMesh before = mesh;
     REQUIRE(nativekit::addLightmapUvs(mesh));
+    REQUIRE(mesh.weathering.size() == mesh.positions.size());
     REQUIRE(mesh.uvs.size() == 2);
     REQUIRE(mesh.positions.size() >= 8);
     CHECK(mesh.normals.size() == mesh.positions.size());
@@ -293,6 +296,7 @@ TEST_CASE("a lightmap UV map lies in the square with no overlap and keeps the me
     for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
         CHECK(mesh.positions[mesh.indices[i]] == before.positions[before.indices[i]]);
         CHECK(mesh.uvs[0][mesh.indices[i]] == before.uvs[0][before.indices[i]]);
+        CHECK(mesh.weathering[mesh.indices[i]] == before.weathering[before.indices[i]]);
     }
     CHECK(mesh.submeshes == before.submeshes);
     NativeMesh baked = mesh;

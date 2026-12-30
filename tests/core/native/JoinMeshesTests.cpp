@@ -264,7 +264,13 @@ TEST_CASE("a send with the Unreal link's shaping joins the building, and merge p
         std::set<std::string> out;
         for (const nlohmann::json& mesh : bundle.at("meshes")) {
             const std::string asset = mesh.at("asset");
-            if (asset.find("_Far") == std::string::npos) out.insert(asset);
+            if (asset.find("_Far") != std::string::npos) continue;
+            out.insert(asset);
+            // Every mesh of the building has its map for baked light, the joined ones too.
+            bool lightmap = false;
+            for (const nlohmann::json& stream : mesh.at("streams")) lightmap = lightmap || stream.at("name") == "uv1";
+            INFO(asset);
+            CHECK(lightmap);
         }
         return out;
     };

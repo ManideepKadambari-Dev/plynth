@@ -188,11 +188,11 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
     };
 
     // Door and window instances first as their own components; the other instances of a mesh share one component.
-    // Placements share a component only when they show the same materials and belong to the same group with the same tags, so
-    // one copy never takes the look or the sorting of another.
+    // Placements share a component only when they show the same materials, belong to the same group with the same tags and
+    // are drawn over the same distances, so one copy never takes the look, the sorting or the distances of another.
     std::map<std::pair<std::size_t, std::vector<std::string>>, std::vector<std::size_t>> placed;
     const auto sameness = [](const NativeInstance& instance) {
-        std::vector<std::string> words{instance.group};
+        std::vector<std::string> words{instance.group, std::to_string(instance.minDistance), std::to_string(instance.maxDistance)};
         words.insert(words.end(), instance.materials.begin(), instance.materials.end());
         words.push_back("\n");
         words.insert(words.end(), instance.tags.begin(), instance.tags.end());
