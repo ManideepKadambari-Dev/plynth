@@ -1,4 +1,5 @@
 #include "NativeTestScene.h"
+#include "../SchemaSupport.h"
 
 #include "native/steps/Sheets.h"
 
@@ -262,6 +263,35 @@ TEST_CASE("the atlas puts small library parts on one page without changing a pix
     const std::string materials((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(materials.find("atlas1_base_color.png") != std::string::npos);
     CHECK(materials.find("chair_b") == std::string::npos);
+    CHECK(schemaProblemForText("export-materials.schema.json", materials) == "");
+    const nlohmann::json listed = nlohmann::json::parse(materials).at("materials");
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].at("asset") == "chair_a");
+    CHECK(listed[0].at("material").is_null());
+    CHECK(listed[0].at("textures").at("base_color") == "Textures/atlas1_base_color.png");
+}
+
+TEST_CASE("a plain export lists library materials and gives their pictures names any reader takes", "[core][native][export][materials]") {
+    Fixture f("sheets-asset-names");
+    f.addPart("chair a", 0.4f, cv::Scalar(0, 0, 200));
+    f.scene.materials[0].key = "asset:chair_a:Oak Wood";
+    f.scene.materials[0].textures[0].hash = "0123456789abcdef";
+    f.scene.materials[0].slot = "Oak_Wood";
+    f.scene.meshes[0].submeshes[0].slot = "Oak_Wood";
+    setMeshHash(f.scene.meshes[0]);
+    f.write();
+    const ExportReport report = runExport(f.request());
+    requireOk(report.status);
+    CHECK(fs::is_regular_file(report.texturesFolder / "chair_a.png"));
+    const std::string text = readTextFile(report.materialsFile);
+    CHECK(schemaProblemForText("export-materials.schema.json", text) == "");
+    const nlohmann::json file = nlohmann::json::parse(text);
+    REQUIRE(file.at("materials").size() == 1);
+    CHECK(file.at("materials")[0].at("key") == "asset_chair_a_Oak_Wood");
+    CHECK(file.at("materials")[0].at("asset") == "chair_a");
+    CHECK(file.at("materials")[0].at("textures").at("base_color") == "Textures/chair_a.png");
+    REQUIRE(file.at("slots").size() == 1);
+    CHECK(file.at("slots")[0].at("slot") == "Oak_Wood");
 }
 
 TEST_CASE("the atlas leaves a part that is big, shared with other things or whose page would cost memory", "[core][native][sheets][export][nx339]") {

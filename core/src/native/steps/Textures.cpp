@@ -191,6 +191,19 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
     return {};
 }
 
+// A file name with letters, digits, "_", "-" and "." only, the form the materials file takes. Every other character, not
+// every byte, becomes one "_".
+std::string fileSafe(const std::string& name)
+{
+    std::string out;
+    for (const char c : name) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80 && byte < 0xC0) continue;
+        out.push_back(byte < 0x80 && (std::isalnum(byte) || c == '_' || c == '-' || c == '.') ? c : '_');
+    }
+    return out;
+}
+
 // Copies each texture of the scene into the export's Textures folder as it is, once by content hash. A link's scene keeps
 // pointing at the library's own files, and the materials file names the copies beside it. Never a hard link: a write to a
 // link would change the library's original.
@@ -227,7 +240,7 @@ public:
                 }
                 if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
                 fs::create_directories(folder, ec);
-                std::string name = pathToUtf8(t.file.filename());
+                std::string name = fileSafe(pathToUtf8(t.file.filename()));
                 std::string lower = name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (used[lower]++ > 0) name = t.hash + "_" + name;

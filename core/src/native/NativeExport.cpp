@@ -45,6 +45,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace plynth {
 
@@ -115,21 +116,28 @@ std::string keySafe(const std::string& text)
     return out.empty() ? std::string("Material") : out;
 }
 
-// The export materials file's set for the scene: each building material with its texture files inside the export
-// folder. The materials of library assets ("asset:<id>:...") are left out: they live in each asset's own materials
-// file, which the library manifest lists.
-ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile)
+// The export materials file's set for the scene: each material with its texture files inside the export folder. A link
+// leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
+// library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to.
+ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link)
 {
+    constexpr std::string_view kAssetPrefix = "asset:";
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
     for (const NativeMaterial& m : scene.materials) {
-        if (m.key.rfind("asset:", 0) == 0) continue;
+        const bool ofAsset = m.key.rfind(kAssetPrefix, 0) == 0;
+        if (ofAsset && link) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
         ExportMaterial entry = nativeExportMaterial(m, textureFile);
         entry.key = key;
         entry.name = m.key;
+        if (ofAsset) {
+            const std::string rest = m.key.substr(kAssetPrefix.size());
+            entry.asset = rest.substr(0, rest.find(':'));
+            entry.material.clear();
+        }
         set.materials.push_back(std::move(entry));
         std::string slotName = keySafe(m.slot);
         std::string lower = slotName;
@@ -714,7 +722,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const std::string stem = exportFileStem(request.project.settings.name);
     const std::string materialsName = stem + std::string(kExportMaterialsSuffix);
     {
-        ExportMaterialSet set = materialSetOf(scene, state.textureFile);
+        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link);
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {
