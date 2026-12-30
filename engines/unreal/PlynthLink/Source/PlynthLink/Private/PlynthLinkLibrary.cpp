@@ -8,6 +8,7 @@
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
 #include "PackageTools.h"
+#include "StaticMeshResources.h"
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
 #include "UObject/Package.h"
@@ -168,6 +169,72 @@ bool UPlynthLinkLibrary::WaitForMemory(int64 EstimateBytes)
 	}
 	// With everything released, a batch goes on below the floor too, as long as the PC can hold it.
 	return FPlatformMemory::GetStats().AvailablePhysical >= Need - kLinkFreeFloorBytes + kLinkAloneFloorBytes;
+}
+
+bool UPlynthLinkLibrary::SetMeshMaterials(UStaticMesh* Mesh, const TArray<int32>& Slots, const TArray<UMaterialInterface*>& Materials)
+{
+	if (!Mesh || Slots.Num() != Materials.Num())
+	{
+		return false;
+	}
+	TArray<FStaticMaterial>& Entries = Mesh->GetStaticMaterials();
+	for (const int32 Slot : Slots)
+	{
+		if (!Entries.IsValidIndex(Slot))
+		{
+			return false;
+		}
+	}
+	FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
+	// The components that show the mesh take the new materials when this goes.
+	FStaticMeshComponentRecreateRenderStateContext Shown(Mesh, false);
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		FStaticMaterial& Entry = Entries[Slots[Index]];
+		Entry.MaterialInterface = Materials[Index];
+		if (!Materials[Index])
+		{
+			continue;
+		}
+		if (Entry.MaterialSlotName.IsNone())
+		{
+			Entry.MaterialSlotName = Materials[Index]->GetFName();
+		}
+		if (Entry.ImportedMaterialSlotName.IsNone())
+		{
+			FName Name = Materials[Index]->GetFName();
+			const auto bTaken = [&Entries, &Entry](const FName Test)
+			{
+				return Entries.ContainsByPredicate([&](const FStaticMaterial& Other) { return &Other != &Entry && Other.ImportedMaterialSlotName == Test; });
+			};
+			for (int32 Number = 1; bTaken(Name); ++Number)
+			{
+				Name = FName(*FString::Printf(TEXT("%s_%d"), *Materials[Index]->GetName(), Number));
+			}
+			Entry.ImportedMaterialSlotName = Name;
+		}
+	}
+	Mesh->MarkPackageDirty();
+	return true;
+}
+
+bool UPlynthLinkLibrary::SaveAndFree(const TArray<FString>& PackagePaths)
+{
+	FinishCompiles();
+	TArray<UPackage*> Packages;
+	for (const FString& Path : PackagePaths)
+	{
+		if (UPackage* Package = FindPackage(nullptr, *Path))
+		{
+			Packages.Add(Package);
+		}
+	}
+	const bool bSaved = Packages.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+	if (bSaved)
+	{
+		FreeUnusedAssets(Packages);
+	}
+	return bSaved;
 }
 
 FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)

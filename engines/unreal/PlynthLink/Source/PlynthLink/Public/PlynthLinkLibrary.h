@@ -4,6 +4,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 class UMaterialInstanceConstant;
 class UMaterialInterface;
+class UStaticMesh;
 class UTexture;
 #include "PlynthLinkLibrary.generated.h"
 
@@ -35,6 +36,16 @@ public:
 	// packages, the editor's used memory in megabytes before and after, its peak and the time in ms.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static FString FinishTextureBatch(const TArray<FString>& PackagePaths);
+
+	// Puts materials on slots of a mesh without building the mesh again, which the engine's own call does for every slot: it
+	// loads the mesh's full source first, and for the furniture of a house that fills the memory. A slot without a name gets
+	// its material's. Slots and Materials go together one to one. Returns false, changing nothing, when they do not fit.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool SetMeshMaterials(UStaticMesh* Mesh, const TArray<int32>& Slots, const TArray<UMaterialInterface*>& Materials);
+
+	// Saves the packages of some assets and frees the ones nothing uses, so a long step does not hold everything it touched.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool SaveAndFree(const TArray<FString>& PackagePaths);
 
 	// Ends a send: finishes the compiles, unloads every saved mesh and texture under a content folder that nothing, such as
 	// the open level, uses any more, and collects garbage, so one send after another does not fill the memory. Unsaved ones stay.

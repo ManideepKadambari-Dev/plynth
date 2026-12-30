@@ -30,6 +30,7 @@ def run(ctx):
         bundled.append(item)
     link_bundle.prepare(ctx, [], bundled)
     take_built(ctx, bundled)
+    done = []
     for item in bundled:
         folder = asset_folder(ctx, item)
         for mesh_entry in item["meshes"]:
@@ -40,12 +41,25 @@ def run(ctx):
                 ctx.library_nanite[path] = wanted
             else:
                 mesh_settings.set_nanite(mesh, wanted)
+            mesh = None
+            done = freed_at_times(done, path)
+    link_bundle.save_and_free(done)
+
+
+# Adds a mesh a step is done with, and saves and frees them when enough have gathered. Returns the ones still waiting.
+def freed_at_times(done, path):
+    done = done + [path]
+    if len(done) < link_bundle.MESHES_AT_ONCE:
+        return done
+    link_bundle.save_and_free(done)
+    return []
 
 
 # Takes the meshes of the library assets the plugin builds from the bundle, built in one call with the rest: claims each,
 # tags a new one with its asset, and stops with a plain message when the plugin did not build one.
 def take_built(ctx, items):
     missing = []
+    done = []
     for item in items:
         folder = asset_folder(ctx, item)
         for entry in item["meshes"]:
@@ -58,6 +72,9 @@ def take_built(ctx, items):
             if state == "built":
                 ue.set_tag(mesh, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + item["id"])
             ctx.result.asset(path, ue.kind_of(mesh), "unchanged" if state == "cached" else "updated")
+            mesh = None
+            done = freed_at_times(done, path)
+    link_bundle.save_and_free(done)
     if missing:
         raise LinkError("import_failed", "The Plynth Link plugin did not build %d library meshes (%s). A native send needs "
                         "the plugin loaded in the editor." % (len(missing), ", ".join(missing[:3])))

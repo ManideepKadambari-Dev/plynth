@@ -72,6 +72,26 @@ def plugin_library():
     return library if hasattr(library, "wait_for_memory") and hasattr(library, "finish_texture_batch") else None
 
 
+# Puts materials on slots of a mesh, given as (slot index, material) pairs, without building it again. Returns False when
+# the plugin is not there or too old, for the caller to use the engine's own call.
+def set_materials(mesh, changed):
+    library = plugin_library()
+    if library is None or not hasattr(library, "set_mesh_materials"):
+        return False
+    return bool(library.set_mesh_materials(mesh, [index for index, _ in changed], [material for _, material in changed]))
+
+
+# So many meshes are held loaded at once by a step that goes through all of them.
+MESHES_AT_ONCE = 24
+
+
+# Saves some assets and frees the ones nothing uses. Does nothing without the plugin.
+def save_and_free(paths):
+    library = plugin_library()
+    if paths and library is not None and hasattr(library, "save_and_free") and not library.save_and_free(list(paths)):
+        ue.warn("could not save %d assets to free their memory" % len(paths))
+
+
 # Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
 # plugin builds every mesh of the entry from the bundle.
 def is_bundle_file(name):

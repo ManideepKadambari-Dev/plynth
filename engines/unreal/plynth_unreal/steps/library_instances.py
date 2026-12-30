@@ -1,16 +1,17 @@
 import re
 import time
 
-from .. import instance_plan, library_manifest, light_scale, mesh_settings, ue
+from .. import instance_plan, library_manifest, light_scale, link_bundle, mesh_settings, ue
 from ..master import TAG_SHADING_MODE
 from ..registry import step
 from . import instances
-from .library_meshes import asset_folder
+from .library_meshes import asset_folder, freed_at_times
 
 
 # Makes the material instances of each library asset, MI_<key>, in the asset's own folder, with the master as parent
 # and the textures of Library/Textures, then puts them on the slots of the library meshes together with the Nanite
-# setting library_meshes noted, so each mesh is built once. An instance the user changed is left as it is. Nothing
+# setting library_meshes noted, so a mesh is built again only when that setting
+# changed. Meshes are saved and freed a few at a time. An instance the user changed is left as it is. Nothing
 # is deleted.
 @step("library_instances", 75, "material_failed",
       applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
@@ -34,12 +35,16 @@ def run(ctx):
     instances_done = time.monotonic()
     waiting = getattr(ctx, "library_nanite", {})
     ctx.library_slot_plans = {}
+    done = []
     for (asset_id, variant, mesh_name), path in ctx.library_meshes.items():
         keys, slots, entries = made.get((asset_id, variant), ({}, {}, {}))
         mesh = ue.load(path)
         nanite_changed = mesh is not None and path in waiting and mesh_settings.set_nanite(mesh, waiting[path], apply=False)
         put_on_slots(ctx, mesh, keys, slots, nanite_changed)
         ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
+        mesh = None
+        done = freed_at_times(done, path)
+    link_bundle.save_and_free(done)
     ue.log("instance times: %s" % ", ".join("%s %.1f s" % (k, v) for k, v in instances.TIMES.items()))
     ue.log("library instances: %.1f s making the material instances, %.1f s putting them on %d meshes" % (
         instances_done - started, time.monotonic() - instances_done, len(ctx.library_meshes)))
@@ -84,6 +89,8 @@ def put_on_slots(ctx, mesh, keys, slots, build=False):
     if not changed:
         if build:
             mesh_settings.apply_changes(mesh)
+        return
+    if not build and link_bundle.set_materials(mesh, changed):
         return
     if not set_all(mesh, entries, changed):
         for index, material in changed:
