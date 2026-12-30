@@ -213,5 +213,144 @@ class StampTests(unittest.TestCase):
                          "textures/maps/shared/specular.png")
 
 
+class MixTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.asset = os.path.join(self.folder, "asset")
+        self.out = os.path.join(self.folder, "out")
+        os.makedirs(self.out)
+
+    # Writes a picture of the asset and returns its path.
+    def write(self, relative, data):
+        path = os.path.join(self.asset, *relative.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    # Returns a document whose one material reads its base colour from one picture inside the binary chunk.
+    def document(self, data, name="Leaf"):
+        return {"materials": [{"name": name, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+                "textures": [{"source": 0}],
+                "images": [{"bufferView": 0, "mimeType": "image/png", "name": "base_color.png-opacity.png"}],
+                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(data)}],
+                "buffers": [{"byteLength": len(data)}], "accessors": []}
+
+    # Reads back an 8 bit PNG with colour and alpha that the worker wrote, as rows of pixel tuples.
+    def read_png(self, path):
+        with open(path, "rb") as handle:
+            data = handle.read()
+        width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        self.assertEqual((data[24], data[25]), (8, 6))
+        length = int.from_bytes(data[33:37], "big")
+        self.assertEqual(data[37:41], b"IDAT")
+        raw = zlib.decompress(data[41:41 + length])
+        stride = width * 4
+        rows, before = [], bytearray(stride)
+        for y in range(height):
+            start = y * (stride + 1)
+            line = bytearray(raw[start + 1:start + 1 + stride])
+            convert_asset_glb.unfilter(raw[start], line, before, 4)
+            rows.append([tuple(line[x * 4:x * 4 + 4]) for x in range(width)])
+            before = line
+        return rows
+
+    def test_the_mixed_pictures_are_named_by_image_with_their_two_files(self):
+        base = self.write("textures/maps/leaf/base_color.png", flat(90, side=16))
+        opacity = self.write("textures/maps/leaf/opacity.png", png([[(0,), (255,)], [(255,), (0,)]]))
+        document = self.document(b"")
+        found = convert_asset_glb.picture_mixes(document, {"Leaf": look({"base_color": base, "opacity": opacity})})
+        self.assertEqual(found, {0: (base, opacity)})
+
+    def test_a_fully_opaque_flat_opacity_leaves_only_the_base_colour(self):
+        base = self.write("textures/maps/metal/base_color.png", flat(90, side=16))
+        opacity = self.write("textures/maps/metal/opacity.png", flat(255))
+        document = self.document(b"")
+        found = convert_asset_glb.picture_mixes(document, {"Leaf": look({"base_color": base, "opacity": opacity})})
+        self.assertEqual(found, {0: (base, None)})
+
+    def test_a_material_without_an_opacity_map_or_a_look_has_no_mix(self):
+        base = self.write("textures/maps/wood/base_color.png", flat(90, side=16))
+        document = self.document(b"")
+        self.assertEqual(convert_asset_glb.picture_mixes(document, {"Leaf": look({"base_color": base})}), {})
+        self.assertEqual(convert_asset_glb.picture_mixes(document, {}), {})
+
+    def test_a_smaller_picture_is_spread_by_repeating_its_pixels(self):
+        small = numpy.arange(2 * 2 * 4, dtype=numpy.uint8).reshape(2, 2, 4)
+        self.assertIs(convert_asset_glb.spread(small, 2, 2), small)
+        large = convert_asset_glb.spread(small, 4, 4)
+        self.assertEqual(large.shape, (4, 4, 4))
+        self.assertEqual(large[0, 0].tolist(), small[0, 0].tolist())
+        self.assertEqual(large[1, 1].tolist(), small[0, 0].tolist())
+        self.assertEqual(large[3, 2].tolist(), small[1, 1].tolist())
+
+    def test_the_mix_is_written_with_the_colours_and_the_alpha_of_the_two_files(self):
+        colour = numpy.array([[[10, 20, 30, 255], [40, 50, 60, 255]], [[70, 80, 90, 255], [1, 2, 3, 255]]],
+                             dtype=numpy.float32) / 255.0
+        alpha = numpy.array([[[0, 0, 0, 255]], [[200, 200, 200, 255]]], dtype=numpy.float32) / 255.0
+        target = os.path.join(self.out, "mixed.png")
+        with mock.patch.object(convert_asset_glb.materials, "read_image", side_effect=[(colour, 8), (alpha, 8)]) as reader:
+            convert_asset_glb.mix_pictures("base.png", "opacity.png", target)
+        self.assertEqual([call.args for call in reader.call_args_list], [("base.png",), ("opacity.png",)])
+        self.assertEqual(self.read_png(target), [[(10, 20, 30, 0), (40, 50, 60, 0)], [(70, 80, 90, 200), (1, 2, 3, 200)]])
+
+    def test_a_16_bit_file_makes_the_mix_16_bit(self):
+        colour = numpy.array([[[1.0, 0.5, 0.0, 1.0]]], dtype=numpy.float32)
+        alpha = numpy.array([[[257 / 65535.0, 0.0, 0.0, 1.0]]], dtype=numpy.float32)
+        target = os.path.join(self.out, "deep.png")
+        with mock.patch.object(convert_asset_glb.materials, "read_image", side_effect=[(colour, 8), (alpha, 16)]):
+            convert_asset_glb.mix_pictures("base.png", "opacity.png", target)
+        with open(target, "rb") as handle:
+            data = handle.read()
+        self.assertEqual((data[24], data[25]), (16, 6))
+        raw = zlib.decompress(data[41:41 + int.from_bytes(data[33:37], "big")])
+        self.assertEqual(raw[0], 0)
+        self.assertEqual([int.from_bytes(raw[1 + i * 2:3 + i * 2], "big") for i in range(4)], [65535, 32768, 0, 257])
+
+    def test_the_exporters_mix_is_replaced_by_the_one_made_from_the_files(self):
+        base = self.write("textures/maps/leaf/base_color.png", flat(90, side=16))
+        opacity = self.write("textures/maps/leaf/opacity.png", png([[(0,), (255,)], [(255,), (0,)]]))
+        dark = flat(20, side=16, channels=4)
+        exact = flat(90, side=16, channels=4)
+        document = self.document(dark)
+        def write_exact(_base, _opacity, path):
+            with open(path, "wb") as handle:
+                handle.write(exact)
+
+        with mock.patch.object(convert_asset_glb, "mix_pictures", side_effect=write_exact) as mixed:
+            entries, _blob, by_image = convert_asset_glb.move_pictures(document, dark, {}, self.asset, self.out,
+                                                                       {0: (base, opacity)})
+        mixed.assert_called_once_with(base, opacity, os.path.join(self.out, "textures", "base_color.png-opacity.png"))
+        self.assertEqual(document["images"][0]["uri"], "textures/base_color.png-opacity.png")
+        with open(os.path.join(self.out, "textures", "base_color.png-opacity.png"), "rb") as handle:
+            self.assertEqual(handle.read(), exact)
+        self.assertEqual(entries, [by_image[0]])
+        self.assertEqual((by_image[0]["width"], by_image[0]["height"], by_image[0]["bits"]), (16, 16, 8))
+
+    def test_an_opacity_that_shows_nothing_gives_the_base_colour_file_itself(self):
+        base = self.write("textures/maps/metal/base_color.png", flat(90, side=16))
+        dark = flat(20, side=16, channels=4)
+        document = self.document(dark)
+        convert_asset_glb.move_pictures(document, dark, {}, self.asset, self.out, {0: (base, None)})
+        self.assertEqual(document["images"][0]["uri"], "textures/maps/metal/base_color.png")
+        with open(os.path.join(self.out, "textures", "maps", "metal", "base_color.png"), "rb") as copy:
+            with open(base, "rb") as source:
+                self.assertEqual(copy.read(), source.read())
+
+    def test_a_mix_that_cannot_be_made_keeps_the_exporters_picture_and_warns(self):
+        base = self.write("textures/maps/leaf/base_color.png", flat(90, side=16))
+        opacity = self.write("textures/maps/leaf/opacity.png", flat(100))
+        dark = flat(20, side=16, channels=4)
+        document = self.document(dark)
+        warnings = []
+        with mock.patch.object(convert_asset_glb, "mix_pictures", side_effect=ValueError("no pixels")):
+            convert_asset_glb.move_pictures(document, dark, {}, self.asset, self.out, {0: (base, opacity)},
+                                            lambda code, message: warnings.append(code))
+        self.assertEqual(warnings, ["material_not_exact"])
+        with open(os.path.join(self.out, "textures", "base_color.png-opacity.png"), "rb") as handle:
+            self.assertEqual(handle.read(), dark)
+
+
 if __name__ == "__main__":
     unittest.main()

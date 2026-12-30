@@ -7,7 +7,7 @@ import bpy
 import helpers
 from blend_helpers import gate_material, plain_material, write_noise_png
 from glb_helpers import GLB_MAGIC
-from plynth import shading
+from plynth import materials, shading
 from plynth.tasks import convert_asset_glb
 from schema_check import load_schema, validate
 
@@ -146,6 +146,21 @@ class ConvertAssetGlbTest(helpers.TempFolderTest):
         wood = self.material("Wood")
         self.assertNotIn("alphaMode", wood)
         self.assertEqual([t["role"] for t in wood["extras"]["plynth_textures"]], ["base_color"])
+
+    def test_the_colours_of_a_cut_out_are_those_of_its_base_colour_map(self):
+        params = self.params()
+        colours = write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "base_color.png"), 16, 1)
+        cut = write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "opacity.png"), 16, 3)
+        params["materials"][0]["maps"]["opacity"] = "textures/maps/fabric/opacity.png"
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual([w for w in result["warnings"] if w["code"] == "material_not_exact"], [])
+        base = next(t for t in self.material("Fabric")["extras"]["plynth_textures"] if t["role"] == "base_color")
+        pixels, bits = materials.read_image(self.path("out", *base["file"].split("/")))
+        self.assertEqual(bits, 8)
+        stored = materials.to_bytes(pixels)
+        self.assertEqual(stored[:, :, :3].tolist(), colours.tolist())
+        self.assertEqual(stored[:, :, 3].tolist(), cut[:, :, 0].tolist())
 
     def test_what_the_model_file_said_about_the_cut_is_kept(self):
         params = self.params()

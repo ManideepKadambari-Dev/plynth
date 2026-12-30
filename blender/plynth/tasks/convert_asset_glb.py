@@ -11,7 +11,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from .. import registry, scene as scene_tools, shading
+from .. import materials, registry, scene as scene_tools, shading
 from ..building import assets as build_assets
 from ..cleanup import material_maps, realize_instances
 from ..exporters import glb as glb_exporter
@@ -358,9 +358,11 @@ def pictures_by_stem(sources):
 
 # Takes the pictures out of the GLB into files and points the document at them. A picture that is a file already
 # keeps its bytes exactly, in the place it has under the asset folder; any other picture is written from the GLB. The
-# binary chunk is rebuilt without the pictures. Returns the manifest's texture entries, the rebuilt binary chunk and
-# the entries by image number.
-def move_pictures(document, blob, sources, asset_folder, output):
+# binary chunk is rebuilt without the pictures. mixes names, by image number, the base colour map and the opacity map
+# the exporter mixed into that picture (picture_mixes): the picture is made again from the two files, or is the base
+# colour file itself when the opacity map shows nothing. warn(code, message) takes what could not be made exact. Returns
+# the manifest's texture entries, the rebuilt binary chunk and the entries by image number.
+def move_pictures(document, blob, sources, asset_folder, output, mixes=None, warn=None):
     views = document.get("bufferViews", [])
     images = document.get("images", [])
     roles = image_roles(document)
@@ -379,7 +381,10 @@ def move_pictures(document, blob, sources, asset_folder, output):
         view = views[image["bufferView"]]
         data = blob[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]]
         origin = by_hash.get(short_hash(data))
-        if origin is None:
+        mix = (mixes or {}).get(index) if origin is None else None
+        if mix is not None and mix[1] is None:
+            origin = mix[0]
+        elif origin is None and mix is None:
             origin = lost_quality(by_stem.get(os.path.splitext(image.get("name", ""))[0].lower()), data)
         extension = ".jpg" if image.get("mimeType") == "image/jpeg" else ".png"
         if origin is not None:
@@ -395,8 +400,12 @@ def move_pictures(document, blob, sources, asset_folder, output):
             relative = unique("%s/%s%s" % (TEXTURES_FOLDER, stem or "image", extension), used_names)
             target = os.path.join(output, *relative.split("/"))
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "wb") as handle:
-                handle.write(data)
+            if mix is not None and remix(mix, target, image.get("name") or "a picture", warn):
+                with open(target, "rb") as handle:
+                    data = handle.read(32)
+            else:
+                with open(target, "wb") as handle:
+                    handle.write(data)
         width, height, bits = picture_info(data, target)
         role = roles.get(index, "base_color")
         by_image[index] = {"hash": short_hash(path=target), "file": relative, "role": role,
@@ -408,6 +417,72 @@ def move_pictures(document, blob, sources, asset_folder, output):
         image.pop("mimeType", None)
         dropped.add(view_key(view))
     return entries, rebuild_blob(document, blob, dropped), by_image
+
+
+# Writes the mix of a base colour map and an opacity map at the path in place of the exporter's. Returns False, after a
+# material_not_exact warning, when it cannot be made, and the exporter's picture is then kept.
+def remix(mix, path, name, warn):
+    try:
+        mix_pictures(mix[0], mix[1], path)
+        return True
+    except (OSError, ValueError, RuntimeError, MemoryError) as error:
+        if warn is not None:
+            warn("material_not_exact", "The colours of %s may be darker than its base colour map: %s" % (name, error))
+        return False
+
+
+# Returns the pictures the exporter mixed from a base colour map and an opacity map, by image number, as the two
+# files (issue 342). The exporter writes the colours of such a picture as linear values into a file every reader
+# takes as sRGB, so leaves, glass and every other material with an opacity map came out far too dark. The opacity file
+# is None when the map is one colour at full opacity, which leaves nothing to mix in.
+def picture_mixes(document, looks):
+    textures = document.get("textures", [])
+    found = {}
+    for material in document.get("materials", []):
+        look = looks.get(material.get("name"))
+        slot = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+        if look is None or slot is None or not 0 <= slot.get("index", -1) < len(textures):
+            continue
+        base, opacity = look["maps"].get("base_color"), look["maps"].get("opacity")
+        source = textures[slot["index"]].get("source")
+        if source is None or not base or not opacity or not os.path.isfile(base) or not os.path.isfile(opacity):
+            continue
+        shown = alpha_of(look, flat_value(opacity))[0] != "OPAQUE"
+        found.setdefault(source, (base, opacity if shown else None))
+    return found
+
+
+# Turns the floats of a picture, as materials.read_image gives them, into the whole numbers its file stores: 16 bit
+# when deep, 8 bit otherwise. The floats are changed in place, so a large picture is not held twice.
+def whole_numbers(values, deep):
+    np.clip(values, 0.0, 1.0, out=values)
+    np.multiply(values, 65535.0 if deep else 255.0, out=values)
+    np.rint(values, out=values)
+    return values.astype(np.uint16 if deep else np.uint8)
+
+
+# Returns a picture at a larger size, each pixel repeated, or the picture itself when it has that size already.
+def spread(pixels, width, height):
+    if pixels.shape[0] == height and pixels.shape[1] == width:
+        return pixels
+    rows = (np.arange(height) * pixels.shape[0]) // height
+    columns = (np.arange(width) * pixels.shape[1]) // width
+    return pixels[rows][:, columns]
+
+
+# Writes a PNG at the path that has the colours of a base colour map exactly as its file stores them and the red of an
+# opacity map as its alpha. It is as large as the larger of the two and 16 bit when either file is, so nothing of
+# either is lost; the smaller one has its pixels repeated. Raises ValueError for a file that cannot be read.
+def mix_pictures(base, opacity, path):
+    colour, colour_bits = materials.read_image(base)
+    alpha, alpha_bits = materials.read_image(opacity)
+    deep = max(colour_bits, alpha_bits) > 8
+    alpha = whole_numbers(alpha[:, :, 0], deep)
+    colour = whole_numbers(colour, deep)
+    height, width = max(colour.shape[0], alpha.shape[0]), max(colour.shape[1], alpha.shape[1])
+    mixed = np.array(spread(colour, width, height))
+    mixed[:, :, 3] = spread(alpha, width, height)
+    materials.write_png(path, mixed)
 
 
 # Returns the red of a small PNG of one flat colour as a number from 0 to 1, or None for any other picture: a larger
@@ -697,7 +772,8 @@ def run(ctx):
     document, blob = read_glb(raw)
     os.remove(raw)
     asset_folder = os.path.abspath(params["asset_folder"])
-    textures, blob, by_image = move_pictures(document, blob, sources, asset_folder, output)
+    textures, blob, by_image = move_pictures(document, blob, sources, asset_folder, output,
+                                             picture_mixes(document, looks), ctx.warn)
     listed = set((entry["file"], entry["role"]) for entry in textures)
     textures += [entry for entry in stamp_materials(document, looks, by_image, asset_folder, output)
                  if (entry["file"], entry["role"]) not in listed]
