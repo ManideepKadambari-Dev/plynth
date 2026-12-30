@@ -241,6 +241,25 @@ TEST_CASE("the Unreal job never gives the farOut version a swap distance of 0", 
     CHECK_FALSE(schemaProblem("unreal-job.schema.json", zero).empty());
 }
 
+TEST_CASE("the Unreal job names the far version of a native send and leaves its mesh out of the building", "[core][link][unreal][draw]")
+{
+    JobFixture f;
+    f.writeOut("My_Flat_link.json", R"({"building": "My_Flat", "meshes": [
+        {"asset": "SM_My_Flat_f1_Slab", "translucent": false}, {"asset": "SM_My_Flat_Far", "translucent": false}]})");
+    ExportFarOutput farOut;
+    farOut.file = "My_Flat_link.json";
+    farOut.texture = "My_Flat_Far_BaseColor.png";
+    farOut.triangles = 2800;
+    farOut.distance = 200.0;
+    f.exported.budget.farOutput = farOut;
+    const nlohmann::json job = f.job();
+    CHECK(job["export_choices"]["far_proxy"] == nlohmann::json{{"file", "My_Flat_link.json"},
+                                                               {"texture", "My_Flat_Far_BaseColor.png"},
+                                                               {"triangles", 2800},
+                                                               {"distance", 200.0}});
+    CHECK(job["meshes"][0]["assets"] == nlohmann::json::parse(R"([{"asset": "SM_My_Flat_f1_Slab", "translucent": false}])"));
+}
+
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
 {
     JobFixture f;

@@ -21,6 +21,7 @@
 #include "plynth/core/native/NativeBudget.h"
 #include "plynth/core/native/NativeChecks.h"
 #include "plynth/core/native/NativeKit.h"
+#include "plynth/core/native/NativeFarBake.h"
 #include "plynth/core/native/NativeLods.h"
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportMaterials.h"
@@ -121,7 +122,8 @@ constexpr std::string_view kAssetPrefix = "asset:";
 
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
-// library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to.
+// library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to. A link also
+// leaves out the far version's material, which the engine side makes from its pictures.
 ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link,
                                 const MaterialCatalog* catalog)
 {
@@ -133,6 +135,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
         if (ofAsset && link) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
+        if (link && m.key == farMaterialKey(scene.building)) continue;
         ExportMaterial entry = nativeExportMaterial(m, textureFile, catalog);
         entry.key = key;
         entry.name = m.key;
@@ -797,6 +800,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         ExportMaterialSet set = materialSetOf(scene, state.textureFile, link, catalog.get());
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+    if (link) report.budget.farOutput = state.farOutput;
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {
             report.status = written;
             finish(true);

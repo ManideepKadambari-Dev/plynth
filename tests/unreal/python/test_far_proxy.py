@@ -9,11 +9,11 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import UNREAL, Store, StaticMesh, Texture  # noqa: E402
-from plynth_unreal import importing, jobfile, night, ue  # noqa: E402
+from plynth_unreal import importing, jobfile, link_bundle, night  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import far_proxy  # noqa: E402
 
-FAR = {"file": "House_Far.fbx", "texture": "House_Far_BaseColor.png", "triangles": 2800, "distance": 200.0}
+FAR = {"file": "House_link.json", "texture": "House_Far_BaseColor.png", "triangles": 2800, "distance": 200.0}
 
 
 class MaterialLibrary:
@@ -88,12 +88,12 @@ def far_engine(store):
 class FarProxyStepTests(unittest.TestCase):
     # Runs the step in a stand in project and returns the store, the context and the calls to the importer.
     def run_step(self, folder, store=None, job_changes=None, write_files=True, keep_uses=False, glow=False,
-                 collection=object()):
+                 collection=object(), state=None):
         store = store or Store()
-        calls = {"fbx": [], "texture": []}
+        calls = {"mesh": [], "texture": []}
         if write_files:
             os.makedirs(folder + "/Textures", exist_ok=True)
-            for name in (FAR["file"], "Textures/" + FAR["texture"]) + (("Textures/House_Far_Glow.png",) if glow else ()):
+            for name in ("Textures/" + FAR["texture"],) + (("Textures/House_Far_Glow.png",) if glow else ()):
                 with open(folder + "/" + name, "wb") as handle:
                     handle.write(b"far")
         changes = {"export_choices": {"far_proxy": dict(FAR)}}
@@ -101,16 +101,29 @@ class FarProxyStepTests(unittest.TestCase):
         ctx = fake_engine.context(folder, **changes)
         ctx.far_proxy = None
 
-        def import_fbx(filename, target, name, expected):
-            calls["fbx"].append((filename, target, name, list(expected)))
-            store.add(StaticMesh(target + "/" + name, ["Mat"]))
+        # Stands in for the plugin: builds the mesh unless it is there already, or does what state says.
+        def prepare(ctx, names, items=()):
+            run = link_bundle.Run()
+            for name in names:
+                path = ctx.mesh_path(name)
+                found = state or ("cached" if path in store.assets else "built")
+                if found == "failed":
+                    continue
+                if found == "built":
+                    calls["mesh"].append(name)
+                    if path not in store.assets:
+                        store.add(StaticMesh(path, ["House_Far"]))
+                run.meshes[name] = found
+                run.hashes[name] = "h" * 40
+            ctx.link_run = run
+            return run
 
         def import_texture(filename, target, name):
             calls["texture"].append((filename, target, name))
             return store.add(Texture(target + "/" + name))
 
         patches = far_engine(store) + [
-            mock.patch.object(importing, "import_fbx", import_fbx),
+            mock.patch.object(link_bundle, "prepare", prepare),
             mock.patch.object(importing, "import_texture", import_texture),
             mock.patch.object(far_proxy.texture_settings, "apply", lambda *args: None),
             mock.patch.object(far_proxy.night, "ensure_mpc", lambda ctx: collection),
@@ -135,10 +148,10 @@ class FarProxyStepTests(unittest.TestCase):
         with fake_engine.temp_folder() as folder:
             store, ctx, calls = self.run_step(folder)
             base = "/Game/Plynth/House"
-            self.assertEqual(calls["fbx"], [(folder + "/House_Far.fbx", base + "/Meshes/Far", "SM_House_Far", ["SM_House_Far"])])
+            self.assertEqual(calls["mesh"], ["SM_House_Far"])
             self.assertEqual(calls["texture"], [(folder + "/Textures/House_Far_BaseColor.png", base + "/Textures",
                                                  "T_House_Far_BaseColor")])
-            for path in (base + "/Meshes/Far/SM_House_Far", base + "/Textures/T_House_Far_BaseColor",
+            for path in (base + "/Meshes/SM_House_Far", base + "/Textures/T_House_Far_BaseColor",
                          base + "/Materials/M_House_Far"):
                 self.assertIn(path, store.assets)
                 self.assertIn(path, ctx.expected)
@@ -150,10 +163,10 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual(len(MaterialLibrary.links), 2)
             self.assertEqual(MaterialLibrary.links[0][2], "base")
             self.assertEqual(MaterialLibrary.links[0][1], "RGB")
-            mesh = store.assets[base + "/Meshes/Far/SM_House_Far"]
+            mesh = store.assets[base + "/Meshes/SM_House_Far"]
             self.assertIs(mesh.props["static_materials"][0].props["material_interface"], material)
             self.assertAlmostEqual(ctx.far_proxy["distance_cm"], 20000.0)
-            self.assertEqual(ctx.far_proxy["mesh"], base + "/Meshes/Far/SM_House_Far")
+            self.assertEqual(ctx.far_proxy["mesh"], base + "/Meshes/SM_House_Far")
             self.assertIn("200 m", ctx.result.notes[0])
             self.assertEqual(ctx.result.actors, [])
             self.assertEqual(ctx.far_owned, {base + "/Textures/T_House_Far_BaseColor", base + "/Materials/M_House_Far"})
@@ -163,7 +176,7 @@ class FarProxyStepTests(unittest.TestCase):
         with fake_engine.temp_folder() as folder:
             store, _, _ = self.run_step(folder)
             _, ctx, calls = self.run_step(folder, store=store, write_files=False, keep_uses=True)
-            self.assertEqual(calls, {"fbx": [], "texture": []})
+            self.assertEqual(calls, {"mesh": [], "texture": []})
             for entry in ctx.result.assets:
                 self.assertEqual(entry["action"], "unchanged", entry["path"])
 
@@ -172,11 +185,11 @@ class FarProxyStepTests(unittest.TestCase):
         with fake_engine.temp_folder() as folder:
             store, _, _ = self.run_step(folder)
             _, ctx, calls = self.run_step(folder, store=store, write_files=False)
-            self.assertEqual(calls, {"fbx": [], "texture": []})
+            self.assertEqual(calls, {"mesh": [], "texture": []})
             path = "/Game/Plynth/House/Materials/M_House_Far"
             self.assertEqual(ctx.result.asset_action(path), "updated")
             self.assertEqual(len(MaterialLibrary.uses[path]), 4)
-            self.assertIn("/Game/Plynth/House/Meshes/Far/SM_House_Far", ctx.expected)
+            self.assertIn("/Game/Plynth/House/Meshes/SM_House_Far", ctx.expected)
 
     # A glow picture beside the far picture is imported as a linear mask and the material glows from it at night only.
     def test_glow_picture_lights_the_material(self):
@@ -246,7 +259,7 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual([link[2] for link in MaterialLibrary.links[-2:]], ["glow", "base"])
             self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Materials/M_House_Far"), "updated")
             _, ctx, calls = self.run_step(folder, store=store, glow=True, keep_uses=True)
-            self.assertEqual(calls, {"fbx": [], "texture": []})
+            self.assertEqual(calls, {"mesh": [], "texture": []})
             self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Materials/M_House_Far"), "unchanged")
 
     def test_glow_file_name(self):
@@ -260,8 +273,27 @@ class FarProxyStepTests(unittest.TestCase):
                 handle.write(b"far changed")
             _, ctx, calls = self.run_step(folder, store=store, write_files=False)
             self.assertEqual(len(calls["texture"]), 1)
-            self.assertEqual(calls["fbx"], [])
+            self.assertEqual(calls["mesh"], [])
             self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Textures/T_House_Far_BaseColor"), "updated")
+
+    # A far mesh the plugin could not build stops the job and names it.
+    def test_a_far_mesh_that_was_not_built_is_import_failed(self):
+        with fake_engine.temp_folder() as folder:
+            with self.assertRaises(LinkError) as caught:
+                self.run_step(folder, state="failed")
+            self.assertEqual(caught.exception.code, "import_failed")
+            self.assertIn("SM_House_Far", caught.exception.message)
+
+    # A far mesh the plugin builds again over the one that is there is an update and keeps its material.
+    def test_a_changed_far_mesh_is_updated(self):
+        with fake_engine.temp_folder() as folder:
+            store, _, _ = self.run_step(folder)
+            _, ctx, calls = self.run_step(folder, store=store, write_files=False, keep_uses=True, state="built")
+            path = "/Game/Plynth/House/Meshes/SM_House_Far"
+            self.assertEqual(calls, {"mesh": ["SM_House_Far"], "texture": []})
+            self.assertEqual(ctx.result.asset_action(path), "updated")
+            self.assertIs(store.assets[path].props["static_materials"][0].props["material_interface"],
+                          store.assets["/Game/Plynth/House/Materials/M_House_Far"])
 
     # A missing file stops the job with import_failed.
     def test_a_missing_file_is_import_failed(self):
@@ -346,7 +378,7 @@ class FarJobFileTests(unittest.TestCase):
         self.assertIn("not a list", self.problem({"streaming_textures": "T.png"}))
         self.assertIn("not a file name", self.problem({"streaming_textures": [".."]}))
         self.assertIn("wrong form", self.problem({"streaming_textures": ["a/b.png"]}))
-        self.assertIn("wrong form", self.problem({"far_proxy": dict(FAR, file="House.fbx")}))
+        self.assertIn("wrong form", self.problem({"far_proxy": dict(FAR, file="House_Far.fbx")}))
         self.assertIn("wrong form", self.problem({"far_proxy": dict(FAR, texture="House.png")}))
         self.assertIn("triangles", self.problem({"far_proxy": dict(FAR, triangles=-1)}))
         self.assertIn("distance", self.problem({"far_proxy": dict(FAR, distance="far")}))

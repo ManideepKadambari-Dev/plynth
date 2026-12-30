@@ -2,16 +2,16 @@ import os
 
 import unreal
 
-from .. import importing, instance_plan, jobfile, master, mesh_settings, night, parameters, texture_settings, ue
+from .. import importing, instance_plan, jobfile, link_bundle, master, mesh_settings, night, parameters, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
 
-FAR_FOLDER = "Far"
 ROUGHNESS = 0.9
 # The window glow of the far version (issue 221): a second picture beside the far picture, named from it, holds the lit
 # value of each window in red and the window glass in green. The material glows lit windows at night only.
 GLOW_SUFFIX = "_Glow.png"
+PICTURE_SUFFIX = "_BaseColor.png"
 GLOW_TAG = "PlynthFarGlow"
 GLOW_VERSION = "far-glow-5"
 # The room cells of the master use the copy's place the same way (master.py copy_seed); a far copy shifts its lit
@@ -46,14 +46,15 @@ return lerp(Base, float3(%s), Mask.g * saturate(Night));
 """
 
 
-# Returns the asset names of the far version: its mesh, its picture and its material.
+# Returns the asset names of the far version, all from the name of its picture: House_Far_BaseColor.png gives the mesh
+# SM_House_Far, which is the name the mesh has in the link bundle, its picture and its material.
 def asset_names(entry):
-    stem = entry["file"][:-len(".fbx")]
+    stem = entry["texture"][:-len(PICTURE_SUFFIX)]
     return "SM_" + stem, "T_" + entry["texture"][:-len(".png")], "M_" + stem
 
 
 # Returns the file name of the glow picture that goes with a far picture: House_Far_BaseColor.png gives
-# House_Far_Glow.png. The Blender step names it the same way.
+# House_Far_Glow.png. The export names it the same way.
 def glow_file_name(texture):
     stem = texture[:-len(".png")]
     if stem.endswith("_BaseColor"):
@@ -61,23 +62,21 @@ def glow_file_name(texture):
     return stem + GLOW_SUFFIX
 
 
-# Brings the far version of the building into Meshes/Far (issue 124): one static mesh, one picture and one simple
-# material that shows it. It does not place anything in a level; the Blueprint that holds the building reads the swap
+# Brings in the far version of the building (issue 124): one static mesh, which the Plynth Link plugin builds from the
+# link bundle into Meshes beside the building's own, one picture and one simple material that shows it. It does not place anything in a level; the Blueprint that holds the building reads the swap
 # distance from the job and from ctx.far_proxy. Files that did not change are left as they are. The far mesh gets Nanite
 # like every opaque mesh unless the link or the quality target turns it off.
 @step("far_proxy", 37, "import_failed", applies=lambda ctx: jobfile.far_proxy(ctx.job) is not None)
 def run(ctx):
     entry = jobfile.far_proxy(ctx.job)
     mesh_name, texture_name, material_name = asset_names(entry)
-    mesh_file = ctx.source(entry["file"])
     texture_file = ctx.source("Textures/" + entry["texture"])
-    for filename in (mesh_file, texture_file):
-        if not os.path.isfile(filename):
-            raise LinkError("import_failed", "The far version file %s is missing." % filename)
-    folder = ctx.meshes_folder + "/" + FAR_FOLDER
+    if not os.path.isfile(texture_file):
+        raise LinkError("import_failed", "The far version file %s is missing." % texture_file)
+    mesh_path = ctx.mesh_path(mesh_name)
     texture, texture_changed = bring_in_texture(ctx, texture_file, texture_name)
     glow, glow_changed = bring_in_glow(ctx, entry)
-    mesh, mesh_changed = bring_in_mesh(ctx, mesh_file, folder, mesh_name)
+    mesh, mesh_changed = bring_in_mesh(ctx, mesh_name)
     material_path = ctx.materials_folder + "/" + material_name
     material = ue.load(material_path)
     wanted_tag = GLOW_VERSION if glow is not None else ""
@@ -92,13 +91,13 @@ def run(ctx):
             mesh.set_material(0, material)
         except Exception as error:
             ue.warn("the far mesh %s could not be given its material: %s" % (mesh_name, error))
-        ctx.touched(mesh, folder + "/" + mesh_name)
-    mesh_settings.apply_nanite(ctx, mesh, folder + "/" + mesh_name, mesh_settings.wants_nanite(ctx, mesh, False))
+        ctx.touched(mesh, mesh_path)
+    mesh_settings.apply_nanite(ctx, mesh, mesh_path, mesh_settings.wants_nanite(ctx, mesh, False))
     distance_cm = float(entry["distance"]) * 100.0
     ctx.far_owned = set([ctx.textures_folder + "/" + texture_name, material_path])
     if glow is not None:
         ctx.far_owned.add(ue.package_path(glow.get_path_name()))
-    ctx.far_proxy = {"mesh": folder + "/" + mesh_name, "material": ctx.materials_folder + "/" + material_name,
+    ctx.far_proxy = {"mesh": mesh_path, "material": ctx.materials_folder + "/" + material_name,
                      "texture": ctx.textures_folder + "/" + texture_name, "distance_cm": distance_cm,
                      "triangles": entry["triangles"]}
     ctx.result.note("The far version %s has %d triangles. The building's Blueprint shows it from %d m on, where the "
@@ -143,20 +142,21 @@ def bring_in_glow(ctx, entry):
     return asset, True
 
 
-# Imports the far mesh as one static mesh, unless the file did not change. Returns the mesh and whether it was
-# imported.
-def bring_in_mesh(ctx, filename, folder, name):
-    path = folder + "/" + name
-    source_hash = file_hash(filename, "far_mesh")
+# Has the plugin build the far mesh from the link bundle, which it leaves alone when nothing changed. Returns the mesh
+# and whether it was built.
+def bring_in_mesh(ctx, name):
+    path = ctx.mesh_path(name)
+    existed = ue.load(path) is not None
+    link_bundle.prepare(ctx, [name])
+    state = link_bundle.mesh_state(ctx, name)
     asset = ue.load(path)
-    if ctx.unchanged(asset, source_hash):
-        ctx.claim(asset, path, "unchanged")
-        return asset, False
-    action = "created" if asset is None else "updated"
-    importing.import_fbx(filename, folder, name, [name])
-    asset = ue.load(path)
-    ctx.claim(asset, path, action, source_hash)
-    return asset, True
+    if state is None or asset is None:
+        raise LinkError("import_failed", "The Plynth Link plugin did not build the far version %s from the link bundle. "
+                        "The editor's output log names the reason." % name)
+    built = state == "built"
+    action = ("updated" if existed else "created") if built else "unchanged"
+    ctx.claim(asset, path, action, link_bundle.mesh_hash(ctx, name) if built else None)
+    return asset, built
 
 
 # Makes or fills the far material: the picture on the base colour, rough, not metallic, saved with the uses every

@@ -18,6 +18,7 @@
 #include <opencv2/imgproc.hpp>
 #include <ufbx.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -363,6 +364,20 @@ TEST_CASE("the far step of a link writes the pictures and lists them as the far 
     CHECK(read.cols == 128);
     CHECK(read.rows == 128);
     CHECK(context.scene.meshes[context.scene.instances.back().mesh].submeshes[0].slot == "Test_Far");
+    // The report and the job of the send name the far version by its bundle and its picture.
+    REQUIRE(state.farOutput);
+    CHECK(state.farOutput->file == "Test_link.json");
+    CHECK(state.farOutput->texture == "Test_Far_BaseColor.png");
+    CHECK(state.farOutput->textureSize == 128);
+    CHECK(state.farOutput->distance == context.shaping.farBudget.distance);
+    CHECK(state.farOutput->sourceTriangles == 14); // twelve of the box and two of the pane
+    CHECK(state.farOutput->triangles == meshTriangles(context.scene.meshes[context.scene.instances.back().mesh]));
+    // The engine side makes the far material from the pictures, so the bundle lists neither.
+    const LinkBundleMade made = makeLinkBundle(context.scene, root / "out", nullptr, {}, LinkBundleSettings{});
+    REQUIRE(made.status.ok());
+    CHECK(made.bundle.textures.empty());
+    for (const LinkBundleMaterial& m : made.bundle.materials) CHECK(m.key != "Test_Far");
+    CHECK(std::any_of(made.bundle.meshes.begin(), made.bundle.meshes.end(), [](const LinkBundleMesh& m) { return m.asset == "SM_Test_Far"; }));
 }
 
 TEST_CASE("a plain export keeps the far mesh as it was, with no picture") {
