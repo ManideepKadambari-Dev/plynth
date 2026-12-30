@@ -158,11 +158,54 @@ Answer libraryConvert(const RunContext& context, const ConvertOptions& options) 
     return answer;
 }
 
-}
 
 struct OverlapsOptions {
     std::string file;
 };
+
+// Reads a built building (building.glb) and lists the faces of different parts that lie in one plane and face one
+// way, which flicker when drawn.
+Answer overlapsRun(const RunContext& context, const OverlapsOptions& options) {
+    const std::string command = "overlaps";
+    GlbReadOptions readOptions;
+    readOptions.skipKinds = OverlapOptions{}.skipKinds;
+    const GlbRead read = readGlb(userPath(context, options.file), readOptions);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    const OverlapReport report = findOverlaps(read.scene);
+    Json result = Json::object();
+    result["triangles"] = report.triangles;
+    result["overlapping_triangle_pairs"] = report.overlapping;
+    result["area"] = report.area;
+    std::vector<Json> kinds;
+    for (const auto& k : report.kindPairs) {
+        Json item = Json::object();
+        item["kinds"] = k.first;
+        item["area"] = k.second;
+        kinds.push_back(std::move(item));
+    }
+    result["kinds"] = Json(kinds);
+    std::vector<Json> pairs;
+    for (const OverlapPair& p : report.pairs) {
+        Json item = Json::object();
+        item["a"] = p.objectA;
+        item["kind_a"] = p.kindA;
+        item["b"] = p.objectB;
+        item["kind_b"] = p.kindB;
+        item["area"] = p.area;
+        item["height"] = p.height;
+        item["horizontal"] = p.horizontal;
+        item["normal"] = Json(std::vector<Json>(p.normal.begin(), p.normal.end()));
+        item["faces"] = p.faces;
+        item["bounds"] = Json(std::vector<Json>(p.bounds.begin(), p.bounds.end()));
+        pairs.push_back(std::move(item));
+    }
+    result["pairs"] = Json(pairs);
+    return success(command, std::move(result));
+}
+
+}
 
 std::vector<CommandSpec> nativeCommands() {
     CommandSpec convert;

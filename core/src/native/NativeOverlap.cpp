@@ -155,6 +155,15 @@ OverlapReport findOverlaps(const NativeScene& scene, const OverlapOptions& optio
                         OverlapPair& pair = pairs[{lo, hi}];
                         pair.area += area;
                         ++pair.faces;
+                        pair.normal = a.n;
+                        for (const Tri* t : {&a, &b}) {
+                            for (int c = 0; c < 3; ++c) {
+                                for (std::size_t axis = 0; axis < 3; ++axis) {
+                                    pair.bounds[axis] = std::min(pair.bounds[axis], t->p[c][axis]);
+                                    pair.bounds[axis + 3] = std::max(pair.bounds[axis + 3], t->p[c][axis]);
+                                }
+                            }
+                        }
                         pair.horizontal = std::fabs(a.n[2]) > 0.999;
                         pair.height = pair.horizontal ? a.p[0][2] : a.d;
                     }

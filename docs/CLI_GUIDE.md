@@ -6971,7 +6971,7 @@ Reads a built building and lists the faces of different parts that lie in one pl
 plynth overlaps D:\Plans\MyApartment\build\building.glb
 ```
 
-The answer has `triangles`, `overlapping_triangle_pairs`, `area` in square metres, `kinds` (the area for each pair of part kinds, largest first) and `pairs` (the largest pairs of parts with their area, height and whether the faces are flat).
+The answer has `triangles`, `overlapping_triangle_pairs`, `area` in square metres, `kinds` (the area for each pair of part kinds, largest first) and `pairs` (the largest pairs of parts with their area, height, whether the faces are flat, and `bounds`, the box the overlapping faces lie in as min x, y, z then max x, y, z). Library items and lights are left out, since an asset is its maker's own geometry.
 
 ### build report, build cancel, export cancel
 

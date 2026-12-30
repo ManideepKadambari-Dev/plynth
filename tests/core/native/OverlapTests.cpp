@@ -57,3 +57,14 @@ TEST_CASE("faces of one part never count against themselves", "[core][native][ov
     scene.instances.erase(scene.instances.begin() + 1);
     CHECK(findOverlaps(scene).pairs.empty());
 }
+
+TEST_CASE("items are left out of the check and the bounds mark where faces overlap", "[core][native][overlap]") {
+    NativeScene scene = twoSquares(1.0, 1.0, 1.0, false);
+    const OverlapReport both = findOverlaps(scene);
+    REQUIRE(both.pairs.size() == 1);
+    CHECK(both.pairs[0].bounds[2] == Approx(1.0));
+    CHECK(both.pairs[0].bounds[5] == Approx(1.0));
+    CHECK(both.pairs[0].bounds[3] > both.pairs[0].bounds[0]);
+    scene.instances[1].kind = "item";
+    CHECK(findOverlaps(scene).pairs.empty());
+}

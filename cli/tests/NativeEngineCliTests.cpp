@@ -93,3 +93,24 @@ TEST_CASE("library convert with no library says no_library", "[cli][native][libr
     CHECK(outcome.exitCode != kExitOk);
     CHECK(errorCode(outcome) == "no_library");
 }
+
+TEST_CASE("overlaps reads a built building and names no part pair in a plain room", "[cli][native][overlaps]") {
+    const SettingsReset reset;
+    Sample flat("native-overlaps");
+    flat.drawRoomSquare();
+    const auto built = flat.run({"build", "--no-sync", "--quiet"});
+    REQUIRE(built.exitCode == kExitOk);
+    const std::string file = built.answer.at("result").at("outputs").at("glb_file").get<std::string>();
+    const auto found = runChecked({"overlaps", file});
+    REQUIRE(found.exitCode == kExitOk);
+    const auto& result = found.answer.at("result");
+    CHECK(result.at("triangles").get<long long>() > 0);
+    CHECK(result.at("pairs").empty());
+}
+
+TEST_CASE("overlaps says not_found for a file that is not there", "[cli][native][overlaps]") {
+    const SettingsReset reset;
+    const auto missing = runChecked({"overlaps", "no-such-building.glb"});
+    CHECK(missing.exitCode != kExitOk);
+    CHECK(errorCode(missing) == "not_found");
+}

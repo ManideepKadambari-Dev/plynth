@@ -7,6 +7,7 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/GlbWriter.h"
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 
 #include <cstring>
@@ -793,7 +794,20 @@ GlbRead readDoc(Doc& doc, std::vector<std::byte>& bin, const GlbReadOptions& opt
             std::vector<NativeMesh> read(list.size());
             std::vector<char> usable(list.size(), 0);
             std::vector<std::optional<Bad>> problems(list.size());
+            std::vector<char> wanted;
+            if (!options.skipKinds.empty() && doc.json.contains("nodes") && doc.json["nodes"].is_array()) {
+                wanted.assign(list.size(), 0);
+                for (const Json& node : doc.json["nodes"]) {
+                    if (!node.contains("mesh") || !node["mesh"].is_number_integer()) continue;
+                    const int m = node["mesh"].get<int>();
+                    if (m < 0 || static_cast<std::size_t>(m) >= list.size()) continue;
+                    const Json& x = extrasOf(node);
+                    const std::string kind = x.contains("plynth_kind") && x["plynth_kind"].is_string() ? x["plynth_kind"].get<std::string>() : "item";
+                    if (std::find(options.skipKinds.begin(), options.skipKinds.end(), kind) == options.skipKinds.end()) wanted[static_cast<std::size_t>(m)] = 1;
+                }
+            }
             tbb::parallel_for(std::size_t(0), list.size(), [&](std::size_t number) {
+                if (!wanted.empty() && !wanted[number]) return;
                 try {
                     usable[number] = readMesh(doc, list[number], number, materials.slotOf, options, read[number]) ? 1 : 0;
                 } catch (const Bad& bad) {
