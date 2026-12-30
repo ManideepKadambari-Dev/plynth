@@ -146,7 +146,7 @@ TEST_CASE("a strip round a room gets no box in a link, and a straight strip besi
     nativeexport::State state;
     state.link = true;
     const nativeexport::Scope scope(state);
-    REQUIRE(test::runStep("box_parts", context).ok());
+    REQUIRE(test::runStep("box_parts", context, NativePhase::Export).ok());
 
     CHECK(context.scene.meshes[0].collision == AssemblyCollision::None);
     CHECK(context.scene.meshes[0].hulls.empty());

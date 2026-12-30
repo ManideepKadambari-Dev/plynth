@@ -64,8 +64,8 @@ inline bool meshIsClosed(const NativeMesh& mesh) {
 }
 
 // Runs the Build phase step with an id on a context.
-inline Status runStep(std::string_view id, NativeBuildContext& context) {
-    for (const NativeStep* step : nativeSteps(NativePhase::Build)) {
+inline Status runStep(std::string_view id, NativeBuildContext& context, NativePhase phase = NativePhase::Build) {
+    for (const NativeStep* step : nativeSteps(phase)) {
         if (step->id() == id) {
             return step->run(context);
         }
