@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ExportFacts.h"
+
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/ExportGroups.h"
 #include "plynth/core/ExportJob.h"
@@ -103,6 +105,7 @@ struct State {
     long long kitTriangles = 0;
     long long objects = 0;
     long long triangles = 0;
+    ExportFacts facts;
 };
 
 inline thread_local State* g_state = nullptr;

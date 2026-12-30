@@ -228,7 +228,8 @@ TEST_CASE("the walls are rounded by the project's bevel width and a change of it
     f.request.project = f.buildRequest.project;
     CHECK(runExport(f.request).passed());
     f.request.project.settings.look.bevel.reset();
-    CHECK(runExport(f.request).passed());
+    f.request.settings.force = true;
+    CHECK(runExport(f.request).overridden == std::vector<std::string>{"build_current"});
     // A build that rounds nothing leaves the corner where the plan has it.
     f.buildRequest.project.settings.look.bevel.reset();
     f.buildRequest.settings.bevelWidth = 0.0;
@@ -301,6 +302,11 @@ TEST_CASE("runExport writes the glb, the materials file and the report", "[core]
     CHECK(report.triangles > 0);
     CHECK(report.steps.front().step == "prepare");
     CHECK(report.passed());
+    REQUIRE(report.checks.size() > 2);
+    CHECK(report.checks[0].id == "build_current");
+    CHECK(report.checks[0].status == QualityStatus::Pass);
+    CHECK(report.checks[1].id == "build_complete");
+    CHECK(report.checks[1].status == QualityStatus::Pass);
     CHECK_FALSE(fs::exists(f.lockFile()));
     CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
     CHECK(fileProblem("export-report.schema.json", f.exportReportFile()) == "");
@@ -346,7 +352,10 @@ TEST_CASE("a second export replaces the files and removes the old ones the repor
     Run f("nrun-export-twice");
     requireOk(runExport(f.request).status);
     std::ofstream(f.exportDir() / "stale.txt") << "x";
+    // A new name is a change of the project, so it is built first.
     f.request.project.settings.name = "Renamed";
+    f.buildRequest.project = f.request.project;
+    requireOk(runBuild(f.buildRequest).status);
     const ExportReport second = runExport(f.request);
     requireOk(second.status);
     const std::set<std::string> names = f.exportEntries();
@@ -545,6 +554,8 @@ TEST_CASE("a link export whose inputs did not change keeps the files of the last
 
     // A changed plan, or reuse off, makes it again.
     f.request.project.plan.floors[0].lights[0].z = 2.5;
+    f.buildRequest.project = f.request.project;
+    requireOk(runBuild(f.buildRequest).status);
     CHECK_FALSE(runExport(f.request).kept);
     CHECK(runExport(f.request).kept);
     f.request.reuse = false;
@@ -586,25 +597,29 @@ TEST_CASE("every sample project builds and exports natively", "[core][native][ru
         ExportRequest request;
         request.projectFolder = folder;
         request.project = load.project;
+        // Without a library the furniture is missing, so only that check may stand in the way.
+        request.settings.force = true;
         const ExportReport exported = runExport(request);
         requireOk(exported.status);
+        for (const std::string& id : exported.overridden) {
+            INFO(id);
+            CHECK(id == "build_complete");
+        }
         CHECK(exported.exported);
         CHECK_FALSE(exported.files.empty());
         CHECK(fileProblem("export-report.schema.json", folder / "export" / "export_report.json") == "");
     }
 }
 
-TEST_CASE("the atlas, trim sheet, wear and outside only choices are applied and leave no note in the report", "[core][native][run][export]") {
+TEST_CASE("the atlas, trim sheet, wear and outside only choices are applied", "[core][native][run][export]") {
     Run f("nrun-applied");
     requireOk(runExport(f.request).status);
-    CHECK(readExportReport(f.folder).report.formatNotes.empty());
     f.request.settings.shaping.atlas = true;
     f.request.settings.shaping.trimSheet = true;
     f.request.settings.shaping.bakeWear = true;
     f.request.settings.shaping.exteriorOnly = true;
     const ExportReport report = runExport(f.request);
     requireOk(report.status);
-    CHECK(report.formatNotes.empty());
     CHECK(report.budget.sheets.contains("atlas"));
     CHECK(report.budget.sheets.contains("trim_sheet"));
     CHECK(report.budget.sheets.contains("bake_wear"));

@@ -217,7 +217,10 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
                     lod.indices = std::move(level.indices);
                     lod.submeshes = std::move(level.submeshes);
                 }
-                if (!first) mesh.name = (shared.name.rfind("SM_", 0) == 0 ? "SM_" : "") + scene.building + "_" + lead.object;
+                if (!first) {
+                    mesh.name = (shared.name.rfind("SM_", 0) == 0 ? "SM_" : "") + scene.building + "_" + lead.object;
+                    made.copies.emplace_back(shared.name, mesh.name);
+                }
                 setMeshHash(mesh);
 
                 // The materials the instances named, on the slots that kept their names.
@@ -270,6 +273,10 @@ public:
         NativePartSlotOptions options;
         options.ownMeshes = !state->link;
         NativePartSlotsMade made = namePartSlots(context.scene, *state->built, options);
+        // A copy has the lightmap UVs of the mesh it was made of.
+        for (const auto& [from, to] : made.copies) {
+            if (state->facts.lightmapped.count(from) != 0) state->facts.lightmapped.insert(to);
+        }
         state->partSlots = std::move(made.used);
         state->partInfo = std::move(made.info);
         return {};

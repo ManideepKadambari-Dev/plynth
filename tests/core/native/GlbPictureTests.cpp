@@ -205,7 +205,8 @@ TEST_CASE("a plain export's GLB holds the joined pictures while Textures keeps t
         const ExportReport report = runExport(r);
         requireOk(report.status);
         CHECK(report.embedded);
-        CHECK(report.formatNotes.empty());
+        REQUIRE_FALSE(report.formatNotes.empty());
+        CHECK(report.formatNotes.front().find("inside each GLB") != std::string::npos);
         CHECK(fs::exists(report.texturesFolder / "holes.png"));
         CHECK(fs::exists(report.texturesFolder / "rough.png") == !pack);
 

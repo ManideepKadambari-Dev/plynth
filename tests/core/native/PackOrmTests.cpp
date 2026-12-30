@@ -84,7 +84,6 @@ TEST_CASE("pack ORM writes one lossless picture for a material's occlusion, roug
     CHECK(pixel[1] == 100);
     CHECK(pixel[0] == 50 * 257);
     CHECK(report.budget.ormSavedBytes > 0);
-    CHECK(report.formatNotes.empty());
     std::ifstream in(report.materialsFile, std::ios::binary);
     const nlohmann::json materials = nlohmann::json::parse(in);
     CHECK(materials.dump().find("brick_red_ORM.png") != std::string::npos);

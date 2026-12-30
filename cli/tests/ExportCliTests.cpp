@@ -440,6 +440,49 @@ TEST_CASE("export report warns when the report comes from an older build", "[cli
     CHECK_FALSE(flat.sample.run({"export", "report"}).answer.contains("warnings"));
 }
 
+TEST_CASE("export of a changed plan is blocked until it is built again, and --force goes past it", "[cli][export]") {
+    ExportSample flat("export-stale");
+    REQUIRE(flat.exportWith().exitCode == kExitOk);
+    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.3"}).exitCode == kExitOk);
+
+    const auto blocked = flat.exportWith();
+    CHECK(blocked.exitCode == kExitFailed);
+    CHECK(errorCode(blocked) == "quality_failed");
+    CHECK(blocked.answer.at("error").at("message").get<std::string>().find("Build is up to date") != std::string::npos);
+
+    const auto checked = flat.exportWith({"--check"});
+    REQUIRE(checked.exitCode == kExitOk);
+    bool named = false;
+    for (const auto& warning : checked.answer.at("warnings")) {
+        named = named || warning.at("message") == "The check 'build_current' failed.";
+    }
+    CHECK(named);
+
+    const auto forced = flat.exportWith({"--force"});
+    REQUIRE(forced.exitCode == kExitOk);
+    CHECK(forced.answer.at("result").at("overridden") == nlohmann::json::array({"build_current"}));
+
+    REQUIRE(flat.sample.run({"build", "--no-sync", "--quiet"}).exitCode == kExitOk);
+    CHECK(flat.exportWith().exitCode == kExitOk);
+}
+
+TEST_CASE("export of a build that left something out is blocked and names it", "[cli][export]") {
+    SettingsReset reset;
+    const Sample sample("export-incomplete");
+    sample.drawRoomSquare();
+    nlohmann::json plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
+    plan["floors"][0]["items"] = nlohmann::json::array(
+        {{{"id", "i1"}, {"asset", "sofa"}, {"room", "r1"}, {"x", 3.0}, {"y", 5.0},
+          {"size", {{"width", 2.0}, {"depth", 0.9}, {"height", 0.85}}}}});
+    std::ofstream(sample.folder / "plan.json", std::ios::binary | std::ios::trunc) << plan.dump(2);
+    REQUIRE(sample.run({"build", "--no-sync", "--quiet"}).exitCode == kExitOk);
+    const auto blocked = sample.run({"export"});
+    CHECK(blocked.exitCode == kExitFailed);
+    CHECK(errorCode(blocked) == "quality_failed");
+    CHECK(blocked.answer.at("error").at("message").get<std::string>().find("Build is complete") != std::string::npos);
+    CHECK(sample.run({"export", "--force"}).exitCode == kExitOk);
+}
+
 TEST_CASE("export --format glb writes a GLB and fbx is refused", "[cli][export]") {
     ExportSample flat("export-format-native");
     const auto outcome = flat.exportWith({"--format", "glb"});

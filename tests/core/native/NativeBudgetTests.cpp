@@ -73,8 +73,10 @@ TEST_CASE("a project budget that the building passes is reported as a warning, n
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
+    r.settings.force = true; // the scene was written by hand, so there is no build report
     const ExportReport report = runExport(r);
     requireOk(report.status);
+    CHECK(report.overridden == std::vector<std::string>{"build_current"});
     for (const QualityCheckResult& c : report.checks) {
         if (c.id != "budget") continue;
         CHECK(c.status == QualityStatus::Warning);

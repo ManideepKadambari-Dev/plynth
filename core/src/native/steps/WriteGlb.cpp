@@ -1,6 +1,8 @@
 #include "ExportState.h"
 #include "GlbPictures.h"
 
+#include "../ExportGroupOf.h"
+
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/GlbWriter.h"
 #include "plynth/core/native/NativeBuild.h"
@@ -14,37 +16,6 @@ namespace plynth {
 namespace fs = std::filesystem;
 
 namespace {
-
-// Which group takes an object, by the order the exporter documents (Exporter.h): an exact member, a member of the
-// whole kind, the first group whose filters take it, then the group that takes the rest. -1 for none.
-int groupOf(const std::vector<ExportGroup>& groups, const NativeInstance& inst)
-{
-    if (inst.kind == "kit") return -1;
-    for (std::size_t g = 0; g < groups.size(); ++g) {
-        for (const ExportMember& m : groups[g].members) {
-            if (m.kind == inst.kind && m.id == inst.id && !m.id.empty()) return static_cast<int>(g);
-        }
-    }
-    for (std::size_t g = 0; g < groups.size(); ++g) {
-        for (const ExportMember& m : groups[g].members) {
-            if (m.kind == inst.kind && m.id.empty()) return static_cast<int>(g);
-        }
-    }
-    const bool anyRest = std::any_of(groups.begin(), groups.end(), [](const ExportGroup& g) { return g.rest; });
-    for (std::size_t g = 0; g < groups.size(); ++g) {
-        const ExportGroup& group = groups[g];
-        if (!group.members.empty()) continue;
-        const bool open = group.kinds.empty() && group.ids.empty();
-        if (open && anyRest) continue;
-        const bool kindOk = group.kinds.empty() || std::find(group.kinds.begin(), group.kinds.end(), inst.kind) != group.kinds.end();
-        const bool idOk = group.ids.empty() || std::find(group.ids.begin(), group.ids.end(), inst.id) != group.ids.end();
-        if (kindOk && idOk) return static_cast<int>(g);
-    }
-    for (std::size_t g = 0; g < groups.size(); ++g) {
-        if (groups[g].rest) return static_cast<int>(g);
-    }
-    return -1;
-}
 
 // The scene limited to some instances: the meshes they use and every material.
 NativeScene subScene(const NativeScene& scene, const std::vector<std::size_t>& instances)
@@ -96,7 +67,7 @@ public:
         }
         std::vector<std::vector<std::size_t>> taken(groups.size());
         for (std::size_t i = 0; i < scene.instances.size(); ++i) {
-            const int g = state->groups.empty() ? 0 : groupOf(groups, scene.instances[i]);
+            const int g = state->groups.empty() ? 0 : exportGroupOf(groups, scene.instances[i]);
             if (g >= 0) taken[static_cast<std::size_t>(g)].push_back(i);
         }
         std::error_code ec;
@@ -120,6 +91,7 @@ public:
             out.objects = static_cast<long long>(taken[g].size());
             out.triangles = sceneTriangles(part);
             out.name = groups[g].name;
+            state->facts.fileInstances[out.file] = taken[g];
             state->files.push_back(std::move(out));
             state->objects += static_cast<long long>(taken[g].size());
             state->triangles += sceneTriangles(part);

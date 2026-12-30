@@ -12,8 +12,8 @@ namespace plynth {
 // 0.7.0 (issue 333). The quality checks of the Blender export (blender/plynth/quality) run in core on a native
 // scene, with the same ids, names, wording and limits, so a native export answers the same questions:
 //   triangles, naming, transforms, uvs, texel_density, topology (slivers), materials, groups, scale, collision
-// The checks that read Blender files or the build state (build_current, build_complete, the file phase checks and
-// the part slot checks) are run by the export itself. A check never stops the build: it gives an answer, and the
+// The checks of the last build (build_current, build_complete) and of the written files (fbx_scale, kit_file,
+// part_collision) are run by the export itself (core/src/native/ExportChecks.h). A check never stops the build: it gives an answer, and the
 // export decides what a fail means (Export.h).
 struct NativeCheckParams {
     ExportProfile profile = ExportProfile::Unreal;
@@ -30,6 +30,8 @@ struct NativeCheckParams {
     // between the two. Missing means the corners stay sharp.
     std::optional<std::array<double, 3>> wallsMinRounded;
     std::optional<std::array<double, 3>> wallsMaxRounded;
+    // A plain export's files: every object must fall into one of them. Null for a link, whose objects need a send group.
+    const std::vector<ExportGroup>* groups = nullptr;
 };
 
 // Every check in order, as QualityCheckResult with phase Scene.

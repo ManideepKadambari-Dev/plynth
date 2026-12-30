@@ -4,6 +4,8 @@
 #include "../Project.h"
 #include "NativeScene.h"
 
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace plynth {
@@ -25,6 +27,7 @@ struct NativePartSlotOptions {
 struct NativePartSlotsMade {
     std::vector<UsedPartSlot> used; // the slots that got a face, by name
     std::vector<PartSlot> info;     // what each of the building's part slots stands for
+    std::vector<std::pair<std::string, std::string>> copies; // each new mesh made of a shared one: the shared name, its own
 };
 
 // Names the slots of the scene's meshes and fills NativeScene::partSlots. built is the project with the plan the scene was

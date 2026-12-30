@@ -209,7 +209,6 @@ TEST_CASE("the wear bake gives every mesh a colour layer and darkens the corner 
     r.settings.shaping.bakeWear = true;
     const ExportReport report = runExport(r);
     requireOk(report.status);
-    CHECK(report.formatNotes.empty());
     REQUIRE(report.budget.sheets.contains("bake_wear"));
     const auto& wear = report.budget.sheets.at("bake_wear");
     CHECK(wear.at("layer") == "Plynth_Shape");

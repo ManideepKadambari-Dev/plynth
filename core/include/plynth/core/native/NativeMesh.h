@@ -70,8 +70,8 @@ struct NativeMesh {
     // The painted weathering layer "Plynth_Weathering" (LookSettings.h): red dirt, green streaks, blue edge wear, alpha
     // 1. One per position; empty for a mesh that has none. GlbWriter.h says how a file carries the two layers.
     std::vector<Float4> weathering;
-    // uvs[0] the material UVs (metres over the tile size); uvs[1] the lightmap UVs, only with baked lighting. The glass mesh
-    // of a building sent to an engine has the marks of its panes in uvs[1] and uvs[2] instead (steps/BuildingGlass.h).
+    // uvs[0] the material UVs (metres over the tile size); the last set of an exported mesh the lightmap UVs. The glass
+    // mesh of a building sent to an engine has the marks of its panes in uvs[1] and uvs[2] instead (steps/BuildingGlass.h).
     std::vector<std::vector<Float2>> uvs;
     std::vector<std::uint32_t> indices;   // triangles, anticlockwise seen from outside
     std::vector<NativeSubmesh> submeshes; // cover indices with no gap, in slot order of first use

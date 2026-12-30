@@ -2670,23 +2670,24 @@ The section shows the report of the last send: when it ran, how long it took, th
 
 ## The quality gate
 
-The checks look at the real objects that go into the file. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export page lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
+The checks look at the real objects that go into the files. A plain export runs the checks below, and so does a send to Unreal. The checks for collision and the modular kit belong to the Unreal Engine link. The Export page lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
 
 "Build is up to date" is judged against the plan of the last successful build, saved in `build\built-plan.json`. A build that failed does not change what counts as built.
 
 | Check | What it looks at | How to fix a fail |
 |---|---|---|
-| Build is up to date | The plan has not changed since the last successful build. | Press Build, then export. |
-| Build is complete | The last build left nothing out: no missing assets, no openings that were not cut, no rooms that do not close, no slab, stair or roof that could not be built. Each finding names the item. | Fix the problems on the Build report window, then build again. |
+| Build is up to date | The plan and the project settings have not changed since the last successful build. | Press Build, then export. |
+| Build is complete | The last build left nothing out: no missing assets, no openings that were not cut, no rooms that do not close, no slab, stair or roof that could not be built. Each finding names the item. With no library set, furniture that is left out for that reason alone is a warning in a send to Unreal. | Fix the problems on the Build report window, then build again. |
 | Scale and units | The scene is in metres with scale 1, and the walls are the size the plan says, within 1 mm. | Do not change the scale of the model. Build again. |
-| Pivots and applied transforms | Every object sits at the building's origin with no rotation, scale or parent. In the file, repeated items share one mesh placed by their transform. | The export does this itself. A fail means a hand edit made a parent. Remove it. |
+| Pivots and applied transforms | Every object has a place, turn and scale that can be used: numbers, and not scaled flat. Repeated items share one mesh in the file, placed by their transform. | Set the size of the item the finding names again, then build. |
 | Naming | Names are not repeated, use only letters, digits and `_`, and do not start with `SM_` or `UCX_`, which game engines read as their own naming. | Change the name in the plan and build again. |
 | UVs | Every textured mesh has UVs. A face whose UVs have no area, or furniture whose UVs overlap, is a warning. | Add UVs in Blender. Walls, floors and ceilings always have them. |
 | Texture sharpness | How many pixels of texture each metre of surface gets. A warning below half the median of the building or below 256 pixels per metre, and a warning, not a fail, below a quarter of the median. The finding names the asset and the fix. | Use a bigger texture, or a smaller tile size, for the material the finding names. |
 | Triangle counts | A mesh with no triangles fails. A warning above 1,000,000 triangles in one mesh or 10,000,000 in all. | Remove the empty mesh, or use lighter furniture. |
+| Clean topology | A mesh with long, thin triangles is a warning, since they can shade unevenly. | Use another asset, or clean the mesh in Blender. |
 | Materials and textures | Every mesh has materials, every image file exists, and every base color is an image. A slot that still shows the neutral look is a warning that says "Pick a material for" and the slot's name. | Pick a material for the surface. |
 | Groups | Every object of the building belongs to a group, so no file leaves anything out. A group with no object is a warning, since its file is not written. | Move the object into a group. |
-| FBX scale | After writing, Plynth reads the FBX files back and checks the walls' size over all of them and the object count. Skipped when nothing was written. | Report it. It means the file is wrong. |
+| Written files match | Plynth reads the written files back before they replace the last export and checks that each holds its objects once, at the size and place they have in the building. Skipped when nothing was written. | Report it. It means the file is wrong. |
 
 A ceiling set to "No material" shows the neutral look and gives a warning in the Materials check. The export still goes ahead. Choose a material for it to clear the warning.
 
