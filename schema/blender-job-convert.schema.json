@@ -13,7 +13,7 @@
     "collection": { "description": "A .blend source only: the collection named after the id.", "type": "string", "minLength": 1 },
     "output_folder": { "description": "A folder for asset.glb, asset-glb.json and textures/.", "type": "string", "minLength": 1 },
     "materials": {
-      "description": "The image maps of each material inside the asset, as in an export_library job.",
+      "description": "The image maps of each material inside the asset, as in an export_library job. An entry may also say what the model file said about the material: two_sided (true), alpha_mode (mask or blend) and alpha_cutoff (0 to 1, with mask). The opacity map and the extra maps are named in the GLB material's extras as plynth_textures, and the alpha mode follows them: glass and a blended material are BLEND, another opacity map is a cut-out (MASK), one that is one colour is OPAQUE at full opacity and BLEND below it.",
       "type": "array",
       "items": { "type": "object" }
     },

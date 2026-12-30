@@ -70,6 +70,10 @@ public:
                 entry["maps"] = mapsJson(material.maps, folder);
                 if (const Json surface = mapextras::surfaceToJson(material.maps); !surface.is_null()) entry["surface"] = surface;
                 if (!material.uvMap.empty()) entry["uv_map"] = material.uvMap;
+                // What the model file said about the sides and the alpha, which decides a cut-out's level.
+                if (material.source.twoSided) entry["two_sided"] = true;
+                if (!material.source.alphaMode.empty()) entry["alpha_mode"] = material.source.alphaMode;
+                if (material.source.alphaCutoff) entry["alpha_cutoff"] = *material.source.alphaCutoff;
                 materials.push_back(std::move(entry));
             }
             params["materials"] = std::move(materials);
