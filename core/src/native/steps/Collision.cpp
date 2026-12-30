@@ -89,6 +89,12 @@ private:
         NativeScene& scene = context.scene;
         std::set<std::size_t> done;
         std::vector<std::size_t> boxed;
+        // A mesh a door or window shows gets no box from another placement of the same asset either.
+        for (const NativeInstance& instance : scene.instances) {
+            if (instance.kind == "door" || instance.kind == "window") {
+                done.insert(instance.mesh);
+            }
+        }
         for (const NativeInstance& instance : scene.instances) {
             const bool moving = instance.kind == "door" || instance.kind == "window" || instance.kind == "far";
             if (moving) {

@@ -243,14 +243,6 @@ private:
         return point;
     }
 
-    // The angle a leaf opens by: positive when its free edge turns counter clockwise seen from above.
-    static double openingAngle(const OpeningBuild& o, double angle) {
-        const double free = o.hinge == HingeEnd::Start ? 1.0 : -1.0;
-        const double toward = o.swing == WallSide::Right ? 1.0 : -1.0;
-        const double turn = (free * o.tangent.x) * (toward * o.right.y) - (free * o.tangent.y) * (toward * o.right.x);
-        return turn > 0.0 ? angle : -angle;
-    }
-
     static void finishObject(NativeBuildContext& context, const FloorBuild& floor, const OpeningBuild& moved,
                              FillInput& in, const std::string& suffix, const std::string& kind) {
         const bool leaf = !in.moving.empty() && !in.soup.empty() && !moved.innerOutline.empty();
@@ -288,14 +280,15 @@ private:
         piece.bevel = true;
         piece.uv = PartUv::World;
         piece.hinge = hingePoint(in, moved);
-        piece.openAngle = openingAngle(moved, in.openAngle);
+        piece.openAngle = nativefill::openingAngle(moved, in.openAngle);
         piece.mesh = in.moving.take(piece.object);
         context.objects.push_back(std::move(piece));
     }
 
     void fillOne(NativeBuildContext& context, const BuildPlan& plan, std::size_t f, const OpeningBuild& opening) const {
         const FloorBuild& floor = plan.floors[f];
-        const OpeningAssetPlacement* asset = assetOf(plan, f, opening.id);
+        // An asset that could not be read leaves the opening to Plynth's own fill.
+        const OpeningAssetPlacement* asset = context.failedOpeningAssets.count(opening.id) != 0 ? nullptr : assetOf(plan, f, opening.id);
         const bool frameOnly = asset != nullptr;
         if (frameOnly && !opening.plynthFrame) {
             return;

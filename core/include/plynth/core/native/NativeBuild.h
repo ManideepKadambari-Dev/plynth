@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -33,12 +34,13 @@ namespace plynth {
 // ("walls", "openings", "rooms", "slabs", "stairs", "roofs", "parts", "items", "collision", "uvs").
 //
 // Step order numbers (gaps left for later steps):
-//   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, fills 160, openings 200
+//   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, opening_assets 155 (catalog doors
+//                 and windows), fills 160, openings 200
 //                 (all cutters of a building in one Manifold tree), items 300, uvs 400, bevel 410, normals 420,
 //                 collision 500, lightmap_uvs 600 (only with baked lighting, xatlas), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
 //                 see go), lods 100 (meshoptimizer, export only), far_proxy 200, textures 300, write_glb 800,
-//                 link_bundle 850, checks 900
+//                 part_slots 790 (a material slot for each wall face and part), link_bundle 850, checks 900
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
 
 inline constexpr std::string_view kBuildGlbFileName = "building.glb"; // in build/, read by the export and the 3D view
@@ -87,6 +89,7 @@ struct NativeBuildContext {
     NativeScene scene;                         // filled by items (library meshes) and assemble
     std::vector<BuildProblem> problems;        // worker problems, with step set to the step's id
     BuildCounts counts;
+    std::set<Id> failedOpeningAssets;          // openings whose catalog asset could not be read; fills builds its own there
     std::stop_token stop;
     NativeExportShaping shaping;               // the export's LOD and far version choices; the Build phase ignores it
 };
