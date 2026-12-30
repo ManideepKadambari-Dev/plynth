@@ -203,7 +203,7 @@ public:
         nativekit::SlotLooks looks(plan);
         std::optional<nativekit::SurfacePlacements> placements;
         if (context.input->project != nullptr && !context.input->project->plan.surfaceUvs.empty()) {
-            placements.emplace(plan, *context.input->project, context.input->projectFolder);
+            placements.emplace(context);
         }
         for (NativeWorkObject& object : context.objects) {
             if (nativekit::stopped(context)) {

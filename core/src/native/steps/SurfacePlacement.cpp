@@ -1,78 +1,15 @@
 #include "SurfacePlacement.h"
 
+#include "PartFaces.h"
 #include "StepKit.h"
 
 #include "plynth/core/PartSlots.h"
 
-#include <algorithm>
 #include <cmath>
-#include <optional>
 
 namespace plynth::nativekit {
 
 namespace {
-
-constexpr double kLineTolerance = 0.02;
-constexpr double kEndTolerance = 0.01;
-constexpr double kAlignment = 0.9;
-constexpr double kSideLimit = 0.5;
-
-struct WallFace {
-    Id wall;
-    std::optional<WallSide> side;
-    Id room;
-};
-
-// The wall edges of one floor, each with the line it stands on.
-struct EdgeLine {
-    Vec2 a;
-    Vec2 direction;     // unit
-    Vec2 outward;       // unit, to the right of the edge
-    double length = 0.0;
-    WallEdge edge;
-};
-
-std::vector<EdgeLine> edgeLines(const FloorBuild& floor) {
-    std::vector<EdgeLine> lines;
-    for (const WallSolid& solid : floor.wallSolids) {
-        std::vector<const WallRing*> rings{&solid.outline};
-        for (const WallRing& hole : solid.holes) {
-            rings.push_back(&hole);
-        }
-        for (const WallRing* ring : rings) {
-            const std::size_t n = ring->points.size();
-            if (ring->edges.size() != n) {
-                continue;
-            }
-            for (std::size_t i = 0; i < n; ++i) {
-                const Vec2 a = ring->points[i];
-                const Vec2 b = ring->points[(i + 1) % n];
-                const double length = std::hypot(b.x - a.x, b.y - a.y);
-                if (length < 1e-6) {
-                    continue;
-                }
-                const Vec2 d{(b.x - a.x) / length, (b.y - a.y) / length};
-                lines.push_back({a, d, {d.y, -d.x}, length, ring->edges[i]});
-            }
-        }
-    }
-    return lines;
-}
-
-// The side an end face or reveal takes: the side of the same wall whose faces look into the same room, else left.
-WallSide sideOf(const EdgeLine& line, const std::vector<EdgeLine>& lines) {
-    if (line.edge.side) {
-        return *line.edge.side;
-    }
-    if (!line.edge.room.empty()) {
-        for (const EdgeLine& other : lines) {
-            if (other.edge.side && other.edge.wall == line.edge.wall && other.edge.room == line.edge.room) {
-                return *other.edge.side;
-            }
-        }
-    }
-    return WallSide::Left;
-}
 
 // The undo of a placement on a point in metres, as the Blender build does it: shift back, then turn back.
 void undoPlacement(double& u, double& v, double offsetU, double offsetV, double degrees) {
@@ -109,8 +46,8 @@ Float2 place(Float2 uv, const SurfaceUv& surface, const SlotLook& look) {
 
 }
 
-SurfacePlacements::SurfacePlacements(const BuildPlan& plan, const Project& project, const std::filesystem::path& projectFolder)
-    : plan_(&plan) {
+SurfacePlacements::SurfacePlacements(const NativeBuildContext& context) : plan_(context.input->plan) {
+    const Project& project = *context.input->project;
     if (project.plan.surfaceUvs.empty()) {
         return;
     }
@@ -118,7 +55,22 @@ SurfacePlacements::SurfacePlacements(const BuildPlan& plan, const Project& proje
     for (const SurfaceUv& uv : project.plan.surfaceUvs) {
         byName[uv.slot] = &uv;
     }
-    for (const PartSlot& slot : buildPartSlots(project.plan, projectFolder)) {
+    // The part slots of what this build made, so a frame, a deck or a slab edge is placed in its first build too.
+    std::vector<BuiltMaterial> materials;
+    for (const BuildSlot& slot : plan_->materialSlots) {
+        BuiltMaterial material;
+        material.name = slot.name;
+        material.material = slot.material;
+        material.surface = slot.surface;
+        materials.push_back(std::move(material));
+    }
+    std::vector<BuiltObjectSlots> objects;
+    for (const NativeWorkObject& object : context.objects) {
+        if (!object.mesh.indices.empty()) {
+            objects.push_back({object.object, meshSlotNames(object.mesh)});
+        }
+    }
+    for (const PartSlot& slot : partSlots(project.plan, materials, objects)) {
         const auto found = byName.find(slot.name);
         if (found != byName.end() && !slot.object.empty()) {
             entries_[slot.object].push_back({*found->second, slot.match});
@@ -136,76 +88,24 @@ void SurfacePlacements::apply(NativeWorkObject& object, SlotLooks& looks) const 
     if (mesh.uvs.empty() || mesh.uvs[0].size() != mesh.positions.size()) {
         return;
     }
-
-    // The lookups of one object, as the Blender export builds them: the first entry with each match.
-    const Entry* top = nullptr;
-    const Entry* all = nullptr;
-    std::map<std::pair<Id, WallSide>, const Entry*> byWall;
-    std::map<std::string, const Entry*> bySlot;
+    std::vector<PartMatch> matches;
     for (const Entry& e : entries) {
-        const PartMatch& m = e.match;
-        if (m.top) {
-            top = top ? top : &e;
-        } else if (!m.wall.empty()) {
-            byWall.emplace(std::make_pair(m.wall, m.side.value_or(WallSide::Left)), &e);
-        } else if (!m.opening.empty() || m.roofFace) {
-            continue;
-        } else if (!m.slot.empty()) {
-            bySlot.emplace(m.slot, &e);
-        } else {
-            all = all ? all : &e;
-        }
+        matches.push_back(e.match);
     }
-
-    std::vector<EdgeLine> lines;
-    if (object.kind == "walls" && (top != nullptr || !byWall.empty())) {
-        const int f = floorIndex(*plan_, object.floor);
-        if (f >= 0) {
-            lines = edgeLines(plan_->floors[static_cast<std::size_t>(f)]);
-        }
-    }
-
+    const PartFaces faces(*plan_, object.kind, object.floor, object.index, matches);
     const std::vector<std::string> slots = triangleSlots(mesh);
     for (std::size_t t = 0; t < mesh.indices.size() / 3; ++t) {
         const Vec3 a = toVec(mesh.positions[mesh.indices[t * 3]]);
         const Vec3 b = toVec(mesh.positions[mesh.indices[t * 3 + 1]]);
         const Vec3 c = toVec(mesh.positions[mesh.indices[t * 3 + 2]]);
-        const Vec3 normal = triangleNormal(a, b, c);
-        const Entry* chosen = nullptr;
-        if (!lines.empty()) {
-            if (std::abs(normal.z) >= kSideLimit) {
-                chosen = top;
-            } else {
-                const Vec3 mid{(a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0, 0.0};
-                const double flat = std::hypot(normal.x, normal.y);
-                for (const EdgeLine& line : lines) {
-                    if (flat < 1e-9 || (normal.x * line.outward.x + normal.y * line.outward.y) / flat < kAlignment) {
-                        continue;
-                    }
-                    const double across = (mid.x - line.a.x) * line.outward.x + (mid.y - line.a.y) * line.outward.y;
-                    const double along = (mid.x - line.a.x) * line.direction.x + (mid.y - line.a.y) * line.direction.y;
-                    if (std::abs(across) > kLineTolerance || along < -kEndTolerance || along > line.length + kEndTolerance) {
-                        continue;
-                    }
-                    const auto hit = byWall.find({line.edge.wall, sideOf(line, lines)});
-                    if (hit != byWall.end()) {
-                        chosen = hit->second;
-                    }
-                    break;
-                }
-            }
-        }
-        if (chosen == nullptr) {
-            const auto named = bySlot.find(slots[t]);
-            chosen = named != bySlot.end() ? named->second : all;
-        }
-        if (chosen == nullptr) {
+        const int entry = faces.entryOf(a, b, c, slots[t]);
+        if (entry < 0) {
             continue;
         }
         const SlotLook& look = looks.of(slots[t]);
         for (int k = 0; k < 3; ++k) {
-            Float2& uv = mesh.uvs[0][t * 3 + static_cast<std::size_t>(k)];
-            uv = place(uv, chosen->uv, look);
+            Float2& uv = mesh.uvs[0][mesh.indices[t * 3 + static_cast<std::size_t>(k)]];
+            uv = place(uv, entries[static_cast<std::size_t>(entry)].uv, look);
         }
     }
 }
