@@ -450,14 +450,16 @@ void MainWindow::flyForCheck(const QString& mode)
 void MainWindow::loadBuildReport()
 {
     report_.reset();
+    // A build of an older Plynth left no GLB file to show or export, so its project counts as not built.
+    const auto keep = [this](const plynth::BuildReportRead& read) {
+        if (read.status.ok() && !(read.report.status.ok() && read.report.glbFile.empty()))
+            report_ = read.report;
+    };
     if (prefetchedBuild_.has_value()) {
-        if (prefetchedBuild_->status.ok())
-            report_ = prefetchedBuild_->report;
+        keep(*prefetchedBuild_);
         prefetchedBuild_.reset();
     } else if (doc_.hasFolder()) {
-        const plynth::BuildReportRead read = plynth::readBuildReport(doc_.folder());
-        if (read.status.ok())
-            report_ = read.report;
+        keep(plynth::readBuildReport(doc_.folder()));
     }
     updateBuildUi();
 }

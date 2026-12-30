@@ -91,7 +91,12 @@ Answer buildReport(const RunContext& context, const BuildOptions& options) {
     if (!read.status.ok()) {
         return failure(command, read.status);
     }
-    return success(command, buildReportToJson(read.report));
+    Answer answer = success(command, buildReportToJson(read.report));
+    if (read.report.status.ok() && read.report.glbFile.empty()) {
+        answer.warnings.push_back({"out_of_date", "This build was made by an older Plynth and has no building.glb. "
+                                                  "Build again before an export."});
+    }
+    return answer;
 }
 
 }
