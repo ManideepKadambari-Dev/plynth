@@ -147,12 +147,16 @@ public:
     void refresh(const LibraryPaths& library, const AssetPlacement& placement)
     {
         const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
-        if (!converted.status.ok()) {
-            addProblem(context_, "asset_glb_stale", BuildSeverity::Warning,
-                       "The asset " + placement.asset + " changed since asset.glb was made and could not be converted again, so the old file is used: " +
-                           converted.status.message,
-                       placement.floor, placement.id, step_);
-        }
+        if (!converted.status.ok()) staleProblem(placement, converted.status);
+    }
+
+    // Says that a stale asset could not be converted again.
+    void staleProblem(const AssetPlacement& placement, const Status& status)
+    {
+        addProblem(context_, "asset_glb_stale", BuildSeverity::Warning,
+                   "The asset " + placement.asset + " changed since asset.glb was made and could not be converted again, so the old file is used: " +
+                       status.message,
+                   placement.floor, placement.id, step_);
     }
 
     // What came of reading an asset with a variant: its scene, or the code and message of why it could not be read.
@@ -200,16 +204,34 @@ public:
             if (cache_.count(key) == 0 && seen.insert(key).second) jobs.push_back({std::move(key), p.asset, std::move(variant), {}});
         }
         const LibraryPaths& library = *context_.input->library;
-        // Stale assets are converted before anything is read. The checks read whole source files, so they run side by side;
-        // the conversions follow one after another in the order of the placements.
+        // Missing and stale assets are converted before anything is read, a few at once. The checks read whole source files,
+        // so they run side by side too.
         std::vector<const AssetPlacement*> fresh;
         for (const AssetPlacement& p : placements) {
             if (checked_.insert(p.asset).second) fresh.push_back(&p);
         }
-        std::vector<char> stale(fresh.size(), 0);
-        tbb::parallel_for(std::size_t(0), fresh.size(), [&](std::size_t i) { stale[i] = isStale(library, fresh[i]->asset) ? 1 : 0; });
+        enum class Need : char { None, Missing, Stale };
+        std::vector<Need> need(fresh.size(), Need::None);
+        tbb::parallel_for(std::size_t(0), fresh.size(), [&](std::size_t i) {
+            if (assetGlbState(library, fresh[i]->asset) == AssetGlbState::Missing) need[i] = Need::Missing;
+            else if (isStale(library, fresh[i]->asset)) need[i] = Need::Stale;
+        });
+        std::vector<std::string> ids;
+        std::vector<std::size_t> from;
         for (std::size_t i = 0; i < fresh.size(); ++i) {
-            if (stale[i] && !context_.stop.stop_requested()) refresh(library, *fresh[i]);
+            if (need[i] == Need::None) continue;
+            ids.push_back(fresh[i]->asset);
+            from.push_back(i);
+        }
+        if (!ids.empty()) {
+            if (context_.input->onAssetsConverted) context_.input->onAssetsConverted(0, static_cast<int>(ids.size()));
+            const std::vector<AssetConvertOutcome> made =
+                convertAssetsToGlb(library, ids, context_.input->blender, context_.input->onAssetsConverted, context_.stop);
+            for (std::size_t k = 0; k < made.size(); ++k) {
+                if (made[k].status.ok()) continue;
+                if (need[from[k]] == Need::Missing) notConverted_[ids[k]] = made[k].status;
+                else staleProblem(*fresh[from[k]], made[k].status);
+            }
         }
         tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t i) {
             jobs[i].read = readLibraryAsset(library, jobs[i].asset, jobs[i].variant);
@@ -291,10 +313,13 @@ private:
         refreshStaleGlb(library, placement);
         GlbRead read = readLibraryAsset(library, placement.asset, variant);
         if (read.status.code == ErrorCode::NotFound && assetGlbState(library, placement.asset) == AssetGlbState::Missing) {
-            const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
-            if (!converted.status.ok()) {
+            // One that already failed in this build is not tried twice.
+            const auto failed = notConverted_.find(placement.asset);
+            const Status converted = failed != notConverted_.end() ? failed->second
+                                                                   : convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop).status;
+            if (!converted.ok()) {
                 loaded.code = "asset_not_converted";
-                loaded.message = "The asset " + placement.asset + " has no asset.glb yet and could not be converted: " + converted.status.message;
+                loaded.message = "The asset " + placement.asset + " has no asset.glb yet and could not be converted: " + converted.message;
                 return;
             }
             read = readLibraryAsset(library, placement.asset, variant);
@@ -379,6 +404,7 @@ private:
     std::map<std::string, Loaded> cache_;
     std::map<std::string, std::vector<Shared>> shared_;
     std::set<std::string> checked_;
+    std::map<std::string, Status> notConverted_; // assets with no asset.glb whose conversion failed in this build
 };
 
 AssetPlacer::AssetPlacer(NativeBuildContext& context, std::string_view step, bool quiet) : cache_(std::make_unique<Cache>(context, step, quiet)) {}

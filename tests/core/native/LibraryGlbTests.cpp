@@ -146,6 +146,47 @@ TEST_CASE("the whole library converts once and leaves current assets alone", "[c
     CHECK(second.current == 2);
 }
 
+TEST_CASE("few enough assets are in Blender at once for the PC's memory", "[core][native][library]") {
+    constexpr long long kGigabyte = 1024LL * 1024 * 1024;
+    CHECK(blenderConversionsAtOnce(0, 32) == 1);
+    CHECK(blenderConversionsAtOnce(3 * kGigabyte, 32) == 1);
+    CHECK(blenderConversionsAtOnce(20 * kGigabyte, 32) == 5);
+    CHECK(blenderConversionsAtOnce(100 * kGigabyte, 32) == 6);
+    CHECK(blenderConversionsAtOnce(100 * kGigabyte, 8) == 2);
+    CHECK(blenderConversionsAtOnce(100 * kGigabyte, 2) == 1);
+}
+
+TEST_CASE("several assets convert side by side and each outcome belongs to its id", "[core][native][library]") {
+    Fixture f("lib-several");
+    std::vector<std::string> ids{"box_one"};
+    for (int i = 0; i < 12; ++i) {
+        const std::string id = "box_more_" + std::to_string(i);
+        writeText(f.library.assetItems / id / "source" / "box.testbox", id);
+        writeText(f.library.assetItems / id / "info.json", "{}");
+        ids.push_back(id);
+    }
+    ids.insert(ids.begin() + 3, "not_there");
+    std::vector<int> seen;
+    int lastTotal = 0;
+    const std::vector<AssetConvertOutcome> made = convertAssetsToGlb(f.library, ids, std::nullopt, [&](int done, int total) {
+        seen.push_back(done);
+        lastTotal = total;
+    });
+    REQUIRE(made.size() == ids.size());
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        INFO(ids[i]);
+        CHECK(made[i].status.ok() == (ids[i] != "not_there"));
+        if (made[i].status.ok()) CHECK(assetGlbState(f.library, ids[i]) == AssetGlbState::Current);
+    }
+    CHECK(lastTotal == 14);
+    REQUIRE(seen.size() == 14);
+    for (std::size_t i = 0; i < seen.size(); ++i) CHECK(seen[i] == static_cast<int>(i) + 1);
+
+    std::stop_source stopped;
+    stopped.request_stop();
+    CHECK(convertAssetsToGlb(f.library, {"box_one"}, std::nullopt, {}, stopped.get_token())[0].status.code == ErrorCode::Cancelled);
+}
+
 TEST_CASE("the content key of a converted asset follows asset.glb and textures", "[core][native][library]") {
     Fixture f("lib-key");
     const ExportShaping shaping;

@@ -517,12 +517,19 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     input.settings = request.settings;
     input.library = request.library;
     if (request.blender.usable()) input.blender = request.blender;
+    BlenderProgress current;
     input.onStep = [&](std::string_view step, int index, int count) {
-        BlenderProgress p;
+        BlenderProgress& p = current;
         p.step = std::string(step);
         p.index = index;
         p.count = count;
         p.message = "Building: " + p.step;
+        progress(BuildStage::Building, p);
+    };
+    // The first build with an asset converts it, which can take minutes for a furnished building.
+    input.onAssetsConverted = [&](int done, int total) {
+        BlenderProgress p = current;
+        p.message = "Converting library assets, " + std::to_string(done) + " of " + std::to_string(total) + ". Each asset is converted once.";
         progress(BuildStage::Building, p);
     };
     progress(BuildStage::Building);

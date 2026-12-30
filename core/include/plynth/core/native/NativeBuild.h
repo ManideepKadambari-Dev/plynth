@@ -83,6 +83,9 @@ struct NativeBuildInput {
     unsigned threads = 0;                      // 0: every core
     // Told before each Build phase step starts: its id, its place from 1 and how many there are. Optional.
     std::function<void(std::string_view step, int index, int count)> onStep;
+    // Told while library assets are converted before a step reads them: how many are done, of how many. Optional. One call
+    // at a time, but from any thread.
+    std::function<void(int done, int total)> onAssetsConverted;
 };
 
 // What a step works on. Steps run one after another; a step may use every core inside itself.

@@ -135,8 +135,20 @@ const AssetGlbConverter* findAssetGlbConverter(const std::filesystem::path& sour
 AssetConvertOutcome convertAssetToGlb(const LibraryPaths& library, std::string_view assetId,
                                       const std::optional<BlenderInstall>& blender, std::stop_token stop = {});
 
-// The one-time conversion of a whole library: every asset that is Missing or Stale, Blender ones in one Blender
-// session, the rest on all cores. Progress gives done and total.
+// How many assets that need Blender are converted at once on a PC with so much free memory and so many cores: one for
+// every 4 GB and every 4 cores, at least one and at most six. A large asset takes Blender 2 to 3 GB.
+int blenderConversionsAtOnce(long long freeMemoryBytes, unsigned cores);
+
+// Converts several assets, the ones that need Blender a few at once (blenderConversionsAtOnce) and the rest on all cores.
+// The outcomes are in the order of the ids; one that a stop kept from starting is Cancelled. onProgress gives done and
+// total, one call at a time but from any thread.
+std::vector<AssetConvertOutcome> convertAssetsToGlb(const LibraryPaths& library, const std::vector<std::string>& ids,
+                                                    const std::optional<BlenderInstall>& blender,
+                                                    const std::function<void(int done, int total)>& onProgress = {},
+                                                    std::stop_token stop = {});
+
+// The one-time conversion of a whole library: every asset that is Missing or Stale, by convertAssetsToGlb. Progress gives
+// done and total.
 struct LibraryConvertOutcome {
     Status status;
     int converted = 0;

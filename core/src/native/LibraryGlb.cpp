@@ -23,6 +23,16 @@
 #include <sstream>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace plynth {
 
 namespace fs = std::filesystem;
@@ -40,6 +50,17 @@ std::mutex& convertersMutex()
 {
     static std::mutex m;
     return m;
+}
+
+// The PC's free memory, or 0 when it is not known.
+long long freeMemoryBytes()
+{
+#ifdef _WIN32
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (GlobalMemoryStatusEx(&status)) return static_cast<long long>(status.ullAvailPhys);
+#endif
+    return 0;
 }
 
 // The lower case extension of a path.
@@ -527,6 +548,51 @@ AssetConvertOutcome convertAssetToGlb(const LibraryPaths& library, std::string_v
     return out;
 }
 
+int blenderConversionsAtOnce(long long freeMemoryBytes, unsigned cores)
+{
+    constexpr long long kMemoryEach = 4LL * 1024 * 1024 * 1024;
+    const long long fits = std::min<long long>(freeMemoryBytes / kMemoryEach, cores / 4);
+    return static_cast<int>(std::clamp<long long>(fits, 1, 6));
+}
+
+std::vector<AssetConvertOutcome> convertAssetsToGlb(const LibraryPaths& library, const std::vector<std::string>& ids,
+                                                    const std::optional<BlenderInstall>& blender,
+                                                    const std::function<void(int done, int total)>& onProgress, std::stop_token stop)
+{
+    std::vector<AssetConvertOutcome> out(ids.size());
+    std::vector<std::size_t> withBlender;
+    std::vector<std::size_t> without;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        out[i].status = fail(ErrorCode::Cancelled, "The conversion was stopped.");
+        const AssetGlbConverter* converter = findAssetGlbConverter(findSource(itemFolder(library, ids[i])));
+        (converter && converter->needsBlender() ? withBlender : without).push_back(i);
+    }
+    std::mutex lock;
+    int done = 0;
+    const auto work = [&](const std::vector<std::size_t>& list, std::atomic<std::size_t>& next) {
+        while (!stop.stop_requested()) {
+            const std::size_t at = next.fetch_add(1);
+            if (at >= list.size()) return;
+            const std::size_t i = list[at];
+            AssetConvertOutcome made = convertAssetToGlb(library, ids[i], blender, stop);
+            const std::lock_guard<std::mutex> guard(lock);
+            out[i] = std::move(made);
+            ++done;
+            if (onProgress) onProgress(done, static_cast<int>(ids.size()));
+        }
+    };
+    const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+    std::atomic<std::size_t> nextWithBlender{0};
+    std::atomic<std::size_t> nextWithout{0};
+    std::vector<std::thread> threads;
+    const std::size_t blenders = std::min<std::size_t>(withBlender.size(), static_cast<std::size_t>(blenderConversionsAtOnce(freeMemoryBytes(), cores)));
+    for (std::size_t t = 0; t < blenders; ++t) threads.emplace_back([&] { work(withBlender, nextWithBlender); });
+    const std::size_t others = std::min<std::size_t>(without.size(), cores);
+    for (std::size_t t = 0; t < others; ++t) threads.emplace_back([&] { work(without, nextWithout); });
+    for (std::thread& t : threads) t.join();
+    return out;
+}
+
 LibraryConvertOutcome convertLibraryToGlb(const LibraryPaths& library, const std::optional<BlenderInstall>& blender,
                                           const std::function<void(int done, int total)>& onProgress, std::stop_token stop)
 {
@@ -544,30 +610,17 @@ LibraryConvertOutcome convertLibraryToGlb(const LibraryPaths& library, const std
     }
     std::sort(todo.begin(), todo.end());
     const int total = static_cast<int>(todo.size()) + out.current;
-    std::mutex lock;
-    int done = out.current;
-    if (onProgress) onProgress(done, total);
-    std::atomic<std::size_t> next{0};
-    const auto work = [&]() {
-        while (!stop.stop_requested()) {
-            const std::size_t i = next.fetch_add(1);
-            if (i >= todo.size()) return;
-            const AssetConvertOutcome result = convertAssetToGlb(library, todo[i], blender, stop);
-            std::lock_guard<std::mutex> guard(lock);
-            if (result.status.ok()) {
-                ++out.converted;
-            } else {
-                out.failed.emplace_back(todo[i], result.status.message);
-            }
-            ++done;
-            if (onProgress) onProgress(done, total);
-        }
-    };
-    const unsigned workers = std::max(1u, std::min<unsigned>(std::thread::hardware_concurrency(), static_cast<unsigned>(todo.size())));
-    std::vector<std::thread> threads;
-    for (unsigned i = 1; i < workers; ++i) threads.emplace_back(work);
-    work();
-    for (std::thread& t : threads) t.join();
+    if (onProgress) onProgress(out.current, total);
+    const std::vector<AssetConvertOutcome> made = convertAssetsToGlb(
+        library, todo, blender,
+        [&](int done, int) {
+            if (onProgress) onProgress(out.current + done, total);
+        },
+        stop);
+    for (std::size_t i = 0; i < made.size(); ++i) {
+        if (made[i].status.ok()) ++out.converted;
+        else if (made[i].status.code != ErrorCode::Cancelled) out.failed.emplace_back(todo[i], made[i].status.message);
+    }
     std::sort(out.failed.begin(), out.failed.end());
     if (stop.stop_requested()) out.status = fail(ErrorCode::Cancelled, "The conversion was stopped.");
     return out;
