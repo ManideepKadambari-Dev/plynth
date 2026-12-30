@@ -7,6 +7,8 @@
 #include "plynth/core/ExportJob.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/Library.h"
+#include "plynth/core/PartSlots.h"
+#include "plynth/core/Project.h"
 #include "plynth/core/native/NativeBudget.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeMesh.h"
@@ -54,8 +56,11 @@ struct State {
     std::optional<ModularKit> kit;          // link: the kit to put in the scene (NativeKit.h); empty for none
     NativeKitOptions kitOptions;
     std::string projectName;
+    const Project* built = nullptr;         // the project with the plan of the last build, for the part slots; null when unknown
 
     // Results.
+    std::vector<UsedPartSlot> partSlots;    // the slots of single wall faces and parts
+    std::vector<PartSlot> partInfo;         // what each of them stands for
     std::vector<std::string> notes;         // plain sentences for the report, such as a picture that could not be read
     std::map<std::string, NativeTextureSource> textureSources; // texture hash to what a size limit found, only with a limit set
     std::map<std::string, std::string> partKindOfMaterial; // material key to the kind of part its pictures stream as

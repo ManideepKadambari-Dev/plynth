@@ -1,3 +1,4 @@
+#include "GlbPictures.h"
 #include "StepSupport.h"
 
 #include "Sha1.h"
@@ -181,7 +182,7 @@ NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
             const bool colour = channel == MapChannel::Emission || channel == MapChannel::SpecularTint || channel == MapChannel::SheenTint;
             addTexture(m, file, mapChannelName(channel), colour);
         }
-        if (!library->opacity.empty()) m.alpha = NativeAlpha::Blend;
+        nativeglb::setLibraryOpacity(m, library->glass || library->extraMaps.contains(MapChannel::Transmission));
         // The glow picture of a material has the colour, so the glow itself is white.
         if (library->extraMaps.contains(MapChannel::Emission)) {
             m.emission = {1.0f, 1.0f, 1.0f};

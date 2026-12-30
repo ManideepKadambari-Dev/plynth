@@ -9,6 +9,7 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LibraryGlb.h"
 #include "plynth/core/native/NativeExport.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <algorithm>
 #include <cctype>
@@ -151,6 +152,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
 
     std::map<std::string, const NativeMesh*> sceneMeshByHash;
     for (const NativeMesh& mesh : scene.meshes) sceneMeshByHash.emplace(mesh.hash, &mesh);
+    const SceneMaterials shown(scene);
     std::map<std::string, const NativeMaterial*> materialByKey;
     for (const NativeMaterial& m : scene.materials) materialByKey.emplace(m.key, &m);
 
@@ -194,12 +196,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
                     if (found != materialByKey.end()) material = found->second;
                 }
                 if (!material && native != sceneMeshByHash.end() && j < native->second->submeshes.size()) {
-                    for (const NativeMaterial& m : scene.materials) {
-                        if (m.slot == native->second->submeshes[j].slot) {
-                            material = &m;
-                            break;
-                        }
-                    }
+                    if (const std::size_t found = shown.ofSlot(native->second->submeshes[j].slot); found != SceneMaterials::kNone) material = &scene.materials[found];
                 }
                 uses.push_back({slot, material});
                 if (material && std::find(used.begin(), used.end(), material) == used.end()) used.push_back(material);
@@ -217,6 +214,12 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             for (const LinkBundleMesh* mesh : group.meshes) text += "|" + mesh->hash;
             key = textKey(text);
         }
+        // A variant changes with the library materials on its slots too, not only with the asset.
+        std::string looks;
+        for (const NativeMaterial* m : used) {
+            if (isAssetMaterial(*m) && !m->library.empty()) looks += "|" + m->hash;
+        }
+        if (!looks.empty()) key = textKey(key + looks);
 
         const fs::path assetFolder = library.root / pathFromUtf8(kNativeLibraryCacheFolder) /
                                      pathFromUtf8(pascal + "_" + key + (group.variant.empty() ? std::string() : "_" + group.variant));

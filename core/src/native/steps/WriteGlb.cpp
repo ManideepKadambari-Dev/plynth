@@ -23,6 +23,7 @@ NativeScene subScene(const NativeScene& scene, const std::vector<std::size_t>& i
     NativeScene out;
     out.building = scene.building;
     out.materials = scene.materials;
+    out.partSlots = scene.partSlots;
     out.floors = scene.floors;
     out.tags = scene.tags;
     std::map<std::size_t, std::size_t> remap;

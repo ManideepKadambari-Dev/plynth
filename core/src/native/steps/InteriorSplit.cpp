@@ -98,6 +98,9 @@ public:
             for (std::size_t i = 0; i < scene.instances.size(); ++i) {
                 const nativezone::InstanceZone& zone = zones.instances[i];
                 if (!zone.sorted || zone.outsideTriangles == 0) continue;
+                // A link's outside only building takes its library parts as components of their own, with the asset's own mesh
+                // and materials, by the tag Plynth.Outside.
+                if (state->link && scene.instances[i].library) continue;
                 std::vector<char> outside(zone.inside.size());
                 for (std::size_t t = 0; t < outside.size(); ++t) outside[t] = zone.inside[t] ? 0 : 1;
                 join.add(scene.meshes[scene.instances[i].mesh], scene.instances[i].transform, outside);
@@ -153,6 +156,8 @@ public:
                 const nativezone::InstanceZone& zone = zones.instances[i];
                 if (!zone.sorted) continue;
                 NativeInstance& inst = scene.instances[i];
+                // A library mesh is shared by every building, so a link never cuts one.
+                if (state->link && inst.library) continue;
                 const bool shell = inst.group == "shell" && isShellKind(inst.kind);
                 if (!zone.mixed()) {
                     if (shell) inst.group = zone.allInside() ? "shell_inside" : "shell_outside";

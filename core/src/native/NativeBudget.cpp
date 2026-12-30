@@ -1,6 +1,7 @@
 #include "plynth/core/native/NativeBudget.h"
 
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,14 +20,6 @@ std::string baseName(const std::string& path)
     return cut == std::string::npos ? path : path.substr(cut + 1);
 }
 
-const NativeMaterial* materialOfSlot(const NativeScene& scene, const std::string& slot)
-{
-    for (const NativeMaterial& m : scene.materials) {
-        if (m.slot == slot) return &m;
-    }
-    return nullptr;
-}
-
 long long fileSize(const fs::path& file)
 {
     std::error_code ec;
@@ -34,13 +27,14 @@ long long fileSize(const fs::path& file)
     return ec ? 0 : static_cast<long long>(size);
 }
 
-// The pictures a mesh placed once shows: hash to memory.
-void addPictures(const NativeScene& scene, const NativeMesh& mesh, std::map<std::string, long long>& pictures)
+// The pictures one placement shows: hash to memory.
+void addPictures(const NativeScene& scene, const SceneMaterials& shown, const NativeInstance& instance, std::map<std::string, long long>& pictures)
 {
-    for (const NativeSubmesh& sub : mesh.submeshes) {
-        const NativeMaterial* m = materialOfSlot(scene, sub.slot);
-        if (!m) continue;
-        for (const LibraryTexture& t : m->textures) {
+    const NativeMesh& mesh = scene.meshes[instance.mesh];
+    for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+        const std::size_t material = shown.ofInstance(instance, mesh, s);
+        if (material == SceneMaterials::kNone) continue;
+        for (const LibraryTexture& t : scene.materials[material].textures) {
             pictures[t.hash] = textureMemoryBytes(static_cast<long long>(t.width) * t.height);
         }
     }
@@ -56,7 +50,7 @@ ExportBudgetReport measureNativeBudget(const NativeBudgetInput& input)
     report.budget = input.budget;
     report.target = input.target;
     for (const NativeMaterial& m : scene.materials) {
-        if (m.key.rfind("asset:", 0) == 0) {
+        if (isAssetMaterial(m)) {
             ++report.furnitureMaterials;
         } else {
             ++report.materials;
@@ -164,12 +158,13 @@ ExportBudgetReport measureNativeBudget(const NativeBudgetInput& input)
     };
     std::map<Id, Row> rows;
     Row all;
+    const SceneMaterials shown(scene);
     const auto count = [&](Row& row, const NativeInstance& inst) {
         const NativeMesh& mesh = scene.meshes[inst.mesh];
         row.counts.meshes += 1;
         row.counts.triangles += meshTriangles(mesh);
         row.counts.drawCalls += std::max<long long>(1, static_cast<long long>(mesh.submeshes.size()));
-        addPictures(scene, mesh, row.pictures);
+        addPictures(scene, shown, inst, row.pictures);
     };
     std::set<Id> known;
     for (const PerformanceFloorName& f : input.floors) known.insert(f.id);

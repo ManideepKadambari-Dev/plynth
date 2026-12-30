@@ -269,6 +269,41 @@ TEST_CASE("the atlas puts small library parts on one page without changing a pix
     CHECK(listed[0].at("textures").at("base_color") == "Textures/atlas1_base_color.png");
 }
 
+TEST_CASE("the atlas takes parts whose placements name their materials, as every build writes them", "[core][native][sheets][export]") {
+    Fixture f("sheets-atlas-named");
+    f.addPart("chair_a", 0.4f, cv::Scalar(0, 0, 200));
+    f.addPart("chair_b", 0.4f, cv::Scalar(200, 0, 0));
+    f.scene.instances[0].materials = {"asset:chair_a:paint"};
+    f.scene.instances[1].materials = {"asset:chair_b:paint"};
+    NativeInstance again = f.scene.instances[1];
+    again.object = "f1_chair_b_2";
+    again.transform[12] = 2.0;
+    f.scene.instances.push_back(again);
+    f.write();
+    ExportRequest r = f.request();
+    r.settings.shaping.atlas = true;
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    const auto& atlas = report.budget.sheets.at("atlas");
+    REQUIRE(atlas.at("pages").size() == 1);
+    CHECK(atlas.at("materials_before") == 2);
+    CHECK(atlas.at("materials_after") == 1);
+    // Every placement now shows the one material that holds the page.
+    const auto first = exportedMesh(report, "f1_chair_a");
+    const auto second = exportedMesh(report, "f1_chair_b_2");
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(first->submeshes[0].slot == "asset:chair_a:paint");
+    CHECK(second->submeshes[0].slot == "asset:chair_a:paint");
+
+    // A part that shows another material on one of its placements keeps its pictures apart.
+    f.scene.instances[2].materials = {"asset:chair_a:paint"};
+    f.write();
+    const ExportReport mixed = runExport(r);
+    requireOk(mixed.status);
+    CHECK(mixed.budget.sheets.at("atlas").at("pages").empty());
+}
+
 TEST_CASE("a plain export lists library materials and gives their pictures names any reader takes", "[core][native][export][materials]") {
     Fixture f("sheets-asset-names");
     f.addPart("chair a", 0.4f, cv::Scalar(0, 0, 200));

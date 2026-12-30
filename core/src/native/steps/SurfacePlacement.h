@@ -10,13 +10,12 @@
 
 namespace plynth::nativekit {
 
-// The texture placements of the plan's surfaces (Plan::surfaceUvs), tied to the objects and faces their part slots
-// take, as the Blender build does with the face attributes. A wall face is tied by where it stands: on the edge of
-// the floor's wall rings that gives its wall and side. The faces of a reveal or a threshold fall to the object's
-// shared slot entry or the entry for the whole object.
+// The texture placements of the plan's surfaces (Plan::surfaceUvs), tied to the objects and faces their part slots take
+// (PartFaces.h): a wall side, the wall tops, one threshold, one plane of a roof, or every face of a slot or an object.
 class SurfacePlacements {
 public:
-    SurfacePlacements(const BuildPlan& plan, const Project& project, const std::filesystem::path& projectFolder);
+    // Reads the objects the build has made so far, so it is made once they all exist.
+    explicit SurfacePlacements(const NativeBuildContext& context);
 
     // True when some entry belongs to the object.
     bool has(const std::string& object) const { return entries_.count(object) != 0; }

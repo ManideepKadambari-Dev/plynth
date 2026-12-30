@@ -4,6 +4,7 @@
 #include "StepKit.h"
 
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <algorithm>
 #include <array>
@@ -21,24 +22,11 @@ namespace nativeglass {
 
 namespace {
 
-// The material a slot of a placed mesh shows: the placement's own pick, else the building's material of that slot.
-const NativeMaterial* materialOf(const NativeScene& scene, const NativeInstance& inst, std::size_t submesh, const std::string& slot)
+// The material a slot of a placed mesh shows, or null.
+const NativeMaterial* materialOf(const NativeScene& scene, const SceneMaterials& shown, const NativeInstance& inst, std::size_t submesh, const std::string& slot)
 {
-    const auto byKey = [&](const std::string& key) -> const NativeMaterial* {
-        for (const NativeMaterial& m : scene.materials) {
-            if (m.key == key) return &m;
-        }
-        return nullptr;
-    };
-    if (submesh < inst.materials.size() && !inst.materials[submesh].empty()) {
-        if (const NativeMaterial* own = byKey(inst.materials[submesh])) return own;
-    }
-    // The building's own materials have the slot's name as their key; a library asset's may only share the slot name.
-    if (const NativeMaterial* own = byKey(slot)) return own;
-    for (const NativeMaterial& m : scene.materials) {
-        if (m.slot == slot) return &m;
-    }
-    return nullptr;
+    const std::size_t found = shown.of(inst, submesh, slot);
+    return found == SceneMaterials::kNone ? nullptr : &scene.materials[found];
 }
 
 bool seesThrough(const NativeMaterial* material) { return material != nullptr && material->alpha == NativeAlpha::Blend; }
@@ -93,7 +81,7 @@ struct Glass {
 };
 
 // Adds the chosen slots of a placed mesh, moved to where it stands.
-void addGlass(Glass& out, const NativeScene& scene, const NativeInstance& inst, const std::vector<std::size_t>& submeshes, bool leaf)
+void addGlass(Glass& out, const NativeScene& scene, const SceneMaterials& shown, const NativeInstance& inst, const std::vector<std::size_t>& submeshes, bool leaf)
 {
     const NativeMesh& mesh = scene.meshes[inst.mesh];
     const std::size_t count = mesh.positions.size();
@@ -108,9 +96,10 @@ void addGlass(Glass& out, const NativeScene& scene, const NativeInstance& inst, 
     std::vector<std::int64_t> moved(count, -1);
     for (const std::size_t s : submeshes) {
         const NativeSubmesh& sub = mesh.submeshes[s];
-        const NativeMaterial* material = materialOf(scene, inst, s, sub.slot);
-        std::vector<std::uint32_t>& run =
-            out.runs[out.runOf(material ? material->slot : sub.slot, material ? material->key : std::string())].second;
+        const NativeMaterial* material = materialOf(scene, shown, inst, s, sub.slot);
+        // The panes of one window keep the slot of their own the export gave them.
+        const bool own = !material || scene.partSlots.count(sub.slot) != 0;
+        std::vector<std::uint32_t>& run = out.runs[out.runOf(own ? sub.slot : material->slot, material ? material->key : std::string())].second;
         for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) {
             std::array<std::uint32_t, 3> corner{mesh.indices[at], mesh.indices[at + 1], mesh.indices[at + 2]};
             if (flip) std::swap(corner[1], corner[2]);
@@ -306,6 +295,7 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
     const bool halves = std::any_of(scene.instances.begin(), scene.instances.end(),
                                     [](const NativeInstance& i) { return i.group == "shell_inside"; });
     const nativefar::P3 middle = middleOf(scene);
+    const SceneMaterials shown(scene);
     std::array<Glass, 2> glass; // the outside or the whole building, then the inside
     for (Glass& g : glass) g.mesh.uvs.emplace_back();
 
@@ -320,7 +310,7 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
         if (!apart) {
             const NativeMesh& mesh = scene.meshes[inst.mesh];
             for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
-                (seesThrough(materialOf(scene, inst, s, mesh.submeshes[s].slot)) ? clear : solid).push_back(s);
+                (seesThrough(materialOf(scene, shown, inst, s, mesh.submeshes[s].slot)) ? clear : solid).push_back(s);
             }
         }
         Glass& into = glass[halves && isInside(inst) ? 1 : 0];
@@ -328,7 +318,7 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
             kept.push_back(inst);
             continue;
         }
-        addGlass(into, scene, inst, clear, inst.opening.has_value());
+        addGlass(into, scene, shown, inst, clear, inst.opening.has_value());
         if (!inst.opening) {
             addCollision(into, scene.meshes[inst.mesh], inst.transform);
             gone.insert(inst.mesh);

@@ -80,6 +80,19 @@ bool registerFill(std::string id, std::vector<OpeningType> types, FillBuild buil
 const FillBuild* findFill(std::string_view id);
 const FillBuild* fillForType(OpeningType type);
 
+// How far a hinged door leaf or window sash opens, in degrees.
+inline double openAngleOf(OpeningType type) {
+    return type == OpeningType::Window ? 70.0 : 90.0;
+}
+
+// The angle a leaf opens by: positive when its free edge turns counter clockwise seen from above.
+inline double openingAngle(const OpeningBuild& o, double angle) {
+    const double free = o.hinge == HingeEnd::Start ? 1.0 : -1.0;
+    const double toward = o.swing == WallSide::Right ? 1.0 : -1.0;
+    const double turn = (free * o.tangent.x) * (toward * o.right.y) - (free * o.tangent.y) * (toward * o.right.x);
+    return turn > 0.0 ? angle : -angle;
+}
+
 struct FillRegistrar {
     FillRegistrar(std::string id, std::vector<OpeningType> types, FillBuild build) {
         registerFill(std::move(id), std::move(types), std::move(build));

@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -33,13 +34,15 @@ namespace plynth {
 // ("walls", "openings", "rooms", "slabs", "stairs", "roofs", "parts", "items", "collision", "uvs").
 //
 // Step order numbers (gaps left for later steps):
-//   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, fills 160, openings 200
+//   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, opening_assets 155 (catalog doors
+//                 and windows), fills 160, openings 200
 //                 (all cutters of a building in one Manifold tree), items 300, uvs 400, decals 405, bevel 410, normals 420,
 //                 collision 500, weathering 880 (the look's dirt and wear, painted once nothing else changes the
 //                 meshes), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
 //                 see go), texture_limits 60, lightmap_uvs 95 (xatlas), lods 100 (meshoptimizer, export only),
-//                 cull_distance 110, far_proxy 200, kit 250, joining and one glass mesh 252 to 260 (links),
+//                 cull_distance 110, far_proxy 200, kit 250, part_slots 251 (a material slot
+//                 for each wall face and part), joining and one glass mesh 252 to 260 (links),
 //                 lightmap_uvs_late 290 (the meshes made since), clean_paint 280 (links), textures 300,
 //                 write_glb 800, link_bundle 850, checks 900
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
@@ -89,6 +92,7 @@ struct NativeBuildContext {
     NativeScene scene;                         // filled by items (library meshes) and assemble
     std::vector<BuildProblem> problems;        // worker problems, with step set to the step's id
     BuildCounts counts;
+    std::set<Id> failedOpeningAssets;          // openings whose catalog asset could not be read; fills builds its own there
     std::stop_token stop;
     NativeExportShaping shaping;               // the export's LOD and far version choices; the Build phase ignores it
 };

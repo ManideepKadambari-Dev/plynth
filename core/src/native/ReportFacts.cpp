@@ -1,6 +1,7 @@
 #include "ReportFacts.h"
 
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <algorithm>
 #include <array>
@@ -39,8 +40,7 @@ std::map<std::string, const NativeMaterial*> materialsByKey(const NativeScene& s
 
 std::vector<ExportMeshOutput> exportedMeshes(const NativeScene& scene, const std::vector<std::size_t>& instances)
 {
-    std::map<std::string, bool> clearSlot;
-    for (const NativeMaterial& m : scene.materials) clearSlot.emplace(m.slot, m.alpha == NativeAlpha::Blend);
+    const SceneMaterials shown(scene);
     std::vector<ExportMeshOutput> out;
     std::set<std::size_t> done;
     for (const std::size_t i : instances) {
@@ -54,10 +54,9 @@ std::vector<ExportMeshOutput> exportedMeshes(const NativeScene& scene, const std
         entry.slotCount = static_cast<int>(mesh.submeshes.size());
         entry.triangles = meshTriangles(mesh);
         entry.translucent = mesh.translucent;
-        for (const NativeSubmesh& sub : mesh.submeshes) {
-            entry.slotNames.push_back(sub.slot);
-            const auto clear = clearSlot.find(sub.slot);
-            entry.translucent = entry.translucent || (clear != clearSlot.end() && clear->second);
+        for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+            entry.slotNames.push_back(mesh.submeshes[s].slot);
+            entry.translucent = entry.translucent || shown.seesThrough(shown.ofInstance(instance, mesh, s));
         }
         entry.hash = mesh.hash;
         // A plain file holds no collision.
@@ -96,15 +95,23 @@ std::vector<std::string> partsWithoutCollision(const NativeScene& scene)
 std::vector<ExportPartsAsset> placedAssets(const NativeScene& scene, const BuildPlan* plan)
 {
     std::map<std::pair<Id, std::string>, std::vector<std::string>> hidden;
+    // The library material put on each slot of the asset, by the asset's own name of the slot.
+    std::map<std::pair<Id, std::string>, std::map<std::string, std::string>> looks;
+    const auto note = [&](const Id& id, const std::string& asset, const std::vector<std::string>& parts, const std::vector<ItemMaterialBuild>& chosen) {
+        hidden[{id, asset}] = parts;
+        for (const ItemMaterialBuild& m : chosen) {
+            if (!m.material.empty()) looks[{id, asset}][m.slot] = m.material;
+        }
+    };
     if (plan) {
         for (const FloorBuild& floor : plan->floors) {
-            for (const ItemBuild& item : floor.items) hidden[{item.id, item.asset}] = item.hiddenParts;
+            for (const ItemBuild& item : floor.items) note(item.id, item.asset, item.hiddenParts, item.materials);
             for (const StairBuild& stair : floor.stairs) {
-                if (stair.asset) hidden[{stair.id, stair.asset->id}] = stair.asset->hiddenParts;
+                if (stair.asset) note(stair.id, stair.asset->id, stair.asset->hiddenParts, stair.asset->materials);
             }
         }
         for (const std::vector<PartAssetPlacement>& floor : plan->partAssets) {
-            for (const PartAssetPlacement& part : floor) hidden[{part.part, part.build.asset}] = part.hiddenParts;
+            for (const PartAssetPlacement& part : floor) note(part.part, part.build.asset, part.hiddenParts, part.materials);
         }
     }
     const std::map<std::string, const NativeMaterial*> materials = materialsByKey(scene);
@@ -116,6 +123,10 @@ std::vector<ExportPartsAsset> placedAssets(const NativeScene& scene, const Build
         entry.variant = instance.library->variant;
         if (entry.hiddenParts.empty() && !entry.variant.empty()) {
             if (const auto look = hidden.find({instance.id, entry.asset}); look != hidden.end()) entry.hiddenParts = look->second;
+        }
+        if (const auto look = looks.find({instance.id, entry.asset}); look != looks.end()) {
+            entry.materials = look->second;
+            continue;
         }
         const std::vector<NativeSubmesh>& submeshes = scene.meshes[instance.mesh].submeshes;
         for (std::size_t s = 0; s < submeshes.size() && s < instance.materials.size(); ++s) {

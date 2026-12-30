@@ -381,7 +381,8 @@ When the Shape, Type, Hinge or Swing box has focus, typing a letter jumps to the
 
 A door or window from the catalog is fitted into its opening, and the Fitting rows on the opening's page set how. They show for doors and windows, not for plain openings.
 
-- **Fit** picks how the asset fills the opening. **Stretch** fits its width and height to the opening and keeps its depth, as older plans do. **Keep proportions** scales it evenly to the largest size that fits, centred across the opening and standing on the sill. **Repeat** is for windows only: it places copies side by side across the opening, as many as the opening is wider than one copy, each stretched to its share. **Leaf only** is for an asset that is just a leaf or a sash: it is stretched to the opening less a 5 cm frame, and Plynth builds its own frame round it.
+- **Fit** picks how the asset fills the opening. **Stretch** fits its width and height to the opening and keeps its depth, as older plans do. **Keep proportions** scales it evenly to the largest size that fits, centred across the opening and standing on the sill. **Repeat** is for windows only: it places copies side by side across the opening, as many as the opening is wider than one copy, each stretched to its share. **Leaf only** is for an asset that is just a leaf or a sash: it is stretched to the opening less a 5 cm frame, and Plynth builds its own frame round it. In Unreal Engine such a leaf or sash opens on its hinge like Plynth's own. An asset with any other fit is one still piece: it has no collision, so the player walks through a catalog door and nothing closes the opening.
+- When the asset cannot be read, the build says so with a warning and puts Plynth's own door or window in the opening.
 - **Plynth frame** is Plynth's own frame round the catalog asset. **Automatic** builds it for Leaf only and not for the other fits. **On** and **Off** override that.
 - **Casing** (doors) and **Sill trim** (windows) are the trim round this opening. **Automatic** follows the project's trim settings, **On** and **Off** override them for this opening only.
 - **Casing profile** is the shape of this door's casing. **Project default** uses the project's profile.
@@ -2834,7 +2835,7 @@ The same names are used in `building.glb` and in the 3D view. Builds from earlie
 
 ## Changing a material in your engine
 
-The slots above are the ones in `building.glb` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest.
+The slots above are the ones in `building.glb` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest. In a GLB each slot is a material of its own with the slot's name. A send to Unreal Engine keeps parts that are exact copies of each other, such as equal windows, as one shared mesh, so those keep the shared slots.
 
 After an export, the **Material slots** list on the Export page shows each slot with a plain description and a **Copy** button for its name. In your engine, open the mesh's Details panel, find the Materials list and look for that name. In Unreal Engine, paste it into the search box of the Materials list. The same list is on the command line with `plynth export slots`.
 
@@ -2856,9 +2857,9 @@ A name is made from plan ids only. It never holds a room type, a label or a mate
 | A roof | `Roof_<floor>_<NN>_<PP>` for each covering plane, and `Fascia_`, `RoofSoffit_`, `Gable_` and `Glazing_` followed by `<floor>_<NN>` |
 | Skirting, cornice, casing and sills | `Skirting_<floor>`, `Cornice_<floor>`, `Casing_<floor>`, `Sill_<floor>` |
 
-Left and right are seen when you walk along the wall from its start point to its end. The start is the end where you began drawing the wall. A side that faces two rooms is still one slot. The end faces and the reveals of an opening go with the side that looks into the same room.
+Left and right are seen when you walk along the wall from its start point to its end. The start is the end where you began drawing the wall. A side that faces two rooms is still one slot. The end faces of a wall go with the side that looks into the same room, or with the left side, and the reveals of an opening go with the left side of its wall.
 
-Furniture and other placed items keep the slots of their own asset. Ten placed sofas of one asset share their slots, so a change on the sofa's fabric changes all ten.
+Furniture and other placed items keep the slots of their own asset, named `<Asset>_<Material>`, so an asset's material called `Glass` is never taken for the building's own glass. Ten placed sofas of one asset share their slots, so a change on the sofa's fabric changes all ten.
 
 ### What stays after an update
 

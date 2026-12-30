@@ -10,6 +10,7 @@
 #include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/NativeExport.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include "Sha1.h"
 
@@ -41,7 +42,6 @@ constexpr double kCutOutLevel = 0.5;
 constexpr double kClearEdge = 0.1;
 constexpr double kFadedShare = 0.5;
 constexpr std::uint64_t kMostFileBytes = 4000000000ull;
-constexpr std::string_view kAssetPrefix = "asset:";
 
 int find(const NativeMaterial& m, std::string_view role)
 {
@@ -89,24 +89,6 @@ bool isGrey(const fs::path& file)
     std::vector<cv::Mat> planes;
     cv::split(picture, planes);
     return cv::countNonZero(planes[0] != planes[1]) == 0 && cv::countNonZero(planes[0] != planes[2]) == 0;
-}
-
-// Reads how an opacity map is to be shown.
-std::optional<OpacityLook> lookOf(const fs::path& file)
-{
-    const cv::Mat plane = planeOf(file);
-    if (plane.empty()) return std::nullopt;
-    const double top = plane.depth() == CV_16U ? 65535.0 : 255.0;
-    double low = 0.0;
-    double high = 0.0;
-    cv::minMaxLoc(plane, &low, &high);
-    OpacityLook look;
-    look.constant = low == high;
-    look.value = static_cast<float>(low / top);
-    const int shown = cv::countNonZero(plane > kClearEdge * top);
-    const int solid = cv::countNonZero(plane >= (1.0 - kClearEdge) * top);
-    look.faded = shown > 0 && static_cast<double>(shown - solid) >= kFadedShare * shown;
-    return look;
 }
 
 // A picture to make for the GLB, from the maps it joins.
@@ -254,6 +236,43 @@ std::string stemOf(const NativeMaterial& m)
 
 }
 
+std::optional<OpacityLook> opacityLookOf(const fs::path& file)
+{
+    const cv::Mat plane = planeOf(file);
+    if (plane.empty()) return std::nullopt;
+    const double top = plane.depth() == CV_16U ? 65535.0 : 255.0;
+    double low = 0.0;
+    double high = 0.0;
+    cv::minMaxLoc(plane, &low, &high);
+    OpacityLook look;
+    look.constant = low == high;
+    look.value = static_cast<float>(low / top);
+    const int shown = cv::countNonZero(plane > kClearEdge * top);
+    const int solid = cv::countNonZero(plane >= (1.0 - kClearEdge) * top);
+    look.faded = shown > 0 && static_cast<double>(shown - solid) >= kFadedShare * shown;
+    return look;
+}
+
+void setLibraryOpacity(NativeMaterial& material, bool glass)
+{
+    const int opacity = find(material, "opacity");
+    if (opacity < 0) return;
+    if (glass) {
+        material.alpha = NativeAlpha::Blend;
+        return;
+    }
+    const std::optional<OpacityLook> look = opacityLookOf(at(material, opacity).file);
+    if (look && look->constant) {
+        const bool solid = look->value >= kFullOpacity;
+        material.alpha = solid ? NativeAlpha::Opaque : NativeAlpha::Blend;
+        material.baseColour[3] = solid ? 1.0f : look->value;
+        std::erase_if(material.textures, [](const LibraryTexture& t) { return t.role == "opacity"; });
+        return;
+    }
+    material.alpha = NativeAlpha::Mask;
+    material.alphaCutoff = static_cast<float>(kCutOutLevel);
+}
+
 std::vector<NativeMaterial> glbMaterials(const std::vector<NativeMaterial>& materials, const fs::path& folder,
                                          const std::set<std::string>& packed, const MaterialCatalog* catalog,
                                          std::vector<std::string>& notes)
@@ -267,7 +286,7 @@ std::vector<NativeMaterial> glbMaterials(const std::vector<NativeMaterial>& mate
     }
     std::vector<std::pair<std::string, fs::path>> opacityList(opacityFiles.begin(), opacityFiles.end());
     std::vector<std::optional<OpacityLook>> looks(opacityList.size());
-    tbb::parallel_for(std::size_t(0), opacityList.size(), [&](std::size_t i) { looks[i] = lookOf(opacityList[i].second); });
+    tbb::parallel_for(std::size_t(0), opacityList.size(), [&](std::size_t i) { looks[i] = opacityLookOf(opacityList[i].second); });
     std::map<std::string, std::optional<OpacityLook>> lookOfPicture;
     for (std::size_t i = 0; i < opacityList.size(); ++i) lookOfPicture[opacityList[i].first] = looks[i];
 
@@ -301,10 +320,10 @@ std::vector<NativeMaterial> glbMaterials(const std::vector<NativeMaterial>& mate
                 shown.alpha = look->value >= kFullOpacity ? NativeAlpha::Opaque : NativeAlpha::Blend;
                 if (shown.alpha == NativeAlpha::Opaque) shown.baseColour[3] = 1.0f;
                 opacity = -1;
-            } else if (m.alpha != NativeAlpha::Mask) {
+            } else if (m.alpha != NativeAlpha::Mask || !m.library.empty()) {
                 // The model file of an asset says itself that a material is blended. For any other material the map tells a
                 // cut-out, such as a leaf or a grating, from something sheer.
-                const bool said = m.alpha == NativeAlpha::Blend && m.library.empty() && m.key.rfind(kAssetPrefix, 0) == 0;
+                const bool said = m.alpha == NativeAlpha::Blend && m.library.empty() && isAssetMaterial(m);
                 const bool glass = nativeMaterialClass(m, catalog) == MaterialClass::Glass;
                 shown.alpha = said || glass || look->faded ? NativeAlpha::Blend : NativeAlpha::Mask;
                 if (shown.alpha == NativeAlpha::Mask) shown.alphaCutoff = static_cast<float>(kCutOutLevel);
@@ -397,7 +416,11 @@ Status writePlainGlb(NativeScene& scene, const fs::path& file, GlbWriteOptions o
     std::uint64_t bytes = 0;
     for (const NativeInstance& inst : scene.instances) names.insert(inst.materials.begin(), inst.materials.end());
     for (const NativeMesh& mesh : scene.meshes) {
-        for (const NativeSubmesh& sub : mesh.submeshes) names.insert(sub.slot);
+        for (const NativeSubmesh& sub : mesh.submeshes) {
+            // A part slot shows the material of the shared slot it came from.
+            const auto part = scene.partSlots.find(sub.slot);
+            names.insert(part != scene.partSlots.end() ? part->second : sub.slot);
+        }
         bytes += static_cast<std::uint64_t>(mesh.positions.size()) * (12 + 12 + 16 + 16 + 8 * mesh.uvs.size()) + mesh.indices.size() * 4;
         for (const NativeLod& lod : mesh.lods) bytes += lod.indices.size() * 4;
     }

@@ -193,6 +193,7 @@ struct BuildMaterial {
     std::filesystem::path occlusion;
     std::map<MapChannel, std::filesystem::path> extraMaps; // issue 167, as in BuildAssetMaterial
     MaterialSurface surface;                               // used only with extraMaps
+    bool glass = false;                                    // the catalog's class is glass, so an opacity map blends
 
     bool operator==(const BuildMaterial&) const = default;
 };

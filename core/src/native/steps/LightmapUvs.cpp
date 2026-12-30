@@ -4,6 +4,8 @@
 #include "ExportState.h"
 #include "StepKit.h"
 
+#include "plynth/core/native/SceneMaterials.h"
+
 #include <xatlas.h>
 
 #include <algorithm>
@@ -236,12 +238,7 @@ std::string layoutFileName(const NativeMesh& mesh) {
 // picture of its own. An engine link leaves out the library's meshes, which live in the shared library, and meshes with
 // glass, whose second UV map says how the panes open. A mesh that already has distance versions keeps the points they use.
 std::vector<std::size_t> meshesToUnwrap(const NativeScene& scene, const nativeexport::State& state) {
-    std::set<std::string> clear;
-    for (const NativeMaterial& m : scene.materials) {
-        if (m.alpha == NativeAlpha::Blend) {
-            clear.insert(m.slot);
-        }
-    }
+    const SceneMaterials shown(scene);
     std::vector<char> placed(scene.meshes.size(), 0);
     std::vector<char> left(scene.meshes.size(), 0);
     for (const NativeInstance& instance : scene.instances) {
@@ -263,9 +260,10 @@ std::vector<std::size_t> meshesToUnwrap(const NativeScene& scene, const nativeex
         if (mesh.uvs.size() > (state.link ? std::size_t(1) : kMaxUvSets)) {
             continue;
         }
-        const bool glass = mesh.translucent || std::any_of(mesh.submeshes.begin(), mesh.submeshes.end(), [&](const NativeSubmesh& s) {
-                               return clear.count(s.slot) != 0;
-                           });
+        bool glass = mesh.translucent;
+        for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+            glass = glass || shown.seesThrough(shown.ofMesh(m, s));
+        }
         if (state.link && glass) {
             continue;
         }

@@ -5,6 +5,7 @@
 
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <nlohmann/json.hpp>
 
@@ -90,8 +91,8 @@ struct MeshWritten {
 };
 
 // Adds one mesh: its streams, one primitive per submesh, and its Plynth extras. materialOf gives a glTF material
-// index for a slot, or -1 for none. slotInPrimitive puts the slot name into each primitive's extras (the link's mesh
-// files have no materials). lodMeshes also writes each lower level as a glTF mesh for MSFT_lod.
+// index for a slot, or -1 for none. slotInPrimitive puts the slot name into each primitive's extras: the link's mesh
+// files have no materials, and in the build file a face may show a material of another slot. lodMeshes also writes each lower level as a glTF mesh for MSFT_lod.
 Status addMesh(Builder& b, Json& meshes, const NativeMesh& mesh, const std::function<int(const std::string&)>& materialOf, bool extras,
                bool slotInPrimitive, bool lods, bool lodMeshes, MeshWritten& written)
 {
@@ -402,7 +403,6 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         return index;
     };
 
-    std::map<std::string, int> slotMaterial;
     for (std::size_t i = 0; i < scene.materials.size(); ++i) {
         const NativeMaterial& m = scene.materials[i];
         Json pbr = Json::object();
@@ -453,11 +453,27 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
             mat["extras"] = std::move(x);
         }
         materials.push_back(std::move(mat));
-        slotMaterial.emplace(m.slot, static_cast<int>(i));
     }
-    const std::function<int(const std::string&)> materialOf = [&](const std::string& slot) -> int {
+    const SceneMaterials shown(scene);
+    std::map<std::string, int> madeMaterials; // the part slots, and the slots no material covers
+    const auto materialFor = [&](std::size_t material, const std::string& slot) -> int {
+        const bool partSlot = scene.partSlots.count(slot) != 0;
+        if (material != SceneMaterials::kNone && !partSlot) return static_cast<int>(material);
         if (slot.empty()) return -1;
-        if (const auto found = slotMaterial.find(slot); found != slotMaterial.end()) return found->second;
+        if (const auto found = madeMaterials.find(slot); found != madeMaterials.end()) return found->second;
+        // A part slot is a material of its own that looks like the shared one, so it can be changed alone.
+        if (material != SceneMaterials::kNone) {
+            Json copy = materials[material];
+            copy["name"] = slot;
+            if (copy.contains("extras")) {
+                copy["extras"]["plynth_key"] = slot;
+                copy["extras"]["plynth_slot"] = slot;
+            }
+            materials.push_back(std::move(copy));
+            const int index = static_cast<int>(materials.size()) - 1;
+            madeMaterials.emplace(slot, index);
+            return index;
+        }
         Json mat = Json::object();
         mat["name"] = slot;
         mat["pbrMetallicRoughness"] =
@@ -465,13 +481,21 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         if (options.extras) mat["extras"] = Json{{"plynth_synthetic", true}, {"plynth_slot", slot}};
         materials.push_back(std::move(mat));
         const int index = static_cast<int>(materials.size()) - 1;
-        slotMaterial.emplace(slot, index);
+        madeMaterials.emplace(slot, index);
         return index;
     };
 
     std::vector<MeshWritten> written(scene.meshes.size());
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
-        if (const Status status = addMesh(b, meshes, scene.meshes[i], materialOf, options.extras, false, options.lods, options.lods, written[i]);
+        const NativeMesh& mesh = scene.meshes[i];
+        // A mesh is written with the materials its first placement shows.
+        const std::function<int(const std::string&)> materialOf = [&](const std::string& slot) -> int {
+            for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+                if (mesh.submeshes[s].slot == slot) return materialFor(shown.ofMesh(i, s), slot);
+            }
+            return materialFor(shown.ofSlot(slot), slot);
+        };
+        if (const Status status = addMesh(b, meshes, scene.meshes[i], materialOf, options.extras, options.extras, options.lods, options.lods, written[i]);
             !status.ok()) {
             return status;
         }
@@ -521,15 +545,55 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
             addRoot(std::move(node));
         }
     }
+    // Without the extras, which name each placement's own materials, a placement that shows others than the mesh was written
+    // with gets a mesh entry of its own. It names the same points and indices, so nothing is stored twice.
+    std::map<std::pair<std::size_t, std::vector<int>>, MeshWritten> restyled;
+    const auto meshFor = [&](const NativeInstance& inst) -> const MeshWritten& {
+        const MeshWritten& first = written[inst.mesh];
+        if (options.extras || inst.materials.empty()) return first;
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        std::map<int, int> swapped;
+        std::vector<int> key;
+        for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+            const std::string& slot = mesh.submeshes[s].slot;
+            const int was = materialFor(shown.ofMesh(inst.mesh, s), slot);
+            const int now = materialFor(shown.ofInstance(inst, mesh, s), slot);
+            key.push_back(now);
+            if (was != now) swapped[static_cast<int>(s)] = now;
+        }
+        if (swapped.empty()) return first;
+        const auto found = restyled.find({inst.mesh, key});
+        if (found != restyled.end()) return found->second;
+        const auto copyOf = [&](int index, const std::vector<NativeSubmesh>& subs) {
+            Json copy = meshes[static_cast<std::size_t>(index)];
+            for (std::size_t p = 0; p < copy["primitives"].size() && p < subs.size(); ++p) {
+                for (const auto& [s, material] : swapped) {
+                    if (mesh.submeshes[static_cast<std::size_t>(s)].slot == subs[p].slot) copy["primitives"][p]["material"] = material;
+                }
+            }
+            meshes.push_back(std::move(copy));
+            return static_cast<int>(meshes.size()) - 1;
+        };
+        MeshWritten made;
+        made.mesh = copyOf(first.mesh, mesh.submeshes);
+        std::size_t level = 0;
+        for (const NativeLod& lod : mesh.lods) {
+            if (lod.indices.empty()) continue;
+            if (level >= first.lodMeshes.size()) break;
+            made.lodMeshes.push_back(copyOf(first.lodMeshes[level++], lod.submeshes));
+        }
+        return restyled.emplace(std::pair{inst.mesh, std::move(key)}, std::move(made)).first->second;
+    };
     for (const NativeInstance& inst : scene.instances) {
         if (instanced.count(inst.mesh) != 0) continue;
+        const MeshWritten& meshShown = meshFor(inst);
         Json node = Json::object();
         node["name"] = inst.object.empty() ? scene.meshes[inst.mesh].name : inst.object;
-        node["mesh"] = written[inst.mesh].mesh;
+        node["mesh"] = meshShown.mesh;
         if (inst.transform != kNativeIdentity) node["matrix"] = nodeMatrix(inst.transform);
         if (options.extras) node["extras"] = instanceExtras(inst);
         else if (inst.maxDistance > 0.0) node["extras"] = Json{{"plynth_cull_distance", inst.maxDistance}};
-        const std::vector<int>& lodMeshes = written[inst.mesh].lodMeshes;
+        const std::vector<int>& lodMeshes = meshShown.lodMeshes;
         if (!lodMeshes.empty()) {
             Json ids = Json::array();
             for (const int lodMesh : lodMeshes) {
@@ -567,6 +631,28 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
                 node["mesh"] = static_cast<int>(meshes.size()) - 1;
                 if (inst.transform != kNativeIdentity) node["matrix"] = nodeMatrix(inst.transform);
                 addRoot(std::move(node));
+            }
+        }
+    }
+
+    // The shared material of a part slot is not left behind when no face shows it any more.
+    if (!scene.partSlots.empty() && !options.extras) {
+        std::vector<char> used(materials.size(), 0);
+        for (const Json& mesh : meshes) {
+            for (const Json& prim : mesh["primitives"]) {
+                if (prim.contains("material")) used[prim["material"].get<std::size_t>()] = 1;
+            }
+        }
+        std::vector<int> moved(materials.size(), 0);
+        Json kept = Json::array();
+        for (std::size_t i = 0; i < used.size(); ++i) {
+            moved[i] = static_cast<int>(kept.size());
+            if (used[i]) kept.push_back(std::move(materials[i]));
+        }
+        materials = std::move(kept);
+        for (Json& mesh : meshes) {
+            for (Json& prim : mesh["primitives"]) {
+                if (prim.contains("material")) prim["material"] = moved[prim["material"].get<std::size_t>()];
             }
         }
     }

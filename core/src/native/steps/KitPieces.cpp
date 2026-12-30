@@ -1,4 +1,5 @@
 #include "plynth/core/native/NativeKit.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include "../NativeWeld.h"
 #include "Bevel.h"
@@ -478,13 +479,16 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
     std::map<std::string, std::string> keyOfSlot;
     std::map<std::string, std::string> keyOfCatalog;
     for (const NativeMaterial& m : scene.materials) {
+        if (isAssetMaterial(m)) continue; // a furniture material never stands in for one of the walls
         keyOfSlot.emplace(m.slot, m.key);
         if (!m.library.empty()) keyOfCatalog.emplace(m.library, m.key);
     }
     // The pieces that join the shell: every slot a placement shows is a build slot the scene has a material for.
     std::set<std::string> merged;
     std::map<std::string, double> tileOf;
-    for (const NativeMaterial& m : scene.materials) tileOf.emplace(m.slot, m.tileSize);
+    for (const NativeMaterial& m : scene.materials) {
+        if (!isAssetMaterial(m)) tileOf.emplace(m.slot, m.tileSize);
+    }
     if (options.mergeParts) {
         for (const KitPiece& piece : kit.pieces) {
             if (surfaceOf(piece.kind).empty()) continue;

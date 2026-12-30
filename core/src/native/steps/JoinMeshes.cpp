@@ -176,7 +176,8 @@ void makeJoined(const NativeScene& scene, const SlotLook& look, const Bucket& bu
         for (std::size_t s = 0; s < source.mesh->submeshes.size(); ++s) {
             const std::string& slot = source.mesh->submeshes[s].slot;
             const std::size_t m = look.of(*source.inst, s, slot);
-            const std::string shown = m == kNoMaterial || scene.materials[m].slot.empty() ? slot : scene.materials[m].slot;
+            const bool own = m == kNoMaterial || scene.materials[m].slot.empty() || scene.partSlots.count(slot) != 0;
+            const std::string shown = own ? slot : scene.materials[m].slot;
             // Only a placement with materials of its own is renamed. A slot keeps its name otherwise.
             source.slots.push_back(source.inst->materials.empty() ? slot : shown);
             same = same && source.slots.back() == slot;

@@ -11,7 +11,6 @@
 #include "ReportFacts.h"
 #include "SurfaceNumbers.h"
 #include "steps/ExportState.h"
-#include "steps/SlotLook.h"
 
 #include "plynth/core/Build.h"
 #include "plynth/core/GameplayData.h"
@@ -29,6 +28,7 @@
 #include "plynth/core/native/NativeFarBake.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
+#include "plynth/core/native/SceneMaterials.h"
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
@@ -126,15 +126,12 @@ std::string keySafe(const std::string& text)
     return out.empty() ? std::string("Material") : out;
 }
 
-// How the key of a library asset's material starts: "asset:<asset id>:<material name>".
-constexpr std::string_view kAssetPrefix = "asset:";
-
 // The places of the materials the building's own meshes show, for a link: the glass of a library asset is a part of the
 // building's glass, so its material goes with the building.
 std::set<std::size_t> buildingLooks(const NativeScene& scene)
 {
     std::set<std::size_t> out;
-    const nativelook::SlotLook look(scene);
+    const SceneMaterials look(scene);
     for (const NativeInstance& inst : scene.instances) {
         if (inst.library || inst.mesh >= scene.meshes.size()) continue;
         const std::vector<NativeSubmesh>& submeshes = scene.meshes[inst.mesh].submeshes;
@@ -145,27 +142,31 @@ std::set<std::size_t> buildingLooks(const NativeScene& scene)
 
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
-// library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to. A link also
-// leaves out the far version's material, which the engine side makes from its pictures.
-ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link,
-                                const MaterialCatalog* catalog, const std::optional<LibraryPaths>& library)
+// library manifest lists, unless a piece of the building itself shows one, such as a catalog door leaf that swings or the
+// glass of an asset. A plain export has no such files, so its set names the asset each of them belongs to. A link also
+// leaves out the far version's material, which the engine side makes from its pictures. Every part slot is listed with the
+// material of the shared slot it came from.
+ExportMaterialSet materialSetOf(const NativeScene& scene, const nativeexport::State& state, bool link, const MaterialCatalog* catalog,
+                                const std::optional<LibraryPaths>& library)
 {
+    std::map<std::string, std::string> safeKey;
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
     const std::set<std::size_t> ownLooks = link ? buildingLooks(scene) : std::set<std::size_t>{};
     for (const NativeMaterial& m : scene.materials) {
-        const bool ofAsset = m.key.rfind(kAssetPrefix, 0) == 0;
+        const bool ofAsset = isAssetMaterial(m);
         if (ofAsset && link && ownLooks.count(static_cast<std::size_t>(&m - scene.materials.data())) == 0) continue;
         if (link && m.key == farMaterialKey(scene.building)) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
-        ExportMaterial entry = nativeExportMaterial(m, textureFile, catalog);
+        safeKey[m.key] = key;
+        ExportMaterial entry = nativeExportMaterial(m, state.textureFile, catalog);
         if (library && !entry.extraTextures.empty()) entry.surfaceValues = nativeSurfaceNumbers(m, *library);
         entry.key = key;
         entry.name = m.key;
         if (ofAsset) {
-            const std::string rest = m.key.substr(kAssetPrefix.size());
+            const std::string rest = m.key.substr(kAssetMaterialPrefix.size());
             entry.asset = rest.substr(0, rest.find(':'));
             entry.material.clear();
         }
@@ -178,6 +179,21 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
         slot.slot = slotName;
         slot.material = key;
         slot.base = slotName;
+        set.slotList.push_back(std::move(slot));
+    }
+    for (const UsedPartSlot& used : state.partSlots) {
+        const auto shown = scene.partSlots.find(used.name);
+        const std::string name = keySafe(used.name);
+        std::string lower = name;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (shown == scene.partSlots.end() || safeKey.count(shown->second) == 0 || !takenSlots.insert(lower).second) continue;
+        ExportSlot slot;
+        slot.slot = name;
+        slot.material = safeKey[shown->second];
+        slot.base = keySafe(used.base);
+        for (const PartSlot& info : state.partInfo) {
+            if (info.name == used.name) slot.part = info;
+        }
         set.slotList.push_back(std::move(slot));
     }
     std::sort(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; });
@@ -339,11 +355,14 @@ SendLights sendLights(const ExportRequest& request, const std::optional<BuiltPla
     out.built = request.project;
     if (builtPlan) out.built.plan = builtPlan->plan;
     std::unique_ptr<AssetCatalog> assetCatalog;
+    std::unique_ptr<MaterialCatalog> materialCatalog;
     if (request.library) {
         Status opened;
         assetCatalog = AssetCatalog::open(*request.library, opened);
+        materialCatalog = MaterialCatalog::open(*request.library, opened);
     }
-    out.geometry = makeBuildPlan(out.built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
+    out.geometry = makeBuildPlan(out.built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{},
+                                 materialCatalog ? buildMaterialSourceFor(*materialCatalog) : BuildMaterialSource{});
     std::vector<GameplayLight> lights = planLights(out.built.plan);
     std::set<Id> lampIds;
     for (const std::vector<SpotLight>& floor : out.geometry.spotLights) {
@@ -426,8 +445,8 @@ MaterialClass nativeMaterialClass(const NativeMaterial& m, const MaterialCatalog
         if (catalog) record = catalog->material(m.library);
         return record ? record->materialClass : guessMaterialClass(m.library, {}, {});
     }
-    if (m.key.rfind(kAssetPrefix, 0) == 0) {
-        const std::size_t name = m.key.find(':', kAssetPrefix.size());
+    if (isAssetMaterial(m)) {
+        const std::size_t name = m.key.find(':', kAssetMaterialPrefix.size());
         const MaterialClass found = guessMaterialClass(name == std::string::npos ? std::string() : m.key.substr(name + 1), {}, {});
         return found == MaterialClass::Glass ? MaterialClass::Other : found;
     }
@@ -453,7 +472,8 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     if (m.library.empty() && e.materialClass != MaterialClass::Light) e.surface = m.surface;
     e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
     e.twoSided = m.doubleSided;
-    if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
+    // Only a cut-out of an asset names its level; the engine has its own for the rest.
+    if (m.alpha == NativeAlpha::Mask && isAssetMaterial(m)) e.opacityClip = m.alphaCutoff;
     const LibraryTexture* packedPair = nullptr;
     for (const LibraryTexture& t : m.textures) {
         const std::string path = fileOf(t);
@@ -697,6 +717,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     state.work = build / pathFromUtf8(kExportWorkFolder);
     state.outputRoot = exportDir;
     state.library = request.library;
+    std::optional<Project> builtProject;
+    if (builtPlan) {
+        builtProject = request.project;
+        builtProject->plan = builtPlan->plan;
+        state.built = &*builtProject;
+    }
     state.facts.write = request.settings.write;
     const bool reusing = request.settings.write && request.reuse;
     const FileMarks picturesBefore = reusing ? fileMarks(exportDir / "Textures") : FileMarks{};
@@ -801,6 +827,18 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     progress(ExportStage::Finishing);
     const NativeScene& scene = context.scene;
+    // A send joined the parts since their slots were named, so each slot is listed with the object that holds it now.
+    std::map<std::string, std::string> holder;
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.mesh >= scene.meshes.size()) continue;
+        for (const NativeSubmesh& sub : scene.meshes[instance.mesh].submeshes) {
+            if (scene.partSlots.count(sub.slot) != 0) holder.emplace(sub.slot, instance.object);
+        }
+    }
+    for (UsedPartSlot& slot : state.partSlots) {
+        if (const auto found = holder.find(slot.name); found != holder.end()) slot.object = found->second;
+    }
+    report.partSlots = state.partSlots;
 
     NativeCheckParams checkParams;
     checkParams.profile = request.settings.profile;
@@ -952,7 +990,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             Status opened;
             catalog = MaterialCatalog::open(*request.library, opened);
         }
-        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link, catalog.get(), request.library);
+        ExportMaterialSet set = materialSetOf(scene, state, link, catalog.get(), request.library);
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {

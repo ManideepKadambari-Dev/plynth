@@ -91,7 +91,7 @@ bool buildDoor(FillInput& in) {
             nativefill::addBlock(in, u0, u1, v0, v1, -leaf - handleThickness, -leaf, in.slots.handle);
         });
     }
-    in.openAngle = 90.0;
+    in.openAngle = nativefill::openAngleOf(OpeningType::Door);
     in.suffix = "Door";
     in.kind = "door";
     return true;
@@ -105,7 +105,7 @@ bool buildWindow(FillInput& in) {
     nativefill::asMoving(in, [&] {
         nativefill::addPrism(in, o.innerOutline, {}, -glassThickness / 2.0, glassThickness / 2.0, in.slots.glass);
     });
-    in.openAngle = 70.0;
+    in.openAngle = nativefill::openAngleOf(OpeningType::Window);
     in.suffix = "Window";
     in.kind = "window";
     return true;

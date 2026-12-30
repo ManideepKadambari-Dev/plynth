@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -144,6 +145,9 @@ struct NativeScene {
     std::vector<AssemblyComponent> others;
     std::vector<AssemblyGlow> glow;
     std::vector<std::string> tags;         // "Plynth.Building", style tags
+    // What each part slot of an export shows (PartSlots.h, for example "Wall_w3_Left"): the key of the material of the
+    // shared slot it came from. Filled by the export's part slots step; empty in a build, whose slots are the shared ones.
+    std::map<std::string, std::string> partSlots;
     std::optional<NativeLighting> lighting; // the sun and sky; empty when the scene came from a file without them
 
     bool operator==(const NativeScene&) const = default;

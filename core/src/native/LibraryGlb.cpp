@@ -5,6 +5,7 @@
 #include "AssetHulls.h"
 #include "ConvertSupport.h"
 #include "GlbInternal.h"
+#include "steps/GlbPictures.h"
 
 #include "plynth/core/BlenderDownload.h"
 #include "plynth/core/ProjectFiles.h"
@@ -589,6 +590,60 @@ LibraryTexture mapTexture(const fs::path& file, const std::string& role)
     return t;
 }
 
+// A name without the number Blender adds to a repeated name, such as ".001".
+std::string withoutNumber(const std::string& name)
+{
+    if (name.size() < 5 || name[name.size() - 4] != '.') return name;
+    for (std::size_t i = name.size() - 3; i < name.size(); ++i) {
+        if (name[i] < '0' || name[i] > '9') return name;
+    }
+    return name.substr(0, name.size() - 4);
+}
+
+// The slot of the variant that names a slot of the asset: the slot's own name, else its name without its number, for a
+// choice saved before names kept their number. Empty when the variant leaves the slot alone.
+std::string chosenSlot(const LibraryAssetVariant& variant, const std::string& slot)
+{
+    const auto listed = [&](const std::string& name) {
+        return std::any_of(variant.materials.begin(), variant.materials.end(), [&](const auto& pair) { return pair.first == name; });
+    };
+    if (listed(slot)) return slot;
+    const std::string plain = withoutNumber(slot);
+    return listed(plain) ? plain : std::string();
+}
+
+// A library material as a surface of the building shows it: every map of its folder, seen through as its opacity map says and
+// glowing with its own picture when it has one.
+NativeMaterial libraryLook(const fs::path& folder, const std::string& materialId, const MaterialInfo& info)
+{
+    NativeMaterial m;
+    m.key = "library:" + materialId;
+    m.slot = m.key;
+    m.library = materialId;
+    m.roughness = 1.0f;
+    m.metallic = 0.0f;
+    m.tileSize = info.tileSize.width;
+    const auto add = [&](MapChannel channel) {
+        const MaterialMap& map = materialMap(info.maps, channel);
+        if (map.origin == MapOrigin::None || map.file.empty()) return false;
+        m.textures.push_back(mapTexture(folder / pathFromUtf8(map.file), std::string(mapChannelName(channel))));
+        return true;
+    };
+    for (const MapChannel channel : allMapChannels()) add(channel);
+    for (const MapChannel channel : extraMapChannels()) {
+        if (add(channel) && channel == MapChannel::Emission) {
+            m.emission = {1.0f, 1.0f, 1.0f};
+            m.emissionStrength = static_cast<float>(info.maps.surface.emissionStrength);
+        }
+    }
+    const bool glass = info.materialClass == MaterialClass::Glass || materialMap(info.maps, MapChannel::Transmission).origin != MapOrigin::None;
+    nativeglb::setLibraryOpacity(m, glass);
+    // A cut-out on an asset is a thin card seen from both sides.
+    m.doubleSided = m.alpha == NativeAlpha::Mask;
+    m.hash = glbi::materialHashOf(m);
+    return m;
+}
+
 }
 
 GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, const LibraryAssetVariant& variant)
@@ -631,25 +686,12 @@ GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, 
         }
         const std::string key = "library:" + materialId;
         if (std::none_of(scene.materials.begin(), scene.materials.end(), [&](const NativeMaterial& m) { return m.key == key; })) {
-            NativeMaterial m;
-            m.key = key;
-            m.slot = key;
-            m.library = materialId;
-            m.tileSize = info.info.tileSize.width;
-            const auto add = [&](MapChannel channel) {
-                const MaterialMap& map = materialMap(info.info.maps, channel);
-                if (map.origin == MapOrigin::None || map.file.empty()) return;
-                m.textures.push_back(mapTexture(folder / pathFromUtf8(map.file), std::string(mapChannelName(channel))));
-            };
-            for (const MapChannel channel : allMapChannels()) add(channel);
-            for (const MapChannel channel : extraMapChannels()) add(channel);
-            m.hash = glbi::materialHashOf(m);
-            scene.materials.push_back(std::move(m));
+            scene.materials.push_back(libraryLook(folder, materialId, info.info));
         }
         for (NativeInstance& inst : scene.instances) {
             const NativeMesh& mesh = scene.meshes[inst.mesh];
             for (std::size_t j = 0; j < mesh.submeshes.size(); ++j) {
-                if (mesh.submeshes[j].slot != slotName) continue;
+                if (chosenSlot(variant, mesh.submeshes[j].slot) != slotName) continue;
                 if (inst.materials.size() < mesh.submeshes.size()) inst.materials.resize(mesh.submeshes.size());
                 inst.materials[j] = key;
             }

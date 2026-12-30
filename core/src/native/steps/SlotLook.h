@@ -1,44 +1,16 @@
 #pragma once
 
-#include "plynth/core/native/NativeScene.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <map>
-#include <string>
 
 // Which material a face of the building shows, for the export steps that need it.
 namespace plynth::nativelook {
 
-inline constexpr std::size_t kNoMaterial = static_cast<std::size_t>(-1);
-
-// Finds the material of a submesh of an instance: the key the instance names, else the material whose key is the slot,
-// since slot names repeat between the building and library assets, else the first with that slot name.
-class SlotLook {
-public:
-    explicit SlotLook(const NativeScene& scene)
-    {
-        for (std::size_t i = 0; i < scene.materials.size(); ++i) {
-            byKey_.emplace(scene.materials[i].key, i);
-            bySlot_.emplace(scene.materials[i].slot, i);
-        }
-    }
-
-    std::size_t of(const NativeInstance& instance, std::size_t submesh, const std::string& slot) const
-    {
-        if (submesh < instance.materials.size() && !instance.materials[submesh].empty()) {
-            if (const auto found = byKey_.find(instance.materials[submesh]); found != byKey_.end()) return found->second;
-        }
-        if (const auto found = byKey_.find(slot); found != byKey_.end()) return found->second;
-        if (const auto found = bySlot_.find(slot); found != bySlot_.end()) return found->second;
-        return kNoMaterial;
-    }
-
-private:
-    std::map<std::string, std::size_t> byKey_;
-    std::map<std::string, std::size_t> bySlot_;
-};
+inline constexpr std::size_t kNoMaterial = SceneMaterials::kNone;
+using SlotLook = SceneMaterials;
 
 // The largest side in metres of a mesh as it is placed, along its own axes.
 inline double placedSide(const NativeMesh& mesh, const NativeMatrix& placement)

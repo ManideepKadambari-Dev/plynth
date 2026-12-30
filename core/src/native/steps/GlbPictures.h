@@ -5,6 +5,7 @@
 #include "plynth/core/native/NativeScene.h"
 
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -28,6 +29,14 @@ struct OpacityLook {
     float value = 1.0f;      // that value
     bool faded = false;      // most of what shows is partly see-through, so it is blended and not cut out
 };
+
+// Reads how an opacity map is to be shown. Empty when the picture cannot be read.
+std::optional<OpacityLook> opacityLookOf(const std::filesystem::path& file);
+
+// Sets how a library material with an opacity map shows in the building and in an engine: glass is blended, a map of one
+// value becomes the material's number, and every other map cuts the material out, such as a grating or leaves. An engine draws
+// a cut-out much faster than a blended face, so a plain GLB alone also blends a map that is sheer nearly everywhere.
+void setLibraryOpacity(NativeMaterial& material, bool glass);
 
 // The materials with the pictures and numbers a standard glTF viewer reads, in the same order. New pictures go into folder,
 // each once however many materials share it, and one made before from the same pictures is taken again. packed are the

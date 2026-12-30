@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:part-slots:1",
+  "title": "Plynth built slots",
+  "description": "build/part-slots.json in a project folder, read and written by core/include/plynth/core/PartSlots.h. The objects of the last build with their material slots, from which the surfaces a texture can be placed on are named.",
+  "type": "object",
+  "required": ["format", "version", "materials", "objects"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-built-slots" },
+    "version": { "const": 1 },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot", "material", "surface"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "type": "string", "minLength": 1 },
+          "material": { "description": "The library material the slot shows; null for a neutral look.", "type": ["string", "null"] },
+          "surface": { "description": "The neutral surface the slot shows; null for a library material.", "type": ["string", "null"] }
+        }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["object", "slots"],
+        "additionalProperties": false,
+        "properties": {
+          "object": { "type": "string", "minLength": 1 },
+          "slots": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  }
+}
