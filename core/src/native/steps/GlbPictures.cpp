@@ -401,7 +401,12 @@ Status writePlainGlb(NativeScene& scene, const fs::path& file, GlbWriteOptions o
         bytes += static_cast<std::uint64_t>(mesh.positions.size()) * (12 + 12 + 16 + 16 + 8 * mesh.uvs.size()) + mesh.indices.size() * 4;
         for (const NativeLod& lod : mesh.lods) bytes += lod.indices.size() * 4;
     }
-    std::erase_if(scene.materials, [&](const NativeMaterial& m) { return names.count(m.key) == 0 && names.count(m.slot) == 0; });
+    // A slot no material has by name leaves open which material it shows, so then every one stays.
+    std::set<std::string> known{std::string()};
+    for (const NativeMaterial& m : scene.materials) known.insert({m.key, m.slot});
+    if (std::all_of(names.begin(), names.end(), [&](const std::string& name) { return known.count(name) != 0; })) {
+        std::erase_if(scene.materials, [&](const NativeMaterial& m) { return names.count(m.key) == 0 && names.count(m.slot) == 0; });
+    }
 
     std::set<std::string> counted;
     for (const NativeMaterial& m : scene.materials) {
