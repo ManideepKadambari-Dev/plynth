@@ -128,9 +128,10 @@ Layer layerOf(const fs::path& file, const std::string& object)
     for (const auto& node : doc["nodes"]) {
         if (!node.contains("mesh") || node.value("name", std::string()) != object) continue;
         const auto& attributes = doc["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0]["attributes"];
-        if (!attributes.contains("COLOR_0")) return layer;
+        CHECK_FALSE(attributes.contains("COLOR_0")); // a viewer would multiply the base colour by it
+        if (!attributes.contains("_PLYNTH_SHAPE")) return layer;
         const std::vector<float> position = accessorFloats(doc, bin, attributes["POSITION"].get<int>(), 3);
-        const std::vector<float> colour = accessorFloats(doc, bin, attributes["COLOR_0"].get<int>(), 4);
+        const std::vector<float> colour = accessorFloats(doc, bin, attributes["_PLYNTH_SHAPE"].get<int>(), 4);
         for (std::size_t i = 0; i + 2 < position.size(); i += 3) layer.places.push_back({position[i], -position[i + 2], position[i + 1]});
         for (std::size_t i = 0; i + 3 < colour.size(); i += 4) layer.colours.push_back({colour[i], colour[i + 1], colour[i + 2], colour[i + 3]});
         return layer;

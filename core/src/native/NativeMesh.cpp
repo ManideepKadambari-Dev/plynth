@@ -80,6 +80,11 @@ std::string meshContentHash(const NativeMesh& mesh)
         addCount(sha, mesh.colours.size());
         addFloats(sha, mesh.colours);
     }
+    if (!mesh.weathering.empty()) {
+        sha.add(std::string("weathering"));
+        addCount(sha, mesh.weathering.size());
+        addFloats(sha, mesh.weathering);
+    }
     return sha.finish();
 }
 

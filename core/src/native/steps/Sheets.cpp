@@ -550,6 +550,7 @@ void moveMesh(NativeMesh& mesh, const std::map<std::string, std::pair<const Memb
     extend(mesh.normals);
     extend(mesh.tangents);
     extend(mesh.colours);
+    extend(mesh.weathering);
     for (std::size_t s = 0; s < mesh.uvs.size(); ++s) {
         extend(mesh.uvs[s]);
         if (s == 0 && mesh.uvs[0].size() == base + added.size()) {
@@ -595,6 +596,7 @@ void moveMesh(NativeMesh& mesh, const std::map<std::string, std::pair<const Memb
     compact(mesh.normals);
     compact(mesh.tangents);
     compact(mesh.colours);
+    compact(mesh.weathering);
     for (auto& set : mesh.uvs) compact(set);
     for (std::uint32_t& i : sorted) i = remap[i];
     mesh.indices = std::move(sorted);

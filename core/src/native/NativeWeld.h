@@ -8,7 +8,7 @@
 // smooth normals for chosen triangles.
 namespace plynth::nativeweld {
 
-// Merges vertices that agree on position, normal, tangent and every UV set, so the mesh changes in size but never in shape:
+// Merges vertices that agree on position, normal, tangent, colour layers and every UV set, so the mesh changes in size but never in shape:
 // hard edges and UV seams stay split because their vertices differ. Triangle order, submeshes and LOD levels keep their
 // meaning (LOD indices are renumbered with the rest).
 void weldVertices(NativeMesh& mesh);

@@ -34,8 +34,9 @@ namespace plynth {
 //
 // Step order numbers (gaps left for later steps):
 //   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, fills 160, openings 200
-//                 (all cutters of a building in one Manifold tree), items 300, uvs 400, bevel 410, normals 420,
-//                 collision 500, lightmap_uvs 600 (only with baked lighting, xatlas), assemble 900
+//                 (all cutters of a building in one Manifold tree), items 300, uvs 400, decals 405, bevel 410, normals 420,
+//                 collision 500, lightmap_uvs 600 (only with baked lighting, xatlas), weathering 880 (the look's dirt
+//                 and wear, painted once nothing else changes the meshes), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
 //                 see go), lods 100 (meshoptimizer, export only), far_proxy 200, textures 300, write_glb 800,
 //                 link_bundle 850, checks 900
