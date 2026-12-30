@@ -35,7 +35,6 @@ TEST_CASE("export --atlas, --trim-sheets and --bake-wear run natively and show i
     CHECK(sheets.contains("trim_sheet"));
     CHECK(sheets.at("bake_wear").at("layer") == "Plynth_Shape");
     CHECK(sheets.at("bake_wear").at("vertices").get<long long>() > 0);
-    if (result.contains("format_notes")) CHECK(result.at("format_notes").empty());
 
     const auto one = sample.run({"export", "--bake-wear"});
     REQUIRE(one.exitCode == kExitOk);

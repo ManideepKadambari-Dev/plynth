@@ -8,6 +8,7 @@
 #include "ExportStamp.h"
 #include "GlbInternal.h"
 #include "ReplacedFiles.h"
+#include "ReportFacts.h"
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
@@ -26,6 +27,7 @@
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
 #include "plynth/core/ExportAssembly.h"
+#include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/Exporter.h"
@@ -554,6 +556,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 again.elapsedMs = since(started);
                 again.libraryMade = 0;
                 again.libraryReused = 0;
+                again.reusedFiles = 0;
+                again.reusedTextures = 0;
+                for (ExportTextureOutput& texture : again.budget.textures) texture.reused = false;
+                for (ExportFileOutput& file : again.fileOutputs) file.reused = false;
                 std::error_code listing;
                 for (fs::directory_iterator it(exportDir, listing), end; !listing && it != end; it.increment(listing)) {
                     const std::string name = pathToUtf8(it->path().filename());
@@ -609,6 +615,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     state.work = build / pathFromUtf8(kExportWorkFolder);
     state.outputRoot = exportDir;
     state.library = request.library;
+    state.facts.write = request.settings.write;
+    const bool reusing = request.settings.write && request.reuse;
+    const FileMarks picturesBefore = reusing ? fileMarks(exportDir / "Textures") : FileMarks{};
 
     // The modular kit of an Unreal send, when the link's options ask for it.
     report.kit.asked = link && request.kit;
@@ -774,6 +783,19 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.budget.hiddenFacesRemoved = state.hiddenFaces;
     report.budget.hiddenTrianglesRemoved = state.hiddenTriangles;
     if (!state.sheets.empty()) report.budget.sheets = state.sheets;
+    report.budget.culledProps = state.facts.culledProps;
+    if (link) {
+        report.collisionObjects = collisionShapeCount(scene);
+        report.budget.noCollision = partsWithoutCollision(scene);
+    } else {
+        if (const ExportFormat* format = findExportFormat(kGlbFormatId)) report.formatNotes = format->readerNotes(state.embedTextures);
+    }
+    if (reusing && link) {
+        report.reusedFiles = state.meshesKept;
+        report.reusedTextures = markReusedTextures(report.budget, picturesBefore, exportDir / "Textures", staging / "Textures");
+    } else if (reusing) {
+        report.reusedTextures = markReusedTextures(report.budget, picturesBefore, staging / "Textures", {});
+    }
     report.weight = measureNativeWeight(measure, report.budget);
     report.checks.push_back(budgetCheck(report.budget, shaping));
     for (auto& [texture, file] : staged) texture->file = file;
@@ -792,6 +814,25 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.fileOutputs = previous.report.fileOutputs;
         report.texturesFolder = previous.report.texturesFolder;
         report.materialsFile = previous.report.materialsFile;
+        report.textureCount = previous.report.textureCount;
+        report.reusedFiles = 0;
+        report.reusedTextures = 0;
+        report.partSlots = previous.report.partSlots;
+        report.lightmapMeshes = previous.report.lightmapMeshes;
+        report.lodMeshes = previous.report.lodMeshes;
+        report.lodFiles = previous.report.lodFiles;
+        report.lodTriangles = previous.report.lodTriangles;
+        report.partsData = previous.report.partsData;
+        report.partsPlacements = previous.report.partsPlacements;
+        report.partsAssets = previous.report.partsAssets;
+        report.assemblyFile = previous.report.assemblyFile;
+        report.linkBundleFile = previous.report.linkBundleFile;
+        report.exteriorFile = previous.report.exteriorFile;
+        report.exteriorData = previous.report.exteriorData;
+        report.exteriorTriangles = previous.report.exteriorTriangles;
+        report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
+        report.interiorSplit = previous.report.interiorSplit;
+        report.interiors = previous.report.interiors;
         const bool asked = report.kit.asked;
         const std::string skipped = report.kit.skipped;
         report.kit = previous.report.kit;
@@ -854,10 +895,22 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // open keeps the whole last export, and the staged files move in.
     const auto park = [&](const fs::path& what) { return replaced.take(what); };
     bool parkedAll = true;
+    // A file that came out byte for byte as the last export's stays where it is.
+    std::set<fs::path> unchanged;
+    for (ExportFileOutput& out : state.files) {
+        const fs::path name = pathFromUtf8(out.file);
+        if (!reusing || !sameBytes(staging / name, exportDir / name)) continue;
+        out.reused = true;
+        ++report.reusedFiles;
+        unchanged.insert(exportDir / name);
+        fs::remove(staging / name, ec);
+    }
     if (!link) {
         const ExportReportRead previous = readExportReport(request.projectFolder);
         if (previous.status.ok() && request.outputFolder.empty()) {
-            for (const fs::path& old : previous.report.files) parkedAll = parkedAll && park(old);
+            for (const fs::path& old : previous.report.files) {
+                if (unchanged.count(old) == 0) parkedAll = parkedAll && park(old);
+            }
             parkedAll = parkedAll && park(previous.report.materialsFile);
             parkedAll = parkedAll && park(previous.report.exteriorFile);
             parkedAll = parkedAll && park(previous.report.exteriorData);
@@ -902,9 +955,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
     for (ExportFileOutput& out : state.files) {
+        if (const auto held = state.facts.fileInstances.find(out.file); held != state.facts.fileInstances.end()) {
+            out.meshes = exportedMeshes(scene, held->second);
+            for (const ExportMeshOutput& mesh : out.meshes) {
+                out.slotCount += mesh.slotCount;
+                report.lightmapMeshes += state.facts.lightmapped.count(mesh.name) != 0 ? 1 : 0;
+            }
+        }
         report.files.push_back(exportDir / pathFromUtf8(out.file));
         report.fileOutputs.push_back(out);
     }
+    if (link) report.lightmapMeshes = placedMeshCount(scene, state.facts.lightmapped);
     // The gameplay data (a link only) and the license report, written from the plan the build used.
     {
         const ExportOptionsRead optionsRead = readExportOptions(request.projectFolder);
@@ -917,6 +978,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             const LightBudgetPlan& lightPlan = lights->plan;
             const std::string text = gameplayToJson(data, lightPlan.enabled ? &lightPlan : nullptr).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
             if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
+                replaced.restore();
+                report.files.clear();
+                report.fileOutputs.clear();
+                keepLastExport();
                 report.status = written;
                 finish(true);
                 return report;
@@ -971,6 +1036,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (!state.partsFileName.empty()) {
         report.partsData = exportDir / pathFromUtf8(state.partsFileName);
         report.partsPlacements = state.partsPlacements;
+        report.partsAssets = placedAssets(scene, lights ? &lights->geometry : nullptr);
     }
     if (state.kitWritten) {
         report.kit.written = true;
