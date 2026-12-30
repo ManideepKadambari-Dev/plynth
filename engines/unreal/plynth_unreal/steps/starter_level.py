@@ -2,7 +2,7 @@ import math
 
 import unreal
 
-from .. import ue
+from .. import link_bundle, ue, usage
 from ..registry import step
 
 LEVEL_PREFIX = "L_"
@@ -36,6 +36,36 @@ def level_path(ctx):
     return ctx.levels_folder + "/" + LEVEL_PREFIX + ctx.building
 
 
+# Leaves the open level before the send loads anything when the building gets a level of its own, which opens later
+# anyway. The building in the open level would otherwise stay in memory next to the new one. A level with changes
+# that are not saved is kept open, as in the starter_level step.
+@step("leave_level", 5, "level_failed", applies=wanted)
+def leave(ctx):
+    path = usage.open_level()
+    if not path.startswith("/Game/") or ue.exists(level_path(ctx)) or unsaved_maps():
+        return
+    try:
+        unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    except Exception as error:
+        ue.warn("could not close the open level before the send: %s" % error)
+        return
+    ctx.left_level = path
+    library = link_bundle.plugin_library()
+    if library is not None and hasattr(library, "release_memory"):
+        ue.log("closed %s for the send. %s" % (path, library.release_memory("/Game/Plynth")))
+
+
+# Opens the level the send left again when the building got no level of its own, such as after a send that failed.
+def put_back(ctx):
+    path = getattr(ctx, "left_level", None)
+    if path is None or usage.open_level().startswith("/Game/"):
+        return
+    try:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(path)
+    except Exception as error:
+        ue.warn("could not open %s again: %s" % (path, error))
+
+
 # Makes a starter level for the building, once, and opens it so the building's actors land in it: a ground
 # under the house, a sky atmosphere, a sky light, a directional afternoon sun, height fog, a post process volume
 # with exposure and Lumen set for buildings, a reflection capture around the building and a player start in
@@ -48,6 +78,8 @@ def run(ctx):
         ue.log("the starter level %s is already there and is left as it is" % path)
         return
     dirty = unsaved_maps()
+    if getattr(ctx, "left_level", None):
+        dirty = [name for name in dirty if not name.startswith("/Temp/")]
     if dirty:
         ue.warn("the open level has changes that are not saved, so the starter level was not made: %s"
                 % ", ".join(dirty[:3]))

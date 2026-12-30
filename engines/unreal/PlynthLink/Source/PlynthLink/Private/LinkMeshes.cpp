@@ -399,6 +399,13 @@ namespace
 		Nanite.bEnabled = Bundle.Settings.bNanite && !Source.bTranslucent;
 		Nanite.KeepPercentTriangles = 1.0f;
 		Nanite.TrimRelativeError = 0.0f;
+		if (Nanite.bEnabled)
+		{
+			// The same full fallback the Python side asks for, so it does not build the mesh a second time to get it.
+			Nanite.FallbackTarget = ENaniteFallbackTarget::RelativeError;
+			Nanite.FallbackRelativeError = 0.0f;
+			Nanite.FallbackPercentTriangles = 1.0f;
+		}
 		Mesh->SetNaniteSettings(Nanite);
 
 		TArray<FStaticMaterial> Old = Mesh->GetStaticMaterials();

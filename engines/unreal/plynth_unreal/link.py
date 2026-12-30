@@ -50,6 +50,7 @@ def deliver(job, result, result_file, started):
     try:
         return deliver_steps(ctx, job, result, result_file, started)
     finally:
+        steps.starter_level.put_back(ctx)
         if was_on:
             switch(True)
 

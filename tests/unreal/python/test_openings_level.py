@@ -313,6 +313,35 @@ class StarterLevelTests(Fixture):
         self.assertTrue(any("not saved" in w for w in self.world.warnings))
         self.assertEqual(lighting.run(ctx)[0], "warning")
 
+    # The building in the open level is closed before the send loads anything, and the new level opens as before.
+    def test_open_level_is_left_first(self):
+        ctx = self.context(starter=True)
+        starter_level.leave(ctx)
+        self.assertEqual(self.world.level, "/Temp/Untitled_1")
+        self.world.dirty_maps = ["/Temp/Untitled_1"]
+        starter_level.run(ctx)
+        starter_level.put_back(ctx)
+        self.assertEqual(self.world.level, starter_level.level_path(ctx))
+
+    # A send that stops before the new level is made opens the level it left again.
+    def test_left_level_comes_back(self):
+        ctx = self.context(starter=True)
+        starter_level.leave(ctx)
+        starter_level.put_back(ctx)
+        self.assertEqual(self.world.level, "/Game/Untitled")
+
+    # A level with unsaved changes stays open, and so does one that will not be left later: the building has its level.
+    def test_open_level_is_kept(self):
+        ctx = self.context(starter=True)
+        self.world.dirty_maps = ["/Game/Mine"]
+        starter_level.leave(ctx)
+        self.assertEqual(self.world.level, "/Game/Untitled")
+        self.world.dirty_maps = []
+        starter_level.run(ctx)
+        self.world.level = "/Game/Mine"
+        starter_level.leave(ctx)
+        self.assertEqual(self.world.level, "/Game/Mine")
+
     # An engine that cannot make the level leaves the job going, with a warning.
     def test_cannot_make(self):
         ctx = self.context(starter=True)
