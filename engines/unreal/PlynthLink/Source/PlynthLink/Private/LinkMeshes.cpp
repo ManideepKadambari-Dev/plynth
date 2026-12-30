@@ -425,6 +425,24 @@ namespace
 		Mesh->SetStaticMaterials(Slots);
 	}
 
+	// Fills the section table of the full mesh before its build, each section on the slot of its number, as the build does
+	// by itself. The table is part of the name Unreal keeps a finished build under, so filling it only afterwards made
+	// Unreal build every mesh a second time when it was loaded again. A mesh with an empty slot is left to the build.
+	void PresetSectionInfos(UStaticMesh* Mesh, const FMeshDescription& Description)
+	{
+		for (const FPolygonGroupID Group : Description.PolygonGroups().GetElementIDs())
+		{
+			if (Description.GetNumPolygonGroupPolygons(Group) == 0)
+			{
+				return;
+			}
+		}
+		for (int32 Section = 0; Section < Description.PolygonGroups().Num(); ++Section)
+		{
+			Mesh->GetSectionInfoMap().Set(0, Section, FMeshSectionInfo(Section));
+		}
+	}
+
 	// Sets the section table the way BuildFromMeshDescriptions does, after a build made another way.
 	void SetSectionInfos(UStaticMesh* Mesh)
 	{
@@ -506,6 +524,10 @@ namespace
 		TArray<UStaticMesh*> Meshes;
 		{
 			FLinkStepTimer Timer(Steps, TEXT("mesh_build"));
+			for (TUniquePtr<FPending>& Pending : Batch)
+			{
+				PresetSectionInfos(Pending->Mesh.Get(), Pending->Descriptions[0]);
+			}
 			if (bTogether)
 			{
 				UStaticMesh::FCommitMeshDescriptionParams Commit;

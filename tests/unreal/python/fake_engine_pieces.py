@@ -463,7 +463,7 @@ class LoadingUtils:
     # Returns the maps with changes not saved.
     @staticmethod
     def get_dirty_map_packages():
-        return list(CURRENT["world"].dirty_maps)
+        return [types.SimpleNamespace(get_name=lambda name=name: name) for name in CURRENT["world"].dirty_maps]
 
     # Opens an empty level that is not saved.
     @staticmethod

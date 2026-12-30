@@ -1,5 +1,6 @@
 from .. import kit_shared, shared_content, ue
 from ..registry import step
+from . import starter_level
 
 # Plynth's own door, window and light classes, shared by every building of the project.
 CLASSES_PATH = "/Game/Plynth/Classes"
@@ -9,14 +10,14 @@ CLASSES_PATH = "/Game/Plynth/Classes"
 # master material, the shared kit, Plynth's classes and the materials and textures buildings share. Assets made or
 # updated there are otherwise only in memory, and a building whose library meshes or kit pieces were never saved
 # shows holes after the editor starts again.
-# Only assets with changes are written. The level is left unsaved.
+# Only assets with changes are written. The level is left unsaved, except one this send made.
 @step("save", 120, "import_failed")
 def run(ctx):
     folders = saved_folders(ctx)
-    if save_dirty(folders):
-        return
-    for folder in folders:
-        ue.save_folder(folder)
+    if not save_dirty(folders):
+        for folder in folders:
+            ue.save_folder(folder)
+    starter_level.save_made(ctx)
 
 
 # Saves the changed packages under the folders in one call and returns True. Asking the engine for the changed packages

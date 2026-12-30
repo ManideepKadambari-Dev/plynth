@@ -42,7 +42,11 @@ def level_path(ctx):
 @step("leave_level", 5, "level_failed", applies=wanted)
 def leave(ctx):
     path = usage.open_level()
-    if not path.startswith("/Game/") or ue.exists(level_path(ctx)) or unsaved_maps():
+    if not path.startswith("/Game/") or ue.exists(level_path(ctx)):
+        return
+    dirty = unsaved_maps()
+    if dirty:
+        ue.log("the open level stays open during the send, it has changes that are not saved: %s" % ", ".join(dirty[:3]))
         return
     try:
         unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
@@ -105,7 +109,15 @@ def run(ctx):
                 ue.warn("could not put %s in an outliner folder: %s" % (label, error))
     recapture_sky()
     editor.save_current_level()
+    ctx.made_level = path
     ctx.result.asset(path, "file", "created")
+
+
+# Saves the level this send made, now with the building in it, so the next send can close it. Nothing in it is the
+# user's yet. A level that was there before the send is left unsaved.
+def save_made(ctx):
+    if getattr(ctx, "made_level", None) and usage.open_level() == ctx.made_level:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
 
 
 # Asks every sky light to capture the sky again, so the first picture and the first frame are lit by the sky as
@@ -124,7 +136,8 @@ def recapture_sky():
 # Returns the names of the maps that have unsaved changes.
 def unsaved_maps():
     try:
-        return [str(name) for name in unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages()]
+        found = unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages()
+        return [str(package.get_name()) if hasattr(package, "get_name") else str(package) for package in found]
     except Exception:
         return []
 

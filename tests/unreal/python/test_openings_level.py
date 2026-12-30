@@ -323,6 +323,17 @@ class StarterLevelTests(Fixture):
         starter_level.put_back(ctx)
         self.assertEqual(self.world.level, starter_level.level_path(ctx))
 
+    # The level a send made is saved with the building in it, so the next send can close it. One that was there is not.
+    def test_only_a_made_level_is_saved(self):
+        ctx = self.context(starter=True)
+        starter_level.run(ctx)
+        starter_level.save_made(ctx)
+        self.assertEqual(self.world.levels_saved, [starter_level.level_path(ctx)] * 2)
+        again = self.context(starter=True)
+        starter_level.run(again)
+        starter_level.save_made(again)
+        self.assertEqual(len(self.world.levels_saved), 2)
+
     # A send that stops before the new level is made opens the level it left again.
     def test_left_level_comes_back(self):
         ctx = self.context(starter=True)
