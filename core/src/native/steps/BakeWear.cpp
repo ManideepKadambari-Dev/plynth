@@ -3,6 +3,7 @@
 #include "ExportState.h"
 
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <oneapi/tbb/parallel_for.h>
 
@@ -406,8 +407,7 @@ public:
         for (std::size_t i = 0; i < scene.instances.size(); ++i) {
             if (scene.instances[i].mesh < scene.meshes.size()) instancesOf[scene.instances[i].mesh].push_back(i);
         }
-        std::map<std::string, bool> translucentSlot;
-        for (const NativeMaterial& m : scene.materials) translucentSlot[m.slot] = m.alpha == NativeAlpha::Blend;
+        const SceneMaterials shown(scene);
         std::vector<char> baked(scene.meshes.size(), 0);
         std::vector<std::array<Float3, 3>> triangles;
         long long objects = 0;
@@ -421,8 +421,7 @@ public:
             if (mesh.translucent) continue;
             std::vector<char> skip(mesh.submeshes.size(), 0);
             for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
-                const auto found = translucentSlot.find(mesh.submeshes[s].slot);
-                skip[s] = found != translucentSlot.end() && found->second ? 1 : 0;
+                skip[s] = shown.seesThrough(shown.ofInstance(inst, mesh, s)) ? 1 : 0;
             }
             nativewear::addWorldTriangles(mesh, inst.transform, skip, triangles);
         }

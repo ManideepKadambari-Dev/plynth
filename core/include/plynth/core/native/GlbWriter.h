@@ -29,7 +29,9 @@ namespace plynth {
 //   mesh.extras           {"plynth_hash", "plynth_collision": "ucx" | "box" | "convex" | "none",
 //                          "plynth_hulls": [accessor index of each hull's points], "plynth_translucent",
 //                          "plynth_lods": [{"indices": accessor, "submeshes": [[first, count, slot]], "error"}]}
-//   primitive             one per submesh; material by slot
+//   primitive             one per submesh; its material is what the first placement of the mesh shows (SceneMaterials.h).
+//                          extras {"plynth_slot"}. Without the extras a placement that shows other materials names a mesh
+//                          entry of its own over the same points, and every part slot is a material of its own
 //   material.extras       {"plynth_key", "plynth_slot", "plynth_library", "plynth_tile_size", "plynth_hash",
 //                          "plynth_textures": [library texture entries, as in the library manifest]}
 // A plain export may leave the extras out (GlbWriteOptions::extras); the build file and the link always keep them.

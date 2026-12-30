@@ -7,6 +7,7 @@
 
 #include "plynth/core/Kit.h"
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/parallel_invoke.h>
@@ -637,20 +638,14 @@ std::pair<std::size_t, std::size_t> trianglesOf(const NativeSubmesh& sub, std::s
 }
 
 // For each triangle of an instance, 1 when its material is opaque. Glass and cut-outs neither hide nor are hidden.
-std::vector<char> opaqueTriangles(const NativeScene& scene, const NativeInstance& instance)
+std::vector<char> opaqueTriangles(const NativeScene& scene, const SceneMaterials& materials, const NativeInstance& instance)
 {
     const NativeMesh& mesh = scene.meshes[instance.mesh];
     std::vector<char> out(mesh.indices.size() / 3, 0);
     for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
         const NativeSubmesh& sub = mesh.submeshes[s];
-        const bool chosen = s < instance.materials.size() && !instance.materials[s].empty();
-        bool opaque = !mesh.translucent;
-        for (const NativeMaterial& m : scene.materials) {
-            if (chosen ? m.key == instance.materials[s] : m.slot == sub.slot) {
-                opaque = m.alpha == NativeAlpha::Opaque;
-                break;
-            }
-        }
+        const std::size_t shown = materials.ofInstance(instance, mesh, s);
+        const bool opaque = shown == SceneMaterials::kNone ? !mesh.translucent : scene.materials[shown].alpha == NativeAlpha::Opaque;
         const auto [first, last] = trianglesOf(sub, out.size());
         for (std::size_t t = first; t < last; ++t) out[t] = opaque ? 1 : 0;
     }
@@ -734,13 +729,14 @@ Findings findAll(const NativeScene& scene, const HiddenFacesOptions& options)
         firstIsland[i] = islands;
         islands += out.facts[scene.instances[i].mesh].islands;
     }
+    const SceneMaterials materials(scene);
     std::vector<std::vector<ShellFace>> made(count);
     tbb::parallel_for(std::size_t(0), count, [&](std::size_t i) {
         if (kinds[i] == Kind::None) return;
         const NativeInstance& instance = scene.instances[i];
         const NativeMesh& mesh = scene.meshes[instance.mesh];
         const MeshFacts& facts = out.facts[instance.mesh];
-        const std::vector<char> opaque = opaqueTriangles(scene, instance);
+        const std::vector<char> opaque = opaqueTriangles(scene, materials, instance);
         const bool mirrored = determinantOf(instance.transform) < 0.0;
         for (std::size_t t = 0; t < opaque.size(); ++t) {
             if (!opaque[t]) continue;
@@ -788,7 +784,7 @@ Findings findAll(const NativeScene& scene, const HiddenFacesOptions& options)
         const NativeInstance& instance = scene.instances[i];
         const NativeMesh& mesh = scene.meshes[instance.mesh];
         const MeshFacts& facts = out.facts[instance.mesh];
-        const std::vector<char> opaque = opaqueTriangles(scene, instance);
+        const std::vector<char> opaque = opaqueTriangles(scene, materials, instance);
         const bool mirrored = determinantOf(instance.transform) < 0.0;
         std::vector<char> hidden(opaque.size(), 0);
         tbb::parallel_for(std::size_t(0), hidden.size(), [&](std::size_t t) {

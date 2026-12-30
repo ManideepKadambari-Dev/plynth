@@ -1,5 +1,7 @@
 #include "plynth/core/native/NativeChecks.h"
 
+#include "plynth/core/native/SceneMaterials.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -126,13 +128,13 @@ std::vector<SubStats> subStats(const NativeMesh& mesh, long long& slivers) {
     return out;
 }
 
-// The material key of a submesh of an instance: the override, else the one that has the slot's name.
-std::string materialKey(const NativeInstance& instance, std::size_t index, const std::string& slot,
-                        const std::unordered_map<std::string, std::string>& slotKey) {
+// The material key of a submesh of an instance: the one it names, whether or not the scene has it, else what the slot shows.
+std::string materialKey(const NativeScene& scene, const NativeInstance& instance, std::size_t index, const std::string& slot,
+                        const SceneMaterials& shown) {
     if (index < instance.materials.size() && !instance.materials[index].empty())
         return instance.materials[index];
-    const auto it = slotKey.find(slot);
-    return it != slotKey.end() ? it->second : std::string();
+    const std::size_t found = shown.ofSlot(slot);
+    return found != SceneMaterials::kNone ? scene.materials[found].key : std::string();
 }
 
 // A piece of the modular kit that stands where a wall did (its id starts with its kind), so the scale check measures the
@@ -156,10 +158,9 @@ bool needsCollision(const std::string& kind) {
 
 std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene, const NativeCheckParams& params) {
     std::vector<QualityCheckResult> results;
-    std::unordered_map<std::string, std::string> slotKey;
+    const SceneMaterials shown(scene);
     std::unordered_map<std::string, const NativeMaterial*> materialByKey;
     for (const auto& material : scene.materials) {
-        slotKey.emplace(material.slot, material.key);
         materialByKey.emplace(material.key, &material);
     }
 
@@ -312,7 +313,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 const SubStats& sub = stats[instance.mesh][i];
                 if (sub.uvArea <= 0.0 || sub.area <= 0.0)
                     continue;
-                const std::string key = materialKey(instance, i, mesh.submeshes[i].slot, slotKey);
+                const std::string key = materialKey(scene, instance, i, mesh.submeshes[i].slot, shown);
                 auto& total = totals[key];
                 total.first += sub.uvArea;
                 total.second += sub.area;
@@ -393,8 +394,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 continue;
             }
             for (std::size_t i = 0; i < mesh.submeshes.size(); ++i)
-                if (materialKey(instance, i, mesh.submeshes[i].slot, slotKey).empty() ||
-                    !materialByKey.count(materialKey(instance, i, mesh.submeshes[i].slot, slotKey)))
+                if (!materialByKey.count(materialKey(scene, instance, i, mesh.submeshes[i].slot, shown)))
                     c.add("The faces of " + name + " on slot " + mesh.submeshes[i].slot + " have no material.", name, instance.id);
         }
         std::set<std::string> reported;

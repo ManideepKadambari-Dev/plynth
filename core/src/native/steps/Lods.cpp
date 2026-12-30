@@ -1,6 +1,7 @@
 #include "plynth/core/native/NativeLods.h"
 
 #include "StepKit.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <meshoptimizer.h>
 
@@ -35,15 +36,6 @@ std::vector<double> lodRatios(std::size_t triangles, int limit) {
         ratios.resize(static_cast<std::size_t>(limit));
     }
     return ratios;
-}
-
-bool seesThrough(const NativeScene& scene, const std::string& slot) {
-    for (const NativeMaterial& m : scene.materials) {
-        if (m.slot == slot) {
-            return m.alpha == NativeAlpha::Blend;
-        }
-    }
-    return false;
 }
 
 struct Result {
@@ -113,14 +105,15 @@ NativeLod simplified(const NativeMesh& mesh, double ratio) {
     return lod;
 }
 
-Result makeLevels(const NativeScene& scene, const NativeMesh& mesh, const std::set<std::string>& kinds,
+Result makeLevels(const NativeScene& scene, const SceneMaterials& shown, std::size_t index, const std::set<std::string>& kinds,
                   const NativeExportShaping& shaping) {
     Result result;
+    const NativeMesh& mesh = scene.meshes[index];
     const std::size_t total = mesh.indices.size() / 3;
     std::size_t clear = 0;
-    for (const NativeSubmesh& sub : mesh.submeshes) {
-        if (mesh.translucent || seesThrough(scene, sub.slot)) {
-            clear += sub.indexCount / 3;
+    for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+        if (mesh.translucent || shown.seesThrough(shown.ofMesh(index, s))) {
+            clear += mesh.submeshes[s].indexCount / 3;
         }
     }
     std::string kind = "solid";
@@ -171,6 +164,7 @@ NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& sh
     for (NativeMesh& m : scene.meshes) {
         m.lods.clear();
     }
+    const SceneMaterials shown(scene);
     std::vector<Result> results(scene.meshes.size());
     unsigned count = threads != 0 ? threads : std::max(1u, std::thread::hardware_concurrency());
     count = std::max(1u, std::min<unsigned>(count, static_cast<unsigned>(std::max<std::size_t>(1, scene.meshes.size()))));
@@ -185,7 +179,7 @@ NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& sh
             if (m.indices.empty() || m.name.empty()) {
                 continue;
             }
-            results[k] = makeLevels(scene, m, kinds[k], shaping);
+            results[k] = makeLevels(scene, shown, k, kinds[k], shaping);
         }
     };
     std::vector<std::thread> pool;

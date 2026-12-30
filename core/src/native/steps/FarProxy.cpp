@@ -9,6 +9,7 @@
 
 #include "plynth/core/BlenderDownload.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <meshoptimizer.h>
 #include <opencv2/imgcodecs.hpp>
@@ -161,7 +162,11 @@ struct BakeMaterials {
             list.push_back(std::move(b));
             glass.push_back(hasGlassWord(m.slot) || hasGlassWord(m.key) || hasGlassWord(m.library) ? 1 : 0);
             byKey.emplace(m.key, index);
-            bySlot.emplace(m.slot, index);
+        }
+        // The list starts with the scene's materials in their order, so a place in one is the same place in the other.
+        const SceneMaterials shown(scene);
+        for (const NativeMaterial& m : scene.materials) {
+            if (const std::size_t found = shown.ofSlot(m.slot); found != SceneMaterials::kNone) bySlot.emplace(m.slot, static_cast<std::int32_t>(found));
         }
         const auto found = byKey.find(std::string(kBackSlot));
         if (found != byKey.end()) {
@@ -184,10 +189,6 @@ struct BakeMaterials {
             const auto found = byKey.find(instance.materials[submesh]);
             if (found != byKey.end()) return found->second;
         }
-        // Slot names repeat between the building's materials and those of library assets, so the one whose key is the slot
-        // comes first.
-        const auto own = byKey.find(slot);
-        if (own != byKey.end()) return own->second;
         const auto found = bySlot.find(slot);
         if (found != bySlot.end()) return found->second;
         return slot == kBackSlot ? back : neutral;

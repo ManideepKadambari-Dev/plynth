@@ -3,6 +3,7 @@
 #include "FarBake.h"
 
 #include "plynth/core/LightOutput.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -600,12 +601,7 @@ struct RoomRenderer::Impl {
 
     // Puts every object of the building in place and learns how finely each material is shown.
     void place() {
-        std::map<std::string, int> byKey;
-        std::map<std::string, int> bySlot;
-        for (std::size_t i = 0; i < scene.materials.size(); ++i) {
-            byKey.emplace(scene.materials[i].key, static_cast<int>(i));
-            bySlot.emplace(scene.materials[i].slot, static_cast<int>(i));
-        }
+        const SceneMaterials shown(scene);
         const int plain = static_cast<int>(looks.size()) - 1;
         std::vector<std::vector<double>> repeats(scene.meshes.size());
         tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t k) { repeats[k] = repeatsOf(scene.meshes[k]); });
@@ -620,13 +616,8 @@ struct RoomRenderer::Impl {
             const double scale = fillMatrices(one, instance.transform);
             if (scale <= 0.0) continue;
             for (std::size_t j = 0; j < mesh.submeshes.size(); ++j) {
-                int look = plain;
-                const auto own = j < instance.materials.size() ? byKey.find(instance.materials[j]) : byKey.end();
-                if (own != byKey.end()) {
-                    look = own->second;
-                } else if (const auto found = bySlot.find(mesh.submeshes[j].slot); found != bySlot.end()) {
-                    look = found->second;
-                }
+                const std::size_t found = shown.ofInstance(instance, mesh, j);
+                const int look = found == SceneMaterials::kNone ? plain : static_cast<int>(found);
                 one.looks.push_back(look);
                 const float density = static_cast<float>(repeats[instance.mesh][j] / scale);
                 float& least = looks[static_cast<std::size_t>(look)].density;

@@ -1,6 +1,7 @@
 #include "ExportState.h"
 
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <algorithm>
 #include <map>
@@ -9,15 +10,6 @@
 namespace plynth {
 
 namespace {
-
-// True when the material a slot shows is see-through.
-bool seesThrough(const NativeScene& scene, const std::string& slot)
-{
-    for (const NativeMaterial& m : scene.materials) {
-        if (m.slot == slot) return m.alpha == NativeAlpha::Blend;
-    }
-    return false;
-}
 
 // The part of a mesh made of the chosen submeshes, with only the vertices they use.
 NativeMesh partOf(const NativeMesh& mesh, const std::vector<std::size_t>& chosen)
@@ -78,6 +70,7 @@ public:
         for (const NativeInstance& inst : scene.instances) {
             if (inst.opening || inst.library) moving.insert(inst.mesh);
         }
+        const SceneMaterials shown(scene);
         const std::size_t count = scene.meshes.size();
         for (std::size_t m = 0; m < count; ++m) {
             std::vector<std::size_t> fixed;
@@ -91,7 +84,7 @@ public:
             std::vector<std::size_t> clear;
             std::vector<std::size_t> solid;
             for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
-                (seesThrough(scene, mesh.submeshes[s].slot) ? clear : solid).push_back(s);
+                (shown.seesThrough(shown.ofInstance(scene.instances[fixed.front()], mesh, s)) ? clear : solid).push_back(s);
             }
             if (clear.empty() || solid.empty()) continue;
 

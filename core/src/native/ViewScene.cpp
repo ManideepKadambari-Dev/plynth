@@ -1,6 +1,7 @@
 #include "plynth/core/native/ViewScene.h"
 
 #include "plynth/core/native/GlbReader.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include <meshoptimizer.h>
 
@@ -263,12 +264,10 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
     for (std::size_t i = 0; i < s.meshes.size(); ++i)
         view.meshes[i].bytes = bufferBytes(s.meshes[i], view.meshes[i].lods);
 
-    std::unordered_map<std::string, std::string> slotKey;
+    const SceneMaterials shown(s);
     std::unordered_map<std::string, const NativeMaterial*> materialByKey;
-    for (const auto& material : s.materials) {
-        slotKey.emplace(material.slot, material.key);
+    for (const auto& material : s.materials)
         materialByKey.emplace(material.key, &material);
-    }
 
     std::unordered_map<std::string, std::size_t> floorOrder;
     for (std::size_t i = 0; i < s.floors.size(); ++i)
@@ -314,8 +313,8 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
             if (i < instance.materials.size() && !instance.materials[i].empty()) {
                 materials[i] = instance.materials[i];
             } else if (i < mesh.submeshes.size()) {
-                auto it = slotKey.find(mesh.submeshes[i].slot);
-                materials[i] = it != slotKey.end() ? it->second : mesh.submeshes[i].slot;
+                const std::size_t found = shown.ofSlot(mesh.submeshes[i].slot);
+                materials[i] = found != SceneMaterials::kNone ? s.materials[found].key : mesh.submeshes[i].slot;
             }
             key.push_back('\0');
             key += materials[i];
