@@ -5,6 +5,7 @@
 
 #include <fstream>
 #include <iterator>
+#include <set>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -230,4 +231,32 @@ TEST_CASE("the sun and sky and the lights and markers survive a GLB round trip",
     const GlbRead again = readGlb(file);
     requireOk(again.status);
     CHECK_FALSE(again.scene.lighting.has_value());
+}
+
+TEST_CASE("a plain GLB keeps the metallic roughness and occlusion maps in their glTF slots", "[core][native][glb]") {
+    TempDir dir("glb-plain-maps");
+    NativeScene scene = sampleScene(dir.path());
+    NativeMaterial& wall = scene.materials[0];
+    REQUIRE(!wall.textures.empty());
+    for (const char* role : {"metallic_roughness", "occlusion"}) {
+        LibraryTexture t = wall.textures[0];
+        t.role = role;
+        t.colourSpace = "linear";
+        t.file = (dir.path() / "tex" / (std::string(role) + ".png")).lexically_normal();
+        std::ofstream(t.file, std::ios::binary) << "not really a picture";
+        wall.textures.push_back(t);
+    }
+    GlbWriteOptions options;
+    options.extras = false;
+    options.embedTextures = false;
+    const fs::path file = dir.path() / "plain.glb";
+    requireOk(writeGlb(scene, file, options));
+    const GlbRead read = readGlb(file);
+    requireOk(read.status);
+    std::set<std::string> roles;
+    for (const NativeMaterial& m : read.scene.materials) {
+        for (const LibraryTexture& t : m.textures) roles.insert(t.role);
+    }
+    CHECK(roles.count("metallic_roughness") == 1);
+    CHECK(roles.count("occlusion") == 1);
 }

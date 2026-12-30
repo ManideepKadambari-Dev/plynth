@@ -277,6 +277,7 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
     e.twoSided = m.doubleSided;
     if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
+    const LibraryTexture* packedPair = nullptr;
     for (const LibraryTexture& t : m.textures) {
         const auto file = textureFile.find(t.hash);
         const std::string path = file != textureFile.end() ? file->second : pathToUtf8(t.file);
@@ -287,13 +288,31 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
         else if (t.role == "opacity") e.textures[4] = path;
         else if (t.role == "occlusion") e.textures[5] = path;
         else if (t.role == "orm") e.ormTexture = path;
+        else if (t.role == "metallic_roughness") packedPair = &t;
         else if (const auto channel = extraChannel(t.role)) e.extraTextures[*channel] = path;
         else continue;
-        e.textureHashes[t.role] = t.hash;
+        if (t.role != "metallic_roughness") e.textureHashes[t.role] = t.hash;
     }
     e.baseColour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
     e.roughness = m.roughness;
     e.metallic = m.metallic;
+    // A glTF metallic roughness map keeps roughness in green and metallic in blue, where the packed map has them, and
+    // its factors multiply the map. Its red is unused, so occlusion is off and a separate occlusion map is dropped,
+    // since the packed map replaces all three channels.
+    if (packedPair && e.ormTexture.empty()) {
+        const auto file = textureFile.find(packedPair->hash);
+        e.ormTexture = file != textureFile.end() ? file->second : pathToUtf8(packedPair->file);
+        e.textureHashes["orm"] = packedPair->hash;
+        e.textures[2].clear();
+        e.textures[3].clear();
+        e.textures[5].clear();
+        e.textureHashes.erase("roughness");
+        e.textureHashes.erase("metallic");
+        e.textureHashes.erase("occlusion");
+        e.settings.roughnessScale = m.roughness;
+        e.settings.metallicScale = m.metallic;
+        e.settings.occlusionStrength = 0.0;
+    }
     e.opacity = m.baseColour[3];
     e.settings.worldTileSize = {m.tileSize, m.tileSize};
     if (m.emissionStrength > 0.0f) {
