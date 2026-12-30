@@ -3,6 +3,9 @@
 #include "DataValidationSettings.h"
 #include "MaterialEditingLibrary.h"
 #include "Engine/Blueprint.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialShared.h"
 #include "Dom/JsonObject.h"
@@ -260,6 +263,25 @@ TArray<FString> UPlynthLinkLibrary::BrokenMaterials(const FString& ContentFolder
 	return Broken;
 }
 
+// True when a Blueprint is shown in an open level or edited in a window, so its building must stay loaded.
+static bool BlueprintInUse(UBlueprint* Blueprint)
+{
+	if (GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, false))
+	{
+		return true;
+	}
+	TArray<UObject*> Copies;
+	if (Blueprint->GeneratedClass)
+	{
+		GetObjectsOfClass(Blueprint->GeneratedClass, Copies, true, RF_ClassDefaultObject | RF_ArchetypeObject);
+	}
+	return Copies.ContainsByPredicate([](const UObject* Copy)
+	{
+		const UWorld* World = Copy->GetWorld();
+		return World && World->WorldType != EWorldType::EditorPreview;
+	});
+}
+
 FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 {
 	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
@@ -267,6 +289,7 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 	const FString Root = ContentFolder.EndsWith(TEXT("/")) ? ContentFolder : ContentFolder + TEXT("/");
 	TArray<UPackage*> Packages;
 	TArray<UPackage*> Holders;
+	TArray<UPackage*> Blueprints;
 	for (TObjectIterator<UPackage> It; It; ++It)
 	{
 		UPackage* Package = *It;
@@ -281,9 +304,16 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 		{
 			Packages.Add(Package);
 		}
-		else if (Asset && (Asset->IsA<UBlueprint>() || Asset->IsA<UMaterialInstance>()))
+		else if (Asset && Asset->IsA<UMaterialInstance>())
 		{
 			Holders.Add(Package);
+		}
+		else if (UBlueprint* Blueprint = Cast<UBlueprint>(const_cast<UObject*>(Asset)))
+		{
+			if (!BlueprintInUse(Blueprint))
+			{
+				Blueprints.Add(Package);
+			}
 		}
 	}
 	const int32 Loaded = Packages.Num();
@@ -291,6 +321,13 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 	for (const UPackage* Package : Packages)
 	{
 		Names.Add(Package->GetName());
+	}
+	// The engine's own call for the Blueprints: the thumbnail scene and Python hold on to a class until it tells them. It
+	// loads the full source of what it is given, so the meshes and textures go the lighter way below.
+	if (!Blueprints.IsEmpty())
+	{
+		FText Problem;
+		UPackageTools::UnloadPackages(Blueprints, Problem);
 	}
 	Holders.Append(Packages);
 	FreeUnusedAssets(Holders);
