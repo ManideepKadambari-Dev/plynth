@@ -2,6 +2,7 @@ import json
 import os
 
 from . import library_manifest, ue
+from .parameters import ROOM_UV
 
 BUNDLE_FORMAT = "plynth-link-bundle"
 RESULT_FORMAT = "plynth-link-result"
@@ -17,6 +18,7 @@ class Run:
         self.textures = {}
         self.steps = []
         self.hashes = {}
+        self.pane_marks = set()
 
 
 # Returns True when the Plynth Link plugin is loaded in this editor and reads the version of the bundle this file reads.
@@ -171,6 +173,8 @@ def prepare(ctx, names, items=()):
     run.steps += steps
     for entry in entries:
         run.hashes[entry["asset"]] = entry["hash"]
+        if has_pane_marks(entry):
+            run.pane_marks.add(entry["asset"])
     by_id = dict((entry["id"], ("building", entry)) for entry in entries)
     by_id.update((mesh["id"], ("library", mesh)) for _, _, mesh in library)
     for mesh in result.get("meshes", []):
@@ -232,6 +236,18 @@ def mesh_state(ctx, name):
 def mesh_hash(ctx, name):
     run = getattr(ctx, "link_run", None)
     return run.hashes.get(name) if run is not None else None
+
+
+# True when a mesh entry of a bundle carries the marks of its window panes: only the building's glass mesh has a third UV
+# set (core BuildingGlass.h).
+def has_pane_marks(entry):
+    return any(stream.get("name") == "uv%d" % ROOM_UV for stream in entry.get("streams") or [])
+
+
+# True when the bundle of this send gave a building mesh the marks of its window panes.
+def pane_marks(ctx, name):
+    run = getattr(ctx, "link_run", None)
+    return run is not None and name in run.pane_marks
 
 
 # Returns the asset name of the texture the plugin imported from a texture file, or None.

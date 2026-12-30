@@ -35,11 +35,10 @@ HOLDER_SUFFIX = "_Openings"
 LEAF_GLASS_TAG = "Plynth.LeafGlass"
 # The asset name of a building glass mesh: SM_<Building>_Glass, with _Inside and a part number where they apply.
 GLASS_MESH = re.compile(r"_Glass(_Inside)?(_[0-9]+)?$")
-# The tag the meshes step gives a building glass mesh imported from an export that marks the leaves' panes in its
-# second UV map (Plynth 0.6.0 on). An older glass mesh has its lightmap map there, which would fade its glass near the
-# doors, so only a mesh with this tag is hidden or shown by the leaf glass switch.
+# The tag the meshes step gives a building glass mesh whose second UV map marks the leaves' panes. Any other mesh has no
+# second map or a lightmap there, and Unreal reads the last map a mesh has in place of a missing one, which would fade its
+# glass near the doors, so only a mesh with this tag is hidden or shown by the leaf glass switch.
 LEAF_MARKS_TAG = "PlynthLeafMarks"
-LEAF_MARKS_VERSION = (0, 6, 0)
 
 
 # Returns the openings mode and the radius in metres the job asks for: near and 30 m when it says nothing.
@@ -131,14 +130,6 @@ def split(specs, radius_m, holder_path, can_swap=None, still_of=None, marked=Non
     out.append(bp.spec(COMPONENT, "openings", "openings", component_class=gc.class_path("openings"), data=data))
     bp.check_unique(out)
     return out, holders
-
-
-# True when a job's Plynth version writes the leaf marks in the building glass mesh.
-def job_marks(job):
-    parts = re.findall(r"[0-9]+", str((job or {}).get("plynth_version") or ""))[:3]
-    if len(parts) < 3:
-        return False
-    return tuple(int(part) for part in parts) >= LEAF_MARKS_VERSION
 
 
 # True for a component that shows a building glass mesh, whose panes of the still leaves the near openings hide.

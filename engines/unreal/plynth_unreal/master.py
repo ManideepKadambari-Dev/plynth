@@ -17,8 +17,10 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # far version's glow is, and the cell's side and value are worked out so a pane gets one value and the far version's
 # bake the same, so the glass twin and the far version light the same windows without speckle. 13: a window whose pane
 # carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare. 14: the night
-# code gets all four room words (13 gave it three and did not compile).
-GRAPH_VERSION = "master-graph-14"
+# code gets all four room words (13 gave it three and did not compile). 15: a pane's lit value is read only on a
+# component with PlynthRoomKnown, since a mesh without the pane marks gives its material UVs in their place, which lit far
+# windows in bands.
+GRAPH_VERSION = "master-graph-15"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -622,7 +624,7 @@ def interior_color(g):
 # with LitShare of them lit, and a lit room glows between 0.7 and 1.3 times NightLitGlow by the same hash, so windows
 # differ. A pane of the building's glass mesh carries its window's value in V of the leaf marks map (1 plus the value,
 # Blender part_glass.mark_window_values), the one the far version's glow bakes, so a window is lit or dark as a whole and
-# the same as far away. Other glass works the value out by the pixel: the side is the pane's own flat face turned to the
+# the same as far away. Other glass, a component without PlynthRoomKnown, works the value out by the pixel: the side is the pane's own flat face turned to the
 # camera, one of 64 directions, and the value an integer hash, as far_rules.window_value does; a smoothed vertex normal
 # or a sine of a large number gave neighbouring pixels of one pane different values, which showed as speckle. When the
 # component carries the room switch (PlynthRoomKnown 1) and the pane its room (U of ROOM_UV), the window is lit when its
@@ -694,10 +696,12 @@ def night_emissive(g, lit_room, own, collection):
                         transform_source_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_WORLD"),
                         transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
     camera = to_local(g, g.node(unreal.MaterialExpressionCameraVectorWS))
-    baked = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "g")
+    known = custom_primitive(g, "PlynthRoomKnown")
+    baked = g.math(unreal.MaterialExpressionMultiply, known,
+                   g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=LEAF_GLASS_UV), "g"))
     room = g.mask(g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=ROOM_UV), "r")
     state = code(g, NIGHT_CODE, [("Pos", position, ""), ("Cam", camera, ""), ("Win", baked, ""), ("RoomOf", room, ""),
-                                 ("Known", custom_primitive(g, "PlynthRoomKnown"), ""),
+                                 ("Known", known, ""),
                                  ("Bits", custom_primitive(g, "PlynthRoomBits"), "RGBA"),
                                  ("Room", room_size, "RGB"), ("Seed", copy_seed(g), ""), ("Night", amount, ""),
                                  ("Share", share, ""),

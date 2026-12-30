@@ -68,9 +68,10 @@ def with_room_data(current, variation, values, lamps=0):
 
 
 # Returns the components with the room switch: the building's glass components and the far version tagged GLASS_TAG
-# with the lit rooms in their custom data, and the room data the near lights component takes (data(...)). Without
+# with the lit rooms in their custom data, and the room data the near lights component takes (data(...)). marked(mesh
+# path), when given, says whether a glass mesh carries the marks of its panes; one without them gets no switch. Without
 # rooms, the components stay as they are and their windows keep the lit share.
-def apply(specs, ids, variation=None):
+def apply(specs, ids, variation=None, marked=None):
     if not ids:
         return specs, None
     on = lit_rooms(specs, ids)
@@ -79,7 +80,7 @@ def apply(specs, ids, variation=None):
     for item in specs:
         item = json.loads(json.dumps(item))
         far = item["kind"] == "instanced" and item["values"].get("far")
-        if openings_near.is_leaf_glass(item) or far:
+        if openings_near.is_leaf_glass(item, marked) or far:
             item["values"]["custom_data"] = with_room_data(item["values"].get("custom_data"), variation, values,
                                                            len(on))
             tags = list(item["values"].get("tags") or [])
@@ -103,7 +104,21 @@ def data(ids, on):
 # Applies the room switch to a send's planned components (from the assembly step): ctx.room_data keeps what the near
 # lights component takes, None without rooms.
 def apply_to(ctx, specs):
+    from .steps.opening_holders import has_leaf_marks
     variation = looks.read(getattr(ctx, "job", None) or {})["custom_data"]
-    out, found = apply(specs, room_ids(ctx), variation)
+    ids = room_ids(ctx)
+    out, found = apply(specs, ids, variation, has_leaf_marks)
     ctx.room_data = found
+    return out if ids else know_panes(out, variation, has_leaf_marks)
+
+
+# Returns the components of a building without rooms with PlynthRoomKnown set on its glass, no room lit: the material
+# reads the marks of a pane, its window's lit value among them, only on a component that has it.
+def know_panes(specs, variation, marked):
+    out = []
+    for item in specs:
+        if openings_near.is_leaf_glass(item, marked):
+            item = json.loads(json.dumps(item))
+            item["values"]["custom_data"] = with_room_data(item["values"].get("custom_data"), variation, words([]))
+        out.append(item)
     return out

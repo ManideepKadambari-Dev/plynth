@@ -50,6 +50,7 @@ TEST_CASE("a link export cuts the glass of a building mesh into a mesh of its ow
             CHECK(mesh.at("slots") == nlohmann::json::array({"wall"}));
         }
     }
-    CHECK(glass == 2);
+    // The glass of both meshes is then one mesh for the whole building.
+    CHECK(glass == 1);
     CHECK(solid == 2);
 }
