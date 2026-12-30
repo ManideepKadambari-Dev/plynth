@@ -10,7 +10,8 @@ public class PlynthLink : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
-			"Engine"
+			"Engine",
+			"RHI"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
