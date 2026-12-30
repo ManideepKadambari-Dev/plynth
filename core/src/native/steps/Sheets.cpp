@@ -5,6 +5,7 @@
 #include "plynth/core/ExportBudget.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/SceneMaterials.h"
 
 #include "Sha1.h"
 
@@ -620,7 +621,8 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
     long long picturesBefore = 0, picturesAfter = 0, pixelsBefore = 0, pixelsAfter = 0;
     Json pages = Json::array();
 
-    // Which instances each mesh has, and which meshes a mode takes: every instance of it is wanted and none changes a material.
+    // Which instances each mesh has, and which meshes a mode takes: every instance of it is wanted and all show the same
+    // materials.
     std::vector<std::vector<std::size_t>> instancesOf(scene.meshes.size());
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         if (scene.instances[i].mesh < scene.meshes.size()) instancesOf[scene.instances[i].mesh].push_back(i);
@@ -651,7 +653,7 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
         const auto found = largest.find(inst.library->asset);
         return found != largest.end() && found->second <= kSmallItemSize;
     };
-    std::set<std::string> blocked;
+    const SceneMaterials shown(scene);
     std::vector<char> eligible(scene.meshes.size(), 0);
     for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
         const NativeMesh& mesh = scene.meshes[m];
@@ -659,30 +661,32 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
         for (const std::size_t i : instancesOf[m]) {
             const NativeInstance& inst = scene.instances[i];
             if (!wanted(inst)) ok = false;
-            for (const std::string& key : inst.materials) {
-                if (!key.empty()) blocked.insert(key);
+            for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+                if (shown.ofInstance(inst, mesh, s) != shown.ofMesh(m, s)) ok = false;
             }
         }
         eligible[m] = ok ? 1 : 0;
     }
-    std::map<std::string, std::size_t> materialOfSlot;
-    for (std::size_t i = 0; i < scene.materials.size(); ++i) materialOfSlot.emplace(scene.materials[i].slot, i);
+    // A material may go on a page when only such meshes show it, on the slot of its own name: the faces are told by slot.
     std::vector<std::vector<std::size_t>> users(scene.materials.size());
     std::set<std::size_t> shared;
-    for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
-        for (const NativeSubmesh& sub : scene.meshes[m].submeshes) {
-            const auto found = materialOfSlot.find(sub.slot);
-            if (found == materialOfSlot.end()) continue;
-            if (eligible[m]) {
-                if (std::find(users[found->second].begin(), users[found->second].end(), m) == users[found->second].end()) users[found->second].push_back(m);
-            } else {
-                shared.insert(found->second);
-            }
-        }
+    std::map<std::string, std::size_t> slotTaken;
+    for (std::size_t i = 0; i < scene.materials.size(); ++i) {
+        if (const auto [at, fresh] = slotTaken.emplace(scene.materials[i].slot, i); !fresh) shared.insert({at->second, i});
     }
-    for (const std::string& key : blocked) {
-        for (std::size_t i = 0; i < scene.materials.size(); ++i) {
-            if (scene.materials[i].key == key) shared.insert(i);
+    const auto use = [&](std::size_t material, std::size_t m, const std::string& slot) {
+        if (material == SceneMaterials::kNone) return;
+        if (!eligible[m] || scene.materials[material].slot != slot) {
+            shared.insert(material);
+        } else if (std::find(users[material].begin(), users[material].end(), m) == users[material].end()) {
+            users[material].push_back(m);
+        }
+    };
+    for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+        const NativeMesh& mesh = scene.meshes[m];
+        for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+            if (instancesOf[m].empty()) use(shown.ofMesh(m, s), m, mesh.submeshes[s].slot);
+            for (const std::size_t i : instancesOf[m]) use(shown.ofInstance(scene.instances[i], mesh, s), m, mesh.submeshes[s].slot);
         }
     }
 
@@ -779,9 +783,27 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
             }
         }
         const std::vector<std::size_t> touchedList(touched.begin(), touched.end());
+        // The material each instance of a touched mesh names on each slot, before the slots change.
+        std::map<std::size_t, std::map<std::string, std::string>> namedBefore;
+        for (const std::size_t mesh : touchedList) {
+            for (const std::size_t i : instancesOf[mesh]) {
+                const std::vector<std::string>& named = scene.instances[i].materials;
+                for (std::size_t s = 0; s < scene.meshes[mesh].submeshes.size() && s < named.size(); ++s) {
+                    namedBefore[i][scene.meshes[mesh].submeshes[s].slot] = named[s];
+                }
+            }
+        }
         tbb::parallel_for(std::size_t(0), touchedList.size(), [&](std::size_t k) {
             moveMesh(scene.meshes[touchedList[k]], moved, atlasMode, scene.materials);
         });
+        for (auto& [i, before] : namedBefore) {
+            NativeInstance& inst = scene.instances[i];
+            inst.materials.clear();
+            for (const NativeSubmesh& sub : scene.meshes[inst.mesh].submeshes) {
+                const auto page = moved.find(sub.slot);
+                inst.materials.push_back(page != moved.end() ? page->second.second->key : before[sub.slot]);
+            }
+        }
         // Two meshes that came out equal are one mesh.
         std::map<std::string, std::size_t> byHash;
         std::vector<std::size_t> newIndex(scene.meshes.size());
