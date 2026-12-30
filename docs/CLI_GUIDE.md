@@ -6200,7 +6200,7 @@ Changes how the build is finished. What you leave out stays. Weathering, bevel a
 | `--dirt-height <metres>` | Dirt up from the foot of outside walls, 0 to 3. |
 | `--streaks on\|off`, `--edge-wear on\|off` | The streaks and the corner wear. |
 | `--seed <number>` | Seed of the weathering pattern, 0 to 2147483647. The same seed gives the same pattern. |
-| `--bevel <metres or none>` | Bevel width on wall corners, slab edges, sills and frames, 0.002 to 0.05. `none` for the build's own bevel. |
+| `--bevel <metres or none>` | Bevel width on wall corners, slab edges, sills and frames, 0.002 to 0.05. `none` for the build's own bevel, 0.01 on wall corners. Where the width does not fit, such as the end of a thin wall, the edge gets a narrower one. The edges where a wall stands on or under a slab stay sharp. |
 | `--weighted-normals on\|off` | Weighted normals on hard edges, so flat faces stay flat and bevels catch the light. |
 | `--tiling-breakup on\|off` | Colour variation and a detail normal in the engine materials of large tiled surfaces, driven by world position, so repeats do not show. |
 

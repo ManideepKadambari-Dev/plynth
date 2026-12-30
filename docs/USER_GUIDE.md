@@ -2167,7 +2167,7 @@ Offsets are in metres, rotation is in degrees counter clockwise. On the command 
 The **Look** group, in the inspector when nothing is selected, adds finishing touches. Everything is off at first.
 
 - **Weathering** paints dirt at the foot of outside walls, streaks under sills and wear on outside corners into the vertex colours of the build. It has an **Amount**, a **Dirt height**, **Streaks under sills**, **Edge wear** and a **Seed**. Game engine materials can use the colours. Weathering does not show in the app's 3D preview.
-- **Bevel width** rounds wall corners, slab edges, sills and frames by your own width, 0.002 to 0.05 metres.
+- **Bevel width** rounds wall corners, slab edges, sills and frames by your own width, 0.002 to 0.05 metres. Without it the build rounds wall corners by 0.01. Where your width does not fit, such as the end of a thin wall, the edge gets a narrower one.
 - **Weighted normals** keep flat faces flat and let bevels catch the light.
 - **Tiling breakup** varies the colour of large tiled surfaces and adds a fine detail normal in the engine materials, so repeats do not show.
 

@@ -556,6 +556,7 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
 
     Json built = Json::object();
     built["plan_fingerprint"] = report.planFingerprint;
+    built["wall_rounding"] = lookBevelWidth(resolved.project.settings.look, request.settings.bevelWidth);
     built["plan"] = planToJson(resolved.project.plan);
     const std::string planText = built.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
     if (Status written = fileio::writeAtomic(folder / pathFromUtf8(kBuiltPlanFileName), planText); !written.ok()) {

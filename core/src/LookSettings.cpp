@@ -46,6 +46,12 @@ Status checkLookSettings(const LookSettings& look, const std::string& path)
     return {};
 }
 
+// The project's bevel width, or the build's.
+double lookBevelWidth(const LookSettings& look, double buildWidth)
+{
+    return look.bevel.value_or(buildWidth);
+}
+
 // True when weathering, a bevel width or weighted normals are set.
 bool lookChangesBuild(const LookSettings& look)
 {

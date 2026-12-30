@@ -6,9 +6,224 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <plynth/core/Project.h>
+
+#include <map>
+#include <set>
+#include <tuple>
+#include <utility>
+
 namespace plynth {
 
 using Catch::Approx;
+
+namespace {
+
+// What two segments of a rounding of width w take from a square corner of length 1: the corner's square less the two
+// triangles of the arc, w * w * (1 - sin 45 degrees).
+double cornerLoss(double w) { return w * w * (1.0 - std::sqrt(0.5)); }
+
+// A box whose top and bottom are in the slot of the wall tops.
+NativeMesh wallBox(Vec3 low, Vec3 high) {
+    const NativeMesh box = test::boxMesh(low, high, "Wall");
+    nativekit::Soup soup;
+    for (std::size_t k = 0; k + 2 < box.indices.size(); k += 3) {
+        soup.triangle(nativekit::toVec(box.positions[k]), nativekit::toVec(box.positions[k + 1]), nativekit::toVec(box.positions[k + 2]),
+                      k < 12 ? "Wall_Top" : "Wall");
+    }
+    return soup.take("walls");
+}
+
+// A plan of one floor at height 0 with nothing but the slot of its wall tops.
+BuildPlan onePlan() {
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    plan.floors.push_back(floor);
+    FloorMaterials materials;
+    materials.floor = "f1";
+    materials.wallTopSlot = "Wall_Top";
+    plan.floorMaterials.push_back(materials);
+    return plan;
+}
+
+NativeWorkObject shellObject(const std::string& kind, NativeMesh mesh) {
+    NativeWorkObject object;
+    object.object = "f1_" + kind;
+    object.kind = kind;
+    object.id = "f1";
+    object.floor = "f1";
+    object.mesh = std::move(mesh);
+    return object;
+}
+
+// Runs the bevel step on objects with a project's own width, or without one.
+std::vector<NativeWorkObject> bevelled(const BuildPlan& plan, std::vector<NativeWorkObject> objects, std::optional<double> own,
+                                       double buildWidth = 0.01) {
+    Project project = makeNewProject();
+    project.settings.look.bevel = own;
+    NativeBuildInput input;
+    input.plan = &plan;
+    input.project = &project;
+    input.settings.bevelWidth = buildWidth;
+    NativeBuildContext context;
+    context.input = &input;
+    context.objects = std::move(objects);
+    REQUIRE(test::runStep("bevel", context).ok());
+    CHECK(context.problems.empty());
+    return std::move(context.objects);
+}
+
+// True when a mesh has a corner at a height and a y.
+bool hasPoint(const NativeMesh& mesh, double y, double z) {
+    for (const std::uint32_t i : mesh.indices) {
+        if (std::abs(mesh.positions[i].y - y) < 1e-5 && std::abs(mesh.positions[i].z - z) < 1e-5) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}
+
+TEST_CASE("walls are rounded by the project's own width, by the build's without one and not at all with 0") {
+    const BuildPlan plan = onePlan();
+    const double whole = 4.0 * 0.25 * 3.0;
+    const auto volumeWith = [&](std::optional<double> own, double buildWidth) {
+        const std::vector<NativeWorkObject> made = bevelled(plan, {shellObject("walls", wallBox({0, 0, 0}, {4, 0.25, 3}))}, own, buildWidth);
+        CHECK(test::meshIsClosed(made[0].mesh));
+        return test::meshVolume(made[0].mesh);
+    };
+    // Four upright corners 3 metres high; the tops and bottoms stay sharp.
+    CHECK(volumeWith(std::nullopt, 0.01) == Approx(whole - 12.0 * cornerLoss(0.01)).margin(1e-5));
+    CHECK(volumeWith(0.03, 0.01) == Approx(whole - 12.0 * cornerLoss(0.03)).margin(1e-5));
+    CHECK(volumeWith(0.03, 0.0) == Approx(whole - 12.0 * cornerLoss(0.03)).margin(1e-5));
+    CHECK(volumeWith(std::nullopt, 0.0) == Approx(whole).margin(1e-6));
+}
+
+TEST_CASE("a width that does not fit is halved until it does, down to the narrowest") {
+    BuildPlan plan;
+    nativekit::SlotLooks looks(plan);
+    nativekit::BevelParams params;
+    params.width = 0.05;
+    params.skipRegion = [](Vec3 normal, const std::string&) { return std::abs(normal.z) > 0.9; };
+    const double whole = 4.0 * 0.08 * 3.0;
+    // The ends are 8 centimetres wide, so two roundings of 5 do not fit and two of 2.5 do.
+    params.narrowest = 0.002;
+    NativeMesh fitted = wallBox({0, 0, 0}, {4, 0.08, 3});
+    REQUIRE(nativekit::bevelMesh(fitted, params, looks));
+    CHECK(test::meshIsClosed(fitted));
+    CHECK(test::meshVolume(fitted) == Approx(whole - 12.0 * cornerLoss(0.025)).margin(1e-5));
+    params.narrowest = 0.0;
+    NativeMesh sharp = wallBox({0, 0, 0}, {4, 0.08, 3});
+    REQUIRE(nativekit::bevelMesh(sharp, params, looks));
+    CHECK(test::meshVolume(sharp) == Approx(whole).margin(1e-6));
+}
+
+TEST_CASE("many edges that do not fit leave the rest of the mesh rounded") {
+    BuildPlan plan;
+    nativekit::SlotLooks looks(plan);
+    nativekit::BevelParams params;
+    params.width = 0.05;
+    params.skipRegion = [](Vec3 normal, const std::string&) { return std::abs(normal.z) > 0.9; };
+    // Twenty posts of 4 centimetres and one of 50 in one mesh: only the last has room for the rounding.
+    nativekit::Soup soup;
+    for (int i = 0; i < 21; ++i) {
+        const double side = i < 20 ? 0.04 : 0.5;
+        nativekit::appendMesh(soup, wallBox({double(i), 0, 0}, {i + side, side, 1}));
+    }
+    NativeMesh mesh = soup.take("posts");
+    const double before = test::meshVolume(mesh);
+    REQUIRE(nativekit::bevelMesh(mesh, params, looks));
+    CHECK(test::meshIsClosed(mesh));
+    CHECK(test::meshVolume(mesh) == Approx(before - 4.0 * cornerLoss(0.05)).margin(1e-4));
+}
+
+TEST_CASE("a slab rounds with the walls and keeps the edges a wall stands against sharp") {
+    BuildPlan plan = onePlan();
+    plan.floors[0].ceilingHeight = 3.0;
+    WallSolid wall;
+    wall.height = 3.0;
+    wall.outline.points = {{0, 0}, {4, 0}, {4, 0.25}, {0, 0.25}};
+    wall.outline.edges.resize(4);
+    plan.floors[0].wallSolids = {wall};
+    const auto slab = [] { return shellObject("slab", test::boxMesh({0, 0, 3}, {4, 4, 3.25}, "Slab")); };
+
+    // With the build's width only the upright corners round.
+    const NativeMesh plain = bevelled(plan, {slab()}, std::nullopt)[0].mesh;
+    CHECK(test::meshIsClosed(plain));
+    CHECK(test::meshVolume(plain) == Approx(4.0 - 4.0 * 0.25 * cornerLoss(0.01)).margin(5e-6));
+    for (const Float3& p : plain.positions) CHECK((p.z == 3.0f || p.z == 3.25f));
+
+    // With the project's own the free edges round too, but not the one over the wall.
+    const NativeMesh own = bevelled(plan, {slab()}, 0.05)[0].mesh;
+    CHECK(test::meshIsClosed(own));
+    CHECK(hasPoint(own, 0.0, 3.0));
+    CHECK_FALSE(hasPoint(own, 4.0, 3.0));
+    CHECK_FALSE(hasPoint(own, 0.0, 3.25));
+}
+
+TEST_CASE("a floor is carried on under the rounded corners of a wall with a width of the project's own") {
+    const BuildPlan plan = onePlan();
+    const auto objects = [] {
+        nativekit::Soup floor;
+        floor.quad({0, 0.25, 0}, {4, 0.25, 0}, {4, 2, 0}, {0, 2, 0}, "Room_Floor");
+        return std::vector<NativeWorkObject>{shellObject("walls", wallBox({0, 0, 0}, {4, 0.25, 3})), shellObject("floor", floor.take("floor"))};
+    };
+    const auto areaOf = [](const NativeMesh& mesh) {
+        double area = 0.0;
+        for (std::size_t k = 0; k + 2 < mesh.indices.size(); k += 3) {
+            const Vec3 a = nativekit::toVec(mesh.positions[mesh.indices[k]]);
+            const Vec3 n = nativekit::cross(nativekit::toVec(mesh.positions[mesh.indices[k + 1]]) - a,
+                                            nativekit::toVec(mesh.positions[mesh.indices[k + 2]]) - a);
+            CHECK(n.z > 0.0);
+            area += n.z / 2.0;
+        }
+        return area;
+    };
+    const NativeMesh same = bevelled(plan, objects(), std::nullopt)[1].mesh;
+    CHECK(same.indices.size() == 6);
+    // The two corners that touch the floor get two triangles each, as large as what the rounding took from the wall.
+    const NativeMesh carried = bevelled(plan, objects(), 0.05)[1].mesh;
+    CHECK(carried.indices.size() == 6 + 12);
+    CHECK(carried.submeshes[0].indexCount == 18);
+    CHECK(areaOf(carried) == Approx(4.0 * 1.75 + 2.0 * cornerLoss(0.05)).margin(1e-6));
+}
+
+TEST_CASE("the texture of a wall runs on round its rounded corners") {
+    BuildPlan plan;
+    nativekit::SlotLooks looks(plan);
+    NativeMesh mesh = wallBox({0, 0, 0}, {4, 1, 3});
+    mesh.uvs.emplace_back();
+    for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+        const Float3 p = mesh.positions[i];
+        const Float3 n = mesh.normals[i];
+        mesh.uvs[0].push_back(std::abs(n.z) > 0.5f ? Float2{p.x, p.y} : (std::abs(n.y) > 0.5f ? Float2{p.x, p.z} : Float2{p.y, p.z}));
+    }
+    nativekit::BevelParams params;
+    params.width = 0.05;
+    params.skipRegion = [](Vec3, const std::string& slot) { return slot == "Wall_Top"; };
+    REQUIRE(nativekit::bevelMesh(mesh, params, looks));
+    REQUIRE(mesh.uvs[0].size() == mesh.positions.size());
+    std::map<std::pair<long long, long long>, std::set<long long>> across;
+    for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+        const Float3 p = mesh.positions[i];
+        if (std::abs(mesh.normals[i].z) > 0.5f) {
+            // The pieces beside the roundings belong to the top and the bottom.
+            CHECK(mesh.uvs[0][i].x == Approx(p.x).margin(1e-4));
+            CHECK(mesh.uvs[0][i].y == Approx(p.y).margin(1e-4));
+            continue;
+        }
+        CHECK(mesh.uvs[0][i].y == Approx(p.z).margin(1e-4));
+        across[{std::llround(p.x * 1e3), std::llround(p.y * 1e3)}].insert(std::llround(mesh.uvs[0][i].x * 1e3));
+    }
+    // Each corner has a line where the rounding starts, one in its middle and one where it ends. Only one of the three may
+    // show a break in the texture.
+    CHECK(across.size() == 12);
+    int breaks = 0;
+    for (const auto& [place, values] : across) breaks += values.size() > 1 ? 1 : 0;
+    CHECK(breaks <= 4);
+}
 
 TEST_CASE("bevelling a box rounds its edges and keeps its size and its closed surface") {
     BuildPlan plan;

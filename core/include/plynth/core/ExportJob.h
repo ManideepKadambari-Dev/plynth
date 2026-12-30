@@ -104,7 +104,7 @@ struct ExportBounds {
 // little smaller. A flat face reaches as far as before.
 std::optional<ExportBounds> expectedWallBounds(const Project& project, double rounding = 0.0);
 
-// The widest rounding the walls of a build or kit of the project can have, in metres.
+// The rounding the walls of a build or kit of the project have, in metres. A corner it does not fit has less.
 double wallRoundingWidth(const Project& project);
 
 // The export profiles above. Names in files: "plain", "unreal".

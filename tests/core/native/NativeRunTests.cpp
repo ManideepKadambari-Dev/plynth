@@ -9,13 +9,16 @@
 #include <plynth/core/Process.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/ProjectJson.h>
+#include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/NativeBuild.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -196,6 +199,41 @@ TEST_CASE("built-plan.json and used-items.json describe the last successful buil
     CHECK(std::is_sorted(used.items.assets.begin(), used.items.assets.end()));
     CHECK(std::is_sorted(used.items.materials.begin(), used.items.materials.end()));
     CHECK(fileProblem("used-items.schema.json", f.folder / "build" / "used-items.json") == "");
+}
+
+TEST_CASE("the walls are rounded by the project's bevel width and a change of it makes the build out of date", "[core][native][run][build][look]") {
+    Run f("nrun-bevel");
+    // How near the walls come to their sharp outer corner at (-0.1, 0.1): the middle of an arc of width w is w times the
+    // square root of 2 less 1 away from it.
+    const auto nearest = [&] {
+        const GlbRead read = readGlb(f.folder / "build" / "building.glb");
+        requireOk(read.status);
+        double best = 1e300;
+        for (const NativeInstance& instance : read.scene.instances) {
+            if (instance.kind != "walls") continue;
+            for (const Float3& p : read.scene.meshes[instance.mesh].positions) {
+                best = std::min(best, std::hypot(p.x + instance.transform[12] + 0.1, p.y + instance.transform[13] - 0.1));
+            }
+        }
+        return best;
+    };
+    CHECK(nearest() == Catch::Approx(0.01 * (std::sqrt(2.0) - 1.0)).margin(5e-5));
+    const std::string before = planFingerprint(f.project);
+    f.buildRequest.project.settings.look.bevel = 0.04;
+    CHECK(planFingerprint(f.buildRequest.project) != before);
+    requireOk(runBuild(f.buildRequest).status);
+    CHECK(nearest() == Catch::Approx(0.04 * (std::sqrt(2.0) - 1.0)).margin(5e-5));
+    CHECK(nlohmann::json::parse(readTextFile(f.folder / "build" / "built-plan.json"))["wall_rounding"] == 0.04);
+    // The walls still match the plan, also when the project's width was changed and nothing was built since.
+    f.request.project = f.buildRequest.project;
+    CHECK(runExport(f.request).passed());
+    f.request.project.settings.look.bevel.reset();
+    CHECK(runExport(f.request).passed());
+    // A build that rounds nothing leaves the corner where the plan has it.
+    f.buildRequest.project.settings.look.bevel.reset();
+    f.buildRequest.settings.bevelWidth = 0.0;
+    requireOk(runBuild(f.buildRequest).status);
+    CHECK(nearest() == Catch::Approx(0.0).margin(5e-5));
 }
 
 TEST_CASE("readBuildReport gives back the report that was written", "[core][native][run][build]") {

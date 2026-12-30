@@ -200,6 +200,8 @@ TEST_CASE("rounded corners shorten the bounds of a turned wall and not of a stra
     CHECK(wallRoundingWidth(turned) == Approx(0.01));
     turned.settings.look.bevel = 0.03;
     CHECK(wallRoundingWidth(turned) == Approx(0.03));
+    turned.settings.look.bevel = 0.004;
+    CHECK(wallRoundingWidth(turned) == Approx(0.004));
 }
 
 TEST_CASE("trim, railings and guards have their export groups", "[core][exportgroups][finish]")

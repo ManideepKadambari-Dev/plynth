@@ -561,7 +561,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         if (planned.kit) {
             const BuildSettings kitBuild;
             state.kit = std::move(planned.kit);
-            state.kitOptions.bevelWidth = request.project.settings.look.bevel.value_or(kitBuild.bevelWidth);
+            state.kitOptions.bevelWidth = lookBevelWidth(request.project.settings.look, kitBuild.bevelWidth);
+            state.kitOptions.narrowestBevel = request.project.settings.look.bevel ? kMinLookBevel : 0.0;
             state.kitOptions.bevelSegments = kitBuild.bevelSegments;
             state.kitOptions.mergeParts = request.settings.shaping.mergeParts;
             state.projectName = request.project.settings.name;
@@ -658,8 +659,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         checkParams.wallsMin = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
         checkParams.wallsMax = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
     }
-    // The build rounds the walls' upright corners, so a turned wall ends a few millimetres short of the plan's corner.
-    if (const std::optional<ExportBounds> bounds = expectedWallBounds(boundsProject, wallRoundingWidth(boundsProject))) {
+    // The build rounds the walls' upright corners, so a turned wall ends a few millimetres short of the plan's corner. The
+    // walls have the width of the last build and the kit the project's, which differ after a change with no build since.
+    double rounding = wallRoundingWidth(boundsProject);
+    if (builtPlan && builtPlan->wallRounding) rounding = std::max(rounding, *builtPlan->wallRounding);
+    if (const std::optional<ExportBounds> bounds = expectedWallBounds(boundsProject, rounding)) {
         checkParams.wallsMinRounded = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
         checkParams.wallsMaxRounded = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
     }
