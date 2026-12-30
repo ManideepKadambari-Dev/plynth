@@ -3,6 +3,7 @@
 
 #include "ExportState.h"
 #include "FarBake.h"
+#include "FarFile.h"
 #include "FillKit.h"
 #include "Sha1.h"
 #include "StepKit.h"
@@ -749,7 +750,8 @@ public:
         }
         const BuildPlan* plan = context.input != nullptr ? context.input->plan : nullptr;
         nativeexport::State* state = nativeexport::g_state;
-        if (state == nullptr || !state->link || state->staging.empty()) {
+        if (state != nullptr && !state->link && !state->staging.empty()) return nativeexport::writeFarFile(context, *state);
+        if (state == nullptr || state->staging.empty()) {
             makeNativeFarMesh(context.scene, plan, shaping);
             return {};
         }

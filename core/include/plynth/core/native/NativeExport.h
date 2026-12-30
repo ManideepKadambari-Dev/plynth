@@ -18,7 +18,8 @@ class MaterialCatalog;
 // steps of NativeBuild.h on the scene: export LODs when asked, the far version, textures copied as they are (no
 // PNG re-save, no resize), then writes GLB only, never FBX:
 //   plain export    export/<file of each group>.glb with embedded textures (one file for Single), the materials
-//                   file, the assembly, the report
+//                   file, the assembly, the report. Its materials are joined for glTF first (steps/GlbPictures.h):
+//                   roughness and metallic in one picture, the opacity in the alpha of the base colour
 //   engine link     the link's output folder: the assembly, the materials file, the link bundle with its per mesh
 //                   files (LinkBundle.h), the report
 // The lock, staging folder, quality checks (QualityCheck.h, run in core), reuse by hash and report. steps holds

@@ -104,6 +104,35 @@ TEST_CASE("textures of a native export are byte for byte copies", "[core][native
     CHECK(fs::file_size(copy) == fs::file_size(f.scene.materials[0].textures[0].file));
 }
 
+TEST_CASE("a plain export with the far version on writes it beside the building, and off takes it away again", "[core][native][export][far]") {
+    Fixture f("nexport-far");
+    f.scene.instances[0].kind = "walls";
+    f.scene.instances[1].kind = "walls";
+    requireOk(writeGlb(f.scene, buildFolder(f.dir.path()) / std::string(kBuildGlbFileName)));
+    ExportRequest request = f.request();
+    request.settings.force = true;
+    request.project.settings.budget.farProxy.chosen = true;
+    request.project.settings.budget.farProxy.enabled = true;
+    request.project.settings.budget.farProxy.textureSize = 128;
+    const ExportReport report = runExport(request);
+    requireOk(report.status);
+    REQUIRE(report.budget.farOutput.has_value());
+    CHECK(report.budget.farOutput->file == "Sample_Far.glb");
+    const fs::path folder = report.files.front().parent_path();
+    CHECK(fs::is_regular_file(folder / "Sample_Far.glb"));
+    CHECK(fs::is_regular_file(report.texturesFolder / "Sample_Far_BaseColor.png"));
+    const GlbRead building = readGlb(report.files.front());
+    requireOk(building.status);
+    CHECK(building.scene.instances.size() == 3);
+    for (const NativeInstance& inst : building.scene.instances) CHECK(inst.object.find("_Far") == std::string::npos);
+
+    request.project.settings.budget.farProxy.enabled = false;
+    const ExportReport without = runExport(request);
+    requireOk(without.status);
+    CHECK_FALSE(without.budget.farOutput.has_value());
+    CHECK_FALSE(fs::exists(folder / "Sample_Far.glb"));
+}
+
 TEST_CASE("a native export refuses a format other than glb", "[core][native][export]") {
     Fixture f("nexport-format");
     ExportRequest r = f.request();

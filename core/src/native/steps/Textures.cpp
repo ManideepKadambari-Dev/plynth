@@ -175,6 +175,17 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
     for (std::size_t k = 0; k < jobs.size(); ++k) {
         NativeMaterial& material = scene.materials[jobs[k].material];
         std::vector<LibraryTexture> kept;
+        // With a size limit the packed picture came from the maps as they were before it.
+        for (const int index : jobs[k].source) {
+            if (index < 0) continue;
+            const auto before = state.textureSources.find(material.textures[static_cast<std::size_t>(index)].hash);
+            if (before == state.textureSources.end()) continue;
+            NativeTextureSource map = before->second;
+            NativeTextureSource& packed = state.textureSources[made[k].hash];
+            packed.width = std::max({packed.width, map.width, made[k].width});
+            packed.height = std::max({packed.height, map.height, made[k].height});
+            if (const auto kind = state.partKindOfMaterial.find(material.key); kind != state.partKindOfMaterial.end()) packed.partKind = kind->second;
+        }
         for (std::size_t t = 0; t < material.textures.size(); ++t) {
             if (std::find(jobs[k].source.begin(), jobs[k].source.end(), static_cast<int>(t)) == jobs[k].source.end()) kept.push_back(material.textures[t]);
         }

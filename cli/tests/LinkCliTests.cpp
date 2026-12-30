@@ -1533,13 +1533,13 @@ TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and
 
 namespace {
 
-// Gives the first mesh of the project's building file a name the naming rules refuse, so the export fails a check.
+// Gives the first material slot of the project's building file a name the naming rules refuse, so the export fails a check.
 void breakBuiltNames(const LinkSample& flat) {
     const fs::path built = flat.sample.folder / "build" / "building.glb";
     plynth::GlbRead read = plynth::readGlb(built);
     REQUIRE(read.status.ok());
-    REQUIRE_FALSE(read.scene.meshes.empty());
-    read.scene.meshes[0].name = "Wall One";
+    REQUIRE_FALSE(read.scene.materials.empty());
+    read.scene.materials[0].slot = "Wall One";
     REQUIRE(plynth::writeGlb(read.scene, built).ok());
 }
 

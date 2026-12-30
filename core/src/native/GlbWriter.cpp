@@ -431,7 +431,8 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         }
         mat["pbrMetallicRoughness"] = std::move(pbr);
         mat["alphaMode"] = m.alpha == NativeAlpha::Opaque ? "OPAQUE" : (m.alpha == NativeAlpha::Mask ? "MASK" : "BLEND");
-        mat["alphaCutoff"] = m.alphaCutoff;
+        // glTF allows a cutoff only for a cut-out. Plynth's own files keep the number either way.
+        if (options.extras || m.alpha == NativeAlpha::Mask) mat["alphaCutoff"] = m.alphaCutoff;
         mat["doubleSided"] = m.doubleSided;
         mat["emissiveFactor"] = Json::array({m.emission[0], m.emission[1], m.emission[2]});
         if (m.emissionStrength > 0.0f) {

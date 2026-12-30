@@ -98,6 +98,15 @@ ExportBudgetReport measureNativeBudget(const NativeBudgetInput& input)
             out.height = t.height;
             out.sourceWidth = t.width;
             out.sourceHeight = t.height;
+            if (const auto source = input.textureSources.find(t.hash); source != input.textureSources.end()) {
+                if (source->second.width > 0 && source->second.height > 0) {
+                    out.sourceWidth = source->second.width;
+                    out.sourceHeight = source->second.height;
+                }
+                out.partKind = source->second.partKind;
+            } else if (const auto kind = input.partKindOfMaterial.find(m.key); kind != input.partKindOfMaterial.end()) {
+                out.partKind = kind->second;
+            }
             out.bytes = fileSize(t.file);
             out.memory = textureMemoryBytes(static_cast<long long>(t.width) * t.height);
             out.hash = t.hash;
