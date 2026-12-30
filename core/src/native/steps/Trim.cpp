@@ -1,3 +1,4 @@
+#include "PartShapes.h"
 #include "StepSupport.h"
 
 #include <algorithm>
@@ -527,6 +528,10 @@ public:
             }
             if (!results[i].mesh) continue;
             NativeWorkObject object = workObject(entry.object, entry.plynthKind, entry.planId, floor, "shell", false, std::move(*results[i].mesh));
+            // Railings and guards take the plan's pieces in the collision step; every other trim follows its own profile.
+            if (entry.plynthKind == "trim") {
+                for (const Sweep& sweep : *entry.sweeps) nativecollision::addSweepShape(sweep, object.hulls);
+            }
             object.bevel = ownWidth > 0.0 && entry.kind == "sill";
             if (object.bevel) object.bevelWidth = ownWidth;
             context.objects.push_back(std::move(object));

@@ -41,7 +41,8 @@ namespace plynth {
 // leaning on the wall (the roof of the outline mirrored behind the wall face, cut at that face). Walls and the floor
 // edge in the bay's material (wall outside surface), the roof covering in its roof material (roof surface, flat roof
 // surface for "flat"), frames, mullions and rails in its frame material, the glass and the seat board in the
-// project's glass and trim surfaces. Collision: one piece over the outline from the bay floor to the roof's base.
+// project's glass and trim surfaces. Collision: one piece over the outline from the bay floor to the roof's base; the
+// native build takes the part's own floor, walls and panes instead, so the bay can be stepped into.
 // The bay role takes a library asset (PartAssets.h, fit Box over the whole bay: width along the wall, depth out from
 // it with the front away from the wall, height from the bay floor's underside to the top of the roof); when it fits
 // the Plynth part is left out. Problems (warnings, object the bay): bay_window_wall_missing (the wall is gone or
