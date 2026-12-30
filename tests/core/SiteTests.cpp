@@ -1049,11 +1049,12 @@ double surfacePrismArea(const BuildPlan& plan)
     return area;
 }
 
-// A building with one wide path round it, and what that path covers once a wall carries cladding on a side.
-double pavedAreaWithCladding(std::optional<WallSide> side)
+// A building with paving, and what the paving covers once wall w3, whose outside face is at y = 4.1, carries cladding on
+// a side.
+double pavedAreaWithCladding(std::optional<WallSide> side, const std::vector<PlanXY>& paving = rectangle(-3.0, -3.0, 8.0, 8.0))
 {
     Project project = buildProject();
-    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(-3.0, -8.0, 8.0, 3.0), SiteSurfaceKind::Paving, 0.1)};
+    project.plan.site.surfaces = {surfaceOf("ss1", paving, SiteSurfaceKind::Paving, 0.1)};
     if (side) {
         CladdingZone zone;
         zone.id = "cl1";
@@ -1074,14 +1075,20 @@ TEST_CASE("paving is cut back round cladding that stands outside the wall", "[si
     const double bare = pavedAreaWithCladding(std::nullopt);
     const double left = bare - pavedAreaWithCladding(WallSide::Left);
     const double right = bare - pavedAreaWithCladding(WallSide::Right);
-    CHECK(std::max(left, right) == Approx(4.0 * kDefaultCladdingDepth).margin(0.02));
+    CHECK(std::max(left, right) == Approx(4.0 * kDefaultCladdingDepth).margin(1e-3));
     CHECK(std::min(left, right) == Approx(0.0).margin(1e-6));
+
+    // Paving on the other side of the building keeps its whole area.
+    const std::vector<PlanXY> across = rectangle(-3.0, -8.0, 8.0, -1.0);
+    const double whole = pavedAreaWithCladding(std::nullopt, across);
+    CHECK(pavedAreaWithCladding(WallSide::Left, across) == Approx(whole).margin(1e-6));
+    CHECK(pavedAreaWithCladding(WallSide::Right, across) == Approx(whole).margin(1e-6));
 }
 
 TEST_CASE("paving is cut back round a band that starts at the ground", "[site][parts][band]")
 {
     Project project = buildProject();
-    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(-3.0, -8.0, 8.0, 3.0), SiteSurfaceKind::Paving, 0.1)};
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(-3.0, -3.0, 8.0, 8.0), SiteSurfaceKind::Paving, 0.1)};
     const double bare = surfacePrismArea(makeBuildPlan(project, {}));
     FacadeBand band;
     band.height = 0.0;
@@ -1091,7 +1098,14 @@ TEST_CASE("paving is cut back round a band that starts at the ground", "[site][p
     band.id = "b1";
     project.plan.floors[0].bands = {band};
     const double cut = bare - surfacePrismArea(makeBuildPlan(project, {}));
-    CHECK(cut == Approx(4.0 * 0.1).margin(0.05));
+    // The band is as long as the wall's outside face, corner to corner, and stands its depth out of it.
+    CHECK(cut == Approx(4.2 * 0.1).margin(1e-3));
+
+    // A band all round a building with no openings, its four corners included.
+    project.plan.floors[0].openings.clear();
+    project.plan.floors[0].bands[0].walls.clear();
+    const double round = bare - surfacePrismArea(makeBuildPlan(project, {}));
+    CHECK(round == Approx(4.0 * 4.2 * 0.1 + 4.0 * 0.1 * 0.1).margin(1e-3));
 }
 
 TEST_CASE("the site reaches the native build with its object names", "[site][parts][native]")

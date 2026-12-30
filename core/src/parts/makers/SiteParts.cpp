@@ -177,7 +177,8 @@ std::vector<Vec2> hullOf(std::vector<Vec2> points)
 
 // What the ground floor's cladding, bands and stairs cover on the plan where they reach down into a surface of up to
 // maxThickness: the outside strip of each cladding zone, the footprint of each stretch of a band and of each stair, so
-// a surface is cut back round them and does not run through them. Doorways are left open at floor level.
+// a surface is cut back round them and does not run through them. Doorways are left open at floor level. Everything is in
+// plan coordinates, as the surfaces are.
 Clipper2Lib::PathsD facadeStanding(const PartInput& input, const Floor& ground, double maxThickness)
 {
     Clipper2Lib::PathsD out;
@@ -205,9 +206,9 @@ Clipper2Lib::PathsD facadeStanding(const PartInput& input, const Floor& ground, 
                 const double at = from + (to - from) * i / steps;
                 const Vec2 centre = pointAlong(curve, at);
                 const Vec2 right = rightOf(tangentAlong(curve, at));
-                near.push_back(planToWorld({centre.x + right.x * side * wall.thickness / 2.0, centre.y + right.y * side * wall.thickness / 2.0}));
+                near.push_back({centre.x + right.x * side * wall.thickness / 2.0, centre.y + right.y * side * wall.thickness / 2.0});
                 const double out2 = wall.thickness / 2.0 + zone.depth;
-                far.push_back(planToWorld({centre.x + right.x * side * out2, centre.y + right.y * side * out2}));
+                far.push_back({centre.x + right.x * side * out2, centre.y + right.y * side * out2});
             }
             std::vector<Vec2> ring = near;
             ring.insert(ring.end(), far.rbegin(), far.rend());
@@ -223,16 +224,21 @@ Clipper2Lib::PathsD facadeStanding(const PartInput& input, const Floor& ground, 
     }
     if (build) {
         for (const StairBuild& stair : build->stairs) {
-            if (stair.hole.outline.size() >= 3) out.push_back(leftPath(detail::withoutRepeats(stair.hole.outline)));
+            std::vector<Vec2> foot;
+            for (const Vec2& p : stair.hole.outline) foot.push_back(worldToPlan(p));
+            if (foot.size() >= 3) out.push_back(leftPath(detail::withoutRepeats(foot)));
         }
         for (const FacadeBand& band : ground.bands) {
             for (const Sweep& sweep : bandBuild(ground, *build, band).sweeps) {
-                for (std::size_t i = 0; i + 1 < sweep.sections.size(); ++i) {
+                // A band that goes all round ends where it starts.
+                const std::size_t count = sweep.sections.size();
+                const std::size_t stretches = sweep.closed ? count : (count > 0 ? count - 1 : 0);
+                for (std::size_t i = 0; i < stretches; ++i) {
                     std::vector<Vec2> points;
                     double low = std::numeric_limits<double>::infinity();
-                    for (const std::size_t k : {i, i + 1}) {
+                    for (const std::size_t k : {i, (i + 1) % count}) {
                         for (const Vec3& p : sweep.sections[k]) {
-                            points.push_back({p.x, p.y});
+                            points.push_back(worldToPlan({p.x, p.y}));
                             low = std::min(low, p.z);
                         }
                     }
