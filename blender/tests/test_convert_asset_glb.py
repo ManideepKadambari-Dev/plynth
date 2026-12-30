@@ -7,6 +7,7 @@ import bpy
 import helpers
 from blend_helpers import gate_material, plain_material, write_noise_png
 from glb_helpers import GLB_MAGIC
+from plynth import materials, shading
 from plynth.tasks import convert_asset_glb
 from schema_check import load_schema, validate
 
@@ -112,6 +113,91 @@ class ConvertAssetGlbTest(helpers.TempFolderTest):
         self.assertEqual(lamp["slots"], ["Glow"])
         self.assertTrue(any(t["file"].startswith("textures/maps/glow/") for t in manifest["textures"]),
                         [t["file"] for t in manifest["textures"]])
+
+    # Returns the material of a converted GLB by name.
+    def material(self, name):
+        document, _blob = convert_asset_glb.read_glb(self.path("out", "asset.glb"))
+        return next(m for m in document["materials"] if m["name"] == name)
+
+    def test_a_cut_out_is_masked_and_names_its_opacity_and_extra_maps(self):
+        params = self.params()
+        write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "opacity.png"), 16, 3)
+        write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "specular.png"), 16, 4)
+        params["materials"][0]["maps"]["opacity"] = "textures/maps/fabric/opacity.png"
+        params["materials"][0]["maps"]["specular"] = "textures/maps/fabric/specular.png"
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        fabric = self.material("Fabric")
+        self.assertEqual((fabric["alphaMode"], fabric["alphaCutoff"], fabric["doubleSided"]), ("MASK", 0.5, True))
+        roles = {t["role"]: t for t in fabric["extras"]["plynth_textures"]}
+        self.assertIn("base_color", roles)
+        self.assertEqual(roles["opacity"]["file"], "textures/maps/fabric/opacity.png")
+        self.assertEqual(roles["specular"]["file"], "textures/maps/fabric/specular.png")
+        self.assertEqual((roles["opacity"]["colour_space"], roles["specular"]["colour_space"]), ("linear", "linear"))
+        for name in ("opacity", "specular"):
+            with open(self.path("out", "textures", "maps", "fabric", name + ".png"), "rb") as a:
+                with open(self.path("lib", "chair_oak", "textures", "maps", "fabric", name + ".png"), "rb") as b:
+                    self.assertEqual(a.read(), b.read())
+        manifest = result["output"]["manifest"]
+        self.assertEqual(validate(manifest, load_schema("asset-glb")), [])
+        listed = {(t["file"], t["role"]) for t in manifest["textures"]}
+        self.assertIn(("textures/maps/fabric/opacity.png", "opacity"), listed)
+        self.assertIn(("textures/maps/fabric/specular.png", "specular"), listed)
+        wood = self.material("Wood")
+        self.assertNotIn("alphaMode", wood)
+        self.assertEqual([t["role"] for t in wood["extras"]["plynth_textures"]], ["base_color"])
+
+    def test_the_colours_of_a_cut_out_are_those_of_its_base_colour_map(self):
+        params = self.params()
+        colours = write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "base_color.png"), 16, 1)
+        cut = write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "opacity.png"), 16, 3)
+        params["materials"][0]["maps"]["opacity"] = "textures/maps/fabric/opacity.png"
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual([w for w in result["warnings"] if w["code"] == "material_not_exact"], [])
+        base = next(t for t in self.material("Fabric")["extras"]["plynth_textures"] if t["role"] == "base_color")
+        pixels, bits = materials.read_image(self.path("out", *base["file"].split("/")))
+        self.assertEqual(bits, 8)
+        stored = materials.to_bytes(pixels)
+        self.assertEqual(stored[:, :, :3].tolist(), colours.tolist())
+        self.assertEqual(stored[:, :, 3].tolist(), cut[:, :, 0].tolist())
+
+    def test_what_the_model_file_said_about_the_cut_is_kept(self):
+        params = self.params()
+        write_noise_png(self.path("lib", "chair_oak", "textures", "maps", "fabric", "opacity.png"), 16, 3)
+        params["materials"][0]["maps"]["opacity"] = "textures/maps/fabric/opacity.png"
+        params["materials"][0].update({"alpha_mode": "mask", "alpha_cutoff": 0.25})
+        params["materials"][1]["two_sided"] = True
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual((self.material("Fabric")["alphaMode"], self.material("Fabric")["alphaCutoff"]), ("MASK", 0.25))
+        self.assertTrue(self.material("Wood")["doubleSided"])
+
+    def test_glass_is_blended_with_its_opacity_and_transmission(self):
+        params = self.params()
+        for name, value in (("opacity", 64), ("transmission", 255)):
+            path = self.path("lib", "chair_oak", "textures", "maps", "fabric", name + ".png")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shading.write_constant_png(path, [value] * 3)
+            params["materials"][0]["maps"][name] = "textures/maps/fabric/%s.png" % name
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        glass = self.material("Fabric")
+        self.assertEqual((glass["alphaMode"], glass["doubleSided"]), ("BLEND", True))
+        roles = [t["role"] for t in glass["extras"]["plynth_textures"]]
+        self.assertIn("opacity", roles)
+        self.assertIn("transmission", roles)
+
+    def test_a_flat_fully_opaque_opacity_map_leaves_the_material_opaque(self):
+        params = self.params()
+        path = self.path("lib", "chair_oak", "textures", "maps", "fabric", "opacity.png")
+        shading.write_constant_png(path, [255] * 3)
+        params["materials"][0]["maps"]["opacity"] = "textures/maps/fabric/opacity.png"
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        fabric = self.material("Fabric")
+        self.assertNotIn("alphaMode", fabric)
+        self.assertNotIn("opacity", [t["role"] for t in fabric["extras"]["plynth_textures"]])
 
     def test_a_missing_collection_is_an_import_failure(self):
         params = self.params()

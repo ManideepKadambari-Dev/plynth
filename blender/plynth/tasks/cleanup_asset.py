@@ -66,6 +66,9 @@ def convert_to_glb(ctx):
             listed["uv_map"] = entry["uv_map"]
         if entry.get("surface"):
             listed["surface"] = entry["surface"]
+        for said in ("two_sided", "alpha_mode", "alpha_cutoff"):
+            if said in entry:
+                listed[said] = entry[said]
         materials.append(listed)
     inner = Context(ctx.job)
     inner.warnings = ctx.warnings

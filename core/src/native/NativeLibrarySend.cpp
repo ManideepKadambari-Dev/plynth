@@ -219,7 +219,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
         bool wrote = false;
 
         // The textures the materials use, each once by file, named inside Textures/.
-        std::map<std::string, std::string> textureFile; // content hash to the name inside the export folder
+        std::map<std::string, std::string> textureFile; // content hash and kind to the name inside the export folder
         std::map<std::string, std::string> fileOfName;  // lower case name to the source file that took it
         std::map<std::string, LibraryTexture> listed;   // source file to its entry
         for (const NativeMaterial* m : used) {
@@ -243,7 +243,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
                     outcome.status = fail(ErrorCode::CannotWrite, "The texture " + sourceName + " could not be put in " + pathToUtf8(assetFolder) + ".");
                     return outcome;
                 }
-                textureFile.emplace(t.hash, "Textures/" + name);
+                textureFile.emplace(nativeTextureKey(t), "Textures/" + name);
                 LibraryTexture entry = t;
                 entry.file = target.lexically_normal();
                 if (entry.bits != 8 && entry.bits != 16) entry.bits = 8;

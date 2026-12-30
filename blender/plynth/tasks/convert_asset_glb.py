@@ -5,12 +5,13 @@ import re
 import shutil
 import struct
 import time
+import zlib
 
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from .. import registry, scene as scene_tools, shading
+from .. import materials, registry, scene as scene_tools, shading
 from ..building import assets as build_assets
 from ..cleanup import material_maps, realize_instances
 from ..exporters import glb as glb_exporter
@@ -27,7 +28,7 @@ MANIFEST_NAME = "asset-glb.json"
 TEXTURES_FOLDER = "textures"
 FORMAT = "plynth-asset-glb"
 VERSION = 1
-CONVERTER_VERSION = 2
+CONVERTER_VERSION = 3
 STEPS = (("scene", "Opening the asset"), ("materials", "Making the materials"), ("mesh", "Writing the GLB"))
 GLB_MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
@@ -39,7 +40,14 @@ SLOT_ROLES = (("pbrMetallicRoughness", "baseColorTexture", "base_color"),
               ("pbrMetallicRoughness", "metallicRoughnessTexture", "metallic_roughness"),
               (None, "normalTexture", "normal"), (None, "occlusionTexture", "occlusion"),
               (None, "emissiveTexture", "emission"))
-SRGB_ROLES = ("base_color", "emission")
+SRGB_ROLES = ("base_color", "emission", "specular_tint", "sheen_tint")
+# The channels the library keeps a map of that a glTF material has no slot of its own for: opacity and the extra
+# channels, without emission, which has one. Their pictures are named in the material's plynth_textures.
+ADDED_ROLES = ("opacity",) + tuple(channel for channel in shading.EXTRA_CHANNELS if channel != "emission")
+# The opacity an opacity map of one colour must reach to count as fully opaque.
+OPAQUE_LEVEL = 0.999
+# The level a cut-out is cut at when its model file names none, as glTF's own default.
+CUT_LEVEL = 0.5
 
 
 # Checks the params of the job. A missing or wrong field is a bad_job.
@@ -162,14 +170,24 @@ def map_path(folder, path):
     return path if os.path.isabs(path) else os.path.join(folder, *path.split("/"))
 
 
+# Returns what the library says of a material beyond what the glTF exporter writes: its maps by channel as absolute
+# paths, whether it is glass, and what its model file said about its sides and alpha.
+def material_look(maps, entry=None, glass=False):
+    entry = entry or {}
+    return {"maps": dict(maps), "glass": bool(glass or maps.get("transmission")),
+            "two_sided": bool(entry.get("two_sided")), "alpha_mode": entry.get("alpha_mode"),
+            "alpha_cutoff": entry.get("alpha_cutoff")}
+
+
 # Gives every material of the parts its look: the maps the library lists for it, or maps baked from its nodes at the
-# size of its source images, which a procedural material has none.
+# size of its source images, which a procedural material has none. Returns the look of each by material name.
 def make_materials(ctx, parts):
     params = ctx.params
     folder = params["asset_folder"]
     by_name = {entry["name"]: entry for entry in params.get("materials", [])}
     glows = {plain_name(glow["slot"]): glow for glow in params.get("glows", [])}
     pending = []
+    looks = {}
     for mat in used_materials(parts):
         name = build_assets.source_name(mat)
         listed = build_assets.listed_name(mat, by_name)
@@ -182,16 +200,19 @@ def make_materials(ctx, parts):
             except shading.MapError as error:
                 raise WorkerError("export_failed", "The material %s of %s could not be loaded: %s" % (
                     name, params["asset_id"], error))
+            looks[mat.name] = material_look(maps, entry)
         elif mat.node_tree is not None:
             pending.append(mat)
         if glow and mat.node_tree is not None:
             build_assets.make_glow(mat, glow)
     if pending:
-        bake_materials(ctx, pending)
+        looks.update(bake_materials(ctx, pending))
+    return looks
 
 
 # Bakes the materials that have no maps into maps, over the model's surface when they need it, at full source size.
-# A material that cannot be baked keeps its nodes and is named in a material_not_baked warning.
+# A material that cannot be baked keeps its nodes and is named in a material_not_baked warning. Returns the look of
+# each baked material by name.
 def bake_materials(ctx, pending):
     registry.discover(bakers)
     inner = Context(ctx.job)
@@ -214,6 +235,7 @@ def bake_materials(ctx, pending):
     finally:
         restore()
     material_maps.first_uv_map(inner)
+    looks = {}
     for mat, glass, maps in made:
         extra = inner.state.get("map_extras", {}).get(mat.name, {})
         try:
@@ -222,6 +244,10 @@ def bake_materials(ctx, pending):
                 material_maps.keep_glass(mat, glass)
         except (shading.MapError, ValueError, OSError) as error:
             raise WorkerError("save_failed", "The maps of %s could not be used: %s" % (mat.name, error))
+        paths = {channel: material_maps.absolute(ctx.params["output_folder"], entry)
+                 for channel, entry in maps.items() if entry["file"]}
+        looks[mat.name] = material_look(paths, None, glass is not None)
+    return looks
 
 
 # Returns every image file the scene's materials read, as absolute paths.
@@ -332,8 +358,11 @@ def pictures_by_stem(sources):
 
 # Takes the pictures out of the GLB into files and points the document at them. A picture that is a file already
 # keeps its bytes exactly, in the place it has under the asset folder; any other picture is written from the GLB. The
-# binary chunk is rebuilt without the pictures. Returns the manifest's texture entries.
-def move_pictures(document, blob, sources, asset_folder, output):
+# binary chunk is rebuilt without the pictures. mixes names, by image number, the base colour map and the opacity map
+# the exporter mixed into that picture (picture_mixes): the picture is made again from the two files, or is the base
+# colour file itself when the opacity map shows nothing. warn(code, message) takes what could not be made exact. Returns
+# the manifest's texture entries, the rebuilt binary chunk and the entries by image number.
+def move_pictures(document, blob, sources, asset_folder, output, mixes=None, warn=None):
     views = document.get("bufferViews", [])
     images = document.get("images", [])
     roles = image_roles(document)
@@ -343,6 +372,7 @@ def move_pictures(document, blob, sources, asset_folder, output):
     for path in kept:
         by_hash.setdefault(short_hash(path=path), path)
     entries = []
+    by_image = {}
     dropped = set()
     used_names = set()
     for index, image in enumerate(images):
@@ -351,7 +381,10 @@ def move_pictures(document, blob, sources, asset_folder, output):
         view = views[image["bufferView"]]
         data = blob[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]]
         origin = by_hash.get(short_hash(data))
-        if origin is None:
+        mix = (mixes or {}).get(index) if origin is None else None
+        if mix is not None and mix[1] is None:
+            origin = mix[0]
+        elif origin is None and mix is None:
             origin = lost_quality(by_stem.get(os.path.splitext(image.get("name", ""))[0].lower()), data)
         extension = ".jpg" if image.get("mimeType") == "image/jpeg" else ".png"
         if origin is not None:
@@ -367,18 +400,251 @@ def move_pictures(document, blob, sources, asset_folder, output):
             relative = unique("%s/%s%s" % (TEXTURES_FOLDER, stem or "image", extension), used_names)
             target = os.path.join(output, *relative.split("/"))
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "wb") as handle:
-                handle.write(data)
+            if mix is not None and remix(mix, target, image.get("name") or "a picture", warn):
+                with open(target, "rb") as handle:
+                    data = handle.read(32)
+            else:
+                with open(target, "wb") as handle:
+                    handle.write(data)
         width, height, bits = picture_info(data, target)
         role = roles.get(index, "base_color")
-        entries.append({"hash": short_hash(path=target), "file": relative, "role": role,
-                        "colour_space": "srgb" if role in SRGB_ROLES else "linear", "bits": bits, "width": width,
-                        "height": height})
+        by_image[index] = {"hash": short_hash(path=target), "file": relative, "role": role,
+                           "colour_space": "srgb" if role in SRGB_ROLES else "linear", "bits": bits, "width": width,
+                           "height": height}
+        entries.append(by_image[index])
         image["uri"] = relative
         image.pop("bufferView")
         image.pop("mimeType", None)
         dropped.add(view_key(view))
-    return entries, rebuild_blob(document, blob, dropped)
+    return entries, rebuild_blob(document, blob, dropped), by_image
+
+
+# Writes the mix of a base colour map and an opacity map at the path in place of the exporter's. Returns False, after a
+# material_not_exact warning, when it cannot be made, and the exporter's picture is then kept.
+def remix(mix, path, name, warn):
+    try:
+        mix_pictures(mix[0], mix[1], path)
+        return True
+    except (OSError, ValueError, RuntimeError, MemoryError) as error:
+        if warn is not None:
+            warn("material_not_exact", "The colours of %s may be darker than its base colour map: %s" % (name, error))
+        return False
+
+
+# Returns the pictures the exporter mixed from a base colour map and an opacity map, by image number, as the two
+# files (issue 342). The exporter writes the colours of such a picture as linear values into a file every reader
+# takes as sRGB, so leaves, glass and every other material with an opacity map came out far too dark. The opacity file
+# is None when the map is one colour at full opacity, which leaves nothing to mix in.
+def picture_mixes(document, looks):
+    textures = document.get("textures", [])
+    found = {}
+    for material in document.get("materials", []):
+        look = looks.get(material.get("name"))
+        slot = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+        if look is None or slot is None or not 0 <= slot.get("index", -1) < len(textures):
+            continue
+        base, opacity = look["maps"].get("base_color"), look["maps"].get("opacity")
+        source = textures[slot["index"]].get("source")
+        if source is None or not base or not opacity or not os.path.isfile(base) or not os.path.isfile(opacity):
+            continue
+        shown = alpha_of(look, flat_value(opacity))[0] != "OPAQUE"
+        found.setdefault(source, (base, opacity if shown else None))
+    return found
+
+
+# Turns the floats of a picture, as materials.read_image gives them, into the whole numbers its file stores: 16 bit
+# when deep, 8 bit otherwise. The floats are changed in place, so a large picture is not held twice.
+def whole_numbers(values, deep):
+    np.clip(values, 0.0, 1.0, out=values)
+    np.multiply(values, 65535.0 if deep else 255.0, out=values)
+    np.rint(values, out=values)
+    return values.astype(np.uint16 if deep else np.uint8)
+
+
+# Returns a picture at a larger size, each pixel repeated, or the picture itself when it has that size already.
+def spread(pixels, width, height):
+    if pixels.shape[0] == height and pixels.shape[1] == width:
+        return pixels
+    rows = (np.arange(height) * pixels.shape[0]) // height
+    columns = (np.arange(width) * pixels.shape[1]) // width
+    return pixels[rows][:, columns]
+
+
+# Writes a PNG at the path that has the colours of a base colour map exactly as its file stores them and the red of an
+# opacity map as its alpha. It is as large as the larger of the two and 16 bit when either file is, so nothing of
+# either is lost; the smaller one has its pixels repeated. Raises ValueError for a file that cannot be read.
+def mix_pictures(base, opacity, path):
+    colour, colour_bits = materials.read_image(base)
+    alpha, alpha_bits = materials.read_image(opacity)
+    deep = max(colour_bits, alpha_bits) > 8
+    alpha = whole_numbers(alpha[:, :, 0], deep)
+    colour = whole_numbers(colour, deep)
+    height, width = max(colour.shape[0], alpha.shape[0]), max(colour.shape[1], alpha.shape[1])
+    mixed = np.array(spread(colour, width, height))
+    mixed[:, :, 3] = spread(alpha, width, height)
+    materials.write_png(path, mixed)
+
+
+# Returns the red of a small PNG of one flat colour as a number from 0 to 1, or None for any other picture: a larger
+# one, one with more than one colour, a JPEG or a file that cannot be read. The library writes the map of a plain
+# value as such a PNG.
+def flat_value(path):
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(1 << 16)
+    except OSError:
+        return None
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
+        return None
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    depth, kind, interlace = data[24], data[25], data[28]
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(kind)
+    if channels is None or depth not in (8, 16) or interlace or not 0 < width <= 8 or not 0 < height <= 8:
+        return None
+    packed, offset = b"", 8
+    while offset + 8 <= len(data):
+        size = int.from_bytes(data[offset:offset + 4], "big")
+        if data[offset + 4:offset + 8] == b"IDAT":
+            packed += data[offset + 8:offset + 8 + size]
+        offset += 12 + size
+    try:
+        raw = zlib.decompress(packed)
+    except zlib.error:
+        return None
+    step = channels * depth // 8
+    stride = width * step
+    if len(raw) < height * (stride + 1):
+        return None
+    before = bytearray(stride)
+    first = None
+    for row in range(height):
+        start = row * (stride + 1)
+        line = bytearray(raw[start + 1:start + 1 + stride])
+        unfilter(raw[start], line, before, step)
+        for x in range(width):
+            pixel = bytes(line[x * step:(x + 1) * step])
+            if first is None:
+                first = pixel
+            elif pixel != first:
+                return None
+        before = line
+    red = int.from_bytes(first[:depth // 8], "big")
+    return red / float((1 << depth) - 1)
+
+
+# Undoes the filter of one PNG row in place. before is the row above, step the bytes of one pixel.
+def unfilter(kind, line, before, step):
+    for i in range(len(line)):
+        left = line[i - step] if i >= step else 0
+        up = before[i]
+        corner = before[i - step] if i >= step else 0
+        if kind == 1:
+            add = left
+        elif kind == 2:
+            add = up
+        elif kind == 3:
+            add = (left + up) // 2
+        elif kind == 4:
+            guess = left + up - corner
+            near = (abs(guess - left), abs(guess - up), abs(guess - corner))
+            add = (left, up, corner)[near.index(min(near))]
+        else:
+            add = 0
+        line[i] = (line[i] + add) & 0xFF
+
+
+# Returns how a material with an opacity map is shown, as glTF names it, and the level a cut-out is cut at (None for
+# the others). flat is the value of an opacity map of one colour, None for a map with detail. Glass and a material
+# its model file calls blended are faded ("BLEND"). Any other opacity map is a cut-out ("MASK"), cut at the level the
+# model file names or at CUT_LEVEL: a thin card seen from both sides, such as leaves, lace or a fence. One colour all
+# over has nothing to cut: fully opaque is plain opaque ("OPAQUE") and an even part opacity can only be faded.
+def alpha_of(look, flat):
+    if flat is not None and not look["glass"]:
+        return ("OPAQUE", None) if flat >= OPAQUE_LEVEL else ("BLEND", None)
+    if look["glass"] or look.get("alpha_mode") == "blend":
+        return "BLEND", None
+    cutoff = look.get("alpha_cutoff") if look.get("alpha_mode") == "mask" else None
+    return "MASK", CUT_LEVEL if cutoff is None else float(cutoff)
+
+
+# Returns the texture entries of the glTF slots of one material, each with the role it has in that material. A
+# picture that is both the metallic roughness and the occlusion picture is the packed one ("orm").
+def slot_textures(document, material, by_image):
+    textures = document.get("textures", [])
+    found = {}
+    for holder, key, role in SLOT_ROLES:
+        slot = (material.get(holder, {}) if holder else material).get(key)
+        if slot is None or not 0 <= slot.get("index", -1) < len(textures):
+            continue
+        source = textures[slot["index"]].get("source")
+        if source in by_image:
+            found[role] = source
+    if "occlusion" in found and found.get("metallic_roughness") == found["occlusion"]:
+        del found["metallic_roughness"]
+        found["orm"] = found.pop("occlusion")
+    entries = []
+    for role, source in found.items():
+        entry = dict(by_image[source])
+        entry["role"] = role
+        entry["colour_space"] = "srgb" if role in SRGB_ROLES else "linear"
+        entries.append(entry)
+    return entries
+
+
+# Returns the entry of a library map that joins a material under a role, and puts the file under the output's
+# textures when it is not there yet, with its bytes as they are.
+def added_texture(path, role, asset_folder, output, used):
+    relative = destination(path, asset_folder, output, used)
+    target = os.path.join(output, *relative.split("/"))
+    if os.path.abspath(path) != os.path.abspath(target) and not os.path.isfile(target):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(path, target)
+    with open(target, "rb") as handle:
+        head = handle.read(32)
+    width, height, bits = picture_info(head, target)
+    return {"hash": short_hash(path=target), "file": relative, "role": role,
+            "colour_space": "srgb" if role in SRGB_ROLES else "linear", "bits": bits, "width": width, "height": height}
+
+
+# Writes into each material of the document what the library knows and the glTF exporter leaves out or gets wrong
+# (issue 342). The exporter folds the opacity into the base colour picture, calls every such material blended and
+# cannot carry the maps of the extra channels as the library keeps them, so an engine got leaves that were faded
+# instead of cut out, glass without its opacity and no specular, transmission, sheen or coat at all. Each material
+# the library has a look for gets its alpha mode by alpha_of, both sides for glass, a cut-out and a material whose
+# model file says so, and plynth_textures: the pictures of its glTF slots, then the opacity map and the extra maps as
+# the library keeps them, by role. Plynth reads plynth_textures in place of the slots. Returns the entries added.
+def stamp_materials(document, looks, by_image, asset_folder, output):
+    used = set(image["uri"].lower() for image in document.get("images", []) if "uri" in image)
+    added = {}
+    for material in document.get("materials", []):
+        look = looks.get(material.get("name"))
+        if look is None:
+            continue
+        entries = slot_textures(document, material, by_image)
+        opacity = look["maps"].get("opacity")
+        if opacity:
+            mode, cutoff = alpha_of(look, flat_value(opacity))
+            material.pop("alphaMode", None)
+            material.pop("alphaCutoff", None)
+            if mode != "OPAQUE":
+                material["alphaMode"] = mode
+            else:
+                opacity = None
+            if mode == "MASK":
+                material["alphaCutoff"] = cutoff
+            if mode == "MASK" or (look["glass"] and mode == "BLEND"):
+                material["doubleSided"] = True
+        if look["two_sided"]:
+            material["doubleSided"] = True
+        for role in ADDED_ROLES:
+            path = opacity if role == "opacity" else look["maps"].get(role)
+            if not path or not os.path.isfile(path):
+                continue
+            entry = added_texture(path, role, asset_folder, output, used)
+            entries.append(entry)
+            added.setdefault((entry["file"], role), entry)
+        material.setdefault("extras", {})["plynth_textures"] = entries
+    return list(added.values())
 
 
 # Returns a key that names a buffer view by where its bytes are.
@@ -497,7 +763,7 @@ def run(ctx):
     parts = make_parts(found)
 
     progress(STEPS[1][0], 2, len(STEPS), STEPS[1][1])
-    make_materials(ctx, parts)
+    looks = make_materials(ctx, parts)
     sources = image_files()
 
     progress(STEPS[2][0], 3, len(STEPS), STEPS[2][1])
@@ -505,7 +771,12 @@ def run(ctx):
     glb_exporter.export(parts, raw, "RELATIVE")
     document, blob = read_glb(raw)
     os.remove(raw)
-    textures, blob = move_pictures(document, blob, sources, os.path.abspath(params["asset_folder"]), output)
+    asset_folder = os.path.abspath(params["asset_folder"])
+    textures, blob, by_image = move_pictures(document, blob, sources, asset_folder, output,
+                                             picture_mixes(document, looks), ctx.warn)
+    listed = set((entry["file"], entry["role"]) for entry in textures)
+    textures += [entry for entry in stamp_materials(document, looks, by_image, asset_folder, output)
+                 if (entry["file"], entry["role"]) not in listed]
     write_glb(os.path.join(output, GLB_NAME), document, blob)
 
     meshes, low, high = [], np.full(3, np.inf), np.full(3, -np.inf)
