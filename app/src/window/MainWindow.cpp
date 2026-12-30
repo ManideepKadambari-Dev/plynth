@@ -2682,7 +2682,8 @@ void MainWindow::updateTitle()
 void MainWindow::onDocumentChanged(unsigned changes)
 {
     ++planChanges_;
-    fingerprint_.reset();
+    fingerprint_ = std::move(prefetchedFingerprint_);
+    prefetchedFingerprint_.reset();
     if (changes & (plynth::Change::Floors | plynth::Change::Folder)) {
         focus_->revalidate();
         refreshFloorTabs();
@@ -2691,9 +2692,6 @@ void MainWindow::onDocumentChanged(unsigned changes)
     }
     if (changes & (plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder | plynth::Change::Scale))
         refreshImage();
-    if (changes & (plynth::Change::Points | plynth::Change::Walls | plynth::Change::Rooms | plynth::Change::Openings | plynth::Change::Items | plynth::Change::Scale |
-                   plynth::Change::Stairs | plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder))
-        refreshOverlay();
     // Without a build report the export groups can still follow the plan, so the refresh never waits for one.
     buildUiTimer_->start();
     validateSelection();
@@ -2708,23 +2706,34 @@ void MainWindow::onDocumentChanged(unsigned changes)
     updateAlignAction();
     tools_->documentChanged(changes);
     updateDeleteAction();
-    tools_->refreshAvailability();
-    panel_->refresh();
+    // While a project opens, the heavy refreshes wait in a queue and run one by one between window events.
+    const auto step = [this](std::function<void()> work) {
+        if (deferHeavy_)
+            openSteps_.push_back(std::move(work));
+        else
+            work();
+    };
+    step([this]() {
+        tools_->refreshAvailability();
+        panel_->refresh();
+    });
     if (changes & plynth::Change::Folder) {
         buildCheck_.reset();
-        refreshPreview();
-        loadExportReport();
+        step([this]() { refreshPreview(); });
+        step([this]() { loadExportReport(); });
         recoveryPending_ = false;
         terminal_->setWorkingFolder(doc_.hasFolder() ? QString::fromStdWString(doc_.folder().wstring())
                                                      : host_->projectsFolder());
-        QTimer::singleShot(0, this, &MainWindow::syncWatcher);
+        if (!deferHeavy_)
+            QTimer::singleShot(0, this, &MainWindow::syncWatcher);
     }
     if (changes & (plynth::Change::Settings | plynth::Change::Folder))
-        applyLighting();
+        step([this]() { applyLighting(); });
     if (changes & (plynth::Change::History | plynth::Change::Settings | plynth::Change::Folder)) {
         updateTitle();
         updateActions();
-        syncAppState();
+        if (!deferHeavy_)
+            syncAppState();
     }
 }
 
@@ -3968,9 +3977,129 @@ void MainWindow::openRecent(const QString& folder)
 {
     if (!confirmDiscardChanges())
         return;
-    QString error;
-    if (!openProject(folder, &error))
-        showError(tr("Cannot open project"), error);
+    openProjectAsync(folder);
+}
+
+// What the worker brings back from opening a project: the files read by core and the first plan image decoded.
+struct OpenedProject {
+    plynth::ProjectLoad load;
+    QString imagePath;
+    QImage image;
+    std::optional<plynth::BuildReportRead> build;
+    std::optional<plynth::ExportReportRead> exported;
+    std::string fingerprint;
+    std::string overlayFloor;
+    std::optional<OverlayData> overlay;
+};
+
+// Opens a project folder on a worker thread. The click shows a busy card and a progress line at once; the window
+// takes the result when it is ready.
+void MainWindow::openProjectAsync(const QString& folder)
+{
+    if (opening_)
+        return;
+    if (qEnvironmentVariableIsSet("PLYNTH_SYNC_OPEN")) {
+        QString error;
+        if (!openProject(folder, &error))
+            showError(tr("Cannot open project"), error);
+        return;
+    }
+    opening_ = true;
+    home_->setOpening(folder);
+    const QString label = tr("Opening %1").arg(QFileInfo(folder).fileName());
+    statusBar_->showMessage(label + QStringLiteral("..."), false);
+    auto opened = std::make_shared<OpenedProject>();
+    auto* task = new BackgroundTask(runningWork_, label, this);
+    taskStrip_->add(task, label, false);
+    connect(task, &BackgroundTask::finished, this, [this, task, opened, folder](const QVariant&, bool) {
+        task->deleteLater();
+        opening_ = false;
+        home_->setOpening(QString());
+        if (!opened->load.status.ok()) {
+            showError(tr("Cannot open project"), fromCore(opened->load.status.message));
+            return;
+        }
+        if (!opened->image.isNull())
+            cacheImage(opened->imagePath, opened->image);
+        prefetchedBuild_ = std::move(opened->build);
+        prefetchedExport_ = std::move(opened->exported);
+        prefetchedFingerprint_ = std::move(opened->fingerprint);
+        if (opened->overlay.has_value())
+            tools_->setPrebuiltOverlay(QString::fromStdString(opened->overlayFloor), std::move(*opened->overlay));
+        applyOpenedProject(std::move(opened->load.project), folder);
+    });
+    const auto overlayJob = tools_->overlayJob();
+    task->start([opened, folder, overlayJob](std::stop_token, const std::function<void(const QString&, int)>& progress) {
+        progress(QObject::tr("Reading the plan"), 10);
+        opened->load = plynth::loadProject(toPath(folder));
+        if (!opened->load.status.ok())
+            return QVariant();
+        for (const plynth::Floor& floor : opened->load.project.plan.floors) {
+            if (!floor.image.has_value())
+                continue;
+            progress(QObject::tr("Reading the plan image"), 50);
+            const QString path = QFileInfo(fromCore(plynth::pathToUtf8(
+                                                plynth::resolveImagePath(toPath(folder), *floor.image))))
+                                     .absoluteFilePath();
+            if (plynth::probePlanImage(toPath(path)).ok()) {
+                QImageReader reader(path);
+                reader.setAutoTransform(true);
+                opened->image = reader.read();
+                opened->imagePath = path;
+            }
+            break;
+        }
+        progress(QObject::tr("Reading the last build"), 65);
+        const std::filesystem::path path = toPath(folder);
+        opened->build = plynth::readBuildReport(path);
+        opened->exported = plynth::readExportReport(path);
+        opened->fingerprint = plynth::planFingerprint(opened->load.project);
+        const plynth::Plan& plan = opened->load.project.plan;
+        if (!plan.floors.empty()) {
+            progress(QObject::tr("Drawing the plan"), 80);
+            opened->overlayFloor = plan.floors.front().id;
+            opened->overlay = overlayJob(plan, opened->overlayFloor);
+        }
+        return QVariant();
+    });
+}
+
+// Makes a project the worker has read the document. The work that follows an open is cut into small steps, each
+// one after the window has handled its events, so the window keeps answering.
+void MainWindow::applyOpenedProject(plynth::Project project, const QString& folder)
+{
+    const std::filesystem::path before = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
+    deferHeavy_ = !screenshotMode_;
+    doc_.replace(std::move(project), toPath(folder), false);
+    deferHeavy_ = false;
+    if (before != doc_.folder())
+        terminal_->shutdown();
+    openSteps_.push_back([this]() {
+        prefetchedBuild_.reset();
+        prefetchedExport_.reset();
+        prefetchedFingerprint_.reset();
+        showWork();
+        statusBar_->showMessage(QString(), false);
+    });
+    openSteps_.push_back([this]() { syncWatcher(); });
+    openSteps_.push_back([this]() {
+        recordRecent();
+        syncAppState();
+    });
+    if (!screenshotMode_)
+        openSteps_.push_back([this]() { offerRecovery(); });
+    runOpenSteps();
+}
+
+// Runs the queued steps of an open one at a time, each after the window has handled its events.
+void MainWindow::runOpenSteps()
+{
+    if (openSteps_.empty())
+        return;
+    const std::function<void()> work = std::move(openSteps_.front());
+    openSteps_.pop_front();
+    work();
+    QTimer::singleShot(0, this, &MainWindow::runOpenSteps);
 }
 
 // Puts the open project on the recent list and saves its small picture for the home screen.
@@ -4242,11 +4371,7 @@ void MainWindow::openProjectDialog()
     lastFolder_ = QFileInfo(folder).absolutePath();
     if (!confirmDiscardChanges())
         return;
-    QString error;
-    if (!openProject(folder, &error)) {
-        showError(tr("Cannot open project"), error);
-        return;
-    }
+    openProjectAsync(folder);
 }
 
 // Shows the floor of the tab that was right-clicked and asks for its plan image.

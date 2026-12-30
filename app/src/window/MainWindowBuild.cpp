@@ -450,7 +450,11 @@ void MainWindow::flyForCheck(const QString& mode)
 void MainWindow::loadBuildReport()
 {
     report_.reset();
-    if (doc_.hasFolder()) {
+    if (prefetchedBuild_.has_value()) {
+        if (prefetchedBuild_->status.ok())
+            report_ = prefetchedBuild_->report;
+        prefetchedBuild_.reset();
+    } else if (doc_.hasFolder()) {
         const plynth::BuildReportRead read = plynth::readBuildReport(doc_.folder());
         if (read.status.ok())
             report_ = read.report;

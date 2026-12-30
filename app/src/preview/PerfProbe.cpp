@@ -102,13 +102,14 @@ private:
             Sleep(30);
             const qint64 now = clock_.elapsed();
             const qint64 since = now - tickAt_.load();
-            if (since < 200 || now - lastSample < 150)
+            if (since < 200 || now - lastSample < 150 || !sampleStacks_)
                 continue;
             lastSample = now;
+            DWORD64 addresses[28] = {};
+            int found = 0;
             SuspendThread(mainThread_);
             CONTEXT context{};
             context.ContextFlags = CONTEXT_FULL;
-            QString text;
             if (GetThreadContext(mainThread_, &context)) {
                 STACKFRAME64 frame{};
                 frame.AddrPC.Offset = context.Rip;
@@ -119,11 +120,13 @@ private:
                     if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, mainThread_, &frame, &context, nullptr,
                                      SymFunctionTableAccess64, SymGetModuleBase64, nullptr) || frame.AddrPC.Offset == 0)
                         break;
-                    const QString name = frameName(process, frame.AddrPC.Offset);
-                    text += name + QStringLiteral(" < ");
+                    addresses[found++] = frame.AddrPC.Offset;
                 }
             }
             ResumeThread(mainThread_);
+            QString text;
+            for (int i = 0; i < found; ++i)
+                text += frameName(process, addresses[i]) + QStringLiteral(" < ");
             write(QStringLiteral("  stuck in ") + text);
         }
     }
@@ -210,6 +213,7 @@ private:
     QList<double> camera_;
     qint64 lastCamera_ = 0;
     QMutex mutex_;
+    bool sampleStacks_ = qEnvironmentVariable("PLYNTH_PERF_STACKS") != QLatin1String("0");
     std::atomic<qint64> tickAt_{0};
     std::atomic<bool> done_{false};
     std::thread watchdog_;

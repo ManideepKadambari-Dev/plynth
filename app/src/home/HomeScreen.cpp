@@ -542,6 +542,22 @@ QWidget* HomeScreen::buildSide()
     return side;
 }
 
+// Shows that a project is opening: the other cards stop taking clicks and the clicked one says so. An empty folder ends it.
+void HomeScreen::setOpening(const QString& folder)
+{
+    for (QWidget* card : std::as_const(cards_)) {
+        const bool mine = !folder.isEmpty() && card->property("projectFolder").toString() == folder;
+        card->setEnabled(folder.isEmpty() || mine);
+        if (!mine)
+            continue;
+        const QList<QLabel*> labels = card->findChildren<QLabel*>();
+        if (labels.size() > 1)
+            labels.at(1)->setText(tr("Opening..."));
+        card->setCursor(Qt::BusyCursor);
+    }
+    setCursor(folder.isEmpty() ? Qt::ArrowCursor : Qt::BusyCursor);
+}
+
 // Reads everything shown from the settings and the setup check.
 void HomeScreen::refresh()
 {
@@ -834,6 +850,7 @@ void HomeScreen::fillRecent()
                                       : missing   ? tr("This project folder is gone. Remove it from the list")
                                                   : tr("Open %1").arg(name)));
         card->setAccessibleName(name);
+        card->setProperty("projectFolder", folder);
         QVBoxLayout* texts = card->column();
 
         ElideLabel* title = cardLabel(name, TextRole::Heading, card);

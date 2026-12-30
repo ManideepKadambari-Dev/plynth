@@ -29,6 +29,7 @@
 #include <QStringList>
 #include <QRectF>
 
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <list>
@@ -124,6 +125,8 @@ public:
 
     // Open a project folder, replacing the document. No questions asked. On failure the document is unchanged.
     bool openProject(const QString& folder, QString* error);
+    // For checks only: opens a project the way a click on a home screen card does.
+    void openRecentForCheck(const QString& folder) { openRecent(folder); }
     // For checks only: starts an untitled project whose floor has this image. No undo step.
     bool newFromImage(const QString& path, QString* error);
     // Asks for the name and the location of a new project, creates its folder, saves it there and opens it.
@@ -436,6 +439,10 @@ private:
     void toggleMaximized();
     void recordRecent();
     void openRecent(const QString& folder);
+    // Opens a project folder on a worker: reads the files and the plan image there, then applies them on the window.
+    void openProjectAsync(const QString& folder);
+    void applyOpenedProject(plynth::Project project, const QString& folder);
+    void runOpenSteps();
     void buildCatalogMenu();
     void openSetupCheck();
     void buildUpdateActions(QMenu* help);
@@ -777,6 +784,13 @@ private:
     bool imageFailed_ = false;
     bool screenshotMode_ = false;
     bool recoveryPending_ = false;
+    bool opening_ = false;
+    // What the worker read while a project opened, used once by the refresh that follows the open.
+    std::optional<plynth::BuildReportRead> prefetchedBuild_;
+    std::optional<plynth::ExportReportRead> prefetchedExport_;
+    std::optional<std::string> prefetchedFingerprint_;
+    bool deferHeavy_ = false;
+    std::deque<std::function<void()>> openSteps_;
     bool swapPending_ = false;
     bool flyPending_ = false;
     bool reloadPending_ = false;

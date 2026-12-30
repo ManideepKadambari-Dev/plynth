@@ -263,6 +263,12 @@ public:
     // Lets a tool say its hint changed.
     void hintChanged();
 
+    // A function that draws the overlay of a floor on a worker thread, with its own catalog connection and a copy
+    // of the generators. Made on the window thread.
+    std::function<OverlayData(const plynth::Plan&, const std::string&)> overlayJob() const;
+    // An overlay made ahead for a floor. The next refresh of that floor uses it once instead of drawing it again.
+    void setPrebuiltOverlay(const QString& floorId, OverlayData overlay);
+
 public slots:
     // Turns image alignment on or off. Refused with a message when the floor has no image or the scale is not set.
     void setAlignImage(bool on);
@@ -297,6 +303,7 @@ private:
     void nudgeImage(const QPoint& direction, bool big);
 
     plynth::Document& document_;
+    std::optional<std::pair<QString, OverlayData>> prebuilt_;
     plynth::Id furnishedRoom_;
     std::uint32_t furnishSeed_ = 0;
     std::string furnishPreset_;

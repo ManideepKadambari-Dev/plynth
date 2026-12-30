@@ -190,7 +190,11 @@ void MainWindow::loadExportReport()
 {
     exportReport_.reset();
     exportError_.clear();
-    if (doc_.hasFolder()) {
+    if (prefetchedExport_.has_value()) {
+        if (prefetchedExport_->status.ok())
+            exportReport_ = prefetchedExport_->report;
+        prefetchedExport_.reset();
+    } else if (doc_.hasFolder()) {
         const plynth::ExportReportRead read = plynth::readExportReport(doc_.folder());
         if (read.status.ok())
             exportReport_ = read.report;
