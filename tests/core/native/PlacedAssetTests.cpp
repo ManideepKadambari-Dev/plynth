@@ -232,6 +232,42 @@ TEST_CASE("a leaf only asset swings on its hinge inside Plynth's frame", "[core]
     }
 }
 
+TEST_CASE("an asset converted by an older Plynth or from another source is converted again by a build", "[core][native][items][assets]") {
+    // The library cannot really convert these: the source type has no converter. The warning shows that the build tried.
+    for (const bool oldConverter : {true, false}) {
+        Library library(oldConverter ? "placed-old-converter" : "placed-other-source");
+        library.add("chair_a", {{"seat", boxMesh({-0.2, -0.2, 0.0}, {0.2, 0.2, 0.4}, "Fabric")}});
+        const fs::path folder = library.paths.assetItems / "chair_a";
+        AssetGlbManifestRead manifest = readAssetGlbManifest(folder);
+        requireOk(manifest.status);
+        if (oldConverter) {
+            manifest.manifest.converterVersion = kAssetGlbConverterVersion - 1;
+        } else {
+            std::ofstream(folder / "asset.nothing", std::ios::binary) << "another model";
+            manifest.manifest.sourceFile = "asset.nothing";
+            manifest.manifest.sourceHash = std::string(16, '1');
+        }
+        requireOk(writeAssetGlbManifest(folder, manifest.manifest));
+        BuildPlan plan;
+        FloorBuild floor;
+        floor.id = "f1";
+        ItemBuild item;
+        item.id = "i1";
+        item.asset = "chair_a";
+        ItemBuild second = item;
+        second.id = "i2";
+        floor.items = {item, second};
+        plan.floors = {floor};
+        Steps f(plan, library);
+        requireOk(runStep("items", f.context));
+        // Said once for the asset, and the old file is still used.
+        REQUIRE(f.context.problems.size() == 1);
+        CHECK(f.context.problems[0].code == "asset_glb_stale");
+        CHECK(f.context.problems[0].severity == BuildSeverity::Warning);
+        CHECK(f.context.scene.instances.size() == 2);
+    }
+}
+
 TEST_CASE("an item given another material shows it and the same item beside it keeps its own", "[core][native][items][assets]") {
     Library library("placed-look");
     library.add("chair_a", {{"seat", boxMesh({-0.2, -0.2, 0.0}, {0.2, 0.2, 0.4}, "Fabric")}, {"legs", boxMesh({-0.1, -0.1, 0.0}, {0.1, 0.1, 0.2}, "Metal")}});

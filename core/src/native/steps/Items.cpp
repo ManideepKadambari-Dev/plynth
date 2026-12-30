@@ -124,24 +124,28 @@ class AssetPlacer::Cache {
 public:
     Cache(NativeBuildContext& context, std::string_view step, bool quiet) : context_(context), step_(step), quiet_(quiet) {}
 
-    // An asset.glb that is older than asset.blend, or made from a different asset.blend (its source hash differs), is
-    // converted again once for the build. When that cannot be done the old file is used and a warning says so.
+    // True for an asset.glb that is older than its source, was made by an older converter, or was made from another source
+    // (its hash differs).
+    static bool isStale(const LibraryPaths& library, const std::string& asset)
+    {
+        const AssetGlbState state = assetGlbState(library, asset);
+        if (state != AssetGlbState::Current) return state == AssetGlbState::Stale;
+        const std::filesystem::path folder = library.assetItems / pathFromUtf8(asset);
+        const AssetGlbManifestRead manifest = readAssetGlbManifest(folder);
+        if (!manifest.status.ok()) return true;
+        const std::string now = convert::fileHash16(folder / pathFromUtf8(manifest.manifest.sourceFile));
+        return !now.empty() && now != manifest.manifest.sourceHash;
+    }
+
+    // Converts a stale asset again, once for the build. When that cannot be done the old file is used and a warning says so.
     void refreshStaleGlb(const LibraryPaths& library, const AssetPlacement& placement)
     {
-        if (!checked_.insert(placement.asset).second) return;
-        if (assetGlbState(library, placement.asset) == AssetGlbState::Missing) return;
-        bool stale = assetGlbState(library, placement.asset) == AssetGlbState::Stale;
-        if (!stale) {
-            const AssetGlbManifestRead manifest = readAssetGlbManifest(library.assetItems / pathFromUtf8(placement.asset));
-            if (manifest.status.ok()) {
-                const std::string now = convert::fileHash16(library.assetItems / pathFromUtf8(placement.asset) /
-                                                            pathFromUtf8(manifest.manifest.sourceFile));
-                stale = !now.empty() && now != manifest.manifest.sourceHash;
-            } else {
-                stale = true;
-            }
-        }
-        if (!stale) return;
+        if (!checked_.insert(placement.asset).second || !isStale(library, placement.asset)) return;
+        refresh(library, placement);
+    }
+
+    void refresh(const LibraryPaths& library, const AssetPlacement& placement)
+    {
         const AssetConvertOutcome converted = convertAssetToGlb(library, placement.asset, context_.input->blender, context_.stop);
         if (!converted.status.ok()) {
             addProblem(context_, "asset_glb_stale", BuildSeverity::Warning,
@@ -196,6 +200,17 @@ public:
             if (cache_.count(key) == 0 && seen.insert(key).second) jobs.push_back({std::move(key), p.asset, std::move(variant), {}});
         }
         const LibraryPaths& library = *context_.input->library;
+        // Stale assets are converted before anything is read. The checks read whole source files, so they run side by side;
+        // the conversions follow one after another in the order of the placements.
+        std::vector<const AssetPlacement*> fresh;
+        for (const AssetPlacement& p : placements) {
+            if (checked_.insert(p.asset).second) fresh.push_back(&p);
+        }
+        std::vector<char> stale(fresh.size(), 0);
+        tbb::parallel_for(std::size_t(0), fresh.size(), [&](std::size_t i) { stale[i] = isStale(library, fresh[i]->asset) ? 1 : 0; });
+        for (std::size_t i = 0; i < fresh.size(); ++i) {
+            if (stale[i] && !context_.stop.stop_requested()) refresh(library, *fresh[i]);
+        }
         tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t i) {
             jobs[i].read = readLibraryAsset(library, jobs[i].asset, jobs[i].variant);
             if (jobs[i].read.status.ok()) repairUvs(jobs[i].read.scene);
