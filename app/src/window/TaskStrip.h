@@ -19,6 +19,8 @@ public:
 
     // Shows a row for the task until it finishes. canCancel shows the Cancel button.
     void add(BackgroundTask* task, const QString& name, bool canCancel);
+    // Takes the row of a task away before it finishes, for one whose result is no longer wanted.
+    void remove(BackgroundTask* task);
     // True while a row is shown.
     bool busy() const { return !rows_.isEmpty(); }
     // True while a task with this name has a row.
@@ -28,8 +30,6 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
-    void remove(BackgroundTask* task);
-
     QVBoxLayout* column_ = nullptr;
     QHash<BackgroundTask*, QWidget*> rows_;
     QHash<BackgroundTask*, QString> names_;

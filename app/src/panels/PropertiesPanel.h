@@ -257,7 +257,7 @@ private:
     QSlider* addSliderRow(QGridLayout* grid, const QString& label, int min, int max, const QString& tip,
                           QLabel** valueOut);
     void detectSettingsEdited(const QObject* from);
-    void refreshNothing();
+    void refreshNothing(int page);
     void refreshPoint();
     void refreshWall();
     void refreshRoom();

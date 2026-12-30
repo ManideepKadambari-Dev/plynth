@@ -4,6 +4,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/FloorFocus.h"
 #include "canvas/OverlayBuilder.h"
+#include "canvas/OverlayCut.h"
 #include "canvas/SitePaint.h"
 #include "document/Selection.h"
 #include "detection/DetectionSession.h"
@@ -316,7 +317,9 @@ std::function<OverlayData(const plynth::Plan&, const std::string&)> ToolControll
             plynth::Status status;
             own = plynth::AssetCatalog::open(*paths, status);
         }
-        return buildOverlay(plan, floorId, own.get(), hasLibrary ? &generators : nullptr);
+        OverlayData overlay = buildOverlay(plan, floorId, own.get(), hasLibrary ? &generators : nullptr);
+        cutOpenings(overlay);
+        return overlay;
     };
 }
 

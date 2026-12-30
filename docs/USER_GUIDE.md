@@ -80,6 +80,8 @@ You can also open a folder from a terminal: `plynth MyApartment`.
 A new project always has its folder. Starting a new project with unsaved changes asks "Save changes to <name>?" first, after you press Create.
 
 
+**While a project opens.** A row above the status bar shows what is being read, with a **Cancel** button; Escape cancels too. The window still draws, moves and closes, but clicks and keys wait until the project is open, so nothing you do can end up in the wrong project. The project you had open stays as it was, with its unsaved changes, until the new one has been read. When you cancel, or the new project cannot be read, you go on where you were.
+
 **Folders that are not reachable.** A projects folder, a library folder or a recent project can be on a drive that is locked (for example by BitLocker), not connected or without rights for you. Plynth no longer closes on start in that case. The Home screen shows the folder as "not reachable" (and a recent project as "Folder not reachable") and starts normally. Unlock or connect the drive, or pick another folder in the setup check, and the project is there again. A folder that was deleted shows as "Folder not found".
 
 ## The plan image
@@ -1633,7 +1635,7 @@ The update waits, and says why, while a build, export, send to Unreal, sync, imp
 
 ## Background work, the task strip and closing
 
-Long work does not freeze the window. Building, exporting, sending to Unreal, importing, the 3D preview, packing and unpacking a project, rescanning the library, measuring the inbox, the Blender check, saving the 3D picture and making variations all run in the background. You can keep working while they run, and the window keeps answering.
+Long work does not freeze the window. Building, exporting, sending to Unreal, importing, the 3D preview, packing and unpacking a project, rescanning the library, measuring the inbox, the Blender check, saving the 3D picture and making variations all run in the background. You can keep working while they run, and the window keeps answering. Opening a project is the one exception: see "While a project opens" above.
 
 **The task strip.** A thin strip above the status bar shows one row for each background task that has no place of its own. A row has the task's name, what it does now, a progress bar (a moving bar means the length is not known) and a **Cancel** button when the task can be stopped. Cancel leaves what was there before as it was. The strip hides itself when nothing runs. A large project's 3D preview loads in the same way, so a project of hundreds of objects opens with a loading note, and the plan and the panels stay usable.
 

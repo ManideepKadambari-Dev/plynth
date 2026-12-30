@@ -84,6 +84,9 @@ public:
 
     // Shows a report, or the empty text when it is null.
     void setReport(const plynth::ExportReport* report, const ExportPanelState& state);
+    // Tells the hidden panel which project is open and whether work runs. It builds nothing: the first show after this
+    // asks for a report. When the project is another one, nothing can be written into the old one from here on.
+    void waitForShow(const std::filesystem::path& projectFolder, bool running);
     // For checks only: opens every group of the list, now and after each refresh.
     void setGroupsExpanded(bool expanded);
     // Switches the license report on or off in the project's export options, as the checkbox does.
@@ -226,6 +229,7 @@ private:
     QPointer<QWidget> checksCard_;
     QPointer<QPushButton> exportButton_;
     QPointer<QPushButton> buildButton_;
+    bool waiting_ = false;      // the body is from before a change made while the panel was hidden
     bool stale_ = false;        // the last review was out of date, so the old body is shown greyed
     bool refreshDue_ = false;   // a refresh waits for the name editor to close
     bool refreshAsked_ = false; // a request for a new review is on its way

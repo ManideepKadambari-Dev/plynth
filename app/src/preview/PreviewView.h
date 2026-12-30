@@ -87,13 +87,21 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    // The box of the building, and the top of the building when it is cut at each floor.
+    struct Bounds {
+        QVector3D low;
+        QVector3D high;
+        std::vector<QVector3D> cutHigh;
+    };
+
     void placeButtons();
     void showUnavailable(const QString& problem);
     QFrame* floatingGroup();
     void showLoadStep(const QString& step, int index, int percent);
     void endLoadSteps();
     void loadFile(const plynth::Plan& plan);
-    void loadNative();
+    void dropReader();
+    void loadNative(const plynth::Plan& plan);
     void nativeRead(const std::shared_ptr<plynth::ViewSceneLoad>& view);
     void updateWarning();
     void applyFilter();
@@ -124,6 +132,7 @@ private:
     std::vector<QVector3D> cutHigh_;
     // Reads the files of the build on a worker before the scene loads them (issue 176).
     BackgroundTask* reader_ = nullptr;
+    std::filesystem::path readerGlb_; // the file reader_ reads
 };
 
 }

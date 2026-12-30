@@ -691,6 +691,8 @@ int main(int argc, char* argv[])
     parser.addOption(homeOption);
     QCommandLineOption openFromHomeOption(QStringLiteral("open-from-home"), QStringLiteral("Open a project as a click on its home screen card does. For checks only."), QStringLiteral("folder"));
     parser.addOption(openFromHomeOption);
+    QCommandLineOption speedTourOption(QStringLiteral("speed-tour"), QStringLiteral("With --open-from-home: once the project is open, shows the 3D view, the Export page and the plan one after the other, renames a floor and undoes it, with a mark in the PLYNTH_PERF log before each. The project is not saved. For checks only."));
+    parser.addOption(speedTourOption);
     QCommandLineOption helpPageOption(QStringLiteral("help-page"), QStringLiteral("Open the Help window at a page. For checks only."),
                                       QStringLiteral("id"));
     QCommandLineOption helpSearchOption(QStringLiteral("help-search"),
@@ -1295,7 +1297,9 @@ int main(int argc, char* argv[])
     QString loadTitle;
     bool loadFailed = false;
     const bool hasProject = !positional.isEmpty();
-    if (hasProject) {
+    // A plain start shows its window first and reads the project in the background. A check needs it at once.
+    const bool openLater = hasProject && !checkMode;
+    if (hasProject && !openLater) {
         loadFailed = !window.openProject(positional.first(), &loadError);
         loadTitle = QObject::tr("Cannot open project");
     }
@@ -1430,8 +1434,14 @@ int main(int argc, char* argv[])
         placeFirstWindow(window);
     window.show();
     plynth::app::installPerfProbe(&window);
+    if (openLater)
+        QTimer::singleShot(0, &window, [&window, folder = positional.first()]() { window.openInBackground(folder); });
     if (parser.isSet(openFromHomeOption))
-        QTimer::singleShot(1500, &window, [&window, folder = parser.value(openFromHomeOption)]() { window.openRecentForCheck(folder); });
+        QTimer::singleShot(1500, &window, [&window, folder = parser.value(openFromHomeOption), tour = parser.isSet(speedTourOption)]() {
+            window.openInBackground(folder);
+            if (tour)
+                window.runSpeedTour();
+        });
     if (!quiet && !hasSize)
         QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
     if (!quiet)

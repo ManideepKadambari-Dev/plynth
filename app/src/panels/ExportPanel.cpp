@@ -385,6 +385,9 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     // While an export or a build runs, Blender writes into the project folder many times. Those events wait until
     // the work ends, when the window refreshes the panel anyway (issue 180).
     connect(watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        // A hidden panel is reviewed as a whole when it shows.
+        if (waiting_)
+            return;
         if (running_) {
             missedFolderEvent_ = true;
             return;
@@ -492,10 +495,29 @@ void ExportPanel::addLockLine(InspectorSection* section)
     lockLine_->hide();
 }
 
-// Asks for a fresh review each time the page is shown, and starts looking for the Unreal editor.
+// Keeps the project and the state of the work for later.
+void ExportPanel::waitForShow(const std::filesystem::path& projectFolder, bool running)
+{
+    running_ = running;
+    missedFolderEvent_ = false;
+    waiting_ = true;
+    lockTimer_->stop();
+    watchTimer_->stop();
+    if (projectFolder == projectFolder_)
+        return;
+    guard_.show({}, plynth::Project(), plynth::ExportGroupReview(), plynth::sessionNow());
+    projectFolder_.clear();
+    watchFolder({});
+    updateLock();
+}
+
+// Asks for a fresh review each time the page is shown, and starts looking for the Unreal editor. A body from before a
+// change made while the panel was hidden stays out of sight until the review is in, one event later.
 void ExportPanel::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if (waiting_)
+        body_->hide();
     unreal_->setWatching(true);
     askForReview();
 }
@@ -1042,6 +1064,8 @@ void ExportPanel::clearBody()
 // Rebuilds the page from a report and the state around it.
 void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPanelState& state)
 {
+    waiting_ = false;
+    body_->show();
     running_ = state.running;
     if (!running_ && missedFolderEvent_) {
         missedFolderEvent_ = false;

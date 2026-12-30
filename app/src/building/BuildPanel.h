@@ -46,6 +46,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     void rebuild();
@@ -69,6 +70,7 @@ private:
     QPushButton* checkButton_ = nullptr;
     std::optional<plynth::BuildReport> report_;
     bool stale_ = false;
+    bool drawOnShow_ = false; // the rows are from before the last setResults
     std::optional<plynth::BuildCheck> check_;
     bool checkStale_ = false;
 };

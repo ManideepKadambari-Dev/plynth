@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -548,6 +549,40 @@ TEST_CASE("the review of a single project has the one building group", "[core][e
     REQUIRE(review.groups.size() == 1);
     CHECK(review.groups[0].id == "building");
     CHECK(review.groups[0].file == "Flat.fbx");
+}
+
+TEST_CASE("a kept built plan is read again as soon as its file changes", "[core][exportgroups]") {
+    const TempDir dir("review-kept");
+    const fs::path file = dir.path() / "build" / "built-plan.json";
+    Project project = flatProject();
+    project.settings.exportMode = ExportMode::Grouped;
+    writeBuiltPlan(dir.path(), project.plan);
+    // Only a file that is older than two seconds is kept.
+    const auto minutesAgo = [](int minutes) { return fs::file_time_type::clock::now() - std::chrono::minutes(minutes); };
+    fs::last_write_time(file, minutesAgo(10));
+    const auto firstItem = [&]() {
+        const ExportGroupReview review = reviewExportGroups(dir.path(), project);
+        REQUIRE(review.fromBuild);
+        return review.plan.floors.at(0).items.at(0).id;
+    };
+    CHECK(firstItem() == "i1");
+    CHECK(firstItem() == "i1");
+
+    // The same size and another write time: the sofa i1 becomes the item i9.
+    Plan changed = project.plan;
+    changed.floors[0].items[0].id = "i9";
+    writeBuiltPlan(dir.path(), changed);
+    fs::last_write_time(file, minutesAgo(5));
+    CHECK(firstItem() == "i9");
+
+    // Two writes a moment apart are both seen, because a new file is never kept.
+    writeBuiltPlan(dir.path(), project.plan);
+    CHECK(firstItem() == "i1");
+    writeBuiltPlan(dir.path(), changed);
+    CHECK(firstItem() == "i9");
+
+    fs::remove(file);
+    CHECK_FALSE(reviewExportGroups(dir.path(), project).fromBuild);
 }
 
 TEST_CASE("the review uses the built plan when there is one", "[core][exportgroups]") {

@@ -418,6 +418,23 @@ void PreviewView::reload(const plynth::Plan& plan)
     loadFile(plan);
 }
 
+// Lets go of a read that is for an older build or another project. The read of another project winds down by itself, so
+// the window does not wait for it. One of the same files is waited for, because both write the same texture folder.
+void PreviewView::dropReader()
+{
+    BackgroundTask* old = reader_;
+    reader_ = nullptr;
+    if (old == nullptr)
+        return;
+    if (!old->running() || readerGlb_ == glb_) {
+        delete old;
+        return;
+    }
+    disconnect(old, nullptr, this, nullptr);
+    connect(old, &BackgroundTask::finished, old, &QObject::deleteLater);
+    old->cancel();
+}
+
 // Gives the scene the building and the bounds of the plan, or the empty state
 // when the file is missing.
 void PreviewView::loadFile(const plynth::Plan& plan)
@@ -425,9 +442,7 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     if (scene_ == nullptr)
         return;
     clearSelectionView();
-    // A read that still runs is for an older build.
-    delete reader_;
-    reader_ = nullptr;
+    dropReader();
     std::error_code ignored;
     if (glb_.empty() || !std::filesystem::exists(glb_, ignored)) {
         scene_->clearModel(tr("Build the plan to see it in 3D. (Ctrl+B)"));
@@ -439,40 +454,47 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     floorIds_.clear();
     for (const plynth::Floor& floor : plan.floors)
         floorIds_.push_back(floor.id);
-    buildingBounds(plan, &low_, &high_);
-    cutHigh_.clear();
-    for (size_t f = 0; f < plan.floors.size(); ++f) {
-        QVector3D lo;
-        QVector3D hi;
-        buildingBounds(plan, &lo, &hi, static_cast<int>(f), false);
-        cutHigh_.push_back(hi);
-    }
     if (scene_->modelFile().isEmpty())
         scene_->clearModel(QString());
-    loadNative();
+    loadNative(plan);
 }
 
-// Reads the native building on a worker (the GLB, the instance batches, the view levels and the display textures),
-// then gives the finished view scene to the scene on the window's thread.
-void PreviewView::loadNative()
+// Reads the native building on a worker (the bounds of the plan, the GLB, the instance batches, the view levels and the
+// display textures), then gives the finished view scene to the scene on the window's thread. The bounds go through the
+// roofs of every floor, which takes long on a tall building.
+void PreviewView::loadNative(const plynth::Plan& plan)
 {
     scene_->setLoadingText(tr("Reading the 3D preview"));
     showLoadStep(tr("Reading the building"), 1, -1);
     const std::filesystem::path glb = glb_;
     const std::filesystem::path cache = glb.parent_path() / "view_textures";
     auto view = std::make_shared<plynth::ViewSceneLoad>();
+    auto bounds = std::make_shared<Bounds>();
+    readerGlb_ = glb;
     reader_ = new BackgroundTask(nullptr, tr("Read the 3D preview"), this);
     connect(reader_, &BackgroundTask::progress, this, [this](const QString& text, int percent) {
         if (scene_ != nullptr)
             scene_->setLoadingText(text);
         showLoadStep(text, 1, percent);
     });
-    connect(reader_, &BackgroundTask::finished, this, [this, view](const QVariant&, bool cancelled) {
-        if (!cancelled)
-            nativeRead(view);
+    connect(reader_, &BackgroundTask::finished, this, [this, view, bounds](const QVariant&, bool cancelled) {
+        if (cancelled)
+            return;
+        low_ = bounds->low;
+        high_ = bounds->high;
+        cutHigh_ = bounds->cutHigh;
+        nativeRead(view);
     });
-    reader_->start([glb, cache, view](std::stop_token stop, const std::function<void(const QString&, int)>& progress) {
+    reader_->start([glb, cache, view, bounds, plan](std::stop_token stop,
+                                                    const std::function<void(const QString&, int)>& progress) {
         progress(tr("Reading the building"), -1);
+        buildingBounds(plan, &bounds->low, &bounds->high);
+        for (size_t f = 0; f < plan.floors.size() && !stop.stop_requested(); ++f) {
+            QVector3D lo;
+            QVector3D hi;
+            buildingBounds(plan, &lo, &hi, static_cast<int>(f), false);
+            bounds->cutHigh.push_back(hi);
+        }
         plynth::ViewSceneOptions options;
         options.textureSize = 1024;
         options.textureCache = cache;
