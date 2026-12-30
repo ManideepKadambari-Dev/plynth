@@ -51,7 +51,7 @@ inline constexpr std::string_view kAssetGlbManifestName = "asset-glb.json";
 inline constexpr std::string_view kAssetGlbFormat = "plynth-asset-glb";
 inline constexpr int kAssetGlbVersion = 1;
 // Raised when a converter changes what it writes, so older conversions show as stale and are made again.
-inline constexpr int kAssetGlbConverterVersion = 1;
+inline constexpr int kAssetGlbConverterVersion = 2;
 inline constexpr std::string_view kLibraryGlbCacheFolder = "cache/glb";
 inline constexpr std::string_view kConvertAssetGlbTask = "convert_asset_glb";
 
