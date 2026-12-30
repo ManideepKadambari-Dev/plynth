@@ -2471,6 +2471,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     }
     while (nextProblem < made.problems.size()) plan.problems.push_back(made.problems[nextProblem++]);
     assignWallU(plan.floors);
+    cutSlabTopsAtThresholds(plan.floors);
 
     // The site's parts come once every floor is made.
     for (const PartMaker* maker : makers) {

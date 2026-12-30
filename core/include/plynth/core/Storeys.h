@@ -146,4 +146,9 @@ void openSlabTopsUnderGlazing(FloorBuild& build);
 // the part of the cutter's area that lies under the section's underside. A ruin's holes are left as they are.
 void openSlabTopsUnderCut(FloorBuild& build, int roofIndex, const WorldPolygon& cutter);
 
+// A doorway's threshold is the floor surface of its doorway, so the slab top a floor's doors open onto (a terrace or
+// balcony ledge) gives way to it: every slab top is cut back from the thresholds of the floor above it that lie at its
+// height, so no two faces cover the same ground in one plane. floors is the whole build, in plan order.
+void cutSlabTopsAtThresholds(std::vector<FloorBuild>& floors);
+
 }

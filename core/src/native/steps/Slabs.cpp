@@ -88,6 +88,55 @@ void addFlat(MeshBuilder& builder, const WorldPolygon& polygon, double z, bool u
     builder.addTrianglesUv(points, uvs, slot);
 }
 
+// The part of a polygon on one side of the line from a to b: the left side when left is true.
+std::vector<Vec2> clipHalf(const std::vector<Vec2>& poly, Vec2 a, Vec2 b, bool left)
+{
+    const auto side = [&](Vec2 p) {
+        const double v = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        return left ? v : -v;
+    };
+    std::vector<Vec2> out;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        const Vec2 cur = poly[i];
+        const Vec2 prev = poly[(i + poly.size() - 1) % poly.size()];
+        const double sc = side(cur);
+        const double sp = side(prev);
+        if ((sc >= 0.0) != (sp >= 0.0)) {
+            const double t = sp / (sp - sc);
+            out.push_back({prev.x + (cur.x - prev.x) * t, prev.y + (cur.y - prev.y) * t});
+        }
+        if (sc >= 0.0) out.push_back(cur);
+    }
+    return out;
+}
+
+// The area of a polygon, positive when it turns left.
+double areaOf(const std::vector<Vec2>& poly)
+{
+    double sum = 0.0;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        const Vec2 a = poly[i];
+        const Vec2 b = poly[(i + 1) % poly.size()];
+        sum += a.x * b.y - a.y * b.x;
+    }
+    return sum / 2.0;
+}
+
+// What is left of a convex polygon once a triangle is taken out of it, as convex pieces that turn the way the polygon
+// does.
+std::vector<std::vector<Vec2>> takeTriangleOut(const std::vector<Vec2>& poly, std::array<Vec2, 3> cut)
+{
+    if (areaOf({cut[0], cut[1], cut[2]}) < 0.0) std::swap(cut[1], cut[2]);
+    std::vector<std::vector<Vec2>> pieces;
+    std::vector<Vec2> rest = poly;
+    for (std::size_t i = 0; i < 3 && rest.size() >= 3; ++i) {
+        std::vector<Vec2> outside = clipHalf(rest, cut[i], cut[(i + 1) % 3], false);
+        if (outside.size() >= 3 && std::fabs(areaOf(outside)) > 1e-9) pieces.push_back(std::move(outside));
+        rest = clipHalf(rest, cut[i], cut[(i + 1) % 3], true);
+    }
+    return pieces;
+}
+
 // The flat triangles of a walls object at height z that look up or down, as three points each.
 std::vector<std::array<Vec3, 3>> wallCaps(const NativeWorkObject* walls, double z, bool up, const std::vector<WorldPolygon>& polygons,
                                           const std::vector<WorldPolygon>& keepOut)
@@ -164,8 +213,35 @@ bool makeSlab(NativeBuildContext& context, std::size_t index, const std::vector<
     for (const auto& cap : wallCaps(below, slab.bottom, true, slab.polygons, slab.undersides)) {
         builder.addTrianglesUv({cap[2], cap[1], cap[0]}, {{cap[2].x, -cap[2].y}, {cap[1].x, -cap[1].y}, {cap[0].x, -cap[0].y}}, edge);
     }
+    // The doorways of the floor above that stand at this slab's top have a threshold of their own, so the cover under
+    // the wall is not laid there: two faces would lie in one plane.
+    std::vector<std::array<Vec2, 3>> thresholds;
+    if (index + 1 < plan.floors.size()) {
+        const FloorBuild& next = plan.floors[index + 1];
+        for (const OpeningBuild& opening : next.openings) {
+            if (opening.threshold.size() < 3 || std::fabs(next.elevation + opening.sill - slab.top) > 1e-3) continue;
+            for (const auto& t : triangulate(opening.threshold, {})) {
+                thresholds.push_back({opening.threshold[t[0]], opening.threshold[t[1]], opening.threshold[t[2]]});
+            }
+        }
+    }
     for (const auto& cap : wallCaps(above, slab.top, false, slab.polygons, slab.tops)) {
-        builder.addTrianglesUv({cap[2], cap[1], cap[0]}, {{cap[2].x, cap[2].y}, {cap[1].x, cap[1].y}, {cap[0].x, cap[0].y}}, edge);
+        std::vector<std::vector<Vec2>> pieces{{{cap[0].x, cap[0].y}, {cap[1].x, cap[1].y}, {cap[2].x, cap[2].y}}};
+        for (const std::array<Vec2, 3>& cut : thresholds) {
+            std::vector<std::vector<Vec2>> next;
+            for (const std::vector<Vec2>& piece : pieces) {
+                for (std::vector<Vec2>& left : takeTriangleOut(piece, cut)) next.push_back(std::move(left));
+            }
+            pieces = std::move(next);
+        }
+        for (const std::vector<Vec2>& piece : pieces) {
+            for (std::size_t k = 1; k + 1 < piece.size(); ++k) {
+                const Vec3 p0{piece[0].x, piece[0].y, cap[0].z};
+                const Vec3 p1{piece[k].x, piece[k].y, cap[0].z};
+                const Vec3 p2{piece[k + 1].x, piece[k + 1].y, cap[0].z};
+                builder.addTrianglesUv({p2, p1, p0}, {{p2.x, p2.y}, {p1.x, p1.y}, {p0.x, p0.y}}, edge);
+            }
+        }
     }
 
     NativeMesh mesh = builder.take(floor.id + "_Slab");
